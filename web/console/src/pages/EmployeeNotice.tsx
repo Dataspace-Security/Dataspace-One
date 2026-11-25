@@ -3,6 +3,9 @@ import { api, type SessionInfo } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Loading, LoadError, Notice, PageHead, Switch } from "../components/ui";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 const MAX_TEXT = 1000;
 
@@ -136,9 +139,8 @@ export function EmployeeNotice({
           <label htmlFor="notice-contact">
             Contact email for questions about your data
           </label>
-          <input
+          <Input
             id="notice-contact"
-            className="input"
             type="email"
             value={contact}
             disabled={!canEdit}
@@ -160,9 +162,8 @@ export function EmployeeNotice({
           <label htmlFor="notice-text">
             A short paragraph of your own (optional)
           </label>
-          <textarea
+          <Textarea
             id="notice-text"
-            className="input"
             rows={4}
             value={text}
             disabled={!canEdit}
@@ -177,7 +178,7 @@ export function EmployeeNotice({
         {canEdit ? (
           <p>
             <button
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               onClick={save}
               disabled={saving || !dirty || contactProblem !== undefined}
             >

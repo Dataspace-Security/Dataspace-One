@@ -11,6 +11,9 @@ import {
 } from "../lib/breakGlass";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * Break-glass elevation: a time-boxed, reason-required grant of the admin
@@ -149,9 +152,8 @@ export function BreakGlass({
               </p>
               <div className="field" style={{ margin: "10px 0" }}>
                 <label htmlFor="bg-reason">Why</label>
-                <textarea
+                <Textarea
                   id="bg-reason"
-                  className="input"
                   rows={2}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
@@ -184,7 +186,7 @@ export function BreakGlass({
                 </select>
               </div>
               <button
-                className="button button-primary"
+                className={buttonVariants({ variant: "default" })}
                 disabled={busy || !!problem || !!myLive}
                 onClick={() => void request()}
               >
@@ -278,7 +280,7 @@ export function BreakGlass({
                           {mayRevoke(g, session.user_id, isOwner) ? (
                             <button
                               type="button"
-                              className="button button-small button-danger"
+                              className={buttonVariants({ variant: "destructive", size: "sm" })}
                               onClick={() => {
                                 setRevoking(g);
                                 setRevokeWhy("");
@@ -347,8 +349,7 @@ function ConfirmEnd({
         records why.
       </span>
       <div className="confirm-inline-row">
-        <input
-          className="input"
+        <Input
           value={why}
           onChange={(e) => onWhy(e.target.value)}
           placeholder="Why ending it now?"
@@ -356,14 +357,14 @@ function ConfirmEnd({
         />
         <button
           type="submit"
-          className="button button-small button-danger"
+          className={buttonVariants({ variant: "destructive", size: "sm" })}
           disabled={busy}
         >
           {busy ? "Working…" : "End grant"}
         </button>
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           onClick={onCancel}
           disabled={busy}
         >

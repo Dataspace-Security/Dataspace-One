@@ -3,6 +3,7 @@ import { api, type SoftwareRow } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import { Input } from "@/components/ui/input";
 
 /**
  * Fleet visibility's first slice: what is actually installed, and on which
@@ -60,8 +61,7 @@ export function Software({
       </div>
 
       <div className="filters" style={{ marginBottom: 12 }}>
-        <input
-          className="input"
+        <Input
           type="search"
           placeholder={'🔍 Search by name, e.g. "chrome"'}
           value={query}

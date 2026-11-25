@@ -22,6 +22,8 @@ import {
 } from "../lib/adaptive";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   ConfirmButton,
   EmptyState,
@@ -166,7 +168,7 @@ export function Adaptive({
                         <td style={{ textAlign: "right" }}>
                           {state === "blocking" ? (
                             <ConfirmButton
-                              className="button button-small"
+                              className={buttonVariants({ variant: "outline", size: "sm" })}
                               label="Lift now"
                               armedLabel="Confirm lift"
                               disabled={busy}
@@ -237,7 +239,7 @@ export function Adaptive({
                         <td style={{ textAlign: "right" }}>
                           {state === "live" ? (
                             <ConfirmButton
-                              className="button button-small"
+                              className={buttonVariants({ variant: "outline", size: "sm" })}
                               label="End now"
                               armedLabel="Confirm end"
                               disabled={busy}
@@ -357,9 +359,8 @@ function SettingsCard({
             Justified overrides before blocking
           </label>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <input
+            <Input
               id="adaptive-threshold"
-              className="input"
               type="number"
               min={1}
               max={MAX_THRESHOLD}
@@ -373,7 +374,7 @@ function SettingsCard({
             {!locked ? (
               <button
                 type="button"
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 disabled={
                   busy ||
                   problem !== undefined ||
@@ -451,9 +452,8 @@ function WatchEditor({
         </div>
         <div className="field">
           <label htmlFor="watch-label">Label (optional)</label>
-          <input
+          <Input
             id="watch-label"
-            className="input"
             value={draft.label}
             placeholder="Notice period"
             onChange={(e) => setDraft((d) => ({ ...d, label: e.target.value }))}
@@ -519,7 +519,7 @@ function WatchEditor({
       </fieldset>
 
       {touched && problem ? <Notice tone="warning">{problem}</Notice> : null}
-      <button type="submit" className="button button-primary" disabled={busy}>
+      <button type="submit" className={buttonVariants({ variant: "default" })} disabled={busy}>
         {busy ? "Saving…" : "Start watch"}
       </button>
     </form>

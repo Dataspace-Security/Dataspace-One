@@ -29,6 +29,9 @@ import {
 } from "../lib/notifications";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   ConfirmReason,
   EmptyState,
@@ -106,7 +109,7 @@ export function Notifications({
         actions={
           <button
             type="button"
-            className="button"
+            className={buttonVariants({ variant: "outline" })}
             onClick={sendTest}
             disabled={testing}
           >
@@ -235,7 +238,7 @@ function RecentCard({
         </span>
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           disabled={busy || unread === 0}
           onClick={() => void markAll()}
         >
@@ -482,9 +485,8 @@ function QuietHoursCard({
           <div className="notif-quiet-grid">
             <div className="field">
               <label htmlFor="q-from">From</label>
-              <input
+              <Input
                 id="q-from"
-                className="input"
                 type="time"
                 value={minutesToTime(draft.from_minute)}
                 disabled={busy}
@@ -496,9 +498,8 @@ function QuietHoursCard({
             </div>
             <div className="field">
               <label htmlFor="q-to">Until</label>
-              <input
+              <Input
                 id="q-to"
-                className="input"
                 type="time"
                 value={minutesToTime(draft.to_minute)}
                 disabled={busy}
@@ -577,7 +578,7 @@ function ReachCard({ data }: { data: NotificationPreferences }) {
       <div className="notif-actions">
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           disabled
           title="Not available yet"
         >
@@ -585,7 +586,7 @@ function ReachCard({ data }: { data: NotificationPreferences }) {
         </button>
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           disabled
           title="Not available yet"
         >
@@ -639,9 +640,9 @@ function RoutesCard({
     <div className="card card-flush notif-routes">
       <div className="notif-card-head">
         <h2 className="card-title">Workspace routing</h2>
-        <span className="badge" data-tone="neutral">
+        <Badge className="badge" data-tone="neutral">
           owners and admins
-        </span>
+        </Badge>
       </div>
 
       {feed.loading && !feed.data ? (
@@ -666,10 +667,10 @@ function RoutesCard({
                 </span>
                 {r.destination}
               </span>
-              <span className="badge" data-tone={status.tone}>
+              <Badge className="badge" data-tone={status.tone}>
                 <span className="badge-dot" aria-hidden="true" />
                 {status.label}
-              </span>
+              </Badge>
               <span className="muted notif-small notif-route-events">
                 {describeEvents(r.events, labels)}
                 {r.last_delivery_at
@@ -699,7 +700,7 @@ function RoutesCard({
                 <div className="notif-actions">
                   <button
                     type="button"
-                    className="button button-small"
+                    className={buttonVariants({ variant: "outline", size: "sm" })}
                     disabled={busyID === r.id}
                     onClick={() =>
                       void act(
@@ -713,7 +714,7 @@ function RoutesCard({
                   </button>
                   <button
                     type="button"
-                    className="button button-small"
+                    className={buttonVariants({ variant: "outline", size: "sm" })}
                     disabled={busyID === r.id}
                     onClick={() =>
                       void act(r.id, () =>
@@ -727,7 +728,7 @@ function RoutesCard({
                   </button>
                   <button
                     type="button"
-                    className="button button-small"
+                    className={buttonVariants({ variant: "outline", size: "sm" })}
                     disabled={busyID === r.id}
                     onClick={() => setRemoving(r.id)}
                   >
@@ -758,7 +759,7 @@ function RoutesCard({
         ) : (
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={() => setAdding(true)}
           >
             <Plus size={14} strokeWidth={2.25} aria-hidden="true" />
@@ -837,8 +838,7 @@ function AddRouteForm({
             ),
           )}
         </select>
-        <input
-          className="input"
+        <Input
           aria-label="Destination"
           placeholder={ROUTE_PLACEHOLDERS[kind]}
           value={dest}
@@ -846,8 +846,7 @@ function AddRouteForm({
         />
       </div>
       {kind !== "email" ? (
-        <input
-          className="input"
+        <Input
           type="password"
           autoComplete="new-password"
           aria-label={kind === "pagerduty" ? "Routing key" : "Signing secret"}
@@ -883,14 +882,14 @@ function AddRouteForm({
       <div className="notif-actions">
         <button
           type="submit"
-          className="button button-small button-primary"
+          className={buttonVariants({ variant: "default", size: "sm" })}
           disabled={blocked}
         >
           {busy ? "Adding…" : "Add route"}
         </button>
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           onClick={onCancel}
           disabled={busy}
         >

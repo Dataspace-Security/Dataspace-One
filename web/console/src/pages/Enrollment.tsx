@@ -9,6 +9,8 @@ import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
 import { AgentInstall } from "../components/AgentInstall";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 export function Enrollment({
   session,
@@ -124,10 +126,9 @@ export function Enrollment({
           >
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="label">Label</label>
-              <input
+              <Input
                 id="label"
                 name="label"
-                className="input"
                 placeholder="Finance laptops"
                 required
                 // Not only "required": a label of spaces passes that and is
@@ -139,10 +140,9 @@ export function Enrollment({
             </div>
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="max_uses">Max uses</label>
-              <input
+              <Input
                 id="max_uses"
                 name="max_uses"
-                className="input"
                 type="number"
                 min={0}
                 max={1000000}
@@ -155,10 +155,9 @@ export function Enrollment({
             </div>
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="expires_in_days">Expires in (days)</label>
-              <input
+              <Input
                 id="expires_in_days"
                 name="expires_in_days"
-                className="input"
                 type="number"
                 min={1}
                 max={90}
@@ -167,7 +166,7 @@ export function Enrollment({
               />
             </div>
             <button
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               type="submit"
               disabled={busy}
             >
@@ -207,9 +206,8 @@ export function Enrollment({
             </div>
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="new-group">Or make a new group</label>
-              <input
+              <Input
                 id="new-group"
-                className="input"
                 placeholder="branch-laptops"
                 value={newGroupName}
                 onChange={(e) => setNewGroupName(e.target.value)}
@@ -217,7 +215,7 @@ export function Enrollment({
             </div>
             <button
               type="button"
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               onClick={addGroup}
               disabled={creatingGroup || !newGroupName.trim()}
             >

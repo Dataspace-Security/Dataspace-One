@@ -26,6 +26,10 @@ import {
 } from "../../lib/patch";
 import { FLEET_RINGS, patchLiveApi } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   ConfirmReason,
   EmptyState,
@@ -85,7 +89,7 @@ export function DeploymentsPanel({
         </div>
         {isAdmin ? (
           <div>
-            <button className="button" onClick={() => setCreating((v) => !v)}>
+            <button className={buttonVariants({ variant: "outline" })} onClick={() => setCreating((v) => !v)}>
               {creating ? "Close form" : "New deployment"}
             </button>
           </div>
@@ -162,7 +166,7 @@ export function DeploymentsPanel({
                   </td>
                   <td data-label="Details">
                     <button
-                      className="button button-small"
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
                       onClick={() =>
                         setSelected(
                           selected === d.deployment_id
@@ -565,9 +569,8 @@ function InstallStaged({
         {scopeKind === "ring" ? (
           <div className="field">
             <label htmlFor="install-ring">Ring number (1 is the first)</label>
-            <input
+            <Input
               id="install-ring"
-              className="input"
               type="number"
               min={1}
               max={Math.max(1, deployment.rings.length)}
@@ -581,9 +584,8 @@ function InstallStaged({
             <label htmlFor="install-devices">
               Endpoint ids (separated by commas or spaces)
             </label>
-            <input
+            <Input
               id="install-devices"
-              className="input"
               value={devices}
               onChange={(e) => setDevices(e.target.value)}
             />
@@ -601,9 +603,8 @@ function InstallStaged({
         ) : null}
         <div className="field">
           <label htmlFor="install-reason">Reason</label>
-          <input
+          <Input
             id="install-reason"
-            className="input"
             required
             value={reason}
             onChange={(e) => setReason(e.target.value)}
@@ -612,7 +613,7 @@ function InstallStaged({
         </div>
         <button
           type="submit"
-          className="button button-primary"
+          className={buttonVariants({ variant: "default" })}
           disabled={busy || !scopeReady || !reason.trim()}
         >
           {busy ? "Requesting…" : "Install staged now"}
@@ -726,65 +727,80 @@ function CreateDeployment({
       </div>
       <div className="field">
         <label htmlFor="dep-name">Name</label>
-        <input
+        <Input
           id="dep-name"
-          className="input"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
       </div>
       <div className="field">
         <label htmlFor="dep-op">Operation</label>
-        <select
-          id="dep-op"
-          className="select"
+        <Select
           value={operation}
-          onChange={(e) => setOperation(e.target.value)}
+          onValueChange={(v) => setOperation(v)}
         >
-          <option value="install">Install</option>
-          <option value="rollback">Roll back (admin only)</option>
-        </select>
+          <SelectTrigger id="dep-op">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="install">
+              Install
+            </SelectItem>
+            <SelectItem value="rollback">
+              Roll back (admin only)
+            </SelectItem>
+          </SelectContent>
+        </Select>
       </div>
       <div className="field">
         <label htmlFor="dep-ringmode">Rings</label>
-        <select
-          id="dep-ringmode"
-          className="select"
+        <Select
           value={ringMode}
-          onChange={(e) => setRingMode(e.target.value as "fleet" | "groups")}
+          onValueChange={(v) => setRingMode(v as "fleet" | "groups")}
         >
-          <option value="fleet">Fleet rings: {FLEET_RINGS.join(", ")}</option>
-          <option value="groups">Named rings of device groups</option>
-        </select>
+          <SelectTrigger id="dep-ringmode">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="fleet">
+              Fleet rings: {FLEET_RINGS.join(", ")}
+            </SelectItem>
+            <SelectItem value="groups">
+              Named rings of device groups
+            </SelectItem>
+          </SelectContent>
+        </Select>
       </div>
       {fleet ? (
         <div className="field">
           <label htmlFor="dep-speed">Speed</label>
-          <select
-            id="dep-speed"
-            className="select"
+          <Select
             value={speed}
-            onChange={(e) => setSpeed(e.target.value)}
+            onValueChange={(v) => setSpeed(v)}
           >
-            <option value="standard">
-              Standard: a day in each ring, widens when 90% installed
-            </option>
-            <option value="cautious">
-              Cautious: same gates, a person widens every ring
-            </option>
-            <option value="emergency">
-              Emergency: no ring waits, still halts on failures
-            </option>
-          </select>
+            <SelectTrigger id="dep-speed">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="standard">
+                Standard: a day in each ring, widens when 90% installed
+              </SelectItem>
+              <SelectItem value="cautious">
+                Cautious: same gates, a person widens every ring
+              </SelectItem>
+              <SelectItem value="emergency">
+                Emergency: no ring waits, still halts on failures
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       ) : (
         <div className="field">
           <label htmlFor="dep-rings">
             Rings: one per line, as name: group, group
           </label>
-          <textarea
+          <Textarea
             id="dep-rings"
-            className="input"
             rows={3}
             value={ringsText}
             onChange={(e) => setRingsText(e.target.value)}
@@ -797,9 +813,8 @@ function CreateDeployment({
           Install deadline
           {needsDeadline ? " (required when users may defer)" : ""}
         </label>
-        <input
+        <Input
           id="dep-deadline"
-          className="input"
           type="datetime-local"
           value={deadline}
           onChange={(e) => setDeadline(e.target.value)}
@@ -807,9 +822,8 @@ function CreateDeployment({
       </div>
       <div className="field">
         <label htmlFor="dep-ws">Maintenance window start (UTC, HH:MM)</label>
-        <input
+        <Input
           id="dep-ws"
-          className="input"
           type="time"
           value={windowStart}
           onChange={(e) => setWindowStart(e.target.value)}
@@ -817,9 +831,8 @@ function CreateDeployment({
       </div>
       <div className="field">
         <label htmlFor="dep-we">Maintenance window end (UTC, HH:MM)</label>
-        <input
+        <Input
           id="dep-we"
-          className="input"
           type="time"
           value={windowEnd}
           onChange={(e) => setWindowEnd(e.target.value)}
@@ -827,24 +840,32 @@ function CreateDeployment({
       </div>
       <div className="field">
         <label htmlFor="dep-reboot">Reboot policy</label>
-        <select
-          id="dep-reboot"
-          className="select"
+        <Select
           value={rebootPolicy}
-          onChange={(e) => setRebootPolicy(e.target.value)}
+          onValueChange={(v) => setRebootPolicy(v)}
         >
-          <option value="never">Never reboot</option>
-          <option value="in_window">Reboot inside the window</option>
-          <option value="at_deadline">Reboot at the deadline</option>
-        </select>
+          <SelectTrigger id="dep-reboot">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="never">
+              Never reboot
+            </SelectItem>
+            <SelectItem value="in_window">
+              Reboot inside the window
+            </SelectItem>
+            <SelectItem value="at_deadline">
+              Reboot at the deadline
+            </SelectItem>
+          </SelectContent>
+        </Select>
       </div>
       <div className="field">
         <label htmlFor="dep-bw">
           Download bandwidth limit (kbps, 0 = none)
         </label>
-        <input
+        <Input
           id="dep-bw"
-          className="input"
           type="number"
           min={0}
           value={bandwidth}
@@ -855,9 +876,8 @@ function CreateDeployment({
         <label htmlFor="dep-defer">
           Longest single postponement (minutes, 5 to 10080)
         </label>
-        <input
+        <Input
           id="dep-defer"
-          className="input"
           type="number"
           min={5}
           max={10080}
@@ -897,9 +917,8 @@ function CreateDeployment({
           <label htmlFor="dep-just">
             Justification (required for a rollback)
           </label>
-          <input
+          <Input
             id="dep-just"
-            className="input"
             value={justification}
             onChange={(e) => setJustification(e.target.value)}
           />
@@ -907,7 +926,7 @@ function CreateDeployment({
       ) : null}
       <button
         type="submit"
-        className="button button-primary"
+        className={buttonVariants({ variant: "default" })}
         disabled={busy || !ready}
       >
         {busy ? "Creating…" : "Create deployment"}

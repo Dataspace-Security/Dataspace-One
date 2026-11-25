@@ -17,6 +17,7 @@ import {
 import { RUNG_INFO, rungOf } from "../lib/modeLadder";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice } from "../components/ui";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * The Channels view on Policies: one row per channel, one column per
@@ -120,7 +121,7 @@ export function PolicyChannels({
                         {n > 0 ? (
                           <button
                             type="button"
-                            className="link-button"
+                            className={buttonVariants({ variant: "link" })}
                             aria-pressed={isOpen}
                             aria-label={`${row.label}, ${SETTING_LABELS[s]}: ${n} ${n === 1 ? "policy" : "policies"}`}
                             onClick={() =>
@@ -178,7 +179,7 @@ export function PolicyChannels({
                   {canEdit && policy ? (
                     <button
                       type="button"
-                      className="button button-small"
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
                       onClick={() => onOpen(policy)}
                     >
                       Open

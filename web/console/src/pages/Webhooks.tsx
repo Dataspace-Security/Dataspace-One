@@ -4,6 +4,9 @@ import { api, type WebhookDelivery, type WebhookEndpoint } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Chip, EmptyState, Loading, Notice } from "../components/ui";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   canAddEndpoint,
   canRetry,
@@ -238,7 +241,7 @@ export function WebhooksSection({
           <h2 className="card-title">Webhook endpoints</h2>
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             aria-expanded={adding}
             onClick={() => setAdding((v) => !v)}
           >
@@ -256,7 +259,7 @@ export function WebhooksSection({
           >
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="hook-url">URL</label>
-              <input
+              <Input
                 id="hook-url"
                 className="input mono"
                 type="url"
@@ -288,14 +291,14 @@ export function WebhooksSection({
             <div className="hooks-actions">
               <button
                 type="submit"
-                className="button button-primary"
+                className={buttonVariants({ variant: "default" })}
                 disabled={!canAdd}
               >
                 {busy === "add" ? "Adding…" : "Add and send test"}
               </button>
               <button
                 type="button"
-                className="button"
+                className={buttonVariants({ variant: "outline" })}
                 onClick={() => setAdding(false)}
               >
                 Cancel
@@ -311,7 +314,7 @@ export function WebhooksSection({
               <code className="hooks-code">{secret.value}</code>
               <button
                 type="button"
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 onClick={() => void copy()}
               >
                 {copied ? (
@@ -323,7 +326,7 @@ export function WebhooksSection({
               </button>
               <button
                 type="button"
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 onClick={() => setSecret(undefined)}
               >
                 Done
@@ -405,7 +408,7 @@ export function WebhooksSection({
                       {canRetry(d) ? (
                         <button
                           type="button"
-                          className="button button-small"
+                          className={buttonVariants({ variant: "outline", size: "sm" })}
                           disabled={busy === "retry:" + d.id}
                           onClick={() => void retry(d)}
                         >
@@ -426,10 +429,10 @@ export function WebhooksSection({
 
 function Pill({ status, title }: { status: Status; title?: string }) {
   return (
-    <span className="badge" data-tone={status.tone} title={title}>
+    <Badge className="badge" data-tone={status.tone} title={title}>
       <span className="badge-dot" aria-hidden="true" />
       {status.label}
-    </span>
+    </Badge>
   );
 }
 
@@ -470,7 +473,7 @@ function EndpointRow({
       <div className="hooks-actions">
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           onClick={onTest}
           disabled={busy !== undefined}
         >
@@ -478,7 +481,7 @@ function EndpointRow({
         </button>
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           onClick={onRotate}
           disabled={busy !== undefined}
         >
@@ -486,7 +489,7 @@ function EndpointRow({
         </button>
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           onClick={onToggle}
           disabled={busy !== undefined}
         >
@@ -498,7 +501,7 @@ function EndpointRow({
             <span>Deliveries to it stop at once.</span>
             <button
               type="button"
-              className="button button-small button-danger"
+              className={buttonVariants({ variant: "destructive", size: "sm" })}
               onClick={onRemove}
               disabled={busy !== undefined}
             >
@@ -506,7 +509,7 @@ function EndpointRow({
             </button>
             <button
               type="button"
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               onClick={onCancelRemove}
               disabled={busy !== undefined}
             >
@@ -516,7 +519,7 @@ function EndpointRow({
         ) : (
           <button
             type="button"
-            className="button button-small button-danger"
+            className={buttonVariants({ variant: "destructive", size: "sm" })}
             onClick={onAskRemove}
             disabled={busy !== undefined}
           >

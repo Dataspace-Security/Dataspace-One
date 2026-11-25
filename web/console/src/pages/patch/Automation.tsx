@@ -12,6 +12,9 @@ import {
 } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
 import { EmptyState, Notice } from "../../components/ui";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * Automation, on the Patches page (owners and admins): auto-approve rules,
@@ -117,7 +120,7 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
           </label>
           <button
             type="button"
-            className="button button-small button-danger"
+            className={buttonVariants({ variant: "destructive", size: "sm" })}
             disabled={busy}
             onClick={() => void run(() => patchLiveApi.deleteRule(r.id))}
           >
@@ -136,9 +139,8 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
         >
           <div className="field">
             <label htmlFor="rule-name">Name</label>
-            <input
+            <Input
               id="rule-name"
-              className="input"
               value={draft.name}
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
             />
@@ -193,9 +195,8 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
             <label htmlFor="rule-delay">
               Wait after the patch arrives (hours)
             </label>
-            <input
+            <Input
               id="rule-delay"
-              className="input"
               type="number"
               min={0}
               max={8760}
@@ -224,33 +225,38 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
           </div>
           <div className="field">
             <label htmlFor="rule-speed">Speed</label>
-            <select
-              id="rule-speed"
-              className="select"
+            <Select
               value={draft.speed}
-              onChange={(e) => setDraft({ ...draft, speed: e.target.value })}
+              onValueChange={(v) => setDraft({ ...draft, speed: v })}
             >
-              <option value="standard">
-                Standard: a day per ring, 90% installed to widen
-              </option>
-              <option value="cautious">
-                Cautious: a person widens every ring
-              </option>
-              <option value="emergency">Emergency: no ring waits</option>
-            </select>
+              <SelectTrigger id="rule-speed">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="standard">
+                  Standard: a day per ring, 90% installed to widen
+                </SelectItem>
+                <SelectItem value="cautious">
+                  Cautious: a person widens every ring
+                </SelectItem>
+                <SelectItem value="emergency">
+                  Emergency: no ring waits
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <p className="tile-note">Reads: {ruleSummary(draft)}.</p>
           <div className="chips">
             <button
               type="submit"
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               disabled={busy || !draft.name.trim()}
             >
               Save rule
             </button>
             <button
               type="button"
-              className="button"
+              className={buttonVariants({ variant: "outline" })}
               onClick={() => setDraft(undefined)}
             >
               Cancel
@@ -260,7 +266,7 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
       ) : (
         <button
           type="button"
-          className="button"
+          className={buttonVariants({ variant: "outline" })}
           onClick={() => setDraft({ ...EMPTY_RULE })}
         >
           Add a rule
@@ -320,22 +326,25 @@ function RebootCard() {
       ) : null}
       <div className="field">
         <label htmlFor="rb-mode">When a restart is needed</label>
-        <select
-          id="rb-mode"
-          className="select"
+        <Select
           value={r.mode}
-          onChange={(e) => set({ mode: e.target.value })}
+          onValueChange={(v) => set({ mode: v })}
         >
-          <option value="deferrable">
-            Ask the user; they may put it off, then it is forced
-          </option>
-          <option value="window">
-            Restart in the maintenance window, without asking
-          </option>
-          <option value="never">
-            Never restart on its own (show it as pending)
-          </option>
-        </select>
+          <SelectTrigger id="rb-mode">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="deferrable">
+              Ask the user; they may put it off, then it is forced
+            </SelectItem>
+            <SelectItem value="window">
+              Restart in the maintenance window, without asking
+            </SelectItem>
+            <SelectItem value="never">
+              Never restart on its own (show it as pending)
+            </SelectItem>
+          </SelectContent>
+        </Select>
       </div>
       {r.mode === "deferrable" ? (
         <>
@@ -343,9 +352,8 @@ function RebootCard() {
             <label htmlFor="rb-n">
               The user may put it off (times, 0 = no limit by count)
             </label>
-            <input
+            <Input
               id="rb-n"
-              className="input"
               type="number"
               min={0}
               max={20}
@@ -357,9 +365,8 @@ function RebootCard() {
             <label htmlFor="rb-h">
               for at most (hours, 0 = no limit by time)
             </label>
-            <input
+            <Input
               id="rb-h"
-              className="input"
               type="number"
               min={0}
               max={720}
@@ -369,9 +376,8 @@ function RebootCard() {
           </div>
           <div className="field">
             <label htmlFor="rb-step">One deferral lasts (minutes)</label>
-            <input
+            <Input
               id="rb-step"
-              className="input"
               type="number"
               min={5}
               max={1440}
@@ -390,9 +396,8 @@ function RebootCard() {
               Maintenance window start (UTC
               {r.mode === "deferrable" ? ", optional" : ""})
             </label>
-            <input
+            <Input
               id="rb-ws"
-              className="input"
               type="time"
               value={r.window_start}
               onChange={(e) => set({ window_start: e.target.value })}
@@ -400,9 +405,8 @@ function RebootCard() {
           </div>
           <div className="field">
             <label htmlFor="rb-we">Maintenance window end (UTC)</label>
-            <input
+            <Input
               id="rb-we"
-              className="input"
               type="time"
               value={r.window_end}
               onChange={(e) => set({ window_end: e.target.value })}
@@ -412,9 +416,8 @@ function RebootCard() {
             <label htmlFor="rb-cd">
               Countdown before a forced restart (minutes)
             </label>
-            <input
+            <Input
               id="rb-cd"
-              className="input"
               type="number"
               min={1}
               max={120}
@@ -426,7 +429,7 @@ function RebootCard() {
           </div>
         </>
       ) : null}
-      <button type="submit" className="button button-primary" disabled={busy}>
+      <button type="submit" className={buttonVariants({ variant: "default" })} disabled={busy}>
         {busy ? "Saving…" : "Save restart policy"}
       </button>
     </form>
@@ -487,13 +490,13 @@ function KEVCard({ onChanged }: { onChanged: () => void }) {
       {error ? <Notice>{error}</Notice> : null}
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       <div className="filters">
-        <input
+        <Input
           type="file"
           accept="application/json,.json"
           aria-label="KEV JSON file"
           onChange={(e) => setFile(e.target.files?.[0])}
         />
-        <button type="submit" className="button" disabled={busy || !file}>
+        <button type="submit" className={buttonVariants({ variant: "outline" })} disabled={busy || !file}>
           {busy ? "Importing…" : "Import"}
         </button>
       </div>

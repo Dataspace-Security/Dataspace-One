@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, type DataFlowEdge } from "../lib/api";
 import { absoluteTime, channelLabel, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { buttonVariants } from "@/components/ui/button";
 import {
   EmptyState,
   Loading,
@@ -49,7 +50,7 @@ export function DataFlow({
         title="Data flow"
         subtitle="Where labelled data actually moved -- by label, channel, and destination -- not just what happened on any one incident."
         actions={
-          <button className="button button-small" onClick={flow.reload}>
+          <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={flow.reload}>
             Refresh
           </button>
         }

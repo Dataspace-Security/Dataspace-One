@@ -8,6 +8,8 @@ import {
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 const PAGE = 100;
 
@@ -130,7 +132,7 @@ export function Audit({
         subtitle="Every administrative action, hash-chained in the order it happened. Append-only: the application role cannot update or delete a row."
         actions={
           <button
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={() => {
               // Both, not just the list: the chain statement names how many
               // entries it verified, and one left behind the list reads as
@@ -186,8 +188,7 @@ export function Audit({
 
           <label>
             <span className="tile-note">Who</span>
-            <input
-              className="input"
+            <Input
               placeholder="exact email"
               value={filters.actor ?? ""}
               onChange={(e) =>
@@ -282,7 +283,7 @@ export function Audit({
 
       {more ? (
         <button
-          className="button"
+          className={buttonVariants({ variant: "outline" })}
           style={{ marginTop: 12 }}
           onClick={loadMore}
           disabled={loadingMore}

@@ -3,6 +3,9 @@ import { X } from "lucide-react";
 import { absoluteTime } from "../../lib/format";
 import { useAsync } from "../../lib/useAsync";
 import { platformApi } from "../../lib/platformApi";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   buildPricing,
   effectivePerDevice,
@@ -93,7 +96,7 @@ export function TenantSheet({
           <span className="mono">{slug}</span>
           <button
             type="button"
-            className="button button-small button-icon"
+            className={buttonVariants({ variant: "outline", size: "icon-sm" })}
             onClick={onClose}
             aria-label="Close workspace panel"
           >
@@ -223,21 +226,27 @@ function Subscription({
         </div>
         <div className="field">
           <label htmlFor="sub-cycle">Billing cycle</label>
-          <select
-            id="sub-cycle"
-            className="select"
+          <Select
             value={cycle}
-            onChange={(e) => setCycle(e.target.value)}
+            onValueChange={(v) => setCycle(v)}
           >
-            <option value="monthly">monthly</option>
-            <option value="yearly">yearly</option>
-          </select>
+            <SelectTrigger id="sub-cycle">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="monthly">
+                monthly
+              </SelectItem>
+              <SelectItem value="yearly">
+                yearly
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         <div className="field">
           <label htmlFor="sub-seats">Device limit</label>
-          <input
+          <Input
             id="sub-seats"
-            className="input"
             inputMode="numeric"
             value={seats}
             onChange={(e) => setSeats(e.target.value)}
@@ -252,7 +261,7 @@ function Subscription({
       <div className="platform-actions">
         <button
           type="button"
-          className="button button-primary button-small"
+          className={buttonVariants({ variant: "default", size: "sm" })}
           disabled={busy || !changed || !seatsOk}
           onClick={() =>
             void act("Subscription saved.", () =>
@@ -321,9 +330,8 @@ function Pricing({
       <div className="platform-form-row">
         <div className="field">
           <label htmlFor="pr-monthly">Per device, billed monthly (₹)</label>
-          <input
+          <Input
             id="pr-monthly"
-            className="input"
             inputMode="decimal"
             value={form.monthly}
             placeholder={
@@ -336,9 +344,8 @@ function Pricing({
         </div>
         <div className="field">
           <label htmlFor="pr-yearly">Per device, billed yearly (₹)</label>
-          <input
+          <Input
             id="pr-yearly"
-            className="input"
             inputMode="decimal"
             value={form.yearly}
             placeholder={
@@ -364,9 +371,8 @@ function Pricing({
                 return (
                   <div className="field" key={key}>
                     <label htmlFor={`pr-${key}`}>{featureLabel(key)} (₹)</label>
-                    <input
+                    <Input
                       id={`pr-${key}`}
-                      className="input"
                       inputMode="decimal"
                       value={form.features[key] ?? ""}
                       placeholder={
@@ -393,9 +399,8 @@ function Pricing({
         <label htmlFor="pr-note">
           Note (private: contract reference, why the discount)
         </label>
-        <input
+        <Input
           id="pr-note"
-          className="input"
           maxLength={500}
           value={form.note}
           onChange={(e) => setForm({ ...form, note: e.target.value })}
@@ -404,7 +409,7 @@ function Pricing({
       <div className="platform-actions">
         <button
           type="button"
-          className="button button-primary button-small"
+          className={buttonVariants({ variant: "default", size: "sm" })}
           disabled={busy}
           onClick={save}
         >
@@ -412,7 +417,7 @@ function Pricing({
         </button>
         {t.negotiated ? (
           <ConfirmButton
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             label="Return to list prices"
             armedLabel="Confirm: list prices"
             disabled={busy}
@@ -511,7 +516,7 @@ function Residency({
       <div className="platform-form-row">
         <div className="field">
           <label htmlFor="res-region">Pinned region</label>
-          <input
+          <Input
             id="res-region"
             className="input mono"
             value={region}
@@ -523,7 +528,7 @@ function Residency({
       <div className="platform-actions">
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           disabled={busy || region === t.data_residency}
           onClick={() =>
             void act(
@@ -562,7 +567,7 @@ function Account({
         <div className="platform-actions">
           <button
             type="button"
-            className="button button-primary button-small"
+            className={buttonVariants({ variant: "default", size: "sm" })}
             disabled={busy}
             onClick={() =>
               void act("Workspace reinstated.", () =>
@@ -601,7 +606,7 @@ function Account({
           <div className="platform-actions">
             <button
               type="button"
-              className="button button-small button-danger"
+              className={buttonVariants({ variant: "destructive", size: "sm" })}
               disabled={busy}
               onClick={() =>
                 void act("Workspace suspended.", () =>
@@ -613,7 +618,7 @@ function Account({
             </button>
             <button
               type="button"
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               onClick={() => setConfirming(false)}
             >
               Cancel
@@ -624,7 +629,7 @@ function Account({
         <div className="platform-actions">
           <button
             type="button"
-            className="button button-small button-danger"
+            className={buttonVariants({ variant: "destructive", size: "sm" })}
             disabled={busy}
             onClick={() => setConfirming(true)}
           >
@@ -676,7 +681,7 @@ function Support({ t, busy }: { t: PlatformTenantDetail; busy: boolean }) {
         <div className="platform-actions">
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             disabled={busy}
             onClick={() => setAsking(true)}
           >

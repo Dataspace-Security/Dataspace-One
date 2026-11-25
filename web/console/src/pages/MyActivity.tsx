@@ -14,6 +14,7 @@ import {
 import { describeDetail } from "./Audit";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import { buttonVariants } from "@/components/ui/button";
 
 /** Plain-language outcome, not the raw verdict vocabulary an analyst reads
  *  elsewhere on this console. The person reading this page did not choose
@@ -123,7 +124,7 @@ export function MyActivity({
         subtitle={`Everything this console has recorded about ${session.email}'s own actions, and why -- nothing about anyone else.`}
         actions={
           <button
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={() => {
               activity.reload();
               audit.reload();
@@ -196,7 +197,7 @@ export function MyActivity({
       {canLoadMore ? (
         <div style={{ marginTop: 12 }}>
           <button
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={loadMore}
             disabled={loadingMore}
           >
@@ -254,7 +255,7 @@ export function MyActivity({
       {canLoadMoreAudit ? (
         <div style={{ marginTop: 12 }}>
           <button
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={loadMoreAudit}
             disabled={auditLoadingMore}
           >

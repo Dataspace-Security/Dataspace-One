@@ -10,6 +10,9 @@ import {
   type PlatformTenant,
 } from "../../lib/platform";
 import { EmptyState, LoadError, Loading, Notice } from "../../components/ui";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import { TenantSheet } from "./TenantSheet";
 
 /** Every workspace on the deployment, and the way into each one's controls. */
@@ -43,7 +46,7 @@ export function Tenants({ onSignedOut }: { onSignedOut: () => void }) {
   return (
     <section className="platform-section" aria-label="Workspaces">
       <div className="platform-toolbar">
-        <input
+        <Input
           className="input platform-search"
           type="search"
           placeholder="Search by name or identifier"
@@ -57,7 +60,7 @@ export function Tenants({ onSignedOut }: { onSignedOut: () => void }) {
         <span className="status-bar-grow" />
         <button
           type="button"
-          className="button button-primary button-small"
+          className={buttonVariants({ variant: "default", size: "sm" })}
           onClick={() => setCreating((c) => !c)}
         >
           <Plus size={14} strokeWidth={2.25} aria-hidden="true" /> New workspace
@@ -137,7 +140,7 @@ export function Tenants({ onSignedOut }: { onSignedOut: () => void }) {
                     <td>{t.users}</td>
                     <td>{planPrice(t)}</td>
                     <td>
-                      <span
+                      <Badge
                         className="badge"
                         data-tone={
                           status.tone === "bad"
@@ -149,7 +152,7 @@ export function Tenants({ onSignedOut }: { onSignedOut: () => void }) {
                       >
                         <span className="badge-dot" aria-hidden="true" />
                         {status.label}
-                      </span>
+                      </Badge>
                     </td>
                     <td className="muted" title={absoluteTime(t.created_at)}>
                       {relativeTime(t.created_at)}
@@ -213,9 +216,8 @@ function NewWorkspace({
       <div className="platform-form-row">
         <div className="field">
           <label htmlFor="new-name">Name</label>
-          <input
+          <Input
             id="new-name"
-            className="input"
             autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -223,7 +225,7 @@ function NewWorkspace({
         </div>
         <div className="field">
           <label htmlFor="new-slug">Identifier</label>
-          <input
+          <Input
             id="new-slug"
             className="input mono"
             value={slug}
@@ -239,14 +241,14 @@ function NewWorkspace({
       <div className="platform-actions">
         <button
           type="submit"
-          className="button button-primary button-small"
+          className={buttonVariants({ variant: "default", size: "sm" })}
           disabled={!valid || busy}
         >
           {busy ? "Creating…" : "Create workspace"}
         </button>
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           onClick={onCancel}
           disabled={busy}
         >

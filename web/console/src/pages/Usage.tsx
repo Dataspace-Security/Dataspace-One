@@ -24,6 +24,8 @@ import {
 } from "../lib/usage";
 import { Loading, Notice, PageHead, Segmented } from "../components/ui";
 import { humanize } from "../lib/format";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * Usage & quotas: what this workspace consumes against what the server allows.
@@ -105,7 +107,7 @@ export function Usage({
               options={RANGES}
             />
             <a
-              className="button"
+              className={buttonVariants({ variant: "outline" })}
               href={api.usageExportURL(days)}
               download={csvFilename(days)}
               onClick={() =>
@@ -376,10 +378,10 @@ function Quotas({ u }: { u: UsageReport }) {
                 {formatQuotaValue(q.peak, q.unit, "peak")}
               </td>
               <td>
-                <span className="badge" data-tone={quotaTone(q.state)}>
+                <Badge className="badge" data-tone={quotaTone(q.state)}>
                   <span className="badge-dot" aria-hidden="true" />
                   {STATE_LABELS[q.state]}
-                </span>
+                </Badge>
               </td>
             </tr>
           ))}

@@ -16,6 +16,9 @@ import {
   type StepType,
 } from "../lib/integrations";
 import { useAsync } from "../lib/useAsync";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   ConfirmButton,
   EmptyState,
@@ -165,7 +168,7 @@ export function Playbooks({
         </p>
         {isAdmin && !editing ? (
           <button
-            className="button button-primary"
+            className={buttonVariants({ variant: "default" })}
             onClick={() => {
               setResult(undefined);
               setEditing({ input: { ...EMPTY, steps: [blankStep("tag")] } });
@@ -238,7 +241,7 @@ export function Playbooks({
                   {isAdmin ? (
                     <td style={{ whiteSpace: "nowrap" }}>
                       <button
-                        className="button button-small"
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
                         onClick={() =>
                           setEditing({
                             id: p.id,
@@ -258,7 +261,7 @@ export function Playbooks({
                         Edit
                       </button>{" "}
                       <ConfirmButton
-                        className="button button-small button-danger"
+                        className={buttonVariants({ variant: "destructive", size: "sm" })}
                         label="Delete"
                         onConfirm={() => void remove(p)}
                       />
@@ -310,7 +313,7 @@ export function Playbooks({
                     </a>
                   </td>
                   <td>
-                    <span
+                    <Badge
                       className="badge"
                       data-tone={
                         r.status === "ok"
@@ -323,7 +326,7 @@ export function Playbooks({
                       }
                     >
                       {r.status}
-                    </span>
+                    </Badge>
                     <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
                       {(r.results ?? []).map((s, i) => (
                         <li key={i} className={s.ok ? "muted" : "attention"}>
@@ -389,9 +392,8 @@ function PlaybookForm({
       <div className="inline-form">
         <div className="field" style={{ margin: 0, flex: 1 }}>
           <label htmlFor="pb-name">Name</label>
-          <input
+          <Input
             id="pb-name"
-            className="input"
             value={value.name}
             maxLength={100}
             onChange={(e) => set({ name: e.target.value })}
@@ -432,9 +434,8 @@ function PlaybookForm({
         </div>
         <div className="field" style={{ margin: 0 }}>
           <label htmlFor="pb-risk">Risk at least</label>
-          <input
+          <Input
             id="pb-risk"
-            className="input"
             type="number"
             min={0}
             max={100}
@@ -496,7 +497,7 @@ function PlaybookForm({
               />
               <button
                 type="button"
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 disabled={value.steps.length <= 1}
                 onClick={() =>
                   set({ steps: value.steps.filter((_, j) => j !== i) })
@@ -514,19 +515,19 @@ function PlaybookForm({
       <div className="inline-form">
         <button
           type="button"
-          className="button"
+          className={buttonVariants({ variant: "outline" })}
           disabled={value.steps.length >= 10}
           onClick={() => set({ steps: [...value.steps, blankStep("notify")] })}
         >
           Add step
         </button>
         <span style={{ flex: 1 }} />
-        <button type="button" className="button" onClick={onCancel}>
+        <button type="button" className={buttonVariants({ variant: "outline" })} onClick={onCancel}>
           Cancel
         </button>
         <button
           type="button"
-          className="button button-primary"
+          className={buttonVariants({ variant: "default" })}
           disabled={busy || value.triggers.length === 0}
           onClick={onSave}
         >
@@ -604,8 +605,7 @@ function StepTarget({
       );
     case "tag":
       return (
-        <input
-          className="input"
+        <Input
           aria-label="Tag"
           placeholder="e.g. auto:usb"
           value={step.tag}

@@ -8,6 +8,9 @@ import {
 } from "../lib/customDetectors";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   EmptyState,
   Loading,
@@ -160,9 +163,8 @@ export function CustomDetectors({
           <div className="inline-form" style={{ alignItems: "flex-end" }}>
             <div className="field" style={{ margin: 0, flex: 1 }}>
               <label htmlFor="cd-name">Name</label>
-              <input
+              <Input
                 id="cd-name"
-                className="input"
                 value={form.name}
                 onChange={(e) => set("name", e.target.value)}
                 placeholder="Project Falcon (acquisition)"
@@ -171,9 +173,8 @@ export function CustomDetectors({
             </div>
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="cd-slug">Id used in policies</label>
-              <input
+              <Input
                 id="cd-slug"
-                className="input"
                 value={form.slug}
                 onChange={(e) => {
                   setSlugTouched(true);
@@ -203,9 +204,8 @@ export function CustomDetectors({
               <label htmlFor="cd-keywords">
                 Keywords or phrases — one per line
               </label>
-              <textarea
+              <Textarea
                 id="cd-keywords"
-                className="input"
                 rows={4}
                 value={form.keywords}
                 onChange={(e) => set("keywords", e.target.value)}
@@ -221,7 +221,7 @@ export function CustomDetectors({
           ) : (
             <div className="field">
               <label htmlFor="cd-pattern">Pattern (regular expression)</label>
-              <input
+              <Input
                 id="cd-pattern"
                 className="input mono"
                 value={form.pattern}
@@ -240,9 +240,8 @@ export function CustomDetectors({
               <label htmlFor="cd-context">
                 Words that usually appear nearby
               </label>
-              <input
+              <Input
                 id="cd-context"
-                className="input"
                 value={form.context}
                 onChange={(e) => set("context", e.target.value)}
                 placeholder="customer, account"
@@ -276,9 +275,8 @@ export function CustomDetectors({
 
           <div className="field" style={{ marginTop: 14 }}>
             <label htmlFor="cd-sample">Try it on sample text</label>
-            <textarea
+            <Textarea
               id="cd-sample"
-              className="input"
               rows={3}
               value={sample}
               onChange={(e) => {
@@ -293,14 +291,14 @@ export function CustomDetectors({
           <div className="billing-actions">
             <button
               type="button"
-              className="button"
+              className={buttonVariants({ variant: "outline" })}
               onClick={tryIt}
               disabled={busy || !sample.trim()}
             >
               Try it
             </button>
             <button
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               type="submit"
               disabled={busy}
             >
@@ -356,13 +354,13 @@ export function CustomDetectors({
                   {isAdmin ? (
                     <td>
                       <button
-                        className="button button-small"
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
                         onClick={() => edit(d)}
                       >
                         Edit
                       </button>{" "}
                       <ConfirmButton
-                        className="button button-small button-danger"
+                        className={buttonVariants({ variant: "destructive", size: "sm" })}
                         label="Delete"
                         onConfirm={() => remove(d.slug)}
                       />

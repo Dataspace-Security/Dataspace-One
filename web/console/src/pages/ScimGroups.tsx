@@ -13,6 +13,9 @@ import {
 } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { Chip, EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 type Message = { tone: "success" | "warning" | "error"; text: string };
 
@@ -159,7 +162,7 @@ export function ScimGroups({
         </p>
         <div className="field" style={{ margin: "10px 0 0" }}>
           <label htmlFor="scim-key">API key</label>
-          <input
+          <Input
             id="scim-key"
             className="input mono"
             type="password"
@@ -185,9 +188,8 @@ export function ScimGroups({
           <h2 className="card-title">New group</h2>
           <div className="field" style={{ margin: "10px 0" }}>
             <label htmlFor="group-name">Display name</label>
-            <input
+            <Input
               id="group-name"
-              className="input"
               value={newName}
               placeholder="Auditors"
               maxLength={200}
@@ -253,13 +255,13 @@ export function ScimGroups({
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <button
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               disabled={busy !== undefined || !newName.trim()}
               onClick={() => void create()}
             >
               {busy === "create" ? "Creating…" : "Create group"}
             </button>
-            <button className="button" onClick={() => setCreating(false)}>
+            <button className={buttonVariants({ variant: "outline" })} onClick={() => setCreating(false)}>
               Cancel
             </button>
           </div>
@@ -271,7 +273,7 @@ export function ScimGroups({
           <h2 className="card-title">Groups</h2>
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={() => setCreating((v) => !v)}
             disabled={!token}
           >
@@ -426,27 +428,27 @@ function GroupCard({
         <div
           style={{ marginTop: 4, display: "flex", flexWrap: "wrap", gap: 4 }}
         >
-          <span
+          <Badge
             className="badge"
             data-tone="neutral"
             title="The built-in role the group maps its members to; owner is granted in the console only."
           >
             <span className="badge-dot" aria-hidden="true" />
             role: {ext?.role || "—"}
-          </span>
-          <span
+          </Badge>
+          <Badge
             className="badge"
             data-tone="neutral"
             title="The custom role the group adds on top of the built-in one."
           >
             <span className="badge-dot" aria-hidden="true" />
             custom: {ext?.rbacRole || "—"}
-          </span>
-          <span className="badge" data-tone="info" title="The group's members.">
+          </Badge>
+          <Badge className="badge" data-tone="info" title="The group's members.">
             <span className="badge-dot" aria-hidden="true" />
             {(group.members ?? []).length} member
             {(group.members ?? []).length === 1 ? "" : "s"}
-          </span>
+          </Badge>
         </div>
         {!editing && currentMemberIds.length > 0 ? (
           <span
@@ -520,14 +522,14 @@ function GroupCard({
           {error ? <Notice tone="error">{error}</Notice> : null}
           <div style={{ display: "flex", gap: 8 }}>
             <button
-              className="button button-small button-primary"
+              className={buttonVariants({ variant: "default", size: "sm" })}
               disabled={busy || !dirty}
               onClick={() => void save()}
             >
               {busy ? "Saving…" : "Save"}
             </button>
             <button
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               onClick={() => setEditing(false)}
               disabled={busy}
             >
@@ -539,7 +541,7 @@ function GroupCard({
         <div className="hooks-actions">
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={() => setEditing(true)}
           >
             Edit
@@ -548,7 +550,7 @@ function GroupCard({
             <>
               <button
                 type="button"
-                className="button button-small button-danger"
+                className={buttonVariants({ variant: "destructive", size: "sm" })}
                 disabled={busy}
                 onClick={() => void del()}
               >
@@ -556,7 +558,7 @@ function GroupCard({
               </button>
               <button
                 type="button"
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 onClick={() => setConfirming(false)}
                 disabled={busy}
               >
@@ -566,7 +568,7 @@ function GroupCard({
           ) : (
             <button
               type="button"
-              className="button button-small button-danger"
+              className={buttonVariants({ variant: "destructive", size: "sm" })}
               onClick={() => setConfirming(true)}
             >
               <Trash2 size={14} aria-hidden="true" /> Delete

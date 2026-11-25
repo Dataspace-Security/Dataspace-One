@@ -39,6 +39,11 @@ import {
   Switch,
 } from "../components/ui";
 import { RunOutput } from "../components/ScriptRunOutput";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * Devices › Scripts: the workspace's script library, the editor, running a
@@ -155,7 +160,7 @@ export function Scripts({
           {canWrite && !editing ? (
             <div className="inline-form" style={{ marginBottom: 16 }}>
               <button
-                className="button button-primary"
+                className={buttonVariants({ variant: "default" })}
                 onClick={() => {
                   setNotice(undefined);
                   setRunning(undefined);
@@ -165,7 +170,7 @@ export function Scripts({
                 New script
               </button>
               <button
-                className="button"
+                className={buttonVariants({ variant: "outline" })}
                 onClick={() => {
                   setNotice(undefined);
                   setRunning(undefined);
@@ -252,7 +257,7 @@ export function Scripts({
                           {modesFor(s.kind).map((m) => (
                             <button
                               key={m}
-                              className="button button-small"
+                              className={buttonVariants({ variant: "outline", size: "sm" })}
                               disabled={Boolean(blocked)}
                               title={blocked}
                               onClick={() => {
@@ -265,7 +270,7 @@ export function Scripts({
                             </button>
                           ))}{" "}
                           <button
-                            className="button button-small"
+                            className={buttonVariants({ variant: "outline", size: "sm" })}
                             onClick={() => {
                               setNotice(undefined);
                               setRunning(undefined);
@@ -275,7 +280,7 @@ export function Scripts({
                             Edit
                           </button>{" "}
                           <ConfirmButton
-                            className="button button-small"
+                            className={buttonVariants({ variant: "outline", size: "sm" })}
                             label="Archive"
                             onConfirm={() => void archive(s)}
                           />
@@ -311,7 +316,7 @@ export function Scripts({
                       {t.description}
                     </div>
                     <button
-                      className="button button-small"
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
                       onClick={() => void addTemplate(t.key)}
                     >
                       Add to library
@@ -390,10 +395,10 @@ export function Scripts({
 
 export function TierBadge({ tier }: { tier: Tier }) {
   return (
-    <span className="badge" data-tone={tierTone(tier)} title={TIER_HELP[tier]}>
+    <Badge className="badge" data-tone={tierTone(tier)} title={TIER_HELP[tier]}>
       <span className="badge-dot" aria-hidden="true" />
       {TIER_LABEL[tier]}
-    </span>
+    </Badge>
   );
 }
 
@@ -503,9 +508,8 @@ function ScriptEditor({
       <div className="inline-form">
         <div className="field" style={{ margin: 0, flex: 1 }}>
           <label htmlFor="sc-name">Name</label>
-          <input
+          <Input
             id="sc-name"
-            className="input"
             maxLength={100}
             value={draft.name}
             onChange={(e) => set({ name: e.target.value })}
@@ -513,16 +517,25 @@ function ScriptEditor({
         </div>
         <div className="field" style={{ margin: 0 }}>
           <label htmlFor="sc-shell">Shell</label>
-          <select
-            id="sc-shell"
-            className="input"
+          <Select
             value={draft.shell}
-            onChange={(e) => set({ shell: e.target.value as Shell })}
+            onValueChange={(v) => set({ shell: v as Shell })}
           >
-            <option value="powershell">PowerShell (Windows)</option>
-            <option value="bash">bash (macOS, Linux)</option>
-            <option value="zsh">zsh (macOS)</option>
-          </select>
+            <SelectTrigger id="sc-shell">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="powershell">
+                PowerShell (Windows)
+              </SelectItem>
+              <SelectItem value="bash">
+                bash (macOS, Linux)
+              </SelectItem>
+              <SelectItem value="zsh">
+                zsh (macOS)
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         <div className="field" style={{ margin: 0 }}>
           <label htmlFor="sc-tier">Risk tier</label>
@@ -541,9 +554,8 @@ function ScriptEditor({
         </div>
         <div className="field" style={{ margin: 0 }}>
           <label htmlFor="sc-timeout">Timeout (seconds)</label>
-          <input
+          <Input
             id="sc-timeout"
-            className="input"
             type="number"
             min={5}
             max={3600}
@@ -555,9 +567,8 @@ function ScriptEditor({
       </div>
       <div className="field" style={{ marginTop: 12 }}>
         <label htmlFor="sc-desc">What it does</label>
-        <input
+        <Input
           id="sc-desc"
-          className="input"
           maxLength={1000}
           value={draft.description}
           onChange={(e) => set({ description: e.target.value })}
@@ -569,9 +580,9 @@ function ScriptEditor({
             ? "Detect — exit 0 when compliant, 1 when it needs fixing; change nothing"
             : "Script"}
         </label>
-        <textarea
+        <Textarea
           id="sc-body"
-          className="input mono"
+          className="mono"
           rows={pair ? 8 : 14}
           spellCheck={false}
           value={draft.body}
@@ -581,9 +592,9 @@ function ScriptEditor({
       {pair ? (
         <div className="field">
           <label htmlFor="sc-fix">Fix — runs only where detect exited 1</label>
-          <textarea
+          <Textarea
             id="sc-fix"
-            className="input mono"
+            className="mono"
             rows={8}
             spellCheck={false}
             value={draft.fix_body}
@@ -594,9 +605,8 @@ function ScriptEditor({
       {script ? (
         <div className="field">
           <label htmlFor="sc-note">What changed in this version</label>
-          <input
+          <Input
             id="sc-note"
-            className="input"
             maxLength={500}
             value={draft.note}
             onChange={(e) => set({ note: e.target.value })}
@@ -610,13 +620,13 @@ function ScriptEditor({
         </p>
       ) : null}
       <div className="inline-form" style={{ marginTop: 12 }}>
-        <button type="submit" className="button button-primary" disabled={busy}>
+        <button type="submit" className={buttonVariants({ variant: "default" })} disabled={busy}>
           {busy ? "Saving…" : "Save"}
         </button>
-        <button type="button" className="button" onClick={() => void check()}>
+        <button type="button" className={buttonVariants({ variant: "outline" })} onClick={() => void check()}>
           Check
         </button>
-        <button type="button" className="button" onClick={onCancel}>
+        <button type="button" className={buttonVariants({ variant: "outline" })} onClick={onCancel}>
           Cancel
         </button>
       </div>
@@ -717,9 +727,8 @@ function RunForm({
       <div className="inline-form">
         <div className="field" style={{ margin: 0, flex: 1 }}>
           <label htmlFor="run-filter">Devices</label>
-          <input
+          <Input
             id="run-filter"
-            className="input"
             placeholder="Filter by name"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
@@ -766,9 +775,8 @@ function RunForm({
       ) : null}
       <div className="field">
         <label htmlFor="run-reason">Reason (recorded in the audit log)</label>
-        <input
+        <Input
           id="run-reason"
-          className="input"
           maxLength={500}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
@@ -780,7 +788,7 @@ function RunForm({
         </p>
       ) : null}
       <div className="inline-form" style={{ marginTop: 12 }}>
-        <button type="submit" className="button button-primary" disabled={busy}>
+        <button type="submit" className={buttonVariants({ variant: "default" })} disabled={busy}>
           {busy
             ? "Sending…"
             : tier === "high"
@@ -789,7 +797,7 @@ function RunForm({
                 ? "Start dry run"
                 : "Run"}
         </button>
-        <button type="button" className="button" onClick={onCancel}>
+        <button type="button" className={buttonVariants({ variant: "outline" })} onClick={onCancel}>
           Cancel
         </button>
       </div>
@@ -842,9 +850,8 @@ function ScriptSettingsCard({
       <div className="inline-form">
         <div className="field" style={{ margin: 0 }}>
           <label htmlFor="sc-retention">Keep output for (days)</label>
-          <input
+          <Input
             id="sc-retention"
-            className="input"
             type="number"
             min={1}
             max={365}
@@ -856,7 +863,7 @@ function ScriptSettingsCard({
         </div>
         {isOwner && days !== settings.output_retention_days ? (
           <button
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={() => void save({ output_retention_days: days })}
           >
             Save

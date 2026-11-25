@@ -16,6 +16,9 @@ import {
 import { relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * Developers: programmatic access to this workspace.
@@ -147,7 +150,7 @@ function APIKeysCard({
         <h2 className="card-title">API keys</h2>
         <button
           type="button"
-          className="button button-small button-primary"
+          className={buttonVariants({ variant: "default", size: "sm" })}
           aria-expanded={creating}
           onClick={() => {
             setCreating(!creating);
@@ -163,9 +166,8 @@ function APIKeysCard({
           <div className="dev-create-row">
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="k-name">Name</label>
-              <input
+              <Input
                 id="k-name"
-                className="input"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="splunk-pull"
@@ -223,14 +225,14 @@ function APIKeysCard({
           <div className="dev-create-actions">
             <button
               type="submit"
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               disabled={busy || !canCreate(name, scopes)}
             >
               {busy ? "Creating…" : "Create key"}
             </button>
             <button
               type="button"
-              className="button"
+              className={buttonVariants({ variant: "outline" })}
               onClick={() => setCreating(false)}
               disabled={busy}
             >
@@ -288,10 +290,10 @@ function APIKeysCard({
                     </td>
                     <td className="muted">{relativeTime(k.last_used_at)}</td>
                     <td>
-                      <span className="badge" data-tone={exp.tone}>
+                      <Badge className="badge" data-tone={exp.tone}>
                         <span className="badge-dot" aria-hidden="true" />
                         {exp.label}
-                      </span>
+                      </Badge>
                     </td>
                     <td style={{ textAlign: "right" }}>
                       {confirm === k.id ? (
@@ -301,14 +303,14 @@ function APIKeysCard({
                           </span>
                           <button
                             type="button"
-                            className="button button-small button-danger"
+                            className={buttonVariants({ variant: "destructive", size: "sm" })}
                             onClick={() => revoke(k)}
                           >
                             Revoke
                           </button>
                           <button
                             type="button"
-                            className="button button-small"
+                            className={buttonVariants({ variant: "outline", size: "sm" })}
                             onClick={() => setConfirm(undefined)}
                           >
                             Keep
@@ -317,7 +319,7 @@ function APIKeysCard({
                       ) : !revoked ? (
                         <button
                           type="button"
-                          className="button button-small"
+                          className={buttonVariants({ variant: "outline", size: "sm" })}
                           onClick={() => setConfirm(k.id)}
                         >
                           Revoke…
@@ -366,7 +368,7 @@ function SecretPanel({
         <code className="secret dev-secret-code">{secret}</code>
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           onClick={() => void copy()}
         >
           {copied === "copied" ? (
@@ -380,7 +382,7 @@ function SecretPanel({
               ? "Could not copy"
               : "Copy"}
         </button>
-        <button type="button" className="button button-small" onClick={onDone}>
+        <button type="button" className={buttonVariants({ variant: "outline", size: "sm" })} onClick={onDone}>
           Done
         </button>
       </div>

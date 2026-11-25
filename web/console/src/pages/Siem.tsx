@@ -15,6 +15,9 @@ import {
   ConfirmButton,
 } from "../components/ui";
 import { PlanNotice } from "../components/PlanNotice";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * SIEM forwarding.
@@ -195,10 +198,9 @@ export function Siem({
             <div className="inline-form">
               <div className="field" style={{ margin: 0 }}>
                 <label htmlFor="siem-name">Name</label>
-                <input
+                <Input
                   id="siem-name"
                   name="name"
-                  className="input"
                   placeholder="soc-primary"
                   pattern="[a-z0-9][a-z0-9_\-]{1,62}"
                   title="Lowercase letters, digits, hyphen or underscore"
@@ -224,10 +226,9 @@ export function Siem({
                 <label htmlFor="siem-url">
                   {URL_KINDS.includes(kind) ? "URL" : "Address"}
                 </label>
-                <input
+                <Input
                   id="siem-url"
                   name="url"
-                  className="input"
                   placeholder={
                     kind === "splunk_hec"
                       ? "https://splunk.example.com:8088"
@@ -246,7 +247,7 @@ export function Siem({
               <div className="inline-form" style={{ marginTop: 12 }}>
                 <div className="field" style={{ margin: 0, flex: 1 }}>
                   <label htmlFor="siem-tenant">Directory (tenant) ID</label>
-                  <input
+                  <Input
                     id="siem-tenant"
                     name="tenant_id"
                     className="input mono"
@@ -256,7 +257,7 @@ export function Siem({
                 </div>
                 <div className="field" style={{ margin: 0, flex: 1 }}>
                   <label htmlFor="siem-client">Application (client) ID</label>
-                  <input
+                  <Input
                     id="siem-client"
                     name="client_id"
                     className="input mono"
@@ -266,7 +267,7 @@ export function Siem({
                 </div>
                 <div className="field" style={{ margin: 0, flex: 1 }}>
                   <label htmlFor="siem-dcr">DCR immutable ID</label>
-                  <input
+                  <Input
                     id="siem-dcr"
                     name="dcr_immutable_id"
                     className="input mono"
@@ -276,7 +277,7 @@ export function Siem({
                 </div>
                 <div className="field" style={{ margin: 0 }}>
                   <label htmlFor="siem-events-stream">Events stream</label>
-                  <input
+                  <Input
                     id="siem-events-stream"
                     name="events_stream"
                     className="input mono"
@@ -287,7 +288,7 @@ export function Siem({
                   <label htmlFor="siem-incidents-stream">
                     Incidents stream
                   </label>
-                  <input
+                  <Input
                     id="siem-incidents-stream"
                     name="incidents_stream"
                     className="input mono"
@@ -300,10 +301,9 @@ export function Siem({
             <div className="inline-form" style={{ marginTop: 12 }}>
               <div className="field" style={{ margin: 0 }}>
                 <label htmlFor="siem-min-risk">Minimum risk</label>
-                <input
+                <Input
                   id="siem-min-risk"
                   name="min_risk"
-                  className="input"
                   type="number"
                   min={0}
                   max={100}
@@ -314,10 +314,9 @@ export function Siem({
               {URL_KINDS.includes(kind) ? (
                 <div className="field" style={{ margin: 0, flex: 1 }}>
                   <label htmlFor="siem-secret">{secretField(kind).label}</label>
-                  <input
+                  <Input
                     id="siem-secret"
                     name="secret"
-                    className="input"
                     type="password"
                     autoComplete="new-password"
                     placeholder={secretField(kind).hint}
@@ -325,7 +324,7 @@ export function Siem({
                 </div>
               ) : null}
               <button
-                className="button button-primary"
+                className={buttonVariants({ variant: "default" })}
                 type="submit"
                 disabled={busy}
               >
@@ -389,14 +388,14 @@ export function Siem({
                     {isAdmin ? (
                       <td style={{ whiteSpace: "nowrap" }}>
                         <button
-                          className="button"
+                          className={buttonVariants({ variant: "outline" })}
                           onClick={() => test(d.name)}
                           disabled={testing === d.name}
                         >
                           {testing === d.name ? "Sending…" : "Send test"}
                         </button>{" "}
                         <ConfirmButton
-                          className="button button-danger"
+                          className={buttonVariants({ variant: "destructive" })}
                           label="Delete"
                           onConfirm={() => remove(d.name)}
                         />
@@ -424,10 +423,10 @@ function Health({ destination }: { destination: SIEMDestination }) {
   if (destination.last_error) {
     return (
       <>
-        <span className="badge" data-tone="critical">
+        <Badge className="badge" data-tone="critical">
           <span className="badge-dot" aria-hidden="true" />
           Failing
-        </span>
+        </Badge>
         <div
           className="tile-note"
           style={{ margin: 0 }}
@@ -448,10 +447,10 @@ function Health({ destination }: { destination: SIEMDestination }) {
   if (destination.last_ok_at) {
     return (
       <>
-        <span className="badge" data-tone="good">
+        <Badge className="badge" data-tone="good">
           <span className="badge-dot" aria-hidden="true" />
           Delivering
-        </span>
+        </Badge>
         <div
           className="tile-note"
           style={{ margin: 0 }}
@@ -464,10 +463,10 @@ function Health({ destination }: { destination: SIEMDestination }) {
   }
   return (
     <>
-      <span className="badge" data-tone="neutral">
+      <Badge className="badge" data-tone="neutral">
         <span className="badge-dot" aria-hidden="true" />
         Waiting
-      </span>
+      </Badge>
       <div className="tile-note" style={{ margin: 0 }}>
         nothing sent yet
       </div>

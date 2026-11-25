@@ -11,6 +11,8 @@ import { relativeTime } from "../lib/format";
 import { capLabel, cappedByPlan, daysLabel } from "../lib/reportPacks";
 import { useAsync } from "../lib/useAsync";
 import { Loading, LoadError, Notice, PageHead } from "../components/ui";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import { capNote } from "./Compliance";
 
 type Field = keyof RetentionWindows;
@@ -157,7 +159,7 @@ export function RetentionSettings({
                   <td>
                     {c.field && canEdit ? (
                       <>
-                        <input
+                        <Input
                           type="number"
                           min={c.min_days}
                           max={c.max_days}
@@ -204,9 +206,8 @@ export function RetentionSettings({
               <label htmlFor="retention-settings-reason">
                 Reason for the change (a second person approves it)
               </label>
-              <input
+              <Input
                 id="retention-settings-reason"
-                className="input"
                 value={reason}
                 maxLength={500}
                 onChange={(e) => setReason(e.target.value)}
@@ -223,7 +224,7 @@ export function RetentionSettings({
           {canEdit ? (
             <p>
               <button
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 onClick={save}
                 disabled={
                   saving ||
