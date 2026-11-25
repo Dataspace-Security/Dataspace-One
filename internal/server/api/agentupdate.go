@@ -175,6 +175,8 @@ func (s *Server) agentUpdateError(w http.ResponseWriter, r *http.Request, err er
 		writeError(w, r, http.StatusNotFound, "this server has no agent release with that version")
 	case errors.Is(err, store.ErrNoAgentUpdate):
 		writeError(w, r, http.StatusNotFound, "no such agent update is in progress")
+	case errors.Is(err, store.ErrStaleAgentUpdate):
+		writeError(w, r, http.StatusConflict, "the agent update moved on while this was being assessed; check its ring and promote again")
 	case errors.Is(err, agentupdate.ErrBadSpeed):
 		writeError(w, r, http.StatusBadRequest, err.Error())
 	case errors.Is(err, agentupdate.ErrDowngrade), errors.Is(err, agentupdate.ErrAlreadyEverywhere),

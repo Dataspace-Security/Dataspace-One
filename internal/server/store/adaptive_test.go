@@ -131,3 +131,65 @@ func TestAdaptiveRowsAreTenantScoped(t *testing.T) {
 		t.Errorf("prune = %d, %v", n, err)
 	}
 }
+
+// TestRepeatCandidatesDoNotCountPlaceholderActors: an erased person's events
+// all read "[erased]" for actor_user, and a tenant whose pseudonym key cannot
+// be resolved shows "User (hidden)". Neither is a person overriding a policy;
+// a threshold of them must not open a block against a label that names no
+// one, or a block on a person the tenant asked to be forgotten.
+func TestRepeatCandidatesDoNotCountPlaceholderActors(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "adaptive-placeholders")
+	now := time.Now()
+
+	pol, err := testDB.CreatePolicy(ctx, store.Policy{TenantID: tenant.ID, Name: "p", Enabled: true, Severity: "high", EvalOrder: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := testDB.EnrollDevice(ctx, store.Device{TenantID: tenant.ID, MachineID: "ph1", Hostname: "ph1", OS: "windows"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Justified overrides that would meet a threshold of 3 in the window,
+	// under each placeholder actor. A real actor on the same policy must not
+	// be affected: it is excluded only when it is a placeholder.
+	actors := map[string]string{
+		"real":  "real-actor",
+		"erased": store.ErasedPlaceholder,
+		"hidden": "User (hidden)",
+	}
+	overrides := map[string]int{"real": 3, "erased": 3, "hidden": 3}
+	for i := 0; i < 3; i++ {
+		for who, ref := range actors {
+			if _, err := testDB.IngestEvent(ctx, tenant.ID, store.IncomingEvent{
+				EventID: fmt.Sprintf("%s-%d", who, i), DeviceID: d.ID, OccurredAt: now.Add(-time.Duration(i+1) * time.Minute),
+				Channel: "usb", Operation: "create", ActorUser: ref, Verdict: "justify", PolicyID: &pol.ID,
+				Justification: "why", Matches: []byte(`{}`), DedupeKey: fmt.Sprintf("ph-%s-%d", who, i),
+			}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	// Threshold 3: the real actor alone qualifies, the placeholders must not.
+	got, err := testDB.RepeatCandidates(ctx, tenant.ID, 3, now)
+	if err != nil {
+		t.Fatalf("repeat candidates: %v", err)
+	}
+	byActor := map[string]int{}
+	for _, c := range got {
+		byActor[c.ActorUser] = c.Count
+	}
+	if n := byActor[actors["real"]]; n != overrides["real"] {
+		t.Errorf("the real actor's overrides did not count: candidates = %v", got)
+	}
+	if _, ok := byActor[store.ErasedPlaceholder]; ok {
+		t.Errorf("%s overrides counted: %d of them reached a threshold and would open a block naming nobody",
+			store.ErasedPlaceholder, byActor[store.ErasedPlaceholder])
+	}
+	if _, ok := byActor["User (hidden)"]; ok {
+		t.Errorf("%d hidden-placeholder overrides counted: it is not a person, and a block on it re-blocks whoever it stands for",
+			byActor["User (hidden)"])
+	}
+}

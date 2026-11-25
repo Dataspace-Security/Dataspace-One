@@ -79,6 +79,14 @@ type SubjectRecord struct {
 	// recorded for their mailbox -- a subset of Events, listed apart because
 	// they come from a different channel than the endpoint agent.
 	MailCheckEvents []Event `json:"mail_check_events"`
+	// CleanupTasks are the data-at-rest clean-up tasks (0111) whose owner is
+	// the person: owner_email is the matched account, owner_ref the device's
+	// reported owner. Both name them, so both are in the export.
+	CleanupTasks []SubjectCleanupTask `json:"cleanup_tasks"`
+	// RemoteSessions are the remote-connect sessions (0115) whose desktop
+	// account is the person's: local_user is the account whose helper
+	// answered the consent, as the kernel named it.
+	RemoteSessions []SubjectRemoteSession `json:"remote_sessions"`
 	// Erasures are earlier erasures of this identifier, found by its hash.
 	Erasures []SubjectErasure `json:"erasures"`
 
@@ -295,6 +303,12 @@ func (db *DB) FindSubjectData(ctx context.Context, tenantID uuid.UUID, identifie
 // reach.
 const erasedPlaceholder = "[erased]"
 
+// ErasedPlaceholder is the value EraseSubjectData writes into an identifying
+// free-text column. Exported so tests of the code that keys off that value
+// (e.g. the stricter-on-repeat count, which must not count it as a person)
+// can name it rather than copy the string.
+const ErasedPlaceholder = erasedPlaceholder
+
 // ErasedCounts is how many rows in each free-text column EraseSubjectData
 // touched -- returned to the caller so an admin sees exactly what erasure
 // did, not just that it ran.
@@ -317,6 +331,16 @@ type ErasedCounts struct {
 	// TamperReports: any report whose text names the person has the name
 	// replaced. Rare -- the agent writes these -- but not impossible.
 	TamperReports int `json:"tamper_reports"`
+	// CleanupTasks: a task whose owner is the person has its owner reference
+	// and matched email blanked, so the task stops naming them. The task
+	// itself (that a file exists and an action was asked) stays: it is about
+	// the file, not the person.
+	CleanupTasks int `json:"cleanup_tasks"`
+	// RemoteSessions: a session the person's desktop account answered has its
+	// local_user blanked. The rest of the session (who sent it, what was
+	// granted, when it ran) is the record of the technician's visit, not of
+	// the person at the screen, and stays.
+	RemoteSessions int `json:"remote_sessions"`
 }
 
 // EraseSubjectData redacts identifier out of every free-text column

@@ -9,6 +9,7 @@ package rollout
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -499,7 +500,14 @@ func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, err
 		// Cautious: every gate passed and a person widens it.
 		return a, nil
 	}
-	if _, err := s.db.AdvanceRollout(ctx, r.TenantID, r.ID, s.now()); err != nil {
+	// expectedRing is r.Ring: the ring the assessment above judged. A
+	// sibling promoter on another replica may have widened the row since;
+	// the advance then refuses and its evidence, not this late one's, is
+	// what the ring now rests on.
+	if _, err := s.db.AdvanceRollout(ctx, r.TenantID, r.ID, r.Ring, s.now()); err != nil {
+		if errors.Is(err, store.ErrStaleRollout) {
+			return a, nil
+		}
 		return a, fmt.Errorf("rollout: advance: %w", err)
 	}
 	if s.onAdvance != nil {
@@ -510,8 +518,9 @@ func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, err
 
 // Run promotes eligible rollouts until ctx ends.
 //
-// Safe on every replica: AdvanceRollout takes a row lock, so two promoters
-// cannot skip a ring between them.
+// Safe on every replica: AdvanceRollout takes a row lock and guards on the
+// ring the assessment was made on, so a promoter on one replica cannot widen
+// a ring its sibling on the other already moved past.
 func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 	if log == nil {
 		log = slog.Default()
