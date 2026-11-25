@@ -37,8 +37,11 @@ import { Card } from "@/components/ui/card";
  */
 export function CapabilitiesCard({
   onUnauthenticated,
+  onChanged,
 }: {
   onUnauthenticated: () => void;
+  /** A switch or its settings were saved (Remote connect's card listens). */
+  onChanged?: () => void;
 }) {
   const caps = useAsync(() => itOpsApi.capabilities(), [], {
     onUnauthenticated,
@@ -77,6 +80,7 @@ export function CapabilitiesCard({
             canChange={data.can_change}
             onSaved={(next, text) => {
               caps.reload();
+              onChanged?.();
               setMessage({ tone: "success", text });
               void next;
             }}
