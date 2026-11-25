@@ -25,6 +25,7 @@ import {
   lineDiff,
   nextVersion,
   pendingHeadline,
+  pendingHint,
   publishSentence,
   ruleText,
   scopesLine,
@@ -38,6 +39,7 @@ import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Hint } from "@/components/ui/hint";
 
 /*
  * Publishing, on the Policies page.
@@ -55,6 +57,11 @@ const errorText = (err: unknown, fallback: string) =>
   err instanceof Error ? err.message : fallback;
 
 /* --- The pending-changes bar --------------------------------------------- */
+
+/** ImpactPreview's own words: recent events, every enabled policy, nothing
+ *  sent to a device. */
+export const PREVIEW_HINT =
+  "Replays recent events against every enabled policy as saved now and counts what they would act on and newly block, without changing anything on a device.";
 
 export function PendingBar({
   pending,
@@ -89,15 +96,18 @@ export function PendingBar({
           {/* "Everything is live" is said once, by the rollout line above
               (C8); here a chip appears only when there is something to say. */}
           {allLive ? null : (
-            <Badge
-              className="badge"
-              data-tone={
-                scope.pending === null ? "neutral" : ready ? "warning" : "neutral"
-              }
-            >
-              <span className="badge-dot" aria-hidden="true" />
-              {pendingHeadline(scope)}
-            </Badge>
+            <Hint text={pendingHint(scope)}>
+              <Badge
+                className="badge cursor-help"
+                tabIndex={0}
+                data-tone={
+                  scope.pending === null ? "neutral" : ready ? "warning" : "neutral"
+                }
+              >
+                <span className="badge-dot" aria-hidden="true" />
+                {pendingHeadline(scope)}
+              </Badge>
+            </Hint>
           )}
           {ready && pending.changes.length > 0 ? (
             <span className="muted">{changeBreakdown(pending.changes)}</span>
@@ -117,19 +127,25 @@ export function PendingBar({
       </div>
       {pending.can_publish ? (
         <div className="publish-bar-actions">
-          <button
-            type="button"
-            className={buttonVariants({ variant: "outline" })}
-            onClick={onPreview}
-            disabled={previewBusy || pending.policy_count === 0}
-            title="Replay recent events against every enabled policy."
-          >
-            {previewBusy
-              ? "Simulating…"
-              : preview
-                ? "Preview again"
-                : "Preview effect"}
-          </button>
+          <Hint text={PREVIEW_HINT}>
+            <span
+              className="inline-flex"
+              tabIndex={previewBusy || pending.policy_count === 0 ? 0 : undefined}
+            >
+              <button
+                type="button"
+                className={buttonVariants({ variant: "outline" })}
+                onClick={onPreview}
+                disabled={previewBusy || pending.policy_count === 0}
+              >
+                {previewBusy
+                  ? "Simulating…"
+                  : preview
+                    ? "Preview again"
+                    : "Preview effect"}
+              </button>
+            </span>
+          </Hint>
           {/* The wrapper carries the tooltip: a disabled button takes no
               pointer events or focus, so the wrapper is what hovers and what
               a keyboard user tabs to while there is nothing to publish. */}

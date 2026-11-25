@@ -8,7 +8,15 @@ import { useAsync } from "../lib/useAsync";
 import { ConfirmReason, Notice } from "./ui";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Hint } from "@/components/ui/hint";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
+
+/** The buttons' tooltips (handleSetEnforcement): engaging needs a reason and
+ *  can be put behind a second approver; releasing never can. */
+export const ENGAGE_HINT =
+  "Asks you for a reason, then every agent in this workspace stops blocking on its next heartbeat and keeps reporting, unless your workspace first sends it to a second approver.";
+export const RELEASE_HINT =
+  "Every agent in this workspace applies its policies' verdicts again from its next heartbeat; releasing never waits for a second approver.";
 
 /**
  * The emergency stop: the tenant-wide kill switch (ADR-0004 §4), in one place.
@@ -101,14 +109,16 @@ export function EmergencyStop({
         {error ? <Notice>{error}</Notice> : null}
         {notice ? <Notice tone="success">{notice}</Notice> : null}
         {isAdmin ? (
-          <Button variant="default"
-            type="button"
-            style={{ marginTop: 12 }}
-            onClick={() => set(false, "")}
-            disabled={busy}
-          >
-            {busy ? "Releasing…" : "Release emergency stop"}
-          </Button>
+          <Hint text={RELEASE_HINT}>
+            <Button variant="default"
+              type="button"
+              style={{ marginTop: 12 }}
+              onClick={() => set(false, "")}
+              disabled={busy}
+            >
+              {busy ? "Releasing…" : "Release emergency stop"}
+            </Button>
+          </Hint>
         ) : (
           <p className="text-xs text-muted-foreground mt-1.5">An owner or admin can release it here.</p>
         )}
@@ -135,16 +145,17 @@ export function EmergencyStop({
           agents keep reporting.
         </span>
         {isAdmin && !confirming ? (
-          <Button variant="destructive-outline" size="sm"
-            type="button"
-            title="Opens a confirmation that asks for a reason; nothing stops until you confirm."
-            onClick={() => {
-              setConfirming(true);
-              setNotice(undefined);
-            }}
-          >
-            Engage emergency stop…
-          </Button>
+          <Hint text={ENGAGE_HINT}>
+            <Button variant="destructive-outline" size="sm"
+              type="button"
+              onClick={() => {
+                setConfirming(true);
+                setNotice(undefined);
+              }}
+            >
+              Engage emergency stop…
+            </Button>
+          </Hint>
         ) : null}
       </div>
       {notice ? <Notice tone="success">{notice}</Notice> : null}

@@ -18,6 +18,7 @@ import {
   type PolicyInput,
   type PolicyStage,
 } from "./api";
+import { absoluteTime } from "./format";
 import {
   ENFORCEMENT,
   OSES,
@@ -42,6 +43,10 @@ export interface DeviceRule {
   action: DeviceAction;
   device_group?: string;
   message?: string;
+  /** When the rule stops applying, RFC 3339; absent means never. Compiled
+   *  into the rule's match, so each device stops applying it at that moment
+   *  by its own clock, with no publish in between (policy.Condition.Before). */
+  expires_at?: string;
 }
 
 /** One row of GET /api/v1/device-control/rules. */
@@ -122,6 +127,71 @@ export const CLASSES: readonly ClassOption[] = [
   },
 ];
 
+/* --- Expiry ------------------------------------------------------------------- */
+
+/** "keep" is an edited rule's own end date, left as it is. */
+export type ExpiryChoice = "none" | "1d" | "7d" | "30d" | "keep";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The end dates a rule can be given, counted from when it is saved. */
+export const EXPIRY_CHOICES: readonly {
+  value: Exclude<ExpiryChoice, "keep">;
+  label: string;
+  ms?: number;
+}[] = [
+  { value: "none", label: "No expiry" },
+  { value: "1d", label: "1 day", ms: DAY_MS },
+  { value: "7d", label: "7 days", ms: 7 * DAY_MS },
+  { value: "30d", label: "30 days", ms: 30 * DAY_MS },
+];
+
+export const EXPIRY_HINT =
+  "Counted from when you save the rule; at that moment each device stops applying it by its own clock, with no publish needed, and an agent too old to read an expiry never applies the rule at all.";
+
+/** The end date a form gives its rule, or undefined for none. */
+export function expiresAt(f: DeviceRuleForm, now: Date): string | undefined {
+  if (f.expiry === "keep") return f.expiresAt || undefined;
+  const c = EXPIRY_CHOICES.find((x) => x.value === f.expiry);
+  if (!c?.ms) return undefined;
+  return new Date(now.getTime() + c.ms).toISOString();
+}
+
+/** Whether a rule's end date has passed. */
+export function isExpired(r: DeviceRule, now: Date): boolean {
+  if (!r.expires_at) return false;
+  const t = new Date(r.expires_at).getTime();
+  return !Number.isNaN(t) && t <= now.getTime();
+}
+
+/** "Expires <time>", "Expired <time>: devices no longer apply it", or "". */
+export function describeExpiryAt(iso: string | undefined, now: Date): string {
+  if (!iso) return "";
+  const when = absoluteTime(iso);
+  const t = new Date(iso).getTime();
+  return !Number.isNaN(t) && t <= now.getTime()
+    ? `Expired ${when}: devices no longer apply it`
+    : `Expires ${when}`;
+}
+
+export function describeExpiry(r: DeviceRule, now: Date): string {
+  return describeExpiryAt(r.expires_at, now);
+}
+
+/** What a new rule does in its stage before it is moved on; "" in Enforce.
+ *  An Allow exempts devices only while it enforces
+ *  (internal/policy/devicecontrol.go, ApplyDeviceControlOrder). */
+export function stageNote(stage: PolicyStage): string {
+  switch (stage) {
+    case "simulate":
+      return " In Simulate it records what it would do and stops nothing, and an Allow exempts no device from the rules below it until it is in Enforce.";
+    case "notify":
+      return " In Notify it warns the person and stops nothing, and an Allow exempts no device from the rules below it until it is in Enforce.";
+    default:
+      return "";
+  }
+}
+
 /* --- The form ---------------------------------------------------------------- */
 
 export interface DeviceRuleForm {
@@ -135,6 +205,12 @@ export interface DeviceRuleForm {
   /** "" for every device. */
   group: string;
   message: string;
+  expiry: ExpiryChoice;
+  /** The rule's own end date when expiry is "keep". */
+  expiresAt: string;
+  /** The stage a new rule is created in. An edit leaves the stage alone:
+   *  it is changed from the list. */
+  stage: PolicyStage;
 }
 
 export function emptyForm(): DeviceRuleForm {
@@ -148,6 +224,9 @@ export function emptyForm(): DeviceRuleForm {
     action: "read_only",
     group: "",
     message: "",
+    expiry: "none",
+    expiresAt: "",
+    stage: "simulate",
   };
 }
 
@@ -163,6 +242,8 @@ export function formFromRule(name: string, r: DeviceRule): DeviceRuleForm {
     action: r.action,
     group: r.device_group ?? "",
     message: r.message ?? "",
+    expiry: r.expires_at ? "keep" : "none",
+    expiresAt: r.expires_at ?? "",
   };
 }
 
@@ -212,7 +293,7 @@ export function validateForm(f: DeviceRuleForm): FormErrors {
   return e;
 }
 
-export function toRule(f: DeviceRuleForm): DeviceRule {
+export function toRule(f: DeviceRuleForm, now: Date = new Date()): DeviceRule {
   const match: DeviceRule["match"] = { kind: f.kind };
   if (f.kind === "class") match.class = f.cls;
   if (f.kind === "vid_pid") {
@@ -223,6 +304,8 @@ export function toRule(f: DeviceRuleForm): DeviceRule {
   const rule: DeviceRule = { match, action: f.action };
   if (f.group) rule.device_group = f.group;
   if (f.message.trim()) rule.message = f.message.trim();
+  const until = expiresAt(f, now);
+  if (until) rule.expires_at = until;
   return rule;
 }
 
@@ -235,8 +318,9 @@ export function toPolicyInput(
   f: DeviceRuleForm,
   evalOrder: number,
   enabled: boolean,
+  now: Date = new Date(),
 ): PolicyInput {
-  const rule = toRule(f);
+  const rule = toRule(f, now);
   return {
     name: f.name.trim(),
     severity: rule.action === "allow" ? "low" : "medium",
@@ -330,12 +414,15 @@ export function moveRule(
 export function shadowedBy(
   rules: readonly DeviceControlRule[],
   index: number,
+  now: Date = new Date(),
 ): DeviceControlRule | undefined {
   const later = rules[index];
   if (!later) return undefined;
   for (let i = 0; i < index; i++) {
     const r = rules[i];
     if (!r || !r.enabled || r.stage !== "enforce") continue;
+    // An expired rule is about no device any more, so it hides nothing.
+    if (isExpired(r.rule, now)) continue;
     if (covers(r.rule, later.rule)) return r;
   }
   return undefined;
@@ -404,7 +491,7 @@ export function enforcedOn(r: DeviceRule): Record<OS, Enforced> {
   return out;
 }
 
-/* --- "Allow this device" from an event --------------------------------------- */
+/* --- "Allow this USB device" from an event ----------------------------------- */
 
 /**
  * The serial an event's device can be allowed by, or undefined. Only a USB
@@ -421,14 +508,28 @@ export function allowableSerial(e: EventRow): string | undefined {
 }
 
 /** The Device control link that opens a prefilled Allow rule for the event's
- *  device, or undefined when it has no serial to allow. */
+ *  USB device, or undefined when it has no serial to allow. It carries the
+ *  group of the computer the event came from and the policy that decided the
+ *  event, so the rule can start scoped to that group and in that policy's
+ *  stage (prefillFromQuery). */
 export function allowSerialHref(e: EventRow): string | undefined {
   const serial = allowableSerial(e);
   if (!serial) return undefined;
   const q = new URLSearchParams({ allow_serial: serial });
   if (e.destination_vid) q.set("vid", e.destination_vid);
   if (e.destination_pid) q.set("pid", e.destination_pid);
+  if (e.device_group_id) q.set("group", e.device_group_id);
+  if (e.policy_id) q.set("policy", e.policy_id);
   return `/device-control?${q.toString()}`;
+}
+
+/** The link's one-sentence tooltip, true to where the rule's scope will
+ *  start. */
+export function allowLinkHint(e: EventRow): string {
+  const scope = e.device_group_id
+    ? "scoped to this computer's device group"
+    : "applying to all devices, as this computer is in no device group";
+  return `Opens a new Allow rule for this USB stick's serial on Device control, ${scope}; nothing is saved until you add it.`;
 }
 
 /** The form a link from allowSerialHref opens, or undefined for any other
@@ -442,9 +543,53 @@ export function formFromQuery(search: string): DeviceRuleForm | undefined {
   const model = vid ? (pid ? ` (${vid}:${pid})` : ` (${vid})`) : "";
   return {
     ...emptyForm(),
-    name: `Allow device ${serial}${model}`.slice(0, 200),
+    name: `Allow USB device ${serial}${model}`.slice(0, 200),
     kind: "serial",
     serial,
     action: "allow",
   };
+}
+
+/** A prefilled Allow rule, and where its scope and stage came from. */
+export interface AllowPrefill {
+  form: DeviceRuleForm;
+  /** The group came from the event's computer. False: it is in no group
+   *  (or one since deleted), so the rule applies to every device. */
+  groupFromDevice: boolean;
+  /** The device rule that decided the event, whose stage the new rule
+   *  starts in; undefined when no device rule did, and it starts in
+   *  Simulate. */
+  stageFrom?: DeviceControlRule;
+}
+
+/**
+ * The form an "Allow this USB device" link opens, once the page has the
+ * rules and groups to read it against:
+ *
+ *  - Applies to: the group of the computer the event came from, when it is
+ *    one of this workspace's groups, else every device.
+ *  - Stage: the stage of the device rule that decided the event. An Allow
+ *    only takes the device away from the rules below it while it enforces
+ *    (internal/policy/devicecontrol.go), so one created in Simulate beside
+ *    an enforcing Block would do nothing; created in the Block's own stage
+ *    it takes effect at the next publish. Simulate when no device rule
+ *    decided the event.
+ */
+export function prefillFromQuery(
+  search: string,
+  rules: readonly DeviceControlRule[],
+  groupIds: readonly string[],
+): AllowPrefill | undefined {
+  const form = formFromQuery(search);
+  if (!form) return undefined;
+  const q = new URLSearchParams(search);
+  const group = q.get("group") ?? "";
+  const groupFromDevice = group !== "" && groupIds.includes(group);
+  if (groupFromDevice) form.group = group;
+  const policy = q.get("policy") ?? "";
+  const stageFrom = policy
+    ? rules.find((r) => r.policy_id === policy)
+    : undefined;
+  if (stageFrom) form.stage = stageFrom.stage;
+  return { form, groupFromDevice, stageFrom };
 }

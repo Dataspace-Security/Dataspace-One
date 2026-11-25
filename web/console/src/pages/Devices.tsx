@@ -1,4 +1,4 @@
-import { Fragment, useContext, useEffect, useState } from "react";
+import { Fragment, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { CalendarClock, Copy, X } from "lucide-react";
 import { RING_INTERNAL, api, type Device, type SessionInfo } from "../lib/api";
@@ -657,12 +657,24 @@ export function Devices({
                   <th>Hostname</th>
                   <th>OS</th>
                   <th className="col-opt">Agent</th>
-                  <th>Mode</th>
-                  <th>Web channel</th>
-                  <th className={WIDE_ONLY}>Detection</th>
-                  <th>Delivery</th>
-                  <th className="num col-opt">Bundle</th>
-                  <th className={WIDE_ONLY}>Rollout ring</th>
+                  <th>
+                    <HeaderHint text={COLUMN_HINTS.mode}>Mode</HeaderHint>
+                  </th>
+                  <th>
+                    <HeaderHint text={COLUMN_HINTS.web}>Web channel</HeaderHint>
+                  </th>
+                  <th className={WIDE_ONLY}>
+                    <HeaderHint text={COLUMN_HINTS.detection}>Detection</HeaderHint>
+                  </th>
+                  <th>
+                    <HeaderHint text={COLUMN_HINTS.delivery}>Delivery</HeaderHint>
+                  </th>
+                  <th className="num col-opt">
+                    <HeaderHint text={COLUMN_HINTS.bundle}>Bundle</HeaderHint>
+                  </th>
+                  <th className={WIDE_ONLY}>
+                    <HeaderHint text={COLUMN_HINTS.ring}>Rollout ring</HeaderHint>
+                  </th>
                   <th>Last seen</th>
                   <th className={ENROLLED_COL}>Enrolled</th>
                   <th>
@@ -832,6 +844,33 @@ export function Devices({
         onSaved={coverage.reload}
       />
     </>
+  );
+}
+
+/**
+ * What the less obvious columns mean, as each column's cells decide it
+ * (EnforcementCell, WebChannelCell, ContentCell, DeliveryCell) and as the
+ * rollout handlers place a device in a ring.
+ */
+export const COLUMN_HINTS = {
+  mode: "What the device is set to do: monitor records matches and blocks nothing, and enforce applies verdicts only while its kernel shim is attached, which is why a device can show not blocking.",
+  web: "Whether the device's browser extension is reporting; without it, uploads and pastes in the browser are not inspected.",
+  detection:
+    "The detection content the device runs: the pack being distributed, an older one, the built-in detectors when no pack is distributed, or refused when the device rejected the pack.",
+  delivery:
+    "Whether the device's events reach the server: delivered, queued on its disk while it cannot send, or lost when that queue overflowed.",
+  bundle: "The policy bundle version the device reported running at its last check-in.",
+  ring: "When the device gets a new policy bundle: the pilot ring first, then rings worked out from its device id, and pinned means someone put it in the pilot ring by hand.",
+} as const;
+
+/** A column header with its explanation, reachable by keyboard. */
+function HeaderHint({ text, children }: { text: string; children: ReactNode }) {
+  return (
+    <Hint text={text}>
+      <span tabIndex={0} className="cursor-help">
+        {children}
+      </span>
+    </Hint>
   );
 }
 

@@ -54,7 +54,7 @@ func (c Condition) canReachChannel(ch Channel) bool {
 		}
 		return false
 	case len(c.Operation) > 0, c.Data != nil, c.Subject != nil,
-		c.Device != nil, c.Destination != nil, c.Application != nil:
+		c.Device != nil, c.Destination != nil, c.Application != nil, c.Before != nil:
 		return true
 	}
 	// An empty condition matches nothing (see Condition.eval).
