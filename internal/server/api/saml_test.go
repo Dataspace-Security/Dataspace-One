@@ -231,8 +231,19 @@ func TestSAMLConfigurationAndMetadata(t *testing.T) {
 		t.Errorf("methods = %v", methods)
 	}
 
-	if rec := f.do(t, http.MethodDelete, "/api/v1/auth/saml/config", "token-a"); rec.Code != http.StatusOK {
-		t.Errorf("delete = %d", rec.Code)
+	// Removing SSO is owner-only, as saving it is: an admin who cannot set
+	// the IdP must not be able to take it away from everyone, owner included.
+	if rec := f.do(t, http.MethodDelete, "/api/v1/auth/saml/config", "token-a"); rec.Code != http.StatusForbidden {
+		t.Errorf("admin delete = %d, want 403", rec.Code)
+	}
+	if rec := f.do(t, http.MethodGet, "/api/v1/auth/saml/"+f.tenantA.Slug+"/metadata", ""); rec.Code != http.StatusOK {
+		t.Errorf("metadata after a refused delete = %d, want the IdP still configured", rec.Code)
+	}
+	if n := len(f.auditActions(t, f.tenantA.ID, "saml.remove")); n != 0 {
+		t.Errorf("a refused delete wrote %d saml.remove rows", n)
+	}
+	if rec := f.idReq(t, http.MethodDelete, "/api/v1/auth/saml/config", f.ssoSession(t), nil, reason(goodReason)); rec.Code != http.StatusOK {
+		t.Errorf("owner delete = %d %s", rec.Code, rec.Body)
 	}
 	if rec := f.do(t, http.MethodGet, "/api/v1/auth/saml/"+f.tenantA.Slug+"/metadata", ""); rec.Code != http.StatusNotFound {
 		t.Errorf("metadata after delete = %d", rec.Code)
