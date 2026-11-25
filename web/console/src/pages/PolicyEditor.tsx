@@ -49,6 +49,7 @@ import {
   type EditorState,
   type EditorStep,
   detectorLabel,
+  withVerdict,
 } from "../lib/policyForm";
 import {
   LADDER,
@@ -107,6 +108,13 @@ export const RUNG_HINT: Record<Rung, string> = {
   block:
     "Stops the operation and shows the person your message, where the endpoint can stop it.",
 };
+
+/** The server opens an incident for a match from the policy's own
+ *  create_incident once a bundle published after migration 0124 carries an
+ *  enforcing policy; staged policies and older bundles keep the verdict
+ *  rule, which is also the box's default (internal/server/ingest). */
+export const CREATE_INCIDENT_HINT =
+  "Ticked, each match of this policy opens an incident in Incidents once the policy is published and enforcing; it starts ticked for Warn, Justify, Approve, Block, Quarantine and Encrypt.";
 
 /** The browser host shows a Warn's message only with notify_user set; a
  *  Block's message it shows either way (agent/browser/server.go). */
@@ -492,10 +500,10 @@ export function PolicyEditor({
               startMode={startMode}
               existing={Boolean(policyId)}
               problemsFree={problems.length === 0}
+              setVerdict={(v) => edit((s) => withVerdict(s, v))}
               onMode={(m) => {
                 edit((s) => ({
-                  ...s,
-                  verdict: m.verdict,
+                  ...withVerdict(s, m.verdict),
                   // Picking Justify for the first time offers the usual
                   // reasons; the author unticks what does not apply.
                   reasons:
@@ -1227,10 +1235,13 @@ function ThenStep({
   existing,
   problemsFree,
   onMode,
+  setVerdict,
   document,
 }: {
   state: EditorState;
   set: SetField;
+  /** Sets the verdict, carrying "Open an incident" along (withVerdict). */
+  setVerdict: (verdict: string) => void;
   mode: Mode;
   startMode: Mode;
   existing: boolean;
@@ -1323,7 +1334,7 @@ function ThenStep({
           <Segmented
             label="Verdict"
             value={state.verdict}
-            onChange={(v) => set("verdict", v)}
+            onChange={setVerdict}
             options={POLICY_VERDICTS}
           />
         </details>
@@ -1400,14 +1411,19 @@ function ThenStep({
               Notify the user
             </label>
           </Hint>
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={state.createIncident}
-              onChange={(e) => set("createIncident", e.target.checked)}
-            />
-            Open an incident
-          </label>
+          <Hint text={CREATE_INCIDENT_HINT}>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={state.createIncident}
+                onChange={(e) => {
+                  set("createIncident", e.target.checked);
+                  set("createIncidentChosen", true);
+                }}
+              />
+              Open an incident
+            </label>
+          </Hint>
         </div>
 
         <label className="checkbox">
