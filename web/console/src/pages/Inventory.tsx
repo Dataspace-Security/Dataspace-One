@@ -2,6 +2,8 @@ import { useState } from "react";
 import { api, type FindingRow, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime, shortPath } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   ConfirmButton,
   EmptyState,
@@ -258,7 +260,7 @@ export function Inventory({
                     <td className="num">{l.rank}</td>
                     <td>
                       <ConfirmButton
-                        className="button button-small"
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
                         danger
                         label="Remove"
                         armedLabel="Confirm remove"
@@ -274,16 +276,14 @@ export function Inventory({
             <p className="tile-note">No custom labels configured yet.</p>
           )}
           <div className="filters">
-            <input
-              className="input"
+            <Input
               aria-label="Label name"
               placeholder="Name (e.g. SECRET)"
               value={newLabelName}
               onChange={(e) => setNewLabelName(e.target.value)}
               disabled={labelFormBusy}
             />
-            <input
-              className="input"
+            <Input
               type="number"
               aria-label="Label rank"
               placeholder="Rank"
@@ -293,7 +293,7 @@ export function Inventory({
               style={{ width: 90 }}
             />
             <button
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               onClick={() => void addLabel()}
               disabled={labelFormBusy}
             >
@@ -307,7 +307,11 @@ export function Inventory({
         {LABELS.map((l) => (
           <button
             key={l}
-            className={l === label ? "button button-primary" : "button"}
+            className={
+              l === label
+                ? buttonVariants({ variant: "default" })
+                : buttonVariants({ variant: "outline" })
+            }
             onClick={() => setLabel(l)}
           >
             {l}

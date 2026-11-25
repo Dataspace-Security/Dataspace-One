@@ -20,6 +20,8 @@ import { policyStatus } from "../lib/protection";
 import { rolloutSummary, type RolloutLine } from "../lib/rolloutSummary";
 import { evidenceLine, STAGE_INFO, STAGES, stageBadge } from "../lib/stages";
 import { useAsync } from "../lib/useAsync";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import {
   EmptyState,
   Loading,
@@ -282,7 +284,7 @@ export function Policies({
         actions={
           <div style={{ display: "flex", gap: 8 }}>
             <button
-              className="button"
+              className={buttonVariants({ variant: "outline" })}
               onClick={() =>
                 downloadPolicies().catch((err) =>
                   setError(
@@ -295,18 +297,18 @@ export function Policies({
               Export
             </button>
             {canPublish ? (
-              <button className="button" onClick={() => setImporting(true)}>
+              <button className={buttonVariants({ variant: "outline" })} onClick={() => setImporting(true)}>
                 Import…
               </button>
             ) : null}
             {isAdmin && editing.mode === "closed" ? (
-              <Link className="button" to="/policy-templates">
+              <Link className={buttonVariants({ variant: "outline" })} to="/policy-templates">
                 From a template
               </Link>
             ) : null}
             {isAdmin && editing.mode === "closed" ? (
               <button
-                className="button button-primary"
+                className={buttonVariants({ variant: "default" })}
                 onClick={() => setEditing({ mode: "new" })}
               >
                 New policy
@@ -503,7 +505,7 @@ export function Policies({
                       <td className="num">
                         {policy.CurrentVersion > 0 ? (
                           <button
-                            className="button button-small"
+                            className={buttonVariants({ variant: "outline", size: "sm" })}
                             onClick={() =>
                               setHistoryFor(
                                 historyFor === policy.ID
@@ -523,7 +525,7 @@ export function Policies({
                         <td>
                           <div style={{ display: "flex", gap: 6 }}>
                             <button
-                              className="button button-small"
+                              className={buttonVariants({ variant: "outline", size: "sm" })}
                               onClick={() =>
                                 setEnabled(policy, !policy.Enabled)
                               }
@@ -536,13 +538,13 @@ export function Policies({
                               {policy.Enabled ? "Disable" : "Enable"}
                             </button>
                             <button
-                              className="button button-small"
+                              className={buttonVariants({ variant: "outline", size: "sm" })}
                               onClick={() => openEdit(policy)}
                             >
                               Edit
                             </button>
                             <ConfirmButton
-                              className="button button-small"
+                              className={buttonVariants({ variant: "outline", size: "sm" })}
                               danger
                               label="Delete"
                               onConfirm={() => remove(policy)}
@@ -623,10 +625,10 @@ function StageCell({
           ))}
         </select>
       ) : (
-        <span className="badge" data-tone={badge.tone} title={badge.title}>
+        <Badge className="badge" data-tone={badge.tone} title={badge.title}>
           <span className="badge-dot" aria-hidden="true" />
           {badge.label}
-        </span>
+        </Badge>
       )}
       {line ? <span className="tile-note stage-evidence">{line}</span> : null}
     </div>
@@ -650,10 +652,10 @@ function PolicyStatusBadge({
     );
   const b = policyStatus(status);
   return (
-    <span className="badge" data-tone={b.tone} title={b.title}>
+    <Badge className="badge" data-tone={b.tone} title={b.title}>
       <span className="badge-dot" aria-hidden="true" />
       {b.label}
-    </span>
+    </Badge>
   );
 }
 
@@ -662,10 +664,10 @@ function RolloutLineBar({ line }: { line: RolloutLine | undefined }) {
   if (!line) return null;
   return (
     <div className="rollout-line" data-tone={line.tone}>
-      <span className="badge" data-tone={line.tone}>
+      <Badge className="badge" data-tone={line.tone}>
         <span className="badge-dot" aria-hidden="true" />
         {line.label}
-      </span>
+      </Badge>
       <span className="rollout-line-text">{line.text}</span>
       <Link to="/rollout">Publish &amp; rollout →</Link>
     </div>

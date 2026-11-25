@@ -14,6 +14,9 @@ import { identityApi } from "../lib/identity";
 import { takeSignOutNotice } from "../lib/idle";
 import { passkeyErrorMessage, webauthnSupported } from "../lib/webauthn";
 import { Notice, ProviderIcon } from "../components/ui";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 type Tab = LoginTab;
 
@@ -212,7 +215,7 @@ export function Login({
           ) : activeTab === "sso" ? (
             <button
               type="button"
-              className="button button-small login-link-button"
+              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
               onClick={() => setTab("recovery")}
             >
               <LifeBuoy size={13} strokeWidth={2} />
@@ -227,7 +230,7 @@ export function Login({
         {methods.signup ? (
           <p className="login-signup">
             New to DSS ONE?{" "}
-            <Link to="/signup" className="button button-small">
+            <Link to="/signup" className={buttonVariants({ variant: "outline", size: "sm" })}>
               Create a workspace
             </Link>
           </p>
@@ -340,9 +343,8 @@ function SSOTab({
       {!knownTenant ? (
         <div className="field">
           <label htmlFor="organisation">Organisation</label>
-          <input
+          <Input
             id="organisation"
-            className="input"
             autoFocus
             autoComplete="organization"
             value={organisation}
@@ -353,7 +355,7 @@ function SSOTab({
       ) : null}
 
       {showOIDC ? (
-        <button className="button button-primary button-sso" type="submit">
+        <button className={cn(buttonVariants({ variant: "default" }), "button-sso")} type="submit">
           {methods.oidc_provider ? (
             <ProviderIcon provider={methods.oidc_provider} size={17} />
           ) : (
@@ -418,7 +420,7 @@ function PasskeySignIn({
   return (
     <button
       type="button"
-      className="button button-sso"
+      className={cn(buttonVariants({ variant: "outline" }), "button-sso")}
       style={{ marginTop: 10 }}
       disabled={busy}
       onClick={() => void signIn()}
@@ -510,7 +512,7 @@ function OTPTab({
         ) : null}
         <div className="field">
           <label htmlFor="otp-code">6-digit code</label>
-          <input
+          <Input
             id="otp-code"
             className="input login-code-input"
             autoFocus
@@ -524,7 +526,7 @@ function OTPTab({
           />
         </div>
         <button
-          className="button button-primary"
+          className={buttonVariants({ variant: "default" })}
           type="submit"
           disabled={busy || code.length !== 6}
         >
@@ -532,7 +534,7 @@ function OTPTab({
         </button>
         <button
           type="button"
-          className="button button-small login-link-button"
+          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
           onClick={() => {
             setSent(false);
             setCode("");
@@ -550,9 +552,8 @@ function OTPTab({
       {!knownTenant ? (
         <div className="field">
           <label htmlFor="otp-organisation">Organisation</label>
-          <input
+          <Input
             id="otp-organisation"
-            className="input"
             autoComplete="organization"
             value={organisation}
             onChange={(e) => setOrganisation(e.target.value)}
@@ -562,10 +563,9 @@ function OTPTab({
       ) : null}
       <div className="field">
         <label htmlFor="otp-email">Email</label>
-        <input
+        <Input
           id="otp-email"
           type="email"
-          className="input"
           autoFocus
           autoComplete="email"
           value={email}
@@ -578,7 +578,7 @@ function OTPTab({
           {note}
         </p>
       ) : null}
-      <button className="button button-primary" type="submit" disabled={busy}>
+      <button className={buttonVariants({ variant: "default" })} type="submit" disabled={busy}>
         <Mail size={16} strokeWidth={2} />
         {busy ? "Sending…" : "Email me a code"}
       </button>
@@ -610,9 +610,8 @@ function TokenTab({ onSignedIn }: { onSignedIn: (info: SessionInfo) => void }) {
       <form onSubmit={signInWithToken}>
         <div className="field">
           <label htmlFor="token">Access token</label>
-          <input
+          <Input
             id="token"
-            className="input"
             type="password"
             autoComplete="off"
             value={token}
@@ -621,7 +620,7 @@ function TokenTab({ onSignedIn }: { onSignedIn: (info: SessionInfo) => void }) {
           />
         </div>
         {error ? <Notice>{error}</Notice> : null}
-        <button className="button" type="submit" disabled={busy}>
+        <button className={buttonVariants({ variant: "outline" })} type="submit" disabled={busy}>
           {busy ? "Signing in…" : "Sign in with a token"}
         </button>
       </form>
@@ -725,7 +724,7 @@ function RecoveryTab({
         ) : null}
         {note ? <Notice tone="warning">{note}</Notice> : null}
         <button
-          className="button button-primary"
+          className={buttonVariants({ variant: "default" })}
           type="button"
           onClick={() => {
             onSignedIn(session);
@@ -736,7 +735,7 @@ function RecoveryTab({
         </button>
         {emailOTP && !fallback ? (
           <button
-            className="button"
+            className={buttonVariants({ variant: "outline" })}
             type="button"
             disabled={busy}
             onClick={openFallback}
@@ -746,7 +745,7 @@ function RecoveryTab({
         ) : null}
         <button
           type="button"
-          className="button button-small login-link-button"
+          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
           onClick={() => onSignedIn(session)}
         >
           Continue to the console
@@ -766,9 +765,8 @@ function RecoveryTab({
       {!knownTenant ? (
         <div className="field">
           <label htmlFor="recovery-organisation">Organisation</label>
-          <input
+          <Input
             id="recovery-organisation"
-            className="input"
             autoComplete="organization"
             value={organisation}
             onChange={(e) => setOrganisation(e.target.value)}
@@ -778,10 +776,9 @@ function RecoveryTab({
       ) : null}
       <div className="field">
         <label htmlFor="recovery-email">Owner email</label>
-        <input
+        <Input
           id="recovery-email"
           type="email"
-          className="input"
           autoFocus
           autoComplete="email"
           value={email}
@@ -791,7 +788,7 @@ function RecoveryTab({
       </div>
       <div className="field">
         <label htmlFor="recovery-code">Recovery code</label>
-        <input
+        <Input
           id="recovery-code"
           className="input login-code-input"
           autoComplete="off"
@@ -803,7 +800,7 @@ function RecoveryTab({
       </div>
       {note ? <Notice tone="warning">{note}</Notice> : null}
       <button
-        className="button button-primary"
+        className={buttonVariants({ variant: "default" })}
         type="submit"
         disabled={busy || !complete}
       >
@@ -811,7 +808,7 @@ function RecoveryTab({
       </button>
       <button
         type="button"
-        className="button button-small login-link-button"
+        className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
         onClick={onBack}
       >
         Back to sign-in

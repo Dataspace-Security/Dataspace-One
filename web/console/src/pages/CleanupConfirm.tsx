@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Textarea } from "@/components/ui/textarea";
+import { buttonVariants } from "@/components/ui/button";
 import {
   cleanupActionLabel,
   integrationsApi,
@@ -74,16 +76,15 @@ export function CleanupConfirm() {
                 <label htmlFor="cleanup-note" className="tile-note">
                   Anything security should know (optional)
                 </label>
-                <textarea
+                <Textarea
                   id="cleanup-note"
-                  className="input"
                   rows={3}
                   maxLength={1000}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                 />
                 <button
-                  className="button button-primary"
+                  className={buttonVariants({ variant: "default" })}
                   style={{ marginTop: 12 }}
                   disabled={busy}
                   onClick={() => void confirm()}

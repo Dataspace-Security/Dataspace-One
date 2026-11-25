@@ -9,6 +9,9 @@ import {
 } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
 import { ConfirmReason, EmptyState, Notice } from "../../components/ui";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import { ToneBadge } from "./shared";
 
 /**
@@ -69,7 +72,7 @@ export function ControlsPanel({
           {isAdmin ? (
             <button
               type="button"
-              className="button"
+              className={buttonVariants({ variant: "outline" })}
               onClick={() => setAdding((v) => !v)}
             >
               {adding ? "Close form" : "Record a control"}
@@ -164,7 +167,7 @@ export function ControlsPanel({
                     {isAdmin && c.status !== "retired" ? (
                       <button
                         type="button"
-                        className="button button-small"
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
                         onClick={() => setRetiring(c)}
                       >
                         Retire
@@ -241,7 +244,7 @@ function ControlForm({
       {error ? <Notice>{error}</Notice> : null}
       <div className="field">
         <label htmlFor="ctl-cve">CVE</label>
-        <input
+        <Input
           id="ctl-cve"
           className="input mono"
           placeholder="CVE-2026-12345"
@@ -282,9 +285,8 @@ function ControlForm({
       </div>
       <div className="field">
         <label htmlFor="ctl-desc">What exactly is done</label>
-        <input
+        <Input
           id="ctl-desc"
-          className="input"
           value={c.description}
           onChange={(e) => setC({ ...c, description: e.target.value })}
         />
@@ -293,9 +295,9 @@ function ControlForm({
         <label htmlFor="ctl-devices">
           Device ids (blank: every affected device)
         </label>
-        <textarea
+        <Textarea
           id="ctl-devices"
-          className="input mono"
+          className="mono"
           rows={2}
           value={devices}
           onChange={(e) => setDevices(e.target.value)}
@@ -303,18 +305,16 @@ function ControlForm({
       </div>
       <div className="field">
         <label htmlFor="ctl-owner">Owner</label>
-        <input
+        <Input
           id="ctl-owner"
-          className="input"
           value={c.owner}
           onChange={(e) => setC({ ...c, owner: e.target.value })}
         />
       </div>
       <div className="field">
         <label htmlFor="ctl-review">Review by (within a year)</label>
-        <input
+        <Input
           id="ctl-review"
-          className="input"
           type="date"
           value={c.review_date}
           onChange={(e) => setC({ ...c, review_date: e.target.value })}
@@ -322,7 +322,7 @@ function ControlForm({
       </div>
       <button
         type="submit"
-        className="button button-primary"
+        className={buttonVariants({ variant: "default" })}
         disabled={busy || !ready}
       >
         {busy ? "Saving…" : "Record control"}

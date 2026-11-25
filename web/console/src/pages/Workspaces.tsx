@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { api, type WorkspaceRow } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import {
   WORKSPACE_TABS,
   enforcementBadge,
@@ -75,7 +77,7 @@ export function Workspaces({
         title="All workspaces"
         subtitle="Every tenant you belong to, one row each. For partners and MSPs this is the home page; everyone else lands on Overview and reaches this from the switcher."
         actions={
-          <Link className="button button-primary" to="/signup">
+          <Link className={buttonVariants({ variant: "default" })} to="/signup">
             <Plus size={14} strokeWidth={2.25} /> Create a workspace
           </Link>
         }
@@ -220,31 +222,31 @@ function WorkspaceLine({
       </td>
       <td className="ws-region">{w.region}</td>
       <td>
-        <span className="badge" data-tone={inc.tone}>
+        <Badge className="badge" data-tone={inc.tone}>
           <span className="badge-dot" aria-hidden="true" />
           {inc.label}
-        </span>
+        </Badge>
       </td>
       <td className="ws-fleet">
         {w.reporting}
         <span className="muted"> / {w.seats.used} reporting</span>
       </td>
       <td>
-        <span className="badge" data-tone={enf.tone} title={enf.title}>
+        <Badge className="badge" data-tone={enf.tone} title={enf.title}>
           <span className="badge-dot" aria-hidden="true" />
           {enf.label}
-        </span>
+        </Badge>
       </td>
       <td className="ws-role">{w.role}</td>
       <td className="ws-action">
         {w.current ? (
-          <Link className="button button-small" to="/">
+          <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/">
             Current
           </Link>
         ) : (
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             disabled={busy}
             onClick={onOpen}
           >

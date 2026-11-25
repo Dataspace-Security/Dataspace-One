@@ -28,6 +28,9 @@ import {
   usedPercent,
 } from "../lib/billing";
 import { useAsync } from "../lib/useAsync";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 /** Where "contact us" goes. Pricing is agreed with each customer. */
 const CONTACT_HREF =
@@ -178,7 +181,7 @@ export function Billing({
               </span>
               <span className="billing-spacer" />
               {isAdmin ? (
-                <a className="button button-small" href={CONTACT_HREF}>
+                <a className={buttonVariants({ variant: "outline", size: "sm" })} href={CONTACT_HREF}>
                   Contact us
                 </a>
               ) : null}
@@ -276,7 +279,7 @@ export function Billing({
                 {isOwner ? (
                   <button
                     type="button"
-                    className="button button-primary"
+                    className={buttonVariants({ variant: "default" })}
                     onClick={() => {
                       setChanging((c) => !c);
                       setCancelling(false);
@@ -286,14 +289,14 @@ export function Billing({
                     Plans
                   </button>
                 ) : null}
-                <a className="button" href={CONTACT_HREF}>
+                <a className={buttonVariants({ variant: "outline" })} href={CONTACT_HREF}>
                   Contact us about seats
                 </a>
                 <span className="billing-spacer" />
                 {isOwner && hasPeriod && !b.cancel_at_period_end ? (
                   <button
                     type="button"
-                    className="button button-danger"
+                    className={buttonVariants({ variant: "destructive" })}
                     onClick={() => {
                       setCancelling((c) => !c);
                       setChanging(false);
@@ -306,7 +309,7 @@ export function Billing({
                 {isOwner && b.cancel_at_period_end ? (
                   <button
                     type="button"
-                    className="button"
+                    className={buttonVariants({ variant: "outline" })}
                     disabled={busy}
                     onClick={() =>
                       run(
@@ -391,9 +394,9 @@ function ChangePlan({ billing: b }: { billing: BillingSummary }) {
             <div className="plan-card-head">
               <span>{plan.name}</span>
               {plan.key === b.plan ? (
-                <span className="badge" data-tone="info">
+                <Badge className="badge" data-tone="info">
                   Current
-                </span>
+                </Badge>
               ) : null}
             </div>
             <div className="plan-price">Custom pricing</div>
@@ -403,11 +406,11 @@ function ChangePlan({ billing: b }: { billing: BillingSummary }) {
               ))}
             </ul>
             {plan.key === b.plan ? (
-              <button type="button" className="button" disabled>
+              <button type="button" className={buttonVariants({ variant: "outline" })} disabled>
                 Current plan
               </button>
             ) : (
-              <a className="button" href={CONTACT_HREF}>
+              <a className={buttonVariants({ variant: "outline" })} href={CONTACT_HREF}>
                 Contact us
               </a>
             )}
@@ -459,7 +462,7 @@ function Invoices({
           <Receipt size={15} aria-hidden="true" /> Invoices
         </h2>
         {invoices.length > 0 ? (
-          <a className="button button-small" href={BILLING_INVOICES_CSV}>
+          <a className={buttonVariants({ variant: "outline", size: "sm" })} href={BILLING_INVOICES_CSV}>
             <Download size={13} aria-hidden="true" /> Export CSV
           </a>
         ) : null}
@@ -506,25 +509,25 @@ function Invoices({
                         {formatINR(inv.amount_paise, { decimals: true })}
                       </td>
                       <td>
-                        <span
+                        <Badge
                           className="badge"
                           data-tone={invoiceTone(inv.status)}
                         >
                           <span className="badge-dot" aria-hidden="true" />
                           {inv.status.charAt(0).toUpperCase() +
                             inv.status.slice(1)}
-                        </span>
+                        </Badge>
                       </td>
                       <td className="mono muted">{inv.reference || "—"}</td>
                       <td>
                         {inv.pdf_url ? (
-                          <a className="button button-small" href={inv.pdf_url}>
+                          <a className={buttonVariants({ variant: "outline", size: "sm" })} href={inv.pdf_url}>
                             <FileText size={13} aria-hidden="true" /> PDF
                           </a>
                         ) : (
                           <button
                             type="button"
-                            className="button button-small"
+                            className={buttonVariants({ variant: "outline", size: "sm" })}
                             disabled
                             title="PDF not generated yet"
                           >
@@ -605,10 +608,10 @@ function ProviderLedger({ ledger }: { ledger?: BillingLedgerPage }) {
     <section className="card">
       <div className="billing-pm-head">
         <h2 className="card-title">Provider &amp; dunning</h2>
-        <span className="badge" data-tone={dunningTone(d.state)}>
+        <Badge className="badge" data-tone={dunningTone(d.state)}>
           <span className="badge-dot" aria-hidden="true" />
           {DUNNING_STATE_LABELS[d.state]}
-        </span>
+        </Badge>
       </div>
       <p className="billing-sub" style={{ margin: "10px 0 12px" }}>
         <strong>{prov.name}</strong>
@@ -674,7 +677,7 @@ function PaymentMethod({
         <h2 className="card-title">
           <CreditCard size={15} aria-hidden="true" /> Payment method
         </h2>
-        <span
+        <Badge
           className="badge"
           data-tone={pm.kind === "none" ? "neutral" : "good"}
         >
@@ -684,7 +687,7 @@ function PaymentMethod({
             : pm.kind === "invoice"
               ? "Invoice billing"
               : "None"}
-        </span>
+        </Badge>
       </div>
       <p className="billing-sub" style={{ margin: "10px 0 12px" }}>
         {pm.kind === "card" && pm.card_last4 ? (
@@ -706,7 +709,7 @@ function PaymentMethod({
           {pm.provider !== "manual" ? (
             <button
               type="button"
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               disabled={busy}
               // The server refuses card-on-file until a processor can
               // tokenise one; the request is the point, so its 400 --
@@ -732,7 +735,7 @@ function PaymentMethod({
           {pm.kind === "invoice" ? (
             <button
               type="button"
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               disabled={busy}
               onClick={() => setKind("none")}
             >
@@ -741,7 +744,7 @@ function PaymentMethod({
           ) : (
             <button
               type="button"
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               disabled={busy || !allowed}
               title={
                 allowed
@@ -812,9 +815,8 @@ function DetailsForm({
       <form onSubmit={save}>
         <div className="field">
           <label htmlFor="b-name">Legal name</label>
-          <input
+          <Input
             id="b-name"
-            className="input"
             type="text"
             value={legalName}
             onChange={(e) => setLegalName(e.target.value)}
@@ -824,7 +826,7 @@ function DetailsForm({
         </div>
         <div className="field">
           <label htmlFor="b-gst">GSTIN</label>
-          <input
+          <Input
             id="b-gst"
             className="input mono"
             type="text"
@@ -836,9 +838,8 @@ function DetailsForm({
         </div>
         <div className="field">
           <label htmlFor="b-email">Invoices go to</label>
-          <input
+          <Input
             id="b-email"
-            className="input"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -847,7 +848,7 @@ function DetailsForm({
         </div>
         <div className="field">
           <label htmlFor="b-po">PO number (optional)</label>
-          <input
+          <Input
             id="b-po"
             className="input mono"
             type="text"
@@ -859,7 +860,7 @@ function DetailsForm({
           />
         </div>
         {canEdit ? (
-          <button type="submit" className="button" disabled={busy}>
+          <button type="submit" className={buttonVariants({ variant: "outline" })} disabled={busy}>
             Save details
           </button>
         ) : null}

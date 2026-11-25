@@ -11,6 +11,7 @@ import {
 import { nextEvalOrder, templateEditorState, verdictBadge } from "../lib/templates";
 import { useAsync } from "../lib/useAsync";
 import { Loading, Notice, PageHead } from "../components/ui";
+import { Badge } from "@/components/ui/badge";
 import {
   PolicyEditor,
   type EditorState,
@@ -135,10 +136,10 @@ export function PolicyTemplates({
                   <LayoutTemplate size={16} aria-hidden="true" />
                   {pack.label}
                   {pack.country ? (
-                    <span className="badge" data-tone="info" title={`Written for ${pack.country}`}>
+                    <Badge className="badge" data-tone="info" title={`Written for ${pack.country}`}>
                       <span className="badge-dot" aria-hidden="true" />
                       {pack.country}
-                    </span>
+                    </Badge>
                   ) : null}
                 </h2>
                 <p className="tile-note" style={{ margin: "4px 0 0" }}>
@@ -191,7 +192,7 @@ function TemplateCard({
     >
       <div className="template-card-head">
         <span className="template-card-title">{tpl.title}</span>
-        <span
+        <Badge
           className="badge"
           data-tone={tone}
           title={`Once in force, this rule will ${
@@ -200,7 +201,7 @@ function TemplateCard({
         >
           <span className="badge-dot" aria-hidden="true" />
           {verdictBadge(tpl.verdict)}
-        </span>
+        </Badge>
       </div>
       <span className="template-card-sentence">{tpl.sentence}</span>
       <span className="tile-note template-card-then">

@@ -3,6 +3,9 @@ import { LogOut, ShieldCheck } from "lucide-react";
 import { ApiError } from "../../lib/api";
 import { platformApi, type OperatorInfo } from "../../lib/platformApi";
 import { Loading, Segmented, ThemeToggle } from "../../components/ui";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Tenants } from "./Tenants";
 import { Controls } from "./Controls";
 import { AuditLog } from "./AuditLog";
@@ -78,7 +81,7 @@ function PlatformShell({
         <ThemeToggle />
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           onClick={() => void signOut()}
         >
           <LogOut size={14} strokeWidth={2.25} aria-hidden="true" /> Sign out
@@ -179,7 +182,7 @@ function OperatorSignIn({
               ) : null}
               <div className="field">
                 <label htmlFor="op-code">6-digit code</label>
-                <input
+                <Input
                   id="op-code"
                   className="input login-code-input"
                   autoFocus
@@ -195,7 +198,7 @@ function OperatorSignIn({
                 />
               </div>
               <button
-                className="button button-primary"
+                className={buttonVariants({ variant: "default" })}
                 type="submit"
                 disabled={busy || code.length !== 6}
               >
@@ -203,7 +206,7 @@ function OperatorSignIn({
               </button>
               <button
                 type="button"
-                className="button button-small login-link-button"
+                className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
                 onClick={() => {
                   setSent(false);
                   setCode("");
@@ -217,9 +220,8 @@ function OperatorSignIn({
             <form key="address" onSubmit={request}>
               <div className="field">
                 <label htmlFor="op-email">Operator email address</label>
-                <input
+                <Input
                   id="op-email"
-                  className="input"
                   type="email"
                   autoFocus
                   autoComplete="email"
@@ -233,7 +235,7 @@ function OperatorSignIn({
                 </p>
               ) : null}
               <button
-                className="button button-primary"
+                className={buttonVariants({ variant: "default" })}
                 type="submit"
                 disabled={busy || !email.trim()}
               >

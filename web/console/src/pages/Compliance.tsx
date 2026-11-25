@@ -19,6 +19,9 @@ import { humanize, relativeTime, sentence, severityTone } from "../lib/format";
 import { gatedReasonProblem, isPendingChange } from "../lib/changeApprovals";
 import { useAsync } from "../lib/useAsync";
 import { saveText } from "../lib/reportPacks";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   EmptyState,
   Loading,
@@ -101,13 +104,13 @@ export function Compliance({
         actions={
           <>
             <a
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               href="/api/v1/compliance/export.csv"
             >
               Export CSV
             </a>{" "}
             <a
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               href="/api/v1/compliance/export.pdf"
             >
               Export PDF
@@ -118,7 +121,7 @@ export function Compliance({
             {canEdit ? (
               <>
                 <button
-                  className="button button-small"
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
                   onClick={record}
                   disabled={recording}
                 >
@@ -127,7 +130,7 @@ export function Compliance({
               </>
             ) : null}
             <button
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               onClick={() => {
                 status.reload();
                 gaps.reload();
@@ -445,7 +448,7 @@ function Retention({
               <td>
                 {canEdit ? (
                   <>
-                    <input
+                    <Input
                       type="number"
                       min={f.min}
                       max={data.limits.max_days}
@@ -476,9 +479,8 @@ function Retention({
           <label htmlFor="retention-reason">
             Reason for the change (a second person approves it)
           </label>
-          <input
+          <Input
             id="retention-reason"
-            className="input"
             value={reason}
             maxLength={500}
             onChange={(e) => setReason(e.target.value)}
@@ -495,7 +497,7 @@ function Retention({
       {canEdit ? (
         <p>
           <button
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={save}
             disabled={
               saving ||
@@ -664,7 +666,7 @@ function DataSubjectRequests() {
           flexWrap: "wrap",
         }}
       >
-        <input
+        <Input
           type="email"
           placeholder="employee@bank.example"
           value={identifier}
@@ -674,7 +676,7 @@ function DataSubjectRequests() {
           aria-label="Email address to search for"
         />
         <button
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           onClick={search}
           disabled={loading || !identifier.trim()}
         >
@@ -750,17 +752,17 @@ function DataSubjectRequests() {
           </table>
 
           <p style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button className="button button-small" onClick={download}>
+            <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={download}>
               Download JSON
             </button>
             {result.summary ? (
-              <button className="button button-small" onClick={downloadSummary}>
+              <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={downloadSummary}>
                 Download summary
               </button>
             ) : null}
             {!eraseConfirming ? (
               <button
-                className="button button-small button-danger"
+                className={buttonVariants({ variant: "destructive", size: "sm" })}
                 onClick={() => setEraseConfirming(true)}
                 disabled={nothingLeftToErase}
                 title={
@@ -795,9 +797,8 @@ function DataSubjectRequests() {
                 <label htmlFor="erase-confirm">
                   Type <strong>{result.identifier}</strong> to confirm
                 </label>
-                <input
+                <Input
                   id="erase-confirm"
-                  className="input"
                   value={eraseConfirmText}
                   onChange={(e) => setEraseConfirmText(e.target.value)}
                   autoComplete="off"
@@ -807,7 +808,7 @@ function DataSubjectRequests() {
               {eraseError ? <Notice>{eraseError}</Notice> : null}
               <p style={{ display: "flex", gap: 8, marginBottom: 0 }}>
                 <button
-                  className="button button-small button-danger"
+                  className={buttonVariants({ variant: "destructive", size: "sm" })}
                   onClick={confirmErase}
                   disabled={
                     erasing || eraseConfirmText.trim() !== result.identifier
@@ -816,7 +817,7 @@ function DataSubjectRequests() {
                   {erasing ? "Erasing…" : "Erase, permanently"}
                 </button>
                 <button
-                  className="button button-small"
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
                   onClick={() => {
                     setEraseConfirming(false);
                     setEraseConfirmText("");
@@ -920,29 +921,26 @@ function WorkingHoursCard({
           <div className="inline-form">
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="wh-start">Start</label>
-              <input
+              <Input
                 id="wh-start"
                 type="time"
-                className="input"
                 value={draft.start}
                 onChange={(e) => setDraft({ ...draft, start: e.target.value })}
               />
             </div>
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="wh-end">End</label>
-              <input
+              <Input
                 id="wh-end"
                 type="time"
-                className="input"
                 value={draft.end}
                 onChange={(e) => setDraft({ ...draft, end: e.target.value })}
               />
             </div>
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="wh-tz">Timezone</label>
-              <input
+              <Input
                 id="wh-tz"
-                className="input"
                 placeholder="Asia/Kolkata"
                 value={draft.timezone}
                 onChange={(e) =>
@@ -979,7 +977,7 @@ function WorkingHoursCard({
 
           <p style={{ marginBottom: 0 }}>
             <button
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               onClick={save}
               // A week with no day ticked is refused by the server: it would
               // score every event as off-hours.
@@ -1097,9 +1095,8 @@ function PrivilegedUsersCard({
           <div className="inline-form">
             <div className="field" style={{ margin: 0, flex: 1 }}>
               <label htmlFor="pu-entry">Add an identifier</label>
-              <input
+              <Input
                 id="pu-entry"
-                className="input"
                 placeholder="jane.doe@bank.example"
                 value={entry}
                 onChange={(e) => setEntry(e.target.value)}
@@ -1113,7 +1110,7 @@ function PrivilegedUsersCard({
             </div>
             <button
               type="button"
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               onClick={addEntry}
               disabled={!entry.trim()}
               style={{ alignSelf: "flex-end" }}
@@ -1150,7 +1147,7 @@ function PrivilegedUsersCard({
 
           <p style={{ marginBottom: 0 }}>
             <button
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               onClick={save}
               disabled={saving || !changed}
               style={{ marginTop: 12 }}
@@ -1201,7 +1198,7 @@ function Remediation({
         <h2 className="card-title">What to fix</h2>
         {gaps.length > 0 ? (
           <a
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             href="/api/v1/compliance/gaps/export.csv"
           >
             Export CSV
@@ -1226,10 +1223,10 @@ function Remediation({
             {gaps.map((g) => (
               <tr key={g.probe_id}>
                 <td>
-                  <span className="badge" data-tone={severityTone(g.severity)}>
+                  <Badge className="badge" data-tone={severityTone(g.severity)}>
                     <span className="badge-dot" aria-hidden="true" />
                     {g.severity}
-                  </span>
+                  </Badge>
                 </td>
                 <td>
                   {sentence(g.summary)}
@@ -1281,7 +1278,7 @@ function Evidence({
 
   return (
     <>
-      <button className="button button-small" onClick={onToggle}>
+      <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={onToggle}>
         {expanded
           ? "Hide"
           : `${control.findings.length} check${control.findings.length === 1 ? "" : "s"}`}
@@ -1324,10 +1321,10 @@ function StatusBadge({ status }: { status: ControlStatus }) {
     unknown: "warning",
   };
   return (
-    <span className="badge" data-tone={tone[status]}>
+    <Badge className="badge" data-tone={tone[status]}>
       <span className="badge-dot" aria-hidden="true" />
       {label[status]}
-    </span>
+    </Badge>
   );
 }
 
@@ -1427,7 +1424,7 @@ function SnapshotRow({
         <td className="num">{s.controls_manual}</td>
         <td className="muted">{s.created_by ? "by hand" : "scheduled"}</td>
         <td>
-          <button className="button button-small" onClick={onToggle}>
+          <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={onToggle}>
             {expanded ? "Hide" : "View"}
           </button>
         </td>

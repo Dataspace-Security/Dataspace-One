@@ -6,6 +6,10 @@ import {
   type PoliciesPlanChange,
 } from "../lib/api";
 import { Notice, Sheet } from "../components/ui";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * Policies as code from the console: download every policy as one JSON
@@ -101,7 +105,7 @@ export function ImportPoliciesSheet({
           <span>Policies · as code</span>
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={onClose}
             disabled={busy !== undefined}
           >
@@ -130,9 +134,8 @@ export function ImportPoliciesSheet({
 
         <div className="field" style={{ margin: 0 }}>
           <label htmlFor="policy-code-file">Policies file (.json)</label>
-          <input
+          <Input
             id="policy-code-file"
-            className="input"
             type="file"
             accept=".json,application/json"
             onChange={async (e) => {
@@ -147,9 +150,9 @@ export function ImportPoliciesSheet({
         </div>
         <div className="field" style={{ margin: 0 }}>
           <label htmlFor="policy-code-text">…or paste it</label>
-          <textarea
+          <Textarea
             id="policy-code-text"
-            className="input code-input"
+            className="code-input"
             rows={8}
             value={text}
             onChange={(e) => {
@@ -193,13 +196,13 @@ export function ImportPoliciesSheet({
                 .map((c) => (
                   <li key={`${c.action}-${c.name}`} className="change-row">
                     <div className="change-row-head">
-                      <span
+                      <Badge
                         className="badge"
                         data-tone={c.error ? "critical" : ACTION_TONE[c.action]}
                       >
                         <span className="badge-dot" aria-hidden="true" />
                         {c.error ? "Error" : c.action}
-                      </span>
+                      </Badge>
                       <strong>{c.name}</strong>
                       {c.fields?.length ? (
                         <span className="muted">{c.fields.join(", ")}</span>
@@ -233,7 +236,7 @@ curl -s -H "Authorization: Bearer $DSSONE_KEY" \\
         <div className="triage-actions">
           <button
             type="button"
-            className="button"
+            className={buttonVariants({ variant: "outline" })}
             onClick={() => run("plan")}
             disabled={
               !parsed || typeof parsed === "string" || busy !== undefined
@@ -243,7 +246,7 @@ curl -s -H "Authorization: Bearer $DSSONE_KEY" \\
           </button>
           <button
             type="button"
-            className="button button-primary"
+            className={buttonVariants({ variant: "default" })}
             onClick={() => run("apply")}
             disabled={
               !plan ||

@@ -19,6 +19,8 @@ import {
   scheduleProblem,
 } from "../lib/reportPacks";
 import { useAsync } from "../lib/useAsync";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   ConfirmButton,
   EmptyState,
@@ -161,7 +163,7 @@ function Generate({
       >
         <label>
           From{" "}
-          <input
+          <Input
             type="date"
             value={from}
             max={to}
@@ -170,7 +172,7 @@ function Generate({
         </label>
         <label>
           To{" "}
-          <input
+          <Input
             type="date"
             value={to}
             min={from}
@@ -178,7 +180,7 @@ function Generate({
           />
         </label>
         <button
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           onClick={generate}
           disabled={busy || problem !== undefined}
           title={problem}
@@ -283,7 +285,7 @@ function PackTable({ packs }: { packs: ReportPack[] }) {
             <td className="tile-note">{packDelivery(p)}</td>
             <td>
               <a
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 href={packDownloadURL(p.id)}
                 title={`SHA-256 ${p.sha256}`}
               >
@@ -468,13 +470,13 @@ function Schedules({
                 {canEdit ? (
                   <td style={{ whiteSpace: "nowrap" }}>
                     <button
-                      className="button button-small"
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
                       onClick={() => open(s)}
                     >
                       Edit
                     </button>{" "}
                     <ConfirmButton
-                      className="button button-small"
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
                       label="Delete"
                       armedLabel="Delete schedule"
                       danger
@@ -490,7 +492,7 @@ function Schedules({
 
       {canEdit && editing === undefined ? (
         <p>
-          <button className="button button-small" onClick={() => open()}>
+          <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={() => open()}>
             New schedule
           </button>
         </p>
@@ -506,9 +508,8 @@ function Schedules({
           </h3>
           <div className="field">
             <label htmlFor="schedule-name">Name</label>
-            <input
+            <Input
               id="schedule-name"
-              className="input"
               maxLength={120}
               value={draft.name}
               placeholder="Quarterly RBI and CERT-In"
@@ -570,9 +571,8 @@ function Schedules({
               Recipients{" "}
               {draft.delivery === "email" ? "" : "(optional, not emailed)"}
             </label>
-            <input
+            <Input
               id="schedule-recipients"
-              className="input"
               value={draft.recipientsText}
               placeholder="ciso@bank.example, auditor@firm.example"
               onChange={(e) =>
@@ -594,14 +594,14 @@ function Schedules({
           ) : null}
           <p style={{ display: "flex", gap: 8, marginBottom: 0 }}>
             <button
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               onClick={save}
               disabled={busy || problem !== undefined}
             >
               {busy ? "Saving…" : "Save schedule"}
             </button>
             <button
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               onClick={() => setEditing(undefined)}
               disabled={busy}
             >
