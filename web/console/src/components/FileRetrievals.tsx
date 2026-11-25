@@ -17,6 +17,7 @@ import { useAsync } from "../lib/useAsync";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
 function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
@@ -35,6 +36,13 @@ function badgeVariant(tone: string): "success" | "warning" | "destructive" | "mu
       return "muted";
   }
 }
+
+/** The tooltips, from handleRequestRetrieval and the content handler: one
+ *  path under a signed grant, sealed at rest, gone at expiry, all audited. */
+export const REQUEST_HINT =
+  "After you give a reason, asks the device to upload this one file under a signed grant for that path only; the copy is kept encrypted and deleted when it expires.";
+export const DOWNLOAD_HINT =
+  "Saves the device's copy of this file to your computer, and the download is recorded in the audit log.";
 
 /**
  * "Original files", for the incident panel: ask the device for the file an
@@ -113,17 +121,19 @@ export function FileRetrievals({
                 {relativeTime(c.occurred_at)}
               </span>{" "}
               {asking?.event_id === c.event_id ? null : (
-                <button
-                  type="button"
-                  className="linklike"
-                  onClick={() => {
-                    setAsking(c);
-                    setReason("");
-                    setError(undefined);
-                  }}
-                >
-                  Request the original
-                </button>
+                <Hint text={REQUEST_HINT}>
+                  <button
+                    type="button"
+                    className="linklike"
+                    onClick={() => {
+                      setAsking(c);
+                      setReason("");
+                      setError(undefined);
+                    }}
+                  >
+                    Request the original
+                  </button>
+                </Hint>
               )}
               {asking?.event_id === c.event_id ? (
                 <div
@@ -226,28 +236,30 @@ function RetrievalRow({
       {r.status === "uploaded" && canDownload ? (
         <>
           {" "}
-          <button
-            type="button"
-            className="linklike"
-            disabled={busy}
-            onClick={() =>
-              void (async () => {
-                setBusy(true);
-                setError(undefined);
-                try {
-                  await downloadRetrieval(r);
-                } catch (err) {
-                  setError(
-                    err instanceof Error ? err.message : "Download failed",
-                  );
-                } finally {
-                  setBusy(false);
-                }
-              })()
-            }
-          >
-            {busy ? "Downloading…" : "Download"}
-          </button>
+          <Hint text={DOWNLOAD_HINT}>
+            <button
+              type="button"
+              className="linklike"
+              disabled={busy}
+              onClick={() =>
+                void (async () => {
+                  setBusy(true);
+                  setError(undefined);
+                  try {
+                    await downloadRetrieval(r);
+                  } catch (err) {
+                    setError(
+                      err instanceof Error ? err.message : "Download failed",
+                    );
+                  } finally {
+                    setBusy(false);
+                  }
+                })()
+              }
+            >
+              {busy ? "Downloading…" : "Download"}
+            </button>
+          </Hint>
         </>
       ) : null}
       {error ? <span className="attention"> {error}</span> : null}
