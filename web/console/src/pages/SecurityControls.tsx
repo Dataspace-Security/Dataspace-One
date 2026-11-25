@@ -126,6 +126,13 @@ export function SecurityControls({
         onChanged={() => setCapsVersion((v) => v + 1)}
       />
 
+      {/* Directly under the capabilities: its switch stays disabled until
+          the Remote connect capability above is on, so the two are read
+          together. */}
+      <div style={{ marginTop: 16 }}>
+        <RemoteConnectSettings session={session} capsVersion={capsVersion} />
+      </div>
+
       <TamperReports
         summary={summary}
         canAcknowledge={canChange}
@@ -138,8 +145,6 @@ export function SecurityControls({
           isOwner={isOwner}
         />
       ) : null}
-
-      <RemoteConnectSettings session={session} capsVersion={capsVersion} />
     </>
   );
 }
