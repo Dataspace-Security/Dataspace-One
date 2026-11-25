@@ -600,6 +600,22 @@ func (v Verdict) RequiresJustification() bool { return v == Justify }
 // it.
 func (v Verdict) RequiresApproval() bool { return v == Approve }
 
+// OpensIncidentByDefault reports whether a match under this verdict opens an
+// incident when nothing more specific says otherwise: everything stronger
+// than log. It is the default for Action.CreateIncident on a new policy, and
+// the rule the server falls back to when it cannot read a policy's own
+// choice (internal/server/ingest). Migration 0124 set every stored policy's
+// create_incident to this, so turning the flag on changed no policy's
+// behaviour.
+func (v Verdict) OpensIncidentByDefault() bool {
+	switch v {
+	case Warn, Justify, Approve, Block, Quarantine, Encrypt:
+		return true
+	default:
+		return false
+	}
+}
+
 // Account kinds destination.account matches. See ClassifyAccount.
 const (
 	AccountPersonal  = "personal"
