@@ -221,6 +221,10 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			ExtensionOK:     hb.Health.ExtensionOK,
 			ContentVersion:  hb.Health.ContentVersion,
 			ContentRejected: hb.Health.ContentRejected,
+			// Per-detector drops. An old agent's beat has the field unset,
+			// and the store treats that as "leave what is stored" rather
+			// than as a clean report.
+			CustomRejected: hb.Health.CustomRejected,
 			ShimHealthy:     hb.Health.ShimHealthy,
 			SpoolBytes:      hb.Health.SpoolBytes,
 			UptimeSeconds:   hb.Health.UptimeSeconds,

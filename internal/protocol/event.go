@@ -233,6 +233,15 @@ type Health struct {
 	ContentVersion  int  `json:"content_version"`
 	ContentRejected bool `json:"content_rejected"`
 
+	// CustomRejected names, per tenant-detector id, why this endpoint would
+	// not run that one detector (a build that is too old for it, a regex this
+	// engine cannot compile, ...). Empty when every tenant detector runs, so
+	// the JSON omits it and an unchanged fleet is unchanged on the wire. The
+	// server turns "dropped on N devices" into the console line a detector
+	// gets; without it a device silently runs 19 of 20 detectors and the page
+	// says all 20 are live.
+	CustomRejected map[string]string `json:"custom_rejected,omitempty"`
+
 	// InsecureTransport is set when this endpoint is not verifying the control
 	// plane's certificate.
 	//
