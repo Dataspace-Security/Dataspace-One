@@ -30,6 +30,7 @@ import {
   toPolicyInput,
   toRule,
   validateForm,
+  withAction,
   type DeviceAction,
   type DeviceControlRule,
   type AllowPrefill,
@@ -685,7 +686,9 @@ function RuleForm({
             id="dc-action"
             className="input"
             value={form.action}
-            onChange={(e) => set("action", e.target.value as DeviceAction)}
+            onChange={(e) =>
+              setForm((f) => withAction(f, e.target.value as DeviceAction))
+            }
           >
             {ACTIONS.map((a) => (
               <option

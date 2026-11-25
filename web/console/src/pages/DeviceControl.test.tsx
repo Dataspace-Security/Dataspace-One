@@ -135,6 +135,21 @@ describe("Allow this USB device, opened from an event", () => {
     expect(rule.expires_at).toBeUndefined();
   });
 
+  it("clears the expiry when the action leaves Allow, so switching back starts with none", async () => {
+    open(`allow_serial=S1&group=${GROUP}&policy=block-1`);
+    await screen.findByText("New device rule");
+    fireEvent.change(select("Expires"), { target: { value: "30d" } });
+    fireEvent.change(select("Action"), { target: { value: "block" } });
+    expect(screen.queryByLabelText("Expires")).toBeNull();
+    fireEvent.change(select("Action"), { target: { value: "allow" } });
+    expect(select("Expires").value).toBe("none");
+    fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(m.create).toHaveBeenCalled());
+    const rule = m.create.mock.calls[0]![0].document.device_control;
+    expect(rule.action).toBe("allow");
+    expect(rule.expires_at).toBeUndefined();
+  });
+
   it("offers No expiry, 1, 7 and 30 days, and saves the chosen expiry in the chosen stage", async () => {
     open(`allow_serial=S1&group=${GROUP}&policy=block-1`);
     await screen.findByText("New device rule");

@@ -159,6 +159,21 @@ export function canExpire(action: DeviceAction): boolean {
   return action === "allow";
 }
 
+/** The form with a new action. Moving away from Allow clears the expiry
+ *  chosen for it, so switching back does not quietly bring it back. */
+export function withAction(
+  f: DeviceRuleForm,
+  action: DeviceAction,
+): DeviceRuleForm {
+  if (canExpire(action) || f.action === action) return { ...f, action };
+  return {
+    ...f,
+    action,
+    expiry: "none",
+    expiresAt: canExpire(f.action) ? "" : f.expiresAt,
+  };
+}
+
 /** The end date a form gives its rule, or undefined for none. */
 export function expiresAt(f: DeviceRuleForm, now: Date): string | undefined {
   if (!canExpire(f.action)) return undefined;
