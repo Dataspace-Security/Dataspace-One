@@ -29,6 +29,7 @@ import { identityApi, type WorkspaceSession } from "../lib/identity";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 /**
  * Presets for the identity providers a tenant is most likely to already run:
@@ -74,6 +75,10 @@ export function Settings({
   onUnauthenticated: () => void;
 }) {
   const isAdmin = session.role === "owner" || session.role === "admin";
+  // The workspace's sign-in (OIDC and SAML) is the owner's: the server
+  // refuses an admin's save or removal (403), so an admin is shown what is
+  // configured, not a form they would fill in only to be refused.
+  const isOwner = session.role === "owner";
   const config = useAsync(() => api.oidcConfig(), [], { onUnauthenticated });
   const tenant = useAsync(() => api.tenant(), [], { onUnauthenticated });
 
@@ -89,16 +94,18 @@ export function Settings({
         <div className="split-main">
           {!isAdmin ? (
             <Notice tone="warning">
-              Only an administrator can change this.
+              Only the workspace owner can change sign-in.
             </Notice>
           ) : config.loading && !config.data ? (
             <Loading />
           ) : config.error ? (
             <Notice>{config.error}</Notice>
-          ) : (
+          ) : isOwner ? (
             <SSOCard data={config.data} onSaved={config.reload} />
+          ) : (
+            <OwnerOnlySignIn data={config.data} />
           )}
-          {isAdmin ? <SamlCard onUnauthenticated={onUnauthenticated} /> : null}
+          {isOwner ? <SamlCard onUnauthenticated={onUnauthenticated} /> : null}
         </div>
 
         <div className="split-aside">
@@ -381,6 +388,42 @@ function WorkspaceSessions({
   );
 }
 
+/**
+ * What an admin sees in place of the sign-in forms: whether single sign-on is
+ * configured, and who can change it. Read-only -- no fields, no Save -- because
+ * the server accepts a sign-in save or removal from the owner alone.
+ */
+function OwnerOnlySignIn({ data }: { data: OIDCConfig | undefined }) {
+  const provider =
+    data?.provider && data.provider !== "generic"
+      ? PRESETS.find((p) => p.id === data.provider)?.label
+      : undefined;
+  return (
+    <section className="card" aria-labelledby="sso-readonly-title">
+      <h2 className="card-title" id="sso-readonly-title">
+        Single sign-on
+      </h2>
+      <p className="muted">
+        {data?.secret_set
+          ? `Single sign-on is configured${provider ? ` for ${provider}` : ""}${data.issuer ? ` (${data.issuer})` : ""}.`
+          : "Single sign-on is not configured."}
+      </p>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <p className="tile-note" tabIndex={0}>
+            Only the workspace owner can change sign-in.
+          </p>
+        </TooltipTrigger>
+        <TooltipContent>
+          Changing or removing the identity provider decides who can sign in as
+          anyone, the owner included, so the server accepts it from the owner
+          alone.
+        </TooltipContent>
+      </Tooltip>
+    </section>
+  );
+}
+
 function SSOCard({
   data,
   onSaved,
@@ -495,7 +538,8 @@ function SSOCard({
           provider ever stops signing people in, an owner can use it at
           &ldquo;Can&rsquo;t sign in with SSO?&rdquo; on the sign-in page for a
           60-minute break-glass session. Store it with your other break-glass
-          secrets; saving this form again replaces it.
+          secrets; saving this form again replaces it. Your previous recovery
+          code no longer works.
           <code className="secret">{recoveryCode}</code>
           <button
             type="button"
