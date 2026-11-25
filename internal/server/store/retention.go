@@ -370,10 +370,15 @@ func (db *DB) PurgeIncidentsBefore(ctx context.Context, tenantID uuid.UUID, cuto
 // incidents and their notes), and DSAR erasure leaves incidents, their notes
 // and the events behind them as they are; see EraseSubjectDataBy.
 type LegalHold struct {
-	TenantID uuid.UUID
-	HeldAt   time.Time
-	HeldBy   *uuid.UUID
-	Reason   string
+	TenantID uuid.UUID  `json:"-"`
+	HeldAt   time.Time  `json:"held_at"`
+	HeldBy   *uuid.UUID `json:"held_by,omitempty"`
+	// Resolved from HeldBy the same way RetentionSettings.UpdatedByEmail is:
+	// "who froze deletion" is the question, not "which uuid". Empty when the
+	// hold was set by a role rather than a named user, or the account has
+	// since been deleted (held_by is then null by the foreign key).
+	HeldByEmail string `json:"held_by_email,omitempty"`
+	Reason      string `json:"reason"`
 }
 
 // SetLegalHold freezes the tenant's retention deletion: while a hold is in
@@ -436,9 +441,13 @@ func (db *DB) GetLegalHold(ctx context.Context, tenantID uuid.UUID) (LegalHold, 
 }
 
 func (db *DB) readLegalHold(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, out *LegalHold) error {
-	return tx.QueryRow(ctx,
-		`select held_at, held_by, reason from legal_holds where tenant_id = $1`, tenantID,
-	).Scan(&out.HeldAt, &out.HeldBy, &out.Reason)
+	out.TenantID = tenantID
+	return tx.QueryRow(ctx, `
+		select lh.held_at, lh.held_by, coalesce(u.email, ''), lh.reason
+		from legal_holds lh
+		left join users u on u.tenant_id = lh.tenant_id and u.id = lh.held_by
+		where lh.tenant_id = $1`, tenantID,
+	).Scan(&out.HeldAt, &out.HeldBy, &out.HeldByEmail, &out.Reason)
 }
 
 // nullUUIDPtr is the inverse of the way the tenant id is passed: a zero

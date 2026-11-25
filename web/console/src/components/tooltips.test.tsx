@@ -169,8 +169,8 @@ describe("file retrieval", () => {
   });
 });
 
-describe("legal hold, on the platform tenant sheet", () => {
-  it("says a Legal hold suspension does not freeze the data", async () => {
+describe("legal request, on the platform tenant sheet", () => {
+  it("labels the legal_hold reason Legal request and says it does not freeze the data", async () => {
     vi.mocked(platformApi.tenant).mockResolvedValue({
       id: "t-1",
       slug: "acme",
@@ -213,14 +213,18 @@ describe("legal hold, on the platform tenant sheet", () => {
     const reason = screen.getByLabelText(
       "Reason shown to the owners",
     ) as HTMLSelectElement;
-    expect(Array.from(reason.options).map((o) => o.text)).toContain(
-      "Legal hold",
+    const options = Array.from(reason.options);
+    expect(options.map((o) => o.text)).toContain("Legal request");
+    expect(options.map((o) => o.text)).not.toContain("Legal hold");
+    // The label changed; the stored reason did not.
+    expect(options.find((o) => o.text === "Legal request")?.value).toBe(
+      "legal_hold",
     );
     await focus(reason);
     expect(
       (await screen.findAllByText(SUSPEND_REASON_HINT)).length,
     ).toBeGreaterThan(0);
-    expect(SUSPEND_REASON_HINT).toContain("Legal hold");
+    expect(SUSPEND_REASON_HINT).toContain("choosing Legal request does not");
   });
 });
 
