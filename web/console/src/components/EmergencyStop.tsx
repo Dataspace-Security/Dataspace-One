@@ -8,25 +8,7 @@ import { useAsync } from "../lib/useAsync";
 import { ConfirmReason, Notice } from "./ui";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-// Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
-// status badge keeps its meaning on the new primitives.
-function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" {
-  switch (tone) {
-    case "good":
-    case "success":
-      return "success";
-    case "warning":
-    case "serious":
-      return "warning";
-    case "critical":
-      return "destructive";
-    case "info":
-      return "secondary";
-    default:
-      return "muted";
-  }
-}
+import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 
 /**
  * The emergency stop: the tenant-wide kill switch (ADR-0004 §4), in one place.
@@ -145,17 +127,17 @@ export function EmergencyStop({
           <OctagonX size={16} strokeWidth={2.25} aria-hidden="true" />
           Emergency stop
         </span>
-        <Badge variant={badgeVariant(badge.tone)} className="rounded-full border-0" title={badge.title}>
-          <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+        <StatusChip tone={statusToneOf(badge.tone)} title={badge.title}>
           {badge.label}
-        </Badge>
+        </StatusChip>
         <span className="muted emergency-explain">
           Engaging it stops all blocking across the fleet within one heartbeat;
           agents keep reporting.
         </span>
         {isAdmin && !confirming ? (
-          <Button variant="destructive" size="sm"
+          <Button variant="destructive-outline" size="sm"
             type="button"
+            title="Opens a confirmation that asks for a reason; nothing stops until you confirm."
             onClick={() => {
               setConfirming(true);
               setNotice(undefined);

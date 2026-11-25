@@ -96,197 +96,212 @@ export function Adaptive({
         title="Adaptive protection"
         subtitle="Make chosen policies stricter for a while, for a device group or for one person who keeps overriding a rule. Nothing extra is collected, and every change ends on its own."
       />
-      {error ? <Notice>{error}</Notice> : null}
-      {note ? <Notice tone="warning">{note}</Notice> : null}
+      {/* One 16 px stack for the notices and the three cards, so card
+          borders never touch (L1). */}
+      <div className="flex flex-col gap-4">
+        {error ? <Notice>{error}</Notice> : null}
+        {note ? <Notice tone="warning">{note}</Notice> : null}
 
-      {settings.loading && !s ? (
-        <Loading />
-      ) : settings.error ? (
-        <Notice>{settings.error}</Notice>
-      ) : s ? (
-        <SettingsCard
-          settings={s}
-          session={session}
-          busy={busy}
-          onSave={(patch) =>
-            act(async () => {
-              await adaptiveApi.saveSettings(patch);
-              settings.reload();
-              escalations.reload();
-              return undefined;
-            })
-          }
-        />
-      ) : null}
-
-      <section className="card">
-        <h2 className="card-title">Active blocks</h2>
-        <p className="tile-note" style={{ marginTop: -6 }}>
-          Opened by stricter-on-repeat. Each names the user the way their own
-          events already do, and ends by itself after 24 hours.
-        </p>
-        {escalations.loading && !escalations.data ? (
+        {settings.loading && !s ? (
           <Loading />
-        ) : escalations.error ? (
-          <Notice>{escalations.error}</Notice>
-        ) : (escalations.data ?? []).length === 0 ? (
-          <EmptyState>No one is under a stricter rule right now.</EmptyState>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>User</th>
-                  <th>Policy</th>
-                  <th>Why</th>
-                  <th>Ends</th>
-                  {canManage ? <th /> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {sortEscalations(escalations.data ?? []).map((e) => {
-                  const state = escalationState(e);
-                  return (
-                    <tr
-                      key={e.id}
-                      className={state === "blocking" ? "" : "muted"}
-                    >
-                      <td className="mono">{e.actor_user}</td>
-                      <td>{e.policy_name || policyName(e.policy_id)}</td>
-                      <td className="muted">
-                        {e.trigger_count} justified overrides in 24 hours ·{" "}
-                        {relativeTime(e.created_at)}
-                      </td>
-                      <td title={absoluteTime(e.expires_at)}>
-                        {state === "blocking"
-                          ? timeLeft(e.expires_at)
-                          : state === "lifted"
-                            ? `Lifted ${relativeTime(e.lifted_at)}`
-                            : `Ended ${relativeTime(e.expires_at)}`}
-                      </td>
-                      {canManage ? (
-                        <td style={{ textAlign: "right" }}>
-                          {state === "blocking" ? (
-                            <ConfirmButton
-                              className={buttonVariants({ variant: "outline", size: "sm" })}
-                              label="Lift now"
-                              armedLabel="Confirm lift"
-                              disabled={busy}
-                              onConfirm={() =>
-                                void act(async () => {
-                                  const r = await adaptiveApi.lift(e.id);
-                                  escalations.reload();
-                                  return refreshNote(r.refresh);
-                                })
-                              }
-                            />
-                          ) : null}
-                        </td>
-                      ) : null}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <section className="card">
-        <h2 className="card-title">Watchlist</h2>
-        <p className="tile-note" style={{ marginTop: -6 }}>
-          Hold a device group to a stricter verdict on chosen policies until a
-          date, for example a notice-period group that is blocked instead of
-          warned for 30 days.
-        </p>
-        {watches.loading && !watches.data ? (
-          <Loading />
-        ) : watches.error ? (
-          <Notice>{watches.error}</Notice>
-        ) : (watches.data ?? []).length === 0 ? (
-          <EmptyState>No device group is being watched.</EmptyState>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Group</th>
-                  <th>Stricter rules</th>
-                  <th>Until</th>
-                  {canManage ? <th /> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {sortWatches(watches.data ?? []).map((w) => {
-                  const state = watchState(w);
-                  return (
-                    <tr key={w.id} className={state === "live" ? "" : "muted"}>
-                      <td>
-                        {w.group_name}
-                        {w.label && w.label !== w.group_name ? (
-                          <span className="muted"> · {w.label}</span>
-                        ) : null}
-                      </td>
-                      <td>{rulesLine(w.rules, policyName)}</td>
-                      <td title={absoluteTime(w.until)}>
-                        {state === "live"
-                          ? timeLeft(w.until)
-                          : state === "revoked"
-                            ? `Ended early ${relativeTime(w.revoked_at)}`
-                            : `Ended ${relativeTime(w.until)}`}
-                      </td>
-                      {canManage ? (
-                        <td style={{ textAlign: "right" }}>
-                          {state === "live" ? (
-                            <ConfirmButton
-                              className={buttonVariants({ variant: "outline", size: "sm" })}
-                              label="End now"
-                              armedLabel="Confirm end"
-                              disabled={busy}
-                              onConfirm={() =>
-                                void act(async () => {
-                                  const r = await adaptiveApi.revokeWatch(w.id);
-                                  watches.reload();
-                                  return refreshNote(r.refresh);
-                                })
-                              }
-                            />
-                          ) : null}
-                        </td>
-                      ) : null}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {canManage && s?.watchlist_enabled ? (
-          <WatchEditor
+        ) : settings.error ? (
+          <Notice>{settings.error}</Notice>
+        ) : s ? (
+          <SettingsCard
+            settings={s}
+            session={session}
             busy={busy}
-            groups={(groups.data ?? []).map((g) => ({
-              id: g.ID,
-              name: g.Name,
-            }))}
-            policies={(policies.data ?? [])
-              .filter((p) => p.Enabled)
-              .map((p) => ({ id: p.ID, name: p.Name }))}
-            onCreate={(draft) =>
+            onSave={(patch) =>
               act(async () => {
-                const r = await adaptiveApi.createWatch(draft);
-                watches.reload();
-                return refreshNote(r.refresh);
+                await adaptiveApi.saveSettings(patch);
+                settings.reload();
+                escalations.reload();
+                return undefined;
               })
             }
           />
-        ) : canManage && s && !s.watchlist_enabled ? (
-          <p className="tile-note">
-            The watchlist is switched off. The workspace owner can switch it on
-            above.
-          </p>
         ) : null}
-      </section>
+
+        <section className="card">
+          <h2 className="card-title">Active blocks</h2>
+          <p className="tile-note" style={{ marginTop: -6 }}>
+            Opened by stricter-on-repeat. Each names the user the way their own
+            events already do, and ends by itself after 24 hours.
+          </p>
+          {escalations.loading && !escalations.data ? (
+            <Loading />
+          ) : escalations.error ? (
+            <Notice>{escalations.error}</Notice>
+          ) : (escalations.data ?? []).length === 0 ? (
+            <EmptyState>No one is under a stricter rule right now.</EmptyState>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Policy</th>
+                    <th>Why</th>
+                    <th>Ends</th>
+                    {canManage ? <th /> : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortEscalations(escalations.data ?? []).map((e) => {
+                    const state = escalationState(e);
+                    return (
+                      <tr
+                        key={e.id}
+                        className={state === "blocking" ? "" : "muted"}
+                      >
+                        <td className="mono">{e.actor_user}</td>
+                        <td>{e.policy_name || policyName(e.policy_id)}</td>
+                        <td className="muted">
+                          {e.trigger_count} justified overrides in 24 hours ·{" "}
+                          {relativeTime(e.created_at)}
+                        </td>
+                        <td title={absoluteTime(e.expires_at)}>
+                          {state === "blocking"
+                            ? timeLeft(e.expires_at)
+                            : state === "lifted"
+                              ? `Lifted ${relativeTime(e.lifted_at)}`
+                              : `Ended ${relativeTime(e.expires_at)}`}
+                        </td>
+                        {canManage ? (
+                          <td style={{ textAlign: "right" }}>
+                            {state === "blocking" ? (
+                              <ConfirmButton
+                                className={buttonVariants({
+                                  variant: "outline",
+                                  size: "sm",
+                                })}
+                                label="Lift now"
+                                armedLabel="Confirm lift"
+                                disabled={busy}
+                                onConfirm={() =>
+                                  void act(async () => {
+                                    const r = await adaptiveApi.lift(e.id);
+                                    escalations.reload();
+                                    return refreshNote(r.refresh);
+                                  })
+                                }
+                              />
+                            ) : null}
+                          </td>
+                        ) : null}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section className="card">
+          <h2 className="card-title">Watchlist</h2>
+          <p className="tile-note" style={{ marginTop: -6 }}>
+            Hold a device group to a stricter verdict on chosen policies until a
+            date, for example a notice-period group that is blocked instead of
+            warned for 30 days.
+          </p>
+          {watches.loading && !watches.data ? (
+            <Loading />
+          ) : watches.error ? (
+            <Notice>{watches.error}</Notice>
+          ) : (watches.data ?? []).length === 0 ? (
+            <EmptyState>No device group is being watched.</EmptyState>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Group</th>
+                    <th>Stricter rules</th>
+                    <th>Until</th>
+                    {canManage ? <th /> : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortWatches(watches.data ?? []).map((w) => {
+                    const state = watchState(w);
+                    return (
+                      <tr
+                        key={w.id}
+                        className={state === "live" ? "" : "muted"}
+                      >
+                        <td>
+                          {w.group_name}
+                          {w.label && w.label !== w.group_name ? (
+                            <span className="muted"> · {w.label}</span>
+                          ) : null}
+                        </td>
+                        <td>{rulesLine(w.rules, policyName)}</td>
+                        <td title={absoluteTime(w.until)}>
+                          {state === "live"
+                            ? timeLeft(w.until)
+                            : state === "revoked"
+                              ? `Ended early ${relativeTime(w.revoked_at)}`
+                              : `Ended ${relativeTime(w.until)}`}
+                        </td>
+                        {canManage ? (
+                          <td style={{ textAlign: "right" }}>
+                            {state === "live" ? (
+                              <ConfirmButton
+                                className={buttonVariants({
+                                  variant: "outline",
+                                  size: "sm",
+                                })}
+                                label="End now"
+                                armedLabel="Confirm end"
+                                disabled={busy}
+                                onConfirm={() =>
+                                  void act(async () => {
+                                    const r = await adaptiveApi.revokeWatch(
+                                      w.id,
+                                    );
+                                    watches.reload();
+                                    return refreshNote(r.refresh);
+                                  })
+                                }
+                              />
+                            ) : null}
+                          </td>
+                        ) : null}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {canManage && s?.watchlist_enabled ? (
+            <WatchEditor
+              busy={busy}
+              groups={(groups.data ?? []).map((g) => ({
+                id: g.ID,
+                name: g.Name,
+              }))}
+              policies={(policies.data ?? [])
+                .filter((p) => p.Enabled)
+                .map((p) => ({ id: p.ID, name: p.Name }))}
+              onCreate={(draft) =>
+                act(async () => {
+                  const r = await adaptiveApi.createWatch(draft);
+                  watches.reload();
+                  return refreshNote(r.refresh);
+                })
+              }
+            />
+          ) : canManage && s && !s.watchlist_enabled ? (
+            <p className="tile-note">
+              The watchlist is switched off. The workspace owner can switch it
+              on above.
+            </p>
+          ) : null}
+        </section>
+      </div>
     </>
   );
 }
@@ -336,7 +351,7 @@ function SettingsCard({
             label="Watchlist"
             onChange={(on) => void onSave({ watchlist_enabled: on })}
           />
-          <p className="tile-note">
+          <p className="tile-note mt-1 pl-[46px]">
             Lets admins hold a device group to a stricter verdict for a set
             time. Switching it off ends every watch's effect on devices.
           </p>
@@ -349,7 +364,7 @@ function SettingsCard({
             label="Stricter on repeat"
             onChange={(on) => void onSave({ strict_repeat_enabled: on })}
           />
-          <p className="tile-note">
+          <p className="tile-note mt-1 pl-[46px]">
             {strictRepeatSummary(settings.strict_repeat_threshold)} Admins are
             told, and can lift a block early.
           </p>
@@ -375,6 +390,11 @@ function SettingsCard({
               <button
                 type="button"
                 className={buttonVariants({ variant: "outline", size: "sm" })}
+                title={
+                  n === settings.strict_repeat_threshold
+                    ? "Change the number to save it; it is already the saved value."
+                    : "Save this threshold. Devices pick it up within a minute."
+                }
                 disabled={
                   busy ||
                   problem !== undefined ||
@@ -519,7 +539,11 @@ function WatchEditor({
       </fieldset>
 
       {touched && problem ? <Notice tone="warning">{problem}</Notice> : null}
-      <button type="submit" className={buttonVariants({ variant: "default" })} disabled={busy}>
+      <button
+        type="submit"
+        className={buttonVariants({ variant: "default" })}
+        disabled={busy}
+      >
         {busy ? "Saving…" : "Start watch"}
       </button>
     </form>
