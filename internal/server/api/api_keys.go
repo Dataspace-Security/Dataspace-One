@@ -32,6 +32,35 @@ var apiKeyScopes = []string{
 	"patch:intake",
 }
 
+// scopeProtectionDisable is the one capability that lets a service-account
+// token take protection off the fleet: engage the emergency stop, switch
+// tamper protection off, or reveal a device's uninstall code. A console
+// session does those only behind step-up; a token has no second factor to
+// give, so it reaches them only when it is an owner-role token minted
+// carrying this scope (handleCreateServiceAccountToken: the owner, behind
+// step-up) -- never by role alone, and never on an admin-role token
+// (requireProtectionStepUp).
+//
+// Not in apiKeyScopes: an API key's account is admin or analyst (apiKeyRole),
+// and this scope means nothing below owner.
+const scopeProtectionDisable = "protection:disable"
+
+// validServiceAccountTokenScope reports whether a token minted on a service
+// account directly may carry sc: any API-key scope, or the protection one.
+func validServiceAccountTokenScope(sc string) bool {
+	return sc == scopeProtectionDisable || slices.Contains(apiKeyScopes, sc)
+}
+
+// isUninstallCodePath matches POST /api/v1/devices/{id}/uninstall-code.
+func isUninstallCodePath(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/api/v1/devices/")
+	if !ok {
+		return false
+	}
+	id, tail, ok := strings.Cut(rest, "/")
+	return ok && id != "" && tail == "uninstall-code"
+}
+
 // requiredScope maps a request to the scope a scoped token must hold to
 // make it. The second result is false when no scope covers the request at
 // all, which for a scoped token means 403: a key scoped to anything is
@@ -49,6 +78,11 @@ func requiredScope(method, path string) (string, bool) {
 		return path == prefix || strings.HasPrefix(path, prefix+"/")
 	}
 	switch {
+	case path == "/api/v1/enforcement", path == "/api/v1/security/agent", isUninstallCodePath(path):
+		// The emergency stop, the tamper switch and the uninstall code. The
+		// scope lets a token reach these paths at all; the handler still
+		// insists the token be owner-role and hold it (requireProtectionStepUp).
+		return scopeProtectionDisable, true
 	case under("/api/v1/events"):
 		return "events:read", read
 	case under("/api/v1/incidents"):
