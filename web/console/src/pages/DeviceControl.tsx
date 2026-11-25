@@ -12,6 +12,7 @@ import {
   ACTION_LABELS,
   CLASSES,
   EXPIRY_CHOICES,
+  canExpire,
   EXPIRY_HINT,
   deviceControlApi,
   describeExpiry,
@@ -29,6 +30,7 @@ import {
   toPolicyInput,
   toRule,
   validateForm,
+  withAction,
   type DeviceAction,
   type DeviceControlRule,
   type AllowPrefill,
@@ -684,7 +686,9 @@ function RuleForm({
             id="dc-action"
             className="input"
             value={form.action}
-            onChange={(e) => set("action", e.target.value as DeviceAction)}
+            onChange={(e) =>
+              setForm((f) => withAction(f, e.target.value as DeviceAction))
+            }
           >
             {ACTIONS.map((a) => (
               <option
@@ -732,28 +736,37 @@ function RuleForm({
         </div>
       </div>
       <div className="onboarding-fields">
-        <div className="field">
-          <label htmlFor="dc-expiry">Expires</label>
-          <Hint text={EXPIRY_HINT}>
-            <select
-              id="dc-expiry"
-              className="input"
-              value={form.expiry}
-              onChange={(e) => set("expiry", e.target.value as ExpiryChoice)}
-            >
-              {form.expiresAt ? (
-                <option value="keep">
-                  {describeExpiryAt(form.expiresAt, new Date())}
-                </option>
-              ) : null}
-              {EXPIRY_CHOICES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </Hint>
-        </div>
+        {canExpire(form.action) ? (
+          <div className="field">
+            <label htmlFor="dc-expiry">Expires</label>
+            <Hint text={EXPIRY_HINT}>
+              <select
+                id="dc-expiry"
+                className="input"
+                value={form.expiry}
+                onChange={(e) => set("expiry", e.target.value as ExpiryChoice)}
+              >
+                {form.expiresAt ? (
+                  <option value="keep">
+                    {describeExpiryAt(form.expiresAt, new Date())}
+                  </option>
+                ) : null}
+                {EXPIRY_CHOICES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </Hint>
+          </div>
+        ) : form.expiresAt ? (
+          <div className="field">
+            <span className="tile-note">
+              Only an Allow can expire, so saving this rule removes its end
+              date and it applies until you change or remove it.
+            </span>
+          </div>
+        ) : null}
         {isNew ? (
           <div className="field">
             <label htmlFor="dc-stage">Stage</label>

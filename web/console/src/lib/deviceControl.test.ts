@@ -5,6 +5,7 @@ import {
   allowLinkHint,
   allowSerialHref,
   allowableSerial,
+  canExpire,
   describeExpiry,
   prefillFromQuery,
   stageNote,
@@ -20,6 +21,7 @@ import {
   toPolicyInput,
   toRule,
   validateForm,
+  withAction,
   type DeviceControlRule,
   type DeviceRule,
   type DeviceRuleForm,
@@ -360,6 +362,40 @@ describe("expiry", () => {
     expect(f.expiry).toBe("keep");
     expect(toRule(f, now).expires_at).toBe("2026-12-01T00:00:00Z");
     expect(toRule({ ...f, expiry: "none" }, now).expires_at).toBeUndefined();
+  });
+
+  it("clears the expiry when the action leaves Allow", () => {
+    const f = form({ ...serial, expiry: "7d" });
+    const blocked = withAction(f, "block");
+    expect(blocked.action).toBe("block");
+    expect(blocked.expiry).toBe("none");
+    expect(withAction(blocked, "allow").expiry).toBe("none");
+    expect(withAction(f, "allow").expiry).toBe("7d");
+    const kept = formFromRule("x", {
+      match: { kind: "serial", serial: "S1" },
+      action: "allow",
+      expires_at: "2026-12-01T00:00:00Z",
+    });
+    const ro = withAction(kept, "read_only");
+    expect(ro.expiry).toBe("none");
+    expect(ro.expiresAt).toBe("");
+    expect(toRule(ro, now).expires_at).toBeUndefined();
+  });
+
+  it("sends an end date only for an Allow", () => {
+    expect(canExpire("allow")).toBe(true);
+    for (const action of ["block", "read_only", "encrypted_only"] as const) {
+      expect(canExpire(action)).toBe(false);
+      expect(
+        toRule(form({ ...serial, action, expiry: "7d" }), now).expires_at,
+      ).toBeUndefined();
+      const kept = formFromRule("x", {
+        match: { kind: "serial", serial: "S1" },
+        action,
+        expires_at: "2026-12-01T00:00:00Z",
+      });
+      expect(toRule(kept, now).expires_at).toBeUndefined();
+    }
   });
 
   it("says when a rule expires or has expired", () => {
