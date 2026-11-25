@@ -225,12 +225,12 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			// and the store treats that as "leave what is stored" rather
 			// than as a clean report.
 			CustomRejected: hb.Health.CustomRejected,
-			ShimHealthy:     hb.Health.ShimHealthy,
-			SpoolBytes:      hb.Health.SpoolBytes,
-			UptimeSeconds:   hb.Health.UptimeSeconds,
-			RSSBytes:        hb.Health.RSSBytes,
-			CPUPercent:      hb.Health.CPUPercent,
-			SpoolDepth:      hb.Health.SpoolDepth,
+			ShimHealthy:    hb.Health.ShimHealthy,
+			SpoolBytes:     hb.Health.SpoolBytes,
+			UptimeSeconds:  hb.Health.UptimeSeconds,
+			RSSBytes:       hb.Health.RSSBytes,
+			CPUPercent:     hb.Health.CPUPercent,
+			SpoolDepth:     hb.Health.SpoolDepth,
 			// Clamped: this one is added to a stored total rather than
 			// overwriting it, so a negative would let an endpoint erase its own
 			// record of having lost data.

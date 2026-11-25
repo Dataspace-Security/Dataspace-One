@@ -904,8 +904,8 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 	contentVersion, contentRejected := a.loop.ContentState()
 	// Per-detector failures, the part the pack version cannot express: a set
 	// of tenant detectors can mostly work while one in it is dropped on
-	// *this* build. Nil when everything runs, so the beat is unchanged for
-	// an untouched fleet.
+	// *this* build. Empty (not nil) when everything runs, so the server can
+	// clear a drop it recorded once the detector is fixed.
 	customRejected := a.loop.CustomRejected()
 	depth, bytes := a.spool.Stats()
 	shim := a.shim.Stats()
@@ -976,7 +976,7 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 			ContentVersion:    contentVersion,
 			ContentRejected:   contentRejected,
 			// Which of the tenant's own detectors this build dropped, and why.
-			// Empty for a fleet that runs everything it was given.
+			// {} for an endpoint that runs everything it was given.
 			CustomRejected: customRejected,
 		},
 	}
