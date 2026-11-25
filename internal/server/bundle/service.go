@@ -277,11 +277,12 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 		Labels:            labels,
 		CustomDetectors:   specs,
 		DestinationGroups: groups,
-	}, store.BundleMeta{Note: note}, roll)
+	}, store.BundleMeta{Note: note, HonoursCreateIncident: true}, roll)
 }
 
 // Restore republishes the content of an earlier bundle as a new version in
-// the same scope, and starts its rollout.
+// the same scope, and starts its rollout. The restored bundle carries the
+// source's HonoursCreateIncident marker along with its policies.
 //
 // Never the old version number: every agent refuses a bundle that is not
 // newer than the one it holds -- the anti-rollback check that stops a stale
@@ -319,7 +320,12 @@ func (s *Service) Restore(ctx context.Context, tenantID uuid.UUID, version int64
 		Labels:            old.Labels,
 		CustomDetectors:   old.CustomDetectors,
 		DestinationGroups: old.DestinationGroups,
-	}, store.BundleMeta{Note: note, RestoredFrom: &from},
+	}, store.BundleMeta{Note: note, RestoredFrom: &from,
+		// The policies are the source's, compiled from whatever their
+		// create_incident said then; restoring a bundle published before
+		// migration 0124 must not start honouring values that never decided
+		// anything.
+		HonoursCreateIncident: source.HonoursCreateIncident},
 		store.RolloutOptions{AutoPromote: true, RolledBack: rolledBack})
 	return restored, source, err
 }

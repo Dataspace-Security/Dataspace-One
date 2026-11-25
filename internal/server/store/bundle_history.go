@@ -25,14 +25,14 @@ var ErrNewerBundle = errors.New("store: a newer bundle has been published in tha
 
 const bundleDetailColumns = `b.id, b.tenant_id, b.device_group_id, b.version, b.signing_key_id,
        b.policy_count, b.compiled_at, b.manifest, coalesce(b.note, ''), b.restored_from,
-       b.compiled_by, coalesce(u.email, '')`
+       b.compiled_by, coalesce(u.email, ''), b.honours_create_incident`
 
 func scanBundleDetail(row pgx.Row, payload bool) (Bundle, error) {
 	var b Bundle
 	var manifest []byte
 	dest := []any{&b.ID, &b.TenantID, &b.DeviceGroupID, &b.Version, &b.SigningKeyID,
 		&b.PolicyCount, &b.CompiledAt, &manifest, &b.Note, &b.RestoredFrom,
-		&b.CompiledBy, &b.CompiledByEmail}
+		&b.CompiledBy, &b.CompiledByEmail, &b.HonoursCreateIncident}
 	if payload {
 		dest = append(dest, &b.Payload, &b.Signature)
 	}
