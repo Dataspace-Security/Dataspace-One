@@ -264,6 +264,48 @@ func (s *Server) handlePromoteAgentUpdate(w http.ResponseWriter, r *http.Request
 	writeJSON(w, r, http.StatusOK, map[string]any{"ring": ring, "ring_name": rollout.RingName(ring)})
 }
 
+// handlePromoteAgentUpdateThroughRings widens an update through every
+// remaining ring in one action, after its pilot ring has passed, under the
+// promote's permission (rollout.manage) and with no force. It stops at the
+// first ring a freeze, a closed promotion window or a failed health check
+// holds, and answers where and why; 409 when not even the first ring widened.
+func (s *Server) handlePromoteAgentUpdateThroughRings(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.RolloutManage)
+	if !ok {
+		return
+	}
+	if s.agentUpdates == nil {
+		writeError(w, r, http.StatusServiceUnavailable, agentupdate.ErrNotConfigured.Error())
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed agent update id")
+		return
+	}
+	walk, u, err := s.agentUpdates.PromoteThroughRings(r.Context(), p.TenantID, id)
+	switch {
+	case errors.Is(err, rollout.ErrPilotNotPassed), errors.Is(err, rollout.ErrAtLastRing):
+		writeError(w, r, http.StatusConflict, err.Error())
+		return
+	case errors.Is(err, rollout.ErrWalkBlocked):
+		writeError(w, r, http.StatusConflict, walk.StopReason)
+		return
+	case err != nil:
+		s.agentUpdateError(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "agent_update.promote_all", "agent_update", id.String(), map[string]any{
+		"version":     u.Version,
+		"from_ring":   walk.FromRing,
+		"to_ring":     walk.Ring,
+		"steps":       walk.Steps,
+		"stopped":     walk.Stopped,
+		"stop_reason": walk.StopReason,
+	})
+	writeJSON(w, r, http.StatusOK, walk)
+}
+
 func (s *Server) handleHaltAgentUpdate(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.require(w, r, rbac.RolloutManage)
 	if !ok {
