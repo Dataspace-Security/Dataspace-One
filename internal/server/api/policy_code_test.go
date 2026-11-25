@@ -83,7 +83,7 @@ func TestAPlanShowsCreatesUpdatesAndDeletesAndApplyDoesThem(t *testing.T) {
 				"stage": "simulate",
 				"document": map[string]any{
 					"match":  map[string]any{"channel": []string{"print"}},
-					"action": map[string]any{"verdict": "warn"}}},
+					"action": map[string]any{"verdict": "log"}}},
 		},
 		"prune": true,
 	}

@@ -15,7 +15,7 @@ func (f *fixture) failClosedPolicy(t *testing.T, name, verdict string, failClose
 	rec := f.postJSON(t, "/api/v1/policies", "token-a", map[string]any{
 		"name": name, "severity": "high", "eval_order": 10, "enabled": true,
 		"document": map[string]any{
-			"match":  map[string]any{"channel": []string{"usb"}},
+			"match":  map[string]any{"channel": []string{"browser_upload"}},
 			"action": map[string]any{"verdict": verdict, "fail_closed": failClosed},
 		},
 	})
