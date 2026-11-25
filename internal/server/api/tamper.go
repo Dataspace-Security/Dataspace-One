@@ -28,7 +28,10 @@ import (
 //     acknowledging tamper reports: enforcement.kill_switch. Each of them
 //     either takes protection off a machine or decides that a warning about
 //     one has been dealt with, which is the same weight as the kill switch,
-//     and no closer permission exists;
+//     and no closer permission exists. Switching protection off and the
+//     reveal are step-up acts, and a service-account token reaches them only
+//     as an owner-role token carrying protection:disable
+//     (requireProtectionStepUp) -- never as an admin-role one;
 //   - rotating every agent secret: the owner alone, and behind a second person
 //     when the workspace puts agent.secrets.rotate behind two-person approval.
 //
@@ -138,7 +141,7 @@ func (s *Server) handleSetAgentSecurity(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	// Turning it off is a step-up action; turning it on never waits.
-	if !*req.TamperProtection && !s.requireStepUp(w, r, p, "agent.tamper_protection_off") {
+	if !*req.TamperProtection && !s.requireProtectionStepUp(w, r, p, "agent.tamper_protection_off") {
 		return
 	}
 	before, err := s.db.GetAgentSecurity(r.Context(), p.TenantID)
@@ -241,7 +244,7 @@ func (s *Server) handleRevealUninstallCode(w http.ResponseWriter, r *http.Reques
 		writeError(w, r, http.StatusBadRequest, "a reason is required, up to 500 characters")
 		return
 	}
-	if !s.requireStepUp(w, r, p, "device.uninstall_code_reveal") {
+	if !s.requireProtectionStepUp(w, r, p, "device.uninstall_code_reveal") {
 		return
 	}
 	retired, hostname, err := s.db.DeviceRetiredAt(r.Context(), p.TenantID, deviceID)
