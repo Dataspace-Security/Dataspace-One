@@ -110,6 +110,12 @@ export const SUGGESTED_GROUPS: readonly DestinationGroupInput[] = [
     account_kind: "mixed",
   },
   {
+    // Host-only on purpose: a kind tag beside a host list *narrows* the match
+    // to destinations that report that kind, and no web destination reports
+    // kind "personal" yet (personal vs corporate account detection ships in
+    // N2; until then "personal" only exists as an account_kind note). With a
+    // kind, this group would match nothing and "block PAN to personal
+    // webmail" would silently never fire.
     slug: "personal-webmail",
     name: "Personal webmail",
     domains: [
@@ -118,7 +124,7 @@ export const SUGGESTED_GROUPS: readonly DestinationGroupInput[] = [
       "mail.yahoo.com",
       "*.rediffmail.com",
     ],
-    kind: "personal",
+    kind: "",
     account_kind: "personal",
   },
   {

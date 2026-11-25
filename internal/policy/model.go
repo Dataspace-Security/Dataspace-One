@@ -302,6 +302,15 @@ type DestinationSel struct {
 	// Kinds is the vocabulary in DestinationKinds. The comment here used to say
 	// "removable, printer, domain, share", which named a kind that does not
 	// exist and omitted three that do.
+	//
+	// Kinds and Domains do not widen each other. A selector that names no
+	// host patterns matches on its kind alone, the way "block removable
+	// media" does. A selector that names host patterns matches those hosts;
+	// a kind tag beside them *narrow*s the match to hosts of that kind
+	// rather than widening it to every destination of that kind -- which is
+	// what a named group, expanded into domains plus its kind tag, must mean.
+	// A "GenAI services" group is its hosts, not "every external site".
+	// See DestinationSel.matches for the rule.
 	Kinds   []string `json:"kinds,omitempty"`
 	Domains []string `json:"domains,omitempty"` // supports "*.example.com"
 	// Groups names the tenant's destination groups by slug. The group is a

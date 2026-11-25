@@ -589,6 +589,48 @@ func TestAccountAloneMatchesOnTheAccountKind(t *testing.T) {
 	}
 }
 
+// A destination group inlines to its host list plus, beside it, its kind tag.
+// The tag is a *narrowing* requirement, not an OR-widener: the "GenAI
+// services" group must catch its named hosts, not every external site the
+// administrator never named.
+func TestAKindTagBesideAHostListNarrowsRatherThanWidens(t *testing.T) {
+	sel := DestinationSel{Domains: []string{"chatgpt.com", "*.openai.com"}, Kinds: []string{"external"}}
+	p := Policy{ID: "g", Name: "genai", Enabled: true,
+		Match: Condition{Destination: &sel}, Action: Action{Verdict: Block}}
+
+	// A named host of the tagged kind: matched.
+	in := Input{Channel: BrowserUpload, Destination: Destination{Kind: "external", Domain: "chatgpt.com"}}
+	if d := Evaluate(bundle(p), in); d.Verdict != Block {
+		t.Fatalf("a named GenAI host of the tagged kind: verdict = %q, want block", d.Verdict)
+	}
+	// An external site nobody named: the widening the review found.
+	in.Destination.Domain = "mail.othercorp.example"
+	if d := Evaluate(bundle(p), in); d.Verdict != Log {
+		t.Errorf("an unnamed external site: verdict = %q, want the default -- the group is its hosts, not the internet", d.Verdict)
+	}
+	// A named host that does not carry the tag: the tag is required.
+	in = Input{Channel: BrowserUpload, Destination: Destination{Kind: "internal", Domain: "chatgpt.com"}}
+	if d := Evaluate(bundle(p), in); d.Verdict != Log {
+		t.Errorf("a named host without the tagged kind: verdict = %q, want the default", d.Verdict)
+	}
+}
+
+// A selector that names no host patterns is a kind-only rule and matches on
+// the kind alone: "block removable media" names no host at all, and must
+// keep working alongside the narrowing rule.
+func TestAKindOnlySelectorStillMatchesOnTheKind(t *testing.T) {
+	sel := DestinationSel{Kinds: []string{"removable"}}
+	p := Policy{ID: "r", Name: "usb", Enabled: true,
+		Match: Condition{Destination: &sel}, Action: Action{Verdict: Block}}
+	in := Input{Channel: USB, Destination: Destination{Kind: "removable", USBVID: "0781"}}
+	if d := Evaluate(bundle(p), in); d.Verdict != Block {
+		t.Fatalf("kind-only selector on its kind: verdict = %q, want block", d.Verdict)
+	}
+	if d := Evaluate(bundle(p), Input{Channel: USB, Destination: Destination{Kind: "external", Domain: "x.example"}}); d.Verdict != Log {
+		t.Errorf("kind-only selector on another kind: verdict = %q, want the default", d.Verdict)
+	}
+}
+
 func TestDecisionCarriesWhatThePersonIsShown(t *testing.T) {
 	d := Evaluate(bundle(personalDriveUpload()), driveInput(AccountPersonal))
 	if d.PolicyName != "No customer data to personal Drive" {
