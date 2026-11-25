@@ -447,22 +447,32 @@ func (d DeviceSel) matches(in Input) bool {
 }
 
 func (d DestinationSel) matches(in Input) bool {
-	if containsFold(d.Kinds, in.Destination.Kind) {
+	// Device targets match on their ids or serial, independent of any host
+	// pattern the selector may also carry: a stick is not a site.
+	if containsFold(d.USBVIDs, in.Destination.USBVID) ||
+		containsFold(d.USBPIDs, in.Destination.USBPID) ||
+		containsFold(d.Serials, in.Destination.Serial) {
 		return true
 	}
-	for _, pat := range d.Domains {
-		if domainMatch(pat, in.Destination.Domain) {
-			return true
-		}
-		for _, r := range in.Destination.Recipients {
-			if domainMatch(pat, r) {
-				return true
-			}
-		}
+
+	// The host term: one of the selector's patterns against the destination's
+	// host, or (for an email) against any of its recipients.
+	hostHit := anyDomainMatch(d.Domains, []string{in.Destination.Domain}) ||
+		anyDomainMatch(d.Domains, in.Destination.Recipients)
+
+	kindHit := containsFold(d.Kinds, in.Destination.Kind)
+	if len(d.Domains) == 0 {
+		// No host patterns: a kind-only selector, matched on kind exactly as
+		// before ("block removable media" names no host at all).
+		return kindHit
 	}
-	return containsFold(d.USBVIDs, in.Destination.USBVID) ||
-		containsFold(d.USBPIDs, in.Destination.USBPID) ||
-		containsFold(d.Serials, in.Destination.Serial)
+	// The selector names hosts, so it matches a host. A kind tag beside the
+	// host list is a *narrowing* tag -- "these hosts, of this kind" -- not an
+	// OR that widens the rule to every destination of that kind. This is what
+	// a named group must mean when its domains and kind are inlined: the
+	// "GenAI services" list matches its own hosts, not every external site an
+	// administrator never named.
+	return hostHit && (len(d.Kinds) == 0 || kindHit)
 }
 
 // matches reports whether the process behind an operation is one this selector
