@@ -6,7 +6,13 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { ShieldAlert } from "lucide-react";
+import {
+  CircleHelp,
+  PackageCheck,
+  RotateCw,
+  ShieldAlert,
+  ShieldCheck,
+} from "lucide-react";
 import { api } from "../../lib/api";
 import { relativeTime } from "../../lib/format";
 import { SEVERITIES, severityLabel, severityTone } from "../../lib/patchNeeded";
@@ -260,6 +266,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           value={kpi.value}
           note={kpi.note}
           attention={complianceTone(c) === "critical"}
+          icon={<ShieldCheck size={16} strokeWidth={2} />}
         />
         <StatTile
           label="Fully patched"
@@ -273,12 +280,14 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
               ? "No approved patch yet"
               : `against ${c.approved_packages} approved patch${c.approved_packages === 1 ? "" : "es"}`
           }
+          icon={<PackageCheck size={16} strokeWidth={2} />}
         />
         <StatTile
           label="Not confirmed"
           value={c.unknown}
           note={`no inventory in ${Math.round(c.freshness_hours / 24)} days, or never reported`}
           attention={c.unknown > 0}
+          icon={<CircleHelp size={16} strokeWidth={2} />}
         />
         <StatTile
           label="Known exploited, still missing"
@@ -289,9 +298,18 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
               : "no KEV list imported yet"
           }
           attention={c.kev_outstanding > 0}
-          icon={<ShieldAlert size={16} />}
+          icon={<ShieldAlert size={16} strokeWidth={2} />}
         />
-        <StatTile label="Restart pending" value={c.reboot_pending} />
+        <StatTile
+          label="Restart pending"
+          value={c.reboot_pending}
+          note={
+            c.reboot_pending === 1
+              ? "device waiting to restart"
+              : "devices waiting to restart"
+          }
+          icon={<RotateCw size={16} strokeWidth={2} />}
+        />
       </div>
 
       {notice ? <Notice tone="success">{notice}</Notice> : null}
