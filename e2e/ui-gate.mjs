@@ -128,8 +128,14 @@ function routesFromNav(file) {
 // The component collection is the audit's: walk every visible control, walk
 // the background stack for the effective colour, compute WCAG contrast, and
 // return a style-tuple signature that is what "distinct styles" counts.
+//
+// It runs IN THE BROWSER (page.evaluate serialises the function's source), so
+// it can read nothing from this module: the contrast thresholds come in as the
+// argument. Reading CONTRAST_MIN directly threw a ReferenceError on every
+// route, and the sweep had never checked contrast, fonts or style counts.
+const SWEEP_ARGS = { min: CONTRAST_MIN, minLarge: CONTRAST_MIN_LARGE };
 
-function sweepPage() {
+function sweepPage({ min: contrastMin, minLarge: contrastMinLarge }) {
   const parse = (c) => {
     const m = c.match(/[\d.]+/g);
     return m ? m.map(Number) : [0, 0, 0, 0];
@@ -263,7 +269,7 @@ function sweepPage() {
     const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
     const px = parseFloat(cs.fontSize);
     const large = px >= 24 || (px >= 18.66 && parseFloat(cs.fontWeight) >= 700);
-    const min = large ? CONTRAST_MIN_LARGE : CONTRAST_MIN;
+    const min = large ? contrastMinLarge : contrastMin;
     if (ratio < min - 0.05) {
       contrastBad.push(
         `"${text.slice(0, 40)}" @ ${Math.round(px)}px = ${ratio.toFixed(2)}:1 (needs ${min}:1) in <${el.tagName.toLowerCase()}>`,
@@ -465,6 +471,34 @@ async function main() {
   const results = { overflow: {}, styles: {}, sheets: [] };
   fs.mkdirSync(path.join(OUT, "ui-gate"), { recursive: true });
 
+  // Self-test first: the sweep must report a control drawn at 1.1:1, and must
+  // pass a control at 7:1. A sweep that throws, or that flags nothing, is a
+  // gate that proves nothing, so the whole run stops here rather than
+  // printing "ok" for every route.
+  {
+    const probe = await browser.newPage();
+    // Inside <main>: the contrast sweep only walks the console's own regions
+    // (main, the sidebar, the topbar, the sign-in cards), as on a real page.
+    await probe.setContent(`<!doctype html><body style="background:#ffffff;font:16px sans-serif"><main>
+      <button id="bad" style="background:#ffffff;color:#f2f2f2;border:0">Delete</button>
+      <button id="good" style="background:#ffffff;color:#1f2937;border:0">Save</button></main></body>`);
+    const sweep = await probe.evaluate(sweepPage, SWEEP_ARGS);
+    await probe.close();
+    const flaggedBad = sweep.contrastBad.some((m) => m.includes('"Delete"'));
+    const flaggedGood = sweep.contrastBad.some((m) => m.includes('"Save"'));
+    if (!flaggedBad || flaggedGood) {
+      await browser.close(); // an open browser keeps node alive after the throw
+      throw new Error(
+        `ui-gate self-test failed: the contrast sweep ${flaggedBad ? "flagged the 7:1 control" : "missed the 1.1:1 control"} -- ${JSON.stringify(sweep.contrastBad)}`,
+      );
+    }
+    console.log("  self-test: contrast sweep flags a 1.1:1 control and passes a 7:1 one");
+    if (process.argv.includes("--self-test")) {
+      await browser.close();
+      return;
+    }
+  }
+
   for (const theme of ["light", "dark"]) {
     const ctx = await browser.newContext({
       viewport: { width: REF_WIDTH, height: 900 },
@@ -544,7 +578,7 @@ async function main() {
         await budget.reserve(route);
         await page.goto(BASE + route, { waitUntil: "networkidle", timeout: STEP_TIMEOUT });
         await page.waitForTimeout(300);
-        const sweep = await page.evaluate(sweepPage);
+        const sweep = await page.evaluate(sweepPage, SWEEP_ARGS);
         results.styles[`${theme} ${route}`] = sweep;
         const problems = [];
         if (sweep.contrastBad.length) {
@@ -580,7 +614,7 @@ async function main() {
     const anonPage = await anon.newPage();
     await step(`style sweep sign-in page (${theme})`, async () => {
       await anonPage.goto(BASE + "/", { waitUntil: "networkidle", timeout: STEP_TIMEOUT });
-      const sweep = await anonPage.evaluate(sweepPage);
+      const sweep = await anonPage.evaluate(sweepPage, SWEEP_ARGS);
       results.styles[`${theme} /sign-in`] = sweep;
       const problems = [];
       for (const [label, list] of [
@@ -623,5 +657,8 @@ async function main() {
 
 main().catch((err) => {
   console.error("e2e UI gate could not run:", err instanceof Error ? err.stack ?? err.message : err);
-  process.exitCode = 1;
+  // exit, not exitCode: a crash leaves Chromium open, and an open browser
+  // keeps node alive until something outside kills it. Playwright closes the
+  // browser it launched when the process exits.
+  process.exit(1);
 });
