@@ -255,52 +255,104 @@ document.addEventListener(
 
 // --- Drag-and-drop ----------------------------------------------------------
 
-// The picker and the dropzone reach the same files by different doors. The
-// drop has no picker to clear and nothing to restore, so the handler holds the
-// drop -- preventDefault is cancellable only before the first await -- and
-// simply never lets it go when the verdict is block.
+// The picker and the dropzone reach the same files by different doors. Unlike
+// the picker, a drop cannot be emptied and refilled around a verdict, so the
+// drop is held instead: preventDefault runs synchronously -- it is cancellable
+// only before the first await -- so the page's default landing of the files
+// cannot happen before the verdict. An allowed drop is then re-dispatched onto
+// the same target as a fresh drop carrying the same files, which is what the
+// page's own handler receives; a blocked one is never re-dispatched, and the
+// panel explains why the drop did nothing.
+
+// Verdicts of files this page has already asked about, keyed by file
+// identity. A user who drops the same file twice -- rejected once, then
+// dragged from disk again -- should not wait on the agent twice. The key is
+// name + size + lastModified: cheap to build, honest about a re-edited
+// file, no hashing. A cap keeps a page that drops many files from pinning
+// verdicts in memory; the TTL covers the window in which the user's file on
+// disk can change underneath the key without the key noticing.
+const VERDICT_CACHE = new Map();
+const VERDICT_CACHE_MAX = 64;
+const VERDICT_CACHE_TTL = 60_000;
+
+function recordVerdict(file, answer) {
+  const key = `${file.name}\u0000${file.size}\u0000${file.lastModified}`;
+  VERDICT_CACHE.set(key, {
+    allow: !!answer.allow,
+    reason: answer.reason || "allowed",
+    message: answer.message || null,
+    policy_name: answer.policy_name || null,
+    at: Date.now(),
+  });
+  if (VERDICT_CACHE.size > VERDICT_CACHE_MAX)
+    VERDICT_CACHE.delete(VERDICT_CACHE.keys().next().value);
+}
+
+function cachedVerdict(file) {
+  const v = VERDICT_CACHE.get(
+    `${file.name}\u0000${file.size}\u0000${file.lastModified}`,
+  );
+  return v && Date.now() - v.at < VERDICT_CACHE_TTL ? v : undefined;
+}
 
 document.addEventListener(
   "drop",
   async (event) => {
+    if (event.__dlpDrop) return; // our own replay, below
     const transfer = event.dataTransfer;
-    if (!transfer || !transfer.files || transfer.files.length === 0) return;
+    if (!transfer || !transfer.files || transfer.files.length === 0) {
+      // A text or link drag, not a file drop: not this channel's concern, and
+      // cancelling it would break the page's own paste-from-drag.
+      return;
+    }
 
     const files = Array.from(transfer.files);
+    const target =
+      event.target instanceof Element ? event.target : document.body;
 
     event.preventDefault();
     event.stopPropagation();
 
+    let blocked = null;
     try {
       for (const file of files) {
-        const { content, truncated } = await readPrefix(file);
-        const answer = await resolve(
-          await check({
-            kind: "upload",
-            targetURL: location.href,
-            fileName: file.name,
-            fileSize: file.size,
-            content,
-            truncated,
-          }),
-        );
+        const cached = cachedVerdict(file);
+        const answer = cached
+          ? {
+              allow: cached.allow,
+              reason: cached.reason,
+              message: cached.message,
+              policy_name: cached.policy_name,
+            }
+          : await resolve(
+              await check({
+                kind: "upload",
+                targetURL: location.href,
+                fileName: file.name,
+                fileSize: file.size,
+                content: (await readPrefix(file)).content,
+                truncated: file.size > MAX_CONTENT_BYTES,
+              }),
+            );
+        // Record it, so a second drop of the same file in this window does
+        // not wait on the agent again. "unavailable" is a fail-open, not a
+        // verdict, and caching it would let a flapping worker make every
+        // re-drop land uninspected.
+        if (answer.reason !== "unavailable") recordVerdict(file, answer);
+
         if (answer.reason === "warn" && (answer.message || answer.policy_name))
           tell(answer, answer.message);
         if (!answer.allow) {
-          tell(
-            answer,
-            `"${file.name}" was not attached: it contains data your organisation does not permit here.`,
-          );
-          return;
+          blocked = { file, answer };
+          break;
         }
 
         // Sanitized: the agent found macros and answered with a disarmed
-        // copy. The change handler above can attach that copy in place of the
-        // user's file because it owns the input; a fired drop event has no
-        // such seam -- event.dataTransfer.files is read-only, and
-        // preventDefault would cancel the whole drop, including every file
-        // that was allowed. The disarmed copy therefore cannot be what the
-        // dropzone receives; the original goes through and the user is told.
+        // copy. The change handler above can attach that copy in place of
+        // the user's file because it owns the input; a drop event has no
+        // such seam -- the replay below carries the files the user dragged,
+        // and they cannot be swapped for a disarmed copy. The original goes
+        // through and the user is told.
         if (answer.reason === "sanitized") {
           notice(
             answer.message ||
@@ -313,9 +365,71 @@ document.addEventListener(
       // be the reason a legitimate drop suddenly does nothing.
       console.warn("dlp: could not inspect the dropped files", e);
     }
+
+    if (blocked) {
+      tell(
+        blocked.answer,
+        `"${blocked.file.name}" was not attached: it contains data your organisation does not permit here.`,
+      );
+      return; // the drop stays held: the page never receives these files
+    }
+
+    replayDrop(files, target);
   },
   true, // capture, so a page's own handler does not get there first
 );
+
+/**
+ * replayDrop hands an allowed drop to the page the way a browser would.
+ *
+ * The original event was already held above -- preventDefault cancels only
+ * before the first await, so by now the drop cannot land on its own. What
+ * lands is a fresh drop on the same element, carrying the same files, that
+ * a page's listener processes exactly as an unintercepted drop. The replay
+ * is marked __dlpDrop so this listener does not hold it again; it is
+ * dispatched on the original target whether or not that element is still
+ * in the document, which is where the page's listener still sits.
+ */
+function replayDrop(files, target) {
+  const held = new DataTransfer();
+  for (const file of files) held.items.add(file);
+
+  // dataTransfer is agent-set in a real browser: the DragEvent
+  // constructor's init dict has no dataTransfer member, so the files must
+  // be attached to the event instance itself -- that is what a page's
+  // handler reads. Use the DragEvent constructor where the host has it,
+  // so a listener's `event instanceof DragEvent` check sees the right
+  // thing.
+  let evt;
+  try {
+    evt =
+      typeof DragEvent === "function"
+        ? new DragEvent("drop", {
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+          })
+        : new Event("drop", { bubbles: true, cancelable: true });
+  } catch (e) {
+    evt = new Event("drop", { bubbles: true, cancelable: true });
+  }
+  try {
+    Object.defineProperty(evt, "dataTransfer", {
+      value: held,
+      configurable: true,
+    });
+  } catch (e2) {
+    try {
+      evt.dataTransfer = held;
+    } catch (e3) {
+      // No seam to hand the files over: leave the drop held rather than
+      // replay an empty one.
+      return;
+    }
+  }
+  evt.__dlpDrop = true;
+  target.dispatchEvent(evt);
+}
 
 // --- Paste ------------------------------------------------------------------
 
