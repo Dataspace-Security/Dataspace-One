@@ -176,13 +176,19 @@ function sweepPage({ min: contrastMin, minLarge: contrastMinLarge }) {
     const l2 = lum(effBg(el));
     return Math.round(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)) * 10) / 10;
   };
-  // Browser-default control greys: the #efefef face (light) and the #6b6b6b
-  // (dark) family the review's audit called out as "browser grey".
+  // Browser-default control greys, matched EXACTLY: Chrome's #efefef and
+  // #e9e9ed button faces and its #6b6b6b dark face. A tolerance band caught
+  // the theme's own slate --muted (#f1f5f9) and called a styled tab "browser
+  // grey"; the browser's own values are fixed, so an exact match is the test.
+  const BROWSER_GREYS = [
+    [239, 239, 239],
+    [233, 233, 237],
+    [107, 107, 107],
+  ];
   const onBrowserGrey = (bg) => {
     const c = parse(bg);
     if (c.length < 3) return false;
-    const near = (a, b) => Math.abs(a - b) <= 12;
-    return (near(c[0], 239) && near(c[1], 239) && near(c[2], 239)) || (near(c[0], 107) && near(c[1], 107) && near(c[2], 107));
+    return BROWSER_GREYS.some(([r, g, b]) => c[0] === r && c[1] === g && c[2] === b);
   };
   const vis = (el) => {
     const r = el.getBoundingClientRect();
