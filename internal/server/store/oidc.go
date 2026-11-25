@@ -47,34 +47,58 @@ func (c OIDCConfig) DomainAllowed(email string) bool {
 
 // PutOIDCConfig stores or replaces a tenant's identity provider.
 func (db *DB) PutOIDCConfig(ctx context.Context, cfg OIDCConfig) error {
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return putOIDCConfigTx(ctx, tx, cfg)
+	})
+	if err != nil {
+		return fmt.Errorf("store: put oidc config: %w", err)
+	}
+	return nil
+}
+
+// PutOIDCConfigWithRecoveryCode saves the configuration, stores the owner's
+// new recovery code and closes any email-code fallback, in ONE transaction.
+// A sign-in save rotates the recovery code; done as separate writes, a
+// failure after the first left the new IdP live while the owner got a 500
+// and no code -- and the old code already spent. All or nothing now.
+func (db *DB) PutOIDCConfigWithRecoveryCode(ctx context.Context, cfg OIDCConfig, createdBy uuid.UUID, codeHash []byte) error {
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		if err := putOIDCConfigTx(ctx, tx, cfg); err != nil {
+			return err
+		}
+		if err := setSignInRecoveryCodeTx(ctx, tx, cfg.TenantID, createdBy, codeHash); err != nil {
+			return err
+		}
+		return closeOTPFallbackTx(ctx, tx, cfg.TenantID)
+	})
+	if err != nil {
+		return fmt.Errorf("store: put oidc config: %w", err)
+	}
+	return nil
+}
+
+func putOIDCConfigTx(ctx context.Context, tx pgx.Tx, cfg OIDCConfig) error {
 	if cfg.DefaultRole == "" {
 		cfg.DefaultRole = "analyst"
 	}
 	if cfg.AllowedDomains == nil {
 		cfg.AllowedDomains = []string{}
 	}
-
-	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
-			insert into tenant_oidc (tenant_id, issuer, client_id, client_secret,
-			                         allowed_domains, provision_users, default_role)
-			values ($1, $2, $3, $4, $5, $6, $7)
-			on conflict (tenant_id) do update
-			set issuer = excluded.issuer,
-			    client_id = excluded.client_id,
-			    client_secret = excluded.client_secret,
-			    allowed_domains = excluded.allowed_domains,
-			    provision_users = excluded.provision_users,
-			    default_role = excluded.default_role,
-			    updated_at = now()`,
-			cfg.TenantID, cfg.Issuer, cfg.ClientID, cfg.ClientSecret,
-			cfg.AllowedDomains, cfg.ProvisionUsers, cfg.DefaultRole)
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("store: put oidc config: %w", err)
-	}
-	return nil
+	_, err := tx.Exec(ctx, `
+		insert into tenant_oidc (tenant_id, issuer, client_id, client_secret,
+		                         allowed_domains, provision_users, default_role)
+		values ($1, $2, $3, $4, $5, $6, $7)
+		on conflict (tenant_id) do update
+		set issuer = excluded.issuer,
+		    client_id = excluded.client_id,
+		    client_secret = excluded.client_secret,
+		    allowed_domains = excluded.allowed_domains,
+		    provision_users = excluded.provision_users,
+		    default_role = excluded.default_role,
+		    updated_at = now()`,
+		cfg.TenantID, cfg.Issuer, cfg.ClientID, cfg.ClientSecret,
+		cfg.AllowedDomains, cfg.ProvisionUsers, cfg.DefaultRole)
+	return err
 }
 
 // OIDCConfigBySlug resolves a tenant slug to its identity provider.

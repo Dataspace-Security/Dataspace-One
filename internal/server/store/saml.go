@@ -50,6 +50,35 @@ func (c SAMLConfig) DomainAllowed(email string) bool {
 
 // PutSAMLConfig stores or replaces a workspace's SAML configuration.
 func (db *DB) PutSAMLConfig(ctx context.Context, cfg SAMLConfig) error {
+	err := db.InTenant(ctx, cfg.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return putSAMLConfigTx(ctx, tx, cfg)
+	})
+	if err != nil {
+		return fmt.Errorf("store: put saml config: %w", err)
+	}
+	return nil
+}
+
+// PutSAMLConfigWithRecoveryCode is PutOIDCConfigWithRecoveryCode for SAML:
+// the configuration, the owner's new recovery code and the fallback close
+// commit together or not at all.
+func (db *DB) PutSAMLConfigWithRecoveryCode(ctx context.Context, cfg SAMLConfig, createdBy uuid.UUID, codeHash []byte) error {
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		if err := putSAMLConfigTx(ctx, tx, cfg); err != nil {
+			return err
+		}
+		if err := setSignInRecoveryCodeTx(ctx, tx, cfg.TenantID, createdBy, codeHash); err != nil {
+			return err
+		}
+		return closeOTPFallbackTx(ctx, tx, cfg.TenantID)
+	})
+	if err != nil {
+		return fmt.Errorf("store: put saml config: %w", err)
+	}
+	return nil
+}
+
+func putSAMLConfigTx(ctx context.Context, tx pgx.Tx, cfg SAMLConfig) error {
 	if cfg.DefaultRole == "" {
 		cfg.DefaultRole = "analyst"
 	}
@@ -63,35 +92,29 @@ func (db *DB) PutSAMLConfig(ctx context.Context, cfg SAMLConfig) error {
 	if err != nil {
 		return fmt.Errorf("store: encode group roles: %w", err)
 	}
-	err = db.InTenant(ctx, cfg.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
-			insert into tenant_saml (tenant_id, enabled, idp_metadata, metadata_url, idp_entity_id,
-			                         sp_key, sp_cert, email_attribute, groups_attribute, group_roles,
-			                         allowed_domains, provision_users, default_role)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-			on conflict (tenant_id) do update
-			set enabled = excluded.enabled,
-			    idp_metadata = excluded.idp_metadata,
-			    metadata_url = excluded.metadata_url,
-			    idp_entity_id = excluded.idp_entity_id,
-			    sp_key = excluded.sp_key,
-			    sp_cert = excluded.sp_cert,
-			    email_attribute = excluded.email_attribute,
-			    groups_attribute = excluded.groups_attribute,
-			    group_roles = excluded.group_roles,
-			    allowed_domains = excluded.allowed_domains,
-			    provision_users = excluded.provision_users,
-			    default_role = excluded.default_role,
-			    updated_at = now()`,
-			cfg.TenantID, cfg.Enabled, cfg.IdPMetadata, cfg.MetadataURL, cfg.IdPEntityID,
-			cfg.SPKey, cfg.SPCert, cfg.EmailAttribute, cfg.GroupsAttribute, roles,
-			cfg.AllowedDomains, cfg.ProvisionUsers, cfg.DefaultRole)
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("store: put saml config: %w", err)
-	}
-	return nil
+	_, err = tx.Exec(ctx, `
+		insert into tenant_saml (tenant_id, enabled, idp_metadata, metadata_url, idp_entity_id,
+		                         sp_key, sp_cert, email_attribute, groups_attribute, group_roles,
+		                         allowed_domains, provision_users, default_role)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		on conflict (tenant_id) do update
+		set enabled = excluded.enabled,
+		    idp_metadata = excluded.idp_metadata,
+		    metadata_url = excluded.metadata_url,
+		    idp_entity_id = excluded.idp_entity_id,
+		    sp_key = excluded.sp_key,
+		    sp_cert = excluded.sp_cert,
+		    email_attribute = excluded.email_attribute,
+		    groups_attribute = excluded.groups_attribute,
+		    group_roles = excluded.group_roles,
+		    allowed_domains = excluded.allowed_domains,
+		    provision_users = excluded.provision_users,
+		    default_role = excluded.default_role,
+		    updated_at = now()`,
+		cfg.TenantID, cfg.Enabled, cfg.IdPMetadata, cfg.MetadataURL, cfg.IdPEntityID,
+		cfg.SPKey, cfg.SPCert, cfg.EmailAttribute, cfg.GroupsAttribute, roles,
+		cfg.AllowedDomains, cfg.ProvisionUsers, cfg.DefaultRole)
+	return err
 }
 
 const samlColumns = `s.tenant_id, t.slug, s.enabled, s.idp_metadata, s.metadata_url, s.idp_entity_id,

@@ -20,8 +20,8 @@ import (
 //	POST   /api/v1/auth/saml/{slug}/acs                   the IdP posts back here
 //	GET    /api/v1/auth/saml/{slug}/metadata              this SP's metadata
 //	GET    /api/v1/auth/saml/config                       owner/admin
-//	PUT    /api/v1/auth/saml/config                       owner/admin, SSO plan
-//	DELETE /api/v1/auth/saml/config                       owner/admin
+//	PUT    /api/v1/auth/saml/config                       owner, SSO plan
+//	DELETE /api/v1/auth/saml/config                       owner
 //
 // Who may come in follows the workspace's OIDC rules: the allowed domains,
 // whether an unknown person is created on first sign-in, and the role they
@@ -364,28 +364,22 @@ func (s *Server) handlePutSAMLConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.db.PutSAMLConfig(r.Context(), cfg); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	// As the OIDC save, a save closes any email-code fallback a break-glass
-	// session opened -- the fix is what ends the fallback.
-	if err := s.db.SetOTPFallback(r.Context(), p.TenantID, nil); err != nil {
-		s.fail(w, r, err)
-		return
-	}
 	// Before 0116 the code lived with OIDC, so a SAML-only workspace had
 	// none. Every save mints a fresh owner recovery code. The save is
 	// owner-only, so the saver is the owner who proved the step-up above
 	// (or the break-glass session), and the code is handed back to them:
 	// it is the owner's break-glass credential, the one way in that skips
 	// the IP allow-list.
+	//
+	// Minted first, then the configuration, the code and the fallback close
+	// (a save is what ends a break-glass email fallback) commit in one
+	// transaction, as the OIDC save does.
 	recovery, err := mintRecoveryCode()
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if err := s.db.SetSignInRecoveryCode(r.Context(), p.TenantID, p.UserID, hashRecoveryCode(recovery)); err != nil {
+	if err := s.db.PutSAMLConfigWithRecoveryCode(r.Context(), cfg, p.UserID, hashRecoveryCode(recovery)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -406,6 +400,13 @@ func (s *Server) handlePutSAMLConfig(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteSAMLConfig(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.requireAdmin(w, r)
 	if !ok {
+		return
+	}
+	// Owner-only, as saving is: an admin who cannot set the workspace's IdP
+	// must not be able to take it away from everyone, the owner included.
+	if p.Role != "owner" {
+		s.auditOn(r, p, "authz.denied", "saml.remove", p.TenantID.String(), nil)
+		writeError(w, r, http.StatusForbidden, "only the workspace owner can do this")
 		return
 	}
 	// Removing the sign-in configuration is the weakening direction of the
