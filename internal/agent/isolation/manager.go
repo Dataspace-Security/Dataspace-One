@@ -90,7 +90,14 @@ type Options struct {
 	Pinned ed25519.PublicKey
 	// ServerURL and Proxy are what must stay reachable.
 	ServerURL string
-	Proxy     string
+	// Proxy is the explicit proxy setting. When it is empty, the control
+	// plane connection rides the environment and the system proxy instead,
+	// and those are what must stay reachable: EffectiveProxy reports them.
+	Proxy string
+	// EffectiveProxy reports the proxy the control plane connection will
+	// actually use while Proxy is empty (client.EffectiveProxy). Nil keeps
+	// only the explicit setting, as before.
+	EffectiveProxy func() string
 	// Backend writes the rules. Nil picks the platform's (NewBackend).
 	Backend Backend
 	// Resolve looks host names up; nil is DefaultResolver.
@@ -402,7 +409,13 @@ func (m *Manager) writeLocked(ctx context.Context, o protocol.IsolationOrder, fi
 	if err != nil {
 		return fail(err)
 	}
-	targets, err := ControlPlaneTargets(m.opt.ServerURL, m.opt.Proxy)
+	proxy := m.opt.Proxy
+	if proxy == "" && m.opt.EffectiveProxy != nil {
+		// No explicit setting: the connection rides the environment or the
+		// system proxy, and that must stay reachable too.
+		proxy = m.opt.EffectiveProxy()
+	}
+	targets, err := ControlPlaneTargets(m.opt.ServerURL, proxy)
 	if err != nil {
 		return fail(err)
 	}
