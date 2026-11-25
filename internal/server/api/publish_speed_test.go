@@ -91,7 +91,7 @@ func TestAnApprovalIsRefusedWhenThePoliciesChangedSinceTheRequest(t *testing.T) 
 	id, _ := az.policy(t, "Block USB", true)
 	approval := requestPublish(t, az.fixture, map[string]any{"speed": "emergency", "note": "stop the payroll leak now"})
 
-	az.updatePolicy(t, id, "Block USB", "warn")
+	az.updatePolicy(t, id, "Block USB", "log")
 
 	rec := az.postJSON(t, changeBackend+"/"+approval+"/approve", "token-a-owner", map[string]any{})
 	if rec.Code != http.StatusBadRequest {

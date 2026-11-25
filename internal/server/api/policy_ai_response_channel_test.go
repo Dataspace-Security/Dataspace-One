@@ -100,15 +100,34 @@ func TestJustifyIsRefusedThroughNestedConditionsReachingAIResponse(t *testing.T)
 	}
 }
 
-// justify on a condition that can never reach ai_response -- the ordinary
-// case, usb included -- must keep working exactly as it did before this
-// channel existed.
-func TestJustifyStillWorksEverywhereExceptAIResponse(t *testing.T) {
+// justify confined to a channel where the prompt can actually be shown is
+// still exactly as it was: the ai_response refusal above is the only place
+// it is refused.
+func TestJustifyStillWorksOnPromptChannels(t *testing.T) {
 	for name, match := range map[string]map[string]any{
-		"usb alone":            {"channel": []string{"usb"}},
 		"ai_prompt alone":      {"channel": []string{"ai_prompt"}},
 		"browser_upload alone": {"channel": []string{"browser_upload"}},
-		"any branch excludes it": {"any": []any{
+		"email alone":          {"channel": []string{"email"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			rec := f.postJSON(t, "/api/v1/policies", "token-a", policyWithVerdict(match, "justify"))
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("create = %d, want 201: justify confined to a prompt channel was refused\n%s",
+					rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
+// And it is refused where no prompt can be shown: a justify that can reach
+// a channel with nothing to ask (or, by OR, through one) is a rule the
+// employee would never actually see a question from.
+func TestJustifyIsRefusedOnChannelsThatCannotShowAPrompt(t *testing.T) {
+	for name, match := range map[string]map[string]any{
+		"usb alone": {"channel": []string{"usb"}},
+		"print alone": {"channel": []string{"print"}},
+		"an OR branch is enough": {"any": []any{
 			map[string]any{"channel": []string{"usb"}},
 			map[string]any{"channel": []string{"email"}},
 		}},
@@ -116,9 +135,9 @@ func TestJustifyStillWorksEverywhereExceptAIResponse(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
 			rec := f.postJSON(t, "/api/v1/policies", "token-a", policyWithVerdict(match, "justify"))
-			if rec.Code != http.StatusCreated {
-				t.Fatalf("create = %d, want 201: justify away from ai_response was refused\n%s",
-					rec.Code, rec.Body)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("create = %d, want 400: a justify that can reach %s was accepted\n%s",
+					rec.Code, name, rec.Body)
 			}
 		})
 	}
