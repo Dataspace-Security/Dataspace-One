@@ -288,13 +288,14 @@ func (s *Service) Start(ctx context.Context, tenantID uuid.UUID, version, speed 
 		return store.AgentUpdateRollout{}, ErrDowngrade
 	}
 
-	descriptor, signature, err := s.sign(ctx, tenantID, version, false, rel.Files)
+	descriptor, signature, seq, err := s.sign(ctx, tenantID, version, false, rel.Files)
 	if err != nil {
 		return store.AgentUpdateRollout{}, err
 	}
 	u := store.AgentUpdateRollout{
 		TenantID: tenantID, Version: version, Ring: store.RingInternal, Status: "rolling",
 		Speed: speed, Files: rel.Files, Descriptor: descriptor, Signature: signature, StartedBy: by,
+		Seq: seq,
 	}
 	if previous != "" && previous != version {
 		u.PreviousVersion = &previous
@@ -327,22 +328,30 @@ func (s *Service) generalVersion(ctx context.Context, tenantID uuid.UUID) (strin
 	return v, false, err
 }
 
-func (s *Service) sign(ctx context.Context, tenantID uuid.UUID, version string, rollback bool, files map[string]string) ([]byte, []byte, error) {
+// sign draws the next update sequence number and signs a descriptor that
+// carries it, so the order of starts and rollbacks is part of what the agent
+// verifies: it refuses an offer numbered at or below the highest it has acted
+// on, which is what keeps a replayed old rollback from downgrading it.
+func (s *Service) sign(ctx context.Context, tenantID uuid.UUID, version string, rollback bool, files map[string]string) ([]byte, []byte, int64, error) {
 	if files == nil {
 		files = map[string]string{}
 	}
+	seq, err := s.db.NextAgentUpdateSeq(ctx, tenantID)
+	if err != nil {
+		return nil, nil, 0, err
+	}
 	payload, err := json.Marshal(protocol.AgentUpdateDescriptor{
 		Purpose: protocol.AgentUpdatePurpose, TenantID: tenantID.String(),
-		Version: version, Rollback: rollback, IssuedAt: s.now().UTC(), Files: files,
+		Version: version, Rollback: rollback, Seq: seq, IssuedAt: s.now().UTC(), Files: files,
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	sig, err := s.signer.SignAgentUpdate(ctx, tenantID, payload)
 	if err != nil {
-		return nil, nil, fmt.Errorf("agentupdate: sign: %w", err)
+		return nil, nil, 0, fmt.Errorf("agentupdate: sign: %w", err)
 	}
-	return payload, sig, nil
+	return payload, sig, seq, nil
 }
 
 // Promote is the promoter's step for one rolling update: halt it if its ring
@@ -443,7 +452,7 @@ func (s *Service) Rollback(ctx context.Context, tenantID, id uuid.UUID, by *uuid
 
 	target := *u.PreviousVersion
 	files := s.filesFor(target, recent)
-	descriptor, signature, err := s.sign(ctx, tenantID, target, true, files)
+	descriptor, signature, seq, err := s.sign(ctx, tenantID, target, true, files)
 	if err != nil {
 		return store.AgentUpdateRollout{}, err
 	}
@@ -451,7 +460,7 @@ func (s *Service) Rollback(ctx context.Context, tenantID, id uuid.UUID, by *uuid
 	return s.db.CreateAgentUpdate(ctx, store.AgentUpdateRollout{
 		TenantID: tenantID, Version: target, PreviousVersion: &bad, Rollback: true,
 		Ring: store.MaxRing, Status: "complete", Speed: u.Speed, AutoPromote: true,
-		Files: files, Descriptor: descriptor, Signature: signature, StartedBy: by,
+		Files: files, Descriptor: descriptor, Signature: signature, StartedBy: by, Seq: seq,
 	}, &u.ID)
 }
 

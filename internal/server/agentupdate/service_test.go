@@ -2,13 +2,22 @@ package agentupdate
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/storetest"
+	"github.com/google/uuid"
 )
 
 func TestJudgeIgnoresDevicesAPackageManagerUpdates(t *testing.T) {
@@ -78,5 +87,105 @@ func TestAMixedFleetsUpdateIsNotHaltedByPackageInstalls(t *testing.T) {
 	}
 	if a := run("failed"); !a.Unhealthy {
 		t.Errorf("six failures out of ten did not halt the update: %+v", a)
+	}
+}
+
+type edSigner struct{ priv ed25519.PrivateKey }
+
+func (s edSigner) SignAgentUpdate(_ context.Context, _ uuid.UUID, payload []byte) ([]byte, error) {
+	return ed25519.Sign(s.priv, payload), nil
+}
+
+// release lays out one agent release the way agent-dist holds it.
+func release(t *testing.T, dir, version string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const name = "dssone-agent-linux-amd64"
+	body := []byte("binary " + version)
+	if err := os.WriteFile(filepath.Join(dir, name), body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(body)
+	if err := os.WriteFile(filepath.Join(dir, "SHA256SUMS"),
+		[]byte(hex.EncodeToString(sum[:])+"  "+name+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "VERSION"), []byte(version+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Every start and rollback the server signs carries the next number in the
+// tenant's sequence, inside the signature; the offer a device gets is the
+// highest-numbered one; and an agent that has taken the rollback refuses the
+// start it rolled back from when that is replayed to it.
+func TestStartsAndRollbacksAreSignedWithIncreasingSequenceNumbers(t *testing.T) {
+	env := storetest.Start(t)
+	ctx := context.Background()
+	tenant := env.NewTenant(t, "agent-update-seq")
+	dist := t.TempDir()
+	release(t, dist, "1.3.0")
+	release(t, filepath.Join(dist, "older"), "1.2.0")
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(env.DB, NewCatalog(dist), edSigner{priv}, nil)
+
+	first, err := svc.Start(ctx, tenant.ID, "1.2.0", "emergency", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1.2.0 reaches every ring, so 1.3.0 has a version to roll back to.
+	for ring := first.Ring; ring <= store.MaxRing; ring++ {
+		if _, err := env.DB.AdvanceAgentUpdate(ctx, tenant.ID, first.ID, ring, time.Now()); err != nil {
+			t.Fatalf("advance from ring %d: %v", ring, err)
+		}
+	}
+	second, err := svc.Start(ctx, tenant.ID, "1.3.0", "emergency", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := svc.Rollback(ctx, tenant.ID, second.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !(0 < first.Seq && first.Seq < second.Seq && second.Seq < back.Seq) {
+		t.Fatalf("sequence not increasing: start %d, start %d, rollback %d", first.Seq, second.Seq, back.Seq)
+	}
+
+	// The number is the one signed, and the stored row says the same.
+	const file = "dssone-agent-linux-amd64"
+	for _, u := range []store.AgentUpdateRollout{first, second, back} {
+		o, err := selfupdate.VerifyOffer(protocol.AgentUpdate{Version: u.Version, Rollback: u.Rollback,
+			Descriptor: u.Descriptor, Signature: u.Signature}, pub, file)
+		if err != nil {
+			t.Fatalf("%s: %v", u.Version, err)
+		}
+		if o.Seq != u.Seq {
+			t.Errorf("%s: signed seq %d, row seq %d", u.Version, o.Seq, u.Seq)
+		}
+		stored, err := env.DB.AgentUpdateByID(ctx, tenant.ID, u.ID)
+		if err != nil || stored.Seq != u.Seq {
+			t.Errorf("%s: stored seq %d (%v), want %d", u.Version, stored.Seq, err, u.Seq)
+		}
+	}
+	offered, err := env.DB.AgentUpdateTargetForRing(ctx, tenant.ID, store.MaxRing)
+	if err != nil || offered.ID != back.ID {
+		t.Fatalf("offered %+v (%v), want the rollback", offered, err)
+	}
+
+	// An agent that took the rollback refuses the start it rolled back from.
+	o, err := selfupdate.VerifyOffer(protocol.AgentUpdate{Version: second.Version, Descriptor: second.Descriptor,
+		Signature: second.Signature}, pub, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := selfupdate.Decide(o, selfupdate.Env{Running: "1.2.0", Supervised: true,
+		State: selfupdate.State{HighestSeq: back.Seq}})
+	if d.Action != selfupdate.Refuse {
+		t.Fatalf("replayed start %d after rollback %d: %v (%s)", second.Seq, back.Seq, d.Action, d.Reason)
 	}
 }
