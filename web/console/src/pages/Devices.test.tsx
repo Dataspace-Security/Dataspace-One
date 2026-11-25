@@ -193,3 +193,22 @@ describe("Uninstalled device rows (CL-1c)", () => {
     expect(within(live).getByText("delivered")).toBeTruthy();
   });
 });
+
+describe("Quarantine in the row (D-2)", () => {
+  it("is a warning chip naming the 60 days, not red text", async () => {
+    renderPage();
+    const row = (await screen.findByRole("button", { name: "mac-01" })).closest(
+      "tr",
+    )!;
+    const chip = within(row).getByText("Not seen in 60 d");
+    expect(chip.closest("[data-slot=status-chip]")).toBeTruthy();
+    expect(chip.getAttribute("data-tone") ?? chip.className).toMatch(/warning/);
+    expect(row.querySelector(".tile-note.attention")).toBeNull();
+    await act(async () => {
+      fireEvent.focus(chip);
+    });
+    expect(
+      (await screen.findAllByText(/has not checked in for 60 days/)).length,
+    ).toBeGreaterThan(0);
+  });
+});

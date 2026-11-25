@@ -707,7 +707,17 @@ export function Devices({
                               : ""}
                           </div>
                         ) : quarantinedIds.has(device.ID) ? (
-                          <div className="tile-note attention">quarantined</div>
+                          // A chip like Uninstalled, in the warning tone: an
+                          // alert about silence, not an enforcement action.
+                          // 60 days is the server's quarantine sweep
+                          // (maintenance.StaleAfter).
+                          <div>
+                            <Hint text="Quarantined because it has not checked in for 60 days; it keeps enforcing the policy it last received.">
+                              <StatusChip tone="warning" tabIndex={0}>
+                                Not seen in 60 d
+                              </StatusChip>
+                            </Hint>
+                          </div>
                         ) : null}
                       </td>
                       <td data-label="OS">
