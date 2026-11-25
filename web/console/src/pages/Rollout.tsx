@@ -34,7 +34,7 @@ import {
 } from "../components/PromoteThroughRings";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   ConfirmReason,
   EmptyState,
@@ -455,14 +455,13 @@ function RollBackControl({
   return (
     <>
       {!open ? (
-        <button
-          type="button"
-          className={buttonVariants({ variant: "destructive" })}
+        <Button
+          variant="destructive-outline"
           onClick={() => setOpen(true)}
           disabled={busy !== undefined}
         >
           Roll back to v{row.rollback_to}
-        </button>
+        </Button>
       ) : (
         <ConfirmReason
           title={`Roll back v${row.bundle_version}?`}
