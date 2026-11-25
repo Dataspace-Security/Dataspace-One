@@ -43,9 +43,15 @@ func newSigner(t *testing.T) signer {
 
 func (s signer) offer(t *testing.T, version string, rollback bool, files map[string]string) protocol.AgentUpdate {
 	t.Helper()
+	return s.offerSeq(t, version, rollback, 0, files)
+}
+
+// offerSeq signs an offer carrying the control plane's sequence number.
+func (s signer) offerSeq(t *testing.T, version string, rollback bool, seq int64, files map[string]string) protocol.AgentUpdate {
+	t.Helper()
 	d, err := json.Marshal(protocol.AgentUpdateDescriptor{
 		Purpose: protocol.AgentUpdatePurpose, TenantID: "t", Version: version,
-		Rollback: rollback, IssuedAt: time.Now().UTC(), Files: files,
+		Rollback: rollback, Seq: seq, IssuedAt: time.Now().UTC(), Files: files,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -153,6 +159,18 @@ func TestDecide(t *testing.T) {
 				State: State{Phase: phaseDone, Previous: "1.0.0", PreviousSHA256: strings.Repeat("ff", 32)}}, Download},
 		{"rollback, nothing kept and nothing served", Offer{Version: "1.0.0", Rollback: true},
 			Env{Running: "1.1.0", Supervised: true}, Unavailable},
+		{"next in sequence", Offer{Version: "1.2.0", Seq: 8, SHA256: sha},
+			Env{Running: "1.1.0", Supervised: true, State: State{HighestSeq: 7}}, Download},
+		{"rollback, next in sequence", Offer{Version: "1.0.0", Rollback: true, Seq: 8, SHA256: sha},
+			Env{Running: "1.1.0", Supervised: true, State: State{HighestSeq: 7}}, Download},
+		{"rollback, out of order", Offer{Version: "1.0.0", Rollback: true, Seq: 6, SHA256: sha},
+			Env{Running: "1.1.0", Supervised: true, State: State{HighestSeq: 7}}, Refuse},
+		{"update, out of order", Offer{Version: "1.2.0", Seq: 6, SHA256: sha},
+			Env{Running: "1.1.0", Supervised: true, State: State{HighestSeq: 7}}, Refuse},
+		{"unsequenced after a sequenced one", Offer{Version: "1.0.0", Rollback: true, SHA256: sha},
+			Env{Running: "1.1.0", Supervised: true, State: State{HighestSeq: 7}}, Refuse},
+		{"the offer last acted on, again", Offer{Version: "1.2.0", Seq: 7, SHA256: sha},
+			Env{Running: "1.1.0", Supervised: true, State: State{HighestSeq: 7}}, Nothing},
 	} {
 		if got := Decide(c.offer, c.env); got.Action != c.want {
 			t.Errorf("%s: action = %v (%s), want %v", c.name, got.Action, got.Reason, c.want)
@@ -710,5 +728,137 @@ func TestOfferNeverBlocksAndKeepsTheNewest(t *testing.T) {
 	u.Offer(protocol.AgentUpdate{Version: "1.3.0"})
 	if got := <-u.offers; got.Version != "1.3.0" {
 		t.Errorf("kept %s", got.Version)
+	}
+}
+
+// --- Sequence --------------------------------------------------------------
+
+// The control plane numbers every start and rollback inside the signature.
+// A device that has acted on a number refuses anything numbered at or below
+// it, across restarts: an old signed rollback, replayed, does not downgrade
+// it, and neither does an old start.
+func TestUpdaterActsOnOffersInSequenceOnlyAndRemembersAcrossRestarts(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	body12 := []byte("binary 1.2.0")
+	r.srv.files["1.2.0/"+file] = body12
+	r.srv.files["1.1.0/"+file] = []byte("binary 1.1.0")
+	oldRollback := r.signer.offerSeq(t, "1.0.0", true, 3, map[string]string{file: sum([]byte("binary 1.0.0"))})
+	update := r.signer.offerSeq(t, "1.2.0", false, 5, map[string]string{file: sum(body12)})
+
+	// Seq 5: 1.1.0 -> 1.2.0, recorded before the swap.
+	u := r.updater("1.1.0", nil)
+	if err := u.Handle(ctx, update); err != nil || r.restarted != 1 {
+		t.Fatalf("update 5: %v, restarted %d", err, r.restarted)
+	}
+	if st, _ := LoadState(r.data); st.HighestSeq != 5 {
+		t.Fatalf("highest seq on disk = %d, want 5", st.HighestSeq)
+	}
+
+	// Restart into 1.2.0 and confirm it. The mark is read back from disk.
+	if _, err := OnStart(r.data, r.paths.Exe, "1.2.0", false, r.now, quiet); err != nil {
+		t.Fatal(err)
+	}
+	u = r.updater("1.2.0", nil)
+	r.now = r.now.Add(ConfirmAfter)
+	u.CheckedIn()
+
+	// Replayed: an old signed rollback, numbered before what it has done.
+	if err := u.Handle(ctx, oldRollback); err != nil {
+		t.Fatal(err)
+	}
+	if s := u.Status(); r.restarted != 1 || s.State != protocol.UpdateRefused || !strings.Contains(s.Detail, "out of order") {
+		t.Fatalf("an out-of-order rollback was not refused: restarted %d, status %+v", r.restarted, s)
+	}
+	if got := readFile(t, r.paths.Exe); got != "binary 1.2.0" {
+		t.Fatalf("exe = %q after a refused rollback", got)
+	}
+
+	// Seq 6, a real rollback to 1.1.0: in order, taken.
+	back := r.signer.offerSeq(t, "1.1.0", true, 6, map[string]string{file: sum([]byte("binary 1.1.0"))})
+	if err := u.Handle(ctx, back); err != nil || r.restarted != 2 {
+		t.Fatalf("rollback 6: %v, restarted %d", err, r.restarted)
+	}
+	if got := readFile(t, r.paths.Exe); got != "binary 1.1.0" {
+		t.Fatalf("exe = %q after rollback 6", got)
+	}
+
+	// Restart into 1.1.0: a fresh Updater, state only from disk.
+	if _, err := OnStart(r.data, r.paths.Exe, "1.1.0", false, r.now, quiet); err != nil {
+		t.Fatal(err)
+	}
+	u = r.updater("1.1.0", nil)
+	if st, _ := LoadState(r.data); st.HighestSeq != 6 {
+		t.Fatalf("highest seq after restart = %d, want 6", st.HighestSeq)
+	}
+	// The update it rolled back from, replayed: refused, not re-taken.
+	if err := u.Handle(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+	if s := u.Status(); r.restarted != 2 || s.State != protocol.UpdateRefused {
+		t.Fatalf("update 5 replayed after rollback 6 was not refused: restarted %d, status %+v", r.restarted, s)
+	}
+	// Seq 7, the same version as a new start: in order, taken.
+	again := r.signer.offerSeq(t, "1.2.0", false, 7, map[string]string{file: sum(body12)})
+	r.now = r.now.Add(ConfirmAfter)
+	u.CheckedIn()
+	if err := u.Handle(ctx, again); err != nil || r.restarted != 3 {
+		t.Fatalf("update 7: %v, restarted %d", err, r.restarted)
+	}
+	if st, _ := LoadState(r.data); st.HighestSeq != 7 {
+		t.Fatalf("highest seq = %d, want 7", st.HighestSeq)
+	}
+}
+
+// A swap that fails leaves the mark where it was, so the same offer is
+// retried rather than refused as already acted on.
+func TestAFailedSwapDoesNotAdvanceTheSequence(t *testing.T) {
+	r := newRig(t)
+	body := []byte("binary 1.2.0")
+	r.srv.files["1.2.0/"+file] = body
+	offer := r.signer.offerSeq(t, "1.2.0", false, 9, map[string]string{file: sum(body)})
+	r.paths.Exe = filepath.Join(t.TempDir(), "missing", "dssone-agent")
+	u := r.updater("1.1.0", nil)
+	if err := u.Handle(context.Background(), offer); err == nil {
+		t.Fatal("a swap into a missing directory succeeded")
+	}
+	if st, _ := LoadState(r.data); st.HighestSeq != 0 {
+		t.Fatalf("highest seq after a failed swap = %d, want 0", st.HighestSeq)
+	}
+}
+
+// An offer of the version already running moves the mark too: the machine
+// is at that step, so anything signed before it is out of order here.
+func TestAnOfferOfTheRunningVersionRaisesTheSequence(t *testing.T) {
+	r := newRig(t)
+	u := r.updater("1.1.0", nil)
+	if err := u.Handle(context.Background(), r.signer.offerSeq(t, "1.1.0", false, 4, map[string]string{})); err != nil {
+		t.Fatal(err)
+	}
+	u = r.updater("1.1.0", nil)
+	old := r.signer.offerSeq(t, "1.0.0", true, 2, map[string]string{file: sum([]byte("binary 1.0.0"))})
+	if err := u.Handle(context.Background(), old); err != nil {
+		t.Fatal(err)
+	}
+	if s := u.Status(); s == nil || s.State != protocol.UpdateRefused || r.restarted != 0 {
+		t.Fatalf("a rollback numbered before the running version's offer was not refused: %+v", s)
+	}
+}
+
+// The sequence is read from the signed descriptor only, so changing it means
+// breaking the signature.
+func TestVerifyOfferReadsTheSignedSequence(t *testing.T) {
+	s := newSigner(t)
+	u := s.offerSeq(t, "1.2.0", false, 42, map[string]string{file: strings.Repeat("ab", 32)})
+	o, err := VerifyOffer(u, s.pub, file)
+	if err != nil || o.Seq != 42 {
+		t.Fatalf("VerifyOffer = %+v, %v; want seq 42", o, err)
+	}
+	u.Descriptor = bytes.Replace(u.Descriptor, []byte(`"seq":42`), []byte(`"seq":99`), 1)
+	if _, err := VerifyOffer(u, s.pub, file); !errors.Is(err, ErrBadOffer) {
+		t.Fatalf("a re-numbered descriptor verified: %v", err)
+	}
+	if _, err := VerifyOffer(s.offerSeq(t, "1.2.0", false, -1, map[string]string{}), s.pub, file); !errors.Is(err, ErrBadOffer) {
+		t.Fatalf("a negative sequence verified: %v", err)
 	}
 }

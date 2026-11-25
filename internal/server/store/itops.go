@@ -73,6 +73,22 @@ func (db *DB) GetTenantCapability(ctx context.Context, tenantID uuid.UUID, name 
 	return TenantCapability{Name: name, Options: json.RawMessage(`{}`)}, nil
 }
 
+// TenantCapabilityEnabledTx reads one switch inside a transaction the caller
+// holds. A switch never touched is off.
+func TenantCapabilityEnabledTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, name string) (bool, error) {
+	var on bool
+	err := tx.QueryRow(ctx, `
+		select enabled from tenant_capabilities where tenant_id = $1 and capability = $2`,
+		tenantID, name).Scan(&on)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: tenant capability: %w", err)
+	}
+	return on, nil
+}
+
 // SetTenantCapability writes one switch and its options.
 func (db *DB) SetTenantCapability(ctx context.Context, tenantID uuid.UUID, name string, enabled bool,
 	options json.RawMessage, by uuid.UUID) (TenantCapability, error) {

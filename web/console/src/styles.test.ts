@@ -4,9 +4,11 @@ import { beforeAll, describe, expect, it } from "vitest";
 // this project carries no Node typings, so read the file through a specifier
 // TypeScript cannot resolve (it types the result as any).
 let css = "";
+let tokens = "";
 beforeAll(async () => {
   const fs = await import("node:" + "fs");
   css = fs.readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  tokens = fs.readFileSync(new URL("./index.css", import.meta.url), "utf8");
 });
 
 // The body of the first rule whose selector is exactly `selector`.
@@ -33,10 +35,13 @@ describe("toggle switch", () => {
 });
 
 describe("severity and channel colours", () => {
-  // The four teal --band-* steps were one hue; severity is now four hues.
+  // The colour values live in index.css (theme §1-§3); styles.css only
+  // aliases its legacy names onto them.
   it("gives severity four distinct colours in every theme", () => {
     const bands = [
-      ...css.matchAll(/--band-(low|medium|high|critical):\s*(#[0-9a-f]{6})/g),
+      ...tokens.matchAll(
+        /--band-(low|medium|high|critical):\s*(#[0-9a-f]{6})/g,
+      ),
     ];
     // Light, dark under prefers-color-scheme, and dark forced.
     expect(bands.length).toBe(12);
@@ -44,21 +49,25 @@ describe("severity and channel colours", () => {
       const set = new Set(bands.slice(i, i + 4).map((m) => m[2]));
       expect(set.size).toBe(4);
     }
-    expect(css).not.toMatch(/--band-low:\s*#9bdbe6/);
+    expect(tokens).not.toMatch(/--band-low:\s*#9bdbe6/);
   });
 
   it("defines the eight channel colours in every theme", () => {
     for (const ch of [
-      "browser_upload",
-      "ai_prompt",
+      "browser-upload",
+      "ai-prompt",
       "usb",
       "clipboard",
       "email",
       "print",
-      "cloud_sync",
+      "cloud-sync",
       "file",
     ]) {
-      expect(css.match(new RegExp(`--ch-${ch}:`, "g"))?.length).toBe(3);
+      expect(tokens.match(new RegExp(`--ch-${ch}:`, "g"))?.length).toBe(3);
+    }
+    // The legacy underscore names still resolve.
+    for (const ch of ["browser_upload", "ai_prompt", "cloud_sync"]) {
+      expect(css).toMatch(new RegExp(`--ch-${ch}:\\s*var\\(--ch-`));
     }
   });
 
@@ -73,5 +82,69 @@ describe("severity and channel colours", () => {
     ]) {
       expect(rule(`[data-section="${s}"]`)).toMatch(new RegExp(`--tint-${s}`));
     }
+  });
+});
+
+describe("slate + indigo tokens (theme §1-§3)", () => {
+  // The first value of a token in the light :root and in the forced-dark
+  // block of index.css.
+  function token(name: string, theme: "light" | "dark"): string | undefined {
+    const block =
+      theme === "light"
+        ? /:root \{([^}]*)\}/.exec(tokens)?.[1]
+        : /:root\[data-theme="dark"\] \{([^}]*)\}/.exec(tokens)?.[1];
+    return new RegExp(`--${name}:\\s*([^;]+);`).exec(block ?? "")?.[1];
+  }
+
+  it("sets the core light and dark values", () => {
+    expect(token("background", "light")).toBe("#f8fafc");
+    expect(token("background", "dark")).toBe("#0b0f17");
+    expect(token("card", "light")).toBe("#ffffff");
+    expect(token("card", "dark")).toBe("#111827");
+    expect(token("primary", "light")).toBe("#4f46e5");
+    expect(token("link", "light")).toBe("#4338ca");
+    expect(token("link", "dark")).toBe("#a5b4fc");
+    expect(token("ring", "light")).toBe("#6366f1");
+    expect(token("ring", "dark")).toBe("#818cf8");
+    expect(token("destructive", "light")).toBe("#dc2626");
+  });
+
+  it("defines the tokens shadcn was missing, in both themes", () => {
+    for (const name of [
+      "primary-hover",
+      "destructive-text",
+      "destructive-border",
+      "overlay",
+      "shadow-sm",
+      "foreground-secondary",
+      "input",
+    ]) {
+      expect(token(name, "light"), name).toBeTruthy();
+      expect(token(name, "dark"), name).toBeTruthy();
+      expect(tokens).toMatch(
+        new RegExp(`@theme inline \\{[^}]*--[a-z-]*${name}:`),
+      );
+    }
+  });
+
+  it("aliases the legacy names instead of giving them colours", () => {
+    expect(css).toMatch(/--surface-1:\s*var\(--card\)/);
+    expect(css).toMatch(/--text-muted:\s*var\(--muted-foreground\)/);
+    expect(css).toMatch(/--accent-text:\s*var\(--link\)/);
+    // BreakGlass.tsx reads --serious; it is the sev-high step.
+    expect(css).toMatch(/--serious:\s*var\(--sev-high-fg\)/);
+    // Every section tint is the one accent.
+    for (const s of [
+      "home",
+      "incidents",
+      "protect",
+      "devices",
+      "reports",
+      "settings",
+    ]) {
+      expect(tokens).toMatch(new RegExp(`--tint-${s}:\\s*var\\(--primary\\)`));
+    }
+    // No cyan left anywhere.
+    expect(css + tokens).not.toMatch(/#0a7e93|#22c3dc/i);
   });
 });

@@ -72,7 +72,7 @@ type CustomDetectorDrop struct {
 	UpdatedAt time.Time
 }
 
-// CustomDetectorDrops groups health_custom_rejected (0121) by detector id
+// CustomDetectorDrops groups health_custom_rejected (0123) by detector id
 // across the tenant's live devices: the console's "Rejected on N devices:
 // <reason>" line is this query. A device that no longer drops the detector
 // reports '{}' and stops counting, so the figure tracks the present state
