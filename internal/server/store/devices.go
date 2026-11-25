@@ -253,6 +253,13 @@ type DeviceHealth struct {
 	// fleet always read as monitoring and the rollout gate that asks "can the
 	// devices in enforce mode still block" never had a device to ask about.
 	Mode string
+
+	// CustomRejected is, per tenant-detector id, why this endpoint would not
+	// run that detector. The map the agent's content layer built for the
+	// current bundle: empty (or nil) when every tenant detector runs, so the
+	// stored column goes back to '{}' and an earlier rejection does not
+	// outlive the detector being fixed. See 0121.
+	CustomRejected map[string]string
 }
 
 // BrowserInstall mirrors protocol.BrowserInstall: which browsers have a
@@ -273,6 +280,26 @@ func (b *BrowserInstall) json() []byte {
 	raw, err := json.Marshal(b)
 	if err != nil {
 		return nil
+	}
+	return raw
+}
+
+// customRejectedJSON is the column value for a heartbeat beat. A nil map is
+// the "the endpoint did not report this field" case -- every agent older than
+// 0121's field -- and passes as SQL null so the UPDATE below leaves the
+// stored figure alone rather than clearing it. An explicit empty map *is*
+// the "everything runs now" report and stores '{}', which is what lets a
+// detector that was dropped stop counting once it is fixed.
+func customRejectedJSON(m map[string]string) []byte {
+	if m == nil {
+		return nil
+	}
+	if len(m) == 0 {
+		return []byte("{}")
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return []byte("{}")
 	}
 	return raw
 }
@@ -307,6 +334,11 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			    mode = case when $18::text in ('monitor', 'enforce') then $18::text else mode end,
 			    health_browser_install = $19::jsonb,
 			    health_ocr = case when $20::text in ('available', 'unavailable') then $20::text end,
+			    -- Null means "the endpoint did not report the field" (every agent
+			    -- older than 0121's field), so the stored figure stays: overwriting
+			    -- it with '{}' would clear a rejection the new reporters recorded.
+			    health_custom_rejected = case when $21::jsonb is not null
+			        then $21::jsonb else health_custom_rejected end,
 			    health_reported_at = $2
 			where id = $1`,
 			deviceID, at, bundleVersion,
@@ -315,7 +347,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			health.ContentVersion, health.ContentRejected,
 			health.ShimHealthy, health.SpoolBytes, health.UptimeSeconds,
 			health.EventsDropped, health.InsecureTransport, health.UserMode, health.Mode,
-			health.BrowserInstall.json(), health.OCR)
+			health.BrowserInstall.json(), health.OCR, customRejectedJSON(health.CustomRejected))
 		if err != nil {
 			return err
 		}

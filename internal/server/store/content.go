@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -58,6 +59,61 @@ func (db *DB) ContentStatus(ctx context.Context, tenantID uuid.UUID, want int) (
 		return ContentFleet{}, fmt.Errorf("store: content status: %w", err)
 	}
 	return f, nil
+}
+
+// CustomDetectorDrop is one tenant detector the endpoints would not all run:
+// how many live devices dropped it, and the reason the most recent reporter
+// gave.
+type CustomDetectorDrop struct {
+	DetectorID string
+	Devices    int
+	Reason     string
+	// UpdatedAt is when the most recent report naming this detector arrived.
+	UpdatedAt time.Time
+}
+
+// CustomDetectorDrops groups health_custom_rejected (0121) by detector id
+// across the tenant's live devices: the console's "Rejected on N devices:
+// <reason>" line is this query. A device that no longer drops the detector
+// reports '{}' and stops counting, so the figure tracks the present state
+// rather than accumulating history.
+func (db *DB) CustomDetectorDrops(ctx context.Context, tenantID uuid.UUID) ([]CustomDetectorDrop, error) {
+	var out []CustomDetectorDrop
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select detector_id,
+			       count(*)                                            as devices,
+			       (array_agg(reason order by reported_at desc nulls last))[1],
+			       max(reported_at)
+			from (
+				select j.key   as detector_id,
+				       j.value as reason,
+				       d.health_reported_at as reported_at
+				from devices d
+				cross join lateral jsonb_each(d.health_custom_rejected) as j(key, value)
+				where d.retired_at is null
+				  and d.health_custom_rejected is distinct from '{}'::jsonb
+			) named
+			group by detector_id
+			order by devices desc, detector_id`,
+		)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var d CustomDetectorDrop
+			if err := rows.Scan(&d.DetectorID, &d.Devices, &d.Reason, &d.UpdatedAt); err != nil {
+				return err
+			}
+			out = append(out, d)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: custom detector drops: %w", err)
+	}
+	return out, nil
 }
 
 // DevicesRejectingContent names the devices that refused a content pack, for the

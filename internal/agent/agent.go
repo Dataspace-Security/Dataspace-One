@@ -902,6 +902,11 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 	// received a content pack and not yet inspected a file is still running that
 	// pack, and reporting the built-in set would be a lie the console acts on.
 	contentVersion, contentRejected := a.loop.ContentState()
+	// Per-detector failures, the part the pack version cannot express: a set
+	// of tenant detectors can mostly work while one in it is dropped on
+	// *this* build. Nil when everything runs, so the beat is unchanged for
+	// an untouched fleet.
+	customRejected := a.loop.CustomRejected()
 	depth, bytes := a.spool.Stats()
 	shim := a.shim.Stats()
 	web := a.browser.Stats()
@@ -970,6 +975,9 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 			UserMode:          a.cfg.UserMode,
 			ContentVersion:    contentVersion,
 			ContentRejected:   contentRejected,
+			// Which of the tenant's own detectors this build dropped, and why.
+			// Empty for a fleet that runs everything it was given.
+			CustomRejected: customRejected,
 		},
 	}
 	a.tamperHealth(&hb)
