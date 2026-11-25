@@ -775,16 +775,77 @@ func TestTheRetentionSweepDoesNotWaitBehindLockedRows(t *testing.T) {
 
 // --- Rollout promotion ------------------------------------------------------
 
-// AdvanceRollout's row lock is what stops two promoters -- one per replica,
-// both deciding independently that a ring has soaked long enough -- from
-// reading the same ring and writing the same next value, which would let a
-// rollout skip straight from ring 0 to ring 1 no matter how many promoters
-// raced and never reach the rings in between at all.
-//
-// Fired as MaxRing+1 concurrent advances on a rollout starting at ring 0: the
-// row lock forces total order on them regardless of which goroutine the
-// scheduler actually runs first, so the outcome is deterministic and
-// assertable rather than merely "no error".
+// The advance is guarded on the ring the caller judged: the row lock orders
+// two promoters, but a lock alone still lets a late second replica widen the
+// ring its sibling moved to -- its soak evidence was gathered for the ring it
+// read, not the one the row now holds. Guarding the advance on that ring
+// makes the stale call a refusal instead of a ring skip.
+
+// Stale advance: one transaction advances 0 to 1 and commits; a second that
+// judged ring 0 is refused and leaves the row where the first one put it.
+func TestStaleRolloutAdvanceIsRefused(t *testing.T) {
+	env := storetest.Start(t)
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha-rollout-stale")
+
+	key, err := env.DB.InsertSigningKey(ctx, store.SigningKeyRecord{
+		TenantID: tenant.ID, PublicKey: make([]byte, 32), PrivateKey: []byte("sealed"),
+	})
+	if err != nil {
+		t.Fatalf("insert signing key: %v", err)
+	}
+	bundle, err := env.DB.InsertBundleFunc(ctx, tenant.ID, nil, nil, key.ID, 1,
+		func(version int64) (payload, signature []byte, err error) {
+			return []byte(fmt.Sprintf(`{"version":%d}`, version)), []byte("sig"), nil
+		})
+	if err != nil {
+		t.Fatalf("insert bundle: %v", err)
+	}
+	rollout, err := env.DB.CreateRollout(ctx, tenant.ID, bundle.ID, false)
+	if err != nil {
+		t.Fatalf("create rollout: %v", err)
+	}
+
+	// The first promoter: judged ring 0, the row holds ring 0, the advance lands.
+	if ring, err := env.DB.AdvanceRollout(ctx, tenant.ID, rollout.ID, store.RingInternal, time.Now()); err != nil || ring != store.RingCanary {
+		t.Fatalf("first advance: ring=%d err=%v", ring, err)
+	}
+
+	// The second promoter read the row before the first committed and judged
+	// ring 0. Its advance is stale: the row moved on, and widening on
+	// ring-0 evidence would skip ring 1's soak.
+	if _, err := env.DB.AdvanceRollout(ctx, tenant.ID, rollout.ID, store.RingInternal, time.Now()); !errors.Is(err, store.ErrStaleRollout) {
+		t.Fatalf("stale advance = %v, want ErrStaleRollout", err)
+	}
+	// A fresh judgment of ring 1 still works: the guard is on the ring, not on
+	// who asked.
+	if ring, err := env.DB.AdvanceRollout(ctx, tenant.ID, rollout.ID, store.RingCanary, time.Now()); err != nil || ring != store.RingEarly {
+		t.Fatalf("advance from ring 1: ring=%d err=%v", ring, err)
+	}
+
+	got, err := env.DB.RolloutByID(ctx, tenant.ID, rollout.ID)
+	if err != nil {
+		t.Fatalf("rollout by id: %v", err)
+	}
+	if got.Status != "rolling" || got.Ring != store.RingEarly {
+		t.Errorf("row after the stale refusal = ring %d status %q, want rolling at ring %d: "+
+			"a stale advance must be a no-op, not a skip", got.Ring, got.Status, store.RingEarly)
+	}
+
+	// And an advance from a ring the row was never at is refused the same
+	// way, whatever direction the error would have moved the row: the guard
+	// is on "did you read the ring you claim", not on "is this ring older or
+	// newer".
+	if _, err := env.DB.AdvanceRollout(ctx, tenant.ID, rollout.ID, store.RingGeneral, time.Now()); !errors.Is(err, store.ErrStaleRollout) {
+		t.Fatalf("advance from a never-held ring = %v, want ErrStaleRollout", err)
+	}
+}
+
+// MaxRing+2 promoters racing one rollout: each re-reads the ring it will
+// judge on the next pass, so every successful advance moved exactly one ring
+// and every ring on the way through was entered exactly once. Without the
+// guard the late promoters widen the rings their siblings just entered, on
+// evidence those rings never gathered, and a ring's soak is skipped.
 func TestConcurrentRolloutAdvancesReachEveryRingExactlyOnce(t *testing.T) {
 	env := storetest.Start(t)
 	ctx := context.Background()
@@ -808,38 +869,76 @@ func TestConcurrentRolloutAdvancesReachEveryRingExactlyOnce(t *testing.T) {
 		t.Fatalf("create rollout: %v", err)
 	}
 
-	// One advance per ring the rollout has yet to reach, plus one: the last
-	// call finds it already at MaxRing and completes it instead.
-	const attempts = store.MaxRing + 1
-	rings, errs := racers(t, attempts, func(int) (int16, error) {
-		return env.DB.AdvanceRollout(ctx, tenant.ID, rollout.ID, time.Now())
-	})
-	if len(errs) > 0 {
-		t.Fatalf("%d advances failed, first: %v", len(errs), errs[0])
+	const attempts = store.MaxRing + 2
+	var (
+		mu          sync.Mutex
+		fromRings   = map[int16]int{}
+		failed      []error
+		stale       int
+	)
+	// Each racer loops: read the ring the row holds, judge that ring, and
+	// advance from it. The guard makes a success consume that ring as its
+	// "from" exactly once, a stale refusal means a sibling widened the ring
+	// this pass read (re-judge the new ring), and a not-rolling row means
+	// the walk is done.
+	start := make(chan struct{})
+	var done sync.WaitGroup
+	done.Add(attempts)
+	for i := 0; i < attempts; i++ {
+		go func() {
+			defer done.Done()
+			<-start
+			for {
+				cur, err := env.DB.RolloutByID(ctx, tenant.ID, rollout.ID)
+				if err != nil {
+					mu.Lock()
+					failed = append(failed, err)
+					mu.Unlock()
+					return
+				}
+				if cur.Status != "rolling" {
+					return // someone completed it; the walk is done
+				}
+				// Judge on the ring the row holds when this pass read it.
+				if _, err := env.DB.AdvanceRollout(ctx, tenant.ID, rollout.ID, cur.Ring, time.Now()); err == nil {
+					mu.Lock()
+					fromRings[cur.Ring]++
+					mu.Unlock()
+					return // the walk continues on the racers still looping
+				} else if errors.Is(err, store.ErrStaleRollout) {
+					mu.Lock()
+					stale++
+					mu.Unlock()
+					continue // a sibling moved the row; re-read and re-judge
+				} else if errors.Is(err, store.ErrNoRollout) {
+					return // the completion landed between the read and the lock
+				} else {
+					mu.Lock()
+					failed = append(failed, err)
+					mu.Unlock()
+					return
+				}
+			}
+		}()
+	}
+	close(start)
+	done.Wait()
+	if len(failed) > 0 {
+		t.Fatalf("%d races failed, first: %v", len(failed), failed[0])
 	}
 
-	seen := map[int16]int{}
-	for _, r := range rings {
-		seen[r]++
-	}
-	// Every ring strictly between the start and MaxRing is a stop on the way
-	// through and is reached exactly once. MaxRing itself is returned twice:
-	// once by the advance that reaches it, and once more by the call that
-	// finds the rollout already there and completes it instead of moving it
-	// further -- AdvanceRollout reports the ring it left the row at either way.
-	for ring := int16(1); ring < store.MaxRing; ring++ {
-		if seen[ring] != 1 {
-			t.Errorf("ring %d was returned %d times across %d concurrent advances, want exactly "+
-				"once -- without the row lock, two advances reading the same ring both write the "+
-				"same next value and a later ring is never reached", ring, seen[ring], attempts)
+	// The walk through the rings happened exactly once: each ring was the
+	// `from` of one successful advance, including MaxRing, which completes
+	// the rollout in its place of advancing further.
+	for ring := int16(0); ring <= store.MaxRing; ring++ {
+		if n := fromRings[ring]; n != 1 {
+			t.Errorf("the advance from ring %d succeeded %d times, want exactly once: "+
+				"each ring must be widened by exactly one judgment of it", ring, n)
 		}
 	}
-	if seen[store.MaxRing] != 2 {
-		t.Errorf("ring %d (MaxRing) was returned %d times across %d concurrent advances, want "+
-			"exactly 2 -- the advance that reaches it and the completion that finds it already "+
-			"there", store.MaxRing, seen[store.MaxRing], attempts)
-	}
-
+	// The refusal itself is asserted where it is deterministic, in
+	// TestStaleRolloutAdvanceIsRefused; here the invariant is the walk: no
+	// ring was widened twice and none was skipped, however the races landed.
 	rollouts, err := env.DB.ListRollouts(ctx, tenant.ID, 1)
 	if err != nil {
 		t.Fatalf("list rollouts: %v", err)
@@ -848,12 +947,139 @@ func TestConcurrentRolloutAdvancesReachEveryRingExactlyOnce(t *testing.T) {
 		t.Fatalf("got %d rollouts, want 1", len(rollouts))
 	}
 	if rollouts[0].Status != "complete" {
-		t.Errorf("status = %q, want complete after %d advances from ring 0 with MaxRing %d",
-			rollouts[0].Status, attempts, store.MaxRing)
+		t.Errorf("status = %q, want complete after the concurrent walk", rollouts[0].Status)
 	}
 	if rollouts[0].Ring != store.MaxRing {
-		t.Errorf("final ring = %d, want %d: a lost update left the rollout short of the "+
-			"general ring, or a skipped one overshot it", rollouts[0].Ring, store.MaxRing)
+		t.Errorf("final ring = %d, want %d: a skipped ring left the rollout short of the "+
+			"general one, or an overshot one past it", rollouts[0].Ring, store.MaxRing)
+	}
+}
+
+// --- Agent-update promotion --------------------------------------------------
+
+// The same guard, on the agent-update table: two replicas each deciding a
+// ring soaked, one of them scheduled late.
+func newAgentUpdateForAdvance(t *testing.T, env *storetest.Env, tenant store.Tenant) store.AgentUpdateRollout {
+	t.Helper()
+	zero := 0
+	u, err := env.DB.CreateAgentUpdate(t.Context(), store.AgentUpdateRollout{
+		TenantID: tenant.ID, Version: "1.3.0", Ring: store.RingInternal, Status: "rolling",
+		Speed: "standard", AutoPromote: true, SoakSeconds: &zero,
+		Descriptor: []byte("{}"), Signature: []byte("sig"),
+	}, nil)
+	if err != nil {
+		t.Fatalf("create agent update: %v", err)
+	}
+	return u
+}
+
+// A stale advance is refused and leaves the row where the first promoter put
+// it, so a second replica's soak evidence for a ring it no longer holds
+// cannot skip the ring now in place.
+func TestStaleAgentUpdateAdvanceIsRefused(t *testing.T) {
+	env := storetest.Start(t)
+	tenant := newTenant(t, "alpha-agentupdate-stale")
+	u := newAgentUpdateForAdvance(t, env, tenant)
+
+	// First promoter: judged ring 0, the row holds 0, the advance lands.
+	if ring, err := env.DB.AdvanceAgentUpdate(t.Context(), tenant.ID, u.ID, store.RingInternal, time.Now()); err != nil || ring != store.RingCanary {
+		t.Fatalf("first advance: ring=%d err=%v", ring, err)
+	}
+
+	// Second promoter read the row before the first committed and judged ring 0.
+	if _, err := env.DB.AdvanceAgentUpdate(t.Context(), tenant.ID, u.ID, store.RingInternal, time.Now()); !errors.Is(err, store.ErrStaleAgentUpdate) {
+		t.Fatalf("stale advance = %v, want ErrStaleAgentUpdate", err)
+	}
+
+	// A fresh judgment of ring 1 still works: the guard is on the ring, not
+	// on who asked.
+	if ring, err := env.DB.AdvanceAgentUpdate(t.Context(), tenant.ID, u.ID, store.RingCanary, time.Now()); err != nil || ring != store.RingEarly {
+		t.Fatalf("advance from ring 1: ring=%d err=%v", ring, err)
+	}
+
+	got, err := env.DB.AgentUpdateByID(t.Context(), tenant.ID, u.ID)
+	if err != nil {
+		t.Fatalf("agent update by id: %v", err)
+	}
+	if got.Status != "rolling" || got.Ring != store.RingEarly {
+		t.Errorf("row after the stale refusal = ring %d status %q, want rolling at ring %d: "+
+			"a stale advance must be a no-op, not a skip", got.Ring, got.Status, store.RingEarly)
+	}
+}
+
+// MaxRing+2 racers on one agent update, each judging the ring the row holds
+// when it reads it: every ring on the walk is widened by exactly one advance,
+// and the update lands complete at the general ring.
+func TestConcurrentAgentUpdateAdvancesReachEveryRingExactlyOnce(t *testing.T) {
+	env := storetest.Start(t)
+	tenant := newTenant(t, "alpha-agentupdate")
+	u := newAgentUpdateForAdvance(t, env, tenant)
+
+	const attempts = store.MaxRing + 2
+	var (
+		mu        sync.Mutex
+		fromRings = map[int16]int{}
+		failed    []error
+	)
+	start := make(chan struct{})
+	var done sync.WaitGroup
+	done.Add(attempts)
+	for i := 0; i < attempts; i++ {
+		go func() {
+			defer done.Done()
+			<-start
+			for {
+				cur, err := env.DB.AgentUpdateByID(t.Context(), tenant.ID, u.ID)
+				if err != nil {
+					mu.Lock()
+					failed = append(failed, err)
+					mu.Unlock()
+					return
+				}
+				if cur.Status != "rolling" {
+					return
+				}
+				if _, err := env.DB.AdvanceAgentUpdate(t.Context(), tenant.ID, u.ID, cur.Ring, time.Now()); err == nil {
+					mu.Lock()
+					fromRings[cur.Ring]++
+					mu.Unlock()
+					return
+				} else if errors.Is(err, store.ErrStaleAgentUpdate) {
+					continue // a sibling moved the row; re-read and re-judge
+				} else if errors.Is(err, store.ErrNoAgentUpdate) {
+					return // the completion landed between the read and the lock
+				} else {
+					mu.Lock()
+					failed = append(failed, err)
+					mu.Unlock()
+					return
+				}
+			}
+		}()
+	}
+	close(start)
+	done.Wait()
+	if len(failed) > 0 {
+		t.Fatalf("%d races failed, first: %v", len(failed), failed[0])
+	}
+
+	for ring := int16(0); ring <= store.MaxRing; ring++ {
+		if n := fromRings[ring]; n != 1 {
+			t.Errorf("the advance from ring %d succeeded %d times, want exactly once: "+
+				"each ring must be widened by exactly one judgment of it", ring, n)
+		}
+	}
+
+	got, err := env.DB.AgentUpdateByID(t.Context(), tenant.ID, u.ID)
+	if err != nil {
+		t.Fatalf("agent update by id: %v", err)
+	}
+	if got.Status != "complete" {
+		t.Errorf("status = %q, want complete after the concurrent walk", got.Status)
+	}
+	if got.Ring != store.MaxRing {
+		t.Errorf("final ring = %d, want %d: a skipped ring left the update short of the "+
+			"general one, or an overshot one past it", got.Ring, store.MaxRing)
 	}
 }
 
