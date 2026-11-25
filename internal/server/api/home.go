@@ -83,7 +83,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		in.Devices = append(in.Devices, home.Device{
 			ID: d.ID, Hostname: d.Hostname, OS: d.OS, Mode: d.Mode,
 			LastSeenAt: d.LastSeenAt, EnrolledAt: d.EnrolledAt, HasPolicy: hasPolicy(d),
-			Uninstalled: d.Uninstalled,
+			Uninstalled: d.Uninstalled, Quarantined: d.Quarantined,
 		})
 	}
 	writeJSON(w, r, http.StatusOK, home.Compute(in))

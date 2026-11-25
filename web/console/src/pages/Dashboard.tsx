@@ -38,6 +38,7 @@ import {
 import { useAsync } from "../lib/useAsync";
 import { UserName } from "../components/UserName";
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
 import { buttonVariants } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
 import {
@@ -697,7 +698,15 @@ function PostureRow({ cards }: { cards: PostureCard[] }) {
               <span style={{ width: `${c.percent}%` }} />
             </span>
           ) : null}
-          <span className="posture-sub">{c.sub}</span>
+          {c.hint ? (
+            <Hint text={c.hint}>
+              <span className="posture-sub" tabIndex={0}>
+                {c.sub}
+              </span>
+            </Hint>
+          ) : (
+            <span className="posture-sub">{c.sub}</span>
+          )}
         </Link>
       ))}
     </div>
