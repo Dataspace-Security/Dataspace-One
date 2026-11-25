@@ -333,6 +333,23 @@ type RepeatCandidate struct {
 // Everything counted is already in events: verdict, justification,
 // justification_declined, policy_id and actor_user. Nothing is collected for
 // this.
+//
+// Placeholder actors do not count. An erased person's events all read
+// "[erased]" for actor_user (EraseSubjectData, erasedPlaceholder), and a
+// tenant whose pseudonym key cannot be resolved shows the recorded reference
+// as people.Hidden ("User (hidden)"). Both are records that a person's name
+// was removed from or hidden, not a person overriding anything: accumulating
+// a threshold of "[erased]" overrides would open a block against a
+// placeholder that names nobody, and re-block on "User (hidden)" would put a
+// block on a label no single person owns. The count excludes both in SQL,
+// like the empty actor it already excludes.
+
+// hiddenPseudonymPlaceholder is people.Hidden, repeated here: store cannot
+// import people (people imports store), and a display placeholder the count
+// must not treat as a person cannot live in a package that already depends
+// on it. Keep it in step if people.Hidden changes.
+const hiddenPseudonymPlaceholder = "User (hidden)"
+
 func (db *DB) RepeatCandidates(ctx context.Context, tenantID uuid.UUID, threshold int, now time.Time) ([]RepeatCandidate, error) {
 	if threshold < 1 {
 		threshold = DefaultStrictRepeatThreshold
@@ -350,13 +367,16 @@ func (db *DB) RepeatCandidates(ctx context.Context, tenantID uuid.UUID, threshol
 			  and not ev.justification_declined
 			  and ev.policy_id is not null
 			  and coalesce(ev.actor_user, '') <> ''
-			  and ev.occurred_at > $1
-			  and ev.occurred_at <= $2
+			  and ev.actor_user <> $1
+			  and ev.actor_user <> $2
+			  and ev.occurred_at > $3
+			  and ev.occurred_at <= $4
 			  and (e.id is null or ev.occurred_at > e.expires_at)
-			  and (e.id is null or e.expires_at <= $2)
+			  and (e.id is null or e.expires_at <= $4)
 			group by ev.policy_id, ev.actor_user
-			having count(*) >= $3
+			having count(*) >= $5
 			order by ev.policy_id, ev.actor_user`,
+			erasedPlaceholder, hiddenPseudonymPlaceholder,
 			now.Add(-StrictRepeatWindow), now, threshold)
 		if err != nil {
 			return err
