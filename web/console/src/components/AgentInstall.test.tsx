@@ -105,4 +105,48 @@ describe("AgentInstall", () => {
     expect(screen.queryByRole("button")).toBeNull();
     expect(container.textContent).toContain(`dssone-agent install ${code}`);
   });
+
+  it("offers no downloads and points to the operator when the deployment hosts no agent", () => {
+    const { container } = render(
+      <AgentInstall
+        token={{ ...token, installer_url: undefined }}
+        agentDistributionEnabled={false}
+      />,
+    );
+    expect(container.textContent).toContain(
+      "Agent downloads are not enabled on this deployment.",
+    );
+    expect(container.textContent).toContain(
+      "Ask the operator to start the server with the agent distribution settings",
+    );
+    // The listener is a separate setting: the one-line enrol command stays.
+    expect(container.textContent).toContain(`dssone-agent install ${code}`);
+    // And nothing that would download from an origin that serves no agent.
+    expect(container.textContent).not.toContain("install/unix.sh");
+    expect(container.textContent).not.toContain("install/windows.ps1");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("keeps the historical wording when the flag is absent from an older server", () => {
+    const { container } = render(
+      <AgentInstall token={{ ...token, installer_url: undefined }} />,
+    );
+    expect(container.textContent).toContain(
+      "This server does not host the agent.",
+    );
+    expect(container.textContent).not.toContain(
+      "Agent downloads are not enabled",
+    );
+  });
+
+  it("still offers downloads and commands when the deployment does host the agent", () => {
+    const { container } = render(
+      <AgentInstall token={token} agentDistributionEnabled={true} />,
+    );
+    expect(commands(container)).toHaveLength(3);
+    expect(container.textContent).toContain("install/unix.sh");
+    expect(container.textContent).not.toContain(
+      "Agent downloads are not enabled",
+    );
+  });
 });
