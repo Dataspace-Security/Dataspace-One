@@ -106,26 +106,26 @@ export function policyStatus(st?: PolicyLiveStatus): Badge {
       return {
         label: "Live",
         tone: "good",
-        title: `On endpoints in ${v} exactly as it is now.`,
+        title: `The live bundle, ${v}, carries this policy exactly as it is now.`,
       };
     case "changed":
       return {
         label: `Changed since ${v}`,
         tone: "warning",
-        title: `${v} carries version ${st.in_bundle ?? "?"} of this policy. The edits since are not on any endpoint until you publish.`,
+        title: `${v} carries version ${st.in_bundle ?? "?"} of this policy, so the edits since reach no device until you publish.`,
       };
     case "unpublished":
       return {
         label: "Not yet published",
         tone: "info",
         title:
-          "Enabled, but in no published bundle. Publish to put it on endpoints.",
+          "Enabled, but in no published bundle, so it reaches no device until you publish.",
       };
     case "disabled_pending":
       return {
         label: `Disabled since ${v}`,
         tone: "warning",
-        title: `Turned off after ${v} was published, so endpoints still enforce it until you publish again.`,
+        title: `Turned off after ${v} was published, so devices running ${v} still enforce it until you publish again.`,
       };
     case "disabled":
       return { label: "Disabled", tone: "neutral" };
@@ -134,7 +134,7 @@ export function policyStatus(st?: PolicyLiveStatus): Badge {
         label: "Unknown",
         tone: "neutral",
         title:
-          "The live bundle's contents were not recorded, so this cannot be compared with it.",
+          "The live bundle's contents were not recorded, so this policy cannot be compared with it.",
       };
   }
 }
@@ -159,6 +159,19 @@ export function pendingHeadline(scope: BundleScope): string {
     return scope.live ? "Everything is live" : "Nothing to publish yet";
   }
   return `${scope.pending} ${scope.pending === 1 ? "change" : "changes"} not published`;
+}
+
+/** The pending chip's tooltip: what its headline means for devices. */
+export function pendingHint(scope: BundleScope): string {
+  if (scope.pending === null) {
+    return "The live bundle's contents were not recorded, so the changes since cannot be listed, and publishing records them.";
+  }
+  if (scope.pending === 0) {
+    return scope.live
+      ? "Every saved policy, detector, dataset, label and fingerprint in this scope is already in the published bundle."
+      : "Nothing has been published in this scope and nothing is waiting to be.";
+  }
+  return "Saved edits to policies, detectors, datasets, labels or fingerprints that are in no published bundle yet, so no device has them.";
 }
 
 export function canPublish(scope: BundleScope): boolean {
