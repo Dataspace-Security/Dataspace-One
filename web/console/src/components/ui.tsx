@@ -462,7 +462,7 @@ export function Destination({
       <>
         <button
           type="button"
-          className="text-primary underline-offset-4 hover:underline"
+          className="text-link underline-offset-4 hover:underline"
           title={
             event.destination_vid
               ? `Show everything sent to devices from vendor ${event.destination_vid}`
