@@ -53,9 +53,9 @@ import {
   Loading,
   Notice,
   PageHead,
-  Segmented,
   StatTile,
 } from "../../components/ui";
+import { Hint } from "@/components/ui/hint";
 import { ApprovalsPanel } from "./Approve";
 import { CatalogPanel } from "./Catalog";
 import { DeploymentsPanel } from "./Deploy";
@@ -339,20 +339,28 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
 
         <TabsContent value="needed" className="min-w-0">
           <div className="filters" style={{ marginBottom: 12, flexWrap: "wrap" }}>
-            <Segmented
-              kind="tabs"
-              label="Status"
-              value={filter.status}
-              onChange={(v) => setFilter({ status: v })}
-              options={[
-                ...STATUSES.map((s) => ({
-                  value: s as string,
-                  label: statusLabel(s),
-                  count: counts[s] ?? 0,
-                })),
-                { value: "all", label: "All" },
-              ]}
-            />
+            {/* A select like the three beside it, not a second segmented
+                row: stacked under the tabs, a row starting "Needed" read as
+                the tabs again. Same values, same counts. */}
+            <Hint text="Which patches the list shows, by where each one stands in the fleet; the number is how many are in that state.">
+              <select
+                className="select"
+                aria-label="Status"
+                value={filter.status}
+                onChange={(e) => setFilter({ status: e.target.value })}
+              >
+                {STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {`Status: ${statusLabel(s)} (${counts[s] ?? 0})`}
+                  </option>
+                ))}
+                <option value="all">Every status</option>
+                {filter.status === "" ? (
+                  // Only reachable by a hand-written ?status= address.
+                  <option value="">Every status but not applicable</option>
+                ) : null}
+              </select>
+            </Hint>
             <select
               className="select"
               aria-label="Severity"
