@@ -271,6 +271,8 @@ export interface PostureCard {
   sub: string;
   href: string;
   tone: "good" | "warning" | "critical" | "neutral";
+  /** One sentence on what the card counts, shown as a tooltip on `sub`. */
+  hint?: string;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -324,19 +326,45 @@ export function outdatedCount(
  * reporting" or against "devices protected", and the header, the reporting
  * tile and the protected card all count the same devices.
  */
+/** Days without a check-in after which the server quarantines a device
+ *  (maintenance.StaleAfter). The Devices page chip and Home's caption both
+ *  say it from here. */
+export const NOT_SEEN_DAYS = 60;
+
 export interface FleetFigures {
   /** Enrolled and not uninstalled: live + offline. */
   fleet: number;
   /** Checked in within the server's window (a day): `live`. */
   reporting: number;
   protected: number;
+  /** Not in the reporting window: offline, quarantined ones included. */
+  offline: number;
+  /** Offline and not seen for NOT_SEEN_DAYS: a subset of `offline`. */
+  quarantined: number;
 }
+
+/** The "Devices protected" caption: names its denominator, then what holds
+ *  the figure down. A zero part is dropped. */
+export function fleetCaption(
+  f: Pick<FleetFigures, "fleet" | "offline" | "quarantined">,
+): string {
+  const parts = [`of ${f.fleet} in the fleet`];
+  if (f.offline > 0) parts.push(`${f.offline} offline`);
+  if (f.quarantined > 0)
+    parts.push(`${f.quarantined} not seen in ${NOT_SEEN_DAYS} d`);
+  return parts.join(" · ");
+}
+
+export const FLEET_HINT =
+  "Uninstalled devices are left out; offline and long-unseen devices count against protection.";
 
 export function fleetFigures(c: Home["counts"]): FleetFigures {
   return {
     fleet: c.live + c.offline,
     reporting: c.live,
     protected: c.protected,
+    offline: c.offline,
+    quarantined: c.quarantined,
   };
 }
 
@@ -357,7 +385,8 @@ export function posture(input: {
   /** The server's "how many devices are protected" (GET /home). When present
    *  it is the answer for the card: one definition of protected, computed on
    *  the server, so Home and the Devices page cannot disagree. */
-  protected?: Pick<FleetFigures, "protected" | "fleet">;
+  protected?: Pick<FleetFigures, "protected" | "fleet"> &
+    Partial<Pick<FleetFigures, "offline" | "quarantined">>;
   now: Date;
 }): PostureCard[] {
   const cards: PostureCard[] = [];
@@ -375,7 +404,12 @@ export function posture(input: {
       sub:
         fleet === 0
           ? "Add your first device"
-          : "checked in, on a live policy, able to enforce it, stop off",
+          : fleetCaption({
+              fleet,
+              offline: input.protected.offline ?? 0,
+              quarantined: input.protected.quarantined ?? 0,
+            }),
+      hint: fleet === 0 ? undefined : FLEET_HINT,
       href: fleet === 0 ? "/devices/add" : "/devices",
       tone: fleet === 0 ? "neutral" : toneFor(p),
     });

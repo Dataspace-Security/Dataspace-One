@@ -169,3 +169,24 @@ func TestAnUninstalledDeviceIsOutOfTheFleet(t *testing.T) {
 		t.Errorf("label = %q", Label(StateUninstalled))
 	}
 }
+
+func TestAQuarantinedStaleDeviceStaysInTheFleetAsOffline(t *testing.T) {
+	now := time.Now()
+	stale := base()
+	stale.LastSeenAt = ptr(now.Add(-61 * 24 * time.Hour))
+	stale.Quarantined = true
+	plainOffline := base()
+	plainOffline.LastSeenAt = ptr(now.Add(-48 * time.Hour))
+	live := base()
+	got := Compute(Input{Devices: []Device{stale, plainOffline, live}, Now: now})
+	if got.Devices[0].State != StateOffline {
+		t.Fatalf("quarantined device state = %q, want offline", got.Devices[0].State)
+	}
+	c := got.Counts
+	if c.Offline != 2 || c.Quarantined != 1 || c.Live != 1 {
+		t.Errorf("counts %+v, want offline 2, quarantined 1 (a subset of offline), live 1", c)
+	}
+	if c.Live+c.Offline != 3 {
+		t.Errorf("fleet = %d, want 3: the quarantined device stays in it", c.Live+c.Offline)
+	}
+}

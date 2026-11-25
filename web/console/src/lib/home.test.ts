@@ -10,6 +10,7 @@ import {
   PROTECT_PACKS,
   TEST_TEXT,
   checklist,
+  fleetCaption,
   fleetFigures,
   isProtected,
   outdatedCount,
@@ -308,6 +309,7 @@ describe("Home's one denominator (CL-1b)", () => {
     enforcing: 9,
     monitoring: 2,
     offline: 2,
+    quarantined: 1,
     no_policies: 0,
     os_cannot_block: 0,
     emergency_stop: 0,
@@ -320,6 +322,8 @@ describe("Home's one denominator (CL-1b)", () => {
       fleet: 13,
       reporting: 11,
       protected: 9,
+      offline: 2,
+      quarantined: 1,
     });
     // The same device uninstalled or never enrolled: the figures are equal.
     expect(fleetFigures({ ...counts, uninstalled: 0 })).toEqual(
@@ -350,5 +354,27 @@ describe("Home's one denominator (CL-1b)", () => {
       now: new Date(),
     });
     expect(card!.value).toBe("None yet");
+  });
+
+  it("captions the figure with its fleet, offline and long-unseen devices", () => {
+    // 11 live, 2 offline (1 of them quarantined), 1 uninstalled: 13 in the fleet.
+    const [card] = posture({
+      summary: { bundle_version: 3 },
+      protected: fleetFigures(counts),
+      now: new Date(),
+    });
+    expect(card!.sub).toBe(
+      "of 13 in the fleet · 2 offline · 1 not seen in 60 d",
+    );
+    expect(card!.hint).toMatch(/Uninstalled devices are left out/);
+  });
+
+  it("drops a zero part from the caption", () => {
+    expect(fleetCaption(fleetFigures({ ...counts, quarantined: 0 }))).toBe(
+      "of 13 in the fleet · 2 offline",
+    );
+    expect(
+      fleetCaption(fleetFigures({ ...counts, offline: 0, quarantined: 0 })),
+    ).toBe("of 11 in the fleet");
   });
 });
