@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/dataspace-security/dssone/internal/server/retention"
@@ -348,4 +349,40 @@ func TestOnlyAnOwnerSwitchesATwoPersonGateOff(t *testing.T) {
 	}
 	// And an administrator may put it back up.
 	setChangeMode(t, az.fixture, "retention.change", "two_person")
+}
+
+// Approving a queued enforcement switch-off applies it, so it owes the same
+// protection step-up the direct switch-off does. Without it, a second
+// person's approval was the one way to turn enforcement off with no fresh
+// factor and no reason on record.
+func TestApprovingAnEnforcementDisableNeedsTheProtectionStepUp(t *testing.T) {
+	az := newAuthzFixture(t)
+	setChangeMode(t, az.fixture, "enforcement.disable", "two_person")
+
+	rec := az.sendJSON(t, http.MethodPut, "/api/v1/enforcement", "token-a",
+		map[string]any{"disabled": true, "reason": "false positives on the trading floor"})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("two_person disable = %d, want 202: %s", rec.Code, rec.Body)
+	}
+	id := decode(t, rec.Body)["approval_id"].(string)
+	path := changeBackend + "/" + id + "/approve"
+
+	// An owner signed in with no second factor proved: refused, nothing applied.
+	plain := az.sessionFor(t, az.owner(t))
+	rec = az.idReq(t, http.MethodPost, path, plain, map[string]any{}, nil)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "step_up_required") {
+		t.Fatalf("approve without step-up = %d %s, want 403 step_up_required", rec.Code, rec.Body)
+	}
+	if n := az.countAudit(t, "enforcement.disable"); n != 0 {
+		t.Fatalf("enforcement.disable rows = %d after a refused approval, want 0", n)
+	}
+
+	// The same owner with a fresh factor and a reason: approved and applied.
+	rec = az.idReq(t, http.MethodPost, path, az.ssoSession(t), map[string]any{}, reason(goodReason))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("approve with step-up = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if n := az.countAudit(t, "enforcement.disable"); n != 1 {
+		t.Errorf("enforcement.disable rows = %d after the approval, want 1", n)
+	}
 }
