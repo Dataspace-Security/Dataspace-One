@@ -17,7 +17,15 @@
 //	                 EventDays, oldest first, in batches
 //	Match evidence   nulled at EvidenceDays, leaving the event row intact
 //	Incidents        deleted at IncidentDays, taking their notes by cascade
+//	                 (resolved ones only)
 //	Sessions         deleted once expired, which had a store method and no caller
+//
+// None of it while the tenant has a legal hold in force, and never an event,
+// its evidence or the employee report on it while the event is behind an open
+// incident. The rule is in the SQL of each purge (store/retention.go, "What no
+// purge may take"), so the sweeper cannot forget it; the partition drop keeps
+// any partition holding such an event, and the log-lake sweep is skipped for
+// a held tenant.
 //
 // Two things named in DATA_MODEL §5 are not swept here, and neither omission is
 // an oversight:
@@ -328,7 +336,23 @@ func (s *Sweeper) Pass(ctx context.Context) {
 		// settings as the hot one so there is one retention clock. Its failure
 		// is the lake's and is logged and counted, but must not skip the
 		// Postgres sweep for this tenant: the two tiers are independent copies.
+		//
+		// A legal hold stops it: the lake is a copy of the same events the
+		// hold keeps in Postgres, and object storage has no SQL guard to
+		// carry the rule, so the check is here. A hold that cannot be read
+		// counts as one -- deleting late is recoverable, deleting held
+		// records is not.
+		lakeHeld := false
 		if s.lake != nil {
+			if _, err := s.db.GetLegalHold(ctx, tenantID); err == nil {
+				lakeHeld = true
+			} else if !errors.Is(err, store.ErrNoLegalHold) {
+				lakeHeld = true
+				passErr = err
+				s.log.Warn("could not read legal hold; skipping the lake sweep", "tenant", tenantID, "err", err)
+			}
+		}
+		if s.lake != nil && !lakeHeld {
 			if err := s.lake(ctx, tenantID, settings); err != nil {
 				passErr = err
 				s.log.Warn("lake retention sweep failed", "tenant", tenantID, "err", err)
@@ -449,6 +473,13 @@ func (s *Sweeper) partitionPass(ctx context.Context, now time.Time, tenants []uu
 				s.log.Warn("events partition drop deferred; will retry next pass", "partition", p.Name)
 				continue
 			}
+			if errors.Is(err, store.ErrPartitionProtected) {
+				// A hold or an open case arrived between the liveness check
+				// and the drop. Not a failure: the partition stays, and the
+				// row-wise purge takes what it may.
+				s.log.Info("events partition kept: it holds held or open-case events", "partition", p.Name)
+				continue
+			}
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -547,11 +578,13 @@ func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID, settings store
 		return report, err
 	}
 
-	// The purge query itself refuses to touch open incidents and anything a
-	// legal hold protects; this is the log line that tells the operator why
-	// a tenant's incidents kept their age, not a second guard.
+	// The purge queries themselves refuse to touch open incidents, the events
+	// behind them, and anything of a tenant under a legal hold; this is the
+	// log line that tells the operator why a tenant's data kept its age, not
+	// a second guard.
 	if hold, err := s.db.GetLegalHold(ctx, tenantID); err == nil {
-		s.log.Info("incident retention paused by a legal hold", "tenant", tenantID, "held_at", hold.HeldAt, "reason", hold.Reason)
+		s.log.Info("retention paused by a legal hold (events, evidence, employee reports, incidents)",
+			"tenant", tenantID, "held_at", hold.HeldAt, "reason", hold.Reason)
 	}
 
 	s.audit(ctx, report)

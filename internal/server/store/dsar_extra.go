@@ -59,6 +59,9 @@ type SubjectReveal struct {
 type SubjectErasure struct {
 	ErasedAt time.Time      `json:"erased_at"`
 	Counts   map[string]int `json:"counts"`
+	// Withheld is what a legal hold kept from that erasure, if one was in
+	// force.
+	Withheld *ErasureWithheld `json:"withheld,omitempty"`
 }
 
 // SubjectCleanupTask is a data-at-rest clean-up task whose owner is the
@@ -105,14 +108,27 @@ func SubjectHash(tenantID uuid.UUID, identifier string) []byte {
 
 // refNamesTheSubject is the predicate, over a free-text user reference (a
 // device owner, a desktop account), that the reference names the person being
-// exported. The identifier is their email; a user reference is that email,
-// the account's local part, or a backslash domain\user form. Any of the three
-// naming the person is a match. The identifier is bound as parameter idx.
+// exported: the whole, domain-qualified reference equals the identifier,
+// case-insensitively. An address matches only the same address, a DOMAIN\user
+// logon name only the same DOMAIN\user. The identifier is bound as parameter
+// idx.
+//
+// Never the local part alone. It used to be, and so a request for
+// jdoe@acme.com also found and blanked jdoe@vendor.com and OTHER\jdoe --
+// erasing other people. Nothing in the schema records that a logon name and
+// an address are the same person, so no such alias is inferred here; a
+// person known under both is erased by asking for each.
 func refNamesTheSubject(col string, idx int) string {
-	return fmt.Sprintf(`(lower(%[1]s) = lower($%[2]d)
-	      or lower(split_part(%[1]s, '@', 1)) = lower(split_part($%[2]d, '@', 1))
-	      or lower(split_part(replace(%[1]s, chr(92), '@'), '@', 2)) = lower(split_part($%[2]d, '@', 1)))`,
-		col, idx)
+	return fmt.Sprintf(`(lower(%[1]s) = lower($%[2]d))`, col, idx)
+}
+
+// subjectInTextPattern is a case-insensitive (~*) Postgres regular expression
+// that finds identifier as a whole identity inside free text -- not as the
+// tail of a longer address (xjdoe@acme.com), the head of a longer domain
+// (jdoe@acme.com.evil), or the user part of another domain's logon name.
+// A sentence-ending full stop after it still counts as a boundary.
+func subjectInTextPattern(identifier string) string {
+	return `(?<![[:alnum:]._%+\\-])` + regexp.QuoteMeta(identifier) + `(?![[:alnum:]_\\-]|\.[[:alnum:]])`
 }
 
 func findSubjectExtrasTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, identifier string, rec *SubjectRecord) error {
@@ -287,9 +303,9 @@ func findSubjectExtrasTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ide
 		from device_tamper_reports r
 		left join devices d on d.tenant_id = r.tenant_id and d.id = r.device_id
 		where r.device_id in (select distinct e.device_id from events e where e.actor_user = $1)
-		   or strpos(lower(r.detail), $1) > 0
+		   or r.detail ~* $3
 		order by r.received_at desc
-		limit $2`, identifier, subjectPageSize)
+		limit $2`, identifier, subjectPageSize, subjectInTextPattern(identifier))
 	if err != nil {
 		return fmt.Errorf("find tamper reports: %w", err)
 	}
@@ -309,7 +325,7 @@ func findSubjectExtrasTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ide
 	capped(len(rec.TamperReports), "tamper_reports")
 
 	rows, err = tx.Query(ctx, `
-		select erased_at, counts from dsar_erasures
+		select erased_at, counts, withheld from dsar_erasures
 		where subject_hash = $1
 		order by erased_at desc
 		limit $2`, SubjectHash(tenantID, identifier), subjectPageSize)
@@ -318,13 +334,19 @@ func findSubjectExtrasTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ide
 	}
 	for rows.Next() {
 		var e SubjectErasure
-		var raw []byte
-		if err := rows.Scan(&e.ErasedAt, &raw); err != nil {
+		var raw, withheld []byte
+		if err := rows.Scan(&e.ErasedAt, &raw, &withheld); err != nil {
 			rows.Close()
 			return fmt.Errorf("scan erasure: %w", err)
 		}
 		e.Counts = map[string]int{}
 		_ = json.Unmarshal(raw, &e.Counts)
+		if withheld != nil {
+			var w ErasureWithheld
+			if json.Unmarshal(withheld, &w) == nil {
+				e.Withheld = &w
+			}
+		}
 		rec.Erasures = append(rec.Erasures, e)
 	}
 	rows.Close()
@@ -368,12 +390,15 @@ func (db *DB) findMailCheckEvents(ctx context.Context, tenantID uuid.UUID, ident
 }
 
 func eraseSubjectExtrasTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, identifier string, counts *ErasedCounts) error {
+	// A report on an event behind an incident is part of that case, and a
+	// legal hold keeps it as it is (see EraseSubjectDataBy).
 	tag, err := tx.Exec(ctx, `
 		update false_positive_reports f set comment = $1
 		where f.comment is not null and f.comment <> $1
 		  and exists (
 			select 1 from events e
-			where e.device_id = f.device_id and e.event_id = f.event_id and e.actor_user = $2)`,
+			where e.device_id = f.device_id and e.event_id = f.event_id and e.actor_user = $2
+			  and (e.incident_id is null or not `+tenantHeld("e")+`))`,
 		erasedPlaceholder, identifier)
 	if err != nil {
 		return fmt.Errorf("erase false positive report comments: %w", err)
@@ -389,8 +414,8 @@ func eraseSubjectExtrasTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, id
 	tag, err = tx.Exec(ctx, `
 		update device_tamper_reports
 		set detail = regexp_replace(detail, $2, $1, 'gi')
-		where strpos(lower(detail), $3) > 0`,
-		erasedPlaceholder, regexp.QuoteMeta(identifier), identifier)
+		where detail ~* $2`,
+		erasedPlaceholder, subjectInTextPattern(identifier))
 	if err != nil {
 		return fmt.Errorf("erase tamper report detail: %w", err)
 	}
@@ -428,14 +453,24 @@ func eraseSubjectExtrasTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, id
 }
 
 func recordErasureTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, identifier string, by *uuid.UUID, counts ErasedCounts) error {
+	// counts stays a flat name -> number object (SubjectErasure.Counts reads
+	// it back as one); what a hold withheld goes in its own column.
+	withheld := counts.Withheld
+	counts.Withheld = nil
 	raw, err := json.Marshal(counts)
 	if err != nil {
 		return err
 	}
+	var withheldRaw []byte
+	if withheld != nil {
+		if withheldRaw, err = json.Marshal(withheld); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(ctx, `
-		insert into dsar_erasures (id, tenant_id, subject_hash, erased_by, counts)
-		values ($1, $2, $3, $4, $5)`,
-		NewID(), tenantID, SubjectHash(tenantID, identifier), by, raw); err != nil {
+		insert into dsar_erasures (id, tenant_id, subject_hash, erased_by, counts, withheld)
+		values ($1, $2, $3, $4, $5, $6)`,
+		NewID(), tenantID, SubjectHash(tenantID, identifier), by, raw, withheldRaw); err != nil {
 		return fmt.Errorf("record erasure: %w", err)
 	}
 	return nil
