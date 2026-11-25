@@ -461,7 +461,7 @@ function RollBack({
         <Hint
           text={`Asks once, then offers every ring ${to} again as a signed rollback, which agents accept although it is older, and closes this update.`}
         >
-          <Button variant="outline" size="sm"
+          <Button variant="destructive-outline" size="sm"
             onClick={() => setAsking(true)}
             disabled={busy !== undefined}
           >
