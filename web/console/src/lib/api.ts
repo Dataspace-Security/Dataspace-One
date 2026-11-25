@@ -171,6 +171,11 @@ export interface AuthMethods {
   /** Whether self-serve workspace creation is offered (the server's
    *  -signup flag; never on the private edition). */
   signup?: boolean;
+  /** Whether this deployment serves the agent installer at all
+   *  (-agent-dist-dir): the add-devices page offers download commands and
+   *  installer files only when it is, and says so when it is not. Absent on
+   *  a server older than the flag. */
+  agent_distribution_enabled?: boolean;
 }
 
 export interface OIDCConfig {

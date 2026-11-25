@@ -97,6 +97,11 @@ type authMethods struct {
 	// (it has a public address to bind credentials to). See saml.go, mfa.go.
 	SAML    bool `json:"saml"`
 	Passkey bool `json:"passkey"`
+	// AgentDistributionEnabled is whether this deployment serves the agent
+	// installer at all (agentdist.go), deployment-wide like DevToken: the
+	// console's add-devices page shows download commands and installer files
+	// only when it is, and an honest notice when it is not.
+	AgentDistributionEnabled bool `json:"agent_distribution_enabled"`
 }
 
 // handleAuthMethods tells the sign-in page what to offer.
@@ -114,7 +119,12 @@ func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 	}
 
 	methods := authMethods{DevToken: s.devTokenEnabled, EmailOTP: s.mailer != nil, Tenant: slug,
-		Signup: s.selfServeSignup}
+		Signup: s.selfServeSignup,
+		// True only when this deployment serves the agent installer
+		// (agentdist.go): main sets InstallerURL on that path and never
+		// without it. The console shows its download commands and installer
+		// files only when it is.
+		AgentDistributionEnabled: s.installerURL != ""}
 	// The lookups use the tenant the input names ("QA Operator Demo" is
 	// qa-operator-demo), but Tenant above stays what was asked about: echoing
 	// the resolved slug would confirm which typed names are real workspaces.
