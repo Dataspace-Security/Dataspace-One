@@ -496,6 +496,22 @@ func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bo
 				return
 			}
 		}
+		// The same second factor the direct act asks for. Approving applies the
+		// change, so an approval that skipped it would be a way round the
+		// step-up the requester had to give: switching enforcement off needs
+		// the protection step-up (an owner token with the protection:disable
+		// scope, or a session's fresh factor and reason), rotating agent
+		// secrets the ordinary one. Each writes its own refusal.
+		switch pending.Action {
+		case store.ChangeActionEnforcementDisable:
+			if !s.requireProtectionStepUp(w, r, p, "enforcement.disable") {
+				return
+			}
+		case store.ChangeActionAgentSecretsRotate:
+			if !s.requireStepUp(w, r, p, "agent.secrets.rotate") {
+				return
+			}
+		}
 	}
 	a, err := s.changes.Decide(r.Context(), p, id, approve, body.Note)
 	if err != nil {
