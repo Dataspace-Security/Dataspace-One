@@ -304,3 +304,24 @@ func TestTheCountryFilterKeepsOnlyTheScopedTemplates(t *testing.T) {
 		t.Errorf("the us filter keeps %d templates, want none", len(got))
 	}
 }
+
+// Every string the gallery and the endpoint show a person is prose, and
+// prose uses a real dash: a "--" reads as a typo on a card or in a block
+// notice.
+func TestPolicyTemplateCopyHasNoDoubleHyphen(t *testing.T) {
+	check := func(where, s string) {
+		if strings.Contains(s, "--") {
+			t.Errorf("%s has %q: use an em dash or reword", where, s)
+		}
+	}
+	for _, p := range packMetaOrder {
+		check("pack "+p.ID+" label", p.Label)
+		check("pack "+p.ID+" blurb", p.Blurb)
+	}
+	for _, tpl := range policyTemplates {
+		check(tpl.ID+" title", tpl.Title)
+		check(tpl.ID+" sentence", tpl.Sentence)
+		check(tpl.ID+" name", tpl.Name)
+		check(tpl.ID+" message", tpl.Message)
+	}
+}
