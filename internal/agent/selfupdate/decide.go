@@ -57,6 +57,13 @@ func Decide(o Offer, e Env) Decision {
 	if o.Version == e.Running {
 		return Decision{Action: Nothing, Reason: "already running " + o.Version}
 	}
+	// The signed sequence orders every start and rollback the control plane
+	// issues. An offer at or below the highest this machine has acted on is
+	// a step it is already past: a replayed "roll back to vX", or an old
+	// start, must not move it backwards.
+	if d, stale := outOfOrder(o, e.State); stale {
+		return d
+	}
 	// How the agent is installed decides first: an install that cannot
 	// update itself safely says so whatever it is offered.
 	switch {
@@ -95,4 +102,24 @@ func Decide(o Offer, e Env) Decision {
 		return Decision{Action: Nothing, Reason: fmt.Sprintf("%s already failed to stay up on this machine", o.Version)}
 	}
 	return Decision{Action: Download}
+}
+
+// outOfOrder refuses an offer whose sequence the device has already passed.
+// Equal is the offer it last acted on, re-sent by the heartbeat: nothing to
+// do, and nothing to report over what it already says (a version that did
+// not stay up keeps saying so). Lower is refused and reported. An unsequenced
+// offer (seq 0, signed before the control plane numbered them) is accepted
+// only by a device that has never acted on a sequenced one.
+func outOfOrder(o Offer, st State) (Decision, bool) {
+	switch {
+	case st.HighestSeq == 0:
+		return Decision{}, false
+	case o.Seq == st.HighestSeq:
+		return Decision{Action: Nothing, Reason: fmt.Sprintf("already acted on update %d", o.Seq)}, true
+	case o.Seq < st.HighestSeq:
+		return Decision{Action: Refuse, Reason: fmt.Sprintf("offered update %d (%s), but this machine has "+
+			"already acted on update %d; an older offer is out of order and is not applied", o.Seq, o.Version,
+			st.HighestSeq)}, true
+	}
+	return Decision{}, false
 }

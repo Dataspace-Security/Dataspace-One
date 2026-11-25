@@ -36,6 +36,13 @@ func (a *Agent) beforeBeat(ctx context.Context) {
 			a.log.Warn("could not clear delivered tamper reports", "err", err)
 		}
 	}
+	// An uninstall tombstone the uninstall could not deliver: this agent is
+	// still running from the data directory it was written in.
+	if _, err := tamper.DeliverTombstone(a.cfg.DataDir, func(r protocol.TamperReport) error {
+		return a.api().ReportTamper(ctx, r)
+	}); err != nil {
+		a.log.Debug("uninstall tombstone not delivered yet", "err", err)
+	}
 }
 
 // tamperHealth adds the settings state and tamper flags to a heartbeat.

@@ -327,14 +327,19 @@ type TamperReport struct {
 	AcknowledgedAt *time.Time `json:"acknowledged_at,omitempty"`
 }
 
-// InsertTamperReport records one event. The kind check is the schema's.
+// uninstallAuthorized is protocol.TamperUninstallAuthorized, the report kind
+// that sets a device's uninstall tombstone (devices.uninstalled_at, 0122).
+const uninstallAuthorized = "uninstall_authorized"
+
+// InsertTamperReport records one event. The kind check is the schema's. An
+// uninstall_authorized report also sets the device's tombstone.
 func (db *DB) InsertTamperReport(ctx context.Context, tenantID uuid.UUID, r TamperReport) (TamperReport, error) {
 	r.ID = NewID()
 	if len(r.Detail) > 500 {
 		r.Detail = r.Detail[:500]
 	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `
+		if err := tx.QueryRow(ctx, `
 			with ins as (
 			    insert into device_tamper_reports (id, tenant_id, device_id, kind, detail, generation, occurred_at)
 			    values ($1, $2, $3, $4, $5, $6, $7)
@@ -342,7 +347,16 @@ func (db *DB) InsertTamperReport(ctx context.Context, tenantID uuid.UUID, r Tamp
 			)
 			select ins.received_at, coalesce(d.hostname, '')
 			from ins left join devices d on d.id = ins.device_id`,
-			r.ID, tenantID, r.DeviceID, r.Kind, r.Detail, r.Generation, r.OccurredAt).Scan(&r.ReceivedAt, &r.Hostname)
+			r.ID, tenantID, r.DeviceID, r.Kind, r.Detail, r.Generation, r.OccurredAt).Scan(&r.ReceivedAt, &r.Hostname); err != nil {
+			return err
+		}
+		if r.Kind != uninstallAuthorized {
+			return nil
+		}
+		// The tombstone (0122): the agent was removed with its code. Stamped
+		// with the receipt time, which Heartbeat compares against.
+		_, err := tx.Exec(ctx, `update devices set uninstalled_at = $2 where id = $1`, r.DeviceID, r.ReceivedAt)
+		return err
 	})
 	if err != nil {
 		return TamperReport{}, fmt.Errorf("store: insert tamper report: %w", err)
