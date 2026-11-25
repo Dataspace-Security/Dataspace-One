@@ -496,21 +496,11 @@ func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bo
 				return
 			}
 		}
-		// The same second factor the direct act asks for. Approving applies the
-		// change, so an approval that skipped it would be a way round the
-		// step-up the requester had to give: switching enforcement off needs
-		// the protection step-up (an owner token with the protection:disable
-		// scope, or a session's fresh factor and reason), rotating agent
-		// secrets the ordinary one. Each writes its own refusal.
-		switch pending.Action {
-		case store.ChangeActionEnforcementDisable:
-			if !s.requireProtectionStepUp(w, r, p, "enforcement.disable") {
-				return
-			}
-		case store.ChangeActionAgentSecretsRotate:
-			if !s.requireStepUp(w, r, p, "agent.secrets.rotate") {
-				return
-			}
+		// Approving applies the change, so it owes the same second factor the
+		// request did (approvalStepUp). An approval that skipped it would be
+		// the way round the step-up the requester had to give.
+		if !s.approvalStepUp(w, r, p, pending.Action) {
+			return
 		}
 	}
 	a, err := s.changes.Decide(r.Context(), p, id, approve, body.Note)
@@ -519,6 +509,44 @@ func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bo
 		return
 	}
 	writeJSON(w, r, http.StatusOK, a)
+}
+
+// stepUpKind is the second factor an act asks for before it is done -- or,
+// for an act that waits for a second person, before it is queued.
+type stepUpKind int
+
+const (
+	stepUpNone stepUpKind = iota
+	stepUpOrdinary
+	stepUpProtection
+)
+
+// approvalStepUps mirrors the request side: each change action maps to the
+// step-up its request makes, so approving it (which is what applies it) is
+// held to the same bar. An action not listed asks for none at request time
+// either -- billing, retention, a patch expedite, a bundle publish.
+//
+//   - enforcement.disable: requireProtectionStepUp (rollout.go)
+//   - agent.secrets.rotate: requireStepUp (tamper.go)
+//   - script.run.high: requireStepUp (scripts.go) -- the approval runs it
+//   - remote.unattended: requireStepUp (remote.go) -- the approval opens it
+var approvalStepUps = map[string]stepUpKind{
+	store.ChangeActionEnforcementDisable: stepUpProtection,
+	store.ChangeActionAgentSecretsRotate: stepUpOrdinary,
+	store.ChangeActionScriptRunHigh:      stepUpOrdinary,
+	store.ChangeActionRemoteUnattended:   stepUpOrdinary,
+}
+
+// approvalStepUp asks for the step-up approving action owes, writing the
+// refusal itself. It reports whether the approval may go ahead.
+func (s *Server) approvalStepUp(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action string) bool {
+	switch approvalStepUps[action] {
+	case stepUpProtection:
+		return s.requireProtectionStepUp(w, r, p, action)
+	case stepUpOrdinary:
+		return s.requireStepUp(w, r, p, action)
+	}
+	return true
 }
 
 func (s *Server) handleApproveChange(w http.ResponseWriter, r *http.Request) {
