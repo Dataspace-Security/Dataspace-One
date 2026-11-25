@@ -23,7 +23,7 @@ import { buttonVariants } from "@/components/ui/button";
 export function AutomationPanel({ onChanged }: { onChanged: () => void }) {
   return (
     <section aria-label="Automation" id="automation">
-      <div className="page-head" style={{ marginTop: 24, marginBottom: 8 }}>
+      <div className="page-head" style={{ marginTop: 8, marginBottom: 8 }}>
         <div>
           <h2 className="card-title">Automation</h2>
           <p>
@@ -198,6 +198,7 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
             <Input
               id="rule-delay"
               type="number"
+              className="max-w-[120px]"
               min={0}
               max={8760}
               value={draft.delay_hours}
@@ -355,6 +356,7 @@ function RebootCard() {
             <Input
               id="rb-n"
               type="number"
+              className="max-w-[120px]"
               min={0}
               max={20}
               value={r.max_deferrals}
@@ -368,6 +370,7 @@ function RebootCard() {
             <Input
               id="rb-h"
               type="number"
+              className="max-w-[120px]"
               min={0}
               max={720}
               value={r.max_defer_hours}
@@ -379,6 +382,7 @@ function RebootCard() {
             <Input
               id="rb-step"
               type="number"
+              className="max-w-[120px]"
               min={5}
               max={1440}
               value={r.defer_step_minutes}
@@ -419,6 +423,7 @@ function RebootCard() {
             <Input
               id="rb-cd"
               type="number"
+              className="max-w-[120px]"
               min={1}
               max={120}
               value={r.countdown_minutes}

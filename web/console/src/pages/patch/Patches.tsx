@@ -1,5 +1,11 @@
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import {
+  Navigate,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { ShieldAlert } from "lucide-react";
 import { api } from "../../lib/api";
 import { relativeTime } from "../../lib/format";
@@ -8,25 +14,32 @@ import {
   CLASSIFICATIONS,
   STATUSES,
   classificationLabel,
-  complianceDetail,
-  complianceHeadline,
+  complianceKpi,
   complianceTone,
   coverageLine,
   filterFromQuery,
   filterToQuery,
   filterUpdates,
+  isPatchTab,
   kevLine,
   patchLiveApi,
   rowActions,
   statusCounts,
   statusLabel,
   statusTone,
+  type PatchTab,
   type PatchUpdate,
   type UpdateFilter,
 } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
 import { Textarea } from "@/components/ui/textarea";
 import { buttonVariants } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   ConfirmReason,
   EmptyState,
@@ -46,22 +59,67 @@ import { isPatchAdmin, ToneBadge, type PatchPageProps } from "./shared";
 
 type RowAction = "approve" | "deploy" | "defer" | "expedite" | "undefer";
 
+/** The tabs, in order, with the sentence each one's tooltip says. */
+const TABS: readonly {
+  value: PatchTab;
+  label: string;
+  hint: string;
+  adminOnly?: boolean;
+}[] = [
+  {
+    value: "needed",
+    label: "Needed",
+    hint: "Every patch the fleet could need, known-exploited fixes first, acted on in its row.",
+  },
+  {
+    value: "deployments",
+    label: "Deployments",
+    hint: "Approved patches rolling out ring by ring, and past deployments.",
+  },
+  {
+    value: "approvals",
+    label: "Approvals",
+    hint: "Packages and deployments waiting for sign-off, and the compensating controls that stand in for a patch.",
+  },
+  {
+    value: "automation",
+    label: "Automation",
+    hint: "Auto-approve rules, how machines restart after an update, and the known-exploited list.",
+    adminOnly: true,
+  },
+  {
+    value: "catalogue",
+    label: "Catalogue",
+    hint: "Every package intake has accepted, rejected or revoked, with its signature check.",
+  },
+];
+
 /**
- * Patches: one page.
+ * Patches: one page, five tabs.
  *
  * The header is the fleet's patch compliance -- the same figure Home shows,
- * read from the same endpoint -- and below it one list of every patch the
- * fleet could need, known-exploited fixes first, filtered by status,
- * severity, classification and device group. Each row is acted on in place:
- * approve, deploy, defer, and for a known-exploited fix, expedite.
- *
- * What used to be four tabs are sections under the list: deployments (with
- * ring promotion and pull-back), approvals, the compensating-controls
- * register, automation (auto-approve rules, the reboot policy, the KEV feed)
- * and the full catalogue. The old addresses land here with their filter.
+ * read from the same endpoint. Under it, tabs, each its own address:
+ * Needed (one list of every patch the fleet could need, known-exploited
+ * fixes first, filtered by status, severity, classification and device
+ * group, each row acted on in place), Deployments (with ring promotion and
+ * pull-back), Approvals (with the compensating-controls register),
+ * Automation (owners and admins: auto-approve rules, the reboot policy, the
+ * KEV feed) and the full Catalogue. The old sub-page addresses redirect to
+ * their tab (App.tsx).
  */
 export function Patches({ session, onUnauthenticated }: PatchPageProps) {
   const isAdmin = isPatchAdmin(session);
+  const { tab: tabParam } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const tabs = TABS.filter((t) => isAdmin || !t.adminOnly);
+  const tab = tabs.some((t) => t.value === tabParam)
+    ? (tabParam as PatchTab)
+    : undefined;
+  // The query string (the Needed filter, the device group the header counts)
+  // goes with the reader from tab to tab.
+  const goTab = (t: PatchTab) =>
+    navigate({ pathname: `/patches/${t}`, search: location.search });
   const [params, setParams] = useSearchParams();
   const filter = filterFromQuery(params);
   const setFilter = (f: Partial<UpdateFilter>) =>
@@ -96,6 +154,18 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
       subtitle="Which approved patches every device has, and what is left to do about the rest."
     />
   );
+  if (!tab) {
+    // An unknown tab, or Automation for someone who may not change it.
+    return (
+      <Navigate
+        to={{
+          pathname: `/patches/${isPatchTab(tabParam) && tabParam !== "automation" ? tabParam : "needed"}`,
+          search: location.search,
+        }}
+        replace
+      />
+    );
+  }
   if (data.loading && !data.data) return <Loading />;
   if (data.error && !data.data) {
     return (
@@ -107,6 +177,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
   }
   if (!data.data) return null;
   const c = data.data.compliance;
+  const kpi = complianceKpi(c);
 
   const act = async (action: RowAction, row: PatchUpdate, reason: string) => {
     setBusy(true);
@@ -163,9 +234,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
   const start = (action: RowAction, row: PatchUpdate) => {
     if (action === "deploy") {
       setDeployFor(row.package_id);
-      document
-        .getElementById("deployments")
-        ?.scrollIntoView({ behavior: "smooth" });
+      goTab("deployments");
       return;
     }
     setPending({ action, row });
@@ -188,14 +257,22 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
               ? `Patch compliance · ${filter.group}`
               : "Patch compliance"
           }
-          value={complianceHeadline(c)}
-          note={complianceDetail(c)}
+          value={kpi.value}
+          note={kpi.note}
           attention={complianceTone(c) === "critical"}
         />
         <StatTile
           label="Fully patched"
-          value={c.total === 0 ? "—" : `${c.compliant}/${c.total}`}
-          note={`against ${c.approved_packages} approved patch${c.approved_packages === 1 ? "" : "es"}`}
+          value={
+            c.total === 0 || c.approved_packages === 0
+              ? "—"
+              : `${c.compliant}/${c.total}`
+          }
+          note={
+            c.approved_packages === 0
+              ? "No approved patch yet"
+              : `against ${c.approved_packages} approved patch${c.approved_packages === 1 ? "" : "es"}`
+          }
         />
         <StatTile
           label="Not confirmed"
@@ -220,237 +297,280 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {failure ? <Notice>{failure}</Notice> : null}
 
-      <div className="filters" style={{ marginBottom: 12, flexWrap: "wrap" }}>
-        <Segmented
-          kind="tabs"
-          label="Status"
-          value={filter.status}
-          onChange={(v) => setFilter({ status: v })}
-          options={[
-            ...STATUSES.map((s) => ({
-              value: s as string,
-              label: statusLabel(s),
-              count: counts[s] ?? 0,
-            })),
-            { value: "all", label: "All" },
-          ]}
-        />
-        <select
-          className="select"
-          aria-label="Severity"
-          value={filter.severity}
-          onChange={(e) => setFilter({ severity: e.target.value })}
-        >
-          <option value="">Every severity</option>
-          {SEVERITIES.map((s) => (
-            <option key={s} value={s}>
-              {severityLabel(s)}
-            </option>
-          ))}
-        </select>
-        <select
-          className="select"
-          aria-label="Classification"
-          value={filter.classification}
-          onChange={(e) => setFilter({ classification: e.target.value })}
-        >
-          <option value="">Every classification</option>
-          {classes.map((k) => (
-            <option key={k} value={k}>
-              {classificationLabel(k)}
-            </option>
-          ))}
-        </select>
-        <select
-          className="select"
-          aria-label="Device group"
-          value={filter.group}
-          onChange={(e) => setFilter({ group: e.target.value })}
-        >
-          <option value="">Every device group</option>
-          {groups.map((g) => (
-            <option key={g} value={g}>
-              {g}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {pending ? (
-        <ConfirmReason
-          title={`${actionLabel(pending.action)}: ${pending.row.title}`}
-          body={
-            <>
-              {actionBody(pending.action, pending.row)}
-              {pending.action === "defer" ? (
-                <label style={{ display: "block", marginTop: 6 }}>
-                  For{" "}
-                  <select
-                    className="select"
-                    aria-label="Defer for"
-                    value={deferDays}
-                    onChange={(e) => setDeferDays(Number(e.target.value))}
-                  >
-                    {[1, 3, 7, 14, 30, 60, 90].map((d) => (
-                      <option key={d} value={d}>
-                        {d} day{d === 1 ? "" : "s"}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
-            </>
-          }
-          confirmLabel={actionLabel(pending.action)}
-          busy={busy}
-          onConfirm={(reason) => void act(pending.action, pending.row, reason)}
-          onCancel={() => setPending(undefined)}
-        />
-      ) : null}
-
-      {editing ? (
-        <MetaEditor
-          row={editing}
-          onDone={(msg) => {
-            setEditing(undefined);
-            if (msg) {
-              setNotice(msg);
-              data.reload();
-            }
-          }}
-        />
-      ) : null}
-
-      {shown.length === 0 ? (
-        <EmptyState>
-          {rows.length === 0
-            ? "No patches in the catalogue yet. Upload a signed bundle, or let an acquisition host send one."
-            : filter.status === "needed"
-              ? "Nothing needed matches these filters."
-              : "No patch matches these filters."}
-        </EmptyState>
-      ) : (
-        <div className="table-wrap">
-          <table className="table-cards">
-            <thead>
-              <tr>
-                <th>Patch</th>
-                <th>Severity</th>
-                <th>Status</th>
-                <th>Devices</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((r) => (
-                <tr key={r.package_id}>
-                  <td data-label="Patch">
-                    <strong>{r.title}</strong>
-                    {r.kev.length > 0 ? (
-                      <>
-                        {" "}
-                        <ToneBadge tone="critical" title={kevLine(r)}>
-                          Known exploited
-                        </ToneBadge>
-                      </>
-                    ) : null}
-                    <div className="muted">
-                      {[
-                        r.kb,
-                        r.vendor,
-                        classificationLabel(r.classification),
-                        r.version,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </div>
-                    {r.cves.length > 0 ? (
-                      <div className="muted mono">
-                        {r.cves.slice(0, 4).join(", ")}
-                        {r.cves.length > 4 ? ` +${r.cves.length - 4}` : ""}
-                      </div>
-                    ) : null}
-                  </td>
-                  <td data-label="Severity">
-                    <ToneBadge tone={severityTone(r.severity)}>
-                      {severityLabel(r.severity || "unrated")}
-                    </ToneBadge>
-                  </td>
-                  <td data-label="Status">
-                    <ToneBadge
-                      tone={statusTone(r.status)}
-                      title={r.deployment?.state_reason}
-                    >
-                      {statusLabel(r.status)}
-                    </ToneBadge>
-                    <div className="muted">{statusDetail(r)}</div>
-                  </td>
-                  <td data-label="Devices">
-                    {coverageLine(r)}
-                    {r.groups.length > 0 ? (
-                      <div className="muted">{r.groups.join(", ")}</div>
-                    ) : null}
-                  </td>
-                  <td data-label="Actions">
-                    <div className="chips">
-                      {rowActions(r, can).map((a) => (
-                        <button
-                          key={a}
-                          type="button"
-                          className={
-                            a === "expedite"
-                              ? "button button-small button-danger"
-                              : "button button-small"
-                          }
-                          disabled={busy}
-                          onClick={() => start(a, r)}
-                        >
-                          {actionLabel(a)}
-                        </button>
-                      ))}
-                      {isAdmin ? (
-                        <button
-                          type="button"
-                          className={buttonVariants({ variant: "outline", size: "sm" })}
-                          onClick={() => setEditing(r)}
-                          title="What kind of update this is and which CVEs it fixes"
-                        >
-                          CVEs
-                        </button>
-                      ) : null}
-                      {isAdmin && r.status === "deferred" ? (
-                        <button
-                          type="button"
-                          className={buttonVariants({ variant: "outline", size: "sm" })}
-                          disabled={busy}
-                          onClick={() => start("undefer", r)}
-                        >
-                          {actionLabel("undefer")}
-                        </button>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <Tabs
+        value={tab}
+        onValueChange={(v) => goTab(v as PatchTab)}
+        className="mt-2 min-w-0"
+      >
+        {/* On a phone the five tabs scroll inside their own row rather than
+            pushing the page sideways. */}
+        <div className="max-w-full overflow-x-auto">
+          <TabsList aria-label="Patches">
+            {tabs.map((t) => (
+              <Tooltip key={t.value}>
+                <TooltipTrigger asChild>
+                  <TabsTrigger value={t.value} className="px-3">
+                    {t.label}
+                  </TabsTrigger>
+                </TooltipTrigger>
+                <TooltipContent>{t.hint}</TooltipContent>
+              </Tooltip>
+            ))}
+          </TabsList>
         </div>
-      )}
 
-      <DeploymentsPanel
-        session={session}
-        onUnauthenticated={onUnauthenticated}
-        deployFor={deployFor}
-        onChanged={data.reload}
-      />
-      <ApprovalsPanel
-        session={session}
-        onUnauthenticated={onUnauthenticated}
-        onChanged={data.reload}
-      />
-      <ControlsPanel isAdmin={isAdmin} updates={rows} onChanged={data.reload} />
-      {isAdmin ? <AutomationPanel onChanged={data.reload} /> : null}
-      <CatalogPanel session={session} onUnauthenticated={onUnauthenticated} />
+        <TabsContent value="needed" className="min-w-0">
+          <div className="filters" style={{ marginBottom: 12, flexWrap: "wrap" }}>
+            <Segmented
+              kind="tabs"
+              label="Status"
+              value={filter.status}
+              onChange={(v) => setFilter({ status: v })}
+              options={[
+                ...STATUSES.map((s) => ({
+                  value: s as string,
+                  label: statusLabel(s),
+                  count: counts[s] ?? 0,
+                })),
+                { value: "all", label: "All" },
+              ]}
+            />
+            <select
+              className="select"
+              aria-label="Severity"
+              value={filter.severity}
+              onChange={(e) => setFilter({ severity: e.target.value })}
+            >
+              <option value="">Every severity</option>
+              {SEVERITIES.map((s) => (
+                <option key={s} value={s}>
+                  {severityLabel(s)}
+                </option>
+              ))}
+            </select>
+            <select
+              className="select"
+              aria-label="Classification"
+              value={filter.classification}
+              onChange={(e) => setFilter({ classification: e.target.value })}
+            >
+              <option value="">Every classification</option>
+              {classes.map((k) => (
+                <option key={k} value={k}>
+                  {classificationLabel(k)}
+                </option>
+              ))}
+            </select>
+            <select
+              className="select"
+              aria-label="Device group"
+              value={filter.group}
+              onChange={(e) => setFilter({ group: e.target.value })}
+            >
+              <option value="">Every device group</option>
+              {groups.map((g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {pending ? (
+            <ConfirmReason
+              title={`${actionLabel(pending.action)}: ${pending.row.title}`}
+              body={
+                <>
+                  {actionBody(pending.action, pending.row)}
+                  {pending.action === "defer" ? (
+                    <label style={{ display: "block", marginTop: 6 }}>
+                      For{" "}
+                      <select
+                        className="select"
+                        aria-label="Defer for"
+                        value={deferDays}
+                        onChange={(e) => setDeferDays(Number(e.target.value))}
+                      >
+                        {[1, 3, 7, 14, 30, 60, 90].map((d) => (
+                          <option key={d} value={d}>
+                            {d} day{d === 1 ? "" : "s"}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
+                </>
+              }
+              confirmLabel={actionLabel(pending.action)}
+              busy={busy}
+              onConfirm={(reason) => void act(pending.action, pending.row, reason)}
+              onCancel={() => setPending(undefined)}
+            />
+          ) : null}
+
+          {editing ? (
+            <MetaEditor
+              row={editing}
+              onDone={(msg) => {
+                setEditing(undefined);
+                if (msg) {
+                  setNotice(msg);
+                  data.reload();
+                }
+              }}
+            />
+          ) : null}
+
+          {shown.length === 0 ? (
+            <EmptyState>
+              {rows.length === 0
+                ? "No patches in the catalogue yet. Upload a signed bundle, or let an acquisition host send one."
+                : filter.status === "needed"
+                  ? "Nothing needed matches these filters."
+                  : "No patch matches these filters."}
+            </EmptyState>
+          ) : (
+            <div className="table-wrap">
+              <table className="table-cards">
+                <thead>
+                  <tr>
+                    <th>Patch</th>
+                    <th>Severity</th>
+                    <th>Status</th>
+                    <th>Devices</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((r) => (
+                    <tr key={r.package_id}>
+                      <td data-label="Patch">
+                        <strong>{r.title}</strong>
+                        {r.kev.length > 0 ? (
+                          <>
+                            {" "}
+                            <ToneBadge tone="critical" title={kevLine(r)}>
+                              Known exploited
+                            </ToneBadge>
+                          </>
+                        ) : null}
+                        <div className="muted">
+                          {[
+                            r.kb,
+                            r.vendor,
+                            classificationLabel(r.classification),
+                            r.version,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </div>
+                        {r.cves.length > 0 ? (
+                          <div className="muted mono">
+                            {r.cves.slice(0, 4).join(", ")}
+                            {r.cves.length > 4 ? ` +${r.cves.length - 4}` : ""}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td data-label="Severity">
+                        <ToneBadge tone={severityTone(r.severity)}>
+                          {severityLabel(r.severity || "unrated")}
+                        </ToneBadge>
+                      </td>
+                      <td data-label="Status">
+                        <ToneBadge
+                          tone={statusTone(r.status)}
+                          title={r.deployment?.state_reason}
+                        >
+                          {statusLabel(r.status)}
+                        </ToneBadge>
+                        <div className="muted">{statusDetail(r)}</div>
+                      </td>
+                      <td data-label="Devices">
+                        {coverageLine(r)}
+                        {r.groups.length > 0 ? (
+                          <div className="muted">{r.groups.join(", ")}</div>
+                        ) : null}
+                      </td>
+                      <td data-label="Actions">
+                        <div className="chips">
+                          {rowActions(r, can).map((a) => (
+                            <button
+                              key={a}
+                              type="button"
+                              className={
+                                a === "expedite"
+                                  ? "button button-small button-danger"
+                                  : "button button-small"
+                              }
+                              disabled={busy}
+                              onClick={() => start(a, r)}
+                            >
+                              {actionLabel(a)}
+                            </button>
+                          ))}
+                          {isAdmin ? (
+                            <button
+                              type="button"
+                              className={buttonVariants({ variant: "outline", size: "sm" })}
+                              onClick={() => setEditing(r)}
+                              title="What kind of update this is and which CVEs it fixes"
+                            >
+                              CVEs
+                            </button>
+                          ) : null}
+                          {isAdmin && r.status === "deferred" ? (
+                            <button
+                              type="button"
+                              className={buttonVariants({ variant: "outline", size: "sm" })}
+                              disabled={busy}
+                              onClick={() => start("undefer", r)}
+                            >
+                              {actionLabel("undefer")}
+                            </button>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+        </TabsContent>
+
+        <TabsContent value="deployments" className="min-w-0">
+          <DeploymentsPanel
+            session={session}
+            onUnauthenticated={onUnauthenticated}
+            deployFor={deployFor}
+            onChanged={data.reload}
+          />
+        </TabsContent>
+        <TabsContent value="approvals" className="min-w-0">
+          <ApprovalsPanel
+            session={session}
+            onUnauthenticated={onUnauthenticated}
+            onChanged={data.reload}
+          />
+          <ControlsPanel
+            isAdmin={isAdmin}
+            updates={rows}
+            onChanged={data.reload}
+          />
+        </TabsContent>
+        {isAdmin ? (
+          <TabsContent value="automation" className="min-w-0">
+            <AutomationPanel onChanged={data.reload} />
+          </TabsContent>
+        ) : null}
+        <TabsContent value="catalogue" className="min-w-0">
+          <CatalogPanel
+            session={session}
+            onUnauthenticated={onUnauthenticated}
+          />
+        </TabsContent>
+      </Tabs>
     </>
   );
 }

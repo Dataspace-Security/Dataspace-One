@@ -98,7 +98,7 @@ export function ApprovalsPanel({
 
   return (
     <section aria-label="Approvals" id="approvals">
-      <div className="page-head" style={{ marginTop: 24, marginBottom: 8 }}>
+      <div className="page-head" style={{ marginTop: 8, marginBottom: 8 }}>
         <div>
           <h2 className="card-title">Approvals</h2>
           <p>

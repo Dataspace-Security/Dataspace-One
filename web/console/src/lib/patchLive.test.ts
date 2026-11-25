@@ -3,6 +3,9 @@ import {
   DEFAULT_FILTER,
   complianceDetail,
   complianceHeadline,
+  complianceKpi,
+  isPatchTab,
+  PATCH_TABS,
   complianceTone,
   coverageLine,
   filterFromQuery,
@@ -68,11 +71,24 @@ const ROWS = [
 ];
 
 describe("deep links into the one Patches page", () => {
-  it("sends each old sub-page to its filter on /patches/needed", () => {
-    expect(legacyRedirect("catalog")).toBe("/patches/needed?status=all");
-    expect(legacyRedirect("approve")).toBe("/patches/needed?status=needed");
-    expect(legacyRedirect("deploy")).toBe("/patches/needed?status=deploying");
-    expect(legacyRedirect("nonsense")).toBe("/patches/needed?status=needed");
+  it("sends each old sub-page to the tab that holds it now", () => {
+    expect(legacyRedirect("catalog")).toBe("/patches/catalogue");
+    expect(legacyRedirect("approve")).toBe("/patches/approvals");
+    expect(legacyRedirect("deploy")).toBe("/patches/deployments");
+    expect(legacyRedirect("nonsense")).toBe("/patches/needed");
+  });
+
+  it("knows its five tabs and nothing else", () => {
+    expect(PATCH_TABS).toEqual([
+      "needed",
+      "deployments",
+      "approvals",
+      "automation",
+      "catalogue",
+    ]);
+    expect(isPatchTab("automation")).toBe(true);
+    expect(isPatchTab("catalog")).toBe(false);
+    expect(isPatchTab(undefined)).toBe(false);
   });
 
   it("reads and writes the filter in the query string", () => {
@@ -228,6 +244,20 @@ describe("words", () => {
       "There is no approved patch to be missing yet: the catalogue is empty.",
     );
     expect(complianceTone(emptyCat)).toBe("info");
+    // The tile says "—" and why, never a percentage with no denominator.
+    expect(complianceKpi(emptyCat)).toEqual({
+      value: "—",
+      note: "No catalogue yet",
+    });
+    expect(complianceKpi({ ...c, total: 0 })).toEqual({
+      value: "—",
+      note: "No devices yet",
+    });
+    expect(complianceKpi({ ...c, percent: null })).toEqual({
+      value: "—",
+      note: "No figure yet",
+    });
+    expect(complianceKpi(c).value).toBe("50%");
   });
 
   it("reads a rule back as a sentence", () => {

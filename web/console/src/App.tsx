@@ -777,14 +777,16 @@ function Shell({
                 tenant -- a route table is not a permission -- but the sidebar
                 only offers it when the tenant holds Patcher (lib/nav.ts's
                 "patches" gate), the same way other product views are reached
-                by path but listed only when entitled. The four sub-pages it
-                replaced redirect into the matching filter. */}
+                by path but listed only when entitled. Each tab is its own
+                address (/patches/needed, deployments, approvals, automation,
+                catalogue); the old sub-pages redirect to the tab that holds
+                what they showed. */}
                 <Route
                   path="/patches"
                   element={<Navigate to="/patches/needed" replace />}
                 />
                 <Route
-                  path="/patches/needed"
+                  path="/patches/:tab"
                   element={
                     <Patches
                       session={session}
