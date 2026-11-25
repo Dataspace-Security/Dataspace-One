@@ -191,6 +191,15 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		assessment.Promote = true
 		assessment.Reason = "promoted by " + p.Email + " before the soak elapsed"
 	}
+	if !assessment.Promote && assessment.AwaitingDevices {
+		// I7: a ring with fewer devices than the reporting floor does not
+		// advance on its own, and this is the designed way out of it, not an
+		// override of a failed gate (so a plain promote, no force flag):
+		// the operator watching is the evidence, exactly as with an unelapsed
+		// soak.
+		assessment.Promote = true
+		assessment.Reason = "promoted by " + p.Email + " on a ring with too few reporting devices"
+	}
 	if !assessment.Promote && !req.Force {
 		writeError(w, r, http.StatusConflict, assessment.Reason)
 		return

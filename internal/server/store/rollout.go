@@ -509,6 +509,13 @@ type RingHealth struct {
 	// disagree has soaked without testing enforcement at all.
 	Enforcing int `json:"enforcing"`
 	Blocking  int `json:"blocking"`
+
+	// ReportingOnVersion is devices that both took the bundle and have
+	// checked in since the rollout entered this ring. It is the population a
+	// ring has actual evidence from: a device that never reported back has
+	// not told us anything about the bundle it was offered, so it does not
+	// count a ring as one that may advance on its own.
+	ReportingOnVersion int `json:"reporting_on_version"`
 }
 
 // HealthForRing aggregates the health counters of devices in a ring.
@@ -540,14 +547,15 @@ func (db *DB) HealthForRing(ctx context.Context, tenantID uuid.UUID, groupID *uu
 			  coalesce(avg(health_cpu_percent) filter (where bundle_version >= $2), 0),
 			  count(*) filter (where bundle_version >= $2 and mode = 'enforce'),
 			  count(*) filter (where bundle_version >= $2 and mode = 'enforce'
-			                     and health_shim_healthy)
+			                     and health_shim_healthy),
+			  count(*) filter (where bundle_version >= $2 and health_reported_at > $3)
 			from devices
 			where rollout_ring = $1 and quarantined_at is null and retired_at is null
 			  and `+InRolloutScope("devices", "$4")+``,
 			ring, version, since, groupID,
 		).Scan(&h.Devices, &h.Reporting, &h.OnVersion, &h.TotalCrashes,
 			&h.CrashedDevices, &h.VerdictTimeouts, &h.MaxRSSBytes, &h.AvgCPUPercent,
-			&h.Enforcing, &h.Blocking)
+			&h.Enforcing, &h.Blocking, &h.ReportingOnVersion)
 	})
 	return h, err
 }
