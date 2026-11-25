@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -68,8 +69,21 @@ func newRemoteRig(t *testing.T) *remoteRig {
 		remote.Actor{UserID: owner.ID, Email: owner.Email}); err != nil {
 		t.Fatal(err)
 	}
-	return &remoteRig{fixture: f, svc: svc, logs: logs, cert: cert, device: enrolled, tech: tech, owner: owner,
+	r := &remoteRig{fixture: f, svc: svc, logs: logs, cert: cert, device: enrolled, tech: tech, owner: owner,
 		deviceU: uuid.MustParse(enrolled.DeviceID)}
+	r.capability(t, true)
+	return r
+}
+
+// capability sets the workspace's remote connect switch under Security
+// controls -- the one in every device's ops document -- straight in the
+// store, as the owner.
+func (r *remoteRig) capability(t *testing.T, on bool) {
+	t.Helper()
+	if _, err := r.env.DB.SetTenantCapability(context.Background(), r.tenant.ID, protocol.CapabilityRemoteConnect,
+		on, nil, r.owner.ID); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (r *remoteRig) agentDo(t *testing.T, method, path string, body any) (*http.Response, []byte) {
@@ -382,4 +396,85 @@ func (r *remoteRig) auditDetail(t *testing.T, action string) string {
 		t.Fatalf("audit %s: %v", action, err)
 	}
 	return d
+}
+
+// The server hands a device nothing for a session while the workspace's
+// remote connect capability is off: not the grant on its command poll, not a
+// state change, not a signal, not a TURN credential. Each such session is
+// ended (remote_connect_disabled), and a new one cannot be requested.
+func TestRemoteConnectOffHandsNothingToTheDevice(t *testing.T) {
+	r := newRemoteRig(t)
+	ctx := context.Background()
+
+	// A session dispatched while on, switched off before the device polls:
+	// the grant is withheld and the session ended.
+	queued, _ := r.request(t)
+	r.capability(t, false)
+	resp, body := r.agentDo(t, http.MethodGet, "/api/agent/v1/commands", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("commands = %d %s", resp.StatusCode, body)
+	}
+	var batch protocol.CommandBatch
+	_ = json.Unmarshal(body, &batch)
+	for _, c := range batch.Commands {
+		if c.Kind == protocol.CommandKindRemoteSession {
+			t.Fatalf("a remote session grant was handed over while remote connect was off: %s", body)
+		}
+	}
+	if got := mustGet(t, r, queued.ID); got.State != protocol.RemoteStateEnded || got.EndReason != "remote_connect_disabled" {
+		t.Errorf("withheld session = %s %s", got.State, got.EndReason)
+	}
+	var cmdErr string
+	if err := r.env.AdminConn(t).QueryRow(ctx, `select coalesce(error, '') from device_commands where id = $1`,
+		*queued.CommandID).Scan(&cmdErr); err != nil || !strings.Contains(cmdErr, "switched off") {
+		t.Errorf("withheld command = %q %v", cmdErr, err)
+	}
+
+	// No new session while off.
+	if _, _, err := r.svc.Request(ctx, r.tenant.ID, remote.RequestInput{
+		DeviceID: r.deviceU, Reason: "Teams will not share the screen",
+	}, remote.Actor{UserID: r.tech.ID, Email: r.tech.Email}); !errors.Is(err, remote.ErrDisabled) {
+		t.Fatalf("request while off = %v", err)
+	}
+
+	// A session under way when it is switched off (in the store, so nothing
+	// but the device paths can notice): every device path refuses.
+	r.capability(t, true)
+	sess, _ := r.request(t)
+	id := sess.ID.String()
+	r.grantFromCommandPoll(t)
+	if code, _ := r.report(t, id, protocol.RemoteStateReport{State: protocol.RemoteStatePrompted}); code != 200 {
+		t.Fatalf("prompted = %d", code)
+	}
+	if code, _ := r.report(t, id, protocol.RemoteStateReport{State: protocol.RemoteStateAccepted}); code != 200 {
+		t.Fatalf("accepted = %d", code)
+	}
+	if err := r.svc.PostSignal(ctx, mustGet(t, r, sess.ID), remote.SideTechnician, protocol.RemoteSignalOffer, fakeOfferSDP); err != nil {
+		t.Fatal(err)
+	}
+	r.capability(t, false)
+
+	resp, body = r.agentDo(t, http.MethodGet, protocol.RemotePath(protocol.RemoteSignalPath, id)+"?after=0", nil)
+	if resp.StatusCode != http.StatusConflict || strings.Contains(string(body), "OFFER-ICE-PASSWORD") {
+		t.Errorf("signal poll while off = %d %s", resp.StatusCode, body)
+	}
+	if resp, body := r.agentDo(t, http.MethodGet, protocol.RemotePath(protocol.RemoteICEPath, id), nil); resp.StatusCode != http.StatusConflict ||
+		strings.Contains(string(body), "turn:") {
+		t.Errorf("ICE while off = %d %s", resp.StatusCode, body)
+	}
+	if resp, _ := r.agentDo(t, http.MethodPost, protocol.RemotePath(protocol.RemoteSignalPath, id),
+		protocol.RemoteSignal{Kind: protocol.RemoteSignalAnswer, Body: fakeAnswerSDP}); resp.StatusCode != http.StatusConflict {
+		t.Errorf("answer while off = %d", resp.StatusCode)
+	}
+	if code, st := r.report(t, id, protocol.RemoteStateReport{State: protocol.RemoteStateActive}); code != http.StatusConflict || st != protocol.RemoteStateEnded {
+		t.Errorf("active while off = %d %s", code, st)
+	}
+	if got := mustGet(t, r, sess.ID); got.State != protocol.RemoteStateEnded || got.EndReason != "remote_connect_disabled" ||
+		got.TokenHash != nil {
+		t.Errorf("session after the switch = %s %s", got.State, got.EndReason)
+	}
+	var left int
+	if err := r.env.AdminConn(t).QueryRow(ctx, `select count(*) from remote_session_signals where session_id = $1`, sess.ID).Scan(&left); err != nil || left != 0 {
+		t.Errorf("signals left behind: %d %v", left, err)
+	}
 }

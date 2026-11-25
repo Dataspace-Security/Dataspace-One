@@ -49,7 +49,44 @@ func (s *Server) remoteSession(w http.ResponseWriter, r *http.Request) (tenancy.
 		writeError(w, http.StatusBadRequest, "malformed session id")
 		return tenancy.Device{}, uuid.Nil, false
 	}
+	// Remote connect off: nothing more is handed to the device -- no state
+	// change, no signal, no TURN credential. The session is ended and the
+	// device told where it now stands (409 with the state), which is what
+	// makes it stop.
+	sess, err := s.remote.DeviceGate(r.Context(), device.TenantID, device.DeviceID, id)
+	switch {
+	case err == nil:
+	case errors.Is(err, remote.ErrDisabled):
+		writeJSON(w, http.StatusConflict, protocol.RemoteStateAnswer{State: sess.State})
+		return tenancy.Device{}, uuid.Nil, false
+	default:
+		s.remoteError(w, device, err)
+		return tenancy.Device{}, uuid.Nil, false
+	}
 	return device, id, true
+}
+
+// withholdRemoteCommand reports whether a queued remote_session command must
+// not be handed to the device: remote connect is off for its workspace (or
+// not configured on this server), or the command does not name a session.
+// A withheld command's session is ended by DeviceGate.
+func (s *Server) withholdRemoteCommand(r *http.Request, device tenancy.Device, payload json.RawMessage) bool {
+	if s.remote == nil {
+		return true
+	}
+	id, err := remote.SessionOfCommand(payload)
+	if err != nil {
+		return true
+	}
+	_, err = s.remote.DeviceGate(r.Context(), device.TenantID, device.DeviceID, id)
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, remote.ErrDisabled), errors.Is(err, remote.ErrSessionNotFound):
+	default:
+		s.log.Error("remote session gate", "err", err, "device_id", device.DeviceID)
+	}
+	return true
 }
 
 // deviceSession reads the session and checks it is this device's.
