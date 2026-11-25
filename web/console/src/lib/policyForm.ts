@@ -267,7 +267,18 @@ export interface EditorState {
 
   verdict: string;
   notifyUser: boolean;
+  /**
+   * Whether each match opens an incident (action.create_incident). Follows
+   * the verdict -- {@link incidentByDefault} -- until the author touches the
+   * box; see {@link withVerdict}.
+   */
   createIncident: boolean;
+  /**
+   * The author chose createIncident rather than leaving it at the verdict's
+   * default: ticked or cleared the box, or loaded a policy stored with a
+   * value other than its verdict's default. Not written to the document.
+   */
+  createIncidentChosen: boolean;
   message: string;
   captureEvidence: string;
   redactContent: boolean;
@@ -304,6 +315,41 @@ export function emptyDetectorRow(): DetectorRow {
   return { detector: "", minCount: 1, minConfidence: 0 };
 }
 
+/** Verdicts whose matches open an incident unless the policy says otherwise. */
+const INCIDENT_BY_DEFAULT: ReadonlySet<string> = new Set([
+  "warn",
+  "justify",
+  "approve",
+  "block",
+  "quarantine",
+  "encrypt",
+]);
+
+/**
+ * Whether a match under this verdict opens an incident by default: warn and
+ * stronger do, allow and log do not. The same rule as the server's
+ * policy.Verdict.OpensIncidentByDefault, which is also what it applies to a
+ * policy it cannot read the choice of.
+ */
+export function incidentByDefault(verdict: string): boolean {
+  return INCIDENT_BY_DEFAULT.has(verdict);
+}
+
+/**
+ * The state with a new verdict. "Open an incident" follows the verdict's
+ * default until the author has chosen it themselves, so switching Warn to
+ * Log clears it and back ticks it again, but a box the author set stays set.
+ */
+export function withVerdict(state: EditorState, verdict: string): EditorState {
+  return {
+    ...state,
+    verdict,
+    createIncident: state.createIncidentChosen
+      ? state.createIncident
+      : incidentByDefault(verdict),
+  };
+}
+
 export function emptyEditorState(): EditorState {
   return {
     name: "",
@@ -333,7 +379,8 @@ export function emptyEditorState(): EditorState {
     processes: [],
     verdict: "warn",
     notifyUser: true,
-    createIncident: true,
+    createIncident: incidentByDefault("warn"),
+    createIncidentChosen: false,
     message: "",
     captureEvidence: "",
     redactContent: false,
@@ -875,7 +922,14 @@ export function stateFromDetail(detail: PolicyDetail): EditorState {
   const action = isObject(doc.action) ? doc.action : {};
   state.verdict = typeof action.verdict === "string" ? action.verdict : "warn";
   state.notifyUser = action.notify_user === true;
-  state.createIncident = action.create_incident === true;
+  // The server gives a document without create_incident its verdict's
+  // default (internal/policy/action_json.go); so does the form.
+  state.createIncident =
+    typeof action.create_incident === "boolean"
+      ? action.create_incident
+      : incidentByDefault(state.verdict);
+  state.createIncidentChosen =
+    state.createIncident !== incidentByDefault(state.verdict);
   state.message = typeof action.message === "string" ? action.message : "";
   state.captureEvidence =
     typeof action.capture_evidence === "string" ? action.capture_evidence : "";

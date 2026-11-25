@@ -289,5 +289,7 @@ func (s *Service) resign(ctx context.Context, tenantID uuid.UUID, old store.Bund
 		Manifest:     manifest,
 		Note:         fmt.Sprintf("Adaptive overrides refreshed (content of v%d, %d override(s))", old.Version, len(overrides)),
 		RestoredFrom: &from,
+		// Same policies, so the same cutover marker (see Restore).
+		HonoursCreateIncident: old.HonoursCreateIncident,
 	}, key.ID, signer)
 }

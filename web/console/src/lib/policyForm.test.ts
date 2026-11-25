@@ -17,11 +17,13 @@ import {
   editorCanRepresent,
   emptyDetectorRow,
   emptyEditorState,
+  incidentByDefault,
   modifierAllowed,
   parseList,
   stateFromDetail,
   toInput,
   toggle,
+  withVerdict,
   type EditorState,
   type PolicyDetail,
 } from "./policyForm";
@@ -925,5 +927,78 @@ describe("the quarantine verdict label stays honest", () => {
     for (const marker of ["vault", "moved", "move the", "folder", "relocat"]) {
       expect(label).not.toContain(marker);
     }
+  });
+});
+
+// "Open an incident" is the policy's own choice and decides on the server.
+// Its default follows the verdict -- warn and stronger -- until the author
+// touches the box, and a value they chose survives a verdict change.
+describe("Open an incident follows the verdict until chosen", () => {
+  it("defaults by verdict, the same rule as the server", () => {
+    for (const v of ["warn", "justify", "approve", "block", "quarantine", "encrypt"]) {
+      expect(incidentByDefault(v), v).toBe(true);
+    }
+    for (const v of ["allow", "log", ""]) {
+      expect(incidentByDefault(v), v).toBe(false);
+    }
+  });
+
+  it("starts at the new policy's verdict default, not chosen", () => {
+    const s = emptyEditorState();
+    expect(s.verdict).toBe("warn");
+    expect(s.createIncident).toBe(true);
+    expect(s.createIncidentChosen).toBe(false);
+  });
+
+  it("follows the verdict while the box is untouched", () => {
+    let s = emptyEditorState();
+    s = withVerdict(s, "log");
+    expect(s.createIncident).toBe(false);
+    s = withVerdict(s, "block");
+    expect(s.createIncident).toBe(true);
+    expect(buildDocument(withVerdict(s, "log")).action.create_incident).toBe(false);
+  });
+
+  it("keeps a value the author chose across a verdict change", () => {
+    let s: EditorState = withVerdict(emptyEditorState(), "log");
+    s = { ...s, createIncident: true, createIncidentChosen: true };
+    s = withVerdict(s, "warn");
+    s = withVerdict(s, "allow");
+    expect(s.createIncident).toBe(true);
+
+    let quiet: EditorState = {
+      ...emptyEditorState(),
+      createIncident: false,
+      createIncidentChosen: true,
+    };
+    quiet = withVerdict(quiet, "block");
+    expect(quiet.createIncident).toBe(false);
+  });
+
+  it("treats a stored value other than the verdict's default as chosen", () => {
+    const loudLog = stateFromDetail(
+      detail(
+        doc(
+          { channel: ["usb"] },
+          { action: { ...action, verdict: "log", create_incident: true } },
+        ),
+      ),
+    );
+    expect(loudLog.createIncident).toBe(true);
+    expect(loudLog.createIncidentChosen).toBe(true);
+    expect(withVerdict(loudLog, "allow").createIncident).toBe(true);
+
+    const plainBlock = stateFromDetail(detail(doc({ channel: ["usb"] })));
+    expect(plainBlock.createIncident).toBe(true);
+    expect(plainBlock.createIncidentChosen).toBe(false);
+    expect(withVerdict(plainBlock, "log").createIncident).toBe(false);
+  });
+
+  it("gives a stored document without the field its verdict's default", () => {
+    const rest: Record<string, unknown> = { ...action, verdict: "log" };
+    delete rest.create_incident;
+    const s = stateFromDetail(detail(doc({ channel: ["usb"] }, { action: rest })));
+    expect(s.createIncident).toBe(false);
+    expect(s.createIncidentChosen).toBe(false);
   });
 });

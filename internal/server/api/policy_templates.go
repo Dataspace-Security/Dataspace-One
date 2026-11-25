@@ -242,13 +242,15 @@ func docOf(clauses ...policy.Condition) policy.PolicyDocument {
 }
 
 // actionFor is a template's starting action: a record is quiet, a warn or
-// a block tells the person and opens the incident, and the evidence is
+// a block tells the person and opens the incident (the verdict's own default,
+// policy.Verdict.OpensIncidentByDefault, so a record template does not start
+// with "Open an incident" ticked), and the evidence is
 // redacted everywhere, since full capture is not available and a template
 // should never start at a setting the server would refuse.
 func actionFor(verdict string) policy.Action {
 	a := policy.Action{
 		Verdict:         policy.Verdict(verdict),
-		CreateIncident:  true,
+		CreateIncident:  policy.Verdict(verdict).OpensIncidentByDefault(),
 		CaptureEvidence: policy.EvidenceRedacted,
 	}
 	if verdict != VerdictRecord {
