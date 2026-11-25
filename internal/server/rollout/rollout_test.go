@@ -414,8 +414,9 @@ func TestOverrideRefreshDoesNotWidenAHeldRing(t *testing.T) {
 		t.Fatalf("active rollout: %v", err)
 	}
 	// Move the rollout out of the pilot ring and hold it where it stands, the
-	// way the impact gate would.
-	if _, err := h.db.AdvanceRollout(ctx, h.tenant.ID, rl.ID, h.now); err != nil {
+	// way the impact gate would. AdvanceRollout guards on the ring the caller
+	// read (the replica-skip fix), so pass the one ActiveRollout just returned.
+	if _, err := h.db.AdvanceRollout(ctx, h.tenant.ID, rl.ID, rl.Ring, h.now); err != nil {
 		t.Fatalf("advance to canary: %v", err)
 	}
 	if _, err := h.db.HoldRollout(ctx, h.tenant.ID, rl.ID, "blocks at 4x the baseline rate", h.now); err != nil {
