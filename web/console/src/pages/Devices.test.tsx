@@ -162,3 +162,34 @@ describe("Device drawer (L7)", () => {
     expect(screen.queryByRole("dialog", { name: "Device: ACME-BLR-002" })).toBeNull();
   });
 });
+
+describe("Uninstalled device rows (CL-1c)", () => {
+  it("show — for web channel, detection and delivery, and the row is muted", async () => {
+    answers.devices = [
+      device({}),
+      device({
+        ID: "d3",
+        Hostname: "gone-01",
+        ExtensionOK: true,
+        UninstalledAt: "2026-11-20T00:00:00Z",
+      }),
+    ];
+    answers.quarantinedDevices = [];
+    renderPage();
+    const row = (await screen.findByRole("button", { name: "gone-01" })).closest(
+      "tr",
+    )!;
+    expect(row.getAttribute("data-uninstalled")).toBe("true");
+    expect(within(row).queryByText("watched")).toBeNull();
+    expect(within(row).queryByText("delivered")).toBeNull();
+    for (const label of ["Web channel", "Detection", "Delivery"]) {
+      expect(row.querySelector(`td[data-label="${label}"]`)!.textContent).toBe(
+        "—",
+      );
+    }
+    // A device still in the fleet keeps its live status.
+    const live = screen.getByRole("button", { name: "ACME-BLR-002" }).closest("tr")!;
+    expect(live.getAttribute("data-uninstalled")).toBe("false");
+    expect(within(live).getByText("delivered")).toBeTruthy();
+  });
+});
