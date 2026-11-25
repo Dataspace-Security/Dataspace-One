@@ -162,3 +162,53 @@ describe("Device drawer (L7)", () => {
     expect(screen.queryByRole("dialog", { name: "Device: ACME-BLR-002" })).toBeNull();
   });
 });
+
+describe("Uninstalled device rows (CL-1c)", () => {
+  it("show — for web channel, detection and delivery, and the row is muted", async () => {
+    answers.devices = [
+      device({}),
+      device({
+        ID: "d3",
+        Hostname: "gone-01",
+        ExtensionOK: true,
+        UninstalledAt: "2026-11-20T00:00:00Z",
+      }),
+    ];
+    answers.quarantinedDevices = [];
+    renderPage();
+    const row = (await screen.findByRole("button", { name: "gone-01" })).closest(
+      "tr",
+    )!;
+    expect(row.getAttribute("data-uninstalled")).toBe("true");
+    expect(within(row).queryByText("watched")).toBeNull();
+    expect(within(row).queryByText("delivered")).toBeNull();
+    for (const label of ["Web channel", "Detection", "Delivery"]) {
+      expect(row.querySelector(`td[data-label="${label}"]`)!.textContent).toBe(
+        "—",
+      );
+    }
+    // A device still in the fleet keeps its live status.
+    const live = screen.getByRole("button", { name: "ACME-BLR-002" }).closest("tr")!;
+    expect(live.getAttribute("data-uninstalled")).toBe("false");
+    expect(within(live).getByText("delivered")).toBeTruthy();
+  });
+});
+
+describe("Quarantine in the row (D-2)", () => {
+  it("is a warning chip naming the 60 days, not red text", async () => {
+    renderPage();
+    const row = (await screen.findByRole("button", { name: "mac-01" })).closest(
+      "tr",
+    )!;
+    const chip = within(row).getByText("Not seen in 60 d");
+    expect(chip.closest("[data-slot=status-chip]")).toBeTruthy();
+    expect(chip.getAttribute("data-tone") ?? chip.className).toMatch(/warning/);
+    expect(row.querySelector(".tile-note.attention")).toBeNull();
+    await act(async () => {
+      fireEvent.focus(chip);
+    });
+    expect(
+      (await screen.findAllByText(/has not checked in for 60 days/)).length,
+    ).toBeGreaterThan(0);
+  });
+});

@@ -20,6 +20,7 @@ import { policyStatus } from "../lib/protection";
 import { rolloutSummary, type RolloutLine } from "../lib/rolloutSummary";
 import { evidenceLine, STAGE_INFO, STAGES, stageBadge } from "../lib/stages";
 import { useAsync } from "../lib/useAsync";
+import { useMediaQuery } from "../lib/useMediaQuery";
 import { Badge } from "@/components/ui/badge";
 import { Hint } from "@/components/ui/hint";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -161,6 +162,12 @@ export function Policies({
   const [editing, setEditing] = useState<Editing>({ mode: "closed" });
   const [error, setError] = useState<string | undefined>();
   const [historyFor, setHistoryFor] = useState<string | undefined>();
+  const toggleHistory = (id: string) =>
+    setHistoryFor((cur) => (cur === id ? undefined : id));
+  // Below 640 px the list is a stack of cards: seven columns, a stage select
+  // and three row buttons do not fit a phone, and the page must not scroll
+  // sideways.
+  const narrow = useMediaQuery(POLICY_CARDS_QUERY);
   // The list, or the channel x setting matrix derived from it.
   const [view, setView] = useState<"list" | "channels">("list");
   const [reviewing, setReviewing] = useState(false);
@@ -304,7 +311,7 @@ export function Policies({
         title="Policies"
         subtitle={`${rows.length} defined · ${enabled} enabled. Changes reach endpoints when you publish.`}
         actions={
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             <button
               className={buttonVariants({ variant: "outline" })}
               onClick={() =>
@@ -489,6 +496,66 @@ export function Policies({
               No policies yet. Agents are reporting, but nothing is being
               evaluated on them.
             </EmptyState>
+          ) : narrow ? (
+            <ul
+              className="m-0 list-none divide-y divide-border p-0"
+              aria-label="Policies"
+            >
+              {rows.map((policy) => (
+                <li
+                  key={policy.ID}
+                  className="flex min-w-0 flex-col gap-3 p-4"
+                  data-testid="policy-card"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold break-words">
+                        {policy.Name}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        Order {policy.EvalOrder}
+                      </div>
+                    </div>
+                    <PolicyVersion
+                      policy={policy}
+                      open={historyFor === policy.ID}
+                      onToggle={() => toggleHistory(policy.ID)}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <SeverityBadge severity={policy.Severity} />
+                    <PolicyStatusBadge
+                      status={pending.data?.policies[policy.ID]}
+                      enabled={policy.Enabled}
+                    />
+                  </div>
+                  <StageCell
+                    evidence={evidenceFor.get(policy.ID)}
+                    canChange={canPublish}
+                    onChange={(stage) => setStage(policy, stage)}
+                  />
+                  {isAdmin ? (
+                    <PolicyRowActions
+                      policy={policy}
+                      onSetEnabled={(on) => setEnabled(policy, on)}
+                      onEdit={() => openEdit(policy)}
+                      onDelete={() => remove(policy)}
+                    />
+                  ) : null}
+                  {historyFor === policy.ID ? (
+                    <div
+                      className="-mx-4 -mb-4 min-w-0 overflow-x-auto px-4 py-3"
+                      style={{ background: "var(--wash)" }}
+                    >
+                      <PolicyVersionHistory
+                        policyId={policy.ID}
+                        onUnauthenticated={onUnauthenticated}
+                      />
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
           ) : (
             <table>
               <thead>
@@ -525,70 +592,20 @@ export function Policies({
                         />
                       </td>
                       <td className="num">
-                        {policy.CurrentVersion > 0 ? (
-                          // The version is a label (a chip); the history is
-                          // the link-style button beside it.
-                          <span className="inline-flex items-center gap-1">
-                            <Badge variant="neutral" className="tabular-nums">
-                              v{policy.CurrentVersion}
-                            </Badge>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <button
-                                  type="button"
-                                  className={buttonVariants({
-                                    variant: "link",
-                                    size: "sm",
-                                  })}
-                                  aria-expanded={historyFor === policy.ID}
-                                  aria-label={`Version history of ${policy.Name}`}
-                                  onClick={() =>
-                                    setHistoryFor(
-                                      historyFor === policy.ID
-                                        ? undefined
-                                        : policy.ID,
-                                    )
-                                  }
-                                >
-                                  History
-                                </button>
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                Show every version this policy has published.
-                              </TooltipContent>
-                            </Tooltip>
-                          </span>
-                        ) : (
-                          "—"
-                        )}
+                        <PolicyVersion
+                          policy={policy}
+                          open={historyFor === policy.ID}
+                          onToggle={() => toggleHistory(policy.ID)}
+                        />
                       </td>
                       {isAdmin ? (
                         <td>
-                          <div style={{ display: "flex", gap: 6 }}>
-                            <button
-                              className={buttonVariants({ variant: "outline", size: "sm" })}
-                              onClick={() =>
-                                setEnabled(policy, !policy.Enabled)
-                              }
-                              title={
-                                policy.Enabled
-                                  ? "Stop this rule firing. The rule text is not changed and no new version is published."
-                                  : "Turn this rule on. It reaches endpoints when you publish."
-                              }
-                            >
-                              {policy.Enabled ? "Disable" : "Enable"}
-                            </button>
-                            <button
-                              className={buttonVariants({ variant: "outline", size: "sm" })}
-                              onClick={() => openEdit(policy)}
-                            >
-                              Edit
-                            </button>
-                            <PolicyRowMenu
-                              name={policy.Name}
-                              onDelete={() => remove(policy)}
-                            />
-                          </div>
+                          <PolicyRowActions
+                            policy={policy}
+                            onSetEnabled={(on) => setEnabled(policy, on)}
+                            onEdit={() => openEdit(policy)}
+                            onDelete={() => remove(policy)}
+                          />
                         </td>
                       ) : null}
                     </tr>
@@ -629,6 +646,86 @@ export function Policies({
         onUnauthenticated={onUnauthenticated}
       />
     </>
+  );
+}
+
+/** Below this width the policies list is cards, not a table. */
+export const POLICY_CARDS_QUERY = "(max-width: 639.98px)";
+
+/** The published version as a chip, and the button that shows its history. */
+function PolicyVersion({
+  policy,
+  open,
+  onToggle,
+}: {
+  policy: Policy;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  if (policy.CurrentVersion <= 0) return <>—</>;
+  // The version is a label (a chip); the history is the link-style button
+  // beside it.
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Badge variant="neutral" className="tabular-nums">
+        v{policy.CurrentVersion}
+      </Badge>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            className={buttonVariants({
+              variant: "link",
+              size: "sm",
+            })}
+            aria-expanded={open}
+            aria-label={`Version history of ${policy.Name}`}
+            onClick={onToggle}
+          >
+            History
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>
+          Show every version this policy has published.
+        </TooltipContent>
+      </Tooltip>
+    </span>
+  );
+}
+
+/** Enable or disable, Edit, and the ⋯ menu, for one policy. */
+function PolicyRowActions({
+  policy,
+  onSetEnabled,
+  onEdit,
+  onDelete,
+}: {
+  policy: Policy;
+  onSetEnabled: (enabled: boolean) => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div style={{ display: "flex", gap: 6 }}>
+      <button
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+        onClick={() => onSetEnabled(!policy.Enabled)}
+        title={
+          policy.Enabled
+            ? "Stop this rule firing. The rule text is not changed and no new version is published."
+            : "Turn this rule on. It reaches endpoints when you publish."
+        }
+      >
+        {policy.Enabled ? "Disable" : "Enable"}
+      </button>
+      <button
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+        onClick={onEdit}
+      >
+        Edit
+      </button>
+      <PolicyRowMenu name={policy.Name} onDelete={onDelete} />
+    </div>
   );
 }
 

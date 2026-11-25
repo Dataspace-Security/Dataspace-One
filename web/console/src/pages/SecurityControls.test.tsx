@@ -123,15 +123,20 @@ describe("Security controls", () => {
     cleanup();
 
     page("owner");
-    fireEvent.click(
-      await screen.findByText("Rotate all agent secrets", {
-        selector: "button",
-      }),
-    );
+    const open = await screen.findByText("Rotate all agent secrets", {
+      selector: "button",
+    });
+    // On the page it is the danger outline; the filled red is the confirm's.
+    expect(open.getAttribute("data-variant")).toBe("destructive-outline");
+    expect(open.className).not.toMatch(/(^|\s)bg-destructive(\s|$)/);
+    fireEvent.click(open);
     expect(
       screen.getByText(/codes already handed out stop working/),
     ).toBeTruthy();
     expect(m.rotate).not.toHaveBeenCalled();
+    expect(screen.getByText("Rotate now").className).toMatch(
+      /(^|\s)bg-destructive(\s|$)/,
+    );
     fireEvent.click(screen.getByText("Rotate now"));
     await waitFor(() => expect(m.rotate).toHaveBeenCalledWith(""));
   });

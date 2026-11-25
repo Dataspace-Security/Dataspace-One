@@ -727,7 +727,8 @@ tbody tr:hover {
 /* A retired device is still listed — hiding it makes "cut off" and "never
    enrolled" look the same — but it is not part of the fleet any more, so it
    recedes rather than competing with the machines that are. */
-tbody tr[data-retired="true"] > td {
+tbody tr[data-retired="true"] > td,
+tbody tr[data-uninstalled="true"] > td {
   color: var(--text-muted);
 }
 tbody tr[data-retired="true"] .badge {
