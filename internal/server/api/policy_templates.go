@@ -132,7 +132,7 @@ var packMetaOrder = []packMeta{
 	},
 	{
 		ID: PackCode, Label: "Source code & secrets",
-		Blurb: "Keys, tokens, private keys and database passwords -- and the " +
+		Blurb: "Keys, tokens, private keys and database passwords — and the " +
 			"channels they must not leave on.",
 	},
 	{
@@ -319,7 +319,7 @@ var dpdpPack = []policyTemplate{
 	{
 		ID: "dpdp_block_aadhaar", Pack: PackDPDP, Country: "india",
 		Title: "Block Aadhaar numbers from leaving",
-		Sentence: "Stop an Aadhaar number moving on any channel -- it is the " +
+		Sentence: "Stop an Aadhaar number moving on any channel — it is the " +
 			"personal identifier the Act puts on a data fiduciary, and one " +
 			"number is enough.",
 		Severity: "critical", Verdict: VerdictBlock,
@@ -343,7 +343,7 @@ var dpdpPack = []policyTemplate{
 		ID: "dpdp_record_master", Pack: PackDPDP, Country: "india",
 		Title: "Record customer-master files",
 		Sentence: "Watch for a page that carries a customer's details together " +
-			"-- a mobile number beside an Aadhaar -- and record it before " +
+			"— a mobile number beside an Aadhaar — and record it before " +
 			"anything is blocked.",
 		Severity: "medium", Verdict: VerdictRecord,
 		Name: "Record customer-master files",
@@ -411,12 +411,10 @@ var dpdpPack = []policyTemplate{
 	},
 	{
 		ID: "dpdp_warn_pii", Pack: PackDPDP, Country: "india",
-		Title: "Warn on personal contact data",
-		Sentence: "Warn before a person's contact data leaves -- a mobile " +
-			"number, a PAN or a UPI handle are the fields a customer record " +
-			"is built from, and each deserves a question before it moves.",
+		Title:    "Record personal contact data",
+		Sentence: "Record when a person's contact data leaves — a mobile number, a PAN or a UPI handle are the fields a customer record is built from. Nothing on this channel can show the person a notice yet, so it records every match until the desktop notifier ships.",
 		Severity: "high", Verdict: VerdictRecord,
-		Name: "Warn on personal contact data",
+		Name: "Record personal contact data",
 		Message: "This looks like a customer's personal data. Check that it is " +
 			"going somewhere approved before it moves.",
 		Document: withAction(leaf(anyOf("in_mobile", "aadhaar", "pan", "upi_vpa")),
@@ -568,12 +566,10 @@ var codePack = []policyTemplate{
 	},
 	{
 		ID: "code_warn_archive", Pack: PackCode,
-		Title: "Warn before archiving secrets",
-		Sentence: "Warn before a file carrying keys or tokens is zipped or " +
-			"archived: the archive is the file that gets carried out " +
-			"later.",
+		Title:    "Record secrets being archived",
+		Sentence: "Record when a file carrying keys or tokens is zipped or archived: the archive is the file that gets carried out later. Nothing on this channel can show the person a notice yet, so it records every match until the desktop notifier ships.",
 		Severity: "high", Verdict: VerdictRecord,
-		Name: "Warn before archiving secrets",
+		Name: "Record archiving of secrets",
 		Message: "This file carries keys or tokens. Before it is archived, " +
 			"check that the archive itself is somewhere it belongs.",
 		Document: withAction(docOf(
@@ -650,11 +646,10 @@ var cloudPack = []policyTemplate{
 	},
 	{
 		ID: "cloud_warn_external", Pack: PackCloud,
-		Title: "Warn on external file sharing",
-		Sentence: "Warn when a file leaves as a share to an external service: " +
-			"the work goes on, but the person is told what they are doing.",
+		Title:    "Record external file sharing",
+		Sentence: "Record when a file leaves as a share to an external service. Nothing on this channel can show the person a notice yet, so it records every match until the desktop notifier ships.",
 		Severity: "medium", Verdict: VerdictRecord,
-		Name: "Warn on external file sharing",
+		Name: "Record external file sharing",
 		Message: "This file goes to an external service. Confirm that is " +
 			"where it should go.",
 		Document: withAction(docOf(
@@ -770,7 +765,7 @@ var emailPack = []policyTemplate{
 	{
 		ID: "chat_block_pii", Pack: PackEmail,
 		Title: "Block identifiers in chat",
-		Sentence: "Stop an identifier being pasted into a messaging app -- " +
+		Sentence: "Stop an identifier being pasted into a messaging app — " +
 			"the app list is the pre-fill, and the editor is where it is " +
 			"made the workspace's own.",
 		Severity: "critical", Verdict: VerdictBlock,
@@ -784,11 +779,10 @@ var emailPack = []policyTemplate{
 	},
 	{
 		ID: "chat_warn_confidential", Pack: PackEmail,
-		Title: "Warn on restricted chat",
-		Sentence: "Warn when a restricted document is pasted into a messaging " +
-			"app: the label is the mark, and the mark is the question.",
+		Title:    "Record restricted chat",
+		Sentence: "Record when a restricted document is pasted into a messaging app: the label is the mark. Nothing on this channel can show the person a notice yet, so it records every match until the desktop notifier ships.",
 		Severity: "high", Verdict: VerdictRecord,
-		Name: "Warn on restricted data in chat",
+		Name: "Record restricted data in chat",
 		Message: "This is labelled restricted. Before it goes into a chat, " +
 			"check that is where it belongs.",
 		Document: withAction(docOf(
@@ -841,12 +835,10 @@ var removablePack = []policyTemplate{
 	},
 	{
 		ID: "usb_warn_label", Pack: PackRemovable,
-		Title: "Warn on labeled files to USB",
-		Sentence: "Warn when a restricted-labeled file goes to a USB drive: " +
-			"the person is told what they are doing, and the record is " +
-			"kept.",
+		Title:    "Record labeled files to USB",
+		Sentence: "Record when a restricted-labeled file goes to a USB drive. Nothing on this channel can show the person a notice yet, so it records every match until the desktop notifier ships.",
 		Severity: "high", Verdict: VerdictRecord,
-		Name: "Warn on labeled files to USB",
+		Name: "Record labeled files to USB",
 		Message: "This file is restricted. Before it goes onto a USB drive, " +
 			"check that is where it belongs.",
 		Document: withAction(docOf(
@@ -871,12 +863,10 @@ var removablePack = []policyTemplate{
 	},
 	{
 		ID: "usb_warn_pair", Pack: PackRemovable,
-		Title: "Warn on paired identifiers",
-		Sentence: "Warn when an Aadhaar number travels with a mobile number: " +
-			"the pair is a person, and a person is the data the Act exists " +
-			"for.",
+		Title:    "Record paired identifiers",
+		Sentence: "Record when an Aadhaar number travels with a mobile number: the pair is a person, and a person is the data the Act exists for. Nothing on this channel can show the person a notice yet, so it records every match until the desktop notifier ships.",
 		Severity: "high", Verdict: VerdictRecord,
-		Name: "Warn on paired identifiers to USB",
+		Name: "Record paired identifiers to USB",
 		Message: "This carries an identifier with a person's contact detail. " +
 			"Before it moves, check that is where it belongs.",
 		Document: withAction(docOf(
@@ -933,11 +923,10 @@ var printPack = []policyTemplate{
 	},
 	{
 		ID: "print_warn_label", Pack: PackPrint,
-		Title: "Warn on labeled prints",
-		Sentence: "Warn before a restricted-labeled document is printed: the " +
-			"question is asked, and the record is kept.",
+		Title:    "Record labeled prints",
+		Sentence: "Record when a restricted-labeled document is printed. Nothing on this channel can show the person a notice yet, so it records every match until the desktop notifier ships.",
 		Severity: "high", Verdict: VerdictRecord,
-		Name: "Warn on restricted prints",
+		Name: "Record restricted prints",
 		Message: "This document is restricted. Before it is printed, check " +
 			"that paper is where it should go.",
 		Document: withAction(docOf(
@@ -985,11 +974,10 @@ var printPack = []policyTemplate{
 	},
 	{
 		ID: "screen_warn_capture", Pack: PackPrint,
-		Title: "Warn on restricted screenshots",
-		Sentence: "Warn when a screenshot is taken over a restricted screen: " +
-			"the person is told, and the record is kept.",
+		Title:    "Record restricted screenshots",
+		Sentence: "Record when a screenshot is taken over a restricted screen. Nothing on this channel can show the person a notice yet, so it records every match until the desktop notifier ships.",
 		Severity: "high", Verdict: VerdictRecord,
-		Name: "Warn on restricted screenshots",
+		Name: "Record restricted screenshots",
 		Message: "This screen is restricted. Before it is captured, check " +
 			"that is where it should go.",
 		Document: withAction(docOf(
@@ -1019,11 +1007,10 @@ var riskyPack = []policyTemplate{
 	},
 	{
 		ID: "risky_warn_personal_cloud", Pack: PackRisky,
-		Title: "Warn on personal cloud clients",
-		Sentence: "Warn when a personal cloud client moves regulated data: the " +
-			"client's own sync is the channel no other policy sees.",
+		Title:    "Record personal cloud clients",
+		Sentence: "Record when a personal cloud client moves regulated data: the client's own sync is the channel no other policy sees. Nothing on this channel can show the person a notice yet, so it records every match until the desktop notifier ships.",
 		Severity: "high", Verdict: VerdictRecord,
-		Name: "Warn on personal cloud clients",
+		Name: "Record personal cloud clients",
 		Message: "This is moved by a personal cloud client. Before it syncs, " +
 			"check that is where it belongs.",
 		Document: withAction(docOf(
@@ -1049,12 +1036,10 @@ var riskyPack = []policyTemplate{
 	},
 	{
 		ID: "risky_warn_mail_clients", Pack: PackRisky,
-		Title: "Warn on desktop mail clients",
-		Sentence: "Warn when a desktop mail client carries regulated " +
-			"identifiers: the client's outbox is the channel the web mail " +
-			"rules do not see.",
+		Title:    "Record desktop mail clients",
+		Sentence: "Record when a desktop mail client carries regulated identifiers: the client's outbox is the channel the web mail rules do not see. Nothing on this channel can show the person a notice yet, so it records every match until the desktop notifier ships.",
 		Severity: "high", Verdict: VerdictRecord,
-		Name: "Warn on desktop mail clients",
+		Name: "Record desktop mail clients",
 		Message: "This mail client carries regulated data. Before it sends, " +
 			"check the recipient.",
 		Document: withAction(docOf(
@@ -1076,12 +1061,10 @@ var riskyPack = []policyTemplate{
 	},
 	{
 		ID: "risky_warn_browser_saves", Pack: PackRisky,
-		Title: "Warn on browser file saves",
-		Sentence: "Warn before a browser saves a file carrying regulated " +
-			"identifiers: the Downloads folder is where the data settles, " +
-			"and it is the place it moves from next.",
+		Title:    "Record browser file saves",
+		Sentence: "Record when a browser saves a file carrying regulated identifiers: the Downloads folder is where the data settles. Nothing on this channel can show the person a notice yet, so it records every match until the desktop notifier ships.",
 		Severity: "high", Verdict: VerdictRecord,
-		Name: "Warn on browser saves of regulated data",
+		Name: "Record browser saves of regulated data",
 		Message: "This file carries regulated data. Before it is saved, " +
 			"check where it will go next.",
 		Document: withAction(docOf(

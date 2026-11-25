@@ -129,7 +129,7 @@ matching severity.
 | `justify` | Prompt for a business reason; permit on submission, record reason |
 | `approve` | Deny for now, file a request, and let a later retry of the identical content through once an operator decides — see section 4a. Implemented on the browser/AI-prompt channel only. |
 | `block` | Deny the operation, notify user, record |
-| `quarantine` | Deny, move file to encrypted local quarantine, record |
+| `quarantine` | Deny the operation and record it; no copy of the file is kept |
 | `encrypt` | Permit, but write the payload encrypted to the destination |
 
 `justify` is the most commercially valuable verdict and the one most products do badly.

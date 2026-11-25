@@ -35,6 +35,7 @@ import { buttonVariants } from "@/components/ui/button";
 import {
   ConfirmReason,
   EmptyState,
+  filterChipClass,
   Loading,
   Notice,
   PageHead,
@@ -866,7 +867,7 @@ function AddRouteForm({
             <button
               key={k.kind}
               type="button"
-              className="chip"
+              className={filterChipClass}
               aria-pressed={on}
               onClick={() =>
                 setEvents(

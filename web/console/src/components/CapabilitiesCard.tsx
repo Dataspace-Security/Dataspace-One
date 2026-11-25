@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * "Risky capabilities", on Security controls: the one place a workspace
@@ -37,8 +38,11 @@ import { Card } from "@/components/ui/card";
  */
 export function CapabilitiesCard({
   onUnauthenticated,
+  onChanged,
 }: {
   onUnauthenticated: () => void;
+  /** A switch or its settings were saved (Remote connect's card listens). */
+  onChanged?: () => void;
 }) {
   const caps = useAsync(() => itOpsApi.capabilities(), [], {
     onUnauthenticated,
@@ -77,6 +81,7 @@ export function CapabilitiesCard({
             canChange={data.can_change}
             onSaved={(next, text) => {
               caps.reload();
+              onChanged?.();
               setMessage({ tone: "success", text });
               void next;
             }}
@@ -189,8 +194,8 @@ function CapabilityRow({
               type="button"
               className={
                 asking
-                  ? "button button-small button-primary"
-                  : "button button-small"
+                  ? buttonVariants({ variant: "default", size: "sm" })
+                  : buttonVariants({ variant: "outline", size: "sm" })
               }
               disabled={busy}
               onClick={() => void save(asking)}

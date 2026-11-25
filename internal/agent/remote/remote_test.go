@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"image"
 	"log/slog"
 	"net"
@@ -168,7 +169,45 @@ type rig struct {
 	ui     *fakeUI
 }
 
+// fakeSessions is the OS's word on sessions, as a test says it: the active
+// session, and the peer each successive helper connection is.
+type fakeSessions struct {
+	mu        sync.Mutex
+	active    agentremote.Session
+	activeErr error
+	peers     []agentremote.Session
+}
+
+func (f *fakeSessions) Active() (agentremote.Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.active, f.activeErr
+}
+
+func (f *fakeSessions) PeerOf(net.Conn) (agentremote.Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.peers) == 0 {
+		return f.active, nil
+	}
+	p := f.peers[0]
+	f.peers = f.peers[1:]
+	return p, nil
+}
+
+// atTheScreen is a desktop whose every helper is in the active session.
+func atTheScreen() *fakeSessions {
+	return &fakeSessions{active: agentremote.Session{Key: "uid:1000", User: "asha"}}
+}
+
+func on(context.Context) bool { return true }
+
 func newRig(t *testing.T, answer string, withHelper bool) *rig {
+	t.Helper()
+	return newRigWith(t, answer, withHelper, on)
+}
+
+func newRigWith(t *testing.T, answer string, withHelper bool, remoteOn func(context.Context) bool) *rig {
 	t.Helper()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	api := newFakeAPI()
@@ -176,6 +215,7 @@ func newRig(t *testing.T, answer string, withHelper bool) *rig {
 	r.mgr = agentremote.New(agentremote.Options{
 		DeviceID: r.device, Pinned: pub, API: func() agentremote.API { return api },
 		Log: slog.New(slog.DiscardHandler), ConsentTimeout: 500 * time.Millisecond,
+		Sessions: atTheScreen(), RemoteConnectOn: remoteOn,
 	})
 	sock := filepath.Join(t.TempDir(), "remote.sock")
 	ln, err := net.Listen("unix", sock)
@@ -217,6 +257,13 @@ func (r *rig) offerCaps(t *testing.T, token string, caps ...string) {
 
 func (r *rig) offerGrant(t *testing.T, token string, unattended bool, caps ...string) {
 	t.Helper()
+	if err := r.mgr.Offer(context.Background(), r.grant(t, token, unattended, caps...)); err != nil {
+		t.Fatalf("offer: %v", err)
+	}
+}
+
+func (r *rig) grant(t *testing.T, token string, unattended bool, caps ...string) json.RawMessage {
+	t.Helper()
 	sum := sha256.Sum256([]byte(token))
 	now := time.Now()
 	g := protocol.RemoteGrant{
@@ -231,9 +278,7 @@ func (r *rig) offerGrant(t *testing.T, token string, unattended bool, caps ...st
 		t.Fatal(err)
 	}
 	payload, _ := json.Marshal(signed)
-	if err := r.mgr.Offer(context.Background(), payload); err != nil {
-		t.Fatalf("offer: %v", err)
-	}
+	return payload
 }
 
 func TestAcceptedSessionConnectsAndTheBannerDisconnects(t *testing.T) {
@@ -367,21 +412,27 @@ func TestAGrantForAnotherDeviceOrKeyIsRefused(t *testing.T) {
 	}
 }
 
-// A helper that is not the user at the active desktop session is refused: the
-// helper channel hands a verified session grant and the WebRTC description to
-// whoever reaches it, so a helper planted by another local account must not be
-// the one asked. Where the channel names its peer (a unix socket) the kernel's
-// word is what is checked; here the peer is not identified, so the helper's own
-// claim (LocalUser in the hello) is what the agent checks against the active
-// session user.
+// A helper the OS does not place in the active desktop session is refused:
+// the helper channel hands a verified session grant and the WebRTC
+// description to whoever reaches it, so a helper planted by another local
+// account must not be the one asked. What the helper says about itself
+// (local_user in the hello) is never believed: here the helper that claims
+// to be the person at the screen is refused because the OS says otherwise,
+// and the one that claims to be someone else is accepted because the OS
+// says it is in the active session.
 func TestAHelperFromAnotherLocalUserIsRefused(t *testing.T) {
-	// The active desktop session is "asha"; a helper that claims "eve" is
-	// not her and is refused, a helper that claims "asha" is the one asked.
+	sessions := &fakeSessions{
+		active: agentremote.Session{Key: "uid:1000", User: "asha"},
+		peers: []agentremote.Session{
+			{Key: "uid:1001", User: "eve"},
+			{Key: "uid:1000", User: "asha"},
+		},
+	}
 	mgr := agentremote.New(agentremote.Options{
 		DeviceID: "dev-1", Pinned: ed25519.PublicKey{},
 		API:      func() agentremote.API { return newFakeAPI() },
 		Log:      slog.New(slog.DiscardHandler),
-		ActiveSessionUser: func() (string, bool) { return "asha", true },
+		Sessions: sessions, RemoteConnectOn: on,
 	})
 	sock := filepath.Join(t.TempDir(), "remote.sock")
 	ln, err := net.Listen("unix", sock)
@@ -392,41 +443,108 @@ func TestAHelperFromAnotherLocalUserIsRefused(t *testing.T) {
 	defer cancel()
 	go mgr.Serve(ctx, ln)
 
-	// A helper running as a different local account is refused.
-	conn, err := net.Dial("unix", sock)
-	if err != nil {
-		t.Fatal(err)
+	hello := func(claim string) net.Conn {
+		conn, err := net.Dial("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := remoteipc.NewConn(conn).Send(remoteipc.Message{Type: remoteipc.TypeHello, Hello: &remoteipc.Hello{
+			Platform: "x11", UI: true, Capture: true, Input: true, LocalUser: claim}}); err != nil {
+			t.Fatal(err)
+		}
+		return conn
 	}
+
+	// Another account's helper, claiming to be asha, is refused.
+	conn := hello("asha")
 	defer conn.Close()
-	c := remoteipc.NewConn(conn)
-	if err := c.Send(remoteipc.Message{Type: remoteipc.TypeHello, Hello: &remoteipc.Hello{
-		Platform: "x11", UI: true, Capture: true, Input: true, LocalUser: "eve"}}); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(3 * time.Second)
-	for mgr.Helpers() > 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
+	if _, err := conn.Read(make([]byte, 1)); err == nil {
+		t.Fatal("the agent kept talking to a helper outside the active session")
 	}
 	if got := mgr.Helpers(); got != 0 {
 		t.Fatalf("a helper from a different local user was accepted: %d connected", got)
 	}
 
-	// A helper that is the active session user is accepted.
-	other, err := net.Dial("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The helper the OS places in the active session is accepted, whatever
+	// it claims.
+	other := hello("eve")
 	defer other.Close()
-	oc := remoteipc.NewConn(other)
-	if err := oc.Send(remoteipc.Message{Type: remoteipc.TypeHello, Hello: &remoteipc.Hello{
-		Platform: "x11", UI: true, Capture: true, Input: true, LocalUser: "asha"}}); err != nil {
-		t.Fatal(err)
-	}
-	deadline = time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(3 * time.Second)
 	for mgr.Helpers() != 1 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if got := mgr.Helpers(); got != 1 {
-		t.Fatalf("the helper that is the active session user was refused: %d connected", got)
+		t.Fatalf("the helper in the active session was refused: %d connected", got)
+	}
+}
+
+// No source of sessions is no helper: default-deny.
+func TestNoSessionSourceRefusesEveryHelper(t *testing.T) {
+	for name, s := range map[string]agentremote.Sessions{
+		"nil":                  nil,
+		"source unavailable":   &fakeSessions{activeErr: agentremote.ErrSessionSourceUnavailable},
+		"nobody at the screen": &fakeSessions{activeErr: agentremote.ErrNoActiveSession},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mgr := agentremote.New(agentremote.Options{
+				DeviceID: "dev-1", API: func() agentremote.API { return newFakeAPI() },
+				Log: slog.New(slog.DiscardHandler), Sessions: s, RemoteConnectOn: on,
+			})
+			sock := filepath.Join(t.TempDir(), "remote.sock")
+			ln, err := net.Listen("unix", sock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			go mgr.Serve(ctx, ln)
+			conn, err := net.Dial("unix", sock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			if err := remoteipc.NewConn(conn).Send(remoteipc.Message{Type: remoteipc.TypeHello, Hello: &remoteipc.Hello{
+				Platform: "x11", UI: true, Capture: true, LocalUser: "asha"}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := conn.Read(make([]byte, 1)); err == nil {
+				t.Fatal("the agent kept talking to the helper")
+			}
+			if mgr.Helpers() != 0 {
+				t.Fatal("a helper was accepted with no word from the OS")
+			}
+		})
+	}
+}
+
+// The device's own switch: while the signed ops document says remote connect
+// is off, a grant that verifies is still refused -- nobody is asked, nothing
+// is shown -- and the control plane is told why.
+func TestTheAgentRefusesASessionWhileRemoteConnectIsOff(t *testing.T) {
+	for name, remoteOn := range map[string]func(context.Context) bool{
+		"switched off": func(context.Context) bool { return false },
+		"not wired":    nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRigWith(t, "yes", true, remoteOn)
+			err := r.mgr.Offer(context.Background(), r.grant(t, "tok", false))
+			if !errors.Is(err, agentremote.ErrSwitchedOff) {
+				t.Fatalf("offer while off = %v", err)
+			}
+			rep := r.api.waitFor(t, protocol.RemoteStateEnded)
+			if rep.Reason != "remote_connect_disabled" {
+				t.Errorf("ended for %q", rep.Reason)
+			}
+			for _, st := range r.api.states() {
+				if st == protocol.RemoteStatePrompted || st == protocol.RemoteStateAccepted {
+					t.Errorf("reported %s while remote connect was off", st)
+				}
+			}
+			select {
+			case <-r.ui.shown:
+				t.Error("a banner was shown while remote connect was off")
+			case <-time.After(200 * time.Millisecond):
+			}
+		})
 	}
 }

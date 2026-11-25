@@ -489,3 +489,48 @@ func TestOTPFallbackWindow(t *testing.T) {
 		t.Errorf("unknown tenant: err = %v, want ErrNoRows", err)
 	}
 }
+
+// A sign-in save writes the configuration and rotates the owner recovery code
+// together or not at all. A failure after the configuration row (here the
+// recovery write: a nil hash breaks its NOT NULL) must leave no new IdP live
+// beside a code nobody was shown.
+func TestASignInSaveAndItsRecoveryCodeCommitTogether(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "atomic")
+	owner := newUser(t, tenant, "owner@atomic.example")
+	cfg := store.OIDCConfig{
+		TenantID: tenant.ID, Issuer: "https://idp.atomic.example", ClientID: "client",
+		ClientSecret: []byte("sealed"),
+	}
+
+	if err := testDB.PutOIDCConfigWithRecoveryCode(ctx, cfg, owner, nil); err == nil {
+		t.Fatal("a save whose recovery write fails returned no error")
+	}
+	if _, err := testDB.OIDCConfigByTenant(ctx, tenant.ID); !errors.Is(err, store.ErrNoOIDCConfig) {
+		t.Fatalf("the configuration survived a failed recovery write: %v", err)
+	}
+
+	if err := testDB.PutOIDCConfigWithRecoveryCode(ctx, cfg, owner, []byte("hash-1")); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	if got, err := testDB.OIDCConfigByTenant(ctx, tenant.ID); err != nil || got.Issuer != cfg.Issuer {
+		t.Fatalf("config = %+v (%v)", got, err)
+	}
+	if _, hash, err := testDB.SignInRecoveryCodeHash(ctx, tenant.Slug); err != nil || string(hash) != "hash-1" {
+		t.Fatalf("recovery hash = %q (%v), want the one saved with the config", hash, err)
+	}
+
+	// A second failed save keeps BOTH the previous configuration and the
+	// previous code.
+	next := cfg
+	next.Issuer = "https://evil.atomic.example"
+	if err := testDB.PutOIDCConfigWithRecoveryCode(ctx, next, owner, nil); err == nil {
+		t.Fatal("second failing save returned no error")
+	}
+	if got, _ := testDB.OIDCConfigByTenant(ctx, tenant.ID); got.Issuer != cfg.Issuer {
+		t.Errorf("issuer = %q after a failed save, want the previous one", got.Issuer)
+	}
+	if _, hash, _ := testDB.SignInRecoveryCodeHash(ctx, tenant.Slug); string(hash) != "hash-1" {
+		t.Errorf("recovery hash = %q after a failed save, want the previous one", hash)
+	}
+}

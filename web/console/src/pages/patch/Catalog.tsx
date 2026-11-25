@@ -28,7 +28,7 @@ export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
 
   return (
     <section aria-label="Catalogue" id="catalogue">
-      <div className="page-head" style={{ marginTop: 24, marginBottom: 8 }}>
+      <div className="page-head" style={{ marginTop: 8, marginBottom: 8 }}>
         <div>
           <h2 className="card-title">Catalogue</h2>
           <p>

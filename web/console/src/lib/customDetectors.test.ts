@@ -4,6 +4,8 @@ import {
   requestFor,
   slugFromName,
   tryResultText,
+  rejectionText,
+  contentFeaturesLine,
   type CustomDetectorForm,
 } from "./customDetectors";
 
@@ -57,5 +59,54 @@ describe("tryResultText", () => {
       "1 match · the sample would be labelled RESTRICTED.",
     );
     expect(tryResultText(3, "INTERNAL")).toBe("3 matches.");
+  });
+});
+
+describe("device rejections and content features", () => {
+  it("names the device count and the reason", () => {
+    expect(rejectionText({ devices: 1, reason: "bad regex" })).toBe(
+      "Rejected on 1 device: bad regex",
+    );
+    expect(rejectionText({ devices: 3, reason: "too old" })).toBe(
+      "Rejected on 3 devices: too old",
+    );
+  });
+
+  it("says nothing when every content feature runs", () => {
+    expect(contentFeaturesLine(undefined)).toBeUndefined();
+    expect(
+      contentFeaturesLine({
+        key_encryption_key: true,
+        custom_detectors: true,
+        datasets: true,
+        fingerprints: true,
+      }),
+    ).toBeUndefined();
+  });
+
+  it("blames the missing key encryption key when there is none", () => {
+    expect(
+      contentFeaturesLine({
+        key_encryption_key: false,
+        custom_detectors: false,
+        datasets: false,
+        fingerprints: false,
+      }),
+    ).toBe(
+      "Content features inactive: no key encryption key configured. Custom detectors, datasets and document fingerprints are not shipped to devices.",
+    );
+  });
+
+  it("does not blame the key when one is configured", () => {
+    expect(
+      contentFeaturesLine({
+        key_encryption_key: true,
+        custom_detectors: true,
+        datasets: false,
+        fingerprints: true,
+      }),
+    ).toBe(
+      "Content features inactive: datasets not configured. Datasets are not shipped to devices.",
+    );
   });
 });

@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/server/risk"
 	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
@@ -44,22 +45,24 @@ const (
 // Severity maps a risk score onto CEF's 0-10 scale.
 //
 // A SIEM's alerting is usually keyed on severity rather than on a vendor
-// extension, so this is the field that decides whether an analyst is paged. The
-// bands match the console's risk bands, because an event that reads "critical"
-// in one place and "4" in the other is how trust in a feed is lost.
+// extension, so this is the field that decides whether an analyst is paged.
+// The band comes from risk.BandOf, the one definition the console and the
+// notifications also use, because an event that reads "critical" in one
+// place and "8" in the other is how trust in a feed is lost. (It had its own
+// 40/70/85 cut-offs.) A score of 0 -- nothing matched -- stays 1.
 func Severity(riskScore int) int {
-	switch {
-	case riskScore >= 85:
-		return 10
-	case riskScore >= 70:
-		return 8
-	case riskScore >= 40:
-		return 5
-	case riskScore > 0:
-		return 3
-	default:
+	if riskScore <= 0 {
 		return 1
 	}
+	switch risk.BandOf(riskScore) {
+	case risk.Critical:
+		return 10
+	case risk.High:
+		return 8
+	case risk.Medium:
+		return 5
+	}
+	return 3
 }
 
 // FormatCEF renders one event.

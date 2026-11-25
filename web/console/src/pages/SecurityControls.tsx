@@ -60,6 +60,8 @@ export function SecurityControls({
   const [message, setMessage] = useState<
     { tone: "success" | "error" | "warning" | "info"; text: string } | undefined
   >();
+  // Bumped when a capability is saved, so Remote connect re-reads it.
+  const [capsVersion, setCapsVersion] = useState(0);
 
   // enforcement.kill_switch: owners and admins among the built-in roles.
   const canChange = session.role === "owner" || session.role === "admin";
@@ -119,7 +121,10 @@ export function SecurityControls({
         />
       </div>
 
-      <CapabilitiesCard onUnauthenticated={onUnauthenticated} />
+      <CapabilitiesCard
+        onUnauthenticated={onUnauthenticated}
+        onChanged={() => setCapsVersion((v) => v + 1)}
+      />
 
       <TamperReports
         summary={summary}
@@ -134,7 +139,7 @@ export function SecurityControls({
         />
       ) : null}
 
-      <RemoteConnectSettings session={session} />
+      <RemoteConnectSettings session={session} capsVersion={capsVersion} />
     </>
   );
 }

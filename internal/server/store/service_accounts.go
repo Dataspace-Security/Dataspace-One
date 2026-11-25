@@ -154,8 +154,19 @@ func (t ServiceAccountToken) Usable(now time.Time) bool {
 //
 // The plaintext never reaches this package: the caller generates it, shows it
 // to the operator once, and passes only the hash -- the same split
-// CreateEnrollmentToken keeps.
+// CreateEnrollmentToken keeps. The token is unscoped: everything its
+// account's role allows.
 func (db *DB) CreateServiceAccountToken(ctx context.Context, tenantID, userID uuid.UUID, hash []byte, label string, expiresAt time.Time, createdBy *uuid.UUID) (ServiceAccountToken, error) {
+	return db.CreateScopedServiceAccountToken(ctx, tenantID, userID, hash, label, nil, expiresAt, createdBy)
+}
+
+// CreateScopedServiceAccountToken is CreateServiceAccountToken with scopes
+// (migration 0048's column). Nil or empty is an unscoped token. Which scopes
+// a caller may ask for, and on which account, is the API layer's to decide.
+func (db *DB) CreateScopedServiceAccountToken(ctx context.Context, tenantID, userID uuid.UUID, hash []byte, label string, scopes []string, expiresAt time.Time, createdBy *uuid.UUID) (ServiceAccountToken, error) {
+	if scopes == nil {
+		scopes = []string{}
+	}
 	t := ServiceAccountToken{
 		ID: NewID(), TenantID: tenantID, UserID: userID,
 		Label: label, ExpiresAt: &expiresAt, CreatedBy: createdBy,
@@ -163,10 +174,10 @@ func (db *DB) CreateServiceAccountToken(ctx context.Context, tenantID, userID uu
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			insert into service_account_tokens
-			    (id, tenant_id, user_id, token_hash, label, expires_at, created_by)
-			values ($1, $2, $3, $4, $5, $6, $7)
+			    (id, tenant_id, user_id, token_hash, label, scopes, expires_at, created_by)
+			values ($1, $2, $3, $4, $5, $6, $7, $8)
 			returning created_at`,
-			t.ID, t.TenantID, t.UserID, hash, t.Label, t.ExpiresAt, t.CreatedBy,
+			t.ID, t.TenantID, t.UserID, hash, t.Label, scopes, t.ExpiresAt, t.CreatedBy,
 		).Scan(&t.CreatedAt)
 	})
 	if err != nil {

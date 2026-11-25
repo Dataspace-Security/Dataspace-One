@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
+import { buttonVariants } from "@/components/ui/button";
 
 /** The built-in roles a new or mapped account may be given; as SSOCard. */
 const ROLES = [
@@ -198,7 +199,8 @@ function SamlForm({
           ever stops working, or the IP allow-list shuts the office out, an
           owner can use it at &ldquo;Can&rsquo;t sign in with SSO?&rdquo; on the
           sign-in page for a 60-minute break-glass session. Store it with your
-          other break-glass secrets; saving this form again replaces it.
+          other break-glass secrets; saving this form again replaces it. Your
+          previous recovery code no longer works.
           <code className="secret">{recoveryCode}</code>
           <Button variant="outline" size="sm"
             type="button"
@@ -420,7 +422,7 @@ function SamlForm({
         </Button>
         {data?.configured ? (
           <ConfirmButton
-            className="button"
+            className={buttonVariants({ variant: "outline" })}
             label="Remove SAML"
             armedLabel="Confirm remove"
             onConfirm={() => void remove()}

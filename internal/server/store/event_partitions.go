@@ -29,6 +29,12 @@ var isEventsPartitionName = regexp.MustCompile(`^events_(p[0-9]{6}|legacy)$`).Ma
 // replica holds the maintenance lock. The caller retries on its next pass.
 var ErrPartitionMaintenanceBusy = errors.New("store: event partition maintenance is running on another replica")
 
+// ErrPartitionProtected is returned by DropEventPartition when the partition
+// still holds an event no purge may take: one of a tenant under a legal hold,
+// or one behind an open incident (retention.go, "What no purge may take").
+// Nothing was dropped; the row-wise purge deals with the rest of it.
+var ErrPartitionProtected = errors.New("store: event partition holds events under a legal hold or behind an open incident")
+
 // EventPartition describes one partition of the events table.
 type EventPartition struct {
 	Name string
@@ -161,6 +167,36 @@ func (db *DB) DropEventPartition(ctx context.Context, name string) error {
 			if !exists {
 				return nil
 			}
+			// The last word before the DROP, in the same transaction and
+			// under the maintenance lock: a partition holding a held or
+			// open-case event is never dropped, whatever the caller's own
+			// check (EventPartitionHasLiveRows) concluded. The
+			// partition is read through the parent between its own bounds
+			// (the application roles have no grant on a partition itself),
+			// so the planner prunes the scan to exactly that partition.
+			var lo *time.Time
+			var hi time.Time
+			if err := tx.QueryRow(ctx, `
+				select substring(pg_get_expr(c.relpartbound, c.oid) from 'FROM \(''([^'']+)''\)')::timestamptz,
+				       substring(pg_get_expr(c.relpartbound, c.oid) from 'TO \(''([^'']+)''\)')::timestamptz
+				from pg_class c
+				where c.relnamespace = 'public'::regnamespace and c.relname = $1`, name,
+			).Scan(&lo, &hi); err != nil {
+				return fmt.Errorf("read bounds of event partition %s: %w", name, err)
+			}
+			var protected bool
+			if err := tx.QueryRow(ctx, `
+				select exists (
+					select 1 from events e
+					where e.occurred_at < $1
+					  and ($2::timestamptz is null or e.occurred_at >= $2)
+					  and `+eventIsProtected+`)`, hi, lo,
+			).Scan(&protected); err != nil {
+				return fmt.Errorf("check event partition %s for held events: %w", name, err)
+			}
+			if protected {
+				return ErrPartitionProtected
+			}
 		}
 		if _, err := tx.Exec(ctx, `select events_drop_partition($1)`, name); err != nil {
 			return fmt.Errorf("drop event partition %s: %w", name, err)
@@ -219,7 +255,9 @@ func (db *DB) EventPartitionContents(ctx context.Context, p EventPartition) (ten
 // EventPartitionHasLiveRows reports whether partition p still holds any event
 // that retention requires keeping: one for a tenant whose cutoff is at or before
 // the event's time, or for a tenant not listed at all (an unknown tenant counts
-// as keep, so a tenant missing from the caller's snapshot never loses data).
+// as keep, so a tenant missing from the caller's snapshot never loses data), or
+// one no purge may take whatever its age -- a tenant's under a legal hold, or
+// one behind an open incident (retention.go, "What no purge may take").
 //
 // tenants and cutoffs are parallel: cutoffs[i] is the instant before which
 // tenants[i]'s events have expired. The occurred_at bounds are the partition's
@@ -245,7 +283,7 @@ func (db *DB) EventPartitionHasLiveRows(ctx context.Context, p EventPartition, t
 				       on w.t::uuid = e.tenant_id
 				where e.occurred_at < $3
 				  and ($4::timestamptz is null or e.occurred_at >= $4)
-				  and (w.t is null or e.occurred_at >= w.c))`,
+				  and (w.t is null or e.occurred_at >= w.c or `+eventIsProtected+`))`,
 			ids, cutoffs, p.To, p.From).Scan(&live)
 	})
 	if err != nil {

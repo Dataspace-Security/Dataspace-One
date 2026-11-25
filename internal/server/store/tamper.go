@@ -98,10 +98,32 @@ func (db *DB) AgentSecurityKeysFor(ctx context.Context, tenantID uuid.UUID) (Age
 // SetTamperProtection switches tamper protection for a tenant and bumps the
 // settings version so every agent is sent a new signed document. sealedKey is
 // used only if the tenant has no row yet: it becomes the first uninstall key.
+//
+// With no sealedKey (every switch after the first) the existing row is
+// updated in place and its uninstall key is kept. It used to go through the
+// same upsert, and Postgres checks a row's NOT NULL columns before it looks
+// for a conflict: a nil key failed the insert half with a not-null violation
+// on uninstall_key_sealed, so the second switch of protection returned 500.
+// A nil key for a tenant with no row is ErrAgentSecurityUnset -- there is no
+// key to keep.
 func (db *DB) SetTamperProtection(ctx context.Context, tenantID uuid.UUID, on bool, sealedKey []byte, by *uuid.UUID) (AgentSecurity, error) {
 	var out AgentSecurity
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `
+		if sealedKey == nil {
+			tag, err := tx.Exec(ctx, `
+				update agent_security_settings
+				set tamper_protection = $2,
+				    version = version + 1,
+				    updated_by = $3, updated_at = now()
+				where tenant_id = $1`,
+				tenantID, on, by)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return ErrAgentSecurityUnset
+			}
+		} else if _, err := tx.Exec(ctx, `
 			insert into agent_security_settings (tenant_id, tamper_protection, uninstall_key_sealed, updated_by)
 			values ($1, $2, $3, $4)
 			on conflict (tenant_id) do update
@@ -116,6 +138,9 @@ func (db *DB) SetTamperProtection(ctx context.Context, tenantID uuid.UUID, on bo
 		return err
 	})
 	if err != nil {
+		if errors.Is(err, ErrAgentSecurityUnset) {
+			return AgentSecurity{}, ErrAgentSecurityUnset
+		}
 		return AgentSecurity{}, fmt.Errorf("store: set tamper protection: %w", err)
 	}
 	return out, nil
@@ -327,14 +352,19 @@ type TamperReport struct {
 	AcknowledgedAt *time.Time `json:"acknowledged_at,omitempty"`
 }
 
-// InsertTamperReport records one event. The kind check is the schema's.
+// uninstallAuthorized is protocol.TamperUninstallAuthorized, the report kind
+// that sets a device's uninstall tombstone (devices.uninstalled_at, 0122).
+const uninstallAuthorized = "uninstall_authorized"
+
+// InsertTamperReport records one event. The kind check is the schema's. An
+// uninstall_authorized report also sets the device's tombstone.
 func (db *DB) InsertTamperReport(ctx context.Context, tenantID uuid.UUID, r TamperReport) (TamperReport, error) {
 	r.ID = NewID()
 	if len(r.Detail) > 500 {
 		r.Detail = r.Detail[:500]
 	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `
+		if err := tx.QueryRow(ctx, `
 			with ins as (
 			    insert into device_tamper_reports (id, tenant_id, device_id, kind, detail, generation, occurred_at)
 			    values ($1, $2, $3, $4, $5, $6, $7)
@@ -342,7 +372,16 @@ func (db *DB) InsertTamperReport(ctx context.Context, tenantID uuid.UUID, r Tamp
 			)
 			select ins.received_at, coalesce(d.hostname, '')
 			from ins left join devices d on d.id = ins.device_id`,
-			r.ID, tenantID, r.DeviceID, r.Kind, r.Detail, r.Generation, r.OccurredAt).Scan(&r.ReceivedAt, &r.Hostname)
+			r.ID, tenantID, r.DeviceID, r.Kind, r.Detail, r.Generation, r.OccurredAt).Scan(&r.ReceivedAt, &r.Hostname); err != nil {
+			return err
+		}
+		if r.Kind != uninstallAuthorized {
+			return nil
+		}
+		// The tombstone (0122): the agent was removed with its code. Stamped
+		// with the receipt time, which Heartbeat compares against.
+		_, err := tx.Exec(ctx, `update devices set uninstalled_at = $2 where id = $1`, r.DeviceID, r.ReceivedAt)
+		return err
 	})
 	if err != nil {
 		return TamperReport{}, fmt.Errorf("store: insert tamper report: %w", err)

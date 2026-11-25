@@ -1,10 +1,14 @@
 package decision_test
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"fmt"
+	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -291,5 +295,141 @@ func TestAPackCannotRemoveADetector(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(ids, ","), "aadhaar") {
 		t.Fatalf("a content pack removed a built-in detector; matches were %v", ids)
+	}
+}
+
+// --- a tenant's own detectors, one of them broken -----------------------------
+
+// recordingHandler keeps the warnings a loop logs, so a test can see which
+// detectors it said it dropped.
+type recordingHandler struct {
+	mu      sync.Mutex
+	dropped []string
+}
+
+func (h *recordingHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *recordingHandler) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *recordingHandler) WithGroup(string) slog.Handler            { return h }
+func (h *recordingHandler) Handle(_ context.Context, r slog.Record) error {
+	if r.Level != slog.LevelWarn {
+		return nil
+	}
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Key == "detector" {
+			h.mu.Lock()
+			h.dropped = append(h.dropped, a.Value.String())
+			h.mu.Unlock()
+		}
+		return true
+	})
+	return nil
+}
+
+// One detector this build cannot compile costs that one detector, not the
+// tenant's whole set: the other nineteen still match, the content pack is
+// still applied, and the drop is logged and reported by id.
+func TestOneBadCustomDetectorDropsOnlyItself(t *testing.T) {
+	priv := vendorKey(t)
+
+	b := bundleWithContent(packWithNewHandle(t, priv))
+	var words []string
+	for i := 0; i < 19; i++ {
+		word := fmt.Sprintf("codeword%02d", i)
+		words = append(words, word)
+		b.CustomDetectors = append(b.CustomDetectors, detection.PatternSpec{
+			ID: fmt.Sprintf("custom_word_%02d", i), Keywords: []string{word},
+			Redact: detection.RedactAll,
+		})
+	}
+	// An unbalanced group: what an older engine's refusal of a newer regex
+	// feature looks like from here.
+	b.CustomDetectors = append(b.CustomDetectors, detection.PatternSpec{
+		ID: "custom_broken", Regex: `([a-z`, Redact: detection.RedactAll,
+	})
+
+	logs := &recordingHandler{}
+	l := decision.New(fixedBundle{b}, decision.Options{
+		AgentVersion: "test", DeviceID: "dev-1", DefaultUser: "samiran@bank.example",
+		Now: func() time.Time { return time.Now().UTC() },
+		Log: slog.New(logs),
+	})
+
+	res, err := l.Evaluate(collector.Observation{
+		Channel: collector.ChannelClipboard, Operation: collector.OpCopyOut,
+		OccurredAt: time.Now().UTC(), Destination: collector.Destination{Kind: "internal"},
+		Inline: []byte(strings.Join(words, " and ") + "."),
+	})
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	active := map[string]bool{}
+	for _, m := range res.Event.Matches {
+		if strings.HasPrefix(m.Detector, detection.CustomPrefix) {
+			active[m.Detector] = true
+		}
+	}
+	if len(active) != 19 {
+		t.Errorf("%d tenant detectors matched, want 19 (one bad spec took others with it): %v", len(active), active)
+	}
+
+	if got := l.CustomRejected(); len(got) != 1 || got["custom_broken"] == "" {
+		t.Errorf("rejections %v, want exactly custom_broken with a reason", got)
+	}
+	logs.mu.Lock()
+	dropped := append([]string(nil), logs.dropped...)
+	logs.mu.Unlock()
+	if len(dropped) != 1 || dropped[0] != "custom_broken" {
+		t.Errorf("logged drops %v, want one, naming custom_broken", dropped)
+	}
+
+	// The pack is still the one in use.
+	if v := l.ContentVersion(); v != 3 || l.ContentRejected() {
+		t.Errorf("pack version %d rejected=%v, want 3 and applied", v, l.ContentRejected())
+	}
+	if got := upiHits(t, l, "ramesh@newpsp"); got != 1 {
+		t.Errorf("the pack's handle is not detected (%d): a bad tenant detector unloaded the pack", got)
+	}
+}
+
+// A clean set reports an explicit empty map, not nil: that is how the control
+// plane tells "everything runs now" from an agent too old to say.
+func TestACleanCustomSetReportsNothingRejected(t *testing.T) {
+	b := blockRestrictedToUSB()
+	b.CustomDetectors = []detection.PatternSpec{{
+		ID: "custom_falcon", Keywords: []string{"falcon"}, Redact: detection.RedactAll,
+	}}
+	got := newLoop(b).CustomRejected()
+	if got == nil || len(got) != 0 {
+		t.Fatalf("CustomRejected() = %#v, want an empty, non-nil map", got)
+	}
+	if got := newLoop(blockRestrictedToUSB()).CustomRejected(); got == nil || len(got) != 0 {
+		t.Fatalf("no tenant detectors: CustomRejected() = %#v, want an empty, non-nil map", got)
+	}
+}
+
+// A second spec under an id already in use costs that copy, not the set:
+// Extend would refuse the merged set as a whole.
+func TestADuplicateCustomIDDoesNotDropTheSet(t *testing.T) {
+	b := blockRestrictedToUSB()
+	b.CustomDetectors = []detection.PatternSpec{
+		{ID: "custom_falcon", Keywords: []string{"falcon"}, Redact: detection.RedactAll},
+		{ID: "custom_falcon", Keywords: []string{"osprey"}, Redact: detection.RedactAll},
+		{ID: "custom_heron", Keywords: []string{"heron"}, Redact: detection.RedactAll},
+	}
+	l := newLoop(b)
+	res, err := l.Evaluate(collector.Observation{
+		Channel: collector.ChannelClipboard, Operation: collector.OpCopyOut,
+		OccurredAt: time.Now().UTC(), Destination: collector.Destination{Kind: "internal"},
+		Inline: []byte("falcon and heron"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, m := range res.Event.Matches {
+		seen[m.Detector] = true
+	}
+	if !seen["custom_falcon"] || !seen["custom_heron"] {
+		t.Errorf("matches %v, want both custom_falcon and custom_heron running", seen)
 	}
 }

@@ -175,3 +175,15 @@ export function describeDeviceInfo(result: unknown): string {
   if (extra.length) parts.push(JSON.stringify(Object.fromEntries(extra)));
   return parts.length ? parts.join(" · ") : JSON.stringify(result);
 }
+
+/**
+ * A device removed with the uninstall code (the uninstall tombstone) and not
+ * retired: out of the fleet the console counts -- not "enrolled", not a
+ * device that needs attention, and not silent.
+ */
+export function isUninstalled(d: {
+  UninstalledAt?: string | null;
+  RetiredAt?: string | null;
+}): boolean {
+  return !!d.UninstalledAt && !d.RetiredAt;
+}

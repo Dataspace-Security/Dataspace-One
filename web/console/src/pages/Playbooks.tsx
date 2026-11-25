@@ -461,8 +461,8 @@ function PlaybookForm({
             type="button"
             className={
               (value.channels ?? []).includes(c)
-                ? "button button-small button-primary"
-                : "button button-small"
+                ? buttonVariants({ variant: "default", size: "sm" })
+                : buttonVariants({ variant: "outline", size: "sm" })
             }
             onClick={() => toggleChannel(c)}
           >
