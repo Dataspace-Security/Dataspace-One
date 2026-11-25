@@ -276,7 +276,7 @@ h3 {
   font-weight: 600;
 }
 .nav-link[aria-current="page"] svg {
-  color: var(--primary);
+  color: var(--link);
 }
 
 .sidebar-footer {
@@ -391,7 +391,7 @@ h3 {
   height: 20px;
   border-radius: 6px;
   background: var(--accent-soft);
-  color: var(--primary);
+  color: var(--link);
 }
 .workspace-chip-meta {
   font-family: var(--mono);
@@ -469,7 +469,7 @@ h3 {
   margin: 0 0 12px;
 }
 .card-title svg {
-  color: var(--primary);
+  color: var(--link);
 }
 
 .provider-picker {
@@ -5601,7 +5601,7 @@ table[data-compact="true"] .col-opt {
   height: 20px;
   border-radius: 6px;
   background: var(--accent-soft);
-  color: var(--primary);
+  color: var(--link);
   font-family: var(--mono);
   font-size: 12px;
   font-weight: 700;
@@ -6042,7 +6042,7 @@ table[data-compact="true"] .col-opt {
     color: var(--accent-text);
   }
   .phone-tab[aria-current="page"] svg {
-    color: var(--primary);
+    color: var(--link);
   }
   .phone-tab:focus-visible {
     outline: 2px solid var(--primary);
@@ -6118,7 +6118,7 @@ table[data-compact="true"] .col-opt {
     font-weight: 600;
   }
   .sheet-link[aria-current="page"] svg {
-    color: var(--primary);
+    color: var(--link);
   }
   .sheet-foot {
     display: flex;
@@ -6702,7 +6702,7 @@ td.cell-text {
 }
 .platform-rowlink:hover,
 .platform-rowlink:focus-visible {
-  color: var(--primary);
+  color: var(--link);
   text-decoration: underline;
 }
 .platform-slug {
