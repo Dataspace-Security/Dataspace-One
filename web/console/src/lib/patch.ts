@@ -282,7 +282,12 @@ export function localToRFC3339(value: string): string {
   return Number.isNaN(d.getTime()) ? "" : d.toISOString();
 }
 
-export type RolloutAction = "pause" | "resume" | "cancel" | "advance";
+export type RolloutAction =
+  | "pause"
+  | "resume"
+  | "cancel"
+  | "advance"
+  | "advance-all";
 
 /**
  * The rollout controls a deployment offers, in the order they are shown.
@@ -292,7 +297,9 @@ export type RolloutAction = "pause" | "resume" | "cancel" | "advance";
  * cancel anything not yet finished. The server answers every one of them
  * again; this only keeps the page from offering a button that can only say
  * "can only pause an active deployment". `advance` is the one that takes no
- * reason, and is offered only while there is a later ring to move to.
+ * reason, and is offered only while there is a later ring to move to;
+ * `advance-all` (through every remaining ring) takes none either, and is
+ * offered once the first ring has passed and a later ring is left.
  */
 export function rolloutActions(d: {
   state: string;
@@ -309,6 +316,13 @@ export function rolloutActions(d: {
         label: "Advance to next ring",
         needsReason: false,
       });
+      if (d.current_ring >= 1) {
+        out.push({
+          action: "advance-all",
+          label: "Advance through all remaining rings",
+          needsReason: false,
+        });
+      }
     }
   }
   if (d.state === "paused") {

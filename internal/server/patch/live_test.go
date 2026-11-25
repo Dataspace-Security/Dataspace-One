@@ -4,9 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -970,4 +973,197 @@ func TestDeferAndRebootSettings(t *testing.T) {
 	if c, _ := f.s.Compliance(ctx, f.tenant, ""); c.RebootPending != 1 {
 		t.Fatalf("reboot pending count = %d", c.RebootPending)
 	}
+}
+
+// --- Rings after the first ----------------------------------------------------
+
+// The pure gate for a ring after the first: no machine that needs the patch
+// is a skip, one such machine needs one report, and the first ring is as it
+// was (two reports, never skipped).
+func TestAssessPromotionAfterThePilot(t *testing.T) {
+	later := Deployment{NewDeployment: NewDeployment{Rings: FleetRings(), RingMode: RingModeFleet, Speed: rollout.SpeedStandard,
+		SoakMinutes: 24 * 60, MinSuccessPct: 90, AutoAdvance: true}, State: "active", CurrentRing: store.RingCanary,
+		RingEnteredAt: liveNow.Add(-2 * time.Hour).Format(time.RFC3339Nano)}
+	open := store.RolloutWindow{}
+	day := liveNow.Add(23 * time.Hour)
+
+	for _, c := range []ringCounts{{}, {total: 3, skipped: 3}} {
+		if p := assessPromotion(later, c, liveNow, open); !p.Promote || !p.Skipped || p.AwaitingDevices {
+			t.Fatalf("no machine needing it in a later ring (%+v), not soaked: %+v", c, p)
+		}
+	}
+	if p := assessPromotion(later, ringCounts{total: 1}, day, open); p.Promote || !p.AwaitingDevices || p.ReportingNeeded != 1 {
+		t.Fatalf("one machine, no report: %+v", p)
+	}
+	if p := assessPromotion(later, ringCounts{total: 1, verified: 1}, day, open); !p.Promote || p.AwaitingDevices {
+		t.Fatalf("one machine, one report: %+v", p)
+	}
+	cautious := later
+	cautious.AutoAdvance = false
+	if p := assessPromotion(cautious, ringCounts{}, liveNow, open); p.Promote || !p.Skipped || !p.AwaitingPerson {
+		t.Fatalf("a cautious deployment's empty ring waits for a person: %+v", p)
+	}
+
+	pilot := later
+	pilot.CurrentRing = store.RingInternal
+	if p := assessPromotion(pilot, ringCounts{}, day, open); p.Promote || p.Skipped || !p.AwaitingDevices {
+		t.Fatalf("an empty first ring: %+v", p)
+	}
+	if p := assessPromotion(pilot, ringCounts{total: 1, verified: 1}, day, open); p.Promote || !p.AwaitingDevices ||
+		p.ReportingNeeded != rollout.MinReportingForAutoPromote {
+		t.Fatalf("a one-machine first ring with its one report: %+v", p)
+	}
+}
+
+// fleetDeployment creates and approves a fleet-ring deployment of a fresh
+// package to every device synced so far.
+func (f *liveFix) fleetDeployment(t *testing.T) Deployment {
+	t.Helper()
+	ctx := context.Background()
+	f.pkg(t, "fix", "KB5080001", "important", "approved", liveNow)
+	d, err := f.s.CreateDeployment(ctx, f.tenant, "user:alice", NewDeployment{PackageID: "fix", Name: "fleet",
+		RingMode: RingModeFleet, Speed: rollout.SpeedStandard, SoakMinutes: 60, MinSuccessPct: 60, MaxFailurePct: 50, AdminOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err = f.s.ApproveDeployment(ctx, f.tenant, "user:bob", d.DeploymentID, "ok"); err != nil || d.State != "active" {
+		t.Fatalf("approve: %v %s", err, d.State)
+	}
+	return d
+}
+
+func (f *liveFix) verify(t *testing.T, d Deployment, devs ...uuid.UUID) {
+	t.Helper()
+	for _, dev := range devs {
+		f.exec(t, `update patch_targets set state = 'verified' where deployment_id = $1 and endpoint_id = $2`,
+			d.DeploymentID, dev.String())
+	}
+}
+
+// An empty ring after the first is skipped with an audit row naming it and
+// the deployment; a one-machine ring widens on that machine's one report.
+func TestFleetRingsSkipEmptyRingsAndAdvanceOnOneReport(t *testing.T) {
+	f := newLive(t)
+	ctx := context.Background()
+	pilot := f.device(t, "pilot", store.RingInternal, "")
+	pilot2 := f.device(t, "pilot2", store.RingInternal, "")
+	early := f.device(t, "early", store.RingEarly, "")
+	general := f.device(t, "general", store.RingGeneral, "")
+	for _, d := range []uuid.UUID{pilot, pilot2, early, general} {
+		f.sync(t, d, "KB0000001")
+	}
+	d := f.fleetDeployment(t)
+	f.verify(t, d, pilot, pilot2)
+	f.clock = f.clock.Add(61 * time.Minute)
+	if err := f.s.PromoteDeployments(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Pilot passed; the canary ring is empty, so the deployment went on to
+	// the early ring, whose one machine has not installed yet.
+	got, _, err := f.s.GetDeployment(ctx, f.tenant, d.DeploymentID)
+	if err != nil || got.CurrentRing != store.RingEarly {
+		t.Fatalf("after the pilot: ring %d (%v), want early", got.CurrentRing, err)
+	}
+	rows, err := f.db.ListAuditEntries(ctx, f.tenant, store.AuditFilter{Action: "deployment.ring_skipped"})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("deployment.ring_skipped rows = %d (%v), want 1", len(rows), err)
+	}
+	var detail map[string]any
+	if err := json.Unmarshal(rows[0].Detail, &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail["reason"] != rollout.SkippedNoDevices || detail["ring_name"] != rollout.RingName(store.RingCanary) ||
+		detail["deployment"] != "fleet" || rows[0].TargetID != d.DeploymentID {
+		t.Errorf("audit row = %s %v", rows[0].TargetID, detail)
+	}
+
+	// The early ring's one machine installs; after the soak that one report
+	// is enough. The broad ring is empty and skipped too, into general.
+	f.verify(t, d, early)
+	f.clock = f.clock.Add(61 * time.Minute)
+	if err := f.s.PromoteDeployments(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ = f.s.GetDeployment(ctx, f.tenant, d.DeploymentID); got.CurrentRing != store.RingGeneral {
+		t.Fatalf("after the early ring's one report: ring %d, want general", got.CurrentRing)
+	}
+	if rows, _ = f.db.ListAuditEntries(ctx, f.tenant, store.AuditFilter{Action: "deployment.ring_skipped"}); len(rows) != 2 {
+		t.Fatalf("deployment.ring_skipped rows = %d, want 2 (canary and broad)", len(rows))
+	}
+}
+
+// The first ring is unchanged: one machine reporting does not widen it.
+func TestFleetRingsOneMachinePilotStillWaits(t *testing.T) {
+	f := newLive(t)
+	ctx := context.Background()
+	pilot := f.device(t, "pilot", store.RingInternal, "")
+	canary := f.device(t, "canary", store.RingCanary, "")
+	for _, d := range []uuid.UUID{pilot, canary} {
+		f.sync(t, d, "KB0000001")
+	}
+	d := f.fleetDeployment(t)
+	f.verify(t, d, pilot)
+	f.clock = f.clock.Add(61 * time.Minute)
+	if err := f.s.PromoteDeployments(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := f.s.GetDeployment(ctx, f.tenant, d.DeploymentID)
+	if err != nil || got.CurrentRing != store.RingInternal || got.Promotion == nil || !got.Promotion.AwaitingDevices {
+		t.Fatalf("a one-machine pilot: ring %d %+v (%v)", got.CurrentRing, got.Promotion, err)
+	}
+}
+
+// Advance through every remaining ring: refused at the first ring, stopped
+// by a freeze at the ring it holds (and saying which), and otherwise taken
+// into the last ring in one action.
+func TestAdvanceThroughRingsStopsAtAFrozenRing(t *testing.T) {
+	f := newLive(t)
+	ctx := context.Background()
+	var devs []uuid.UUID
+	for i, ring := range []int{store.RingInternal, store.RingInternal, store.RingCanary, store.RingEarly, store.RingGeneral} {
+		devs = append(devs, f.device(t, fmt.Sprintf("dev-%d", i), ring, ""))
+	}
+	for _, dev := range devs {
+		f.sync(t, dev, "KB0000001")
+	}
+	d := f.fleetDeployment(t)
+	if _, _, err := f.s.AdvanceThroughRings(ctx, f.tenant, "user:alice", d.DeploymentID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("at the first ring: %v", err)
+	}
+	if _, err := f.s.DeploymentAction(ctx, f.tenant, "user:alice", d.DeploymentID, "advance", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	until := f.clock.Add(48 * time.Hour)
+	w := store.DefaultRolloutWindow()
+	w.FreezeUntil, w.FreezeReason = &until, "quarter-end close"
+	if err := f.db.SetRolloutWindow(ctx, f.tenant, w, nil); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := f.s.AdvanceThroughRings(ctx, f.tenant, "user:alice", d.DeploymentID)
+	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), rollout.RingName(store.RingCanary)) ||
+		!strings.Contains(err.Error(), "frozen") {
+		t.Fatalf("during a freeze: %v", err)
+	}
+	if got, _, _ := f.s.GetDeployment(ctx, f.tenant, d.DeploymentID); got.CurrentRing != store.RingCanary {
+		t.Fatalf("a frozen walk moved the deployment to ring %d", got.CurrentRing)
+	}
+
+	if err := f.db.SetRolloutWindow(ctx, f.tenant, store.DefaultRolloutWindow(), nil); err != nil {
+		t.Fatal(err)
+	}
+	walk, got, err := f.s.AdvanceThroughRings(ctx, f.tenant, "user:alice", d.DeploymentID)
+	if err != nil || walk.Stopped || got.CurrentRing != store.RingGeneral || len(walk.Steps) != 3 {
+		t.Fatalf("walk = %+v ring %d (%v)", walk, got.CurrentRing, err)
+	}
+	if n := len(must(f.db.ListAuditEntries(ctx, f.tenant, store.AuditFilter{Action: "deployment.advanced_through_rings"}))); n != 1 {
+		t.Fatalf("deployment.advanced_through_rings rows = %d, want 1", n)
+	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

@@ -3,6 +3,7 @@ package rollout_test
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -1121,5 +1122,179 @@ func TestAnEmergencyRolloutIgnoresTheWindow(t *testing.T) {
 	}
 	if !a.Promote || a.OutsideWindow {
 		t.Errorf("emergency in a closed window: promote %v outside %v (%s)", a.Promote, a.OutsideWindow, a.Reason)
+	}
+}
+
+// --- Rings after the pilot -------------------------------------------------
+
+// atRing moves the tenant's rollout to ring (without judging anything) and
+// returns it as the promoter would read it.
+func (h *harness) atRing(t *testing.T, ring int16) store.Rollout {
+	t.Helper()
+	ctx := context.Background()
+	rl, err := h.db.ActiveRollout(ctx, h.tenant.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rl.Ring < ring {
+		if _, err := h.db.AdvanceRollout(ctx, h.tenant.ID, rl.ID, rl.Ring, h.now); err != nil {
+			t.Fatalf("advance from %d: %v", rl.Ring, err)
+		}
+		if rl, err = h.db.RolloutByID(ctx, h.tenant.ID, rl.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return rl
+}
+
+// A ring after the pilot with no devices in it is skipped at once, no soak
+// and no person, and the skip is in the audit log naming the ring and the
+// rollout.
+func TestAnEmptyLaterRingIsSkippedAndAudited(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	record := h.publish(t)
+	rl := h.atRing(t, store.RingCanary)
+	h.device(t, "early-1", store.RingEarly) // the next ring is not empty
+
+	a, err := h.svc.Promote(ctx, rl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Promote || !a.Skipped || a.AwaitingDevices {
+		t.Fatalf("an empty canary ring: %+v", a)
+	}
+	after, err := h.db.RolloutByID(ctx, h.tenant.ID, rl.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Ring != store.RingEarly || after.Status != "rolling" {
+		t.Fatalf("rollout is %s at ring %d, want rolling at early", after.Status, after.Ring)
+	}
+	rows, err := h.db.ListAuditEntries(ctx, h.tenant.ID, store.AuditFilter{Action: "rollout.ring_skipped"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("rollout.ring_skipped rows = %d, want 1", len(rows))
+	}
+	var detail map[string]any
+	if err := json.Unmarshal(rows[0].Detail, &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail["reason"] != rollout.SkippedNoDevices || detail["ring_name"] != rollout.RingName(store.RingCanary) ||
+		detail["rollout_id"] != rl.ID.String() || detail["bundle_version"] != float64(record.Version) ||
+		rows[0].TargetID != rl.ID.String() {
+		t.Errorf("audit row = %s %s %v", rows[0].TargetType, rows[0].TargetID, detail)
+	}
+
+	// The early ring has a device that has not reported: it soaks and waits.
+	a, err = h.svc.Promote(ctx, after)
+	if err != nil || a.Promote || a.Skipped {
+		t.Fatalf("a non-empty early ring: %+v %v", a, err)
+	}
+}
+
+// A ring after the pilot needs only as many reports as it has devices: a
+// one-device ring widens on its own once that device has reported.
+func TestAOneDeviceLaterRingAdvancesOnOneReport(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	record := h.publish(t)
+	rl := h.atRing(t, store.RingCanary)
+	only := h.device(t, "canary-1", store.RingCanary)
+	h.now = h.now.Add(rollout.Soak + time.Minute)
+
+	a, err := h.svc.Assess(ctx, rl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Promote || !a.AwaitingDevices || a.ReportingNeeded != 1 {
+		t.Fatalf("one silent device: %+v", a)
+	}
+	h.heartbeat(t, only, record.Version, store.DeviceHealth{})
+	if a, err = h.svc.Promote(ctx, rl); err != nil || !a.Promote || a.AwaitingDevices {
+		t.Fatalf("one reporting device: %+v %v", a, err)
+	}
+	after, err := h.db.RolloutByID(ctx, h.tenant.ID, rl.ID)
+	if err != nil || after.Ring != store.RingEarly {
+		t.Fatalf("rollout at ring %d (%v), want early", after.Ring, err)
+	}
+}
+
+// The pilot ring is unchanged: one device, even reporting, is not enough.
+func TestAOneDevicePilotRingStillWaits(t *testing.T) {
+	h := newHarness(t)
+	record := h.publish(t)
+	h.heartbeat(t, h.device(t, "pilot-1", store.RingInternal), record.Version, store.DeviceHealth{})
+	h.now = h.now.Add(rollout.Soak + time.Minute)
+	a := h.assess(t)
+	if a.Promote || !a.AwaitingDevices || a.Skipped || a.ReportingNeeded != rollout.MinReportingForAutoPromote {
+		t.Fatalf("a one-device pilot ring: %+v", a)
+	}
+}
+
+// Promote through every remaining ring: from the canary ring to general in
+// one action, past unsoaked and empty rings; refused at the pilot.
+func TestPromoteThroughRingsWalksToTheLastRing(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.publish(t)
+	rl := h.atRing(t, store.RingInternal)
+	if _, _, err := h.svc.PromoteThroughRings(ctx, h.tenant.ID, rl.ID); !errors.Is(err, rollout.ErrPilotNotPassed) {
+		t.Fatalf("at the pilot ring: %v", err)
+	}
+	rl = h.atRing(t, store.RingCanary)
+	walk, _, err := h.svc.PromoteThroughRings(ctx, h.tenant.ID, rl.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if walk.Stopped || walk.Ring != store.MaxRing || len(walk.Steps) != store.MaxRing-store.RingCanary {
+		t.Fatalf("walk = %+v", walk)
+	}
+	after, err := h.db.RolloutByID(ctx, h.tenant.ID, rl.ID)
+	if err != nil || after.Ring != store.MaxRing || after.Status != "rolling" {
+		t.Fatalf("rollout = %s at %d (%v), want rolling at general", after.Status, after.Ring, err)
+	}
+}
+
+// It stops at the first ring a freeze holds, and says which.
+func TestPromoteThroughRingsStopsAtAFrozenRing(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.publish(t)
+	rl := h.atRing(t, store.RingEarly)
+	until := h.now.Add(48 * time.Hour)
+	w := store.DefaultRolloutWindow()
+	w.FreezeUntil, w.FreezeReason = &until, "quarter-end close"
+	if err := h.db.SetRolloutWindow(ctx, h.tenant.ID, w, nil); err != nil {
+		t.Fatal(err)
+	}
+	walk, _, err := h.svc.PromoteThroughRings(ctx, h.tenant.ID, rl.ID)
+	if !errors.Is(err, rollout.ErrWalkBlocked) || !walk.Stopped || !walk.Frozen || len(walk.Steps) != 0 ||
+		!strings.Contains(walk.StopReason, rollout.RingName(store.RingEarly)) ||
+		!strings.Contains(walk.StopReason, "quarter-end close") {
+		t.Fatalf("walk during a freeze = %+v, %v", walk, err)
+	}
+	after, err := h.db.RolloutByID(ctx, h.tenant.ID, rl.ID)
+	if err != nil || after.Ring != store.RingEarly {
+		t.Fatalf("rollout at ring %d (%v), want still at early", after.Ring, err)
+	}
+}
+
+// And at the first ring whose health check fails, even before its soak.
+func TestPromoteThroughRingsStopsAtAnUnhealthyRing(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	record := h.publish(t)
+	rl := h.atRing(t, store.RingCanary)
+	for i := range 3 {
+		h.heartbeat(t, h.device(t, fmt.Sprintf("canary-%d", i), store.RingCanary), record.Version,
+			store.DeviceHealth{Crashes: 2})
+	}
+	walk, _, err := h.svc.PromoteThroughRings(ctx, h.tenant.ID, rl.ID)
+	if !errors.Is(err, rollout.ErrWalkBlocked) || !strings.Contains(walk.StopReason, "crashed") ||
+		!strings.Contains(walk.StopReason, rollout.RingName(store.RingCanary)) {
+		t.Fatalf("walk over a crashing ring = %+v, %v", walk, err)
 	}
 }

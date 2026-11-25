@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -743,6 +744,17 @@ func (s *Service) evaluate(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, i
 			return err
 		}
 		if p.Promote {
+			if p.Skipped {
+				// The record that nothing soaked here: no machine in the
+				// ring needed the patch.
+				if err := s.audit(ctx, tx, tenantID, ev{Actor: rollout.SkippedBy, Action: "deployment.ring_skipped",
+					ObjectType: "deployment", ObjectID: d.DeploymentID, PackageID: d.PackageID,
+					Details: map[string]any{"reason": rollout.SkippedNoDevices, "ring": d.CurrentRing,
+						"ring_name": d.Rings[d.CurrentRing].Name, "deployment": d.Name,
+						"machines_in_ring": total, "not_needing_patch": skipped}}); err != nil {
+					return err
+				}
+			}
 			return s.autoAdvance(ctx, tx, tenantID, d)
 		}
 		return nil

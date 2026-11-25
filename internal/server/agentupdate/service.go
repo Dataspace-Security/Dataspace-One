@@ -139,10 +139,16 @@ type Assessment struct {
 	// rollout.MinReportingForAutoPromote of its devices reported running the
 	// version, so it does not widen on its own. A person promotes it by hand
 	// (PromoteByHand), or more devices report.
-	AwaitingDevices bool       `json:"awaiting_devices"`
-	OutsideWindow   bool       `json:"outside_window,omitempty"`
-	Frozen          bool       `json:"frozen,omitempty"`
-	WindowOpensAt   *time.Time `json:"window_opens_at,omitempty"`
+	AwaitingDevices bool `json:"awaiting_devices"`
+	// ReportingNeeded is the ring's reporting floor (rollout.ReportingFloor).
+	ReportingNeeded int `json:"reporting_needed"`
+	// Skipped: a ring after the pilot with no devices in it, passed without
+	// a soak (Promote is set; the window and a cautious speed still apply).
+	// The promoter records the skip in the audit log.
+	Skipped       bool       `json:"skipped,omitempty"`
+	OutsideWindow bool       `json:"outside_window,omitempty"`
+	Frozen        bool       `json:"frozen,omitempty"`
+	WindowOpensAt *time.Time `json:"window_opens_at,omitempty"`
 	// Reason is written for the operator reading it.
 	Reason string `json:"reason"`
 }
@@ -215,29 +221,32 @@ func (s *Service) Assess(ctx context.Context, u store.AgentUpdateRollout) (Asses
 		a.Reason = why
 		return a, nil
 	}
+	// Devices that went quiet restarting into the version are counted even
+	// once quarantined (Silent), so a ring is empty only with neither.
+	floor, skip := rollout.ReportingFloor(u.Ring == store.RingInternal, max(h.Devices, h.Silent))
+	a.ReportingNeeded = floor
 	switch {
+	case skip:
+		// A ring after the pilot with no devices: nothing to soak and nobody
+		// to report, so it is skipped (the pilot ring never is).
+		a.Soaked, a.Promote, a.Skipped = true, true, true
+		a.Reason = fmt.Sprintf("no devices in the %s ring, so there is nothing to soak", rollout.RingName(u.Ring))
 	case !a.Soaked:
 		a.Reason = fmt.Sprintf("soaking for another %s", (soak - now.Sub(u.RingEnteredAt)).Round(time.Minute))
 		return a, nil
-	case u.Speed != rollout.SpeedEmergency && h.Reporting < rollout.MinReportingForAutoPromote:
+	case u.Speed != rollout.SpeedEmergency && h.Reporting < floor:
 		// The policy rollout's reporting floor: a ring widens on its own
-		// only once two or more of its devices have checked in running
-		// the version since the update entered it. An empty ring used to
+		// only once its floor (two, or every device of a smaller later
+		// ring) of its devices have checked in running the version since
+		// the update entered it. An empty ring used to
 		// pass at once, so the first update reached the whole fleet with
 		// no pilot at all. Emergency speed is exempt, as for a policy
 		// publish. A device that lands later in a ring the update has
 		// passed is still offered it (AgentUpdateCheckIn offers whatever
 		// has reached the device's ring).
 		a.AwaitingDevices = true
-		if h.Devices == 0 {
-			a.Reason = fmt.Sprintf("no devices in the %s ring, so it will not advance on its own; "+
-				"it needs %d or more reporting devices, or a manual promote",
-				rollout.RingName(u.Ring), rollout.MinReportingForAutoPromote)
-		} else {
-			a.Reason = fmt.Sprintf("%d device(s) in the %s ring have reported running %s; "+
-				"it needs %d or more to advance on its own, or a manual promote",
-				h.Reporting, rollout.RingName(u.Ring), u.Version, rollout.MinReportingForAutoPromote)
-		}
+		a.Reason = rollout.AwaitingDevicesReason(rollout.RingName(u.Ring), h.Devices, h.Reporting, floor,
+			"device", "running "+u.Version, "manual promote")
 		return a, nil
 	case h.Taken() < MinTaken:
 		a.Promote = true
@@ -398,13 +407,96 @@ func (s *Service) Promote(ctx context.Context, u store.AgentUpdateRollout) (Asse
 	// promoter on another replica may have widened the row since; the advance
 	// then refuses and its evidence, not this late one's, is what the ring now
 	// rests on.
-	if _, err := s.db.AdvanceAgentUpdate(ctx, u.TenantID, u.ID, u.Ring, s.now()); err != nil {
+	to, err := s.db.AdvanceAgentUpdate(ctx, u.TenantID, u.ID, u.Ring, s.now())
+	if err != nil {
 		if errors.Is(err, store.ErrStaleAgentUpdate) {
 			return a, nil
 		}
 		return a, fmt.Errorf("agentupdate: advance: %w", err)
 	}
+	if a.Skipped {
+		if err := s.auditSkip(ctx, u, to); err != nil {
+			return a, fmt.Errorf("agentupdate: audit skipped ring: %w", err)
+		}
+	}
 	return a, nil
+}
+
+// auditSkip records a ring the promoter skipped because no device is in it.
+func (s *Service) auditSkip(ctx context.Context, u store.AgentUpdateRollout, to int16) error {
+	detail, err := json.Marshal(map[string]any{
+		"reason":     rollout.SkippedNoDevices,
+		"ring":       u.Ring,
+		"ring_name":  rollout.RingName(u.Ring),
+		"to_ring":    to,
+		"rollout_id": u.ID.String(),
+		"version":    u.Version,
+	})
+	if err != nil {
+		return err
+	}
+	_, err = s.db.AppendAudit(ctx, store.AuditEntry{
+		TenantID: u.TenantID, OccurredAt: s.now(), ActorEmail: rollout.SkippedBy,
+		Action: "agent_update.ring_skipped", TargetType: "agent_update", TargetID: u.ID.String(),
+		Detail: detail,
+	})
+	return err
+}
+
+// PromoteThroughRings widens a rolling update ring by ring through every
+// remaining ring, up to and into the general ring, where it soaks and
+// completes as usual. Like PromoteByHand, an unfinished soak, too few
+// reporting devices and a cautious speed do not stop it; it stops at the
+// first ring where the promotion window is frozen or closed or the ring
+// fails its health check, and says which. There is no force: overriding a
+// failed check or a freeze is a per-ring promote.
+//
+// Only after the pilot ring has passed (rollout.ErrPilotNotPassed).
+func (s *Service) PromoteThroughRings(ctx context.Context, tenantID, id uuid.UUID) (rollout.Walk, store.AgentUpdateRollout, error) {
+	u, err := s.db.AgentUpdateByID(ctx, tenantID, id)
+	if err != nil {
+		return rollout.Walk{}, u, err
+	}
+	if u.Status != "rolling" {
+		return rollout.Walk{}, u, store.ErrNoAgentUpdate
+	}
+	if u.Ring <= store.RingInternal {
+		return rollout.Walk{}, u, rollout.ErrPilotNotPassed
+	}
+	if u.Ring >= store.MaxRing {
+		return rollout.Walk{}, u, rollout.ErrAtLastRing
+	}
+	walk := rollout.Walk{FromRing: int(u.Ring), Ring: int(u.Ring), RingName: rollout.RingName(u.Ring)}
+	for u.Ring < store.MaxRing {
+		now := s.now()
+		w, err := s.db.GetRolloutWindow(ctx, tenantID)
+		if err != nil {
+			return walk, u, fmt.Errorf("agentupdate: read promotion window: %w", err)
+		}
+		if why, frozen := rollout.WindowStop(w, now); why != "" {
+			walk.Stop(rollout.RingName(u.Ring), why, frozen)
+			break
+		}
+		a, err := s.Assess(ctx, u)
+		if err != nil {
+			return walk, u, err
+		}
+		if a.Unhealthy {
+			walk.Stop(rollout.RingName(u.Ring), a.Reason, false)
+			break
+		}
+		ring, err := s.db.AdvanceAgentUpdate(ctx, tenantID, id, u.Ring, now)
+		if err != nil {
+			if len(walk.Steps) > 0 && errors.Is(err, store.ErrStaleAgentUpdate) {
+				walk.Stop(rollout.RingName(u.Ring), "the update moved on while this was being done", false)
+				break
+			}
+			return walk, u, err
+		}
+		walk.Step(int(u.Ring), int(ring), rollout.RingName(u.Ring), rollout.RingName(ring))
+		u.Ring, u.RingEnteredAt = ring, now
+	}
+	return walk, u, walk.Err()
 }
 
 // PromoteByHand widens a rolling update now. Not soaked, outside the window,

@@ -5,7 +5,7 @@ import { Notice } from "./ui";
 
 /** The one-sentence tooltip on "Promote now" (the console tooltip rule). */
 export const PROMOTE_NOW_HINT =
-  "Moves this rollout to the next ring now instead of waiting for two devices to report, and the promote is recorded in the audit log.";
+  "Moves this rollout to the next ring now instead of waiting for its devices to report, and the promote is recorded in the audit log.";
 
 /**
  * A soaked ring with fewer than two devices reporting on the bundle: the
@@ -15,18 +15,20 @@ export const PROMOTE_NOW_HINT =
  */
 export function RingAwaitingDevices({
   ringName,
+  reportingNeeded,
   canPromote,
   busy,
   onPromote,
 }: {
   ringName: string;
+  reportingNeeded?: number;
   canPromote: boolean;
   busy: boolean;
   onPromote: () => void;
 }) {
   return (
     <div>
-      <Notice tone="warning">{awaitingDevicesText(ringName)}</Notice>
+      <Notice tone="warning">{awaitingDevicesText(ringName, reportingNeeded)}</Notice>
       {canPromote ? (
         <div className="rollout-actions" style={{ marginBottom: 12 }}>
           <Hint text={PROMOTE_NOW_HINT}>

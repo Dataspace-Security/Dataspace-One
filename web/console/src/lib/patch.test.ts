@@ -165,6 +165,15 @@ describe("rolloutActions", () => {
     ]);
   });
 
+  it("offers advance through all remaining rings once the first ring passed", () => {
+    expect(names({ state: "active", current_ring: 1, rings })).toEqual([
+      "pause",
+      "advance",
+      "advance-all",
+      "cancel",
+    ]);
+  });
+
   it("stops offering advance on the last ring", () => {
     expect(names({ state: "active", current_ring: 2, rings })).toEqual([
       "pause",
