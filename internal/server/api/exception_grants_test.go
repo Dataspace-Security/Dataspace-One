@@ -300,3 +300,63 @@ func TestAnOfflineCodeVerifiesOnlyOnItsDeviceAndIsNeverAudited(t *testing.T) {
 		t.Errorf("sealed key does not open: %v", err)
 	}
 }
+
+// A week's offline code is the same decision as approving a week's
+// exception, so it asks for step-up the same way; a day's never.
+func TestAWeeksOfflineCodeAsksForStepUp(t *testing.T) {
+	f := newFixture(t)
+	pid, _ := f.policy(t, "No source code to USB", true)
+	path := "/api/v1/devices/" + f.firstDevice(t).String() + "/exception-code"
+	week := map[string]any{"policy_id": pid, "duration": "1w", "reason": "a week at the client site, no network"}
+	day := map[string]any{"policy_id": pid, "duration": "1d", "reason": "a day at the client site, no network"}
+	grants := func() int {
+		var n int
+		if err := f.env.AdminConn(t).QueryRow(context.Background(),
+			`select count(*) from exception_grants where tenant_id = $1`, f.tenantA.ID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	cookie := f.signIn(t, "token-a")
+
+	// No factor proven: refused, and no code drawn.
+	rec := f.idReq(t, http.MethodPost, path, cookie, week, reason(goodReason))
+	got := decode(t, rec.Body)
+	if rec.Code != http.StatusForbidden || got["code"] != "step_up_required" || got["action"] != "exception.code_long" {
+		t.Fatalf("a week without a factor = %d %v", rec.Code, got)
+	}
+	if n := grants(); n != 0 {
+		t.Errorf("a refused code left %d grants", n)
+	}
+	if rows := f.auditActions(t, f.tenantA.ID, "exception.code.generate"); len(rows) != 0 {
+		t.Errorf("a refused code was audited as issued: %d rows", len(rows))
+	}
+
+	// A day's code needs none.
+	if rec := f.idReq(t, http.MethodPost, path, cookie, day, nil); rec.Code != http.StatusOK {
+		t.Fatalf("a day's code = %d %s", rec.Code, rec.Body)
+	}
+	if n := grants(); n != 1 {
+		t.Errorf("grants after a day's code = %d, want 1", n)
+	}
+
+	// A fresh factor and a reason: the week's code is issued, the step-up on
+	// its audit row.
+	f.enrolTOTP(t, cookie)
+	if rec := f.idReq(t, http.MethodPost, path, cookie, week, nil); errorCode(t, rec) != "step_up_required" {
+		t.Errorf("a week with a fresh factor and no reason = %d %s", rec.Code, rec.Body)
+	}
+	if rec := f.idReq(t, http.MethodPost, path, cookie, week, reason(goodReason)); rec.Code != http.StatusOK {
+		t.Fatalf("a week with step-up = %d %s", rec.Code, rec.Body)
+	}
+	if n := grants(); n != 2 {
+		t.Errorf("grants after the week's code = %d, want 2", n)
+	}
+	d := f.auditDetails(t, "exception.code.generate")
+	if len(d) != 2 || !strings.Contains(d[1], `"step_up"`) || !strings.Contains(d[1], goodReason) {
+		t.Errorf("exception.code.generate audit = %v, want the step-up on the week's row", d)
+	}
+	if got := f.auditDetails(t, "stepup.authorise"); len(got) != 1 || !strings.Contains(got[0], "exception.code_long") {
+		t.Errorf("stepup.authorise = %v", got)
+	}
+}
