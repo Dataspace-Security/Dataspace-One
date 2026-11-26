@@ -132,6 +132,11 @@ func FormatCEF(host string, e store.Event) string {
 	// triages on before any other.
 	ext.str("dsDestination", e.DestinationKind)
 	ext.str("dsDestinationDetail", e.DestinationDetail)
+	// The sending mailbox the Outlook add-in claimed, and nothing verified.
+	// Its own key, never `suser`: an add-in event that only names a claimed
+	// mailbox has an empty actor_user, so `suser` is absent here and the
+	// address is not read as who sent the message.
+	ext.str("dsUnverifiedMailbox", e.UnverifiedMailbox)
 	// The device model, for removable media. Sent even when the serial is empty:
 	// the serial descriptor is optional on USB and for those devices this is the
 	// only identity the event has.

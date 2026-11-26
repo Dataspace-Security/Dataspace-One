@@ -182,9 +182,14 @@ type sentinelEvent struct {
 	Datasets          json.RawMessage `json:"Datasets,omitempty"`
 	DestinationKind   string          `json:"DestinationKind,omitempty"`
 	DestinationDetail string          `json:"DestinationDetail,omitempty"`
-	SourceHost        string          `json:"SourceHost"`
-	Vendor            string          `json:"Vendor"`
-	Product           string          `json:"Product"`
+	// The sending mailbox the Outlook add-in claimed and nothing verified.
+	// Its own column beside ActorUser, which an add-in event leaves empty:
+	// an event that only names a claimed mailbox must not surface that
+	// address as who did it.
+	UnverifiedMailbox string `json:"UnverifiedMailbox,omitempty"`
+	SourceHost        string `json:"SourceHost"`
+	Vendor            string `json:"Vendor"`
+	Product           string `json:"Product"`
 }
 
 // sentinelIncident is one row of DSSOneIncidents_CL: an incident's state at
@@ -230,6 +235,7 @@ func (s *sentinelSink) Send(ctx context.Context, host string, events []store.Eve
 			ObjectPath: e.ObjectPath, Label: e.Label, Verdict: e.Verdict, Enforced: e.Enforced,
 			RiskScore: e.RiskScore, Severity: Severity(e.RiskScore), Detectors: det,
 			DestinationKind: e.DestinationKind, DestinationDetail: e.DestinationDetail,
+			UnverifiedMailbox: e.UnverifiedMailbox,
 			SourceHost: host, Vendor: Vendor, Product: Product,
 		}
 		if e.IncidentID != nil {

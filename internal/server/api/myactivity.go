@@ -38,7 +38,14 @@ import (
 // from the authenticated session, never a request parameter, so there is no
 // way to ask this endpoint for anyone else's history. That is the whole
 // difference between this and the ordinary event list -- same underlying
-// query (ListEvents' own Actor filter), a narrower audience.
+// query (ListEvents), a narrower audience.
+//
+// The match is on the caller's email as either side: an event that names
+// them as its actor_user, and an event whose claimed, unverified mailbox
+// addresses them (the Outlook add-in records the mailbox the caller's own
+// mailbox claimed, with nothing verified). The claimed side still shows
+// unverified, not as the user -- the endpoint finds both, the page labels
+// each.
 func (s *Server) handleMyEvents(w http.ResponseWriter, r *http.Request) {
 	p, err := tenancy.FromContext(r.Context())
 	if err != nil {
@@ -47,8 +54,8 @@ func (s *Server) handleMyEvents(w http.ResponseWriter, r *http.Request) {
 	}
 
 	filter := store.EventFilter{
-		Actor: p.Email,
-		Limit: store.EventPageSize(queryLimit(r)),
+		SelfActor: p.Email,
+		Limit:     store.EventPageSize(queryLimit(r)),
 	}
 	if raw := r.URL.Query().Get("before"); raw != "" {
 		t, perr := time.Parse(time.RFC3339Nano, raw)
