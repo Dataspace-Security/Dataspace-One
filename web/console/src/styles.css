@@ -322,6 +322,9 @@ h3 {
 .sidebar-footer-who .muted {
   text-transform: capitalize;
   font-size: 12px;
+  /* The role line sits on --hover (= --muted) for the current page and on
+     hover: --muted-foreground there is 4.34:1, below AA. */
+  color: var(--foreground-secondary);
 }
 
 .avatar {
@@ -4236,6 +4239,10 @@ tr[aria-selected="true"] td {
 .needs-row:hover {
   background: var(--hover);
   color: inherit;
+}
+/* The row is drawn on --wash (= --muted); --muted-foreground is 4.34:1 there. */
+.needs-row .muted {
+  color: var(--foreground-secondary);
 }
 .needs-row .badge {
   justify-self: start;

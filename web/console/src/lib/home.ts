@@ -400,7 +400,7 @@ export function posture(input: {
       label: "Devices protected",
       percent: p,
       value:
-        fleet === 0 ? "None yet" : `${input.protected.protected} of ${fleet}`,
+        fleet === 0 ? "None yet" : `${input.protected.protected}`,
       sub:
         fleet === 0
           ? "Add your first device"
@@ -423,15 +423,15 @@ export function posture(input: {
       id: "devices",
       label: "Devices protected",
       percent: p,
-      value: live.length === 0 ? "None yet" : `${ok} of ${live.length}`,
+      value: live.length === 0 ? "None yet" : `${ok}`,
       sub:
         live.length === 0
           ? "Add your first device"
           : latest <= 0
             ? "Nothing published yet"
             : input.gapped
-              ? "reporting today, on the latest policies, no coverage gaps"
-              : "reporting today, on the latest policies",
+              ? `of ${live.length} in the fleet · reporting today, on the latest policies, no coverage gaps`
+              : `of ${live.length} in the fleet · reporting today, on the latest policies`,
       href: live.length === 0 ? "/devices/add" : "/devices",
       tone: live.length === 0 ? "neutral" : toneFor(p),
     });
