@@ -56,12 +56,14 @@ Generating an offline exception code for a week now asks for step-up, the same
 as approving an exception for a week. Codes for an hour or a day do not.
 
 ### [security] Weakening a policy by import or edit asks for step-up
-A policies-as-code apply now asks for step-up when it prunes a policy, turns
-one off, moves one to a weaker stage or verdict, or narrows the match of a
-policy that is on (enabled, at Notify or Enforce). Editing a single policy that
-is on asks for step-up when it narrows the match: a detector, dataset,
-fingerprint, channel or destination taken out. Adding to a match, or an import
-that only adds or strengthens, asks for nothing.
+Weakening a policy that is on (enabled, at Notify or Enforce) now asks you to
+confirm with your second factor and say why, wherever it is done: switching it
+off from its row, moving it to a weaker stage from the Stage menu, saving it in
+the editor switched off, with a weaker verdict or with a narrower match (a
+detector, dataset, fingerprint, channel or destination taken out), or applying
+a policies-as-code file that does any of these. A policies-as-code apply that
+prunes policies asks too. Creating a policy, strengthening one, or editing one
+that is switched off or in Simulate asks for nothing.
 Link: /policies | Review your policies
 
 ### [feature] "Open an incident" decides whether a match opens an incident
