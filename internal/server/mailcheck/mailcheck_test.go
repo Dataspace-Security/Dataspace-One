@@ -110,8 +110,8 @@ func TestAnExternalRecipientRuleBlocksAndRecords(t *testing.T) {
 		t.Fatalf("recorded = %v, events = %d", got.Recorded, len(rec.events))
 	}
 	ev := rec.events[0]
-	if ev.Channel != "email" || ev.Operation != "send" || ev.Actor.User != "Asha@Bank.example" {
-		t.Errorf("event = %s/%s by %q", ev.Channel, ev.Operation, ev.Actor.User)
+	if ev.Channel != "email" || ev.Operation != "send" {
+		t.Errorf("event = %s/%s", ev.Channel, ev.Operation)
 	}
 	if ev.Destination.Kind != "external" || ev.Destination.Domain != "partner.example" {
 		t.Errorf("destination = %+v", ev.Destination)
@@ -126,6 +126,39 @@ func TestAnExternalRecipientRuleBlocksAndRecords(t *testing.T) {
 	raw, _ := json.Marshal(ev)
 	if strings.Contains(string(raw), "ABCPE1234F") || strings.Contains(string(raw), "KYC") {
 		t.Errorf("the event carries message content: %s", raw)
+	}
+}
+
+// The add-in's token is in every mailbox's manifest, so the mailbox it posts
+// is whatever the caller chose. A check naming somebody else's mailbox is
+// still answered, but the recorded event names nobody: the claim sits beside
+// it as an unverified mailbox, so no incident can be opened against the
+// person it names.
+func TestAForgedMailboxIsNotTheEventsUser(t *testing.T) {
+	s, rec, who := service(t, rule("ext", policy.Block, "external"))
+	got, err := s.Check(context.Background(), who, Request{
+		Mailbox: "ceo@bank.example", Body: pan, Recipients: []string{"gmail.com"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The verdict is still the add-in's to act on.
+	if got.Allow || got.Verdict != VerdictBlock || !got.Recorded {
+		t.Fatalf("got %+v", got)
+	}
+	if len(rec.events) != 1 {
+		t.Fatalf("events = %d", len(rec.events))
+	}
+	a := rec.events[0].Actor
+	if a.User != "" || a.SID != "" {
+		t.Errorf("the claimed mailbox became the actor: %+v", a)
+	}
+	if a.UnverifiedMailbox != "ceo@bank.example" {
+		t.Errorf("unverified mailbox = %q", a.UnverifiedMailbox)
+	}
+	raw, _ := json.Marshal(rec.events[0])
+	if !strings.Contains(string(raw), `"user":""`) || !strings.Contains(string(raw), `"unverified_mailbox":"ceo@bank.example"`) {
+		t.Errorf("wire actor = %s", raw)
 	}
 }
 

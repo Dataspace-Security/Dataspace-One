@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -375,15 +376,23 @@ func (db *DB) findMailCheckEvents(ctx context.Context, tenantID uuid.UUID, ident
 	if err != nil {
 		return fmt.Errorf("find mail check device: %w", err)
 	}
+	// Older events name the mailbox as their user; newer ones carry it as an
+	// unverified mailbox and no user (0125). Both are the person's address,
+	// so both are in the export.
 	for _, d := range devices {
 		device := d
-		events, err := db.ListEvents(ctx, tenantID, EventFilter{Actor: identifier, DeviceID: &device, Limit: subjectPageSize})
-		if err != nil {
-			return fmt.Errorf("find mail check events: %w", err)
-		}
-		rec.MailCheckEvents = append(rec.MailCheckEvents, events...)
-		if len(events) == subjectPageSize {
-			rec.Truncated = append(rec.Truncated, "mail_check_events")
+		for _, f := range []EventFilter{
+			{Actor: identifier, DeviceID: &device, Limit: subjectPageSize},
+			{UnverifiedMailbox: identifier, DeviceID: &device, Limit: subjectPageSize},
+		} {
+			events, err := db.ListEvents(ctx, tenantID, f)
+			if err != nil {
+				return fmt.Errorf("find mail check events: %w", err)
+			}
+			rec.MailCheckEvents = append(rec.MailCheckEvents, events...)
+			if len(events) == subjectPageSize && !slices.Contains(rec.Truncated, "mail_check_events") {
+				rec.Truncated = append(rec.Truncated, "mail_check_events")
+			}
 		}
 	}
 	return nil
