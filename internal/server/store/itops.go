@@ -149,6 +149,10 @@ type DeviceIsolation struct {
 	ReleaseMethod    string          `json:"release_method,omitempty"`
 	ReleaseCodes     int             `json:"release_codes_issued"`
 	LastError        string          `json:"last_error,omitempty"`
+	// ControlPathScope is who on the device can still reach the control
+	// plane and its proxy, as the device reported it
+	// (protocol.IsolationScope); empty when it has not said.
+	ControlPathScope string `json:"control_path_scope,omitempty"`
 }
 
 // Open reports whether the isolation is still in force.
@@ -160,7 +164,7 @@ const isolationColumns = `
 	i.id, i.device_id, i.status, i.reason, i.requested_by, coalesce(rq.email, ''), i.requested_at,
 	i.expires_at, i.allow, i.allow_dns, i.applied_at, coalesce(i.backend, ''), i.released_at,
 	i.released_by, coalesce(rl.email, ''), coalesce(i.release_reason, ''), coalesce(i.release_method, ''),
-	i.release_codes_issued, coalesce(i.last_error, '')`
+	i.release_codes_issued, coalesce(i.last_error, ''), coalesce(i.control_path_scope, '')`
 
 const isolationFrom = `
 	from device_isolations i
@@ -171,7 +175,8 @@ func scanIsolation(row pgx.Row) (DeviceIsolation, error) {
 	var i DeviceIsolation
 	err := row.Scan(&i.ID, &i.DeviceID, &i.Status, &i.Reason, &i.RequestedBy, &i.RequestedByEmail,
 		&i.RequestedAt, &i.ExpiresAt, &i.Allow, &i.AllowDNS, &i.AppliedAt, &i.Backend, &i.ReleasedAt,
-		&i.ReleasedBy, &i.ReleasedByEmail, &i.ReleaseReason, &i.ReleaseMethod, &i.ReleaseCodes, &i.LastError)
+		&i.ReleasedBy, &i.ReleasedByEmail, &i.ReleaseReason, &i.ReleaseMethod, &i.ReleaseCodes, &i.LastError,
+		&i.ControlPathScope)
 	return i, err
 }
 
@@ -407,6 +412,9 @@ type IsolationReportInput struct {
 	At          time.Time
 	Backend     string
 	Error       string
+	// ControlPathScope is one of protocol.IsolationScope's values, or empty
+	// (unknown; the stored value is left as it was).
+	ControlPathScope string
 }
 
 // RecordIsolationReport applies a device's report to its own isolation.
@@ -423,15 +431,18 @@ func (db *DB) RecordIsolationReport(ctx context.Context, tenantID, deviceID uuid
 			tag, err = tx.Exec(ctx, `
 				update device_isolations
 				set status = 'active', applied_at = coalesce(applied_at, $4), backend = nullif($5, ''),
-				    last_error = nullif(left($6, 1000), ''), updated_at = now()
+				    last_error = nullif(left($6, 1000), ''),
+				    control_path_scope = coalesce(nullif($7, ''), control_path_scope), updated_at = now()
 				where tenant_id = $1 and device_id = $2 and id = $3 and status = 'pending'`,
-				tenantID, deviceID, in.IsolationID, in.At, in.Backend, in.Error)
+				tenantID, deviceID, in.IsolationID, in.At, in.Backend, in.Error, in.ControlPathScope)
 			if err == nil && tag.RowsAffected() == 0 {
-				// Re-applied after a restart: keep the backend current.
+				// Re-applied after a restart, or the scope moved: keep the
+				// backend and the scope current.
 				_, err = tx.Exec(ctx, `
-					update device_isolations set backend = coalesce(nullif($4, ''), backend)
+					update device_isolations set backend = coalesce(nullif($4, ''), backend),
+					    control_path_scope = coalesce(nullif($5, ''), control_path_scope)
 					where tenant_id = $1 and device_id = $2 and id = $3 and status = 'active'`,
-					tenantID, deviceID, in.IsolationID, in.Backend)
+					tenantID, deviceID, in.IsolationID, in.Backend, in.ControlPathScope)
 			}
 		case "failed":
 			tag, err = tx.Exec(ctx, `

@@ -85,6 +85,7 @@ type nopBackend struct{ applied, removed int }
 func (b *nopBackend) Name() string                                { return "fake" }
 func (b *nopBackend) Apply(context.Context, isolation.Plan) error { b.applied++; return nil }
 func (b *nopBackend) Remove(context.Context) error                { b.removed++; return nil }
+func (b *nopBackend) Scope() string                               { return "agent" }
 
 const opsDevice = "0b6c1d2e-3f40-4a5b-8c7d-9e0f1a2b3c4d"
 

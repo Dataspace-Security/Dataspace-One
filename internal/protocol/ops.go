@@ -210,6 +210,39 @@ type IsolationReport struct {
 	// Backend names the mechanism: "nftables", "iptables", "windows-firewall", "pf".
 	Backend string `json:"backend,omitempty"`
 	Error   string `json:"error,omitempty"`
+	// ControlPathScope says which programs on the device the isolation
+	// still lets reach the control plane and the proxy the agent rides to
+	// it: one of the IsolationScope values. Sent with "applied"; empty from
+	// an agent that predates it.
+	ControlPathScope string `json:"control_path_scope,omitempty"`
+}
+
+// Who, on an isolated device, can still reach the control plane and the
+// proxy the agent rides to it. Anything wider than IsolationScopeAgent is a
+// path out the isolation leaves open, and the console says so.
+const (
+	// IsolationScopeAgent: the agent's own service only (Linux, by its
+	// systemd cgroup).
+	IsolationScopeAgent = "agent"
+	// IsolationScopeRoot: any process running as root, the account the agent
+	// runs as (macOS always; Linux when the agent is not in a systemd
+	// service cgroup the firewall can match).
+	IsolationScopeRoot = "root"
+	// IsolationScopeAccount: any process running as the agent's account,
+	// which is not root.
+	IsolationScopeAccount = "account"
+	// IsolationScopeAll: every program on the device (Windows, whose
+	// firewall cannot exempt one program from a block rule).
+	IsolationScopeAll = "all"
+)
+
+// ValidIsolationScope reports whether s is one of the IsolationScope values.
+func ValidIsolationScope(s string) bool {
+	switch s {
+	case IsolationScopeAgent, IsolationScopeRoot, IsolationScopeAccount, IsolationScopeAll:
+		return true
+	}
+	return false
 }
 
 // IsolationCommandResult answers an isolate or release command.
@@ -219,6 +252,9 @@ type IsolationCommandResult struct {
 	Isolated    bool       `json:"isolated"`
 	Until       *time.Time `json:"until,omitempty"`
 	Backend     string     `json:"backend,omitempty"`
+	// ControlPathScope is IsolationReport.ControlPathScope for the order in
+	// force.
+	ControlPathScope string `json:"control_path_scope,omitempty"`
 }
 
 // RetrieveFilePayload asks the agent for one file an incident's event named.

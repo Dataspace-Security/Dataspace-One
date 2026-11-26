@@ -46,6 +46,11 @@ type Backend interface {
 	// Remove takes every isolation rule out. Removing rules that are not
 	// there is not an error.
 	Remove(ctx context.Context) error
+	// Scope says which programs the last successful Apply let reach the
+	// plan's AgentOnly destinations (the control plane and its proxy): one
+	// of the protocol.IsolationScope values. A backend that cannot single
+	// out the agent says so here rather than quietly opening them to all.
+	Scope() string
 }
 
 // ErrUnsupported means this operating system has no isolation backend.

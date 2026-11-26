@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // Windows: Windows Firewall (the Windows Filtering Platform underneath),
@@ -36,6 +38,19 @@ import (
 //   - The rules only work while Windows Firewall is on. Apply checks every
 //     profile and refuses, with a clear error, if one is off, rather than
 //     reporting a device isolated that is not.
+//   - The control plane and the proxy the agent rides to it are reachable by
+//     every program, not only the agent (Scope reports
+//     protocol.IsolationScopeAll, and the console shows it). A block rule
+//     cannot exempt one program: netsh's program= narrows a rule to a
+//     program, never to "all but" one. The other way round -- set the
+//     profiles' default outbound action to block and allow the agent's
+//     program -- does not deny other programs either: every enabled outbound
+//     allow rule already on the machine (Windows ships many, for its own
+//     services and for each Store app's network capability) admits its
+//     program past a default block, and it would mean changing, then
+//     restoring exactly, a setting the administrator owns. Scoping by
+//     program for real needs a WFP filter with a not-equal app-id
+//     condition, which netsh cannot write.
 //
 // Every rule carries the same name, WindowsRuleName. That name is the
 // dedicated group: netsh's "delete rule name=" takes out every rule bearing
@@ -51,6 +66,9 @@ const WindowsRuleName = "DSSONE-Isolation"
 type windowsBackend struct{ run Runner }
 
 func (b *windowsBackend) Name() string { return "windows-firewall" }
+
+// Scope is always every program: see the package note above.
+func (b *windowsBackend) Scope() string { return protocol.IsolationScopeAll }
 
 func (b *windowsBackend) Apply(ctx context.Context, plan Plan) error {
 	out, err := b.run(ctx, "netsh", []string{"advfirewall", "show", "allprofiles", "state"}, nil)

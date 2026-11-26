@@ -97,6 +97,11 @@ func (s *Server) handleIsolationReport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "unknown isolation state")
 		return
 	}
+	// An unknown scope is dropped rather than refused: the report is still
+	// what the device did, and the console shows the scope as not reported.
+	if !protocol.ValidIsolationScope(rep.ControlPathScope) {
+		rep.ControlPathScope = ""
+	}
 	at := rep.At.UTC()
 	if at.IsZero() || at.After(time.Now().Add(time.Hour)) {
 		at = time.Now().UTC()
@@ -104,6 +109,7 @@ func (s *Server) handleIsolationReport(w http.ResponseWriter, r *http.Request) {
 	iso, changed, err := s.db.RecordIsolationReport(r.Context(), device.TenantID, device.DeviceID, store.IsolationReportInput{
 		IsolationID: id, State: rep.State, Method: rep.Method, At: at,
 		Backend: clipString(rep.Backend, 40), Error: clipString(rep.Error, 1000),
+		ControlPathScope: rep.ControlPathScope,
 	})
 	if errors.Is(err, store.ErrNotIsolated) {
 		// Not this device's isolation, or long gone. Acknowledged, so the
@@ -132,6 +138,14 @@ func (s *Server) isolationReported(ctx context.Context, device tenancy.Device, i
 		title = host + " is isolated"
 		body = fmt.Sprintf("%s applied the isolation (%s) and stays cut off until %s.", host, iso.Backend,
 			iso.ExpiresAt.Format(time.RFC1123))
+		switch iso.ControlPathScope {
+		case protocol.IsolationScopeRoot:
+			body += " Any program running as root on it can still reach the control plane and its proxy."
+		case protocol.IsolationScopeAccount:
+			body += " Any program running as the agent's account on it can still reach the control plane and its proxy."
+		case protocol.IsolationScopeAll:
+			body += " Every program on it can still reach the control plane and its proxy: its firewall cannot limit them to the agent."
+		}
 	case protocol.IsolationStateFailed:
 		action = "device.isolation.failed"
 		title = host + " could not be isolated"
@@ -151,7 +165,7 @@ func (s *Server) isolationReported(ctx context.Context, device tenancy.Device, i
 	}
 	detail, _ := json.Marshal(map[string]any{
 		"isolation": iso.ID.String(), "hostname": host, "method": rep.Method,
-		"backend": iso.Backend, "error": iso.LastError,
+		"backend": iso.Backend, "error": iso.LastError, "control_path_scope": iso.ControlPathScope,
 	})
 	if _, err := s.db.AppendAudit(ctx, store.AuditEntry{
 		TenantID: device.TenantID, ActorEmail: "device:" + host, Action: action,
