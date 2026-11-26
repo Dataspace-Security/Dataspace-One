@@ -48,7 +48,7 @@ func TestConsoleAPIFailsClosedWhenStorageIsUnreachable(t *testing.T) {
 	// concurrently running test down with it. Same isolation
 	// TestIngestFailsClosedWhenStorageIsUnreachable already relies on.
 	unreachable, err := store.Open(context.Background(), store.Config{
-		AppURL: env.AppURL, SystemURL: env.SystemURL,
+		AppURL: env.AppURL, SystemURL: env.SystemURL, MaxConns: storetest.TestPoolCap(),
 	})
 	if err != nil {
 		t.Fatalf("open throwaway pool: %v", err)
