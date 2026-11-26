@@ -22,3 +22,30 @@ export function UnverifiedMailbox({ mailbox }: { mailbox?: string }) {
     </Hint>
   );
 }
+
+export const ATTRIBUTED_UNVERIFIED_MAILBOX_HINT =
+  "This incident was opened before the Outlook add-in's mailbox was treated as unverified, so its user is the address the add-in reported, not someone the server identified.";
+
+/**
+ * The flag on an incident opened, before the change, from an Outlook add-in
+ * event that recorded the claimed mailbox as its user. The incident keeps
+ * that user (it is not re-pointed), so the flag says what the user is.
+ */
+export function AttributedUnverifiedMailbox({
+  attributed,
+}: {
+  attributed?: boolean;
+}) {
+  if (!attributed) return null;
+  return (
+    <Hint text={ATTRIBUTED_UNVERIFIED_MAILBOX_HINT}>
+      <span
+        className="tile-note"
+        style={{ margin: 0, display: "block" }}
+        tabIndex={0}
+      >
+        Attributed from an unverified mailbox
+      </span>
+    </Hint>
+  );
+}
