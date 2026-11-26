@@ -31,9 +31,16 @@
  *   so an administrator lists that among the corporate domains.
  * - Outlook on the web for work and Microsoft 365 (outlook.office.com,
  *   outlook.office365.com, outlook.cloud.microsoft, www.office.com,
- *   m365.cloud.microsoft): a login_hint in the URL when there is one, then
- *   the account manager's own element (#mectrl_currentAccount_secondary).
- *   Often neither is present on a given page, and then it is unknown.
+ *   m365.cloud.microsoft): the account manager's own element
+ *   (#mectrl_currentAccount_secondary), which Microsoft renders from the
+ *   session that is actually signed in. When the page does not show it, the
+ *   account is unknown.
+ *   Never the URL. login_hint, upn and username are query parameters anyone
+ *   can put on a link: they are a suggestion to the sign-in page about which
+ *   account to offer, not a record of which one signed in. Read first, they
+ *   let a personal Microsoft 365 session pass as a corporate one by visiting
+ *   outlook.office.com/?login_hint=someone@corp.example -- and an account
+ *   rule that allows corporate accounts would then wave its data through.
  * - Every other site: unknown.
  *
  * A classic script, not a module: Chrome loads content scripts as scripts,
@@ -100,16 +107,8 @@
     if (sp) return { domain: sp[1] + ".onmicrosoft.com" };
 
     if (MICROSOFT_WORK_HOSTS.includes(host)) {
-      let params;
-      try {
-        params = new URLSearchParams(page.search || "");
-      } catch (e) {
-        params = new URLSearchParams();
-      }
-      for (const key of ["login_hint", "upn", "username"]) {
-        const domain = domainOfEmail(params.get(key) || "");
-        if (domain) return { domain };
-      }
+      // The signed-in account as the page renders it, or unknown. Nothing in
+      // the URL is read: see the note above on login_hint.
       const domain = domainOfEmail(page.microsoftAccountText || "");
       if (domain) return { domain };
       return {};
@@ -137,9 +136,10 @@
       .querySelectorAll('a[href*="accounts.google.com/SignOutOptions"]')
       .forEach((a) => labels.push(a.getAttribute("aria-label") || ""));
     const ms = doc.getElementById("mectrl_currentAccount_secondary");
+    // The host decides which reader applies; nothing else of the URL is
+    // passed on, so no query parameter can name the account.
     return accountFromPage({
       hostname: loc.hostname,
-      search: loc.search,
       title: doc.title,
       googleAccountLabels: labels,
       microsoftAccountText: ms ? ms.textContent : "",

@@ -75,20 +75,49 @@ describe("accountFromPage", () => {
     });
   });
 
-  it("reads Outlook on the web from a login hint, then the account manager", () => {
-    expect(
-      accountFromPage({
-        hostname: "outlook.office.com",
-        search: "?login_hint=priya%40bank.example",
-      }),
-    ).toEqual({ domain: "bank.example" });
+  it("reads Outlook on the web from the account manager", () => {
     expect(
       accountFromPage({
         hostname: "outlook.office.com",
         microsoftAccountText: "priya@partner.example",
       }),
     ).toEqual({ domain: "partner.example" });
-    expect(accountFromPage({ hostname: "outlook.office.com" })).toEqual({});
+  });
+
+  it("ignores a URL hint, even when it disagrees with the page", () => {
+    // A personal session reached through a corporate-looking link: the page
+    // shows the account that is signed in, and that is what counts.
+    for (const search of [
+      "?login_hint=priya%40bank.example",
+      "?upn=priya%40bank.example",
+      "?username=priya%40bank.example",
+    ]) {
+      expect(
+        accountFromPage({
+          hostname: "outlook.office.com",
+          search,
+          microsoftAccountText: "priya.personal@outlook.com",
+        }),
+      ).toEqual({ domain: "outlook.com" });
+    }
+  });
+
+  it("is unknown, not the URL hint, when the page shows no account", () => {
+    for (const hostname of [
+      "outlook.office.com",
+      "outlook.office365.com",
+      "outlook.cloud.microsoft",
+      "www.office.com",
+      "m365.cloud.microsoft",
+    ]) {
+      expect(
+        accountFromPage({
+          hostname,
+          search: "?login_hint=priya%40bank.example",
+        }),
+      ).toEqual({});
+      expect(accountFromPage({ hostname })).toEqual({});
+    }
   });
 
   it("is unknown everywhere else", () => {
@@ -156,5 +185,16 @@ describe("readPageAccount", () => {
       readPageAccount(document, { hostname: "example.com", search: "" }),
     ).toEqual({});
     document.body.innerHTML = "";
+  });
+
+  it("takes the Microsoft account from the page, never the location's query", () => {
+    const loc = {
+      hostname: "outlook.office.com",
+      search: "?login_hint=priya%40bank.example",
+    };
+    document.body.innerHTML = `<div id="mectrl_currentAccount_secondary">priya.personal@outlook.com</div>`;
+    expect(readPageAccount(document, loc)).toEqual({ domain: "outlook.com" });
+    document.body.innerHTML = "";
+    expect(readPageAccount(document, loc)).toEqual({});
   });
 });
