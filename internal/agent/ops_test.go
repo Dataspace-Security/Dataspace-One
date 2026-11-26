@@ -13,12 +13,14 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/config"
 	"github.com/dataspace-security/dssone/internal/agent/isolation"
+	patchengine "github.com/dataspace-security/dssone/internal/agent/patch"
 	"github.com/dataspace-security/dssone/internal/exceptioncode"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
@@ -176,19 +178,54 @@ func TestRetrieveRefusedWhileSwitchedOff(t *testing.T) {
 // This is the round-trip of the server's attach: the server signs under the
 // tenant's active bundle signing key, the agent verifies under the one it
 // pinned at enrolment.
-// A retrieval reports Notified only when a desktop notifier exists to show the
-// notice. Off Windows tellUser only writes the log, so the answer is false.
-func TestNotifiedIsFalseOffWindows(t *testing.T) {
-	defer func(prev string) { notifierOS = prev }(notifierOS)
-	for _, goos := range []string{"linux", "darwin", "freebsd"} {
-		notifierOS = goos
-		if hasDesktopNotifier() {
-			t.Errorf("%s reported a desktop notifier", goos)
-		}
+// Notified is true only when the OS took the notice for the console session;
+// every other outcome reports false with its reason. Each case stands in for
+// the notifier through the showNotice seam.
+func TestNoticeOutcomeAndReason(t *testing.T) {
+	defer func(prev func(context.Context, string, string) patchengine.NoticeReason) { showNotice = prev }(showNotice)
+	cases := []struct {
+		reason patchengine.NoticeReason
+		want   bool
+	}{
+		{patchengine.NoticeShown, true},
+		{patchengine.NoticeNoSession, false},
+		{patchengine.NoticeLocked, false},
+		{patchengine.NoticeFailed, false},
+		{patchengine.NoticeTimedOut, false},
+		{patchengine.NoticeNoNotifier, false},
 	}
-	notifierOS = "windows"
-	if !hasDesktopNotifier() {
-		t.Error("windows has the message box and must report a notifier")
+	for _, c := range cases {
+		t.Run(string(c.reason), func(t *testing.T) {
+			showNotice = func(context.Context, string, string) patchengine.NoticeReason { return c.reason }
+			a, _, _ := opsAgent(t)
+			var res protocol.RetrieveFileResult
+			recordNotice(&res, a.notifyUser("t", "m"))
+			if res.Notified != c.want || res.NotifyReason != string(c.reason) {
+				t.Errorf("Notified %v reason %q, want %v %q", res.Notified, res.NotifyReason, c.want, c.reason)
+			}
+		})
+	}
+}
+
+// Off Windows there is no desktop notifier, so the real notifier says so.
+func TestNoNotifierOffWindows(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows has a notifier")
+	}
+	if r := patchengine.ShowNotice(context.Background(), "t", "m"); r != patchengine.NoticeNoNotifier {
+		t.Errorf("reason = %q, want no_notifier", r)
+	}
+}
+
+// A notifier that never answers is cut off, reported as a timeout.
+func TestNoticeTimesOut(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if r := patchengine.ShowNoticeWith(ctx, func(string, string) patchengine.NoticeReason {
+		time.Sleep(time.Second)
+		return patchengine.NoticeShown
+	}); r != patchengine.NoticeTimedOut {
+		t.Errorf("reason = %q, want timeout", r)
 	}
 }
 
