@@ -73,6 +73,8 @@ type harness struct {
 	// exceptions grants exception requests and issues offline codes, as the
 	// console would, and signs each device's exceptions document.
 	exceptions *exceptions.Service
+	// sealer is the harness's key encryption, for services a test adds.
+	sealer pki.Sealer
 }
 
 // newHarness builds the standard group-less harness: the device enrolls into a
@@ -169,6 +171,7 @@ func startHarnessAt(t *testing.T, grouped bool, now func() time.Time) *harness {
 		outage:   network,
 
 		exceptions: excSvc,
+		sealer:     sealer,
 	}
 
 	token := store.EnrollmentToken{
