@@ -38,6 +38,38 @@ type otpRequestBody struct {
 	Email  string `json:"email"`
 }
 
+// ssoRequiredRefused answers a code request or verification the workspace
+// has closed off by turning on SSO-required sign-in. It runs before any
+// look-up, and returns the same body for every address: like the rest of
+// these endpoints it must stay an oracle about the address, and the setting
+// itself names the workspace, so a tenant-level 403 cannot confirm anything
+// a stranger did not already know from typing the name on the sign-in page.
+//
+// Two things keep the door open on purpose: a break-glass owner has opened
+// the fallback window (the OTPFallbackUntil on the tenant row) because SSO
+// is broken, and the owner recovery code signs in through its own
+// endpoints, not these. The code is what people use when SSO is down, so
+// the setting that closes it must not close the escape hatch.
+func (s *Server) ssoRequiredRefused(ctx context.Context, w http.ResponseWriter, r *http.Request, slug string) bool {
+	if slug == "" {
+		return false
+	}
+	_, settings, err := s.db.IdentitySettingsBySlug(ctx, slug)
+	if err == nil && settings.SSORequired {
+		if acc, accErr := s.db.TenantAccountBySlug(ctx, slug); accErr == nil &&
+			acc.OTPFallbackUntil != nil && acc.OTPFallbackUntil.After(time.Now()) {
+			// The break-glass fallback window is open; the code is the way
+			// the whole workspace signs in while SSO is down.
+			return false
+		}
+		writeErrorCode(w, r, http.StatusForbidden, "sso_required",
+			"Email-code sign-in is turned off for this workspace. Sign in with single sign-on, or use the owner recovery code.",
+			nil)
+		return true
+	}
+	return false
+}
+
 // handleRequestOTP emails a one-time sign-in code, if the address belongs to
 // an existing, enabled user in the named tenant.
 //
@@ -63,6 +95,10 @@ func (s *Server) handleRequestOTP(w http.ResponseWriter, r *http.Request) {
 	slug := s.signInSlug(r.Context(), req.Tenant)
 	if email == "" || slug == "" {
 		writeError(w, r, http.StatusBadRequest, "tenant and email are required")
+		return
+	}
+
+	if s.ssoRequiredRefused(r.Context(), w, r, slug) {
 		return
 	}
 
@@ -157,6 +193,14 @@ func (s *Server) handleVerifyOTP(w http.ResponseWriter, r *http.Request) {
 	code := strings.TrimSpace(req.Code)
 	if email == "" || slug == "" || code == "" {
 		writeError(w, r, http.StatusBadRequest, "tenant, email and code are required")
+		return
+	}
+
+	// A code the workspace turned off in the meantime must not sign in
+	// either: the setting decides at verification, not at issue. The
+	// refusal comes before any address look-up, so it answers the same for
+	// every address, the same way the request endpoint does.
+	if s.ssoRequiredRefused(r.Context(), w, r, slug) {
 		return
 	}
 
