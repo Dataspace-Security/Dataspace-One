@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -466,8 +467,21 @@ func TestFileRetrievalIsOnlyFromAnOpenIncidentAndNeedsTheEvidenceGrantToRead(t *
 		}
 	}
 
+	// The agent's report of whether it told the person is stored apart from
+	// the request-time setting and comes back with the list: asked to notify
+	// (employee_notified), yet reported as not told.
+	if ret.AgentNotified != nil {
+		t.Errorf("agent_notified before any answer = %v, want null", *ret.AgentNotified)
+	}
+	if ok, err := f.env.DB.RecordRetrievalNotified(t.Context(), f.tenantA.ID, ret.DeviceID, cmds[0].ID, false); err != nil || !ok {
+		t.Fatalf("record notified: %v %v", ok, err)
+	}
+
 	// The list shows it; a resolved incident takes no new request.
 	rec = f.do(t, http.MethodGet, base, "token-a-owner")
+	if !strings.Contains(rec.Body.String(), `"agent_notified":false`) || !strings.Contains(rec.Body.String(), `"employee_notified":true`) {
+		t.Errorf("list does not carry both notified fields: %s", rec.Body)
+	}
 	var view struct {
 		CanRetrieve bool                  `json:"can_retrieve"`
 		CanDownload bool                  `json:"can_download"`

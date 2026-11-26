@@ -159,6 +159,9 @@ func (s *Server) handleCommandResult(w http.ResponseWriter, r *http.Request) {
 		}
 		// A refused patch assignment is only ever reported here, as a failed
 		// command; tell the patch service so the target says why.
+		if result.Error == "" {
+			s.retrievalCommandAnswered(r.Context(), device, commandID, result.Result)
+		}
 		if result.Error != "" {
 			// A refused file retrieval likewise: the device says why on the
 			// command, and the retrieval should say it too.
