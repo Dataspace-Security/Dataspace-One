@@ -29,17 +29,79 @@ import (
 // the top of INPUT and OUTPUT (and the same in ip6tables). A re-apply flushes
 // and refills them, which leaves a moment with an empty chain; nftables is
 // the backend to prefer and is the default on every current distribution.
+//
+// The control plane and its proxy (Endpoint.AgentOnly) are kept for the
+// agent alone: their outgoing accept rules also match the agent's systemd
+// service cgroup (nft "socket cgroupv2", iptables "-m cgroup --path"), so a
+// browser, curl or anything else on the device is dropped by the chain's
+// policy on its way to the corporate proxy. Where the agent is not in a
+// service cgroup the firewall can match (Self.Cgroup is empty), or the
+// cgroup match is refused -- nftables before 1.0 or a kernel before 5.13
+// cannot express it, and a kernel without xt_cgroup cannot for iptables --
+// the rules match the agent's user id instead ("meta skuid", "-m owner"),
+// which admits every process of that user, and Scope says so. The agent runs
+// as root, so in that case every root process can still reach them.
+//
+// A cgroup match is resolved to the cgroup's id when the rule is loaded, and
+// systemd makes a fresh cgroup each time the service starts. The agent
+// writes the rules again as soon as it starts (Manager.Run reconciles at
+// once, and a restarted agent's first reconcile re-applies), which picks up
+// the new id; until then the restarted agent's own connection is the one
+// refused, never anyone else's.
+//
+// Replies are not scoped: a reply comes in only on a connection the device
+// opened to that address and port, and only the agent could open one.
 
 // NFTTable is the dedicated table.
 const NFTTable = "dssone_isolation"
 
-type nftBackend struct{ run Runner }
+type nftBackend struct {
+	run   Runner
+	scope string
+}
 
 func (b *nftBackend) Name() string { return "nftables" }
 
+func (b *nftBackend) Scope() string { return b.scope }
+
 func (b *nftBackend) Apply(ctx context.Context, plan Plan) error {
 	_, err := b.run(ctx, "nft", []string{"-f", "-"}, []byte(NFTScript(plan)))
+	if err != nil && plan.Self.Cgroup != "" {
+		// nft or the kernel cannot match a cgroup v2 path, or the cgroup is
+		// gone: match the agent's user instead, and say so.
+		plan.Self.Cgroup = ""
+		if _, err2 := b.run(ctx, "nft", []string{"-f", "-"}, []byte(NFTScript(plan))); err2 != nil {
+			return errors.Join(err, err2)
+		}
+		err = nil
+	}
+	if err == nil {
+		b.scope = linuxScope(plan.Self)
+	}
 	return err
+}
+
+// nftAgentMatch is what an nft rule adds to match only the agent's own
+// sockets, with a leading space; empty when nothing can single it out.
+func nftAgentMatch(s Self) string {
+	switch {
+	case s.Cgroup != "":
+		return fmt.Sprintf(" socket cgroupv2 level %d %q", cgroupLevel(s.Cgroup), s.Cgroup)
+	case s.UID >= 0:
+		return fmt.Sprintf(" meta skuid %d", s.UID)
+	}
+	return ""
+}
+
+// iptAgentMatch is the same for iptables.
+func iptAgentMatch(s Self) []string {
+	switch {
+	case s.Cgroup != "":
+		return []string{"-m", "cgroup", "--path", s.Cgroup}
+	case s.UID >= 0:
+		return []string{"-m", "owner", "--uid-owner", strconv.Itoa(s.UID)}
+	}
+	return nil
 }
 
 func (b *nftBackend) Remove(ctx context.Context) error {
@@ -87,6 +149,10 @@ func NFTScript(plan Plan) string {
 		w("\t\t%s saddr %s tcp sport 53 ct state established accept", fam, r)
 	}
 	for _, e := range plan.Allow {
+		if e.Port == 0 && e.AgentOnly {
+			w("\t\t%s saddr %s ct state established accept", family(e), e.Prefix)
+			continue
+		}
 		if e.Port == 0 {
 			w("\t\t%s saddr %s accept", family(e), e.Prefix)
 			continue
@@ -118,13 +184,18 @@ func NFTScript(plan Plan) string {
 		w("\t\t%s daddr %s udp dport 53 accept", fam, r)
 		w("\t\t%s daddr %s tcp dport 53 accept", fam, r)
 	}
+	agent := nftAgentMatch(plan.Self)
 	for _, e := range plan.Allow {
+		m := ""
+		if e.AgentOnly {
+			m = agent
+		}
 		if e.Port == 0 {
-			w("\t\t%s daddr %s accept", family(e), e.Prefix)
+			w("\t\t%s daddr %s%s accept", family(e), e.Prefix, m)
 			continue
 		}
-		w("\t\t%s daddr %s tcp dport %d accept", family(e), e.Prefix, e.Port)
-		w("\t\t%s daddr %s udp dport %d accept", family(e), e.Prefix, e.Port)
+		w("\t\t%s daddr %s tcp dport %d%s accept", family(e), e.Prefix, e.Port, m)
+		w("\t\t%s daddr %s udp dport %d%s accept", family(e), e.Prefix, e.Port, m)
 	}
 	w("\t}")
 	w("}")
@@ -145,11 +216,14 @@ const (
 )
 
 type iptablesBackend struct {
-	run Runner
-	v6  bool
+	run   Runner
+	v6    bool
+	scope string
 }
 
 func (b *iptablesBackend) Name() string { return "iptables" }
+
+func (b *iptablesBackend) Scope() string { return b.scope }
 
 func (b *iptablesBackend) tools() []string {
 	if b.v6 {
@@ -159,6 +233,24 @@ func (b *iptablesBackend) tools() []string {
 }
 
 func (b *iptablesBackend) Apply(ctx context.Context, plan Plan) error {
+	err := b.apply(ctx, plan)
+	if err != nil && plan.Self.Cgroup != "" {
+		// No xt_cgroup in this kernel, or an iptables without --path: match
+		// the agent's user instead, and say so. This writes the chains
+		// again from the top.
+		plan.Self.Cgroup = ""
+		if err2 := b.apply(ctx, plan); err2 != nil {
+			return errors.Join(err, err2)
+		}
+		err = nil
+	}
+	if err == nil {
+		b.scope = linuxScope(plan.Self)
+	}
+	return err
+}
+
+func (b *iptablesBackend) apply(ctx context.Context, plan Plan) error {
 	for _, tool := range b.tools() {
 		for _, args := range IPTablesApply(plan, tool == "ip6tables") {
 			out, err := b.run(ctx, tool, args, nil)
@@ -236,6 +328,11 @@ func IPTablesApply(plan Plan, v6 bool) [][]string {
 		if e.Prefix.Addr().Is6() != v6 {
 			continue
 		}
+		if e.Port == 0 && e.AgentOnly {
+			add("-A", IPTChainIn, "-s", e.Prefix.String(),
+				"-m", "conntrack", "--ctstate", "ESTABLISHED", "-j", "ACCEPT")
+			continue
+		}
 		if e.Port == 0 {
 			add("-A", IPTChainIn, "-s", e.Prefix.String(), "-j", "ACCEPT")
 			continue
@@ -263,17 +360,26 @@ func IPTablesApply(plan Plan, v6 bool) [][]string {
 		add("-A", IPTChainOut, "-d", r.String(), "-p", "udp", "--dport", "53", "-j", "ACCEPT")
 		add("-A", IPTChainOut, "-d", r.String(), "-p", "tcp", "--dport", "53", "-j", "ACCEPT")
 	}
+	agent := iptAgentMatch(plan.Self)
 	for _, e := range plan.Allow {
 		if e.Prefix.Addr().Is6() != v6 {
 			continue
 		}
+		var m []string
+		if e.AgentOnly {
+			m = agent
+		}
+		accept := func(args ...string) {
+			args = append(append(args, m...), "-j", "ACCEPT")
+			add(args...)
+		}
 		if e.Port == 0 {
-			add("-A", IPTChainOut, "-d", e.Prefix.String(), "-j", "ACCEPT")
+			accept("-A", IPTChainOut, "-d", e.Prefix.String())
 			continue
 		}
 		p := strconv.Itoa(e.Port)
-		add("-A", IPTChainOut, "-d", e.Prefix.String(), "-p", "tcp", "--dport", p, "-j", "ACCEPT")
-		add("-A", IPTChainOut, "-d", e.Prefix.String(), "-p", "udp", "--dport", p, "-j", "ACCEPT")
+		accept("-A", IPTChainOut, "-d", e.Prefix.String(), "-p", "tcp", "--dport", p)
+		accept("-A", IPTChainOut, "-d", e.Prefix.String(), "-p", "udp", "--dport", p)
 	}
 	add("-A", IPTChainOut, "-j", "DROP")
 	// The jumps, at the top. Deleted first so a re-apply does not stack them;

@@ -21,6 +21,12 @@ import (
 // with `pfctl -X` on release, which disables pf again only if nothing else
 // holds a reference. A token that has been lost leaves pf enabled with an
 // empty anchor, which filters nothing.
+//
+// The control plane and its proxy (Endpoint.AgentOnly) pass only for sockets
+// of the agent's user ("user <uid>"); everything else to them falls through
+// to the final block. pf has no notion of a process or a launchd job, and
+// the agent runs as root, so every other root process can still reach them
+// (Scope reports protocol.IsolationScopeRoot).
 
 // PFAnchor is the dedicated anchor.
 const PFAnchor = "com.apple/dssone-isolation"
@@ -28,9 +34,12 @@ const PFAnchor = "com.apple/dssone-isolation"
 type pfBackend struct {
 	run    Runner
 	tokens TokenStore
+	scope  string
 }
 
 func (b *pfBackend) Name() string { return "pf" }
+
+func (b *pfBackend) Scope() string { return b.scope }
 
 var pfToken = regexp.MustCompile(`(?i)token\s*:\s*(\d+)`)
 
@@ -53,6 +62,7 @@ func (b *pfBackend) Apply(ctx context.Context, plan Plan) error {
 	if _, err := b.run(ctx, "pfctl", []string{"-a", PFAnchor, "-f", "-"}, []byte(PFRules(plan))); err != nil {
 		return err
 	}
+	b.scope = uidScope(plan.Self.UID)
 	if b.tokens.PFToken() == "" {
 		out, err := b.run(ctx, "pfctl", []string{"-E"}, nil)
 		if err != nil {
@@ -101,7 +111,21 @@ func PFRules(plan Plan) string {
 	for _, r := range plan.Resolvers {
 		w("pass out quick proto { tcp udp } from any to %s port 53", r)
 	}
+	user := ""
+	if plan.Self.UID >= 0 {
+		user = fmt.Sprintf(" user %d", plan.Self.UID)
+	}
 	for _, e := range plan.Allow {
+		if e.AgentOnly {
+			// "user" matches TCP and UDP sockets only, so the rule names
+			// both even without a port; replies ride the state it creates.
+			if e.Port == 0 {
+				w("pass out quick proto { tcp udp } from any to %s%s", e.Prefix, user)
+				continue
+			}
+			w("pass out quick proto { tcp udp } from any to %s port %d%s", e.Prefix, e.Port, user)
+			continue
+		}
 		if e.Port == 0 {
 			w("pass out quick from any to %s", e.Prefix)
 			w("pass in quick from %s to any", e.Prefix)

@@ -28,6 +28,11 @@ type Endpoint struct {
 	// Why says where the entry came from, for logs: "control plane",
 	// "proxy", "dns", or the administrator's note or host.
 	Why string
+	// AgentOnly keeps the destination for the agent's own process: the
+	// control plane and the proxy the agent rides to it. Each backend
+	// scopes it as tightly as its firewall can (Plan.Self, Backend.Scope).
+	// The administrator's exceptions are for every program and never set it.
+	AgentOnly bool
 }
 
 func (e Endpoint) String() string {
@@ -51,6 +56,9 @@ type Plan struct {
 	// Unresolved are allow-list host names that did not resolve; they are
 	// left out and named in the report.
 	Unresolved []string
+	// Self is how the backend recognises the agent's own traffic, for the
+	// AgentOnly destinations. The Manager fills it in (DetectSelf).
+	Self Self
 }
 
 // Target is a host and port that must stay reachable: the control plane
@@ -68,7 +76,9 @@ type Target struct {
 // (client.EffectiveProxy). A device whose control plane goes through either
 // would otherwise be cut off from the one thing that can let it back on.
 // Isolation still means nothing else: the proxy target is the only extra
-// destination kept reachable besides the control plane itself.
+// destination kept reachable besides the control plane itself, and both are
+// kept for the agent alone (BuildPlan marks them AgentOnly): a proxy open to
+// every program would be a way out to the whole internet.
 func ControlPlaneTargets(serverURL, proxy string) ([]Target, error) {
 	u, err := url.Parse(serverURL)
 	if err != nil || u.Hostname() == "" {
@@ -118,7 +128,8 @@ func DefaultResolver(ctx context.Context, host string) ([]netip.Addr, error) {
 var ErrNoControlPlane = errors.New("isolation: the control plane address does not resolve, so isolating now would cut this device off from it")
 
 // BuildPlan turns an order into a plan: the control plane and proxy (which
-// must resolve), the device's resolvers, and the administrator's exceptions.
+// must resolve, and are kept for the agent only), the device's resolvers,
+// and the administrator's exceptions (for every program).
 // previous is the last plan applied for the same order, whose addresses are
 // kept for any name that does not resolve now -- while isolated, the lookup
 // itself may be what fails.
@@ -129,14 +140,19 @@ func BuildPlan(ctx context.Context, order protocol.IsolationOrder, targets []Tar
 	}
 	var p Plan
 	p.AnyDNS = order.AllowDNS
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	add := func(e Endpoint) {
 		e.Prefix = e.Prefix.Masked()
 		k := e.String()
-		if seen[k] {
+		if i, ok := seen[k]; ok {
+			// The administrator listed the same destination as an exception:
+			// it is for every program, as they asked.
+			if !e.AgentOnly {
+				p.Allow[i].AgentOnly = false
+			}
 			return
 		}
-		seen[k] = true
+		seen[k] = len(p.Allow)
 		p.Allow = append(p.Allow, e)
 	}
 	prev := map[string][]Endpoint{}
@@ -146,15 +162,16 @@ func BuildPlan(ctx context.Context, order protocol.IsolationOrder, targets []Tar
 		}
 	}
 
-	lookup := func(host string, port int, why string) bool {
+	lookup := func(host string, port int, why string, agentOnly bool) bool {
 		if pfx, ok := parseAddrOrPrefix(host); ok {
-			add(Endpoint{Prefix: pfx, Port: port, Why: why})
+			add(Endpoint{Prefix: pfx, Port: port, Why: why, AgentOnly: agentOnly})
 			return true
 		}
 		addrs, err := resolve(ctx, host)
 		if err != nil || len(addrs) == 0 {
 			if old := prev[why]; len(old) > 0 {
 				for _, e := range old {
+					e.AgentOnly = agentOnly
 					add(e)
 				}
 				return true
@@ -163,13 +180,13 @@ func BuildPlan(ctx context.Context, order protocol.IsolationOrder, targets []Tar
 		}
 		for _, a := range addrs {
 			a = a.Unmap()
-			add(Endpoint{Prefix: netip.PrefixFrom(a, a.BitLen()), Port: port, Why: why})
+			add(Endpoint{Prefix: netip.PrefixFrom(a, a.BitLen()), Port: port, Why: why, AgentOnly: agentOnly})
 		}
 		return true
 	}
 
 	for _, t := range targets {
-		if !lookup(t.Host, t.Port, t.Why) && t.Why == "control plane" {
+		if !lookup(t.Host, t.Port, t.Why, true) && t.Why == "control plane" {
 			return Plan{}, ErrNoControlPlane
 		}
 	}
@@ -186,7 +203,7 @@ func BuildPlan(ctx context.Context, order protocol.IsolationOrder, targets []Tar
 		if port < 0 || port > 65535 {
 			port = 0
 		}
-		if !lookup(host, port, why) {
+		if !lookup(host, port, why, false) {
 			p.Unresolved = append(p.Unresolved, host)
 		}
 	}
