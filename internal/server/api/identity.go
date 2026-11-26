@@ -18,7 +18,8 @@ import (
 // Identity and console security: the workspace's sign-in rules.
 //
 //	GET  /api/v1/security/identity         owner/admin: MFA policy, idle timeout, IP allow-list
-//	PUT  /api/v1/security/identity         owner/admin; refuses a list that excludes the saver
+//	PUT  /api/v1/security/identity         owner/admin; refuses a list that excludes the saver;
+//	                                       step-up when the save weakens sign-in (signInWeakened)
 //	GET  /api/v1/security/mfa-coverage     owner/admin: who holds a second factor
 //	DELETE /api/v1/users/{id}/mfa          owner/admin, step-up: remove a member's factors
 //	POST /api/v1/account/ip-allowlist/clear  platform token: the operator's break-glass
@@ -282,6 +283,13 @@ func (s *Server) handlePutIdentitySettings(w http.ResponseWriter, r *http.Reques
 		}
 		next.IPAllowlist = list
 	}
+	// Loosening who may sign in, or what they must prove, is asked for
+	// again; tightening never is. The same exemption as the other sign-in
+	// saves: a break-glass session is the owner's way back in and has no
+	// second factor to give (signingSaveStepUp).
+	if signInWeakened(before, next) && !s.signingSaveStepUp(w, r, p, "identity.settings_weaken") {
+		return
+	}
 
 	if err := s.db.PutIdentitySettings(r.Context(), p.TenantID, p.UserID, next); err != nil {
 		s.fail(w, r, err)
@@ -303,6 +311,72 @@ func (s *Server) handlePutIdentitySettings(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, r, http.StatusOK, identitySettingsResponse{IdentitySettings: saved, YourIP: clientIP(r)})
+}
+
+// mfaPolicyRank orders the mfa_required values from asking nobody to
+// asking everyone.
+func mfaPolicyRank(policy string) int {
+	switch policy {
+	case store.MFAPolicyAll:
+		return 2
+	case store.MFAPolicyAdmins:
+		return 1
+	}
+	return 0
+}
+
+// signInWeakened reports whether saving next over before loosens sign-in:
+//
+//   - mfa_required asks fewer roles for a second factor (all -> admins,
+//     admins -> off, all -> off);
+//   - accept_idp_mfa goes from false to true, so an identity provider's say-so
+//     stands in for our own second factor;
+//   - the IP allow-list lets in an address it did not (allowListWidened).
+//
+// The idle timeout is not a sign-in rule in this sense: it decides how long
+// a session that already signed in lasts, not who may sign in.
+func signInWeakened(before, next store.IdentitySettings) bool {
+	return mfaPolicyRank(next.MFARequired) < mfaPolicyRank(before.MFARequired) ||
+		(next.AcceptIdPMFA && !before.AcceptIdPMFA) ||
+		allowListWidened(before.IPAllowlist, next.IPAllowlist)
+}
+
+// allowListWidened reports whether next admits an address before did not.
+// An empty list admits everyone (ipAllowed), so clearing a list is the
+// widest change there is, and any list saved over an empty one narrows it.
+// Otherwise every entry of next must fall inside one entry of before --
+// removing entries, or replacing a range with a sub-range, narrows. The
+// check is per entry, so a range rebuilt from smaller ones that together
+// cover it (two /25s for a /24) reads as widening and asks for step-up:
+// the cautious side to be wrong on.
+func allowListWidened(before, next []string) bool {
+	if len(before) == 0 {
+		return false
+	}
+	if len(next) == 0 {
+		return true
+	}
+	for _, entry := range next {
+		n, err := netip.ParsePrefix(entry)
+		if err != nil {
+			return true
+		}
+		covered := false
+		for _, have := range before {
+			b, err := netip.ParsePrefix(have)
+			if err != nil {
+				continue
+			}
+			if b.Addr().Is4() == n.Addr().Is4() && b.Bits() <= n.Bits() && b.Contains(n.Addr()) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) handleMFACoverage(w http.ResponseWriter, r *http.Request) {
