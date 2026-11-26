@@ -1,6 +1,14 @@
 package agent
 
-import "time"
+import (
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/agent/config"
+)
+
+// RunningConfig is the configuration the agent started with, after the
+// tamper guard enforced the pinned fields.
+func (a *Agent) RunningConfig() config.Config { return a.cfg }
 
 // ShortenRetries makes the agent ask again quickly after the control plane
 // rejects it or refuses a recovery, and returns what puts them back. Call it
