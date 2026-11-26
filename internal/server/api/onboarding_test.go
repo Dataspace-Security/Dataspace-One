@@ -158,8 +158,9 @@ func TestOnboardingDerivesEveryStepFromRealState(t *testing.T) {
 	}
 
 	// Publishing through the real endpoint, so a bundle row exists the way
-	// the Bundles page would create it.
-	if rec := f.postJSON(t, "/api/v1/bundles/publish", "token-a", map[string]any{}); rec.Code != http.StatusCreated {
+	// the Bundles page would create it. No policy exists, so it is an empty
+	// publish and has to say so.
+	if rec := f.postJSON(t, "/api/v1/bundles/publish", "token-a", map[string]any{"allow_empty": true}); rec.Code != http.StatusCreated {
 		t.Fatalf("publish: %d %s", rec.Code, rec.Body)
 	}
 

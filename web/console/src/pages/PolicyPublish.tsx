@@ -17,6 +17,7 @@ import { gatedReasonProblem } from "../lib/changeApprovals";
 import { SPEED_INFO, SPEEDS, pilotEmptyWarning } from "../lib/stages";
 import { absoluteTime, relativeTime } from "../lib/format";
 import {
+  EMPTY_PUBLISH_WARNING,
   KIND_LABEL,
   canPublish,
   changeBreakdown,
@@ -331,6 +332,8 @@ export function ReviewPublishSheet({
   const [note, setNote] = useState("");
   const [speed, setSpeed] = useState<PublishSpeed>("standard");
   const [step, setStep] = useState<"review" | "confirm">("review");
+  // An empty publish takes every policy off the scope; it needs its own tick.
+  const [emptyUnderstood, setEmptyUnderstood] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const noteId = useId();
@@ -379,6 +382,7 @@ export function ReviewPublishSheet({
     note.trim().length > 0 &&
     !noteProblem &&
     !busy;
+  const empty = !!data && data.policy_count === 0;
 
   const publish = async () => {
     if (!scope) return;
@@ -389,6 +393,7 @@ export function ReviewPublishSheet({
         groupID || undefined,
         note.trim(),
         speed,
+        empty && emptyUnderstood,
       );
       onPublished(result, scope.name);
     } catch (err) {
@@ -565,13 +570,29 @@ export function ReviewPublishSheet({
             {pilotWarning ? (
               <Notice tone="warning">{pilotWarning}</Notice>
             ) : null}
+            {empty ? (
+              <>
+                <Notice tone="error">{EMPTY_PUBLISH_WARNING}</Notice>
+                <label className="checkbox" style={{ margin: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={emptyUnderstood}
+                    onChange={(e) => setEmptyUnderstood(e.target.checked)}
+                    disabled={busy}
+                  />{" "}
+                  I understand
+                </label>
+              </>
+            ) : null}
             <div className="triage-actions">
               <button
                 type="button"
-                className={buttonVariants({ variant: "default" })}
+                className={buttonVariants({
+                  variant: empty ? "destructive" : "default",
+                })}
                 onClick={publish}
-                disabled={!ready}
-                autoFocus
+                disabled={!ready || (empty && !emptyUnderstood)}
+                autoFocus={!empty}
               >
                 {busy
                   ? speed === "emergency"
@@ -596,7 +617,11 @@ export function ReviewPublishSheet({
             <button
               type="button"
               className={buttonVariants({ variant: "default" })}
-              onClick={() => setStep("confirm")}
+              onClick={() => {
+                // The tick is per confirm: it never carries over a change.
+                setEmptyUnderstood(false);
+                setStep("confirm");
+              }}
               disabled={!ready}
             >
               Continue to publish

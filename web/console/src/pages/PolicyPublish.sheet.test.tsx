@@ -222,3 +222,79 @@ describe("groups with their own bundle", () => {
     expect(screen.queryByText(/Has its own bundle/)).toBeNull();
   });
 });
+
+describe("an empty publish", () => {
+  const warningText =
+    "This publish carries 0 enabled policies: devices in scope will stop enforcing and detecting by policy.";
+
+  function pendingWith(policyCount: number) {
+    vi.mocked(api.bundlePending).mockResolvedValue({
+      scope,
+      scopes: [scope],
+      changes: [],
+      policy_count: policyCount,
+      classifier_count: 0,
+      policies: {},
+      can_publish: true,
+      own_bundle_groups: [],
+    } as never);
+  }
+
+  it("warns, and keeps Publish off until the admin ticks I understand", async () => {
+    vi.mocked(api.rolloutStatus).mockResolvedValue(ringsWith(4) as never);
+    vi.mocked(api.publishBundle).mockResolvedValue({ version: 1 } as never);
+    pendingWith(0);
+    mount();
+    await toConfirm();
+
+    expect(await screen.findByText(warningText)).toBeTruthy();
+    const publish = screen.getByRole("button", { name: "Publish v1" }) as HTMLButtonElement;
+    expect(publish.disabled).toBe(true);
+
+    const tick = screen.getByRole("checkbox", { name: "I understand" }) as HTMLInputElement;
+    fireEvent.click(tick);
+    expect(publish.disabled).toBe(false);
+    fireEvent.click(publish);
+    await vi.waitFor(() => expect(api.publishBundle).toHaveBeenCalled());
+    expect(vi.mocked(api.publishBundle).mock.calls[0]).toEqual([
+      undefined,
+      "Tighten the card rule",
+      "standard",
+      true,
+    ]);
+  });
+
+  it("does not carry the tick over a trip back to the review", async () => {
+    vi.mocked(api.rolloutStatus).mockResolvedValue(ringsWith(4) as never);
+    pendingWith(0);
+    mount();
+    await toConfirm();
+    fireEvent.click(await screen.findByRole("checkbox", { name: "I understand" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByText("Continue to publish"));
+    const tick = (await screen.findByRole("checkbox", {
+      name: "I understand",
+    })) as HTMLInputElement;
+    expect(tick.checked).toBe(false);
+    expect(
+      (screen.getByRole("button", { name: "Publish v1" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it("asks nothing extra, and sends no allow_empty, when policies ship", async () => {
+    vi.mocked(api.rolloutStatus).mockResolvedValue(ringsWith(4) as never);
+    vi.mocked(api.publishBundle).mockResolvedValue({ version: 1 } as never);
+    pendingWith(3);
+    mount();
+    await toConfirm();
+    const publish = (await screen.findByRole("button", {
+      name: "Publish v1",
+    })) as HTMLButtonElement;
+    expect(screen.queryByText(warningText)).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "I understand" })).toBeNull();
+    expect(publish.disabled).toBe(false);
+    fireEvent.click(publish);
+    await vi.waitFor(() => expect(api.publishBundle).toHaveBeenCalled());
+    expect(vi.mocked(api.publishBundle).mock.calls[0]?.[3]).toBe(false);
+  });
+});
