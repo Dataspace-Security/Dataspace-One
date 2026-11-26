@@ -43,6 +43,14 @@ Saving a longer sign-in idle timeout now asks you to confirm with your second
 factor and say why. A shorter one asks for nothing.
 Link: /settings/security | Open Security controls
 
+### [security] An IP allow-list is refused behind an untrusted load balancer
+While the console is reached through a load balancer the server is not told
+to trust (-trusted-proxies), saving any non-empty IP allow-list is refused:
+the list would be managed against the balancer's address, and through it
+everyone behind it. Saving an empty list (admit everyone) still works, and
+the response keeps saying the address in play is the balancer's.
+Link: /settings/security | Open Security controls
+
 ### [security] Weakening sign-in asks for step-up
 A sign-in settings save that weakens sign-in now asks you to confirm with your
 second factor and say why: asking fewer roles for a second factor (including
