@@ -350,8 +350,12 @@ func (s SignedRetrievalGrant) Open(pinned ed25519.PublicKey, deviceID, retrieval
 type RetrieveFileResult struct {
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256"`
-	// Notified says the person at the device was shown a notice.
+	// Notified says a notice was shown on the device's screen (not that
+	// anyone read it).
 	Notified bool `json:"notified,omitempty"`
+	// NotifyReason says why no notice was shown: no_session, locked, failed,
+	// timeout or no_notifier. Empty when one was shown or none was asked for.
+	NotifyReason string `json:"notify_reason,omitempty"`
 }
 
 // FIM change kinds.
