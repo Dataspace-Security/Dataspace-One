@@ -112,6 +112,8 @@ var tenantScopedTables = []string{
 	// auto-approve rules, reboot settings and compensating controls (0112).
 	"patch_package_cves", "patch_kev", "patch_kev_imports", "patch_package_deferrals",
 	"patch_auto_approve_rules", "patch_settings", "patch_compensating_controls",
+	// The owner's vendor support access grant (0127).
+	"tenant_support_access",
 }
 
 func pgCode(err error) string {
