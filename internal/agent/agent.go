@@ -211,21 +211,23 @@ func New(opt Options) (*Agent, error) {
 	// on, the server address and mode are the signed ones, whatever
 	// config.json or a flag now says.
 	//
-	// The guard keeps its settings floor in identity.json. Until the agent
-	// below exists nothing else writes that file, so Open writes it
-	// directly; after, every write goes through saveSettingsFloor, under the
-	// lock a certificate renewal takes, so neither can put back an older
-	// value than the other wrote.
+	// The guard keeps its settings floor and the pinned fields of the
+	// document at it in identity.json. Until the agent below exists nothing
+	// else writes that file, so Open writes it directly; after, every write
+	// goes through saveSettingsFloor, under the lock a certificate renewal
+	// takes, so neither can put back an older value than the other wrote.
 	var self *Agent
 	id := opt.Identity
 	guard, enforced := tamper.Open(opt.Config, tamper.Options{
 		Identity: opt.Identity, Log: opt.Log, Harden: opt.Harden, Hardened: opt.Hardened,
-		SaveFloor: func(seq int64) error {
+		SaveFloor: func(seq int64, pin config.SettingsPin) error {
 			if self != nil {
-				return self.saveSettingsFloor(seq)
+				return self.saveSettingsFloor(seq, pin)
 			}
-			next := id
-			next.SettingsSeq = seq
+			next, ok := config.WithSettingsFloor(id, seq, pin)
+			if !ok {
+				return nil
+			}
 			if err := config.SaveIdentity(opt.Config.DataDir, next); err != nil {
 				return err
 			}
@@ -1160,7 +1162,7 @@ func (a *Agent) adopt(renewed config.Identity) error {
 	defer a.clientMu.Unlock()
 	renewed.PatchSigningKeys = a.id.PatchSigningKeys
 	renewed.PatchKeySeq = a.id.PatchKeySeq
-	renewed.SettingsSeq = a.id.SettingsSeq
+	renewed.SettingsSeq, renewed.SettingsPin = a.id.SettingsSeq, a.id.SettingsPin
 	if err := config.SaveIdentity(a.cfg.DataDir, renewed); err != nil {
 		return err
 	}
@@ -1170,16 +1172,15 @@ func (a *Agent) adopt(renewed config.Identity) error {
 	return nil
 }
 
-// saveSettingsFloor raises the signed settings floor in identity.json, under
-// the lock every identity write takes.
-func (a *Agent) saveSettingsFloor(seq int64) error {
+// saveSettingsFloor writes the signed settings floor and its pin into
+// identity.json in one write, under the lock every identity write takes.
+func (a *Agent) saveSettingsFloor(seq int64, pin config.SettingsPin) error {
 	a.clientMu.Lock()
 	defer a.clientMu.Unlock()
-	if seq <= a.id.SettingsSeq {
+	next, ok := config.WithSettingsFloor(a.id, seq, pin)
+	if !ok {
 		return nil
 	}
-	next := a.id
-	next.SettingsSeq = seq
 	if err := config.SaveIdentity(a.cfg.DataDir, next); err != nil {
 		return err
 	}
