@@ -264,7 +264,7 @@ func (s *Service) alert(ctx context.Context, tenantID uuid.UUID, event string, k
 	data["link"] = s.webhooks.Link("/break-glass")
 	s.webhooks.Emit(ctx, tenantID, event, data)
 
-	owners, err := s.db.OwnerUserIDs(ctx, tenantID)
+	owners, err := s.db.PrivilegedUserIDs(ctx, tenantID)
 	if err != nil {
 		s.log.Warn("break-glass: could not list owners to notify", "err", err)
 		return
