@@ -8,6 +8,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/exceptions"
+	"github.com/dataspace-security/dssone/internal/server/people"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
@@ -117,7 +118,18 @@ func (s *Server) handleListExceptions(w http.ResponseWriter, r *http.Request) {
 	if grants == nil {
 		grants = []store.ExceptionGrant{}
 	}
+	view := s.peopleView(r)
+	for i := range grants {
+		grants[i] = showGrant(view, grants[i])
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"exceptions": grants, "now": time.Now().UTC()})
+}
+
+// showGrant is an exception grant as the caller is shown it: the user it
+// covers follows the pseudonym rule every list follows (peopleView).
+func showGrant(view people.View, g store.ExceptionGrant) store.ExceptionGrant {
+	g.ActorUser, _ = view.User(g.ActorUser, false)
+	return g
 }
 
 type revokeExceptionRequest struct {
@@ -165,7 +177,7 @@ func (s *Server) handleRevokeException(w http.ResponseWriter, r *http.Request) {
 		detail["approval_id"] = g.ApprovalID.String()
 	}
 	s.auditOn(r, p, "exception.revoke", "exception", g.ID.String(), detail)
-	writeJSON(w, r, http.StatusOK, g)
+	writeJSON(w, r, http.StatusOK, showGrant(s.peopleView(r), g))
 }
 
 type exceptionCodeRequest struct {

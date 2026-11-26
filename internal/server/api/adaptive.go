@@ -344,6 +344,8 @@ func (s *Server) handleLiftEscalation(w http.ResponseWriter, r *http.Request) {
 		"policy_id": e.PolicyID, "policy_name": e.PolicyName, "user": e.ActorUser,
 	})
 	refresh := s.refreshOverrides(r, p)
+	// Shown as the list shows it (handleListEscalations).
+	e.ActorUser, _ = s.peopleView(r).User(e.ActorUser, false)
 	writeJSON(w, r, http.StatusOK, map[string]any{"escalation": e, "refresh": refresh})
 }
 

@@ -134,7 +134,7 @@ func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 
 	out := map[string]any{"id": id, "status": status}
 	if grant != nil {
-		out["exception"] = grant
+		out["exception"] = showGrant(s.peopleView(r), *grant)
 	}
 	writeJSON(w, r, http.StatusOK, out)
 }
