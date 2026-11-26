@@ -848,15 +848,14 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 		s.refuseReference(w, r, err)
 		return
 	}
-	// Narrowing the match of a policy that is on switches it off as surely
-	// as deleting it, so it asks for the same step-up (policy_weaken.go).
-	// A policy that is not found here is left to UpdatePolicy's 404.
-	narrowed, err := s.updateNarrowsMatch(r.Context(), p.TenantID, policyID, req.Document.Match)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if len(narrowed) > 0 && !s.requireStepUp(w, r, p, "policy.update_weaken") {
+	// Turning a policy that is on off, lowering its verdict or narrowing its
+	// match asks for the same step-up as deleting it (policy_weaken.go). The
+	// stage is not part of this request; it has its own endpoint. A policy
+	// that is not found here is left to UpdatePolicy's 404.
+	weakens, ok := s.singlePolicyWeakening(w, r, p, policyID, "policy.update_weaken", func(before storedPolicy) policyAfter {
+		return policyAfter{Enabled: req.Enabled, Stage: before.Stage, Document: &req.Document}
+	})
+	if !ok {
 		return
 	}
 
@@ -886,8 +885,8 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 		"name": req.Name, "version": version, "enabled": req.Enabled,
 		"fail_closed": req.Document.Action.FailClosed,
 	}
-	if len(narrowed) > 0 {
-		detail["weakens"] = narrowed
+	if len(weakens) > 0 {
+		detail["weakens"] = weakens
 	}
 	s.audit(r, p, "policy.update", policyID.String(), detail)
 
@@ -1187,6 +1186,14 @@ func (s *Server) handleSetPolicyEnabled(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
+	// Switching off a policy that is on asks for the same step-up as
+	// deleting it (policy_weaken.go); switching one on never does.
+	weakens, ok := s.singlePolicyWeakening(w, r, p, policyID, "policy.disable", func(before storedPolicy) policyAfter {
+		return policyAfter{Enabled: *req.Enabled, Stage: before.Stage}
+	})
+	if !ok {
+		return
+	}
 
 	if err := s.db.SetPolicyEnabled(r.Context(), p.TenantID, policyID, *req.Enabled); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1204,7 +1211,11 @@ func (s *Server) handleSetPolicyEnabled(w http.ResponseWriter, r *http.Request) 
 	if *req.Enabled {
 		action = "policy.enable"
 	}
-	s.audit(r, p, action, policyID.String(), nil)
+	var detail map[string]any
+	if len(weakens) > 0 {
+		detail = map[string]any{"weakens": weakens}
+	}
+	s.audit(r, p, action, policyID.String(), detail)
 
 	writeJSON(w, r, http.StatusOK, map[string]any{"enabled": *req.Enabled})
 }
