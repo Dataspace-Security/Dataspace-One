@@ -786,6 +786,19 @@ func run(cfg config, log *slog.Logger) error {
 		// (ended_audited under a row lock), so it is safe on every replica.
 		go breakGlassSvc.Run(ctx, reg)
 
+		// Migration 0127 turned vendor support access off in every workspace
+		// and ended live support sessions; it cannot hash the audit row that
+		// tells each affected workspace's owners, so it is written here, once.
+		// Idempotent under a row lock, so safe on every replica.
+		go func() {
+			n, err := db.AuditSupportAccessUpgrade(ctx, time.Now())
+			if err != nil {
+				log.Warn("support access upgrade audit", "written", n, "err", err)
+			} else if n > 0 {
+				log.Info("support access upgrade audited", "workspaces", n)
+			}
+		}()
+
 		go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
 		// Retrieved files are deleted when they expire. Idempotent, so safe
 		// on every replica; nil-safe without a key encryption key.
