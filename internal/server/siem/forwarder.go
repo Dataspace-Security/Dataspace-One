@@ -237,6 +237,13 @@ func (f *Forwarder) drainEvents(ctx context.Context, d store.SIEMDestination, de
 			}
 			for i := range wanted {
 				wanted[i].ActorUser, _ = view.User(wanted[i].ActorUser, false)
+				// The claimed mailbox is personal data under the same rule as
+				// a user, so it travels under the tenant's pseudonym setting
+				// too: a pseudonym while it is on, the address when it is
+				// off. It is never copied into ActorUser -- an event whose
+				// user is empty because only a mailbox was claimed must not
+				// surface that address as who did it.
+				wanted[i].UnverifiedMailbox, _ = view.User(wanted[i].UnverifiedMailbox, false)
 				wanted[i].ObjectPath = view.Path(wanted[i].ObjectPath, false)
 				wanted[i].DestinationDetail = view.Path(wanted[i].DestinationDetail, false)
 			}

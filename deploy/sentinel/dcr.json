@@ -83,6 +83,10 @@
             "type": "string"
           },
           {
+            "name": "UnverifiedMailbox",
+            "type": "string"
+          },
+          {
             "name": "SourceHost",
             "type": "string"
           },
