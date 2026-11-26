@@ -57,13 +57,13 @@ describe("a ring waiting for reporting devices", () => {
   it("shows no button to a caller without the permission", () => {
     render(
       <RingAwaitingDevices
-        ringName="canary (1%)"
+        ringName="canary"
         canPromote={false}
         busy={false}
         onPromote={() => {}}
       />,
     );
-    expect(screen.getByText(/Waiting at canary \(1%\)/)).toBeTruthy();
+    expect(screen.getByText(/Waiting at canary:/)).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 

@@ -698,6 +698,28 @@ func TestKillSwitchDoesNotCrossTenants(t *testing.T) {
 	}
 }
 
+// TestRingNamesCarryNoCutoff: a ring's 1/10/50% figure is a cutoff on a hash
+// of the device id, not its share of a fleet, so it is not part of the name
+// every message and the console repeat. The console shows the real share.
+func TestRingNamesCarryNoCutoff(t *testing.T) {
+	want := map[int16]string{
+		store.RingInternal: "pilot",
+		store.RingCanary:   "canary",
+		store.RingEarly:    "early",
+		store.RingBroad:    "broad",
+		store.RingGeneral:  "general",
+	}
+	for ring, name := range want {
+		got := rollout.RingName(ring)
+		if got != name {
+			t.Errorf("RingName(%d) = %q, want %q", ring, got, name)
+		}
+		if strings.Contains(got, "%") {
+			t.Errorf("RingName(%d) = %q carries a percentage", ring, got)
+		}
+	}
+}
+
 // --- Ring counts ----------------------------------------------------------
 
 // TestRingCountsReportEveryRing, including the empty ones: "the canary ring is

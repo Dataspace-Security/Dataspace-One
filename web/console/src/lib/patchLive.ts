@@ -598,13 +598,14 @@ export function controlStatusTone(s: string): PatchTone {
   return CONTROL_STATUS[s]?.[1] ?? "info";
 }
 
-/** The fleet rings, as the Rollout page names them. */
+/** The fleet rings, as the Rollout page names them. Names only: the
+ *  1/10/50% figures are hash cutoffs, not shares of the fleet. */
 export const FLEET_RINGS = [
   "pilot",
-  "canary (1%)",
-  "early (10%)",
-  "broad (50%)",
-  "general (100%)",
+  "canary",
+  "early",
+  "broad",
+  "general",
 ] as const;
 
 /** "Critical security updates to the pilot ring after 24 h". */
