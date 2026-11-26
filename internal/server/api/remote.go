@@ -12,6 +12,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/changeapproval"
+	"github.com/dataspace-security/dssone/internal/server/people"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/remote"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -339,10 +340,17 @@ type remoteSessionJSON struct {
 	// ConsentDeadline is when an unanswered prompt becomes a refusal: what
 	// the technician's countdown counts to.
 	ConsentDeadline *time.Time `json:"consent_deadline,omitempty"`
+	// UserPseudonymous says LocalUser is a pseudonym, not the account the
+	// device reported.
+	UserPseudonymous bool `json:"user_pseudonymous,omitempty"`
 }
 
-func toRemoteSessionJSON(sess store.RemoteSession) remoteSessionJSON {
+// toRemoteSessionJSON is a session as the caller is shown it: the device's
+// signed-in account (local_user) follows the pseudonym rule every list
+// follows (peopleView).
+func toRemoteSessionJSON(view people.View, sess store.RemoteSession) remoteSessionJSON {
 	out := remoteSessionJSON{RemoteSession: sess}
+	out.LocalUser, out.UserPseudonymous = view.User(sess.LocalUser, false)
 	if sess.PromptedAt != nil {
 		d := sess.PromptedAt.Add(protocol.RemoteConsentTimeout)
 		out.ConsentDeadline = &d
@@ -428,12 +436,12 @@ func (s *Server) handleCreateRemoteSession(w http.ResponseWriter, r *http.Reques
 		}
 		sess.ApprovalID = &a.ID
 		writeJSON(w, r, http.StatusAccepted, map[string]any{
-			"session": toRemoteSessionJSON(sess), "pending_approval": a.ID.String(),
+			"session": toRemoteSessionJSON(s.peopleView(r), sess), "pending_approval": a.ID.String(),
 		})
 		return
 	}
 	writeJSON(w, r, http.StatusCreated, map[string]any{
-		"session": toRemoteSessionJSON(sess), "grant_token": token,
+		"session": toRemoteSessionJSON(s.peopleView(r), sess), "grant_token": token,
 	})
 }
 
@@ -478,9 +486,10 @@ func (s *Server) handleListRemoteSessions(w http.ResponseWriter, r *http.Request
 		s.fail(w, r, err)
 		return
 	}
+	view := s.peopleView(r)
 	out := make([]remoteSessionJSON, 0, len(list))
 	for _, sess := range list {
-		out = append(out, toRemoteSessionJSON(sess))
+		out = append(out, toRemoteSessionJSON(view, sess))
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"sessions": out})
 }
@@ -519,7 +528,7 @@ func (s *Server) handleGetRemoteSession(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	writeJSON(w, r, http.StatusOK, toRemoteSessionJSON(sess))
+	writeJSON(w, r, http.StatusOK, toRemoteSessionJSON(s.peopleView(r), sess))
 }
 
 func (s *Server) handleEndRemoteSession(w http.ResponseWriter, r *http.Request) {
@@ -543,7 +552,7 @@ func (s *Server) handleEndRemoteSession(w http.ResponseWriter, r *http.Request) 
 		s.remoteFail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, toRemoteSessionJSON(out))
+	writeJSON(w, r, http.StatusOK, toRemoteSessionJSON(s.peopleView(r), out))
 }
 
 func (s *Server) handleDispatchRemoteSession(w http.ResponseWriter, r *http.Request) {
@@ -564,7 +573,7 @@ func (s *Server) handleDispatchRemoteSession(w http.ResponseWriter, r *http.Requ
 		s.remoteFail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"session": toRemoteSessionJSON(sess), "grant_token": token})
+	writeJSON(w, r, http.StatusOK, map[string]any{"session": toRemoteSessionJSON(s.peopleView(r), sess), "grant_token": token})
 }
 
 // remoteTechnicianSession is the gate on the signalling routes: an

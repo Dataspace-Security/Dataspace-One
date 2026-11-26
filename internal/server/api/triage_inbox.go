@@ -320,11 +320,39 @@ type escalationState struct {
 	// Subject is the account the incident's user was matched to.
 	Subject     string     `json:"subject,omitempty"`
 	EscalatedAt *time.Time `json:"escalated_at,omitempty"`
+	// UserPseudonymous says Subject and Manager are pseudonyms: the caller
+	// sees the incident's user as one (peopleView), and a manager names
+	// whose case it is as plainly as the user does.
+	UserPseudonymous bool `json:"user_pseudonymous,omitempty"`
 }
 
 // escalationFor works out whether an incident can be escalated, and to whom.
+// The state is shown under the caller's view, as the incident list shows
+// the case: with pseudonyms on, a reader without people.identify sees the
+// incident's pseudonym for the subject and a pseudonym for the manager until
+// the case is opened. The SubjectManager returned is as recorded, for the
+// email itself.
 func (s *Server) escalationFor(r *http.Request, tenantID uuid.UUID, inc store.Incident) (escalationState, store.SubjectManager, error) {
 	st := escalationState{EscalatedAt: inc.ManagerEscalatedAt}
+	view := s.peopleView(r)
+	revealed := false
+	if view.Pseudonymous() {
+		open, err := s.db.RevealedIncidents(r.Context(), tenantID, []uuid.UUID{inc.ID})
+		if err != nil {
+			return st, store.SubjectManager{}, err
+		}
+		revealed = open[inc.ID]
+	}
+	// The subject is the incident's user, so it is shown as the incident
+	// list shows that user: the same pseudonym on both.
+	subjectShown, pseudonymous := view.User(inc.UserRef, revealed)
+	showSubject := func(email string) string {
+		if pseudonymous {
+			return subjectShown
+		}
+		return email
+	}
+	st.UserPseudonymous = pseudonymous
 	if s.mailer == nil {
 		st.Reason = "Email is not configured on this server, so a manager cannot be notified."
 		return st, store.SubjectManager{}, nil
@@ -339,13 +367,14 @@ func (s *Server) escalationFor(r *http.Request, tenantID uuid.UUID, inc store.In
 		}
 		return st, m, nil
 	case errors.Is(err, store.ErrNoManager):
-		st.Subject = m.SubjectEmail
-		st.Reason = "Your identity provider has not sent a manager for " + m.SubjectEmail + ". Map the manager attribute in its SCIM settings."
+		st.Subject = showSubject(m.SubjectEmail)
+		st.Reason = "Your identity provider has not sent a manager for " + st.Subject + ". Map the manager attribute in its SCIM settings."
 		return st, m, nil
 	case err != nil:
 		return st, m, err
 	}
-	st.Available, st.Manager, st.Subject = true, m.ManagerEmail, m.SubjectEmail
+	st.Available, st.Subject = true, showSubject(m.SubjectEmail)
+	st.Manager, _ = view.User(m.ManagerEmail, revealed)
 	return st, m, nil
 }
 
@@ -454,7 +483,9 @@ func (s *Server) handleEscalateIncident(w http.ResponseWriter, r *http.Request) 
 	s.auditOn(r, p, "incident.escalate", "incident", inc.ID.String(), map[string]any{
 		"manager": m.ManagerEmail, "subject": m.SubjectEmail, "note_chars": utf8.RuneCountInString(note),
 	})
-	writeJSON(w, r, http.StatusOK, map[string]any{"manager": m.ManagerEmail, "escalated_at": now})
+	// The manager as the caller is shown them (escalationFor), not as
+	// emailed: the response is a list view like any other.
+	writeJSON(w, r, http.StatusOK, map[string]any{"manager": st.Manager, "escalated_at": now})
 }
 
 // managerEscalationEmail is the whole message a manager receives.
