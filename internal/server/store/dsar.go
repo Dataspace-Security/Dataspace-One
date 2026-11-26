@@ -78,7 +78,7 @@ type SubjectRecord struct {
 	TamperReports []TamperReport `json:"tamper_reports"`
 	// MailCheckEvents are the events the Outlook add-in's mail check
 	// recorded for their mailbox, listed apart because they come from a
-	// different channel than the endpoint agent. Those recorded before 0125
+	// different channel than the endpoint agent. Those recorded before 0129
 	// name the mailbox as their user and are in Events too; later ones carry
 	// it only as an unverified mailbox and are listed here alone.
 	MailCheckEvents []Event `json:"mail_check_events"`
