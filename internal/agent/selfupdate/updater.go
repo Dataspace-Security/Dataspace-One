@@ -288,6 +288,9 @@ func (u *Updater) recordSeq(seq int64) {
 
 // install downloads, verifies, stages and swaps in offer.
 func (u *Updater) install(ctx context.Context, offer Offer, p Paths) error {
+	if err := p.InPlace(); err != nil {
+		return err
+	}
 	u.setStatus(protocol.UpdateDownloading, offer.Version, "")
 	downloaded, err := u.download(ctx, offer)
 	if err != nil {
@@ -322,6 +325,9 @@ func (u *Updater) install(ctx context.Context, offer Offer, p Paths) error {
 
 // restorePrevious answers a rollback with the binary kept from before.
 func (u *Updater) restorePrevious(offer Offer, p Paths) error {
+	if err := p.InPlace(); err != nil {
+		return err
+	}
 	return u.swap(offer, "", func() error {
 		return Restore(p.Exe, p.Previous(), p.Failed(), u.renameAside)
 	}, func() {})

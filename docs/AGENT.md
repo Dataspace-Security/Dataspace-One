@@ -93,7 +93,8 @@ is not one.
 | Linux, iptables | `-A DSSONE-ISO-OUT -d <addr> -p tcp --dport <port> -m cgroup --path system.slice/DataspaceDLPAgent.service -j ACCEPT`, then `-j DROP` | nobody (`agent`) |
 | Linux, no usable cgroup | the same rules with `meta skuid 0` / `-m owner --uid-owner 0` | every root process (`root`) |
 | macOS, pf | `pass out quick proto { tcp udp } from any to <addr> port <port> user 0`, then `block drop quick all` | every root process (`root`) |
-| Windows Firewall | none: the proxy and control plane addresses are left out of the block rules | every program (`all`) |
+| Windows, WFP | in our own WFP sublayer (`ALE_AUTH_CONNECT_V4/V6`): permit `<addr>:<port>` tcp/udp for `ALE_APP_ID` = the agent's executable (hard permit), then block the same `<addr>:<port>` for everyone; the Windows Firewall block rules leave the address out | nobody (`agent`) |
+| Windows, WFP unavailable | none: the proxy and control plane addresses are left out of the block rules | every program (`all`) |
 
 - **Linux** matches the agent by its systemd service cgroup, read from `/proc/self/cgroup`
   at each apply, so it is the unit's real name. It is used only on the unified (v2)
@@ -109,17 +110,43 @@ is not one.
   agent runs as root, so **any other root process on the Mac can still reach the control
   plane and the proxy** while it is isolated, and through the proxy the internet.
 - **Windows**: a Windows Firewall block rule cannot exempt one program (`program=` narrows
-  a rule to a program, never to "all but" one), and every isolation rule has to be a block
-  rule because a block beats any allow rule another product left behind. Setting the
-  profiles' default outbound action to block and allowing the agent's executable does not
-  deny other programs either: every enabled outbound allow rule already on the machine
-  (Windows ships many, for its own services and each Store app) lets its program past a
-  default block. Real per-program scoping needs a WFP filter with a not-equal app-id
-  condition, which netsh cannot write. Until then **every program on an isolated Windows
-  device can reach the control plane and the proxy**. (The agent's own proxy lookup and
-  connection are in-process: it reads the WinHTTP setting from the registry and dials with
-  Go's `net/http`, `internal/agent/client/proxy_windows.go`, so a program-scoped rule would
-  cover it once one can be written.)
+  a rule to a program, never to "all but" one), and setting the profiles' default outbound
+  action to block does not deny other programs either: every enabled outbound allow rule
+  already on the machine lets its program past a default block. So the netsh block rules
+  leave the control plane and proxy addresses out, as before, and the agent's service adds
+  Windows Filtering Platform filters of its own from user mode (`isolation/wfp.go`,
+  `fwpuclnt.dll`, no driver): a persistent provider and sublayer with fixed keys
+  (`cb5278c7-4cd5-459c-90a7-0b844a270289`, `a3e4dc21-808a-4240-b3d3-27754108144a`),
+  sublayer weight `0xFFFF`, and per control path destination in `ALE_AUTH_CONNECT_V4/V6` a
+  permit (weight 15, `FWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT`) on remote address, port,
+  TCP/UDP and `ALE_APP_ID` = the agent's executable, and a block (weight 1, an ordinary
+  filter block, which WFP makes hard) on the same address and port for everyone else.
+  - Arbitration: within our sublayer the heavier permit decides for the agent; everyone
+    else gets the block. Across sublayers a block beats every soft permit, including
+    Windows Firewall's built-in outbound allows. The agent's hard permit cannot be
+    overridden by an ordinary block in a later sublayer, but a "veto" still can, so the
+    netsh rules keep leaving the address out rather than counting on the hard permit to
+    beat them. **A third-party product with its own sublayer evaluated before ours (one at
+    the same weight is ordered arbitrarily) that hard-permits a program to the same
+    destination could still override our block for that program.**
+  - Persistence: the session is not dynamic and everything is `FWPM_*_FLAG_PERSISTENT`,
+    so an agent crash or restart does not lift the scoping (a dynamic session would, which
+    fails open). Apply is one transaction: delete every filter under our provider, add the
+    provider and sublayer if missing, add the new filters; a restarted agent re-applies the
+    same way. Release (code, expiry, `dssone-agent isolation release` with the agent
+    stopped, uninstall) enumerates every filter, deletes those whose provider is ours,
+    then the sublayer and the provider. It needs no memory of what was added.
+  - The permit names the agent by its executable's path. Self-update and rollback swap
+    the binary in place at that one path (`selfupdate.Paths.InPlace`), so the updated
+    agent matches the permit even before it re-applies.
+  - `control_path_scope` is `agent` only when the filters went in. When they cannot be
+    written (the Base Filtering Engine service stopped, a 32-bit build), the block rules
+    still go in, **every program can reach the control plane and the proxy**, the scope
+    is `all`, and the agent logs why.
+  - Other ports on the control plane and proxy addresses stay open to every program, as
+    for any Windows exception. (The agent's own proxy lookup and connection are
+    in-process, `internal/agent/client/proxy_windows.go`, so the app-id permit covers
+    them.)
 - Replies are never scoped and need not be: a reply comes in only on a connection the
   device opened to that address and port.
 - DNS to the device's resolvers stays open to every program, as before; a resolver that
@@ -147,6 +174,36 @@ control plane directly and through the proxy while another cgroup reaches neithe
 systemd-run --user --scope --quiet env DSSONE_ISOLATION_NETNS=1 \
     go test -count=1 -run TestNamespaceIsolationKeepsTheProxyForTheAgent ./internal/agent/isolation/
 ```
+
+**No pilot may claim Windows isolation until every item below has passed on a real
+machine.** The Windows filters are tested only as a plan and against a fake filter engine
+(`internal/agent/isolation/wfp_test.go`); they have not run on Windows. Check on a real
+machine behind a proxy, once with Windows Defender Firewall on for every profile, and
+again with one third-party antivirus/firewall installed:
+
+1. Isolate the device. The agent still checks in through the proxy, and the console shows
+   "Console path: agent only".
+2. `Invoke-WebRequest https://example.com -Proxy http://<proxy>:<port>` in PowerShell
+   fails, and so does `Invoke-WebRequest https://<control plane>/` direct.
+3. Kill the agent process (`taskkill /f /im dssone-agent.exe`, with service recovery off
+   for the test): step 2 still fails. Start it again: it checks in, and
+   `netsh wfp show filters` lists each of our filters once.
+4. App id across an in-place update while isolated. Run a self-update. The old process is
+   renamed aside (`dssone-agent.exe.prev`) before it exits, and may stop matching the
+   permit, which names the original path. That is acceptable only if it exits within
+   seconds: record how long it runs after the rename. The new process, at the original
+   path, must match the permit at once and check in without a re-apply being needed.
+5. Reboot while isolated. The filters are still there after boot (the Base Filtering Engine
+   restores persistent filters), step 2 still fails, the agent reconnects through the
+   proxy, and the console still shows "Console path: agent only".
+6. Defender Firewall on for every profile, and one third-party antivirus/firewall: steps
+   1-5 and 7 pass with each.
+7. Release with the agent stopped. `taskkill /f /im dssone-agent.exe`, then
+   `dssone-agent isolation release -code <code>`. Afterwards `netsh wfp show filters` (it
+   writes `filters.xml`) has no filter, sublayer or provider named "DSS ONE device
+   isolation", and the proxy is open to every program again: step 2's
+   `Invoke-WebRequest` through the proxy succeeds. Repeat with the agent running, and with
+   an uninstall.
 
 ## Windows implementation
 

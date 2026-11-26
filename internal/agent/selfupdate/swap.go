@@ -32,6 +32,26 @@ func (p Paths) Previous() string { return p.Exe + ".prev" }
 // Failed is a binary that did not stay up, kept for whoever investigates.
 func (p Paths) Failed() string { return p.Exe + ".failed" }
 
+// InPlace checks what every update and rollback rests on: the new binary is
+// staged, and the old one kept, beside Exe under another name, and is then
+// renamed onto Exe, so the service manager keeps starting the agent from that
+// one path. Windows isolation identifies the agent to the Windows Filtering
+// Platform by that path (isolation.AgentImage): an update that ran the agent
+// from anywhere else would leave the updated agent outside the permit, cut
+// off from its own control plane while the device is isolated.
+func (p Paths) InPlace() error {
+	if p.Exe == "" {
+		return errors.New("selfupdate: the agent's executable is unknown")
+	}
+	dir := filepath.Dir(p.Exe)
+	for _, side := range []string{p.Staged(), p.Previous(), p.Failed()} {
+		if filepath.Dir(side) != dir || side == p.Exe {
+			return fmt.Errorf("selfupdate: %s is not beside %s; the agent must be updated in place", side, p.Exe)
+		}
+	}
+	return nil
+}
+
 // Install puts staged at exe, keeping what was there as prev.
 //
 // renameAside is the Windows way: a running executable can be renamed but
