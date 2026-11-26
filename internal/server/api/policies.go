@@ -848,6 +848,17 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 		s.refuseReference(w, r, err)
 		return
 	}
+	// Narrowing the match of a policy that is on switches it off as surely
+	// as deleting it, so it asks for the same step-up (policy_weaken.go).
+	// A policy that is not found here is left to UpdatePolicy's 404.
+	narrowed, err := s.updateNarrowsMatch(r.Context(), p.TenantID, policyID, req.Document.Match)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(narrowed) > 0 && !s.requireStepUp(w, r, p, "policy.update_weaken") {
+		return
+	}
 
 	if err := s.db.UpdatePolicy(r.Context(), p.TenantID, store.Policy{
 		ID: policyID, Name: strings.TrimSpace(req.Name), Severity: req.Severity,
@@ -871,10 +882,14 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.audit(r, p, "policy.update", policyID.String(), map[string]any{
+	detail := map[string]any{
 		"name": req.Name, "version": version, "enabled": req.Enabled,
 		"fail_closed": req.Document.Action.FailClosed,
-	})
+	}
+	if len(narrowed) > 0 {
+		detail["weakens"] = narrowed
+	}
+	s.audit(r, p, "policy.update", policyID.String(), detail)
 
 	writeJSON(w, r, http.StatusOK, map[string]any{"version": version})
 }

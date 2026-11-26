@@ -616,7 +616,7 @@ func TestWeakeningSignInAsksForStepUp(t *testing.T) {
 			t.Fatalf("GET = %d %s", rec.Code, rec.Body)
 		}
 		got := decode(t, rec.Body)
-		b, _ := json.Marshal([]any{got["mfa_required"], got["accept_idp_mfa"], got["ip_allowlist"]})
+		b, _ := json.Marshal([]any{got["mfa_required"], got["accept_idp_mfa"], got["ip_allowlist"], got["idle_timeout_minutes"]})
 		return string(b)
 	}
 
@@ -653,6 +653,7 @@ func TestWeakeningSignInAsksForStepUp(t *testing.T) {
 		"a wider range":                {"ip_allowlist": []string{"198.51.0.0/16"}},
 		"clearing the list":            {"ip_allowlist": []string{}},
 		"a weakening among tightening": {"idle_timeout_minutes": 15, "ip_allowlist": []string{}},
+		"a longer idle timeout":        {"idle_timeout_minutes": 60},
 	} {
 		rec := put(body, reason(goodReason))
 		got := decode(t, rec.Body)
@@ -667,8 +668,8 @@ func TestWeakeningSignInAsksForStepUp(t *testing.T) {
 	if n := len(f.auditDetails(t, "identity.settings")); n != 5 {
 		t.Errorf("identity.settings rows = %d, want only the five tightening saves", n)
 	}
-	// Narrowing further, and the idle timeout, still need nothing.
-	if rec := put(map[string]any{"ip_allowlist": []string{"198.51.100.0/25"}, "idle_timeout_minutes": 120}, nil); rec.Code != http.StatusOK {
+	// Narrowing further and a shorter idle timeout still need nothing.
+	if rec := put(map[string]any{"ip_allowlist": []string{"198.51.100.0/25"}, "idle_timeout_minutes": 15}, nil); rec.Code != http.StatusOK {
 		t.Errorf("narrowing with a stale factor = %d %s", rec.Code, rec.Body)
 	}
 
@@ -682,10 +683,11 @@ func TestWeakeningSignInAsksForStepUp(t *testing.T) {
 	if rec := put(map[string]any{"mfa_required": "off", "accept_idp_mfa": true, "ip_allowlist": []string{}}, nil); errorCode(t, rec) != "step_up_required" {
 		t.Errorf("a fresh factor without a reason = %d %s", rec.Code, rec.Body)
 	}
-	if rec := put(map[string]any{"mfa_required": "off", "accept_idp_mfa": true, "ip_allowlist": []string{}}, reason(goodReason)); rec.Code != http.StatusOK {
+	if rec := put(map[string]any{"mfa_required": "off", "accept_idp_mfa": true, "ip_allowlist": []string{},
+		"idle_timeout_minutes": 60}, reason(goodReason)); rec.Code != http.StatusOK {
 		t.Fatalf("weakening with step-up = %d %s", rec.Code, rec.Body)
 	}
-	if got := settings(); got != `["off",true,[]]` {
+	if got := settings(); got != `["off",true,[],60]` {
 		t.Errorf("after the step-up save = %s", got)
 	}
 	d := f.auditDetails(t, "identity.settings")
