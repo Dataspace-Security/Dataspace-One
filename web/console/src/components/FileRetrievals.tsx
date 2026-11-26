@@ -6,6 +6,8 @@ import {
   reasonProblem,
   retrievalStatusLabel,
   retrievalTerms,
+  retrievalToldSentence,
+  NOTIFY_HINT,
   retrievalTone,
   REASON_MAX,
   shortHash,
@@ -101,7 +103,9 @@ export function FileRetrievals({
       <h3 className="eyebrow">Original files</h3>
       {s.can_retrieve && !resolved ? (
         <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
-          {retrievalTerms(s)}
+          <Hint text={NOTIFY_HINT}>
+            <span tabIndex={0}>{retrievalTerms(s)}</span>
+          </Hint>
         </p>
       ) : null}
 
@@ -231,7 +235,14 @@ function RetrievalRow({
       </span>
       {r.requested_by_email ? ` by ${r.requested_by_email}` : ""}: {r.reason}.{" "}
       {r.status !== "expired" ? `Deleted ${absoluteTime(r.expires_at)}.` : null}
-      {r.employee_notified ? " The person at the device was told." : ""}
+      {retrievalToldSentence(r) ? (
+        <>
+          {" "}
+          <Hint text={NOTIFY_HINT}>
+            <span tabIndex={0}>{retrievalToldSentence(r)}</span>
+          </Hint>
+        </>
+      ) : null}
       {r.error ? <span className="attention"> {r.error}</span> : null}
       {r.status === "uploaded" && canDownload ? (
         <>

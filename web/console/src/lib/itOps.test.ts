@@ -19,6 +19,7 @@ import {
   retrievalOptions,
   retrievalProblem,
   retrievalTerms,
+  retrievalToldSentence,
   validHost,
   type Capability,
   type ControlPathScope,
@@ -210,12 +211,32 @@ describe("isolate request", () => {
   });
 });
 
+describe("retrieval told sentence", () => {
+  it("says what the agent reported, not what was asked", () => {
+    expect(
+      retrievalToldSentence({ employee_notified: true, agent_notified: true }),
+    ).toBe("The person was told.");
+    expect(
+      retrievalToldSentence({ employee_notified: true, agent_notified: false }),
+    ).toBe("The person was not told (no desktop notifier on this OS yet).");
+    // Asked, but the agent has not answered: no claim either way.
+    expect(
+      retrievalToldSentence({ employee_notified: true, agent_notified: null }),
+    ).toBe("");
+    expect(retrievalToldSentence({ employee_notified: true })).toBe("");
+    // Never asked: the notifier is not the reason.
+    expect(
+      retrievalToldSentence({ employee_notified: false, agent_notified: false }),
+    ).toMatch(/does not tell them/);
+  });
+});
+
 describe("retrieval", () => {
   it("names the file and the terms", () => {
     expect(baseName("C:\\Users\\a\\Q3 plan.xlsx")).toBe("Q3 plan.xlsx");
     expect(baseName("/home/a/report.pdf")).toBe("report.pdf");
     expect(retrievalTerms({ notify_employee: true, max_mb: 25 })).toMatch(
-      /over 25 MB.*is told/,
+      /over 25 MB.*On Windows the person at the device is told.*not told: no desktop notifier yet/,
     );
     expect(retrievalTerms({ notify_employee: false, max_mb: 10 })).toMatch(
       /does not tell/,

@@ -238,7 +238,7 @@ function OptionsSummary({ cap }: { cap: Capability }) {
       (o.allow_dns ? ", and any DNS resolver." : ".");
   } else if (cap.name === "file_retrieval") {
     const o = retrievalOptions(cap.options);
-    text = `Up to ${o.max_mb} MB, kept ${o.keep_days} days. ${o.notify_employee ? "The person at the device is told." : "The person at the device is not told."}`;
+    text = `Up to ${o.max_mb} MB, kept ${o.keep_days} days. ${o.notify_employee ? "Asked to tell the person: on Windows they are told, elsewhere not (no desktop notifier yet)." : "The person at the device is not told."}`;
   } else if (cap.name === "fim") {
     const o = fimOptions(cap.options);
     text = o.extra_paths.length

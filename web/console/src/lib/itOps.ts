@@ -166,7 +166,11 @@ export interface Retrieval {
   sha256?: string;
   uploaded_at?: string;
   error?: string;
+  /** What the analyst asked for when requesting the file. */
   employee_notified: boolean;
+  /** What the agent reported: true when a notice was shown to the person,
+   *  false when it could not show one, null/absent until it has answered. */
+  agent_notified?: boolean | null;
 }
 
 export interface RetrievalCandidate {
@@ -592,9 +596,33 @@ export function retrievalTerms(r: {
   return (
     `Files over ${r.max_mb} MB are refused. The copy is encrypted, kept until it expires and then deleted, and every download is audited. ` +
     (r.notify_employee
-      ? "The person at the device is told a copy was taken."
+      ? NOTIFY_PER_OS
       : "This workspace does not tell the person at the device.")
   );
+}
+
+/** What will happen, per OS. Only the Windows agent has a desktop notifier;
+ *  on Linux and macOS the notice goes to the agent's log and nobody sees it. */
+export const NOTIFY_PER_OS =
+  "On Windows the person at the device is told a copy was taken. On other systems they are not told: no desktop notifier yet.";
+
+export const NOTIFY_HINT =
+  "Only the Windows agent can show the person a notice. On Linux and macOS it can only write to its own log, so nobody at the device sees anything. The device reports which happened.";
+
+export const NOT_TOLD_NO_NOTIFIER =
+  "The person was not told (no desktop notifier on this OS yet).";
+
+/** What actually happened, after the agent answered. Empty until it has. */
+export function retrievalToldSentence(r: {
+  employee_notified: boolean;
+  agent_notified?: boolean | null;
+}): string {
+  if (!r.employee_notified) {
+    return "The person was not told (this workspace does not tell them).";
+  }
+  if (r.agent_notified === true) return "The person was told.";
+  if (r.agent_notified === false) return NOT_TOLD_NO_NOTIFIER;
+  return "";
 }
 
 export function shortHash(h?: string): string {
