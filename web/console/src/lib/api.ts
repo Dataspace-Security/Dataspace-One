@@ -373,6 +373,9 @@ export interface EventRow {
   channel: string;
   operation: string;
   actor_user?: string;
+  /** The sending mailbox the Outlook add-in claimed, which nothing verified.
+   *  Never the event's user: shown as a claim (components/UnverifiedMailbox). */
+  unverified_mailbox?: string;
   object_path?: string;
   label?: string;
   /** Where it went. `destination_kind` is the risk model's vocabulary --
@@ -1057,7 +1060,12 @@ export interface RingWalk {
   from_ring: number;
   ring: number;
   ring_name: string;
-  steps: { from_ring: number; to_ring: number; from_ring_name: string; to_ring_name: string }[];
+  steps: {
+    from_ring: number;
+    to_ring: number;
+    from_ring_name: string;
+    to_ring_name: string;
+  }[];
   stopped: boolean;
   stop_reason?: string;
   frozen?: boolean;

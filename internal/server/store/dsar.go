@@ -77,8 +77,10 @@ type SubjectRecord struct {
 	// reports that name them.
 	TamperReports []TamperReport `json:"tamper_reports"`
 	// MailCheckEvents are the events the Outlook add-in's mail check
-	// recorded for their mailbox -- a subset of Events, listed apart because
-	// they come from a different channel than the endpoint agent.
+	// recorded for their mailbox, listed apart because they come from a
+	// different channel than the endpoint agent. Those recorded before 0125
+	// name the mailbox as their user and are in Events too; later ones carry
+	// it only as an unverified mailbox and are listed here alone.
 	MailCheckEvents []Event `json:"mail_check_events"`
 	// CleanupTasks are the data-at-rest clean-up tasks (0111) whose owner is
 	// the person: owner_email is the matched account, owner_ref the device's
@@ -456,19 +458,24 @@ func (db *DB) EraseSubjectDataBy(ctx context.Context, tenantID uuid.UUID, identi
 		withheld := ErasureWithheld{Reason: ErasureWithheldLegalHold, HoldSince: since, Note: erasureWithheldNote}
 		for _, step := range subjectErasureSteps(identifier, &counts, &withheld) {
 			if held {
-				if err := tx.QueryRow(ctx, step.countSQL(), step.args...).Scan(step.withheld); err != nil {
+				// +=: two steps can share one counter (events.actor_user and
+				// events.unverified_mailbox both count as kept events).
+				var kept int
+				if err := tx.QueryRow(ctx, step.countSQL(), step.args...).Scan(&kept); err != nil {
 					return fmt.Errorf("count held %s: %w", step.table, err)
 				}
+				*step.withheld += kept
 				continue
 			}
 			tag, err := tx.Exec(ctx, step.eraseSQL(), append(step.args, step.setArgs...)...)
 			if err != nil {
 				return fmt.Errorf("erase %s: %w", step.table, err)
 			}
-			*step.erased = int(tag.RowsAffected())
+			*step.erased += int(tag.RowsAffected())
 		}
 		if held {
 			counts.Withheld = &withheld
+
 		}
 		return recordErasureTx(ctx, tx, tenantID, identifier, by, counts)
 	})
@@ -507,8 +514,15 @@ func (s subjectErasureStep) eraseSQL() string {
 // subjectErasureSteps is every statement EraseSubjectDataBy runs, in order:
 // the Phase 2-5 tables first (subjectExtraErasureSteps; the person's
 // employee reports are found through their events, so their comments are
-// erased while the events still name the person), then the four identifying
+// erased while the events still name the person), then the identifying
 // columns and exception_grants.actor_user.
+//
+// The two events columns share one counter on purpose: actor_user is what
+// a real sender is recorded as, unverified_mailbox the claimed address of a
+// check whose sender could not be verified (0129) -- both name the person
+// for erasure, and a mail-check event names them one way or the other. The
+// pp-identity branch counted them together for the same reason; the step
+// form keeps that with the += in the loop above.
 func subjectErasureSteps(identifier string, erased *ErasedCounts, withheld *ErasureWithheld) []subjectErasureStep {
 	column := func(table, alias, col string, erased, withheld *int) subjectErasureStep {
 		return subjectErasureStep{
@@ -519,6 +533,7 @@ func subjectErasureSteps(identifier string, erased *ErasedCounts, withheld *Eras
 	}
 	return append(subjectExtraErasureSteps(identifier, erased, withheld),
 		column("events", "e", "actor_user", &erased.Events, &withheld.Events),
+		column("events", "e", "unverified_mailbox", &erased.Events, &withheld.Events),
 		column("incidents", "i", "user_ref", &erased.Incidents, &withheld.Incidents),
 		column("incident_notes", "n", "author_email", &erased.IncidentNotes, &withheld.IncidentNotes),
 		column("approval_requests", "a", "actor_user", &erased.ApprovalRequests, &withheld.ApprovalRequests),
