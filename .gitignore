@@ -68,3 +68,9 @@ deploy/*/secrets/
 
 # Local vite preview proxy config (dev-only, points at 127.0.0.1)
 web/console/vite.preview.local.ts
+
+# A bare (no trailing slash) node_modules also matches a symlink or a stray
+# top-level cache, and ** reaches web/: a console run from the worktree root
+# can drop one where /node_modules never looked.
+**/node_modules
+**/node_modules/
