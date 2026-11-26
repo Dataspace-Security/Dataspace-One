@@ -77,8 +77,10 @@ type SubjectRecord struct {
 	// reports that name them.
 	TamperReports []TamperReport `json:"tamper_reports"`
 	// MailCheckEvents are the events the Outlook add-in's mail check
-	// recorded for their mailbox -- a subset of Events, listed apart because
-	// they come from a different channel than the endpoint agent.
+	// recorded for their mailbox, listed apart because they come from a
+	// different channel than the endpoint agent. Those recorded before 0125
+	// name the mailbox as their user and are in Events too; later ones carry
+	// it only as an unverified mailbox and are listed here alone.
 	MailCheckEvents []Event `json:"mail_check_events"`
 	// CleanupTasks are the data-at-rest clean-up tasks (0111) whose owner is
 	// the person: owner_email is the matched account, owner_ref the device's
@@ -446,6 +448,8 @@ func (db *DB) EraseSubjectDataBy(ctx context.Context, tenantID uuid.UUID, identi
 		}{
 			{`update events e set actor_user = $1 where e.actor_user = $2
 				and (e.incident_id is null or not ` + tenantHeld("e") + `)`, &counts.Events},
+			{`update events e set unverified_mailbox = $1 where e.unverified_mailbox = $2
+				and (e.incident_id is null or not ` + tenantHeld("e") + `)`, &counts.Events},
 			{`update incidents i set user_ref = $1 where i.user_ref = $2
 				and not ` + tenantHeld("i"), &counts.Incidents},
 			{`update incident_notes n set author_email = $1 where n.author_email = $2
@@ -457,7 +461,7 @@ func (db *DB) EraseSubjectDataBy(ctx context.Context, tenantID uuid.UUID, identi
 			if err != nil {
 				return err
 			}
-			*erase.n = int(tag.RowsAffected())
+			*erase.n += int(tag.RowsAffected())
 		}
 		return recordErasureTx(ctx, tx, tenantID, identifier, by, counts)
 	})
@@ -489,7 +493,8 @@ func erasureWithheldTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ident
 	if err := tx.QueryRow(ctx, `
 		select (select count(*) from incidents where user_ref = $1),
 		       (select count(*) from incident_notes where author_email = $1),
-		       (select count(*) from events where actor_user = $1 and incident_id is not null),
+		       (select count(*) from events where (actor_user = $1 or unverified_mailbox = $1)
+		                and incident_id is not null),
 		       (select count(*) from false_positive_reports f
 		        where f.comment is not null and f.comment <> $2
 		          and exists (select 1 from events e

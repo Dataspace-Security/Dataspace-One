@@ -100,6 +100,11 @@ type Server struct {
 	// defaults. See SetAPIRateLimit.
 	apiRateLimitWindow time.Duration
 	apiRateLimitMax    int
+	// mailRateLimitWindow and mailRateLimitMax override the throttle on
+	// POST /api/v1/mail/check, per add-in token; zero means the package's
+	// defaults. See SetMailCheckRateLimit.
+	mailRateLimitWindow time.Duration
+	mailRateLimitMax    int
 	// oidc and sealer are nil when single sign-on is not configured.
 	oidc *oidc.Service
 	// mailer is nil when no SMTP relay is configured, in which case the
