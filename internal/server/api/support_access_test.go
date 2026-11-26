@@ -21,12 +21,77 @@ const supportPath = "/api/v1/support-access"
 // the workspace.
 func (f *fixture) supportSessionWorks(t *testing.T, session *http.Cookie) bool {
 	t.Helper()
+	return f.supportSessionStatus(t, session) == http.StatusOK
+}
+
+// supportSessionStatus is the status GET /api/v1/session answers a support
+// session cookie with.
+func (f *fixture) supportSessionStatus(t *testing.T, session *http.Cookie) int {
+	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/session", nil)
 	req.AddCookie(session)
 	req.Header.Set("X-Forwarded-For", "test-"+uuid.NewString())
 	out := httptest.NewRecorder()
 	f.server.ServeHTTP(out, req)
-	return out.Code == http.StatusOK
+	return out.Code
+}
+
+// TestARegrantDoesNotReviveTheSessionOfAnExpiredGrant: grant, enter, let the
+// grant expire, grant again. The token from the first entry answers 401;
+// only a fresh entry gets in.
+func TestARegrantDoesNotReviveTheSessionOfAnExpiredGrant(t *testing.T) {
+	f := operatorFixture(t)
+	cookie := f.operatorSignIn(t, operatorEmail)
+	enter := "/api/v1/platform/tenants/" + f.tenantA.Slug + "/enter"
+	why := map[string]any{"reason": "owner reported a failed policy publish"}
+	ctx := t.Context()
+
+	enterOnce := func(when string) *http.Cookie {
+		t.Helper()
+		rec := f.operatorReq(t, http.MethodPost, enter, why, cookie, nil)
+		s := responseCookie(rec, "dlp_session")
+		if rec.Code != http.StatusCreated || s == nil {
+			t.Fatalf("%s: enter = %d %s", when, rec.Code, rec.Body)
+		}
+		if code := f.supportSessionStatus(t, s); code != http.StatusOK {
+			t.Fatalf("%s: the new session answers %d, want 200", when, code)
+		}
+		return s
+	}
+
+	// 1-2. Granted; support enters and holds a session token.
+	if _, err := f.env.DB.GrantSupportAccess(ctx, f.tenantA.ID, uuid.Nil, time.Hour, "ticket 4471", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	old := enterOnce("first entry")
+
+	// 3. The grant expires.
+	if _, err := f.env.AdminConn(t).Exec(ctx, `
+		update tenant_support_access
+		set granted_at = now() - interval '2 hours', expires_at = now() - interval '1 second'
+		where tenant_id = $1`, f.tenantA.ID); err != nil {
+		t.Fatal(err)
+	}
+	if code := f.supportSessionStatus(t, old); code != http.StatusUnauthorized {
+		t.Fatalf("after expiry the old token answers %d, want 401", code)
+	}
+
+	// 4. Granted again.
+	if _, err := f.env.DB.GrantSupportAccess(ctx, f.tenantA.ID, uuid.Nil, time.Hour, "ticket 4472", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// 5. The old token stays dead; only a fresh entry works.
+	if code := f.supportSessionStatus(t, old); code != http.StatusUnauthorized {
+		t.Errorf("after the regrant the old token answers %d, want 401", code)
+	}
+	fresh := enterOnce("entry after the regrant")
+	if fresh.Value == old.Value {
+		t.Error("the fresh entry reissued the old token")
+	}
+	if code := f.supportSessionStatus(t, old); code != http.StatusUnauthorized {
+		t.Errorf("after a fresh entry the old token answers %d, want 401", code)
+	}
 }
 
 func (f *fixture) supportUsers(t *testing.T) int {
