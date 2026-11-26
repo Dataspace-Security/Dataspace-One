@@ -4,7 +4,10 @@
 // and reports what it finds.
 //
 // The document is trusted only after it verifies under the bundle signing key
-// pinned at enrolment, names this device, and is newer than the one held.
+// pinned at enrolment, names this device, and is newer than the one held and
+// no older than the floor: the highest sequence number this device has ever
+// held, kept in identity.json (config.Identity.SettingsSeq) so that deleting
+// the document from config.json does not lower it.
 // Everything else on disk -- config.json itself -- is the local administrator's
 // to edit, which is exactly why the protected fields are checked against the
 // signed copy rather than read from it.
@@ -35,10 +38,14 @@ import (
 var (
 	ErrCodeRequired = errors.New("tamper protection is on: uninstalling needs this device's uninstall code")
 	ErrBadCode      = errors.New("that is not this device's uninstall code")
-	// ErrUnverifiable means the signed settings on disk do not verify, so no
-	// code can be checked. The running agent, which holds them in memory, can
-	// still check one; see service.RequestRelease.
-	ErrUnverifiable = errors.New("the agent's signed settings do not verify, so no uninstall code can be checked")
+	// ErrUnverifiable means the signed settings do not verify, are missing,
+	// or are older than settings this device has already held, so no code
+	// can be checked. The running agent, which holds them in memory, can
+	// still check one; see service.RequestRelease. A running agent that is
+	// itself waiting for the control plane to send its settings again
+	// refuses with this too.
+	ErrUnverifiable = errors.New("the agent's signed settings are missing, out of date or do not verify, " +
+		"so no uninstall code can be checked")
 )
 
 // Options assemble a Guard.
@@ -49,6 +56,11 @@ type Options struct {
 	// means this agent cannot be hardened (a per-user install, Linux, macOS).
 	Harden   func(on bool) error
 	Hardened func() (bool, error)
+	// SaveFloor persists a raised settings floor as Identity.SettingsSeq.
+	// Nil rewrites identity.json in the data directory directly; the agent
+	// passes one that goes through its own identity, so a certificate
+	// renewal cannot write an older floor back.
+	SaveFloor func(seq int64) error
 }
 
 // Guard is the agent's tamper protection while it runs.
@@ -59,8 +71,17 @@ type Guard struct {
 	log      *slog.Logger
 	harden   func(bool) error
 	hardened func() (bool, error)
+	save     func(int64) error
 
-	mu       sync.Mutex
+	mu sync.Mutex
+	// floor is the highest settings sequence number this device has held,
+	// as persisted in identity.json. A document below it is a replay. While
+	// the document held is below it -- the one in config.json was deleted,
+	// or replaced with an older one -- the guard is behind: it checks no
+	// uninstall code and lifts no hardening until the control plane sends
+	// the current document, which it does because the agent reports the
+	// older sequence number it holds.
+	floor    int64
 	signed   *protocol.SignedAgentSettings
 	settings *protocol.AgentSettings
 	// effective is the configuration the agent actually runs with, after the
@@ -85,9 +106,15 @@ type Guard struct {
 // pinned fields on cfg, returning the guard and the configuration to run with.
 //
 // A pinned field that differs is refused -- the signed value is used -- and
-// reported, and config.json is put back. Signed settings that do not verify
-// are ignored and reported; the control plane sends fresh ones on the next
-// heartbeat, because the agent then reports holding none.
+// reported, and config.json is put back. Signed settings that do not verify,
+// that are older than the floor, or that are missing while the floor says
+// the device held some, are ignored and reported; the control plane sends
+// the current ones on the next heartbeat, because the agent then reports
+// holding none.
+//
+// A floor of zero is an identity written before the floor existed, or by a
+// fresh enrolment: the document in config.json then seeds it, and the first
+// heartbeat raises it to the control plane's current one.
 func Open(cfg config.Config, opt Options) (*Guard, config.Config) {
 	g := &Guard{
 		dataDir:  cfg.DataDir,
@@ -96,9 +123,14 @@ func Open(cfg config.Config, opt Options) (*Guard, config.Config) {
 		log:      opt.Log,
 		harden:   opt.Harden,
 		hardened: opt.Hardened,
+		save:     opt.SaveFloor,
+		floor:    opt.Identity.SettingsSeq,
 	}
 	if g.log == nil {
 		g.log = slog.Default()
+	}
+	if g.save == nil {
+		g.save = func(seq int64) error { return saveFloor(g.dataDir, seq) }
 	}
 
 	// The data directory's config.json is where settings are kept, even when
@@ -109,11 +141,27 @@ func Open(cfg config.Config, opt Options) (*Guard, config.Config) {
 	}
 	if signed != nil {
 		s, err := signed.Open(g.pinned, g.deviceID)
-		if err != nil {
+		switch {
+		case err != nil:
 			g.detect(protocol.TamperConfigChanged, "the signed settings in config.json do not verify and were ignored")
-		} else {
+		case s.Seq < g.floor:
+			g.detect(protocol.TamperConfigChanged, fmt.Sprintf("the signed settings in config.json (%d) are older "+
+				"than settings this device already held (%d) and were ignored", s.Seq, g.floor))
+		default:
 			g.signed, g.settings = signed, &s
+			if s.Seq > g.floor {
+				// Already on disk, so already the state the agent runs in:
+				// a floor that could not be written is raised in memory and
+				// written again when the next document arrives.
+				if err := g.save(s.Seq); err != nil {
+					g.log.Warn("could not record the signed settings floor", "err", err)
+				}
+				g.floor = s.Seq
+			}
 		}
+	} else if g.floor > 0 {
+		g.detect(protocol.TamperConfigChanged, fmt.Sprintf("the signed settings were removed from config.json "+
+			"(this device already held settings %d)", g.floor))
 	}
 	cfg.SignedSettings = g.signed
 
@@ -187,6 +235,23 @@ func (g *Guard) Settings() *protocol.AgentSettings {
 	return &s
 }
 
+// behind reports whether the document held is older than the floor, or
+// missing while the floor says the device held one. Called with g.mu held.
+func (g *Guard) behind() bool {
+	held := int64(0)
+	if g.settings != nil {
+		held = g.settings.Seq
+	}
+	return held < g.floor
+}
+
+// Floor is the highest settings sequence number this device has held.
+func (g *Guard) Floor() int64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.floor
+}
+
 // Protected reports whether tamper protection is on for this device.
 func (g *Guard) Protected() bool {
 	g.mu.Lock()
@@ -194,7 +259,9 @@ func (g *Guard) Protected() bool {
 	return g.settings != nil && g.settings.TamperProtection
 }
 
-// State is what the heartbeat reports about the settings held.
+// State is what the heartbeat reports about the settings held. The sequence
+// number is the document's, not the floor: a guard that is behind reports the
+// older one, so the control plane sends the current document back.
 func (g *Guard) State() protocol.SettingsState {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -231,8 +298,12 @@ func (g *Guard) Acknowledge(events int64) {
 }
 
 // Apply installs a settings document the control plane sent: verified,
-// newer than the one held, written to config.json, then used. Hardening
-// follows the document's tamper-protection switch.
+// newer than the one held and no older than the floor, the floor raised to
+// it, written to config.json, then used. Hardening follows the document's
+// tamper-protection switch.
+//
+// A guard that is behind takes a document at the floor: that is the control
+// plane sending back the one whose copy in config.json was deleted.
 func (g *Guard) Apply(signed protocol.SignedAgentSettings) error {
 	s, err := signed.Open(g.pinned, g.deviceID)
 	if err != nil {
@@ -242,6 +313,18 @@ func (g *Guard) Apply(signed protocol.SignedAgentSettings) error {
 	defer g.mu.Unlock()
 	if g.settings != nil && s.Seq <= g.settings.Seq {
 		return fmt.Errorf("tamper: settings %d are not newer than %d", s.Seq, g.settings.Seq)
+	}
+	if s.Seq < g.floor {
+		return fmt.Errorf("tamper: settings %d are older than settings %d this device already held", s.Seq, g.floor)
+	}
+	// The floor first: once anything has acted on this document, an older
+	// one must be refused even if config.json is then deleted. A failure
+	// here applies nothing, and the control plane sends it again.
+	if s.Seq > g.floor {
+		if err := g.save(s.Seq); err != nil {
+			return fmt.Errorf("tamper: record the settings floor: %w", err)
+		}
+		g.floor = s.Seq
 	}
 	// Written before it is used, like a renewed certificate: an agent that
 	// restarts must come back holding what it last acted on.
@@ -296,6 +379,11 @@ func (g *Guard) syncHardening() {
 		return
 	}
 	want := g.settings != nil && g.settings.TamperProtection
+	if !want && g.behind() {
+		// Not knowing the current settings is no reason to lift anything:
+		// the hardening stays as it is until they arrive.
+		return
+	}
 	if !want {
 		if g.applied {
 			if err := g.harden(false); err != nil {
@@ -321,10 +409,14 @@ func (g *Guard) syncHardening() {
 }
 
 // CheckCode reports whether code is this device's current uninstall code.
-// ErrCodeRequired when none is given, nil when protection is off.
+// ErrCodeRequired when none is given, nil when protection is off, and
+// ErrUnverifiable while the guard is behind its floor.
 func (g *Guard) CheckCode(code string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.behind() {
+		return ErrUnverifiable
+	}
 	return checkCode(g.settings, g.deviceID, code)
 }
 
@@ -333,6 +425,9 @@ func (g *Guard) CheckCode(code string) error {
 func (g *Guard) Release(code string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.behind() {
+		return ErrUnverifiable
+	}
 	if err := checkCode(g.settings, g.deviceID, code); err != nil {
 		return err
 	}
@@ -383,7 +478,8 @@ type Uninstall struct {
 // CheckUninstall reads the agent's state in dataDir and checks code against
 // it. A device that never enrolled, or whose settings never turned
 // protection on, needs no code: that is the documented escape for a machine
-// that was never protected. A device whose settings no longer verify cannot
+// that was never protected. A device whose settings no longer verify, are
+// older than its floor, or are gone while the floor says it held some cannot
 // check a code here (ErrUnverifiable); on Windows the running agent can.
 func CheckUninstall(dataDir, code string) (Uninstall, error) {
 	var u Uninstall
@@ -394,13 +490,29 @@ func CheckUninstall(dataDir, code string) (Uninstall, error) {
 	u.Identity, u.Enrolled = id, true
 	cfg, err := config.LoadFromDataDir(dataDir)
 	if err != nil || cfg.SignedSettings == nil {
+		if id.SettingsSeq > 0 {
+			return u, ErrUnverifiable
+		}
 		return u, nil
 	}
 	u.Config = cfg
 	s, err := cfg.SignedSettings.Open(ed25519.PublicKey(id.BundleSigningKey), id.DeviceID)
-	if err != nil {
+	if err != nil || s.Seq < id.SettingsSeq {
 		return u, ErrUnverifiable
 	}
 	u.Protected, u.Generation = s.TamperProtection, generation(&s)
 	return u, checkCode(&s, id.DeviceID, code)
+}
+
+// saveFloor raises Identity.SettingsSeq in dataDir's identity.json to seq.
+func saveFloor(dataDir string, seq int64) error {
+	id, err := config.LoadIdentity(dataDir)
+	if err != nil {
+		return err
+	}
+	if seq <= id.SettingsSeq {
+		return nil
+	}
+	id.SettingsSeq = seq
+	return config.SaveIdentity(dataDir, id)
 }

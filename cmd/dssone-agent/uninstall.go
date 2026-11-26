@@ -84,7 +84,7 @@ func refusalDetail(err error) string {
 	case errors.Is(err, tamper.ErrBadCode):
 		return "a wrong uninstall code was given"
 	case errors.Is(err, tamper.ErrUnverifiable):
-		return "the agent's signed settings on disk do not verify"
+		return "the agent's signed settings on disk are missing, out of date or do not verify"
 	}
 	return err.Error()
 }
