@@ -1326,7 +1326,7 @@ func TestIngestFailsClosedWhenStorageIsUnreachable(t *testing.T) {
 	// hands every other test in this binary -- closing that would take every
 	// concurrently running test down with it.
 	unreachable, err := store.Open(context.Background(), store.Config{
-		AppURL: env.AppURL, SystemURL: env.SystemURL,
+		AppURL: env.AppURL, SystemURL: env.SystemURL, MaxConns: storetest.TestPoolCap(),
 	})
 	if err != nil {
 		t.Fatalf("open throwaway pool: %v", err)

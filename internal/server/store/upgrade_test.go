@@ -208,7 +208,7 @@ func TestUpgradingADatabaseWithRowsInIt(t *testing.T) {
 		t.Fatalf("upgrading a populated database: %v", err)
 	}
 
-	db, err := store.Open(ctx, store.Config{AppURL: sc.AppURL, SystemURL: sc.SystemURL})
+	db, err := store.Open(ctx, store.Config{AppURL: sc.AppURL, SystemURL: sc.SystemURL, MaxConns: storetest.TestPoolCap()})
 	if err != nil {
 		t.Fatalf("open the upgraded database: %v", err)
 	}
