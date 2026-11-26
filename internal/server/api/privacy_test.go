@@ -285,7 +285,7 @@ func TestCoachingNotesOverridesAndTheSwitchReachTheBundle(t *testing.T) {
 
 func (f *fixture) publishAndRead(t *testing.T) policy.Bundle {
 	t.Helper()
-	if rec := f.postJSON(t, "/api/v1/bundles/publish", "token-a", map[string]any{}); rec.Code != http.StatusOK && rec.Code != http.StatusCreated {
+	if rec := f.postJSON(t, "/api/v1/bundles/publish", "token-a", map[string]any{"allow_empty": true}); rec.Code != http.StatusOK && rec.Code != http.StatusCreated {
 		t.Fatalf("publish = %d %s", rec.Code, rec.Body)
 	}
 	latest, err := f.env.DB.LatestBundle(t.Context(), f.tenantA.ID, nil)

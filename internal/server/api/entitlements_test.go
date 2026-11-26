@@ -143,7 +143,8 @@ func TestPublishingOnStarterNamesTheRulesTheTrialLeftBehind(t *testing.T) {
 	if rec := f.postJSON(t, "/api/v1/policies/"+id+"/enabled", "token-a", map[string]any{"enabled": false}); rec.Code != http.StatusOK {
 		t.Fatalf("disable = %d %s", rec.Code, rec.Body)
 	}
-	if rec := f.postJSON(t, "/api/v1/bundles/publish", "token-a", map[string]any{}); rec.Code != http.StatusCreated {
+	// The only rule is off now, so this publish is empty and says so.
+	if rec := f.postJSON(t, "/api/v1/bundles/publish", "token-a", map[string]any{"allow_empty": true}); rec.Code != http.StatusCreated {
 		t.Fatalf("publish with the AI rule off = %d %s, want 201", rec.Code, rec.Body)
 	}
 	// And it cannot be switched back on while on Starter.

@@ -255,7 +255,7 @@ func TestPublishedBundleAppliesDeviceRuleOrderAndGroups(t *testing.T) {
 		t.Fatalf("reorder = %d %s", rec.Code, rec.Body)
 	}
 
-	f.publish(t, map[string]any{})
+	f.publish(t, map[string]any{"allow_empty": true}) // device rules only, no policy
 	stored, err := f.env.DB.LatestBundle(ctx, f.tenantA.ID, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -340,7 +340,7 @@ func TestAnExpiringAllowStopsApplyingInThePublishedBundle(t *testing.T) {
 		t.Fatalf("listed rule does not carry its expiry %s: %+v", expires, listed)
 	}
 
-	f.publish(t, map[string]any{})
+	f.publish(t, map[string]any{"allow_empty": true}) // device rules only, no policy
 	stored, err := f.env.DB.LatestBundle(ctx, f.tenantA.ID, nil)
 	if err != nil {
 		t.Fatal(err)
