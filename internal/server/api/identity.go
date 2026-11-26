@@ -261,12 +261,13 @@ type identitySettingsRequest struct {
 //
 // One more refusal, for the deployment behind a load balancer that the
 // server has not been told to trust (untrustedForwardedPeer): the address
-// on hand is the balancer's, not the users' behind it. A list that
-// excludes it is refused outright (400 untrusted_forwarded_peer) -- saving
-// it would admit or block the balancer, and through it everyone, while the
-// self-lockout check above had already passed against the balancer's own
-// address. A list that still includes it is saved, with the same flag in
-// the response so the console can say what the list actually governs.
+// on hand is the balancer's, not the users' behind it. While such a peer
+// presents a forwarded header, any non-empty list is refused outright
+// (400 untrusted_forwarded_peer) -- a saved list would admit or block the
+// balancer, and through it everyone, and the self-lockout check above had
+// already passed against the balancer's own address. Only clearing the
+// list (empty) saves, with the flag in the response so the console can say
+// the list is being managed against the proxy's address, not the users'.
 func (s *Server) handlePutIdentitySettings(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.requireAdmin(w, r)
 	if !ok {
@@ -312,18 +313,17 @@ func (s *Server) handlePutIdentitySettings(w http.ResponseWriter, r *http.Reques
 			writeError(w, r, http.StatusBadRequest, "ip_allowlist: "+err.Error())
 			return
 		}
-		if untrustedPeer && !ipAllowed(list, clientIP(r)) {
-			// The address the check above ran against is the load
-			// balancer's, and this list does not even admit it: it would
-			// lock the whole deployment out, not just this saver. The
-			// refusal names the flag that fixes it instead of asking for
-			// an address that is not on hand.
+		if untrustedPeer && len(list) > 0 {
+			// Any non-empty list is governed by the balancer's address,
+			// not the users' behind it -- including one that happens to
+			// admit the balancer. The refusal names the flag that fixes
+			// it instead of asking for an address that is not on hand.
 			writeErrorCode(w, r, http.StatusBadRequest, "untrusted_forwarded_peer",
 				"You are seeing the load balancer's address ("+clientIP(r)+"), not the "+
 					"client's: X-Forwarded-For is present but the peer is not in "+
-					"-trusted-proxies, so this list would be managed against the proxy "+
-					"and admit or block everyone behind it. Configure -trusted-proxies "+
-					"to the proxy's addresses and retry.",
+					"-trusted-proxies, so any allow-list saved here would admit or "+
+					"block everyone behind the proxy. Configure -trusted-proxies to "+
+					"the proxy's addresses, then save the list.",
 				map[string]any{"your_ip": clientIP(r), "untrusted_forwarded_peer": true})
 			return
 		}
