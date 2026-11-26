@@ -31,12 +31,13 @@ const (
 	// behind a second person.
 	ChangeActionPatchExpedite = "patch.expedite"
 	// ChangeActionBreakGlassActivate is a break-glass elevation that, because
-	// the owner turned on the workspace's two-person mode (0127's
-	// tenant_identity_settings.breakglass_two_person), waits for a second,
-	// different, step-up-proven approver before it takes effect. It is not a
-	// change-approval *setting*: the mode lives on the identity settings, so
-	// an administrator's per-action list (change_approval_settings) never
-	// carries it and the 0127 migration widens only change_approvals.
+	// the owner turned on the workspace's two-person mode
+	// (tenant_identity_settings.breakglass_two_person, 0131), waits for a
+	// second, different, step-up-proven approver before it takes effect. It
+	// is not a change-approval *setting*: the mode lives on the identity
+	// settings, so an administrator's per-action list
+	// (change_approval_settings) never carries it and the 0131 migration
+	// widens only change_approvals.
 	ChangeActionBreakGlassActivate = "breakglass.activate"
 )
 

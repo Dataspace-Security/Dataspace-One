@@ -33,7 +33,7 @@ type IdentitySettings struct {
 	IPAllowlist        []string   `json:"ip_allowlist"`
 	// BreakglassTwoPerson, when set by an owner, makes a break-glass
 	// activation wait for a second, different, step-up-proven approver
-	// before it takes effect (0127). Default: off, the behaviour existing
+	// before it takes effect (0131). Default: off, the behaviour existing
 	// tenants have had.
 	BreakglassTwoPerson bool `json:"breakglass_two_person"`
 	// BreakglassMaxMinutes is the break-glass time-box: the longest a grant
