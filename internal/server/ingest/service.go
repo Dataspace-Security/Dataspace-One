@@ -637,6 +637,7 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		Operation:         truncate(ev.Operation, MaxStringLen),
 		ActorUser:         truncate(ev.Actor.User, MaxStringLen),
 		ActorProcess:      truncate(ev.Actor.Process, MaxStringLen),
+		UnverifiedMailbox: truncate(ev.Actor.UnverifiedMailbox, MaxStringLen),
 		ObjectPath:        ev.Object.Path,
 		ObjectSize:        ev.Object.Size,
 		ObjectSHA256:      truncate(ev.Object.SHA256, 128),

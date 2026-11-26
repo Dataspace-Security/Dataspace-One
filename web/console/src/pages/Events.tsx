@@ -35,6 +35,7 @@ import {
   RiskBadge,
   ChannelTag,
 } from "../components/ui";
+import { UnverifiedMailbox } from "../components/UnverifiedMailbox";
 
 const PAGE = 100;
 /** The window the page opens on. It is not a filter somebody applied, so it
@@ -153,7 +154,10 @@ export function Events({
         title="Events"
         subtitle="Everything agents reported. In normal operation file contents stay on the endpoint — only detector counts and metadata are sent; a file retrieval or remote session, when an administrator turns one on, is a separate, logged exception."
         actions={
-          <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={events.reload}>
+          <button
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+            onClick={events.reload}
+          >
             Refresh
           </button>
         }
@@ -250,6 +254,9 @@ export function Events({
                           <span className="path" title={event.object_path}>
                             {shortPath(event.object_path) || "—"}
                           </span>
+                          <UnverifiedMailbox
+                            mailbox={event.unverified_mailbox}
+                          />
                         </td>
                         <td data-label="Destination" className="muted">
                           <Destination

@@ -25,6 +25,10 @@ type IncomingEvent struct {
 
 	ActorUser    string
 	ActorProcess string
+	// UnverifiedMailbox is a sending mailbox the reporter claimed and could
+	// not verify (the Outlook add-in's; protocol.Actor.UnverifiedMailbox).
+	// Never ActorUser, so never an incident's user. See 0129.
+	UnverifiedMailbox string
 
 	ObjectPath   string
 	ObjectSize   int64
@@ -167,12 +171,13 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 				matches, verdict, policy_id, policy_version, enforced, agent_version, evidence,
 				datasets, justification, justification_declined,
 				destination_vid, destination_pid, approved, user_applied, fingerprints,
-				redacted, sanitized, bundle_version)
+				redacted, sanitized, bundle_version, unverified_mailbox)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
 			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
 			        $33, $34,
 			        coalesce(nullif($35::bigint, 0),
-			                 (select nullif(bundle_version, 0) from devices where id = $4)))
+			                 (select nullif(bundle_version, 0) from devices where id = $4)),
+			        $36)
 			on conflict (tenant_id, event_id, occurred_at) do nothing
 			returning id, coalesce(bundle_version, 0)`,
 			eventUUID, tenantID, ev.EventID, ev.DeviceID, ev.OccurredAt, ev.Channel, ev.Operation,
@@ -184,6 +189,7 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			datasets, nullable(ev.Justification), ev.Declined,
 			nullable(ev.DestinationVID), nullable(ev.DestinationPID), ev.Approved, ev.UserApplied,
 			fingerprints, ev.Redacted, ev.Sanitized, ev.BundleVersion,
+			nullable(ev.UnverifiedMailbox),
 		).Scan(&res.EventUUID, &ev.BundleVersion)
 
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -339,8 +345,11 @@ type Event struct {
 	Channel    string     `json:"channel"`
 	Operation  string     `json:"operation"`
 	ActorUser  string     `json:"actor_user,omitempty"`
-	ObjectPath string     `json:"object_path,omitempty"`
-	Label      string     `json:"label,omitempty"`
+	// UnverifiedMailbox is the sending mailbox the Outlook add-in claimed,
+	// which nothing verified. Shown as such, never as the event's user.
+	UnverifiedMailbox string `json:"unverified_mailbox,omitempty"`
+	ObjectPath        string `json:"object_path,omitempty"`
+	Label             string `json:"label,omitempty"`
 	// UserApplied is true when Label came from an operator's own sidecar
 	// label rather than from Matches or Datasets -- see IncomingEvent's own
 	// comment on the field it is stored from.
@@ -426,6 +435,11 @@ type EventFilter struct {
 	// substring quietly answers a different question on a fleet with
 	// "a.sharma" and "b.a.sharma".
 	Actor string
+	// UnverifiedMailbox matches an event's unverified mailbox exactly. Kept
+	// apart from Actor on purpose: a claim nobody verified does not answer
+	// "what did this person do". The DSAR export uses it to find what was
+	// recorded under a person's address.
+	UnverifiedMailbox string
 	// PathContains is the free-text search, matched case-insensitively against
 	// the object path. See the note on the query about what it costs.
 	PathContains string
@@ -497,7 +511,8 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 			       coalesce(destination_kind, ''), coalesce(destination_detail, ''),
 			       coalesce(destination_vid, ''), coalesce(destination_pid, ''), approved,
 			       user_applied, fingerprints, redacted, sanitized, policy_id,
-			       (select d.device_group_id from devices d where d.id = events.device_id)
+			       (select d.device_group_id from devices d where d.id = events.device_id),
+			       coalesce(unverified_mailbox, '')
 			from events
 			where ($1::uuid is null or device_id = $1)
 			  and ($2::uuid is null or incident_id = $2)
@@ -512,12 +527,13 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 			  and ($11::text = '' or destination_kind = $11)
 			  and ($12::text = '' or destination_vid = $12)
 			  and ($13::text = '' or destination_detail = $13)
+			  and ($15::text = '' or unverified_mailbox = $15)
 			order by occurred_at desc
 			limit $14`,
 			f.DeviceID, f.IncidentID, f.Since, f.Until,
 			f.Channel, f.Verdict, f.Actor, f.PathContains, f.MinRisk, f.Before,
 			f.DestinationKind, f.DestinationVID, f.DestinationDetail,
-			limit)
+			limit, f.UnverifiedMailbox)
 		if err != nil {
 			return err
 		}
@@ -532,7 +548,7 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 				&e.DestinationKind, &e.DestinationDetail,
 				&e.DestinationVID, &e.DestinationPID, &e.Approved, &e.UserApplied,
 				&e.Fingerprints, &e.Redacted, &e.Sanitized, &e.PolicyID,
-				&e.DeviceGroupID); err != nil {
+				&e.DeviceGroupID, &e.UnverifiedMailbox); err != nil {
 				return err
 			}
 			out = append(out, e)

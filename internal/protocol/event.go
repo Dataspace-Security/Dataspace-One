@@ -63,6 +63,12 @@ type Actor struct {
 	User    string `json:"user"`
 	SID     string `json:"sid,omitempty"`
 	Process string `json:"process,omitempty"`
+	// UnverifiedMailbox is a sending mailbox the reporter was told but could
+	// not verify -- the Outlook add-in's, which any holder of the tenant's
+	// add-in token can set to any address. It is recorded beside the event
+	// and shown as unverified; it is never the event's user, so it never
+	// names who an incident is about. Empty for every agent event.
+	UnverifiedMailbox string `json:"unverified_mailbox,omitempty"`
 }
 
 type Object struct {

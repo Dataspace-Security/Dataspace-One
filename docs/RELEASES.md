@@ -19,6 +19,25 @@ several versions at once, and the Software page already reports which.
 
 ## 2026.11.1 — 2026-11-26
 
+### [security] Vendor support access is off until an owner grants it
+Dataspace support can enter a workspace only while one of its owners has
+granted access, for 1 hour, 1 day or 3 days, with a reason and a second-factor
+check, under Sign-in settings. Revoking it, or the grant running out, ends any
+support session at once. This upgrade turns support access off in every
+workspace and ends any support session live at the time; a workspace support
+had already entered gets an audit row saying so.
+Link: /settings/sign-in | Review vendor support access
+
+### [security] The Outlook add-in does not yet verify the sender
+Correcting an earlier change description: the add-in does not verify which
+mailbox is sending. The mailbox it reports is recorded on the event as an
+unverified mailbox, never as the event's user; it is hidden behind a
+pseudonym like any other user when pseudonyms are on, and it never opens an
+incident against a named person. Checks are also rate limited per add-in
+token. Verified attribution, through the Office nested app authentication
+(SSO) token, is planned.
+Link: /events | See recorded events
+
 ### [feature] "Open an incident" decides whether a match opens an incident
 Until now only the verdict decided: Warn and stronger opened an incident, Allow
 and Log did not, whatever the policy's "Open an incident" box said. The box now

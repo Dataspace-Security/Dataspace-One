@@ -193,12 +193,13 @@ func summariseSubject(rec store.SubjectRecord, hasAccount bool) dsarSummary {
 		b.WriteString(line + "\n")
 	}
 	if len(rec.Erasures) > 0 {
-		fmt.Fprintf(&b, "\nThis address was erased %d time(s) before, most recently on %s. "+
-			"Anything listed above was recorded after that, or could not be linked to the address then.\n",
-			len(rec.Erasures), rec.Erasures[0].ErasedAt.UTC().Format("2 January 2006"))
-		if rec.Erasures[0].Withheld != nil {
-			b.WriteString("A legal hold was in force at that erasure, so incidents, incident notes and the " +
-				"events behind incidents were kept as they were; they are listed above.\n")
+		last := rec.Erasures[0]
+		fmt.Fprintf(&b, "\nErasure of this address was requested %d time(s) before, most recently on %s.\n",
+			len(rec.Erasures), last.ErasedAt.UTC().Format("2 January 2006"))
+		if last.Withheld != nil {
+			b.WriteString(erasureWithheldText(last))
+		} else {
+			b.WriteString("Anything listed above was recorded after that, or could not be linked to the address then.\n")
 		}
 	}
 	b.WriteString("\nWhat DSS ONE records: policy events only -- which policy matched, the kinds of data " +
@@ -210,10 +211,58 @@ func summariseSubject(rec store.SubjectRecord, hasAccount bool) dsarSummary {
 	return dsarSummary{Categories: cats, Text: b.String()}
 }
 
+// erasureWithheldText is the export summary's account of an erasure request
+// made while a legal hold was in force: that the data was kept because of
+// the hold, how much of each kind, and that a request after the hold is
+// released erases it. Never the hold's reason: the record does not carry it.
+func erasureWithheldText(e store.SubjectErasure) string {
+	w := e.Withheld
+	erased := 0
+	for _, n := range e.Counts {
+		erased += n
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "That request was made while a legal hold (set on %s) was in force for this workspace, so ",
+		w.HoldSince.UTC().Format("2 January 2006"))
+	if erased == 0 {
+		b.WriteString("nothing was erased: your data was kept because of the legal hold.")
+	} else {
+		// A record from before a hold kept everything: part was erased.
+		b.WriteString("part of your data was kept because of the legal hold rather than erased.")
+	}
+	var kept []string
+	for _, c := range []struct {
+		n     int
+		label string
+	}{
+		{w.Events, "policy event(s)"},
+		{w.Incidents, "incident(s)"},
+		{w.IncidentNotes, "investigation note(s)"},
+		{w.ApprovalRequests, "exception request(s)"},
+		{w.ExceptionGrants, "exception grant(s)"},
+		{w.FalsePositiveReports, "false-positive report comment(s)"},
+		{w.AdaptiveEscalations, "temporary stricter block(s)"},
+		{w.TamperReports, "tamper-protection report(s)"},
+		{w.CleanupTasks, "clean-up task(s)"},
+		{w.RemoteSessions, "remote session(s)"},
+	} {
+		if c.n > 0 {
+			kept = append(kept, fmt.Sprintf("%d %s", c.n, c.label))
+		}
+	}
+	if len(kept) > 0 {
+		b.WriteString(" Kept: " + strings.Join(kept, ", ") + ".")
+	}
+	b.WriteString(" It is listed above, and is erased if erasure is requested again after the hold is released.\n")
+	return b.String()
+}
+
 // handleDSARErase redacts identifier out of every free-text column that
 // names them -- the harder half of DSAR, see internal/server/store/dsar.go
 // for exactly which columns and why audit_log stays out of scope
-// permanently, not just for this endpoint.
+// permanently, not just for this endpoint. While the tenant has a legal hold
+// in force it erases nothing: the response's erased.withheld says what was
+// kept, per category, and why.
 //
 // Same POST-with-a-body, admin-only shape as handleDSARExport, and for the
 // same reasons -- this is a narrower, more consequential action than either
@@ -257,9 +306,9 @@ func (s *Server) handleDSARErase(w http.ResponseWriter, r *http.Request) {
 		"exception_grants": counts.ExceptionGrants, "false_positive_reports": counts.FalsePositiveReports,
 		"adaptive_escalations": counts.AdaptiveEscalations, "tamper_reports": counts.TamperReports,
 	}
-	// A legal hold exempts incidents, their notes and the events behind
-	// them; the entry says what was left and why rather than reading as a
-	// complete erasure.
+	// While a legal hold is in force erasure erases nothing; the entry says
+	// what was kept and why rather than reading as an erasure that found
+	// nothing.
 	if counts.Withheld != nil {
 		detail["withheld"] = counts.Withheld
 	}

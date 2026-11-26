@@ -183,6 +183,17 @@ middleware rather than needing its own opt-in (see the bullet below).
   three or ten per address. The enroll and OIDC throttles, unauthenticated by definition,
   have only `clientIP`; the ingest throttle's key is the tenant id from the client
   certificate and the general API throttle's a principal id, so neither depends on it.
+- **The IP allow-list's save path flags that same configuration.** An allow-list
+  save that arrives with `X-Forwarded-For` from a peer that is not in
+  `-trusted-proxies` means the server is seeing the load balancer's address, not
+  the users' behind it: the self-lockout check would have passed against the
+  balancer, so a list that excludes it admits or blocks the balancer -- and
+  through it, everyone. `PUT /api/v1/security/identity` therefore refuses such a
+  list outright (`400 untrusted_forwarded_peer`, `internal/server/api/identity.go`)
+  and answers every read and save on that path with `untrusted_forwarded_peer`,
+  which the console's Sign-in security card turns into a warning banner: set
+  `-trusted-proxies` to the proxy's addresses (repository variable
+  `DSSONE_TRUSTED_PROXIES` on the hosted service) to manage real client IPs.
 - **Not covered:** the enrollment-token exchange (`/enroll`, agent-side, deferred to
   infrastructure by design as above) and the device-facing agent API in
   `internal/server/agentapi` beyond ingest and enroll (each covered individually, above) --

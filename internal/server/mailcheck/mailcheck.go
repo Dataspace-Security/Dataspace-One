@@ -30,11 +30,31 @@
 // exactly the way the endpoints do.
 //
 // The event it produces is recorded through ingest, exactly as an agent's
-// would be, against the tenant's stand-in "Outlook add-in" device, with the
-// mailbox the add-in reports as the user. Only messages a policy matched, or
-// that carry confidential or restricted data, are recorded: every message
-// the organisation sends is not a policy event, and recording each one would
-// be watching people rather than data.
+// would be, against the tenant's stand-in "Outlook add-in" device. Only
+// messages a policy matched, or that carry confidential or restricted data,
+// are recorded: every message the organisation sends is not a policy event,
+// and recording each one would be watching people rather than data.
+//
+// # The mailbox is a claim, not an identity
+//
+// The add-in authenticates with one token per tenant, and that token is in
+// the manifest every mailbox loads: anyone on the tenant's staff can read it
+// and post a check naming any mailbox they like. Nothing the add-in sends is
+// an identity the server can verify -- it sends no Exchange or Entra token,
+// and verifying one would be a separate integration (an app registration,
+// the tenant's signing keys, audience checks) that this package does not
+// pretend to have.
+//
+// So the mailbox is never the event's user. In a DLP product the user on an
+// event is who an incident is opened against, and a forged sender would put
+// a real colleague in the incident queue. The event is recorded with no user
+// and the claimed address beside it, as protocol.Actor.UnverifiedMailbox,
+// which the console shows as "unverified mailbox: <address>"; any incident
+// the event opens therefore names nobody. The policy still evaluates against
+// the claimed mailbox, so a rule scoped to a person decides an honest send
+// the same way: the add-in is cooperative (whoever controls the client can
+// simply not send a check), so the verdict is the add-in's to act on, not
+// evidence about anyone.
 package mailcheck
 
 import (
@@ -109,7 +129,9 @@ type Attachment struct {
 // Request is what the add-in posts.
 type Request struct {
 	// Mailbox is the address of the mailbox sending, as Outlook reports it
-	// to the add-in. It is the event's user.
+	// to the add-in. Unverified: any holder of the tenant's token can post
+	// any address, so it is recorded as the event's unverified mailbox and
+	// never as its user (see the package note).
 	Mailbox string `json:"mailbox"`
 	Subject string `json:"subject"`
 	Body    string `json:"body"`
@@ -223,8 +245,9 @@ func (s *Service) Check(ctx context.Context, who store.MailAddinPrincipal, req R
 	if out.Verdict == VerdictJustify || !worthRecording(result) {
 		return out, nil
 	}
+	ev := unattributed(result.Event)
 	ack, err := s.record.Ingest(ctx, tenancy.Device{TenantID: who.TenantID, DeviceID: who.DeviceID},
-		protocol.EventBatch{Events: []protocol.Event{result.Event}})
+		protocol.EventBatch{Events: []protocol.Event{ev}})
 	if err != nil {
 		// The message is still answered: failing to record is ours, and
 		// refusing a send because of it would make a database outage a mail
@@ -235,7 +258,19 @@ func (s *Service) Check(ctx context.Context, who store.MailAddinPrincipal, req R
 	return out, nil
 }
 
+// unattributed moves the claimed mailbox off the event's user and into its
+// unverified mailbox, so the recorded event -- and any incident it opens --
+// names nobody on the strength of an address the caller chose.
+func unattributed(ev protocol.Event) protocol.Event {
+	ev.Actor.UnverifiedMailbox = ev.Actor.User
+	ev.Actor.User = ""
+	ev.Actor.SID = ""
+	return ev
+}
+
 // observation turns the add-in's post into the email channel's observation.
+// Its Actor.User is the claimed mailbox, for the policy to evaluate against;
+// Check takes it off the event before recording (unattributed).
 func observation(req Request, now time.Time) (collector.Observation, error) {
 	mailbox := strings.TrimSpace(req.Mailbox)
 	if len(mailbox) > 320 || !strings.Contains(mailbox, "@") {

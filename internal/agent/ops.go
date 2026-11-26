@@ -97,29 +97,31 @@ func agentServiceFiles() []string {
 	return nil
 }
 
-// notifierOS is the operating system the desktop-notifier check reads; a
-// variable so a test can stand in for another OS.
-var notifierOS = runtime.GOOS
+// showNotice puts a notice on the device's screen and says why it could not;
+// a variable so a test can stand in for each outcome.
+var showNotice = patchengine.ShowNotice
 
-// hasDesktopNotifier says whether this OS has a way to show a notice to the
-// person at the device. Only Windows does (the patch prompter's message box);
-// on Linux and macOS tellUser only writes the log, so nobody is told.
-func hasDesktopNotifier() bool { return notifierOS == "windows" }
-
-// tellUser shows a notice to the person at the device. Windows has a
-// message box for it; elsewhere the agent has no user-facing surface, and
-// the notice goes to the log (isolation also writes its status file).
-func (a *Agent) tellUser(title, message string) {
+// notifyUser shows a notice to the person at the device and returns why it
+// was not shown (empty when the OS accepted it for the console session).
+// Only Windows has a desktop notifier; elsewhere the notice goes to the log
+// (isolation also writes its status file) and the answer is no_notifier.
+func (a *Agent) notifyUser(title, message string) patchengine.NoticeReason {
 	a.log.Info("user notice", "title", title, "message", message)
-	if !hasDesktopNotifier() {
-		return
+	r := showNotice(context.Background(), title, message)
+	if r != patchengine.NoticeShown {
+		a.log.Debug("notice not shown", "reason", string(r))
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
-	defer cancel()
-	if _, err := patchengine.NewPrompter().Ask(ctx, patchengine.Prompt{Title: title, Message: message}); err != nil {
-		a.log.Debug("could not show the notice", "err", err)
-	}
+	return r
 }
+
+// recordNotice puts the outcome of the notice on the retrieval's answer.
+func recordNotice(res *protocol.RetrieveFileResult, reason patchengine.NoticeReason) {
+	res.Notified = reason == patchengine.NoticeShown
+	res.NotifyReason = string(reason)
+}
+
+// tellUser is notifyUser for callers that do not need the outcome.
+func (a *Agent) tellUser(title, message string) { a.notifyUser(title, message) }
 
 // opsLoop keeps the ops document current until ctx ends.
 func (a *Agent) opsLoop(ctx context.Context) {
@@ -216,11 +218,12 @@ func (a *Agent) answerRetrieveFile(ctx context.Context, payload json.RawMessage)
 		if org == "" {
 			org = "Your organisation"
 		}
-		go a.tellUser("A copy of a file was taken",
+		// Notified is what happened, not what was asked: true only when the
+		// OS took the notice for the console session. It says a notice
+		// appeared, never that anyone read it.
+		reason := a.notifyUser("A copy of a file was taken",
 			fmt.Sprintf("%s took a copy of %s for a security review.", org, filepath.Base(p.Path)))
-		// Notified is what happened, not what was asked: off Windows the
-		// notice only goes to the log, and nobody at the device saw it.
-		res.Notified = hasDesktopNotifier()
+		recordNotice(&res, reason)
 	}
 	a.log.Info("file retrieved for an incident", "retrieval_id", p.RetrievalID, "size", res.Size)
 	body, err := json.Marshal(res)

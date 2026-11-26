@@ -181,6 +181,11 @@ type SessionPrincipal struct {
 // than the workspace allows is no longer valid, whatever its expires_at
 // says, so an abandoned unlocked browser stops being a way in without
 // anyone having to notice it.
+//
+// A session of the workspace's platform-support user is valid only while
+// the workspace's support access grant is live (0127): it ends when the
+// owner revokes the grant, when the grant expires, or at its own
+// expires_at, whichever comes first.
 func (db *DB) LookupSession(ctx context.Context, token string, now time.Time) (SessionPrincipal, error) {
 	var p SessionPrincipal
 	var authMethod, mfaMethod *string
@@ -206,8 +211,12 @@ func (db *DB) LookupSession(ctx context.Context, token string, now time.Time) (S
 			  and s.expires_at > $2
 			  and s.active_at > $2 - make_interval(mins => coalesce(i.idle_timeout_minutes, $3))
 			  and not u.disabled
-			  and t.deleted_at is null`,
-			HashSessionToken(token), now, DefaultIdleTimeoutMinutes,
+			  and t.deleted_at is null
+			  and (u.email <> $4 or exists (
+			       select 1 from tenant_support_access g
+			       where g.tenant_id = s.tenant_id and g.granted_at is not null
+			         and g.revoked_at is null and g.expires_at > $2))`,
+			HashSessionToken(token), now, DefaultIdleTimeoutMinutes, SupportUserEmail,
 		).Scan(&p.SessionID, &p.TenantID, &p.UserID, &p.Email, &p.Role,
 			&p.MayViewEvidence, &p.ExpiresAt, &p.BreakGlass, &authMethod, &mfaMethod, &p.MFAAt,
 			&p.HasFactor, &p.MFAPolicy, &idleMinutes, &p.IPAllowlist)
