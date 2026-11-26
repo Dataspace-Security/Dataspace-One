@@ -259,6 +259,10 @@ export function supersedeWarning(
   return `v${rolling.version} is still rolling out, now at the ${rolling.ring_name} ring. Publishing stops that rollout where it is; devices then move to v${version} as it reaches their ring.`;
 }
 
+/** The confirm step's warning for a publish carrying no enabled policies. */
+export const EMPTY_PUBLISH_WARNING =
+  "This publish carries 0 enabled policies: devices in scope will stop enforcing and detecting by policy.";
+
 /** A tenant-wide publish's warning about the groups it will not reach: each
  *  runs a bundle published to it alone, and nothing merges the two. */
 export function ownBundleGroupsWarning(

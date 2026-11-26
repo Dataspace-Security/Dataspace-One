@@ -176,7 +176,7 @@ func TestADeviceGroupCanScopeABundlePublish(t *testing.T) {
 	groupID, _ := group["ID"].(string)
 
 	rec := f.sendJSON(t, http.MethodPost, "/api/v1/bundles/publish", "token-a",
-		map[string]any{"device_group_id": groupID})
+		map[string]any{"device_group_id": groupID, "allow_empty": true})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("publish: %d %s", rec.Code, rec.Body)
 	}
