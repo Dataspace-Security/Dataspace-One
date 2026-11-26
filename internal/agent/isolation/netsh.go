@@ -2,6 +2,7 @@ package isolation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"sort"
@@ -38,19 +39,21 @@ import (
 //   - The rules only work while Windows Firewall is on. Apply checks every
 //     profile and refuses, with a clear error, if one is off, rather than
 //     reporting a device isolated that is not.
-//   - The control plane and the proxy the agent rides to it are reachable by
-//     every program, not only the agent (Scope reports
-//     protocol.IsolationScopeAll, and the console shows it). A block rule
-//     cannot exempt one program: netsh's program= narrows a rule to a
-//     program, never to "all but" one. The other way round -- set the
-//     profiles' default outbound action to block and allow the agent's
-//     program -- does not deny other programs either: every enabled outbound
-//     allow rule already on the machine (Windows ships many, for its own
-//     services and for each Store app's network capability) admits its
-//     program past a default block, and it would mean changing, then
-//     restoring exactly, a setting the administrator owns. Scoping by
-//     program for real needs a WFP filter with a not-equal app-id
-//     condition, which netsh cannot write.
+//   - The control plane and the proxy the agent rides to it are left out of
+//     the block rules, and kept for the agent alone by Windows Filtering
+//     Platform filters of the agent's own (wfp.go): a permit for the agent's
+//     executable and a block for every other program, on their address and
+//     port. netsh cannot do it: a block rule cannot exempt one program
+//     (program= narrows a rule to a program, never to "all but" one), and
+//     the other way round -- set the profiles' default outbound action to
+//     block and allow the agent's program -- does not deny other programs
+//     either: every enabled outbound allow rule already on the machine
+//     (Windows ships many) admits its program past a default block. When the
+//     WFP filters cannot be written (the Base Filtering Engine is stopped,
+//     say) those destinations stay open to every program, as the block rules
+//     leave them, and Scope reports protocol.IsolationScopeAll, which the
+//     console shows. Other ports on those addresses are open to every
+//     program, as for any exception here.
 //
 // Every rule carries the same name, WindowsRuleName. That name is the
 // dedicated group: netsh's "delete rule name=" takes out every rule bearing
@@ -63,12 +66,46 @@ import (
 // WindowsRuleName is the name every isolation rule carries.
 const WindowsRuleName = "DSSONE-Isolation"
 
-type windowsBackend struct{ run Runner }
+type windowsBackend struct {
+	run Runner
+	// wfp opens the filter engine; nil is the platform's (openWFP).
+	wfp wfpOpener
+	// scope is what the last successful Apply achieved, and wfpErr why it is
+	// wider than the agent when it is.
+	scope  string
+	wfpErr error
+}
 
 func (b *windowsBackend) Name() string { return "windows-firewall" }
 
-// Scope is always every program: see the package note above.
-func (b *windowsBackend) Scope() string { return protocol.IsolationScopeAll }
+// Scope is protocol.IsolationScopeAgent only when the last Apply wrote the
+// WFP filters; every program otherwise (see the package note above).
+func (b *windowsBackend) Scope() string {
+	if b.scope == "" {
+		return protocol.IsolationScopeAll
+	}
+	return b.scope
+}
+
+// ScopeError is why Scope is wider than the agent after an Apply; nil when it
+// is not.
+func (b *windowsBackend) ScopeError() error { return b.wfpErr }
+
+// applyWFP writes the control path filters and records the scope they give.
+// Their failure does not fail the Apply: the block rules are in force either
+// way, and Scope then says the control path is open to every program.
+func (b *windowsBackend) applyWFP(plan Plan) {
+	b.scope, b.wfpErr = protocol.IsolationScopeAll, nil
+	filters, err := WFPFilters(plan, plan.Self.Image)
+	if err == nil {
+		err = wfpApply(b.wfp, filters)
+	}
+	if err != nil {
+		b.wfpErr = err
+		return
+	}
+	b.scope = protocol.IsolationScopeAgent
+}
 
 func (b *windowsBackend) Apply(ctx context.Context, plan Plan) error {
 	out, err := b.run(ctx, "netsh", []string{"advfirewall", "show", "allprofiles", "state"}, nil)
@@ -95,9 +132,12 @@ func (b *windowsBackend) Apply(ctx context.Context, plan Plan) error {
 	if err := b.deleteNamed(ctx, WindowsRuleName); err != nil {
 		return err
 	}
-	_, err = b.run(ctx, "netsh", []string{"advfirewall", "firewall", "set", "rule",
-		"name=" + windowsStagingName, "new", "name=" + WindowsRuleName}, nil)
-	return err
+	if _, err = b.run(ctx, "netsh", []string{"advfirewall", "firewall", "set", "rule",
+		"name=" + windowsStagingName, "new", "name=" + WindowsRuleName}, nil); err != nil {
+		return err
+	}
+	b.applyWFP(plan)
+	return nil
 }
 
 // windowsStagingName is the name a new rule set is written under before it
@@ -122,11 +162,21 @@ func (b *windowsBackend) deleteNamed(ctx context.Context, name string) error {
 	return err
 }
 
+// Remove takes out the block rules and every WFP filter under our provider.
+// The filters are found in the engine, not in memory, so this works from a
+// process started after a crash and from uninstall (RemoveAll).
 func (b *windowsBackend) Remove(ctx context.Context) error {
 	if err := b.deleteNamed(ctx, windowsStagingName); err != nil {
 		return err
 	}
-	return b.deleteNamed(ctx, WindowsRuleName)
+	if err := b.deleteNamed(ctx, WindowsRuleName); err != nil {
+		return err
+	}
+	if err := wfpRelease(b.wfp); err != nil && !errors.Is(err, ErrWFPUnavailable) {
+		return err
+	}
+	b.scope, b.wfpErr = "", nil
+	return nil
 }
 
 // FirewallProfilesOff counts the profiles "netsh advfirewall show allprofiles
