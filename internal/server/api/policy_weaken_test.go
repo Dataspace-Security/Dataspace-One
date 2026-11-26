@@ -178,3 +178,163 @@ func TestAnImportThatNarrowsALivePolicysMatchAsksForStepUp(t *testing.T) {
 		t.Errorf("policy.import audit = %s", last)
 	}
 }
+
+// exportedRow is one policy as the export shows it: enabled, stage, verdict.
+func (f *fixture) exportedRow(t *testing.T, name string) (enabled bool, stage, verdict string) {
+	t.Helper()
+	for _, p := range f.exportPolicies(t, "token-a")["policies"].([]any) {
+		p := p.(map[string]any)
+		if p["name"] == name {
+			action := p["document"].(map[string]any)["action"].(map[string]any)
+			stage, _ = p["stage"].(string)
+			if stage == "" {
+				stage = "enforce"
+			}
+			return p["enabled"].(bool), stage, action["verdict"].(string)
+		}
+	}
+	t.Fatalf("no policy %q in the export", name)
+	return
+}
+
+// stepUpRefusal checks a 403 is the step-up ask for action.
+func stepUpRefusal(t *testing.T, name string, code int, body map[string]any, action string) {
+	t.Helper()
+	if code != http.StatusForbidden || body["code"] != "step_up_required" || body["action"] != action {
+		t.Errorf("%s without a factor = %d %v, want 403 step_up_required for %s", name, code, body, action)
+	}
+}
+
+// The row's on/off switch: switching off a policy that is on asks.
+func TestSwitchingOffALivePolicyAsksForStepUp(t *testing.T) {
+	f := newFixture(t)
+	on := f.uploadPolicy(t, "Live rule", true)
+	off := f.uploadPolicy(t, "Draft rule", false)
+	sim := f.uploadPolicy(t, "Simulated rule", true)
+	if rec := f.postJSON(t, "/api/v1/policies/"+sim+"/stage", "token-a", map[string]any{"stage": "simulate"}); rec.Code != http.StatusOK {
+		t.Fatalf("stage simulate = %d", rec.Code)
+	}
+	cookie := f.signIn(t, "token-a")
+	set := func(id string, enabled bool, hdr map[string]string) (int, map[string]any) {
+		rec := f.idReq(t, http.MethodPost, "/api/v1/policies/"+id+"/enabled", cookie, map[string]any{"enabled": enabled}, hdr)
+		return rec.Code, decode(t, rec.Body)
+	}
+
+	code, body := set(on, false, reason(goodReason))
+	stepUpRefusal(t, "switching off a live policy", code, body, "policy.disable")
+	if enabled, _, _ := f.exportedRow(t, "Live rule"); !enabled {
+		t.Error("a refused switch-off switched it off")
+	}
+	// Switching on, and switching off one that simulates, ask for nothing.
+	if code, body := set(off, true, nil); code != http.StatusOK {
+		t.Errorf("switching a policy on = %d %v", code, body)
+	}
+	if code, body := set(sim, false, nil); code != http.StatusOK {
+		t.Errorf("switching off a simulating policy = %d %v", code, body)
+	}
+
+	f.enrolTOTP(t, cookie)
+	if code, body := set(on, false, reason(goodReason)); code != http.StatusOK {
+		t.Fatalf("switching off with step-up = %d %v", code, body)
+	}
+	if enabled, _, _ := f.exportedRow(t, "Live rule"); enabled {
+		t.Error("still on after the step-up switch-off")
+	}
+	d := f.auditDetails(t, "policy.disable")
+	if last := d[len(d)-1]; !strings.Contains(last, "Live rule: disabled") || !strings.Contains(last, `"step_up"`) {
+		t.Errorf("policy.disable audit = %s", last)
+	}
+}
+
+// The Stage menu: moving a policy that is on to a weaker stage asks.
+func TestStagingALivePolicyDownAsksForStepUp(t *testing.T) {
+	f := newFixture(t)
+	id := f.uploadPolicy(t, "Live rule", true)
+	off := f.uploadPolicy(t, "Draft rule", false)
+	cookie := f.signIn(t, "token-a")
+	stage := func(id, to string, hdr map[string]string) (int, map[string]any) {
+		rec := f.idReq(t, http.MethodPost, "/api/v1/policies/"+id+"/stage", cookie, map[string]any{"stage": to}, hdr)
+		return rec.Code, decode(t, rec.Body)
+	}
+
+	for _, to := range []string{"notify", "simulate"} {
+		code, body := stage(id, to, reason(goodReason))
+		stepUpRefusal(t, "enforce -> "+to, code, body, "policy.stage_lower")
+	}
+	if _, s, _ := f.exportedRow(t, "Live rule"); s != "enforce" {
+		t.Errorf("a refused stage change left it at %s", s)
+	}
+	// Staging a disabled policy down, and staging back up, ask for nothing.
+	if code, body := stage(off, "simulate", nil); code != http.StatusOK {
+		t.Errorf("staging a disabled policy down = %d %v", code, body)
+	}
+	if code, body := stage(off, "enforce", nil); code != http.StatusOK {
+		t.Errorf("staging up = %d %v", code, body)
+	}
+
+	f.enrolTOTP(t, cookie)
+	if code, body := stage(id, "notify", reason(goodReason)); code != http.StatusOK {
+		t.Fatalf("enforce -> notify with step-up = %d %v", code, body)
+	}
+	// notify -> enforce is up: nothing asked even of a live policy. (The
+	// factor is still fresh, but no reason is sent, so a step-up would 403.)
+	if code, body := stage(id, "enforce", nil); code != http.StatusOK {
+		t.Errorf("notify -> enforce = %d %v", code, body)
+	}
+	d := f.auditDetails(t, "policy.stage")
+	var found bool
+	for _, row := range d {
+		if strings.Contains(row, `"weakens"`) && strings.Contains(row, `"step_up"`) && strings.Contains(row, "Live rule: stage enforce") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("policy.stage audit = %v, want the step-up and what it weakened", d)
+	}
+}
+
+// The editor's save: turning a live policy off, or lowering its verdict, asks.
+func TestAnEditorSaveThatWeakensALivePolicyAsksForStepUp(t *testing.T) {
+	f := newFixture(t)
+	id := f.uploadPolicy(t, "Live rule", true)
+	cookie := f.signIn(t, "token-a")
+	match := uploadMatch([]string{"browser_upload", "email"}, "aadhaar", []string{"*.dropbox.com", "*.box.com"})
+	save := func(enabled bool, verdict string, hdr map[string]string) (int, map[string]any) {
+		rec := f.idReq(t, http.MethodPut, "/api/v1/policies/"+id, cookie, map[string]any{
+			"name": "Live rule", "severity": "high", "eval_order": 10, "enabled": enabled,
+			"document": map[string]any{"match": match, "action": map[string]any{"verdict": verdict}},
+		}, hdr)
+		return rec.Code, decode(t, rec.Body)
+	}
+
+	code, body := save(false, "block", reason(goodReason))
+	stepUpRefusal(t, "saving it disabled", code, body, "policy.update_weaken")
+	code, body = save(true, "log", reason(goodReason))
+	stepUpRefusal(t, "block -> log", code, body, "policy.update_weaken")
+	if enabled, _, verdict := f.exportedRow(t, "Live rule"); !enabled || verdict != "block" {
+		t.Errorf("a refused save changed it: enabled %v, verdict %s", enabled, verdict)
+	}
+	// The same rule saved again asks for nothing.
+	if code, body := save(true, "block", nil); code != http.StatusOK {
+		t.Errorf("an unchanged save = %d %v", code, body)
+	}
+
+	f.enrolTOTP(t, cookie)
+	if code, body := save(true, "log", reason(goodReason)); code != http.StatusOK {
+		t.Fatalf("block -> log with step-up = %d %v", code, body)
+	}
+	// log -> block is up: nothing asked (no reason sent).
+	if code, body := save(true, "block", nil); code != http.StatusOK {
+		t.Errorf("log -> block = %d %v", code, body)
+	}
+	d := f.auditDetails(t, "policy.update")
+	var found bool
+	for _, row := range d {
+		if strings.Contains(row, "Live rule: verdict block -") && strings.Contains(row, `"step_up"`) {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("policy.update audit = %v, want the step-up and what it weakened", d)
+	}
+}

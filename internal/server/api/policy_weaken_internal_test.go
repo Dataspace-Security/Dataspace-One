@@ -1,11 +1,63 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/google/uuid"
 )
+
+// policyWeakening is the one ranking every policy path uses.
+func TestPolicyWeakening(t *testing.T) {
+	s := &Server{}
+	stored, _ := json.Marshal(policy.PolicyDocument{
+		Match:  policy.Condition{Channel: []policy.Channel{policy.USB, policy.Print}},
+		Action: policy.Action{Verdict: policy.Block},
+	})
+	storedWarn, _ := json.Marshal(policy.PolicyDocument{
+		Match:  policy.Condition{Channel: []policy.Channel{policy.USB}},
+		Action: policy.Action{Verdict: policy.Warn},
+	})
+	on := storedPolicy{Name: "P", Enabled: true, Stage: "enforce", Document: stored}
+	doc := func(verdict policy.Verdict, channels ...policy.Channel) *policy.PolicyDocument {
+		return &policy.PolicyDocument{Match: policy.Condition{Channel: channels}, Action: policy.Action{Verdict: verdict}}
+	}
+	for name, c := range map[string]struct {
+		before storedPolicy
+		after  policyAfter
+		want   string
+	}{
+		"unchanged":              {on, policyAfter{Enabled: true, Stage: "enforce", Document: doc(policy.Block, policy.USB, policy.Print)}, ""},
+		"no document, no change": {on, policyAfter{Enabled: true, Stage: "enforce"}, ""},
+		"disabled":               {on, policyAfter{Enabled: false, Stage: "enforce"}, "P: disabled"},
+		"enforce -> notify":      {on, policyAfter{Enabled: true, Stage: "notify"}, "P: stage enforce -> notify"},
+		"an empty stage is enforce": {storedPolicy{Name: "P", Enabled: true, Stage: ""},
+			policyAfter{Enabled: true, Stage: "simulate"}, "P: stage enforce -> simulate"},
+		"verdict down": {on, policyAfter{Enabled: true, Stage: "enforce", Document: doc(policy.Warn, policy.USB, policy.Print)},
+			"P: verdict block -> warn"},
+		"match narrowed": {on, policyAfter{Enabled: true, Stage: "enforce", Document: doc(policy.Block, policy.USB)},
+			"P: channel print removed"},
+		"strengthened": {storedPolicy{Name: "P", Enabled: true, Stage: "notify", Document: stored},
+			policyAfter{Enabled: true, Stage: "enforce", Document: doc(policy.Block, policy.USB, policy.Print, policy.Email)}, ""},
+		"verdict up": {storedPolicy{Name: "P", Enabled: true, Stage: "enforce", Document: storedWarn},
+			policyAfter{Enabled: true, Stage: "enforce", Document: doc(policy.Block, policy.USB)}, ""},
+		"a disabled policy is not asked": {storedPolicy{Name: "P", Enabled: false, Stage: "enforce", Document: stored},
+			policyAfter{Enabled: false, Stage: "simulate", Document: doc(policy.Log)}, ""},
+		"a simulating policy is not asked": {storedPolicy{Name: "P", Enabled: true, Stage: "simulate", Document: stored},
+			policyAfter{Enabled: false, Stage: "simulate", Document: doc(policy.Log)}, ""},
+	} {
+		got, err := s.policyWeakening(context.Background(), uuid.Nil, c.before, c.after)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Join(got, "; ") != c.want {
+			t.Errorf("%s: policyWeakening = %q, want %q", name, strings.Join(got, "; "), c.want)
+		}
+	}
+}
 
 func TestMatchNarrowing(t *testing.T) {
 	base := policy.Condition{All: []policy.Condition{
