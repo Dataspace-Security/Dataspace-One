@@ -31,11 +31,19 @@ type IdentitySettings struct {
 	AcceptIdPMFA       bool       `json:"accept_idp_mfa"`
 	IdleTimeoutMinutes int        `json:"idle_timeout_minutes"`
 	IPAllowlist        []string   `json:"ip_allowlist"`
-	UpdatedBy          *uuid.UUID `json:"updated_by,omitempty"`
-	UpdatedAt          *time.Time `json:"updated_at,omitempty"`
+	// SSORequired, when set, refuses the emailed one-time code as a sign-in
+	// for the workspace's members: the identity provider is the only regular
+	// way in. The escape hatches stay open on purpose -- the owner recovery
+	// code and a break-glass fallback window are exactly the ways back in
+	// when SSO itself fails.
+	SSORequired   bool       `json:"sso_required"`
+	UpdatedBy     *uuid.UUID `json:"updated_by,omitempty"`
+	UpdatedAt     *time.Time `json:"updated_at,omitempty"`
 }
 
 // DefaultIdentitySettings is what a workspace that never saved any has.
+// SSORequired defaults to false: an upgrade must not close a sign-in path a
+// tenant is using, only the owner turning the setting on may.
 func DefaultIdentitySettings() IdentitySettings {
 	return IdentitySettings{
 		MFARequired: MFAPolicyOff, AcceptIdPMFA: true,
@@ -61,10 +69,10 @@ func (db *DB) IdentitySettingsFor(ctx context.Context, tenantID uuid.UUID) (Iden
 		var by uuid.UUID
 		var at time.Time
 		err := tx.QueryRow(ctx, `
-			select mfa_required, accept_idp_mfa, idle_timeout_minutes, ip_allowlist,
+			select mfa_required, accept_idp_mfa, idle_timeout_minutes, ip_allowlist, sso_required,
 			       coalesce(updated_by, '00000000-0000-0000-0000-000000000000'::uuid), updated_at
 			from tenant_identity_settings where tenant_id = $1`, tenantID,
-		).Scan(&out.MFARequired, &out.AcceptIdPMFA, &out.IdleTimeoutMinutes, &out.IPAllowlist, &by, &at)
+		).Scan(&out.MFARequired, &out.AcceptIdPMFA, &out.IdleTimeoutMinutes, &out.IPAllowlist, &out.SSORequired, &by, &at)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -94,16 +102,17 @@ func (db *DB) PutIdentitySettings(ctx context.Context, tenantID, by uuid.UUID, s
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			insert into tenant_identity_settings
-			    (tenant_id, mfa_required, accept_idp_mfa, idle_timeout_minutes, ip_allowlist, updated_by, updated_at)
-			values ($1, $2, $3, $4, $5, $6, now())
+			    (tenant_id, mfa_required, accept_idp_mfa, idle_timeout_minutes, ip_allowlist, sso_required, updated_by, updated_at)
+			values ($1, $2, $3, $4, $5, $6, $7, now())
 			on conflict (tenant_id) do update
 			set mfa_required = excluded.mfa_required,
 			    accept_idp_mfa = excluded.accept_idp_mfa,
 			    idle_timeout_minutes = excluded.idle_timeout_minutes,
 			    ip_allowlist = excluded.ip_allowlist,
+			    sso_required = excluded.sso_required,
 			    updated_by = excluded.updated_by,
 			    updated_at = now()`,
-			tenantID, s.MFARequired, s.AcceptIdPMFA, s.IdleTimeoutMinutes, s.IPAllowlist, by)
+			tenantID, s.MFARequired, s.AcceptIdPMFA, s.IdleTimeoutMinutes, s.IPAllowlist, s.SSORequired, by)
 		return err
 	})
 	if err != nil {
@@ -123,17 +132,23 @@ func (db *DB) IdentitySettingsBySlug(ctx context.Context, slug string) (uuid.UUI
 		var accept *bool
 		var idle *int
 		var allow []string
+		var sso *bool
 		err := tx.QueryRow(ctx, `
-			select t.id, i.mfa_required, i.accept_idp_mfa, i.idle_timeout_minutes, i.ip_allowlist
+			select t.id, i.mfa_required, i.accept_idp_mfa, i.idle_timeout_minutes, i.ip_allowlist, i.sso_required
 			from tenants t left join tenant_identity_settings i on i.tenant_id = t.id
 			where t.slug = $1 and t.deleted_at is null`, slug,
-		).Scan(&tenantID, &mfa, &accept, &idle, &allow)
+		).Scan(&tenantID, &mfa, &accept, &idle, &allow, &sso)
 		if err != nil {
 			return err
 		}
 		if mfa != nil {
 			out.MFARequired, out.AcceptIdPMFA, out.IdleTimeoutMinutes = *mfa, *accept, *idle
 			out.IPAllowlist = allow
+			// i.sso_required is null only for a tenant with no settings row
+			// at all, and that reads as false -- DefaultIdentitySettings.
+			if sso != nil {
+				out.SSORequired = *sso
+			}
 		}
 		return nil
 	})
