@@ -300,3 +300,91 @@ func TestAnOfflineCodeVerifiesOnlyOnItsDeviceAndIsNeverAudited(t *testing.T) {
 		t.Errorf("sealed key does not open: %v", err)
 	}
 }
+
+// The user an exception covers follows the pseudonym rule every list
+// follows: the list, the approve response and the revoke response.
+func TestExceptionGrantsFollowThePseudonymRule(t *testing.T) {
+	f := adaptiveFixture(t)
+	pid, _ := f.policy(t, "No customer data to personal Drive", true)
+	policyID := uuid.MustParse(pid)
+	f.pseudonymsOn(t)
+
+	approve := func(key, token string) store.ExceptionGrant {
+		t.Helper()
+		req := f.fileException(t, key, "1d", policyID)
+		rec := f.postJSON(t, "/api/v1/approvals/"+req.ID.String()+"/decide", token, map[string]any{"approve": true})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s approve = %d %s", token, rec.Code, rec.Body)
+		}
+		var out struct {
+			Exception store.ExceptionGrant `json:"exception"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Exception
+	}
+	revoke := func(id uuid.UUID, token string) store.ExceptionGrant {
+		t.Helper()
+		rec := f.postJSON(t, "/api/v1/exceptions/"+id.String()+"/revoke", token, map[string]any{})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s revoke = %d %s", token, rec.Code, rec.Body)
+		}
+		var g store.ExceptionGrant
+		if err := json.Unmarshal(rec.Body.Bytes(), &g); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+
+	// Approve: the analyst is shown a pseudonym, the owner the recorded user.
+	byAnalyst := approve("exception:pp-analyst", "token-a-analyst")
+	pseudonym := byAnalyst.ActorUser
+	if !pseudonymShape.MatchString(pseudonym) {
+		t.Fatalf("analyst approve response actor_user = %q, want a pseudonym", pseudonym)
+	}
+	byOwner := approve("exception:pp-owner", "token-a-owner")
+	if byOwner.ActorUser != "alice@alpha.example" {
+		t.Errorf("owner approve response actor_user = %q, want the recorded user", byOwner.ActorUser)
+	}
+
+	// List: every role without people.identify sees the same pseudonym.
+	for _, token := range []string{"token-a", "token-a-analyst", "token-a-auditor"} {
+		if rec := f.do(t, http.MethodGet, "/api/v1/exceptions", token); strings.Contains(rec.Body.String(), "alice") {
+			t.Errorf("%s exceptions list names the user: %s", token, rec.Body)
+		}
+		got := f.listExceptions(t, token)
+		if len(got) != 2 || got[0].ActorUser != pseudonym || got[1].ActorUser != pseudonym {
+			t.Errorf("%s list = %+v, want %q on both", token, got, pseudonym)
+		}
+	}
+	owner := f.listExceptions(t, "token-a-owner")
+	if len(owner) != 2 || owner[0].ActorUser != "alice@alpha.example" || owner[1].ActorUser != "alice@alpha.example" {
+		t.Errorf("owner list = %+v, want the recorded user", owner)
+	}
+
+	// Revoke: the same rule.
+	if g := revoke(byAnalyst.ID, "token-a-analyst"); g.ActorUser != pseudonym {
+		t.Errorf("analyst revoke response actor_user = %q, want %q", g.ActorUser, pseudonym)
+	}
+	if g := revoke(byOwner.ID, "token-a-owner"); g.ActorUser != "alice@alpha.example" {
+		t.Errorf("owner revoke response actor_user = %q, want the recorded user", g.ActorUser)
+	}
+
+	// Pseudonyms off: everyone sees the recorded user, as before.
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/privacy", "token-a-owner", map[string]any{"pseudonymise_users": false}); rec.Code != http.StatusOK {
+		t.Fatalf("pseudonyms off = %d %s", rec.Code, rec.Body)
+	}
+	plain := approve("exception:pp-off", "token-a-analyst")
+	if plain.ActorUser != "alice@alpha.example" {
+		t.Errorf("pseudonyms off: approve response actor_user = %q", plain.ActorUser)
+	}
+	for _, token := range []string{"token-a-owner", "token-a", "token-a-analyst", "token-a-auditor"} {
+		if got := f.listExceptions(t, token); len(got) != 1 || got[0].ActorUser != "alice@alpha.example" {
+			t.Errorf("pseudonyms off: %s list = %+v", token, got)
+		}
+	}
+	if g := revoke(plain.ID, "token-a-analyst"); g.ActorUser != "alice@alpha.example" {
+		t.Errorf("pseudonyms off: revoke response actor_user = %q", g.ActorUser)
+	}
+}
