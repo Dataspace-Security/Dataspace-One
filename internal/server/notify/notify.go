@@ -49,6 +49,12 @@ const (
 	// time-boxed elevation began or ended (0084 widens the preference check).
 	BreakglassActivated Kind = "breakglass.activated"
 	BreakglassEnded     Kind = "breakglass.ended"
+	// BreakglassRequested: while the owner's two-person rule is on (0131), a
+	// break-glass activation is queued and nothing is elevated until a
+	// second, different, step-up-proven owner or admin approves it. Every
+	// owner and administrator is told at the request, the moment that second
+	// person is needed.
+	BreakglassRequested Kind = "breakglass.requested"
 	// DeviceCoverageGap is a device that newly stopped being fully protected:
 	// extension gone quiet, set to enforce with nothing to block with, silent
 	// past the tenant's limit (0098 widens the preference check).
@@ -117,6 +123,11 @@ var Catalog = []Definition{
 	{Kind: WeeklySummary, Label: "Weekly summary", Note: "Monday 08:00, counts and trends",
 		DefaultEmail: true, DefaultTiming: TimingDaily},
 	{Kind: BreakglassActivated, Label: "Break-glass access started", Note: "Someone took time-boxed elevated access. Always on.",
+		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true, Critical: true},
+	// Always on, like the activation itself: a pending request no one sees is
+	// a second person who never arrives.
+	{Kind: BreakglassRequested, Label: "Break-glass access requested",
+		Note: "A second person's approval is waiting for a break-glass activation. Always on.",
 		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true, Critical: true},
 	{Kind: BreakglassEnded, Label: "Break-glass access ended", Note: "An elevation was revoked or expired",
 		DefaultEmail: true, DefaultTiming: TimingInstant},
