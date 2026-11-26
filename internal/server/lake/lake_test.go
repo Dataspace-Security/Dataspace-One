@@ -148,6 +148,51 @@ func TestRecordHasNoEvidenceField(t *testing.T) {
 	}
 }
 
+// An Outlook add-in event that only claims a mailbox must land in the lake
+// with the mailbox under its own key and no actor_user: the cold copy is a
+// search tier, and one that repopulated the address as the user would put
+// the forgery back into every query an analyst runs against it.
+func TestTheUnverifiedMailboxStaysItsOwnField(t *testing.T) {
+	tenant := uuid.New()
+	ev := store.IncomingEvent{
+		EventID:           "addin-only",
+		DeviceID:          uuid.New(),
+		OccurredAt:        base,
+		Channel:           "email",
+		Operation:         "send",
+		UnverifiedMailbox: "josef.k@example.com",
+		Verdict:           "block",
+	}
+	r := FromIncoming(tenant, ev, base)
+
+	if r.ActorUser != "" {
+		t.Errorf("FromIncoming filled actor_user from the claim: %q", r.ActorUser)
+	}
+	if r.UnverifiedMailbox != "josef.k@example.com" {
+		t.Errorf("the claimed mailbox did not reach the record: %+v", r)
+	}
+
+	body, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"unverified_mailbox":"josef.k@example.com"`) {
+		t.Errorf("the stored line lost the claim:\n%s", body)
+	}
+	if strings.Contains(string(body), `"actor_user"`) {
+		t.Errorf("an empty actor_user was emitted or the claim folded into it:\n%s", body)
+	}
+
+	// And back through the reader, so a renamed field would fail here too.
+	back := Record{}
+	if err := json.Unmarshal(body, &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.UnverifiedMailbox != "josef.k@example.com" || back.ActorUser != "" {
+		t.Errorf("the round-tripped record = %+v", back)
+	}
+}
+
 // ---- sink ----
 
 func TestFlushBySize(t *testing.T) {

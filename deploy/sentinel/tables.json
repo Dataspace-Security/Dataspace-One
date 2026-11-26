@@ -24,6 +24,7 @@
           { "name": "Datasets", "type": "dynamic", "description": "Exact-match dataset hits: dataset, records, fields" },
           { "name": "DestinationKind", "type": "string" },
           { "name": "DestinationDetail", "type": "string" },
+          { "name": "UnverifiedMailbox", "type": "string", "description": "The sending mailbox the Outlook add-in claimed, which nothing verified. Its own column beside ActorUser, which an add-in event leaves empty." },
           { "name": "SourceHost", "type": "string", "description": "The control plane that sent the row" },
           { "name": "Vendor", "type": "string" },
           { "name": "Product", "type": "string" }

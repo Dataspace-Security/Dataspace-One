@@ -440,6 +440,13 @@ type EventFilter struct {
 	// "what did this person do". The DSAR export uses it to find what was
 	// recorded under a person's address.
 	UnverifiedMailbox string
+	// SelfActor answers "everything recorded about me" for the person's own
+	// activity page: events that name them as actor_user, plus events whose
+	// unverified mailbox claims their address. The two sides stay labelled --
+	// the claimed side still shows as an unverified mailbox, not as the user --
+	// this only finds the rows. Never combined with Actor: one is a claim
+	// about someone, the other is a self-scope pinned to the caller.
+	SelfActor string
 	// PathContains is the free-text search, matched case-insensitively against
 	// the object path. See the note on the query about what it costs.
 	PathContains string
@@ -528,12 +535,14 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 			  and ($12::text = '' or destination_vid = $12)
 			  and ($13::text = '' or destination_detail = $13)
 			  and ($15::text = '' or unverified_mailbox = $15)
+			  and ($16::text = ''
+				or coalesce(actor_user, '') = $16 or coalesce(unverified_mailbox, '') = $16)
 			order by occurred_at desc
 			limit $14`,
 			f.DeviceID, f.IncidentID, f.Since, f.Until,
 			f.Channel, f.Verdict, f.Actor, f.PathContains, f.MinRisk, f.Before,
 			f.DestinationKind, f.DestinationVID, f.DestinationDetail,
-			limit, f.UnverifiedMailbox)
+			limit, f.UnverifiedMailbox, f.SelfActor)
 		if err != nil {
 			return err
 		}

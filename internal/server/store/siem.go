@@ -216,13 +216,18 @@ func (db *DB) EventsAfter(ctx context.Context, tenantID uuid.UUID, after time.Ti
 
 	var out []Event
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// The claimed mailbox travels as its own column, coalesced like
+		// actor_user. An add-in event that recorded only a claimed mailbox has
+		// an empty actor_user and a set unverified_mailbox, so the two never
+		// stand in for each other on this path.
 		rows, err := tx.Query(ctx, `
 			select id, event_id, device_id, incident_id, occurred_at, received_at,
 			       channel, operation, coalesce(actor_user, ''), coalesce(object_path, ''),
 			       coalesce(label, ''), matches, datasets, verdict, enforced, risk_score,
 			       risk_factors,
 			       coalesce(destination_kind, ''), coalesce(destination_detail, ''),
-			       coalesce(destination_vid, ''), coalesce(destination_pid, '')
+			       coalesce(destination_vid, ''), coalesce(destination_pid, ''),
+			       coalesce(unverified_mailbox, '')
 			from events
 			where (received_at, id) > ($1, coalesce($2::uuid, '00000000-0000-0000-0000-000000000000'::uuid))
 			  and received_at <= now() - $3::interval
@@ -241,7 +246,7 @@ func (db *DB) EventsAfter(ctx context.Context, tenantID uuid.UUID, after time.Ti
 				&e.ObjectPath, &e.Label, &e.Matches, &e.Datasets, &e.Verdict, &e.Enforced,
 				&e.RiskScore, &e.RiskFactors,
 				&e.DestinationKind, &e.DestinationDetail,
-				&e.DestinationVID, &e.DestinationPID); err != nil {
+				&e.DestinationVID, &e.DestinationPID, &e.UnverifiedMailbox); err != nil {
 				return err
 			}
 			out = append(out, e)

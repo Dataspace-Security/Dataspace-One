@@ -15,6 +15,7 @@ import { describeDetail } from "./Audit";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
 import { buttonVariants } from "@/components/ui/button";
+import { UnverifiedMailbox } from "../components/UnverifiedMailbox";
 
 /** Plain-language outcome, not the raw verdict vocabulary an analyst reads
  *  elsewhere on this console. The person reading this page did not choose
@@ -181,6 +182,11 @@ export function MyActivity({
                         </span>
                       </>
                     ) : null}
+                    {/* An add-in check recorded under your own address but
+                        never verified shows here labelled unverified, the
+                        way the fleet event list does -- not as if you were
+                        the confirmed user of the event. */}
+                    <UnverifiedMailbox mailbox={event.unverified_mailbox} />
                   </td>
                   <td className="muted">
                     {describeMatches(event.matches) || "nothing specific"}

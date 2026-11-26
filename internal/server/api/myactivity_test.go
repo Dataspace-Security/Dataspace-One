@@ -52,6 +52,48 @@ func TestMyEventsReturnsOnlyTheCallersOwnEvents(t *testing.T) {
 	}
 }
 
+// TestMyEventsFindsAClaimedMailboxThatNamesTheCaller: an Outlook add-in event
+// recorded with nothing verified names the claimed address as
+// unverified_mailbox and no actor_user. The caller's own page must still find
+// it -- it is their mailbox -- but the row keeps the claim labelled: an
+// address no one verified must not come back as the event's user.
+func TestMyEventsFindsAClaimedMailboxThatNamesTheCaller(t *testing.T) {
+	f := newFixture(t)
+	f.seedEvent(t, store.IncomingEvent{
+		EventID: "claimed-1", Verdict: "log",
+		Channel: "email", Operation: "send",
+		UnverifiedMailbox: "admin@alpha.example",
+		OccurredAt:        time.Now(),
+	})
+
+	rec := f.do(t, http.MethodGet, "/api/v1/me/events", "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+	var body struct {
+		Events []struct {
+			EventID           string `json:"event_id"`
+			ActorUser         string `json:"actor_user"`
+			UnverifiedMailbox string `json:"unverified_mailbox"`
+		} `json:"events"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(body.Events) != 1 {
+		t.Fatalf("got %d event(s), want the claimed-mailbox event: %+v", len(body.Events), body.Events)
+	}
+	if body.Events[0].EventID != "claimed-1" {
+		t.Errorf("got %q, want claimed-1", body.Events[0].EventID)
+	}
+	if body.Events[0].ActorUser != "" {
+		t.Errorf("actor_user = %q, want empty: the claim must not pass as the user", body.Events[0].ActorUser)
+	}
+	if body.Events[0].UnverifiedMailbox != "admin@alpha.example" {
+		t.Errorf("unverified_mailbox = %q", body.Events[0].UnverifiedMailbox)
+	}
+}
+
 // TestMyEventsIgnoresAnImpersonationAttempt: nothing about the request can
 // widen whose events come back. Unlike /api/v1/events, this endpoint never
 // reads an actor filter from the query string at all -- the caller's own
