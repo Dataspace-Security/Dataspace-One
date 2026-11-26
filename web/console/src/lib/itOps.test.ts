@@ -19,7 +19,10 @@ import {
   retrievalOptions,
   retrievalProblem,
   retrievalTerms,
-  retrievalToldSentence,
+  retrievalNoticeSentence,
+  NOTIFY_PER_OS,
+  NOTIFY_OFF,
+  NOTIFY_HINT,
   validHost,
   type Capability,
   type ControlPathScope,
@@ -211,23 +214,60 @@ describe("isolate request", () => {
   });
 });
 
-describe("retrieval told sentence", () => {
-  it("says what the agent reported, not what was asked", () => {
+describe("retrieval notice sentence", () => {
+  const asked = { employee_notified: true };
+  it("says what the device reported, never that anyone read it", () => {
     expect(
-      retrievalToldSentence({ employee_notified: true, agent_notified: true }),
-    ).toBe("The person was told.");
+      retrievalNoticeSentence({ ...asked, agent_notified: true }),
+    ).toBe("A notice was shown on the device.");
+    const why: Record<string, string> = {
+      no_session: "No notice was shown (no one was signed in).",
+      locked: "No notice was shown (screen locked).",
+      no_notifier:
+        "No notice was shown (no desktop notifier on this OS yet).",
+      failed: "No notice was shown (the notice failed).",
+      timeout: "No notice was shown (the notice timed out).",
+    };
+    for (const [reason, want] of Object.entries(why)) {
+      expect(
+        retrievalNoticeSentence({
+          ...asked,
+          agent_notified: false,
+          notify_reason: reason,
+        }),
+      ).toBe(want);
+    }
     expect(
-      retrievalToldSentence({ employee_notified: true, agent_notified: false }),
-    ).toBe("The person was not told (no desktop notifier on this OS yet).");
-    // Asked, but the agent has not answered: no claim either way.
-    expect(
-      retrievalToldSentence({ employee_notified: true, agent_notified: null }),
-    ).toBe("");
-    expect(retrievalToldSentence({ employee_notified: true })).toBe("");
+      retrievalNoticeSentence({ ...asked, agent_notified: false }),
+    ).toBe("No notice was shown.");
+    // Asked, but the device has not answered: no claim either way.
+    expect(retrievalNoticeSentence({ ...asked, agent_notified: null })).toBe("");
+    expect(retrievalNoticeSentence(asked)).toBe("");
     // Never asked: the notifier is not the reason.
     expect(
-      retrievalToldSentence({ employee_notified: false, agent_notified: false }),
-    ).toMatch(/does not tell them/);
+      retrievalNoticeSentence({ employee_notified: false, agent_notified: false }),
+    ).toBe("No notice was shown (this workspace does not tell them).");
+  });
+
+  it("never says the person was told", () => {
+    const all = [
+      NOTIFY_PER_OS,
+      NOTIFY_OFF,
+      NOTIFY_HINT,
+      retrievalTerms({ notify_employee: true, max_mb: 5 }),
+      retrievalTerms({ notify_employee: false, max_mb: 5 }),
+      retrievalNoticeSentence({ employee_notified: false }),
+      retrievalNoticeSentence({ employee_notified: true, agent_notified: true }),
+      ...["no_session", "locked", "no_notifier", "failed", "timeout", "?"].map(
+        (reason) =>
+          retrievalNoticeSentence({
+            employee_notified: true,
+            agent_notified: false,
+            notify_reason: reason,
+          }),
+      ),
+    ];
+    for (const text of all) expect(text).not.toMatch(/\btold\b/i);
   });
 });
 
@@ -236,10 +276,10 @@ describe("retrieval", () => {
     expect(baseName("C:\\Users\\a\\Q3 plan.xlsx")).toBe("Q3 plan.xlsx");
     expect(baseName("/home/a/report.pdf")).toBe("report.pdf");
     expect(retrievalTerms({ notify_employee: true, max_mb: 25 })).toMatch(
-      /over 25 MB.*On Windows the person at the device is told.*not told: no desktop notifier yet/,
+      /over 25 MB.*On Windows a notice is shown on the device.*On other systems no notice is shown yet/,
     );
     expect(retrievalTerms({ notify_employee: false, max_mb: 10 })).toMatch(
-      /does not tell/,
+      /does not show the person a notice/,
     );
   });
 });
