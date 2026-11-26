@@ -12,6 +12,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // A legal hold and an open investigation both outrank the retention clock and
@@ -256,6 +257,13 @@ func seedEveryErasureCategory(t *testing.T, tenant store.Tenant, subject string)
 // (for employee reports: that still carry the comment the person wrote).
 func rowsNamingSubject(t *testing.T, tenant store.Tenant, subject string) map[string]int {
 	t.Helper()
+	// One connection, closed on return: adminConn's are only closed at test
+	// cleanup, and a shared test server runs out of them.
+	conn, err := pgx.Connect(context.Background(), env.AdminURL)
+	if err != nil {
+		t.Fatalf("connect as superuser: %v", err)
+	}
+	defer conn.Close(context.Background())
 	out := map[string]int{}
 	for key, q := range map[string]string{
 		"events":            `select count(*) from events where tenant_id = $1 and actor_user = $2`,
@@ -271,7 +279,7 @@ func rowsNamingSubject(t *testing.T, tenant store.Tenant, subject string) map[st
 		"remote_sessions":      `select count(*) from remote_sessions where tenant_id = $1 and local_user = $2`,
 	} {
 		var n int
-		if err := adminConn(t).QueryRow(context.Background(), q, tenant.ID, subject).Scan(&n); err != nil {
+		if err := conn.QueryRow(context.Background(), q, tenant.ID, subject).Scan(&n); err != nil {
 			t.Fatalf("count %s: %v", key, err)
 		}
 		out[key] = n

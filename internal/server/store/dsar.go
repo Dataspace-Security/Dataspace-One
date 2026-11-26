@@ -358,8 +358,8 @@ const ErasureWithheldLegalHold = "legal_hold"
 
 // erasureWithheldNote is the sentence stored with a withheld erasure, so the
 // record explains itself to whoever reads it later without this source.
-const erasureWithheldNote = "A legal hold was in force for this workspace, so nothing was erased: " +
-	"every row this request would have erased or blanked was kept as it is, and is counted here. " +
+const erasureWithheldNote = "A legal hold was in force for this workspace, so nothing was erased. " +
+	"Every row this request would have erased or blanked was kept as it is, and is counted here. " +
 	"Request erasure again once the hold is released to erase it."
 
 // ErasureWithheld is what a DSAR erasure did not touch because a legal hold
