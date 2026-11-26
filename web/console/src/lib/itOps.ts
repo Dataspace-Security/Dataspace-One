@@ -168,9 +168,12 @@ export interface Retrieval {
   error?: string;
   /** What the analyst asked for when requesting the file. */
   employee_notified: boolean;
-  /** What the agent reported: true when a notice was shown to the person,
+  /** What the agent reported: true when a notice was shown on the device,
    *  false when it could not show one, null/absent until it has answered. */
   agent_notified?: boolean | null;
+  /** Why no notice was shown: no_session, locked, failed, timeout or
+   *  no_notifier. Null when one was shown or none was asked for. */
+  notify_reason?: string | null;
 }
 
 export interface RetrievalCandidate {
@@ -595,33 +598,45 @@ export function retrievalTerms(r: {
 }): string {
   return (
     `Files over ${r.max_mb} MB are refused. The copy is encrypted, kept until it expires and then deleted, and every download is audited. ` +
-    (r.notify_employee
-      ? NOTIFY_PER_OS
-      : "This workspace does not tell the person at the device.")
+    (r.notify_employee ? NOTIFY_PER_OS : NOTIFY_OFF)
   );
 }
 
-/** What will happen, per OS. Only the Windows agent has a desktop notifier;
- *  on Linux and macOS the notice goes to the agent's log and nobody sees it. */
+/** What will happen, per OS. Only the Windows agent can put a notice on the
+ *  screen; on Linux and macOS the notice goes to the agent's log. */
 export const NOTIFY_PER_OS =
-  "On Windows the person at the device is told a copy was taken. On other systems they are not told: no desktop notifier yet.";
+  "On Windows a notice is shown on the device when a copy is taken. On other systems no notice is shown yet.";
+
+export const NOTIFY_OFF = "This workspace does not show the person a notice.";
 
 export const NOTIFY_HINT =
-  "Only the Windows agent can show the person a notice. On Linux and macOS it can only write to its own log, so nobody at the device sees anything. The device reports which happened.";
+  "Only the Windows agent can put a notice on the device's screen, and the device reports whether it did. That shows a notice appeared, not that anyone read it. On Linux and macOS no notice is shown yet.";
 
-export const NOT_TOLD_NO_NOTIFIER =
-  "The person was not told (no desktop notifier on this OS yet).";
+const NOTICE_REASONS: Record<string, string> = {
+  no_session: "no one was signed in",
+  locked: "screen locked",
+  no_notifier: "no desktop notifier on this OS yet",
+  failed: "the notice failed",
+  timeout: "the notice timed out",
+};
 
-/** What actually happened, after the agent answered. Empty until it has. */
-export function retrievalToldSentence(r: {
+/** What actually happened, after the device answered. Empty until it has.
+ *  A notice shown proves it appeared; it never says anyone read it. */
+export function retrievalNoticeSentence(r: {
   employee_notified: boolean;
   agent_notified?: boolean | null;
+  notify_reason?: string | null;
 }): string {
   if (!r.employee_notified) {
-    return "The person was not told (this workspace does not tell them).";
+    return "No notice was shown (this workspace does not tell them).";
   }
-  if (r.agent_notified === true) return "The person was told.";
-  if (r.agent_notified === false) return NOT_TOLD_NO_NOTIFIER;
+  if (r.agent_notified === true) return "A notice was shown on the device.";
+  if (r.agent_notified === false) {
+    const why = r.notify_reason ? NOTICE_REASONS[r.notify_reason] : undefined;
+    return why
+      ? `No notice was shown (${why}).`
+      : "No notice was shown.";
+  }
   return "";
 }
 

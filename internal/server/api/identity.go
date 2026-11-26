@@ -203,6 +203,21 @@ func (s *Server) mfaStateFor(ctx context.Context, tenantID, userID uuid.UUID, ro
 type identitySettingsResponse struct {
 	store.IdentitySettings
 	YourIP string `json:"your_ip"`
+	// UntrustedForwardedPeer is set when the request carried X-Forwarded-For
+	// but its peer is not a configured -trusted-proxies range: the server is
+	// seeing the load balancer's address, not the users' behind it, so the
+	// allow-list on this page is being managed against the proxy's address.
+	// The console shows a warning banner while it is set. Absent (rather
+	// than false) when the peer is trusted or the request is direct.
+	UntrustedForwardedPeer bool `json:"untrusted_forwarded_peer,omitempty"`
+}
+
+// untrustedForwardedPeer reports whether this request reached the server with
+// an X-Forwarded-For value whose peer is not a configured trusted proxy --
+// the configuration the IP allow-list's save path has to flag, for the reason
+// the response field's comment gives.
+func (s *Server) untrustedForwardedPeer(r *http.Request) bool {
+	return forwardedPresent(r, s.trustedProxies)
 }
 
 func (s *Server) handleGetIdentitySettings(w http.ResponseWriter, r *http.Request) {
@@ -215,7 +230,11 @@ func (s *Server) handleGetIdentitySettings(w http.ResponseWriter, r *http.Reques
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, identitySettingsResponse{IdentitySettings: settings, YourIP: clientIP(r)})
+	writeJSON(w, r, http.StatusOK, identitySettingsResponse{
+		IdentitySettings:       settings,
+		YourIP:                 clientIP(r),
+		UntrustedForwardedPeer: s.untrustedForwardedPeer(r),
+	})
 }
 
 type identitySettingsRequest struct {
@@ -234,6 +253,15 @@ type identitySettingsRequest struct {
 // break-glass session is not held to the list, whichever SSO the workspace
 // uses (recoverycode.go) -- and the platform operator's
 // POST /api/v1/account/ip-allowlist/clear.
+//
+// One more refusal, for the deployment behind a load balancer that the
+// server has not been told to trust (untrustedForwardedPeer): the address
+// on hand is the balancer's, not the users' behind it. A list that
+// excludes it is refused outright (400 untrusted_forwarded_peer) -- saving
+// it would admit or block the balancer, and through it everyone, while the
+// self-lockout check above had already passed against the balancer's own
+// address. A list that still includes it is saved, with the same flag in
+// the response so the console can say what the list actually governs.
 func (s *Server) handlePutIdentitySettings(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.requireAdmin(w, r)
 	if !ok {
@@ -269,10 +297,26 @@ func (s *Server) handlePutIdentitySettings(w http.ResponseWriter, r *http.Reques
 		}
 		next.IdleTimeoutMinutes = req.IdleTimeoutMinutes
 	}
+	untrustedPeer := s.untrustedForwardedPeer(r)
 	if req.IPAllowlist != nil {
 		list, err := normalizeAllowlist(req.IPAllowlist)
 		if err != nil {
 			writeError(w, r, http.StatusBadRequest, "ip_allowlist: "+err.Error())
+			return
+		}
+		if untrustedPeer && !ipAllowed(list, clientIP(r)) {
+			// The address the check above ran against is the load
+			// balancer's, and this list does not even admit it: it would
+			// lock the whole deployment out, not just this saver. The
+			// refusal names the flag that fixes it instead of asking for
+			// an address that is not on hand.
+			writeErrorCode(w, r, http.StatusBadRequest, "untrusted_forwarded_peer",
+				"You are seeing the load balancer's address ("+clientIP(r)+"), not the "+
+					"client's: X-Forwarded-For is present but the peer is not in "+
+					"-trusted-proxies, so this list would be managed against the proxy "+
+					"and admit or block everyone behind it. Configure -trusted-proxies "+
+					"to the proxy's addresses and retry.",
+				map[string]any{"your_ip": clientIP(r), "untrusted_forwarded_peer": true})
 			return
 		}
 		if !ipAllowed(list, clientIP(r)) {
@@ -310,7 +354,11 @@ func (s *Server) handlePutIdentitySettings(w http.ResponseWriter, r *http.Reques
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, identitySettingsResponse{IdentitySettings: saved, YourIP: clientIP(r)})
+	writeJSON(w, r, http.StatusOK, identitySettingsResponse{
+		IdentitySettings:       saved,
+		YourIP:                 clientIP(r),
+		UntrustedForwardedPeer: untrustedPeer,
+	})
 }
 
 // mfaPolicyRank orders the mfa_required values from asking nobody to
@@ -331,14 +379,14 @@ func mfaPolicyRank(policy string) int {
 //     admins -> off, all -> off);
 //   - accept_idp_mfa goes from false to true, so an identity provider's say-so
 //     stands in for our own second factor;
-//   - the IP allow-list lets in an address it did not (allowListWidened).
-//
-// The idle timeout is not a sign-in rule in this sense: it decides how long
-// a session that already signed in lasts, not who may sign in.
+//   - the IP allow-list lets in an address it did not (allowListWidened);
+//   - the idle timeout gets longer, so an unattended session stays signed
+//     in for longer before it has to sign in again.
 func signInWeakened(before, next store.IdentitySettings) bool {
 	return mfaPolicyRank(next.MFARequired) < mfaPolicyRank(before.MFARequired) ||
 		(next.AcceptIdPMFA && !before.AcceptIdPMFA) ||
-		allowListWidened(before.IPAllowlist, next.IPAllowlist)
+		allowListWidened(before.IPAllowlist, next.IPAllowlist) ||
+		next.IdleTimeoutMinutes > before.IdleTimeoutMinutes
 }
 
 // allowListWidened reports whether next admits an address before did not.

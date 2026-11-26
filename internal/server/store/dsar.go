@@ -77,8 +77,10 @@ type SubjectRecord struct {
 	// reports that name them.
 	TamperReports []TamperReport `json:"tamper_reports"`
 	// MailCheckEvents are the events the Outlook add-in's mail check
-	// recorded for their mailbox -- a subset of Events, listed apart because
-	// they come from a different channel than the endpoint agent.
+	// recorded for their mailbox, listed apart because they come from a
+	// different channel than the endpoint agent. Those recorded before 0129
+	// name the mailbox as their user and are in Events too; later ones carry
+	// it only as an unverified mailbox and are listed here alone.
 	MailCheckEvents []Event `json:"mail_check_events"`
 	// CleanupTasks are the data-at-rest clean-up tasks (0111) whose owner is
 	// the person: owner_email is the matched account, owner_ref the device's
@@ -343,9 +345,10 @@ type ErasedCounts struct {
 	// the person at the screen, and stays.
 	RemoteSessions int `json:"remote_sessions"`
 
-	// Withheld is set when a legal hold was in force: what erasure left
-	// naming the person because the hold exempts it, and why. Nil when no
-	// hold applied. Stored apart from the counts (dsar_erasures.withheld).
+	// Withheld is set when a legal hold was in force: everything erasure
+	// left naming the person, per category, and why. Every count above is
+	// then zero. Nil when no hold applied. Stored apart from the counts
+	// (dsar_erasures.withheld).
 	Withheld *ErasureWithheld `json:"withheld,omitempty"`
 }
 
@@ -355,15 +358,20 @@ const ErasureWithheldLegalHold = "legal_hold"
 
 // erasureWithheldNote is the sentence stored with a withheld erasure, so the
 // record explains itself to whoever reads it later without this source.
-const erasureWithheldNote = "a legal hold was in force for this workspace: incidents, incident notes, " +
-	"the events behind incidents and the employee reports on those events were kept as they are. " +
-	"Erase the identifier again once the hold is released to finish."
+const erasureWithheldNote = "A legal hold was in force for this workspace, so nothing was erased. " +
+	"Every row this request would have erased or blanked was kept as it is, and is counted here. " +
+	"Request erasure again once the hold is released to erase it."
 
 // ErasureWithheld is what a DSAR erasure did not touch because a legal hold
-// exempts it, and why. Held data is exempt from erasure: a regulator or a
-// court asked for the record to stay as it is, and rewriting the name on an
-// incident under hold is altering held evidence. The rest of the erasure
-// still runs; the request does not fail.
+// was in force, and why. While a hold is in force erasure keeps everything
+// of the person's: a regulator or a court asked for the workspace's records
+// to stay as they are, and rewriting the name on any of them is altering
+// held records. The request does not fail; it is recorded, with these
+// counts, and erases nothing.
+//
+// The counts are per category, named as in ErasedCounts: the rows the same
+// request without a hold would have erased, blanked or (adaptive
+// escalations) deleted.
 //
 // The hold's own reason text is deliberately not copied here: this record
 // is read back into the person's own DSAR export, and the reason for a hold
@@ -373,10 +381,16 @@ type ErasureWithheld struct {
 	// HoldSince is when the hold in force at erasure was set.
 	HoldSince time.Time `json:"hold_since"`
 
+	Events               int `json:"events"`
 	Incidents            int `json:"incidents"`
 	IncidentNotes        int `json:"incident_notes"`
-	Events               int `json:"events"`
+	ApprovalRequests     int `json:"approval_requests"`
+	ExceptionGrants      int `json:"exception_grants"`
 	FalsePositiveReports int `json:"false_positive_reports"`
+	AdaptiveEscalations  int `json:"adaptive_escalations"`
+	TamperReports        int `json:"tamper_reports"`
+	CleanupTasks         int `json:"cleanup_tasks"`
+	RemoteSessions       int `json:"remote_sessions"`
 
 	Note string `json:"note"`
 }
@@ -402,14 +416,16 @@ type ErasureWithheld struct {
 //
 // # Legal holds
 //
-// While the tenant has a legal hold in force (0120), erasure leaves held data
-// alone: incidents.user_ref, incident_notes.author_email, events.actor_user
-// on any event behind an incident, and the comment on an employee report
-// about such an event. The guard is in each UPDATE's SQL, not a branch around
-// it. What was left, and why, is returned in ErasedCounts.Withheld and stored
-// with the erasure record; everything else is erased as usual.
+// While the tenant has a legal hold in force (0120), erasure erases nothing
+// of the person's, in any table below: each statement is run as a count over
+// the same rows instead (see subjectErasureSteps). The counts, the reason
+// "legal_hold" and when the hold was set are returned in
+// ErasedCounts.Withheld and stored with the erasure record
+// (dsar_erasures.withheld); ErasedCounts' own counts are then all zero.
+// Nothing is queued for later: once the hold is released, a new erasure
+// request for the identifier erases as usual.
 //
-// All four UPDATEs run inside the one db.InTenant transaction, so a caller
+// Every statement runs inside the one db.InTenant transaction, so a caller
 // never observes a partial erasure -- three columns cleared and a fourth
 // still naming the person because of a mid-request failure. Idempotent: a
 // second call against the same identifier finds nothing left to match and
@@ -427,37 +443,39 @@ func (db *DB) EraseSubjectData(ctx context.Context, tenantID uuid.UUID, identifi
 func (db *DB) EraseSubjectDataBy(ctx context.Context, tenantID uuid.UUID, identifier string, by *uuid.UUID) (ErasedCounts, error) {
 	var counts ErasedCounts
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		// What a hold keeps, counted before anything changes so the record
-		// can say exactly what was left and why.
-		withheld, err := erasureWithheldTx(ctx, tx, tenantID, identifier)
-		if err != nil {
-			return err
+		// Read under a share lock: releasing (or refreshing) the hold waits
+		// for this erasure to commit, so the record never says "kept because
+		// of a hold" about a hold that was released before the rows were
+		// read.
+		var since time.Time
+		err := tx.QueryRow(ctx, `select held_at from legal_holds where tenant_id = $1 for share`,
+			tenantID).Scan(&since)
+		held := err == nil
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("read legal hold: %w", err)
 		}
-		counts.Withheld = withheld
 
-		// The person's own reports first, while their events still name
-		// them: the join is how a report is attributed at all.
-		if err := eraseSubjectExtrasTx(ctx, tx, tenantID, identifier, &counts); err != nil {
-			return err
-		}
-		for _, erase := range []struct {
-			sql string
-			n   *int
-		}{
-			{`update events e set actor_user = $1 where e.actor_user = $2
-				and (e.incident_id is null or not ` + tenantHeld("e") + `)`, &counts.Events},
-			{`update incidents i set user_ref = $1 where i.user_ref = $2
-				and not ` + tenantHeld("i"), &counts.Incidents},
-			{`update incident_notes n set author_email = $1 where n.author_email = $2
-				and not ` + tenantHeld("n"), &counts.IncidentNotes},
-			{`update approval_requests set actor_user = $1 where actor_user = $2`, &counts.ApprovalRequests},
-			{`update exception_grants set actor_user = $1 where actor_user = $2`, &counts.ExceptionGrants},
-		} {
-			tag, err := tx.Exec(ctx, erase.sql, erasedPlaceholder, identifier)
-			if err != nil {
-				return err
+		withheld := ErasureWithheld{Reason: ErasureWithheldLegalHold, HoldSince: since, Note: erasureWithheldNote}
+		for _, step := range subjectErasureSteps(identifier, &counts, &withheld) {
+			if held {
+				// +=: two steps can share one counter (events.actor_user and
+				// events.unverified_mailbox both count as kept events).
+				var kept int
+				if err := tx.QueryRow(ctx, step.countSQL(), step.args...).Scan(&kept); err != nil {
+					return fmt.Errorf("count held %s: %w", step.table, err)
+				}
+				*step.withheld += kept
+				continue
 			}
-			*erase.n = int(tag.RowsAffected())
+			tag, err := tx.Exec(ctx, step.eraseSQL(), append(step.args, step.setArgs...)...)
+			if err != nil {
+				return fmt.Errorf("erase %s: %w", step.table, err)
+			}
+			*step.erased += int(tag.RowsAffected())
+		}
+		if held {
+			counts.Withheld = &withheld
+
 		}
 		return recordErasureTx(ctx, tx, tenantID, identifier, by, counts)
 	})
@@ -467,37 +485,58 @@ func (db *DB) EraseSubjectDataBy(ctx context.Context, tenantID uuid.UUID, identi
 	return counts, nil
 }
 
-// tenantHeld is the SQL predicate that the row aliased alias belongs to a
-// tenant with a legal hold in force.
-func tenantHeld(alias string) string {
-	return `exists (select 1 from legal_holds lh where lh.tenant_id = ` + alias + `.tenant_id)`
+// subjectErasureStep is one statement of an erasure: the rows of one table
+// that name the person (where, over args), and what erasure does to them
+// (set, over args then setArgs; a delete when set is empty). Under a legal
+// hold the same where is only counted, so what the record says was kept is
+// exactly what the statement would have changed.
+type subjectErasureStep struct {
+	table    string // with its alias, e.g. "events e"
+	where    string
+	args     []any
+	set      string
+	setArgs  []any
+	erased   *int
+	withheld *int
 }
 
-// erasureWithheldTx reports what a legal hold keeps from erasing identifier,
-// or nil when no hold is in force. The counts are the rows the guarded
-// UPDATEs in EraseSubjectDataBy and eraseSubjectExtrasTx will skip.
-func erasureWithheldTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, identifier string) (*ErasureWithheld, error) {
-	var since time.Time
-	err := tx.QueryRow(ctx, `select held_at from legal_holds where tenant_id = $1`, tenantID).Scan(&since)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+func (s subjectErasureStep) countSQL() string {
+	return `select count(*) from ` + s.table + ` where ` + s.where
+}
+
+func (s subjectErasureStep) eraseSQL() string {
+	if s.set == "" {
+		return `delete from ` + s.table + ` where ` + s.where
 	}
-	if err != nil {
-		return nil, fmt.Errorf("read legal hold: %w", err)
+	return `update ` + s.table + ` set ` + s.set + ` where ` + s.where
+}
+
+// subjectErasureSteps is every statement EraseSubjectDataBy runs, in order:
+// the Phase 2-5 tables first (subjectExtraErasureSteps; the person's
+// employee reports are found through their events, so their comments are
+// erased while the events still name the person), then the identifying
+// columns and exception_grants.actor_user.
+//
+// The two events columns share one counter on purpose: actor_user is what
+// a real sender is recorded as, unverified_mailbox the claimed address of a
+// check whose sender could not be verified (0129) -- both name the person
+// for erasure, and a mail-check event names them one way or the other. The
+// pp-identity branch counted them together for the same reason; the step
+// form keeps that with the += in the loop above.
+func subjectErasureSteps(identifier string, erased *ErasedCounts, withheld *ErasureWithheld) []subjectErasureStep {
+	column := func(table, alias, col string, erased, withheld *int) subjectErasureStep {
+		return subjectErasureStep{
+			table: table + " " + alias, where: alias + "." + col + ` = $1`, args: []any{identifier},
+			set: col + ` = $2`, setArgs: []any{erasedPlaceholder},
+			erased: erased, withheld: withheld,
+		}
 	}
-	w := &ErasureWithheld{Reason: ErasureWithheldLegalHold, HoldSince: since, Note: erasureWithheldNote}
-	if err := tx.QueryRow(ctx, `
-		select (select count(*) from incidents where user_ref = $1),
-		       (select count(*) from incident_notes where author_email = $1),
-		       (select count(*) from events where actor_user = $1 and incident_id is not null),
-		       (select count(*) from false_positive_reports f
-		        where f.comment is not null and f.comment <> $2
-		          and exists (select 1 from events e
-		                      where e.device_id = f.device_id and e.event_id = f.event_id
-		                        and e.actor_user = $1 and e.incident_id is not null))`,
-		identifier, erasedPlaceholder,
-	).Scan(&w.Incidents, &w.IncidentNotes, &w.Events, &w.FalsePositiveReports); err != nil {
-		return nil, fmt.Errorf("count held rows: %w", err)
-	}
-	return w, nil
+	return append(subjectExtraErasureSteps(identifier, erased, withheld),
+		column("events", "e", "actor_user", &erased.Events, &withheld.Events),
+		column("events", "e", "unverified_mailbox", &erased.Events, &withheld.Events),
+		column("incidents", "i", "user_ref", &erased.Incidents, &withheld.Incidents),
+		column("incident_notes", "n", "author_email", &erased.IncidentNotes, &withheld.IncidentNotes),
+		column("approval_requests", "a", "actor_user", &erased.ApprovalRequests, &withheld.ApprovalRequests),
+		column("exception_grants", "g", "actor_user", &erased.ExceptionGrants, &withheld.ExceptionGrants),
+	)
 }

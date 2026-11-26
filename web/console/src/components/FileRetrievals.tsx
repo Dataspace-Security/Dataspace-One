@@ -6,7 +6,7 @@ import {
   reasonProblem,
   retrievalStatusLabel,
   retrievalTerms,
-  retrievalToldSentence,
+  retrievalNoticeSentence,
   NOTIFY_HINT,
   retrievalTone,
   REASON_MAX,
@@ -235,11 +235,11 @@ function RetrievalRow({
       </span>
       {r.requested_by_email ? ` by ${r.requested_by_email}` : ""}: {r.reason}.{" "}
       {r.status !== "expired" ? `Deleted ${absoluteTime(r.expires_at)}.` : null}
-      {retrievalToldSentence(r) ? (
+      {retrievalNoticeSentence(r) ? (
         <>
           {" "}
           <Hint text={NOTIFY_HINT}>
-            <span tabIndex={0}>{retrievalToldSentence(r)}</span>
+            <span tabIndex={0}>{retrievalNoticeSentence(r)}</span>
           </Hint>
         </>
       ) : null}

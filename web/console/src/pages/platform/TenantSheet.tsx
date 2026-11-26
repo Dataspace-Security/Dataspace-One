@@ -2,7 +2,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { absoluteTime } from "../../lib/format";
 import { useAsync } from "../../lib/useAsync";
-import { platformApi } from "../../lib/platformApi";
+import {
+  enterError,
+  platformApi,
+  SUPPORT_NOT_GRANTED,
+} from "../../lib/platformApi";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
@@ -680,15 +684,18 @@ function Support({ t, busy }: { t: PlatformTenantDetail; busy: boolean }) {
       // the app's own root.
       window.location.assign(import.meta.env.BASE_URL);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not enter it");
+      const message = enterError(err);
+      setError(message);
       setWorking(false);
+      // Retrying the same reason cannot help until the owner grants access.
+      if (message === SUPPORT_NOT_GRANTED) setAsking(false);
     }
   };
 
   return (
     <Section
       title="Support access"
-      note="Signs you in to this workspace as “Dataspace support” for one hour: an administrator who cannot view evidence. The workspace's owners see in their own audit log that you entered, and why."
+      note="Signs you in to this workspace as “Dataspace support” for up to one hour, and only while its owner has granted support access: an administrator who cannot view evidence. The workspace's owners see in their own audit log that you entered or tried to, and why."
     >
       {error ? <Notice>{error}</Notice> : null}
       {asking ? (

@@ -35,6 +35,7 @@ vi.mock("../lib/identity", async () => {
 // The neighbouring cards fetch their own data; they are not what is tested.
 vi.mock("../components/SamlCard", () => ({ SamlCard: () => <div>SAML card</div> }));
 vi.mock("../components/TwoStep", () => ({ TwoStepCard: () => null }));
+vi.mock("../components/SupportAccess", () => ({ SupportAccessCard: () => null }));
 vi.mock("../components/PlanNotice", () => ({ PlanNotice: () => null }));
 
 import { TooltipProvider } from "@/components/ui/tooltip";

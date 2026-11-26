@@ -35,6 +35,9 @@ import (
 // own staff -- it is in the manifest every mailbox loads -- and what it can do
 // is bounded accordingly: submit a message for checking, which records at
 // most an event in the tenant's own console, and learn the verdict for it.
+// The mailbox a check names is the caller's word, so that event never names
+// it as its user (internal/server/mailcheck), and each token's checks are
+// rate limited (checkMailRateLimit).
 
 // MailAddinTokenPrefix marks an add-in token, scanner-detectable and distinct
 // from every other credential the server mints.
@@ -91,6 +94,9 @@ func (s *Server) handleMailCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	go s.db.TouchMailAddinToken(context.WithoutCancel(r.Context()), who.TenantID, who.TokenID, time.Now())
+	if !s.checkMailRateLimit(w, r, who.TokenID, who.TenantID) {
+		return
+	}
 
 	var req mailcheck.Request
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, mailcheck.MaxRequestBytes)).Decode(&req); err != nil {

@@ -311,7 +311,7 @@ func (s *Server) retrievalCommandAnswered(ctx context.Context, device tenancy.De
 	if err := json.Unmarshal(result, &res); err != nil {
 		return
 	}
-	if _, err := s.db.RecordRetrievalNotified(ctx, device.TenantID, device.DeviceID, commandID, res.Notified); err != nil {
+	if _, err := s.db.RecordRetrievalNotified(ctx, device.TenantID, device.DeviceID, commandID, res.Notified, res.NotifyReason); err != nil {
 		s.log.Warn("record retrieval notified", "err", err, "device_id", device.DeviceID)
 	}
 }

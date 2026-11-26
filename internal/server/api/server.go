@@ -100,6 +100,11 @@ type Server struct {
 	// defaults. See SetAPIRateLimit.
 	apiRateLimitWindow time.Duration
 	apiRateLimitMax    int
+	// mailRateLimitWindow and mailRateLimitMax override the throttle on
+	// POST /api/v1/mail/check, per add-in token; zero means the package's
+	// defaults. See SetMailCheckRateLimit.
+	mailRateLimitWindow time.Duration
+	mailRateLimitMax    int
 	// oidc and sealer are nil when single sign-on is not configured.
 	oidc *oidc.Service
 	// mailer is nil when no SMTP relay is configured, in which case the
@@ -1030,6 +1035,13 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/retention/legal-hold", s.authenticated(s.handleGetLegalHold))
 	s.mux.Handle("PUT /api/v1/retention/legal-hold", s.authenticated(s.handleSetLegalHold))
 	s.mux.Handle("DELETE /api/v1/retention/legal-hold", s.authenticated(s.handleReleaseLegalHold))
+	// Vendor support access: the owner's time-boxed grant that lets a
+	// platform operator enter this workspace. Reading is open, like the
+	// legal hold; granting and revoking are owner-only and step-up-gated.
+	s.mux.Handle("GET /api/v1/support-access", s.authenticated(s.handleGetSupportAccess))
+	s.mux.Handle("PUT /api/v1/support-access", s.authenticated(s.handleGrantSupportAccess))
+	s.mux.Handle("DELETE /api/v1/support-access", s.authenticated(s.handleRevokeSupportAccess))
+	s.mux.Handle("POST /api/v1/support-access/notice/dismiss", s.authenticated(s.handleDismissSupportAccessNotice))
 
 	// The optional log lake (-lake-enabled). Always registered so a disabled
 	// lake answers a clear 404 from the handler rather than the mux's generic

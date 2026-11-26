@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -375,81 +376,79 @@ func (db *DB) findMailCheckEvents(ctx context.Context, tenantID uuid.UUID, ident
 	if err != nil {
 		return fmt.Errorf("find mail check device: %w", err)
 	}
+	// Older events name the mailbox as their user; newer ones carry it as an
+	// unverified mailbox and no user (0129). Both are the person's address,
+	// so both are in the export.
 	for _, d := range devices {
 		device := d
-		events, err := db.ListEvents(ctx, tenantID, EventFilter{Actor: identifier, DeviceID: &device, Limit: subjectPageSize})
-		if err != nil {
-			return fmt.Errorf("find mail check events: %w", err)
-		}
-		rec.MailCheckEvents = append(rec.MailCheckEvents, events...)
-		if len(events) == subjectPageSize {
-			rec.Truncated = append(rec.Truncated, "mail_check_events")
+		for _, f := range []EventFilter{
+			{Actor: identifier, DeviceID: &device, Limit: subjectPageSize},
+			{UnverifiedMailbox: identifier, DeviceID: &device, Limit: subjectPageSize},
+		} {
+			events, err := db.ListEvents(ctx, tenantID, f)
+			if err != nil {
+				return fmt.Errorf("find mail check events: %w", err)
+			}
+			rec.MailCheckEvents = append(rec.MailCheckEvents, events...)
+			if len(events) == subjectPageSize && !slices.Contains(rec.Truncated, "mail_check_events") {
+				rec.Truncated = append(rec.Truncated, "mail_check_events")
+			}
 		}
 	}
 	return nil
 }
 
-func eraseSubjectExtrasTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, identifier string, counts *ErasedCounts) error {
-	// A report on an event behind an incident is part of that case, and a
-	// legal hold keeps it as it is (see EraseSubjectDataBy).
-	tag, err := tx.Exec(ctx, `
-		update false_positive_reports f set comment = $1
-		where f.comment is not null and f.comment <> $1
-		  and exists (
-			select 1 from events e
-			where e.device_id = f.device_id and e.event_id = f.event_id and e.actor_user = $2
-			  and (e.incident_id is null or not `+tenantHeld("e")+`))`,
-		erasedPlaceholder, identifier)
-	if err != nil {
-		return fmt.Errorf("erase false positive report comments: %w", err)
+// subjectExtraErasureSteps is the erasure of the Phase 2-5 tables, as steps
+// EraseSubjectDataBy runs (or, under a legal hold, only counts).
+func subjectExtraErasureSteps(identifier string, erased *ErasedCounts, withheld *ErasureWithheld) []subjectErasureStep {
+	return []subjectErasureStep{
+		// The comment on each of the person's own reports, found through
+		// their events: the join is how a report is attributed at all.
+		{
+			table: "false_positive_reports f",
+			where: `f.comment is not null and f.comment <> $2
+			  and exists (
+				select 1 from events e
+				where e.device_id = f.device_id and e.event_id = f.event_id and e.actor_user = $1)`,
+			args:   []any{identifier, erasedPlaceholder},
+			set:    `comment = $2`,
+			erased: &erased.FalsePositiveReports, withheld: &withheld.FalsePositiveReports,
+		},
+		// Deleted, which lifts any block still in force.
+		{
+			table: "adaptive_escalations a", where: `a.actor_user = $1`, args: []any{identifier},
+			erased: &erased.AdaptiveEscalations, withheld: &withheld.AdaptiveEscalations,
+		},
+		{
+			table: "device_tamper_reports r", where: `r.detail ~* $1`,
+			args: []any{subjectInTextPattern(identifier)},
+			set:  `detail = regexp_replace(detail, $1, $2, 'gi')`, setArgs: []any{erasedPlaceholder},
+			erased: &erased.TamperReports, withheld: &withheld.TamperReports,
+		},
+		// Clean-up tasks about the person's files: blank the identifying owner
+		// columns to the erasure placeholder (the task's file and the action
+		// asked of it stay: they are about the file, not the person). The same
+		// ref predicate the export used, so erasure reaches exactly the rows an
+		// export would have found.
+		{
+			table: "cleanup_tasks t",
+			where: `(lower(t.owner_email) = lower($1) or ` + refNamesTheSubject("t.owner_ref", 1) + `)
+			  and t.owner_ref <> $2`,
+			args:   []any{identifier, erasedPlaceholder},
+			set:    `owner_ref = $2, owner_email = $2`,
+			erased: &erased.CleanupTasks, withheld: &withheld.CleanupTasks,
+		},
+		// Remote sessions the person's desktop account answered: blank
+		// local_user to the placeholder, keep the session (the technician's
+		// visit, not the person's).
+		{
+			table:  "remote_sessions s",
+			where:  refNamesTheSubject("s.local_user", 1) + ` and s.local_user <> $2`,
+			args:   []any{identifier, erasedPlaceholder},
+			set:    `local_user = $2`,
+			erased: &erased.RemoteSessions, withheld: &withheld.RemoteSessions,
+		},
 	}
-	counts.FalsePositiveReports = int(tag.RowsAffected())
-
-	tag, err = tx.Exec(ctx, `delete from adaptive_escalations where actor_user = $1`, identifier)
-	if err != nil {
-		return fmt.Errorf("erase adaptive escalations: %w", err)
-	}
-	counts.AdaptiveEscalations = int(tag.RowsAffected())
-
-	tag, err = tx.Exec(ctx, `
-		update device_tamper_reports
-		set detail = regexp_replace(detail, $2, $1, 'gi')
-		where detail ~* $2`,
-		erasedPlaceholder, subjectInTextPattern(identifier))
-	if err != nil {
-		return fmt.Errorf("erase tamper report detail: %w", err)
-	}
-	counts.TamperReports = int(tag.RowsAffected())
-
-	// Clean-up tasks about the person's files: blank the identifying owner
-	// columns to the erasure placeholder (the task's file and the action
-	// asked of it stay: they are about the file, not the person). The same
-	// ref predicate the export used, so erasure reaches exactly the rows an
-	// export would have found.
-	tag, err = tx.Exec(ctx, `
-		update cleanup_tasks t
-		set owner_ref = $2, owner_email = $2
-		where (lower(t.owner_email) = lower($1) or `+refNamesTheSubject("t.owner_ref", 1)+`)
-		  and t.owner_ref <> $2`,
-		identifier, erasedPlaceholder)
-	if err != nil {
-		return fmt.Errorf("erase clean-up task owner: %w", err)
-	}
-	counts.CleanupTasks = int(tag.RowsAffected())
-
-	// Remote sessions the person's desktop account answered: blank local_user
-	// to the placeholder, keep the session (the technician's visit, not the
-	// person's).
-	tag, err = tx.Exec(ctx, `
-		update remote_sessions s
-		set local_user = $2
-		where `+refNamesTheSubject("s.local_user", 1)+`
-		  and s.local_user <> $2`, identifier, erasedPlaceholder)
-	if err != nil {
-		return fmt.Errorf("erase remote session local user: %w", err)
-	}
-	counts.RemoteSessions = int(tag.RowsAffected())
-	return nil
 }
 
 func recordErasureTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, identifier string, by *uuid.UUID, counts ErasedCounts) error {

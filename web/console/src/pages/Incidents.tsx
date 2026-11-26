@@ -72,6 +72,7 @@ import {
 } from "../lib/inbox";
 import { displayUser, userContext } from "../lib/people";
 import { UserName } from "../components/UserName";
+import { UnverifiedMailbox } from "../components/UnverifiedMailbox";
 import { RevealButton } from "../components/RevealButton";
 import { EmployeeReportNote } from "../components/EmployeeReport";
 import { AllowDeviceLink } from "../components/AllowDevice";
@@ -308,7 +309,10 @@ function Queue({
         <span className="muted filters-status">
           Showing {rows.length} of {total}
         </span>
-        <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={reload}>
+        <button
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+          onClick={reload}
+        >
           Refresh
         </button>
       </div>
@@ -938,6 +942,7 @@ function IncidentTimeline({
                   {shortPath(event.object_path)}
                 </span>
               </div>
+              <UnverifiedMailbox mailbox={event.unverified_mailbox} />
               <EmployeeReportNote report={event.employee_fp_report} />
               <div className="muted timeline-dest">
                 <Destination event={event} />

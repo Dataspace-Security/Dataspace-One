@@ -36,23 +36,31 @@ func newDevice(t *testing.T) *device {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
-	cfg.ServerURL, cfg.DataDir = "https://127.0.0.1:1", d.dir
+	cfg.ServerURL, cfg.DataDir = pinnedURL, d.dir
 	if err := config.Save(d.dir, cfg); err != nil {
 		t.Fatal(err)
 	}
 	return d
 }
 
-// settings signs document seq; protection on or off.
+const pinnedURL = "https://127.0.0.1:1"
+
+// settings signs document seq; protection on or off, pinning pinnedURL and
+// enforce.
 func (d *device) settings(seq int64, protection bool) protocol.SignedAgentSettings {
+	d.t.Helper()
+	return d.settingsPinning(seq, protection, protocol.PinnedSettings{ServerURL: pinnedURL, Mode: string(config.ModeEnforce)})
+}
+
+// settingsPinning signs document seq pinning p.
+func (d *device) settingsPinning(seq int64, protection bool, p protocol.PinnedSettings) protocol.SignedAgentSettings {
 	d.t.Helper()
 	v, err := uninstallcode.NewVerifier(testDevice, 1, d.code)
 	if err != nil {
 		d.t.Fatal(err)
 	}
 	s, err := protocol.SignAgentSettings(protocol.AgentSettings{TenantID: "t", DeviceID: testDevice, Seq: seq,
-		TamperProtection: protection, Uninstall: &v,
-		Pinned: protocol.PinnedSettings{ServerURL: "https://127.0.0.1:1", Mode: string(config.ModeEnforce)}},
+		TamperProtection: protection, Uninstall: &v, Pinned: p},
 		func(b []byte) []byte { return ed25519.Sign(d.priv, b) })
 	if err != nil {
 		d.t.Fatal(err)
@@ -77,6 +85,13 @@ func (d *device) write(s *protocol.SignedAgentSettings) {
 // open starts a guard the way the agent does: identity and config from disk.
 func (d *device) open() *Guard {
 	d.t.Helper()
+	g, _ := d.start()
+	return g
+}
+
+// start is open, also returning the configuration the agent would run with.
+func (d *device) start() (*Guard, config.Config) {
+	d.t.Helper()
 	id, err := config.LoadIdentity(d.dir)
 	if err != nil {
 		d.t.Fatal(err)
@@ -85,8 +100,7 @@ func (d *device) open() *Guard {
 	if err != nil {
 		d.t.Fatal(err)
 	}
-	g, _ := Open(cfg, Options{Identity: id, Log: slog.New(slog.DiscardHandler)})
-	return g
+	return Open(cfg, Options{Identity: id, Log: slog.New(slog.DiscardHandler)})
 }
 
 func (d *device) floorOnDisk() int64 {
@@ -255,7 +269,7 @@ func TestApplyWritesTheFloorBeforeActing(t *testing.T) {
 	id, _ := config.LoadIdentity(d.dir)
 	cfg, _ := config.LoadFromDataDir(d.dir)
 	g, _ := Open(cfg, Options{Identity: id, Log: slog.New(slog.DiscardHandler),
-		SaveFloor: func(int64) error { return errors.New("disk full") }})
+		SaveFloor: func(int64, config.SettingsPin) error { return errors.New("disk full") }})
 	if err := g.Apply(d.settings(4, false)); err == nil {
 		t.Fatal("applied with the floor unwritten")
 	}

@@ -218,6 +218,16 @@ function SignInSecurityForm({
       {idleProblem ? <span className="attention">{idleProblem}</span> : null}
 
       <h3 className="identity-subhead">IP allow-list</h3>
+      {data.untrusted_forwarded_peer ? (
+        <Notice tone="warning">
+          Your current address is the proxy in front of the server, not the
+          end users&rsquo;: requests reach it with a forwarded header it has
+          not been told to trust, so this allow-list is being managed
+          against the proxy&rsquo;s address, not the users&rsquo; addresses.
+          Configure <code>-trusted-proxies</code> to the proxy&rsquo;s
+          addresses to manage real client IPs.
+        </Notice>
+      ) : null}
       <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
         One address or CIDR range per line; empty means no restriction. It
         applies to the console and the API, never to agents. A list that
