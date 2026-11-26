@@ -367,8 +367,9 @@ func (db *DB) PurgeIncidentsBefore(ctx context.Context, tenantID uuid.UUID, cuto
 
 // LegalHold is one tenant's active hold. While it is in force no retention
 // purge deletes anything of the tenant's (events, evidence, employee reports,
-// incidents and their notes), and DSAR erasure leaves incidents, their notes
-// and the events behind them as they are; see EraseSubjectDataBy.
+// incidents and their notes), and a DSAR erasure request erases nothing of
+// the person's -- it records what it kept -- until a new request after the
+// hold is released; see EraseSubjectDataBy.
 type LegalHold struct {
 	TenantID uuid.UUID  `json:"-"`
 	HeldAt   time.Time  `json:"held_at"`
@@ -383,9 +384,13 @@ type LegalHold struct {
 
 // SetLegalHold freezes the tenant's retention deletion: while a hold is in
 // force every purge (see "What no purge may take") matches no row at all, and
-// the retention windows stop being meaningful to the sweep. One hold per tenant (the table's
+// the retention windows stop being meaningful to the sweep; DSAR erasure
+// erases nothing either (EraseSubjectDataBy). One hold per tenant (the table's
 // unique key); setting one while another is in force refreshes it in place
 // rather than stacking a second.
+//
+// ReleaseLegalHold only removes the row: nothing an erasure request kept is
+// erased by the release. A new erasure request after it erases as usual.
 func (db *DB) SetLegalHold(ctx context.Context, tenantID, heldBy uuid.UUID, reason string) (LegalHold, error) {
 	var out LegalHold
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
