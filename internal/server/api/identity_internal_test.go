@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
@@ -47,6 +48,61 @@ func TestIPAllowed(t *testing.T) {
 	}
 	if !ipAllowed(nil, "anything") {
 		t.Error("an empty list must allow everyone")
+	}
+}
+
+func TestAllowListWidened(t *testing.T) {
+	office := []string{"198.51.100.0/24", "203.0.113.7/32"}
+	for name, c := range map[string]struct {
+		before, next []string
+		want         bool
+	}{
+		"empty to a list narrows":                    {nil, office, false},
+		"empty stays empty":                          {[]string{}, []string{}, false},
+		"clearing a list widens":                     {office, []string{}, true},
+		"removing an entry narrows":                  {office, office[:1], false},
+		"a sub-range narrows":                        {office, []string{"198.51.100.0/25"}, false},
+		"the same list, reordered":                   {office, []string{"203.0.113.7/32", "198.51.100.0/24"}, false},
+		"adding an entry widens":                     {office, append([]string{"192.0.2.0/24"}, office...), true},
+		"a wider range widens":                       {office, []string{"198.51.0.0/16"}, true},
+		"an IPv6 entry over IPv4 widens":             {office, []string{"2001:db8::/32"}, true},
+		"splitting a range in two":                   {[]string{"198.51.100.0/24"}, []string{"198.51.100.0/25", "198.51.100.128/25"}, false},
+		"a range rebuilt from its halves (cautious)": {[]string{"198.51.100.0/25", "198.51.100.128/25"}, []string{"198.51.100.0/24"}, true},
+	} {
+		if got := allowListWidened(c.before, c.next); got != c.want {
+			t.Errorf("%s: allowListWidened(%v, %v) = %v, want %v", name, c.before, c.next, got, c.want)
+		}
+	}
+}
+
+func TestSignInWeakened(t *testing.T) {
+	base := store.IdentitySettings{MFARequired: store.MFAPolicyAdmins, AcceptIdPMFA: false,
+		IdleTimeoutMinutes: 30, IPAllowlist: []string{"198.51.100.0/24"}}
+	for name, c := range map[string]struct {
+		change func(*store.IdentitySettings)
+		want   bool
+	}{
+		"nothing":                  {func(*store.IdentitySettings) {}, false},
+		"mfa admins -> off":        {func(s *store.IdentitySettings) { s.MFARequired = store.MFAPolicyOff }, true},
+		"mfa admins -> all":        {func(s *store.IdentitySettings) { s.MFARequired = store.MFAPolicyAll }, false},
+		"accept IdP MFA turned on": {func(s *store.IdentitySettings) { s.AcceptIdPMFA = true }, true},
+		"allow-list cleared":       {func(s *store.IdentitySettings) { s.IPAllowlist = nil }, true},
+		"allow-list narrowed":      {func(s *store.IdentitySettings) { s.IPAllowlist = []string{"198.51.100.0/26"} }, false},
+		"idle timeout lengthened":  {func(s *store.IdentitySettings) { s.IdleTimeoutMinutes = 720 }, false},
+	} {
+		next := base
+		next.IPAllowlist = append([]string(nil), base.IPAllowlist...)
+		c.change(&next)
+		if got := signInWeakened(base, next); got != c.want {
+			t.Errorf("%s: signInWeakened = %v, want %v", name, got, c.want)
+		}
+	}
+	all := base
+	all.MFARequired = store.MFAPolicyAll
+	off := base
+	off.MFARequired = store.MFAPolicyOff
+	if !signInWeakened(all, off) {
+		t.Error("mfa all -> off is not a weakening")
 	}
 }
 

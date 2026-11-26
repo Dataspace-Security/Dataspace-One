@@ -24,7 +24,8 @@ import (
 //     on the same page -- an auditor's job is reading who was let past what;
 //   - approving, revoking and issuing an offline code: approval.decide, the
 //     permission that already decides exception requests. A code is the same
-//     decision made over the phone for a device that cannot ask.
+//     decision made over the phone for a device that cannot ask, and for a
+//     week, like approving one for a week, it also asks for step-up.
 //
 // Every one is audited. An offline code never is, nor logged: the audit row
 // says one was issued, for which device and policy, by whom, until when.
@@ -219,6 +220,13 @@ func (s *Server) handleExceptionCode(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.exceptions.Ready() {
 		writeError(w, r, http.StatusServiceUnavailable, "offline codes need a key encryption key on this deployment")
+		return
+	}
+	// A code is the same decision as approving an exception, made over the
+	// phone, so it is held to the same bar (approveException): longer than a
+	// day -- a week -- is a step-up action. Asked before the code is drawn,
+	// so a refusal leaves no grant behind.
+	if req.Duration == protocol.ExceptionDurationWeek && !s.requireStepUp(w, r, p, "exception.code_long") {
 		return
 	}
 	code, err := s.exceptions.GenerateCode(r.Context(), p.TenantID, deviceID, policyID, p.UserID, req.Duration)
