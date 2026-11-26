@@ -117,6 +117,15 @@ func Dir(dataDir string) string { return filepath.Join(dataDir, "update") }
 func statePath(dataDir string) string { return filepath.Join(Dir(dataDir), "state.json") }
 
 // LoadState reads the state; a missing file is the zero State.
+//
+// A file that exists but does not parse -- the tail of a state.json that died
+// mid-write, or one damaged by hand -- is returned flagged as corrupt, with
+// the zero State. It is not treated as "this device has already seen every
+// update": the floor is gone with the file, so the caller must not act on the
+// half-read bytes. Because the state is written atomically (a synced temp
+// file renamed over the old one), the only file that ever exists there is one
+// this device wrote whole, so a truncated or unparseable one means the write
+// did not complete and there is nothing trustworthy to keep.
 func LoadState(dataDir string) (State, error) {
 	b, err := os.ReadFile(statePath(dataDir))
 	if errors.Is(err, os.ErrNotExist) {
@@ -127,9 +136,34 @@ func LoadState(dataDir string) (State, error) {
 	}
 	var s State
 	if err := json.Unmarshal(b, &s); err != nil {
-		return State{}, fmt.Errorf("selfupdate: corrupt state: %w", err)
+		return State{}, &CorruptStateError{Err: fmt.Errorf("selfupdate: corrupt state: %w", err)}
 	}
 	return s, nil
+}
+
+// CorruptStateError is a state.json that could not be read. Err is the
+// underlying parse error, for logging.
+type CorruptStateError struct{ Err error }
+
+func (e *CorruptStateError) Error() string { return e.Err.Error() }
+func (e *CorruptStateError) Unwrap() error { return e.Err }
+
+// IsCorruptState reports whether err is a corrupt (present-but-unparseable)
+// state file, as opposed to a missing one (the zero State) or an I/O error.
+func IsCorruptState(err error) bool {
+	var c *CorruptStateError
+	return errors.As(err, &c)
+}
+
+// resetCorruptState rewrites a state.json that does not parse as the zero
+// State, so a truncated pending record is discarded instead of being acted
+// on. The floor the file held is gone with the parse, and the control plane
+// re-teaches it on the next offer.
+func resetCorruptState(dataDir string) error {
+	if err := SaveState(dataDir, State{}); err != nil {
+		return fmt.Errorf("selfupdate: reset the corrupt state: %w", err)
+	}
+	return nil
 }
 
 // SaveState writes the state atomically.

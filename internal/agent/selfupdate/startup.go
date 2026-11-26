@@ -33,6 +33,17 @@ func OnStart(dataDir, exe, running string, renameAside bool, now time.Time, log 
 	}
 	st, err := LoadState(dataDir)
 	if err != nil {
+		if IsCorruptState(err) {
+			// A state.json that does not parse (a write that died halfway)
+			// cannot be half-applied: discard it and let the control plane's
+			// next offer re-sync the floor. Starting is unaffected.
+			log.Warn("agent update state corrupt; discarding it, the next offer re-syncs the sequence",
+				"err", err)
+			if err := resetCorruptState(dataDir); err != nil {
+				log.Warn("could not discard the corrupt agent update state", "err", err)
+			}
+			return StartNormal, nil
+		}
 		return StartNormal, err
 	}
 	if st.Phase != phasePending {
