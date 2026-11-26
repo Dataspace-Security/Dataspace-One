@@ -222,7 +222,7 @@ type IsolationReport struct {
 // path out the isolation leaves open, and the console says so.
 const (
 	// IsolationScopeAgent: the agent's own service only (Linux, by its
-	// systemd cgroup).
+	// systemd cgroup; Windows, by WFP filters on the agent's executable).
 	IsolationScopeAgent = "agent"
 	// IsolationScopeRoot: any process running as root, the account the agent
 	// runs as (macOS always; Linux when the agent is not in a systemd
@@ -231,8 +231,9 @@ const (
 	// IsolationScopeAccount: any process running as the agent's account,
 	// which is not root.
 	IsolationScopeAccount = "account"
-	// IsolationScopeAll: every program on the device (Windows, whose
-	// firewall cannot exempt one program from a block rule).
+	// IsolationScopeAll: every program on the device (Windows when the WFP
+	// filters could not be written, and agents before they existed: a
+	// Windows Firewall rule cannot exempt one program from a block rule).
 	IsolationScopeAll = "all"
 )
 

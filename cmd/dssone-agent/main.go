@@ -30,6 +30,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/collectors"
 	"github.com/dataspace-security/dssone/internal/agent/config"
 	"github.com/dataspace-security/dssone/internal/agent/instance"
+	"github.com/dataspace-security/dssone/internal/agent/isolation"
 	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
 	"github.com/dataspace-security/dssone/internal/agent/service"
 	"github.com/dataspace-security/dssone/internal/enrolcode"
@@ -426,17 +427,11 @@ func runAgent(args []string, log *slog.Logger) error {
 
 // selfExecutable is the path the service manager starts, with symlinks
 // resolved so a swap replaces the file and not a link to it. "" when it
-// cannot be found, which leaves self-update off.
-func selfExecutable() string {
-	exe, err := os.Executable()
-	if err != nil {
-		return ""
-	}
-	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = resolved
-	}
-	return exe
-}
+// cannot be found, which leaves self-update off. It is isolation.AgentImage,
+// the path the Windows isolation permit matches the agent by: the updater
+// swaps the new binary in at this one path, so an updated agent still
+// matches a permit written before the update.
+func selfExecutable() string { return isolation.AgentImage() }
 
 func runStatus(args []string) error {
 	fs := flag.NewFlagSet("status", flag.ExitOnError)

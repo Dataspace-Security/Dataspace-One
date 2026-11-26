@@ -245,6 +245,35 @@ func TestInstallLeavesTheRunningBinaryWhenThereIsNothingStaged(t *testing.T) {
 	}
 }
 
+// Windows isolation's WFP permit names the agent by its executable's path, so
+// an update and a rollback must leave the service running from the same path.
+func TestUpdatesAndRollbacksKeepTheAgentAtOnePath(t *testing.T) {
+	for _, aside := range []bool{false, true} {
+		dir := t.TempDir()
+		p := Paths{Exe: filepath.Join(dir, "dssone-agent.exe")}
+		if err := p.InPlace(); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, p.Exe, "v1")
+		writeFile(t, p.Staged(), "v2")
+		if err := Install(p.Exe, p.Staged(), p.Previous(), aside); err != nil {
+			t.Fatal(err)
+		}
+		if got := readFile(t, p.Exe); got != "v2" {
+			t.Errorf("aside=%v: the update is not at the service's path: %q", aside, got)
+		}
+		if err := Restore(p.Exe, p.Previous(), p.Failed(), aside); err != nil {
+			t.Fatal(err)
+		}
+		if got := readFile(t, p.Exe); got != "v1" {
+			t.Errorf("aside=%v: the rollback is not at the service's path: %q", aside, got)
+		}
+	}
+	if err := (Paths{}).InPlace(); err == nil {
+		t.Error("an unknown executable passed InPlace")
+	}
+}
+
 func TestStagedNameKeepsTheWindowsExtensionLast(t *testing.T) {
 	if got := (Paths{Exe: `C:\Program Files\Dataspace One\dssone-agent.exe`}).Staged(); got != `C:\Program Files\Dataspace One\dssone-agent.new.exe` {
 		t.Errorf("staged = %q", got)

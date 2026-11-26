@@ -454,8 +454,11 @@ func (m *Manager) writeLocked(ctx context.Context, o protocol.IsolationOrder, fi
 		m.st.Applied.Scope = scope
 	}
 	if scope != protocol.IsolationScopeAgent && (first || scopeChanged) {
-		m.opt.Log.Warn("isolation: the control plane and its proxy stay reachable by more than the agent",
-			"isolation_id", o.ID, "scope", scope, "backend", b.Name())
+		args := []any{"isolation_id", o.ID, "scope", scope, "backend", b.Name()}
+		if se, ok := b.(interface{ ScopeError() error }); ok && se.ScopeError() != nil {
+			args = append(args, "why", se.ScopeError().Error())
+		}
+		m.opt.Log.Warn("isolation: the control plane and its proxy stay reachable by more than the agent", args...)
 	}
 	// A re-apply whose scope moved (the agent restarted outside its service,
 	// a cgroup match newly refused) is reported again, so the console never
