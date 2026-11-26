@@ -76,6 +76,78 @@ lifetime would buy nothing.
 heartbeat. A crashed agent is a machine with no protection and no telemetry saying so; the
 counter is what makes a bad release visible during a staged rollout instead of after it.
 
+## Device isolation: what stays reachable
+
+An isolated device (`internal/agent/isolation`) keeps loopback, DHCP, ICMPv6, its own DNS
+resolvers on port 53 (any resolver when the order allows DNS), the administrator's
+exceptions, and one path out for the agent: the control plane, directly or through the
+proxy the agent rides to it (the explicit setting, or the environment or system proxy it
+falls back to). The exceptions are for every program. The control plane and its proxy are
+kept for the agent alone, as tightly as each firewall can express it: a corporate proxy
+that every program could use is the whole internet, and an isolation that leaves it open
+is not one.
+
+| OS | Rule that keeps the agent's path | Who else can use it (`control_path_scope`) |
+| --- | --- | --- |
+| Linux, nftables | `ip daddr <addr> tcp dport <port> socket cgroupv2 level 2 "system.slice/DataspaceDLPAgent.service" accept`; everything else to it falls to the chain's `policy drop` | nobody (`agent`) |
+| Linux, iptables | `-A DSSONE-ISO-OUT -d <addr> -p tcp --dport <port> -m cgroup --path system.slice/DataspaceDLPAgent.service -j ACCEPT`, then `-j DROP` | nobody (`agent`) |
+| Linux, no usable cgroup | the same rules with `meta skuid 0` / `-m owner --uid-owner 0` | every root process (`root`) |
+| macOS, pf | `pass out quick proto { tcp udp } from any to <addr> port <port> user 0`, then `block drop quick all` | every root process (`root`) |
+| Windows Firewall | none: the proxy and control plane addresses are left out of the block rules | every program (`all`) |
+
+- **Linux** matches the agent by its systemd service cgroup, read from `/proc/self/cgroup`
+  at each apply, so it is the unit's real name. It is used only on the unified (v2)
+  hierarchy at `/sys/fs/cgroup` and only for a `.service` cgroup, which holds that
+  service's processes and nothing else; an agent started by hand from a login session, or
+  a hybrid v1/v2 system, gets the uid rule instead. When `nft` or the kernel refuses the
+  cgroup match (nftables before 1.0, Linux before 5.13, a kernel without `xt_cgroup` for
+  iptables) the backend writes the uid rules and reports `root`. The rule holds the
+  cgroup's id, and systemd makes a new cgroup each time the service starts; the agent
+  writes its rules again as soon as it starts, so for that moment it is the restarted
+  agent's own connection that is refused, never another program's.
+- **macOS**: pf has no notion of a process or a launchd job, only a socket's user. The
+  agent runs as root, so **any other root process on the Mac can still reach the control
+  plane and the proxy** while it is isolated, and through the proxy the internet.
+- **Windows**: a Windows Firewall block rule cannot exempt one program (`program=` narrows
+  a rule to a program, never to "all but" one), and every isolation rule has to be a block
+  rule because a block beats any allow rule another product left behind. Setting the
+  profiles' default outbound action to block and allowing the agent's executable does not
+  deny other programs either: every enabled outbound allow rule already on the machine
+  (Windows ships many, for its own services and each Store app) lets its program past a
+  default block. Real per-program scoping needs a WFP filter with a not-equal app-id
+  condition, which netsh cannot write. Until then **every program on an isolated Windows
+  device can reach the control plane and the proxy**. (The agent's own proxy lookup and
+  connection are in-process: it reads the WinHTTP setting from the registry and dials with
+  Go's `net/http`, `internal/agent/client/proxy_windows.go`, so a program-scoped rule would
+  cover it once one can be written.)
+- Replies are never scoped and need not be: a reply comes in only on a connection the
+  device opened to that address and port.
+- DNS to the device's resolvers stays open to every program, as before; a resolver that
+  forwards to the internet is a narrow channel out (DNS tunnelling) that isolation does not
+  close.
+
+**The scope is reported, not implied.** Each backend says which programs its rules let
+through (`Backend.Scope`); the agent sends it with the `applied` report
+(`protocol.IsolationReport.control_path_scope`, again if a later re-apply changes it), the
+server stores it on the isolation (`device_isolations.control_path_scope`, migration
+0125) and adds it to the audit entry and the "is isolated" notification, and the device's
+Isolation panel in the console shows "Console path: agent only / open to root programs /
+open to every program", the wider ones flagged, each with a one-sentence hint. An active
+isolation from an agent too old to report it shows "Console path: not reported": those
+agents left the path open to every program. On the device, `isolation-status.txt` and
+`dssone-agent isolation status` say the same.
+
+Tested by `internal/agent/isolation/scope_test.go` (the rule text per backend, the
+fallbacks and the report) and, against real nftables and iptables, by
+`TestNamespaceIsolationKeepsTheProxyForTheAgent`, which builds a throwaway user and
+network namespace pair with a forward proxy and checks that the agent's cgroup reaches the
+control plane directly and through the proxy while another cgroup reaches neither:
+
+```sh
+systemd-run --user --scope --quiet env DSSONE_ISOLATION_NETNS=1 \
+    go test -count=1 -run TestNamespaceIsolationKeepsTheProxyForTheAgent ./internal/agent/isolation/
+```
+
 ## Windows implementation
 
 | Channel | API | Notes |

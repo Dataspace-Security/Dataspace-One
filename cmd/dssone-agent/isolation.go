@@ -58,6 +58,12 @@ func runIsolation(args []string, log *slog.Logger) error {
 		fmt.Printf("isolation_id: %s\n", st.IsolationID)
 		fmt.Printf("since:        %s\n", st.AppliedAt.Local().Format(time.RFC3339))
 		fmt.Printf("backend:      %s\n", st.Backend)
+		if st.Scope != "" {
+			fmt.Printf("control path: reachable by %s\n", st.Scope)
+		}
+		if w := isolation.ScopeWords(st.Scope); w != "" {
+			fmt.Println("warning: " + w)
+		}
 		if !st.Verified {
 			fmt.Println("warning: the saved ops document does not verify; the agent will lift this isolation")
 		}

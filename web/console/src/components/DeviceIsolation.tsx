@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  controlPathScopeWords,
   durationOptions,
   hoursWords,
   isolationStatusLabel,
@@ -16,6 +17,7 @@ import { useAsync } from "../lib/useAsync";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
 function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
@@ -108,20 +110,23 @@ export function DeviceIsolation({ deviceId }: { deviceId: string }) {
     <section aria-label="Isolation" style={{ marginTop: 12 }}>
       <h3 className="card-title">Isolation</h3>
       {open && current ? (
-        <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
-          <Badge variant={badgeVariant(isolationTone(current.status))} className="rounded-full border-0"
-            style={{ marginRight: 6 }}
-          >
-            <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
-            {current.status === "active"
-              ? `isolated until ${absoluteTime(current.expires_at)}`
-              : "isolation pending"}
-          </Badge>
-          {current.status === "pending"
-            ? "Sent; the device applies it the next time it checks in. "
-            : ""}
-          {current.reason}
-        </p>
+        <>
+          <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
+            <Badge variant={badgeVariant(isolationTone(current.status))} className="rounded-full border-0"
+              style={{ marginRight: 6 }}
+            >
+              <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+              {current.status === "active"
+                ? `isolated until ${absoluteTime(current.expires_at)}`
+                : "isolation pending"}
+            </Badge>
+            {current.status === "pending"
+              ? "Sent; the device applies it the next time it checks in. "
+              : ""}
+            {current.reason}
+          </p>
+          <ControlPath i={current} />
+        </>
       ) : (
         <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
           Not isolated.
@@ -295,6 +300,33 @@ export function DeviceIsolation({ deviceId }: { deviceId: string }) {
         </details>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * Who on the isolated device can still reach this console and the proxy the
+ * agent rides to it. Anything wider than the agent is a way out of the
+ * isolation, so it is flagged rather than left implied by "isolated".
+ */
+function ControlPath({ i }: { i: Isolation }) {
+  const words = controlPathScopeWords(i);
+  if (!words) return null;
+  return (
+    <p
+      className={
+        words.open
+          ? "text-xs font-semibold text-destructive mt-1.5"
+          : "text-xs text-muted-foreground mt-1.5"
+      }
+      style={{ margin: "4px 0 0" }}
+      data-testid="control-path-scope"
+    >
+      <Hint text={words.hint}>
+        <span tabIndex={0} className="cursor-help">
+          {words.label}
+        </span>
+      </Hint>
+    </p>
   );
 }
 
