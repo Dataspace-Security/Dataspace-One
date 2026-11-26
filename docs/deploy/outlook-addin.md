@@ -22,12 +22,18 @@ DSS ONE answers with what the tenant's email policies say:
 The check is the endpoint's own: `POST /api/v1/mail/check` runs
 `internal/agent/decision` over the tenant's latest published bundle, so the
 same rule blocks the same PAN to the same outside recipient in Gmail and in
-Outlook, with the same message. Events are recorded as channel `email`, the
-user being the mailbox address Outlook reports, against a stand-in device
-called **Outlook add-in** (retired from the moment it is created: it takes no
+Outlook, with the same message. Events are recorded as channel `email`
+against a stand-in device called **Outlook add-in** (retired from the moment it is created: it takes no
 seat and raises no coverage gap). Only messages a policy matched, or that
 carry confidential or restricted data, are recorded -- not every message the
 organisation sends.
+
+The sending mailbox is **not** the event's user. The add-in sends the address
+Outlook reports, but nothing it sends lets DSS ONE verify it (see "The token"
+below), so the event records no user and shows the address as **unverified
+mailbox**; an incident the event opens names nobody. The policy is still
+evaluated against that mailbox, so a rule scoped to a person decides that
+person's send the same way.
 
 ## What leaves Outlook
 
@@ -82,9 +88,11 @@ published to AppSource with `SendMode` other than `PromptUser`; this one uses
 - It is in the manifest every mailbox loads, so it is **not a secret from the
   organisation's own staff**. What someone holding it can do is submit a
   message for checking -- which records at most an event in this workspace's
-  console, attributed to whatever mailbox they claim -- and learn the verdict
-  for that message. The server bounds how many checks one workspace runs at
-  once.
+  console, carrying whatever mailbox they claim as an unverified mailbox,
+  never as the event's user -- and learn the verdict for that message. The
+  server bounds how many checks one workspace runs at once, and how many one
+  token makes per minute (past that, the check is answered 429 and the add-in
+  lets the message go).
 - **Rotate** it in the console when it may have leaked or a person with access
   leaves: the old token stops working at once, so deploy the new manifest
   straight away (until then Outlook sends without checking). **Revoke** stops

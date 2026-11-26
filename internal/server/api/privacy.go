@@ -147,6 +147,9 @@ func (s *Server) eventRows(r *http.Request, events []store.Event) ([]eventRow, e
 		}
 		open := e.IncidentID != nil && revealed[*e.IncidentID]
 		row.ActorUser, row.UserPseudonymous = view.User(e.ActorUser, open)
+		// An unverified mailbox names a person as plainly as a user does, so
+		// it is hidden the same way.
+		row.UnverifiedMailbox, _ = view.User(e.UnverifiedMailbox, open)
 		row.ObjectPath = view.Path(e.ObjectPath, open)
 		row.DestinationDetail = view.Path(e.DestinationDetail, open)
 		out[i] = row

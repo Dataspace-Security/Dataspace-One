@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/api"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -121,7 +122,10 @@ func TestACheckRecordsTheEventAgainstTheAddinDeviceAndRotationRevokes(t *testing
 		t.Fatalf("events = %d", len(events))
 	}
 	ev := events[0]
-	if ev.ActorUser != "asha@alpha.example" || ev.DestinationDetail != "gmail.com" && ev.DestinationDetail != "partner.example" {
+	// The mailbox is the caller's word: recorded beside the event, never as
+	// its user.
+	if ev.ActorUser != "" || ev.UnverifiedMailbox != "asha@alpha.example" ||
+		ev.DestinationDetail != "gmail.com" && ev.DestinationDetail != "partner.example" {
 		t.Errorf("event = %+v", ev)
 	}
 	// The stand-in device is retired: no seat, no coverage gap.
@@ -188,5 +192,145 @@ func TestAddinAssetsCarryOnlyATokenShapedValue(t *testing.T) {
 	}
 	if rec := f.do(t, http.MethodGet, "/api/v1/mail/addin/assets/icon-80.png", ""); rec.Code != http.StatusOK {
 		t.Errorf("icon: %d", rec.Code)
+	}
+}
+
+// blockPANByEmail publishes one policy: a PAN in an email blocks, which opens
+// an incident by default.
+func blockPANByEmail(t *testing.T, f *fixture) {
+	t.Helper()
+	rec := f.postJSON(t, "/api/v1/policies", "token-a", map[string]any{
+		"name": "No PAN by email", "severity": "high", "eval_order": 10, "enabled": true,
+		"document": map[string]any{
+			"match": map[string]any{"all": []any{
+				map[string]any{"channel": []string{"email"}},
+				map[string]any{"data": map[string]any{"detector": "pan"}},
+			}},
+			"action": map[string]any{"verdict": "block"},
+		},
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create policy: %d %s", rec.Code, rec.Body)
+	}
+	f.publish(t, map[string]any{"note": "no PAN by email"})
+	// Through every ring, so the add-in's own ring enforces it now: past the
+	// pilot ring first, as promote-all requires.
+	rolling := f.rollingRollouts(t)
+	if len(rolling) != 1 {
+		t.Fatalf("rolling = %v", rolling)
+	}
+	id := rolling[0]["id"].(string)
+	if _, err := f.env.AdminConn(t).Exec(t.Context(),
+		`update policy_rollouts set ring = $2 where id = $1`, id, store.RingCanary); err != nil {
+		t.Fatal(err)
+	}
+	if rec := f.postJSON(t, "/api/v1/rollouts/"+id+"/promote-all", "token-a", nil); rec.Code != http.StatusOK {
+		t.Fatalf("promote-all = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Anyone on staff can read the add-in token out of the manifest and post a
+// check naming a colleague's mailbox. The verdict is still answered, but the
+// event names nobody, and the incident the block opens is against no person:
+// the forged address is only ever shown as an unverified mailbox.
+func TestAForgedMailboxIsNotTheActorAndOpensNoNamedIncident(t *testing.T) {
+	f := mailFixture(t)
+	ctx := context.Background()
+	blockPANByEmail(t, f)
+	secret, _, _ := issueAddinToken(t, f, "token-a")
+
+	const victim = "ceo@alpha.example"
+	rec := mailCheck(t, f, secret, map[string]any{
+		"mailbox":    victim,
+		"subject":    "KYC",
+		"body":       "Customer PAN ABCPE1234F, please process.",
+		"recipients": []string{"gmail.com"},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("check: %d %s", rec.Code, rec.Body)
+	}
+	out := decode(t, rec.Body)
+	if out["verdict"] != "block" || out["allow"] != false || out["recorded"] != true {
+		t.Fatalf("answer = %v", out)
+	}
+
+	events, err := f.env.DB.ListEvents(ctx, f.tenantA.ID, store.EventFilter{Channel: "email"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("events = %d", len(events))
+	}
+	ev := events[0]
+	if ev.ActorUser != "" || ev.UnverifiedMailbox != victim {
+		t.Fatalf("actor = %q, unverified mailbox = %q", ev.ActorUser, ev.UnverifiedMailbox)
+	}
+	if byActor, _ := f.env.DB.ListEvents(ctx, f.tenantA.ID, store.EventFilter{Actor: victim}); len(byActor) != 0 {
+		t.Errorf("%d events are attributed to the forged mailbox", len(byActor))
+	}
+
+	// The block opened an incident, and it names no one.
+	if ev.IncidentID == nil {
+		t.Fatal("the block opened no incident")
+	}
+	incidents, err := f.env.DB.ListIncidents(ctx, f.tenantA.ID, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, inc := range incidents {
+		if inc.UserRef != "" {
+			t.Errorf("incident %s names %q", inc.ID, inc.UserRef)
+		}
+	}
+
+	// The console's own event list shows the claim as such.
+	list := f.do(t, http.MethodGet, "/api/v1/events?channel=email", "token-a")
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"unverified_mailbox":"`+victim+`"`) {
+		t.Errorf("event list = %d %s", list.Code, list.Body)
+	}
+
+	// The address is still personal data: a DSAR export finds the event and
+	// no incident against them, and erasure blanks it.
+	subject, err := f.env.DB.FindSubjectData(ctx, f.tenantA.ID, victim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(subject.MailCheckEvents) != 1 || len(subject.Incidents) != 0 {
+		t.Errorf("export: %d mail check events, %d incidents", len(subject.MailCheckEvents), len(subject.Incidents))
+	}
+	if _, err := f.env.DB.EraseSubjectData(ctx, f.tenantA.ID, victim); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := f.env.DB.ListEvents(ctx, f.tenantA.ID, store.EventFilter{Channel: "email"})
+	if len(after) != 1 || after[0].UnverifiedMailbox != store.ErasedPlaceholder {
+		t.Errorf("after erasure: %+v", after)
+	}
+}
+
+// The add-in token's checks are rate limited: past the budget the add-in is
+// answered 429 (and, like any failure, lets the message go).
+func TestTheMailCheckIsRateLimitedPerToken(t *testing.T) {
+	f := mailFixture(t)
+	f.server.SetMailCheckRateLimit(time.Minute, 3)
+	secret, _, _ := issueAddinToken(t, f, "token-a")
+	body := map[string]any{"mailbox": "a@alpha.example", "body": "lunch?", "recipients": []string{"alpha.example"}}
+	for i := 0; i < 3; i++ {
+		if rec := mailCheck(t, f, secret, body); rec.Code != http.StatusOK {
+			t.Fatalf("check %d: %d %s", i+1, rec.Code, rec.Body)
+		}
+	}
+	rec := mailCheck(t, f, secret, body)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("over the limit: %d (Retry-After %q)", rec.Code, rec.Header().Get("Retry-After"))
+	}
+	// A rotated token is a fresh budget: the limit is the token's, not a
+	// lockout of the tenant's mail.
+	fresh, _, _ := issueAddinToken(t, f, "token-a")
+	if rec := mailCheck(t, f, fresh, body); rec.Code != http.StatusOK {
+		t.Errorf("the new token: %d", rec.Code)
+	}
+	// An invalid token is refused before it can spend anyone's budget.
+	if rec := mailCheck(t, f, api.MailAddinTokenPrefix+"AAAAAAAAAAAAAAAA", body); rec.Code != http.StatusUnauthorized {
+		t.Errorf("an unknown token: %d", rec.Code)
 	}
 }
