@@ -175,11 +175,11 @@ systemd-run --user --scope --quiet env DSSONE_ISOLATION_NETNS=1 \
     go test -count=1 -run TestNamespaceIsolationKeepsTheProxyForTheAgent ./internal/agent/isolation/
 ```
 
-The Windows filters are tested as a plan and against a fake filter engine
-(`internal/agent/isolation/wfp_test.go`); they have not run on Windows. Before relying on
-`agent` scope on Windows, check on a real machine behind a proxy, with Windows Defender
-Firewall on for every profile, and again with one third-party antivirus/firewall installed
-if one is available:
+**No pilot may claim Windows isolation until every item below has passed on a real
+machine.** The Windows filters are tested only as a plan and against a fake filter engine
+(`internal/agent/isolation/wfp_test.go`); they have not run on Windows. Check on a real
+machine behind a proxy, once with Windows Defender Firewall on for every profile, and
+again with one third-party antivirus/firewall installed:
 
 1. Isolate the device. The agent still checks in through the proxy, and the console shows
    "Console path: agent only".
@@ -188,11 +188,22 @@ if one is available:
 3. Kill the agent process (`taskkill /f /im dssone-agent.exe`, with service recovery off
    for the test): step 2 still fails. Start it again: it checks in, and
    `netsh wfp show filters` lists each of our filters once.
-4. Run a self-update while isolated: the updated agent checks in. (The old process is
-   renamed aside before it exits; check it is not refused in that moment either.)
-5. Release the isolation: `netsh wfp show filters` (it writes `filters.xml`) has no filter,
-   sublayer or provider named "DSS ONE device isolation", and step 2 succeeds. Repeat with
-   the agent stopped (`dssone-agent isolation release`) and with an uninstall.
+4. App id across an in-place update while isolated. Run a self-update. The old process is
+   renamed aside (`dssone-agent.exe.prev`) before it exits, and may stop matching the
+   permit, which names the original path. That is acceptable only if it exits within
+   seconds: record how long it runs after the rename. The new process, at the original
+   path, must match the permit at once and check in without a re-apply being needed.
+5. Reboot while isolated. The filters are still there after boot (the Base Filtering Engine
+   restores persistent filters), step 2 still fails, the agent reconnects through the
+   proxy, and the console still shows "Console path: agent only".
+6. Defender Firewall on for every profile, and one third-party antivirus/firewall: steps
+   1-5 and 7 pass with each.
+7. Release with the agent stopped. `taskkill /f /im dssone-agent.exe`, then
+   `dssone-agent isolation release -code <code>`. Afterwards `netsh wfp show filters` (it
+   writes `filters.xml`) has no filter, sublayer or provider named "DSS ONE device
+   isolation", and the proxy is open to every program again: step 2's
+   `Invoke-WebRequest` through the proxy succeeds. Repeat with the agent running, and with
+   an uninstall.
 
 ## Windows implementation
 
