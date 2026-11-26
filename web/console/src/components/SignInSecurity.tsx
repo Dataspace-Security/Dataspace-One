@@ -89,6 +89,7 @@ function SignInSecurityForm({
 }) {
   const [policy, setPolicy] = useState<MfaPolicy>(data.mfa_required);
   const [acceptIdp, setAcceptIdp] = useState(data.accept_idp_mfa);
+  const [ssoRequired, setSsoRequired] = useState(data.sso_required);
   const [idle, setIdle] = useState(String(data.idle_timeout_minutes || 30));
   const [allowlist, setAllowlist] = useState(data.ip_allowlist.join("\n"));
   const [busy, setBusy] = useState(false);
@@ -99,6 +100,7 @@ function SignInSecurityForm({
   useEffect(() => {
     setPolicy(data.mfa_required);
     setAcceptIdp(data.accept_idp_mfa);
+    setSsoRequired(data.sso_required);
     setIdle(String(data.idle_timeout_minutes || 30));
     setAllowlist((data.ip_allowlist ?? []).join("\n"));
   }, [data]);
@@ -129,6 +131,7 @@ function SignInSecurityForm({
       await identityApi.putSecurityIdentity({
         mfa_required: policy,
         accept_idp_mfa: acceptIdp,
+        sso_required: ssoRequired,
         idle_timeout_minutes: minutes,
         ip_allowlist: entries,
       });
@@ -196,6 +199,23 @@ function SignInSecurityForm({
       <p className="text-xs text-muted-foreground mt-1.5">
         When single sign-on reports that the person already passed MFA at the
         identity provider, do not ask again here.
+      </p>
+
+      <h3 className="identity-subhead">Sign-in method</h3>
+      <Hint text="Refuses the emailed one-time code for members, leaving single sign-on, the owner recovery code, and an open break-glass window as the only ways in.">
+        <span tabIndex={0} style={{ display: "block" }}>
+          <Switch
+            checked={ssoRequired}
+            onChange={setSsoRequired}
+            label="Require single sign-on (refuse the email code)"
+          />
+        </span>
+      </Hint>
+      <p className="text-xs text-muted-foreground mt-1.5">
+        When on, a member signing in by email with a one-time code is
+        refused: single sign-on is the only regular way in. Turning it off
+        reopens that path and asks for a second factor, the same confirmation
+        as any other weakening of sign-in.
       </p>
 
       <h3 className="identity-subhead">Idle timeout</h3>
