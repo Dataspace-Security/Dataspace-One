@@ -534,7 +534,7 @@ value.**
 | Google Drive, Docs, Sheets, Slides | The same account button | As above; no title fallback |
 | OneDrive personal, Outlook.com (`onedrive.live.com`, `outlook.live.com`, `photos.onedrive.com`) | The host: these serve only personal Microsoft accounts | Reliable: personal by definition |
 | OneDrive for Business, SharePoint (`{tenant}-my.sharepoint.com`, `{tenant}.sharepoint.com`) | The tenant in the host, reported as `{tenant}.onmicrosoft.com` | Reliable; list your `*.onmicrosoft.com` domain as corporate |
-| Outlook on the web for work, Microsoft 365 (`outlook.office.com`, `outlook.office365.com`, `outlook.cloud.microsoft`, `www.office.com`, `m365.cloud.microsoft`) | `login_hint` in the URL, then the account manager element `#mectrl_currentAccount_secondary` | Partial: often neither is on the page, and then it is unknown |
+| Outlook on the web for work, Microsoft 365 (`outlook.office.com`, `outlook.office365.com`, `outlook.cloud.microsoft`, `www.office.com`, `m365.cloud.microsoft`) | The account manager element `#mectrl_currentAccount_secondary`; never a URL parameter (`login_hint`, `upn` and `username` are anyone's to put on a link, so they are ignored) | Partial: when the page does not show the element, the account is unknown |
 | Everything else | — | Unknown |
 
 The `X-GoogleApps-Allowed-Domains` mechanism is not used: it is a network control that
