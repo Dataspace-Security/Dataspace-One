@@ -251,9 +251,10 @@ func TestPFKeepsTheProxyForTheAgentUser(t *testing.T) {
 	}
 }
 
-// Windows Firewall cannot exempt one program from a block rule, so the
-// control path stays open to all programs there, and the backend says so
-// instead of passing that off as isolated.
+// Windows Firewall cannot exempt one program from a block rule, so the netsh
+// rules leave the control path open to all programs; until WFP filters scope
+// it (wfp_test.go) the backend says so instead of passing that off as
+// isolated.
 func TestWindowsSaysTheControlPathIsOpenToEveryProgram(t *testing.T) {
 	if s := (&windowsBackend{}).Scope(); s != protocol.IsolationScopeAll {
 		t.Fatalf("windows scope = %q", s)

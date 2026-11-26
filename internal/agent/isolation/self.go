@@ -2,6 +2,7 @@ package isolation
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -24,6 +25,11 @@ type Self struct {
 	// when the agent runs in a systemd service's own cgroup on the unified
 	// hierarchy. Empty otherwise, and on every other OS.
 	Cgroup string
+	// Image is the agent's executable, resolved the way the self-updater
+	// resolves the binary it swaps (os.Executable, then symlinks), so it is
+	// the path the service manager starts. The Windows backend's WFP permit
+	// matches the agent by it (wfp.go). Empty when it cannot be found.
+	Image string
 }
 
 // cgroupRoot is where the unified cgroup hierarchy is mounted. nft resolves
@@ -33,7 +39,7 @@ const cgroupRoot = "/sys/fs/cgroup"
 
 // DetectSelf reads the running agent's identity.
 func DetectSelf() Self {
-	s := Self{UID: os.Getuid()}
+	s := Self{UID: os.Getuid(), Image: AgentImage()}
 	if runtime.GOOS == "linux" {
 		if data, err := os.ReadFile("/proc/self/cgroup"); err == nil {
 			s.Cgroup = ServiceCgroup(string(data), func(p string) bool {
@@ -43,6 +49,20 @@ func DetectSelf() Self {
 		}
 	}
 	return s
+}
+
+// AgentImage is the running agent's executable: os.Executable with symlinks
+// resolved, exactly as the agent hands its path to the self-updater, which
+// swaps the new binary in at that same path. "" when it cannot be found.
+func AgentImage() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	return exe
 }
 
 // ServiceCgroup picks the cgroup a firewall rule can match the agent by out
