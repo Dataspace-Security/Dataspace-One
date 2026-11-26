@@ -146,7 +146,7 @@ func TestCreateIncidentSaysWhatEachPolicyAlreadyDid(t *testing.T) {
 
 	// End to end on the upgraded database: neither the live bundle nor the
 	// next publish opens an incident for the record-only policy.
-	db, err := store.Open(ctx, store.Config{AppURL: sc.AppURL, SystemURL: sc.SystemURL})
+	db, err := store.Open(ctx, store.Config{AppURL: sc.AppURL, SystemURL: sc.SystemURL, MaxConns: storetest.TestPoolCap()})
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

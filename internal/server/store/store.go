@@ -37,16 +37,27 @@ type DB struct {
 // Config carries the two connection strings. They must name different roles;
 // pointing both at a BYPASSRLS role silently removes the tenant boundary, which
 // is exactly the kind of thing that is discovered a year later.
+//
+// MaxConns, when positive, caps the size of each pool Open builds. Zero -- the
+// value every production call site passes -- leaves pgxpool's own default in
+// place, so a caller that does not set it gets exactly today's behaviour. The
+// test harness sets it, because many parallel `go test` binaries each opening
+// a pool at the default size (the greater of 4 or NumCPU) exhausts a shared
+// server's max_connections, and the suites start failing with "too many
+// clients already" rather than running. It wins over a pool_max_conns carried
+// in the connection string itself: a caller that sets this field wants a bound
+// that holds.
 type Config struct {
 	AppURL    string
 	SystemURL string
+	MaxConns  int32
 }
 
 func Open(ctx context.Context, cfg Config) (*DB, error) {
 	if cfg.AppURL == "" {
 		return nil, errors.New("store: AppURL is required")
 	}
-	app, err := pgxpool.New(ctx, cfg.AppURL)
+	app, err := openPool(ctx, cfg.AppURL, cfg.MaxConns)
 	if err != nil {
 		return nil, fmt.Errorf("store: open app pool: %w", err)
 	}
@@ -58,7 +69,7 @@ func Open(ctx context.Context, cfg Config) (*DB, error) {
 	db := &DB{app: app}
 
 	if cfg.SystemURL != "" {
-		system, err := pgxpool.New(ctx, cfg.SystemURL)
+		system, err := openPool(ctx, cfg.SystemURL, cfg.MaxConns)
 		if err != nil {
 			app.Close()
 			return nil, fmt.Errorf("store: open system pool: %w", err)
@@ -72,6 +83,20 @@ func Open(ctx context.Context, cfg Config) (*DB, error) {
 	}
 
 	return db, nil
+}
+
+// openPool builds a pool on connString, capping it at maxConns when that is
+// positive and otherwise handing the string to pgxpool exactly as before.
+func openPool(ctx context.Context, connString string, maxConns int32) (*pgxpool.Pool, error) {
+	if maxConns <= 0 {
+		return pgxpool.New(ctx, connString)
+	}
+	pcfg, err := pgxpool.ParseConfig(connString)
+	if err != nil {
+		return nil, err
+	}
+	pcfg.MaxConns = maxConns
+	return pgxpool.NewWithConfig(ctx, pcfg)
 }
 
 func (db *DB) Close() {

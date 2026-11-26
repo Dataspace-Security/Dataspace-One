@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,49 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 )
+
+// TestPoolCapEnv is the override for TestPoolCapDefault. A local cluster that
+// can spare connections (or a single test run that just wants the pools to
+// size themselves) sets it; everything else gets the cap.
+const TestPoolCapEnv = "DLP_TEST_MAX_CONNS"
+
+// TestPoolCapDefault bounds every pool this harness opens, per test binary.
+//
+// The failure mode the cap exists for: many parallel `go test` binaries point
+// at one local Postgres, and each opens its store pools at pgxpool's default
+// size -- the greater of 4 or NumCPU -- for every package binary running at
+// once. Five or ten of those against a server with a modest max_connections is
+// "FATAL: sorry, too many clients already" with no way to tell which suite is
+// wrong. Two connections per pool cover the serial workloads the suites do
+// (InTenant/InSystem transactions, one at a time inside a test), and the
+// override exists for a suite that turns out to need more.
+//
+// The cap is applied only on the test side. Production servers never import
+// this package, and every production store.Open call leaves MaxConns zero, so
+// pgxpool keeps its default there -- nothing changes on the server side, and
+// deploy keeps owning pool sizing where it wants to.
+const TestPoolCapDefault = 2
+
+// TestPoolCap is the number of connections every pool a test binary opens is
+// allowed to grow to: TestPoolCapDefault unless DLP_TEST_MAX_CONNS says
+// otherwise. An operator who exports the variable -- to a large value, to
+// restore the old behaviour while they work out why a suite stalls on a
+// capped pool -- wins. An unparseable value falls back to the default rather
+// than to no cap, because a silently no-cap shared cluster is the exact thing
+// the cap exists to fix.
+//
+// It is a function, not the constant itself, so a test binary that wants the
+// override sets one env var and every Open site in it honours it.
+func TestPoolCap() int32 {
+	if v := os.Getenv(TestPoolCapEnv); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			return TestPoolCapDefault
+		}
+		return int32(n)
+	}
+	return TestPoolCapDefault
+}
 
 // RolePassword is the single source of truth for the bootstrap role password
 // shared by dlp_app, dlp_system and dlp_migrate. It matches the default
@@ -137,7 +181,10 @@ func start() (*Env, error) {
 		return nil, err
 	}
 
-	e.DB, err = store.Open(ctx, store.Config{AppURL: e.AppURL, SystemURL: e.SystemURL})
+	// The cap keeps a shared server alive under a `go test ./...` of many
+	// binaries; every other harness pool (the per-test opens below and in the
+	// test files themselves) reads the same value.
+	e.DB, err = store.Open(ctx, store.Config{AppURL: e.AppURL, SystemURL: e.SystemURL, MaxConns: TestPoolCap()})
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
@@ -358,7 +405,7 @@ func NewIsolatedEnv(t testing.TB, label string) *Env {
 	if err := runMigrations(ctx, s.MigrateURL); err != nil {
 		t.Fatalf("migrate scratch database: %v", err)
 	}
-	db, err := store.Open(ctx, store.Config{AppURL: s.AppURL, SystemURL: s.SystemURL})
+	db, err := store.Open(ctx, store.Config{AppURL: s.AppURL, SystemURL: s.SystemURL, MaxConns: TestPoolCap()})
 	if err != nil {
 		t.Fatalf("open scratch database: %v", err)
 	}
