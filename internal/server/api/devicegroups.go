@@ -40,10 +40,29 @@ func (s *Server) handleListDeviceGroups(w http.ResponseWriter, r *http.Request) 
 		s.fail(w, r, err)
 		return
 	}
-	if groups == nil {
-		groups = []store.DeviceGroup{}
+	own, err := s.db.GroupBundleVersions(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"groups": groups})
+	out := make([]deviceGroupView, 0, len(groups))
+	for _, g := range groups {
+		v := deviceGroupView{DeviceGroup: g}
+		if version, ok := own[g.ID]; ok {
+			v.OwnBundleVersion = &version
+		}
+		out = append(out, v)
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"groups": out})
+}
+
+// deviceGroupView is a group as the console lists it.
+type deviceGroupView struct {
+	store.DeviceGroup
+	// OwnBundleVersion is the newest bundle published to this group alone.
+	// Set, the group's devices run that bundle and a tenant-wide publish does
+	// not reach them; absent, they run the tenant-wide bundle.
+	OwnBundleVersion *int64 `json:"own_bundle_version,omitempty"`
 }
 
 // handleCreateDeviceGroup makes a new, empty device group.

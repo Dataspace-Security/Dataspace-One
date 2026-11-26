@@ -913,6 +913,17 @@ export interface BundlePending {
   classifier_count: number;
   policies: Record<string, PolicyLiveStatus>;
   can_publish: boolean;
+  /** Device groups with a bundle of their own. Their devices run that
+   *  bundle, never the tenant-wide one, so a tenant-wide publish does not
+   *  reach them. */
+  own_bundle_groups: OwnBundleGroup[];
+}
+
+export interface OwnBundleGroup {
+  device_group_id: string;
+  name: string;
+  /** The newest version published to this group alone. */
+  version: number;
 }
 
 /** GET /api/v1/bundles/compare */
@@ -931,6 +942,9 @@ export interface DeviceGroup {
   TenantID: string;
   Name: string;
   CreatedAt: string;
+  /** The newest bundle published to this group alone. Set, a tenant-wide
+   *  publish does not reach the group; absent, it runs the tenant-wide one. */
+  own_bundle_version?: number;
 }
 
 /** Rings, in the order a bundle travels through them. */

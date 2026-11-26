@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { api, type DeviceGroup } from "../lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { OwnBundleNote } from "./OwnBundleNote";
 import {
   Select,
   SelectContent,
@@ -92,6 +93,11 @@ export function GroupPicker({
           ) : null}
         </SelectContent>
       </Select>
+      {!adding && value ? (
+        <OwnBundleNote
+          version={groups.find((g) => g.ID === value)?.own_bundle_version}
+        />
+      ) : null}
       {adding ? (
         <div className="flex min-w-0 gap-2">
           <label htmlFor={nameId} className="sr-only">
