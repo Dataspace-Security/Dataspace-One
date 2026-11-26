@@ -294,17 +294,12 @@ func stageRank(stage string) int {
 	return 2
 }
 
-// importWeakens lists what in a plan weakens an existing policy:
-//
-//   - a delete (prune);
-//   - enabled turned off;
-//   - a weaker stage (enforce -> notify -> simulate);
-//   - a weaker verdict (policy.VerdictRank: block -> warn, say);
-//   - a narrower match on a policy that is on (policyMatchWeakening, the
-//     check PUT /policies/{id} makes too).
-//
-// A create, an unchanged policy and a change in the stronger direction are
-// not listed.
+// importWeakens lists what in a plan weakens an existing policy: any delete
+// (prune), and for an update, whatever policyWeakening finds -- the same
+// ranking every single-policy endpoint uses, so only a policy that is on
+// (enabled, at notify or enforce) is asked about being turned off, staged
+// down, given a weaker verdict or a narrower match. A create, an unchanged
+// policy and a change in the stronger direction are not listed.
 func (s *Server) importWeakens(ctx context.Context, tenantID uuid.UUID, plan policyCodePlan, req policyImportRequest,
 	current map[string]store.PolicyAsCode) ([]string, error) {
 	items := map[string]policyCodeItem{}
@@ -323,26 +318,18 @@ func (s *Server) importWeakens(ctx context.Context, tenantID uuid.UUID, plan pol
 			out = append(out, existing.Name+": deleted")
 		case "update":
 			item := items[key]
-			if existing.Enabled && !item.Enabled {
-				out = append(out, existing.Name+": disabled")
-			}
-			if next := stageOf(item.Stage); stageRank(next) < stageRank(existing.Stage) {
-				out = append(out, fmt.Sprintf("%s: stage %s -> %s", existing.Name, existing.Stage, next))
-			}
+			after := policyAfter{Enabled: item.Enabled, Stage: stageOf(item.Stage)}
 			if contains(c.Fields, "document") {
-				var have policy.PolicyDocument
-				if err := json.Unmarshal(existing.Document, &have); err == nil &&
-					policy.VerdictRank(item.Document.Action.Verdict) < policy.VerdictRank(have.Action.Verdict) {
-					out = append(out, fmt.Sprintf("%s: verdict %s -> %s", existing.Name,
-						have.Action.Verdict, item.Document.Action.Verdict))
-				}
-				narrowed, err := s.policyMatchWeakening(ctx, tenantID, existing.Name, existing.Enabled,
-					existing.Stage, existing.Document, item.Document.Match)
-				if err != nil {
-					return nil, err
-				}
-				out = append(out, narrowed...)
+				doc := item.Document
+				after.Document = &doc
 			}
+			weakens, err := s.policyWeakening(ctx, tenantID, storedPolicy{
+				Name: existing.Name, Enabled: existing.Enabled, Stage: existing.Stage, Document: existing.Document,
+			}, after)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, weakens...)
 		}
 	}
 	return out, nil
