@@ -282,13 +282,17 @@ func (db *DB) AuditExpiredBreakGlass(ctx context.Context, tenantID, id uuid.UUID
 	return g, done, nil
 }
 
-// OwnerUserIDs lists the active human owners of a tenant, for the alert.
-func (db *DB) OwnerUserIDs(ctx context.Context, tenantID uuid.UUID) ([]uuid.UUID, error) {
+// PrivilegedUserIDs lists the active human owners and admins of a tenant.
+// The break-glass alerts go to every one of them: an owner runs the
+// workspace, an admin is the level an elevation acts as, and either is the
+// person who answers the pager at 3am.
+func (db *DB) PrivilegedUserIDs(ctx context.Context, tenantID uuid.UUID) ([]uuid.UUID, error) {
 	var out []uuid.UUID
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			select id from users
-			where role = 'owner' and not disabled and removed_at is null and not is_service_account`)
+			where role in ('owner', 'admin')
+			  and not disabled and removed_at is null and not is_service_account`)
 		if err != nil {
 			return err
 		}
@@ -303,7 +307,7 @@ func (db *DB) OwnerUserIDs(ctx context.Context, tenantID uuid.UUID) ([]uuid.UUID
 		return rows.Err()
 	})
 	if err != nil {
-		return nil, fmt.Errorf("store: owner ids: %w", err)
+		return nil, fmt.Errorf("store: owner and admin ids: %w", err)
 	}
 	return out, nil
 }

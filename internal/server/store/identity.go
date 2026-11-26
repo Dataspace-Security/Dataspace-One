@@ -31,15 +31,26 @@ type IdentitySettings struct {
 	AcceptIdPMFA       bool       `json:"accept_idp_mfa"`
 	IdleTimeoutMinutes int        `json:"idle_timeout_minutes"`
 	IPAllowlist        []string   `json:"ip_allowlist"`
-	UpdatedBy          *uuid.UUID `json:"updated_by,omitempty"`
-	UpdatedAt          *time.Time `json:"updated_at,omitempty"`
+	// BreakglassTwoPerson, when set by an owner, makes a break-glass
+	// activation wait for a second, different, step-up-proven approver
+	// before it takes effect (0127). Default: off, the behaviour existing
+	// tenants have had.
+	BreakglassTwoPerson bool `json:"breakglass_two_person"`
+	// BreakglassMaxMinutes is the break-glass time-box: the longest a grant
+	// in this workspace may last, capping both the direct and the
+	// two-person path. The schema ceiling stays 0084's 120.
+	BreakglassMaxMinutes int        `json:"breakglass_max_minutes"`
+	UpdatedBy            *uuid.UUID `json:"updated_by,omitempty"`
+	UpdatedAt            *time.Time `json:"updated_at,omitempty"`
 }
 
 // DefaultIdentitySettings is what a workspace that never saved any has.
 func DefaultIdentitySettings() IdentitySettings {
 	return IdentitySettings{
 		MFARequired: MFAPolicyOff, AcceptIdPMFA: true,
-		IdleTimeoutMinutes: DefaultIdleTimeoutMinutes, IPAllowlist: []string{},
+		IdleTimeoutMinutes:   DefaultIdleTimeoutMinutes,
+		IPAllowlist:          []string{},
+		BreakglassMaxMinutes: 120,
 	}
 }
 
@@ -62,9 +73,11 @@ func (db *DB) IdentitySettingsFor(ctx context.Context, tenantID uuid.UUID) (Iden
 		var at time.Time
 		err := tx.QueryRow(ctx, `
 			select mfa_required, accept_idp_mfa, idle_timeout_minutes, ip_allowlist,
+			       breakglass_two_person, breakglass_max_minutes,
 			       coalesce(updated_by, '00000000-0000-0000-0000-000000000000'::uuid), updated_at
 			from tenant_identity_settings where tenant_id = $1`, tenantID,
-		).Scan(&out.MFARequired, &out.AcceptIdPMFA, &out.IdleTimeoutMinutes, &out.IPAllowlist, &by, &at)
+		).Scan(&out.MFARequired, &out.AcceptIdPMFA, &out.IdleTimeoutMinutes, &out.IPAllowlist,
+			&out.BreakglassTwoPerson, &out.BreakglassMaxMinutes, &by, &at)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -94,16 +107,20 @@ func (db *DB) PutIdentitySettings(ctx context.Context, tenantID, by uuid.UUID, s
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			insert into tenant_identity_settings
-			    (tenant_id, mfa_required, accept_idp_mfa, idle_timeout_minutes, ip_allowlist, updated_by, updated_at)
-			values ($1, $2, $3, $4, $5, $6, now())
+			    (tenant_id, mfa_required, accept_idp_mfa, idle_timeout_minutes, ip_allowlist,
+			     breakglass_two_person, breakglass_max_minutes, updated_by, updated_at)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, now())
 			on conflict (tenant_id) do update
 			set mfa_required = excluded.mfa_required,
 			    accept_idp_mfa = excluded.accept_idp_mfa,
 			    idle_timeout_minutes = excluded.idle_timeout_minutes,
 			    ip_allowlist = excluded.ip_allowlist,
+			    breakglass_two_person = excluded.breakglass_two_person,
+			    breakglass_max_minutes = excluded.breakglass_max_minutes,
 			    updated_by = excluded.updated_by,
 			    updated_at = now()`,
-			tenantID, s.MFARequired, s.AcceptIdPMFA, s.IdleTimeoutMinutes, s.IPAllowlist, by)
+			tenantID, s.MFARequired, s.AcceptIdPMFA, s.IdleTimeoutMinutes, s.IPAllowlist,
+			s.BreakglassTwoPerson, s.BreakglassMaxMinutes, by)
 		return err
 	})
 	if err != nil {
@@ -123,17 +140,26 @@ func (db *DB) IdentitySettingsBySlug(ctx context.Context, slug string) (uuid.UUI
 		var accept *bool
 		var idle *int
 		var allow []string
+		var bg2p *bool
+		var bgMax *int
 		err := tx.QueryRow(ctx, `
-			select t.id, i.mfa_required, i.accept_idp_mfa, i.idle_timeout_minutes, i.ip_allowlist
+			select t.id, i.mfa_required, i.accept_idp_mfa, i.idle_timeout_minutes, i.ip_allowlist,
+			       i.breakglass_two_person, i.breakglass_max_minutes
 			from tenants t left join tenant_identity_settings i on i.tenant_id = t.id
 			where t.slug = $1 and t.deleted_at is null`, slug,
-		).Scan(&tenantID, &mfa, &accept, &idle, &allow)
+		).Scan(&tenantID, &mfa, &accept, &idle, &allow, &bg2p, &bgMax)
 		if err != nil {
 			return err
 		}
 		if mfa != nil {
 			out.MFARequired, out.AcceptIdPMFA, out.IdleTimeoutMinutes = *mfa, *accept, *idle
 			out.IPAllowlist = allow
+		}
+		if bg2p != nil {
+			out.BreakglassTwoPerson = *bg2p
+		}
+		if bgMax != nil {
+			out.BreakglassMaxMinutes = *bgMax
 		}
 		return nil
 	})
