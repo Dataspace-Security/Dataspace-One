@@ -22,7 +22,8 @@ import (
 //
 //	GET  /api/v1/policies/export          the tenant's policies as one document
 //	POST /api/v1/policies/import?mode=plan   what applying a document would change
-//	POST /api/v1/policies/import?mode=apply  apply it (policy.publish)
+//	POST /api/v1/policies/import?mode=apply  apply it (policy.publish); step-up
+//	                                         when the plan weakens a policy
 //
 // The document is JSON so it diffs cleanly in a repository and needs nothing
 // beyond the standard library on either side. Policies are matched by name,
@@ -195,6 +196,15 @@ func (s *Server) handleImportPolicies(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, r, http.StatusUnprocessableEntity, plan)
 		return
 	}
+	// An apply that deletes a policy, or moves one to a weaker footing, is
+	// held to the bar deleting a policy by hand is (handleDeletePolicy):
+	// step-up. One that only adds or strengthens is not asked. Checked after
+	// the plan is known valid and before anything is written, so a refusal
+	// changes nothing.
+	weakens := importWeakens(plan, req, current)
+	if len(weakens) > 0 && !s.requireStepUp(w, r, p, "policy.import_weaken") {
+		return
+	}
 	if err := s.applyPolicies(r, p, req, plan, current); err != nil {
 		// Validated up front, so this is a database failure part-way. Say so
 		// plainly: what was applied stays applied, and a fresh plan shows
@@ -205,9 +215,11 @@ func (s *Server) handleImportPolicies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	plan.Applied = true
-	s.audit(r, p, "policy.import", p.TenantID.String(), map[string]any{
-		"summary": plan.Summary, "prune": req.Prune, "base": plan.Base,
-	})
+	detail := map[string]any{"summary": plan.Summary, "prune": req.Prune, "base": plan.Base}
+	if len(weakens) > 0 {
+		detail["weakens"] = weakens
+	}
+	s.audit(r, p, "policy.import", p.TenantID.String(), detail)
 	writeJSON(w, r, http.StatusOK, plan)
 }
 
@@ -264,6 +276,64 @@ func (s *Server) planPolicies(ctx context.Context, tenantID uuid.UUID, req polic
 		}
 	}
 	return plan, current, nil
+}
+
+// stageRank orders the stages from doing least to doing what the policy
+// says: simulate only records, notify warns, enforce applies the verdict.
+func stageRank(stage string) int {
+	switch policy.Stage(stage) {
+	case policy.StageSimulate:
+		return 0
+	case policy.StageNotify:
+		return 1
+	}
+	return 2
+}
+
+// importWeakens lists what in a plan weakens an existing policy:
+//
+//   - a delete (prune);
+//   - enabled turned off;
+//   - a weaker stage (enforce -> notify -> simulate);
+//   - a weaker verdict (policy.VerdictRank: block -> warn, say).
+//
+// A create, an unchanged policy and a change in the stronger direction are
+// not listed. Nor is a change to what a rule matches: whether a different
+// condition catches more or less is not something a plan can tell.
+func importWeakens(plan policyCodePlan, req policyImportRequest, current map[string]store.PolicyAsCode) []string {
+	items := map[string]policyCodeItem{}
+	for _, item := range req.Policies {
+		items[strings.ToLower(strings.TrimSpace(item.Name))] = item
+	}
+	var out []string
+	for _, c := range plan.Changes {
+		key := strings.ToLower(c.Name)
+		existing, ok := current[key]
+		if !ok {
+			continue
+		}
+		switch c.Action {
+		case "delete":
+			out = append(out, existing.Name+": deleted")
+		case "update":
+			item := items[key]
+			if existing.Enabled && !item.Enabled {
+				out = append(out, existing.Name+": disabled")
+			}
+			if next := stageOf(item.Stage); stageRank(next) < stageRank(existing.Stage) {
+				out = append(out, fmt.Sprintf("%s: stage %s -> %s", existing.Name, existing.Stage, next))
+			}
+			if contains(c.Fields, "document") {
+				var have policy.PolicyDocument
+				if err := json.Unmarshal(existing.Document, &have); err == nil &&
+					policy.VerdictRank(item.Document.Action.Verdict) < policy.VerdictRank(have.Action.Verdict) {
+					out = append(out, fmt.Sprintf("%s: verdict %s -> %s", existing.Name,
+						have.Action.Verdict, item.Document.Action.Verdict))
+				}
+			}
+		}
+	}
+	return out
 }
 
 // checkPolicyItem runs the checks the console's editor gets.
