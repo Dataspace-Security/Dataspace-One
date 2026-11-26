@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   baseName,
+  controlPathScopeWords,
   durationOptions,
   fimDaySentence,
   fimOptions,
@@ -20,6 +21,8 @@ import {
   retrievalTerms,
   validHost,
   type Capability,
+  type ControlPathScope,
+  type IsolationStatus,
   type FimDay,
   type FimGroup,
 } from "./itOps";
@@ -142,6 +145,26 @@ describe("isolation", () => {
     expect(reasonProblem("a laptop reported ransomware")).toBeUndefined();
     expect(reasonProblem("ok!", 3)).toBeUndefined();
     expect(reasonProblem("x".repeat(501))).toMatch(/500/);
+  });
+
+  it("flags a console path any program besides the agent can use", () => {
+    const words = (control_path_scope?: ControlPathScope, status: IsolationStatus = "active") =>
+      controlPathScopeWords({ status, control_path_scope });
+    expect(words("agent")).toMatchObject({ open: false, label: "Console path: agent only" });
+    expect(words("root")).toMatchObject({ open: true, label: "Console path: open to root programs" });
+    expect(words("account")?.open).toBe(true);
+    expect(words("all")).toMatchObject({ open: true, label: "Console path: open to every program" });
+    // An agent too old to report it left the path open to every program.
+    expect(words(undefined)).toMatchObject({ open: true, label: "Console path: not reported" });
+    // Nothing to say before the device applied it, or after it ended.
+    expect(words("all", "pending")).toBeUndefined();
+    expect(words("all", "released")).toBeUndefined();
+    // Each hint is one sentence.
+    for (const s of ["agent", "root", "account", "all", undefined] as const) {
+      const hint = words(s)!.hint;
+      expect(hint.endsWith(".")).toBe(true);
+      expect(hint.slice(0, -1)).not.toMatch(/\.\s/);
+    }
   });
 });
 
