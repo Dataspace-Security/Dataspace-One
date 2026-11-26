@@ -97,9 +97,11 @@ func TestSSORequiredRefusesTheEmailCode(t *testing.T) {
 		t.Errorf("mailer sent %d, want only the code issued before the setting", n)
 	}
 
-	// SSO still starts: the setting closes the email path, not the IdP.
-	if rec := f.samlSignIn(t, idp, owner.Email); rec.Code != http.StatusCreated {
-		t.Errorf("SAML sign-in with sso_required on = %d %s, want 201", rec.Code, rec.Body)
+	// SSO still works: the setting closes the email path, not the IdP. The
+	// helper completes the exchange; success lands on the redirect.
+	if rec := f.samlSignIn(t, idp, owner.Email); rec.Code != http.StatusFound ||
+		rec.Header().Get("Location") != "/incidents" {
+		t.Errorf("SAML sign-in with sso_required on = %d %s, want 302 /incidents", rec.Code, rec.Header().Get("Location"))
 	}
 
 	// The owner recovery code is one of the two escapes: it signs the owner
