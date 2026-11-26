@@ -419,6 +419,121 @@ const sheets = [
   },
 ];
 
+
+// ---------------------------------------------------------------------------
+// A pending change for "review & publish".
+//
+// The sheet only opens when something is waiting to be published, so the gate
+// makes one itself: a throwaway policy created through the API and deleted
+// again once the panels have been measured. It is never published.
+//
+// Outcomes: "have" (a change was already pending), "made" (the throwaway
+// created one), "skip" (this deployment gives the gate no publish permission
+// or reports the feature off: logged as a warning, the step is not run). Any
+// other failure -- the API answering but the change not being creatable, or
+// not showing up as pending -- throws, so it fails the gate rather than
+// quietly skipping the sheet.
+
+const THROWAWAY_POLICY = {
+  name: "ui-gate throwaway (safe to delete)",
+  severity: "low",
+  eval_order: 9999,
+  enabled: false,
+  document: { match: { channel: ["usb"] }, action: { verdict: "log" } },
+};
+
+/** `call(method, path, body?)` resolves { status, body }. */
+async function preparePending(call) {
+  const pendingOf = async () => {
+    const r = await call("GET", "/api/v1/bundles/pending");
+    if (r.status === 401 || r.status === 403 || r.status === 404) {
+      return { skip: `GET /bundles/pending answered ${r.status}: no publish permission or feature here` };
+    }
+    if (r.status !== 200) throw new Error(`GET /bundles/pending answered ${r.status}`);
+    if (r.body?.can_publish === false) {
+      return { skip: "the signed-in user cannot publish on this deployment (can_publish is false)" };
+    }
+    return { count: (r.body?.changes ?? []).length };
+  };
+
+  const first = await pendingOf();
+  if (first.skip) return { kind: "skip", reason: first.skip };
+  if (first.count > 0) return { kind: "have" };
+
+  const created = await call("POST", "/api/v1/policies", THROWAWAY_POLICY);
+  if (created.status === 401 || created.status === 403) {
+    return { kind: "skip", reason: `POST /policies answered ${created.status}: no permission to change policies here` };
+  }
+  if (created.status !== 200 && created.status !== 201) {
+    throw new Error(`could not create the throwaway policy to make a pending change: POST /policies answered ${created.status}`);
+  }
+  const id = created.body?.id ?? created.body?.ID;
+  if (!id) throw new Error("POST /policies returned no id for the throwaway policy");
+  const cleanup = async () => {
+    await call("DELETE", `/api/v1/policies/${id}`).catch(() => {});
+  };
+
+  try {
+    let now = await pendingOf();
+    if (!now.skip && now.count === 0) {
+      // A never-published disabled policy may not count as a change: enable it.
+      const on = await call("POST", `/api/v1/policies/${id}/enabled`, { enabled: true });
+      if (on.status !== 200) throw new Error(`could not enable the throwaway policy: answered ${on.status}`);
+      now = await pendingOf();
+    }
+    if (now.skip) {
+      await cleanup();
+      return { kind: "skip", reason: now.skip };
+    }
+    if (now.count === 0) {
+      throw new Error("created a throwaway policy but /bundles/pending still lists no change");
+    }
+  } catch (err) {
+    await cleanup();
+    throw err;
+  }
+  return { kind: "made", cleanup };
+}
+
+/** The helper against canned servers: the gate's own check that the fail path
+ *  and the skip path both behave. */
+async function selfTestPreparePending() {
+  const fake = (routes) => async (method, path) => {
+    const key = `${method} ${path.replace(/\/11111111-aaaa/, "/:id")}`;
+    const hit = routes[key];
+    return typeof hit === "function" ? hit() : (hit ?? { status: 500, body: {} });
+  };
+  const deleted = [];
+  const ok = { status: 200, body: { can_publish: true, changes: [] } };
+  const base = {
+    "POST /api/v1/policies": { status: 201, body: { id: "11111111-aaaa" } },
+    "DELETE /api/v1/policies/:id": () => (deleted.push(1), { status: 200, body: {} }),
+  };
+  let changes = [];
+  const cases = [
+    ["a change is already pending", { "GET /api/v1/bundles/pending": { status: 200, body: { can_publish: true, changes: [{}] } } }, "have"],
+    ["403 on pending is a skip", { "GET /api/v1/bundles/pending": { status: 403, body: {} } }, "skip"],
+    ["can_publish false is a skip", { "GET /api/v1/bundles/pending": { status: 200, body: { can_publish: false, changes: [] } } }, "skip"],
+    ["403 creating a policy is a skip", { "GET /api/v1/bundles/pending": ok, "POST /api/v1/policies": { status: 403, body: {} } }, "skip"],
+    ["500 on pending throws", { "GET /api/v1/bundles/pending": { status: 500, body: {} } }, "throw"],
+    ["500 creating a policy throws", { "GET /api/v1/bundles/pending": ok, "POST /api/v1/policies": { status: 500, body: {} } }, "throw"],
+    ["a created policy that never shows as pending throws and is deleted", { ...base, "GET /api/v1/bundles/pending": ok, "POST /api/v1/policies/:id/enabled": { status: 200, body: {} } }, "throw"],
+    ["the happy path creates a change", { ...base, "GET /api/v1/bundles/pending": () => ({ status: 200, body: { can_publish: true, changes } }), "POST /api/v1/policies/:id/enabled": () => ((changes = [{}]), { status: 200, body: {} }) }, "made"],
+  ];
+  for (const [name, routes, want] of cases) {
+    changes = [];
+    let got;
+    try {
+      got = (await preparePending(fake(routes))).kind;
+    } catch {
+      got = "throw";
+    }
+    if (got !== want) throw new Error(`ui-gate self-test failed: pending-change helper, "${name}": got ${got}, want ${want}`);
+  }
+  if (deleted.length < 1) throw new Error("ui-gate self-test failed: the throwaway policy was not deleted after a failed run");
+  console.log("  self-test: pending-change helper creates, skips on no permission, fails otherwise");
+}
+
 // ---------------------------------------------------------------------------
 
 const failures = [];
@@ -475,6 +590,7 @@ async function main() {
     args: ["--no-sandbox", "--disable-dev-shm-usage"],
   });
   const results = { overflow: {}, styles: {}, sheets: [] };
+  await selfTestPreparePending();
   fs.mkdirSync(path.join(OUT, "ui-gate"), { recursive: true });
 
   // Self-test first: the sweep must report a control drawn at 1.1:1, and must
@@ -540,8 +656,28 @@ async function main() {
 
     // ---- 2. Every open panel is fixed (column drawer: reachable) --------
     await page.setViewportSize({ width: REF_WIDTH, height: 900 });
+    // "review & publish" needs something pending: make it through the API.
+    let pendingChange = { kind: "skip", reason: "the pending-change step failed" };
+    await step(`pending change for review & publish (${theme})`, async () => {
+      const call = async (method, p, body) => {
+        const res = await ctx.request.fetch(BASE + p, {
+          method,
+          data: body,
+          headers: { Origin: BASE, "Content-Type": "application/json" },
+        });
+        return { status: res.status(), body: await res.json().catch(() => ({})) };
+      };
+      pendingChange = await preparePending(call);
+      if (pendingChange.kind === "skip") {
+        console.log(`  WARN review & publish skipped (${theme}): ${pendingChange.reason}`);
+      }
+    });
     for (const s of sheets) {
       await step(`panel: ${s.name} (${theme})`, async () => {
+        if (s.name === "review & publish" && pendingChange.kind === "skip") {
+          skippedSheets.push(`${s.name} (${theme}): ${pendingChange.reason}`);
+          return;
+        }
         await budget.reserve(`panel ${s.name}`);
         await page.goto(BASE + s.route, { waitUntil: "networkidle", timeout: STEP_TIMEOUT });
         await page.waitForTimeout(300);
@@ -577,6 +713,8 @@ async function main() {
         }
       });
     }
+
+    if (pendingChange.cleanup) await pendingChange.cleanup();
 
     // ---- 3-5. Contrast, fonts, style counts at the reference width ------
     for (const route of routes) {
