@@ -2301,10 +2301,14 @@ export const api = {
       (r) => r.bundles ?? [],
     ),
 
+  /** allowEmpty publishes a bundle with no enabled policies, which the
+   *  server refuses without it. Send it only after the admin has ticked that
+   *  they understand devices in scope stop enforcing by policy. */
   publishBundle: (
     deviceGroupId?: string,
     note?: string,
     speed: PublishSpeed = "standard",
+    allowEmpty = false,
   ) =>
     request<PublishOutcome>("/api/v1/bundles/publish", {
       method: "POST",
@@ -2312,6 +2316,7 @@ export const api = {
         ...(deviceGroupId ? { device_group_id: deviceGroupId } : {}),
         ...(note ? { note } : {}),
         speed,
+        ...(allowEmpty ? { allow_empty: true } : {}),
       }),
     }),
 

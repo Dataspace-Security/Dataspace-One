@@ -160,6 +160,39 @@ export function pilotEmptyWarning(
   return "The pilot ring has 0 devices (across all scopes), so this publish will wait at the pilot ring until someone promotes it.";
 }
 
+/* --- Rings ---------------------------------------------------------------- */
+
+/**
+ * How a device lands in each ring, for the ring's Hint. A derived ring is a
+ * cutoff on a hash of the device id (store.ringCutoffs: 1%, 10%, 50%), so with
+ * a small fleet a ring's real share can be far from its cutoff; the label
+ * shows the real share and this says where the cutoff is.
+ */
+const RING_CUTOFF_HINT: Record<number, string> = {
+  0: "Devices land here only when someone pins them from the Devices page.",
+  1: "Devices whose id hashes below 1% land here.",
+  2: "Devices whose id hashes between 1% and 10% land here.",
+  3: "Devices whose id hashes between 10% and 50% land here.",
+  4: "Devices whose id hashes at or above 50% land here.",
+};
+
+export function ringCutoffHint(ring: number): string | undefined {
+  return RING_CUTOFF_HINT[ring];
+}
+
+/** A ring with its real share of the fleet: "canary · 3 devices (2%)". No
+ *  share with an empty fleet, and "<1%" rather than a 0% that holds devices. */
+export function ringShareLabel(
+  ring: { name: string; devices: number },
+  fleet: number,
+): string {
+  const count = `${ring.devices} ${ring.devices === 1 ? "device" : "devices"}`;
+  if (fleet <= 0) return `${ring.name} · ${count}`;
+  const pct = Math.round((ring.devices / fleet) * 100);
+  const share = ring.devices > 0 && pct === 0 ? "<1%" : `${pct}%`;
+  return `${ring.name} · ${count} (${share})`;
+}
+
 /* --- Rollout state --------------------------------------------------------- */
 
 /** The one-line state of a moving rollout, for its card. */

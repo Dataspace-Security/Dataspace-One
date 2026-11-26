@@ -180,10 +180,10 @@ describe("the publish confirmation", () => {
     expect(supersedeWarning(undefined, 3)).toBeUndefined();
     expect(
       supersedeWarning(
-        { rollout_id: "r", version: 2, ring: 1, ring_name: "canary (1%)" },
+        { rollout_id: "r", version: 2, ring: 1, ring_name: "canary" },
         3,
       ),
-    ).toContain("v2 is still rolling out, now at the canary (1%) ring");
+    ).toContain("v2 is still rolling out, now at the canary ring");
   });
 });
 

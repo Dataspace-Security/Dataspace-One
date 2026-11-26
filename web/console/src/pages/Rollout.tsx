@@ -18,6 +18,8 @@ import {
   METRIC_LABEL,
   parseHHMM,
   perDeviceDay,
+  ringCutoffHint,
+  ringShareLabel,
   rolloutState,
   SPEED_INFO,
   WEEKDAYS,
@@ -33,6 +35,7 @@ import {
   walkNotice,
 } from "../components/PromoteThroughRings";
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -514,11 +517,12 @@ function HaltedRollout({
  * How far the current bundle has spread, ring by ring.
  *
  * "Reached" is a state, not a magnitude, so it is a filled/unfilled track with
- * the state written out beside it rather than a colour ramp. Device counts are
- * the numbers next to it — an empty canary ring and a healthy canary ring must
- * not look the same.
+ * the state written out beside it rather than a colour ramp. Each ring is
+ * labelled with its device count and its real share of the fleet — an empty
+ * canary ring and a healthy canary ring must not look the same, and a ring's
+ * hash cutoff (in its Hint) is not its share.
  */
-function RingLadder({ data }: { data: RolloutStatus }) {
+export function RingLadder({ data }: { data: RolloutStatus }) {
   const reachedThrough = data.active
     ? data.active.ring
     : (data.recent ?? []).find((r) => r.status === "complete")
@@ -533,7 +537,6 @@ function RingLadder({ data }: { data: RolloutStatus }) {
         <thead>
           <tr>
             <th>Ring</th>
-            <th className="num">Devices</th>
             <th>Share of fleet</th>
             <th>Current bundle</th>
           </tr>
@@ -542,16 +545,23 @@ function RingLadder({ data }: { data: RolloutStatus }) {
           {data.rings.map((ring) => {
             const reached = ring.ring <= reachedThrough;
             const share = total === 0 ? 0 : (ring.devices / total) * 100;
+            const label = ringShareLabel(ring, total);
+            const hint = ringCutoffHint(ring.ring);
             return (
               <tr key={ring.ring}>
                 <td data-label="Ring" data-wide>
-                  {ring.name}
+                  {hint ? (
+                    <Hint text={hint}>
+                      <span className="cursor-help" tabIndex={0}>
+                        {label}
+                      </span>
+                    </Hint>
+                  ) : (
+                    label
+                  )}
                   {ring.pinned > 0 ? (
                     <span className="muted"> · {ring.pinned} pinned</span>
                   ) : null}
-                </td>
-                <td data-label="Devices" className="num">
-                  {ring.devices}
                 </td>
                 <td data-label="Share of fleet">
                   <span className="ring-track" aria-hidden="true">
@@ -562,7 +572,6 @@ function RingLadder({ data }: { data: RolloutStatus }) {
                       }}
                     />
                   </span>
-                  <span className="muted"> {share.toFixed(0)}%</span>
                 </td>
                 <td data-label="Current bundle">
                   <Badge

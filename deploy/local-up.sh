@@ -57,8 +57,9 @@ until curl -fsS "$BASE/readyz" >/dev/null 2>&1; do sleep 3; done
 # Replace the placeholder key only if one is still the active key.
 if [ "$($PSQL -c "select count(*) from tenant_signing_keys where retired_at is null and octet_length(public_key) <> 32")" != 0 ]; then
   $PSQL -c "update tenant_signing_keys set retired_at = now() where octet_length(public_key) <> 32"
+  # Re-signs whatever is enabled, which may be no policy yet: allow_empty.
   curl -fsS -X POST "$BASE/api/v1/bundles/publish" -H "Authorization: Bearer $TOKEN" \
-    -H 'Content-Type: application/json' -d '{}' >/dev/null
+    -H 'Content-Type: application/json' -d '{"allow_empty":true}' >/dev/null
   echo "replaced the placeholder signing key and published a bundle"
 fi
 if [ "${DLP_LOCAL_DEV:-}" != 1 ]; then
