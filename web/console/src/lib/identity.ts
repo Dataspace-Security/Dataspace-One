@@ -130,6 +130,18 @@ export interface IdentitySecurity {
    * purpose, because those are the ways back in when SSO itself fails.
    */
   sso_required: boolean;
+  /**
+   * The two-person break-glass rule (0131): while on, a break-glass
+   * request is queued in change approvals and nothing elevates until a
+   * different, step-up-proven owner or admin approves it.
+   */
+  breakglass_two_person: boolean;
+  /**
+   * The longest a break-glass elevation may last in this workspace
+   * (0131), 30 to 120 minutes. It only ever shortens the two-hour
+   * ceiling, on both the direct and the queued path.
+   */
+  breakglass_max_minutes: number;
   your_ip: string;
   updated_at?: string;
   updated_by?: string;
@@ -316,6 +328,20 @@ export function idleTimeoutProblem(minutes: number): string | undefined {
   if (!Number.isInteger(minutes)) return "Enter a whole number of minutes.";
   if (minutes < IDLE_MIN_MINUTES || minutes > IDLE_MAX_MINUTES)
     return `Between ${IDLE_MIN_MINUTES} and ${IDLE_MAX_MINUTES} minutes.`;
+  return undefined;
+}
+
+/** The break-glass session limit's bounds (0131, 30 to 120 minutes); the
+ *  server refuses anything outside them. */
+export const BREAKGLASS_MIN_MINUTES = 30;
+export const BREAKGLASS_MAX_MINUTES = 120;
+
+export function breakglassMaxMinutesProblem(
+  minutes: number,
+): string | undefined {
+  if (!Number.isInteger(minutes)) return "Enter a whole number of minutes.";
+  if (minutes < BREAKGLASS_MIN_MINUTES || minutes > BREAKGLASS_MAX_MINUTES)
+    return `Between ${BREAKGLASS_MIN_MINUTES} and ${BREAKGLASS_MAX_MINUTES} minutes.`;
   return undefined;
 }
 

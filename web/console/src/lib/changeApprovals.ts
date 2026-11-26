@@ -26,12 +26,16 @@ export const ACTION_LABEL: Record<ChangeAction, string> = {
   "bundle.publish": "Publish policies",
   "agent.secrets.rotate": "Rotate all agent secrets",
   "patch.expedite": "Expedite a known-exploited patch",
+  "breakglass.activate": "Break-glass elevation",
 };
 
 /** Actions that are always two-person, so have no mode to set and are not
- *  in CHANGE_ACTIONS, but still appear in the queue. */
+ *  in CHANGE_ACTIONS, but still appear in the queue. breakglass.activate's
+ *  mode lives on the owner's sign-in settings, not on the per-action list,
+ *  so it too has no setting to show. */
 const ALWAYS_TWO_PERSON_LABEL: Record<string, string> = {
   "script.run.high": "Run a high-tier script",
+  "breakglass.activate": "Break-glass elevation",
 };
 
 export function actionLabel(action: string): string {
@@ -66,6 +70,14 @@ export function paramsLine(a: ChangeApproval): string {
     const n = Number(p.devices ?? 0);
     const how = p.mode === "dry_run" ? "dry run" : "run";
     return `${how} ${String(p.script_name)} v${String(p.version)} on ${n} ${n === 1 ? "device" : "devices"}`;
+  }
+  if ("reason" in p && typeof p.reason === "string" && "minutes" in p) {
+    // A break-glass elevation request: its reason, and the window the
+    // requester asked for (0 is "the default the server picks").
+    const m = Number(p.minutes ?? 0);
+    return m === 0
+      ? `${p.reason} · the default window`
+      : `${p.reason} · up to ${m} minutes`;
   }
   if ("reason" in p && typeof p.reason === "string") return p.reason;
   if ("event_days" in p)
@@ -141,6 +153,7 @@ export function mayApproveAction(role: string, action: string): boolean {
     case "bundle.publish":
     case "agent.secrets.rotate":
     case "patch.expedite":
+    case "breakglass.activate":
       return role === "owner" || role === "admin";
     default:
       return role !== "auditor";
