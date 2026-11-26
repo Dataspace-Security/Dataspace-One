@@ -23,8 +23,8 @@ func TestSupportAccessIsNotGrandfatheredByTheUpgrade(t *testing.T) {
 	sc := storetest.NewScratch(t, "supportaccess")
 	mc := sc.Conn(t, "dlp_migrate")
 
-	if err := store.MigrateThroughForTest(ctx, mc, "0125_isolation_control_path_scope.sql"); err != nil {
-		t.Fatalf("migrate to 0125: %v", err)
+	if err := store.MigrateThroughForTest(ctx, mc, "0126_retrieval_agent_notified.sql"); err != nil {
+		t.Fatalf("migrate to 0126: %v", err)
 	}
 
 	admin := sc.Conn(t, "")
