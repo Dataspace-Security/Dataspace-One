@@ -798,6 +798,17 @@ func run(cfg config, log *slog.Logger) error {
 				log.Info("support access upgrade audited", "workspaces", n)
 			}
 		}()
+		// Migration 0131 took the claimed mailbox off the Outlook add-in's
+		// stored events and flagged the incidents opened from them; the audit
+		// row saying so per workspace is written here, once, the same way.
+		go func() {
+			n, err := db.AuditMailAddinBackfill(ctx, time.Now())
+			if err != nil {
+				log.Warn("mail add-in backfill audit", "written", n, "err", err)
+			} else if n > 0 {
+				log.Info("mail add-in backfill audited", "workspaces", n)
+			}
+		}()
 
 		go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
 		// Retrieved files are deleted when they expire. Idempotent, so safe
