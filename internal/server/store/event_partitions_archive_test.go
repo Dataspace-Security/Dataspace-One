@@ -306,17 +306,23 @@ func TestTheUnprotectedLiveRowsCheck(t *testing.T) {
 		cutoffs []time.Time
 		want    bool
 	}{
+		// Gamma's unheld in-window row keeps the partition; protection is
+		// irrelevant next to a row no purge may take.
 		{"an unheld in-window row blocks",
 			[]uuid.UUID{a.ID, b.ID, g.ID}, []time.Time{past, past, past}, true},
-		// The distinguishing case: alpha and beta's rows are inside the
-		// window but protected (the hold, the open case). EventPartitionHas
-		// LiveRows still says "keep the partition"; this one says "drop it
-		// and archive them", because it ignores protection for known
-		// tenants.
+		// The distinguishing case, with every tenant in the snapshot:
+		// alpha's held and beta's open-case rows are inside their windows
+		// but protected, so they no longer block (the archive has somewhere
+		// to put them); gamma's row is past its window. The old
+		// EventPartitionHasLiveRows still says "keep" on the two protected
+		// rows; this one says "drop and archive them".
 		{"protected in-window rows of known tenants no longer block",
-			[]uuid.UUID{a.ID, b.ID}, []time.Time{past, past}, false},
+			[]uuid.UUID{a.ID, b.ID, g.ID}, []time.Time{past, past, future}, false},
 		{"expired rows, protected or not, do not block",
 			[]uuid.UUID{a.ID, b.ID, g.ID}, []time.Time{future, future, future}, false},
+		// Alpha is left out of the snapshot, so its held in-window row is a
+		// row of an unknown tenant: it keeps the partition whatever its
+		// protection, because the snapshot does not know alpha's window.
 		{"a tenant missing from the snapshot blocks even when held",
 			[]uuid.UUID{b.ID, g.ID}, []time.Time{future, future}, true},
 		{"no tenants known blocks", nil, nil, true},

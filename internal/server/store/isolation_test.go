@@ -30,6 +30,9 @@ var tenantScopedTables = []string{
 	"tenant_signing_keys", "policy_bundles", "events", "sessions", "tenant_oidc",
 	"policy_rollouts", "incident_notes", "edm_datasets", "discovery_findings",
 	"siem_destinations", "compliance_snapshots", "retention_settings",
+	// Archived protected events (0133): the tenant-scoped copy of events'
+	// held and open-case rows that a partition drop archives before dropping.
+	"events_archive",
 	// Tenant legal holds (0120): the switch that keeps an open investigation
 	// (or a regulator's records) out of the retention sweep and DSAR erasure.
 	"legal_holds",
