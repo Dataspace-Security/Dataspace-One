@@ -202,6 +202,11 @@ type Report struct {
 	Events    int64 `json:"events"`
 	Evidence  int64 `json:"evidence"`
 	Incidents int64 `json:"incidents"`
+	// ArchivedEvents is rows of events_archive this pass took out after their
+	// protection lapsed -- the hold released, the case resolved. They were
+	// moved there by an archiving partition drop (0133), and expire exactly
+	// like the rows they were copied out of.
+	ArchivedEvents int64 `json:"archived_events,omitempty"`
 
 	// Capped names the classes that hit MaxPerTenantPerClass and so have more
 	// to delete on the next pass.
@@ -211,7 +216,9 @@ type Report struct {
 }
 
 // Deleted reports whether the pass removed anything at all.
-func (r Report) Deleted() bool { return r.Events+r.Evidence+r.Incidents > 0 }
+func (r Report) Deleted() bool {
+	return r.Events+r.Evidence+r.Incidents+r.ArchivedEvents > 0
+}
 
 // SettingsFor returns a tenant's retention, falling back to Defaults.
 //
@@ -374,6 +381,12 @@ func (s *Sweeper) Pass(ctx context.Context) {
 				"evidence", report.Evidence,
 				"incidents", report.Incidents,
 			}
+			// The archive is where an archiving partition drop put the
+			// protected rows, so its count sits beside the rest: a pass
+			// that freed a month a hold was pinning is worth one log line.
+			if report.ArchivedEvents > 0 {
+				args = append(args, "archived_events", report.ArchivedEvents)
+			}
 			// Only when it happened. A `capped=null` on every line trains the
 			// reader to skip the field that means "there is more to delete than
 			// one pass can take", which is the one worth noticing.
@@ -398,9 +411,18 @@ func (s *Sweeper) Pass(ctx context.Context) {
 const ingestAcceptWindow = 432 * 24 * time.Hour
 
 // partitionPass drops every events partition that holds nothing retention
-// requires keeping. The cutoff per tenant is computed exactly as Pass does for
-// Tenant (stored settings or Defaults, then the plan cap), and includes
-// soft-deleted tenants because AllTenantIDs does.
+// requires keeping IN PLACE. The cutoff per tenant is computed exactly as
+// Pass does for Tenant (stored settings or Defaults, then the plan cap), and
+// includes soft-deleted tenants because AllTenantIDs does.
+//
+// A partition whose only live rows are protected -- a legal hold or an open
+// case (store/retention.go, "What no purge may take") -- is not kept forever:
+// the archiving drop moves exactly those rows to events_archive (0133) and
+// drops the now-unprotected partition, so retention frees the space the hold
+// was pinning. The rows themselves are never erased by the drop; the archive
+// is where a hold keeps them. Unprotected rows in a dropped partition are, by
+// construction of the keep/drop check, past every tenant's window -- one DROP
+// where a row-wise delete would have been.
 func (s *Sweeper) partitionPass(ctx context.Context, now time.Time, tenants []uuid.UUID, stored map[uuid.UUID]store.RetentionSettings) error {
 	cutoffs := make([]time.Time, len(tenants))
 	for i, id := range tenants {
@@ -446,7 +468,13 @@ func (s *Sweeper) partitionPass(ctx context.Context, now time.Time, tenants []uu
 				continue
 			}
 		}
-		live, err := s.db.EventPartitionHasLiveRows(ctx, p, tenants, cutoffs)
+		// The keep/drop decision is about UNPROTECTED rows: a row the window
+		// would keep, of a tenant not under a hold and not behind an open
+		// case. Protected rows no longer hold the partition up -- they are
+		// archived instead, below -- and an unknown tenant still counts as
+		// keep, so the row-wise sweep (Tenant) takes what it may out of a
+		// kept partition, as it always has.
+		live, err := s.db.EventPartitionHasUnprotectedLiveRows(ctx, p, tenants, cutoffs)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -468,16 +496,15 @@ func (s *Sweeper) partitionPass(ctx context.Context, now time.Time, tenants []uu
 			continue
 		}
 
-		if err := s.db.DropEventPartition(ctx, p.Name); err != nil {
+		// The archiving drop: protected rows move to events_archive in the same
+		// transaction that drops the partition, and unprotected rows leave
+		// with the DROP (they are past every tenant's window by the check
+		// above). The plain DropEventPartition stays the safety net for the
+		// API and the tests; the sweep is what owns the archive.
+		archived, err := s.db.DropEventPartitionArchiving(ctx, p.Name)
+		if err != nil {
 			if errors.Is(err, store.ErrPartitionMaintenanceBusy) {
 				s.log.Warn("events partition drop deferred; will retry next pass", "partition", p.Name)
-				continue
-			}
-			if errors.Is(err, store.ErrPartitionProtected) {
-				// A hold or an open case arrived between the liveness check
-				// and the drop. Not a failure: the partition stays, and the
-				// row-wise purge takes what it may.
-				s.log.Info("events partition kept: it holds held or open-case events", "partition", p.Name)
 				continue
 			}
 			if firstErr == nil {
@@ -487,10 +514,10 @@ func (s *Sweeper) partitionPass(ctx context.Context, now time.Time, tenants []uu
 		}
 
 		s.log.Info("retention dropped events partition",
-			"partition", p.Name, "estimated_rows", estimated, "tenants", len(affected))
+			"partition", p.Name, "estimated_rows", estimated, "archived", archived, "tenants", len(affected))
 		s.metrics.Counter(metrics.RetentionPartitionsDropped,
 			"Events partitions dropped by the retention sweep.", nil, 1)
-		s.auditPartitionDrop(ctx, p, estimated, affected, len(tenants))
+		s.auditPartitionDrop(ctx, p, estimated, archived, affected, len(tenants))
 	}
 	return firstErr
 }
@@ -500,7 +527,11 @@ func (s *Sweeper) partitionPass(ctx context.Context, now time.Time, tenants []uu
 // log is per tenant (there is no platform-level chain), hence one entry each.
 // A failure to audit must not fail the drop it describes: the partition is
 // already gone, and chain verification surfaces a gap anyway.
-func (s *Sweeper) auditPartitionDrop(ctx context.Context, p store.EventPartition, estimatedRows int64, affected []uuid.UUID, tenantsConsidered int) {
+//
+// archived is the archiving drop's protected-row count (0133): who kept what,
+// and where it went. A partition that moved rows says so in the record that
+// says its rest left.
+func (s *Sweeper) auditPartitionDrop(ctx context.Context, p store.EventPartition, estimatedRows, archived int64, affected []uuid.UUID, tenantsConsidered int) {
 	var from any
 	if p.From != nil {
 		from = p.From.UTC().Format(time.RFC3339)
@@ -510,6 +541,8 @@ func (s *Sweeper) auditPartitionDrop(ctx context.Context, p store.EventPartition
 		"from":               from,
 		"to":                 p.To.UTC().Format(time.RFC3339),
 		"estimated_rows":     estimatedRows,
+		"archived_rows":      archived,
+		"archived_to":        "events_archive",
 		"tenants_considered": tenantsConsidered,
 	})
 	if err != nil {
@@ -554,6 +587,23 @@ func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID, settings store
 	report.Events = n
 	if capped {
 		report.Capped = append(report.Capped, "events")
+	}
+	if err != nil {
+		return report, err
+	}
+
+	// The archive's rows are events too: 0133's archiving drop moved a
+	// partition's protected rows there, and they carry the same window as
+	// the live table. Once the protection lapses (the hold released, the
+	// case resolved) and they are past the window, they expire here,
+	// batched like the rest. While protected they are kept, by the same
+	// guards the live purge uses.
+	n, capped, err = s.drain(ctx, "archived_events", func(limit int) (int64, error) {
+		return s.db.PurgeProtectedEventsArchiveBefore(ctx, tenantID, days(now, settings.EventDays), limit)
+	})
+	report.ArchivedEvents = n
+	if capped {
+		report.Capped = append(report.Capped, "archived_events")
 	}
 	if err != nil {
 		return report, err
