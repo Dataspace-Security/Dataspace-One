@@ -34,6 +34,7 @@ const renderCard = (onUnauthenticated: () => void) =>
 const settings: IdentitySecurity = {
   mfa_required: "off",
   accept_idp_mfa: false,
+  sso_required: false,
   idle_timeout_minutes: 30,
   ip_allowlist: ["192.0.2.0/24"],
   your_ip: "192.0.2.1",

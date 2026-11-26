@@ -123,6 +123,13 @@ export interface IdentitySecurity {
   accept_idp_mfa: boolean;
   idle_timeout_minutes: number;
   ip_allowlist: string[];
+  /**
+   * When on, signing in with an emailed one-time code is refused for this
+   * workspace's members: single sign-on is the only regular way in. The
+   * owner recovery code and a break-glass fallback window stay open on
+   * purpose, because those are the ways back in when SSO itself fails.
+   */
+  sso_required: boolean;
   your_ip: string;
   updated_at?: string;
   updated_by?: string;
