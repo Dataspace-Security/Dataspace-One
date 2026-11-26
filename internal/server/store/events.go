@@ -611,6 +611,11 @@ type Incident struct {
 	// ManagerEscalatedAt is when the subject's manager was last emailed
 	// about this incident.
 	ManagerEscalatedAt *time.Time `json:"manager_escalated_at,omitempty"`
+	// AttributedUnverifiedMailbox marks an incident opened, before 0129,
+	// from an Outlook add-in event that recorded the mailbox the add-in
+	// claimed as its user. Nothing verified that address, so UserRef here is
+	// a claim, not who did it. Set by 0131; the incident is not re-pointed.
+	AttributedUnverifiedMailbox bool `json:"attributed_unverified_mailbox,omitempty"`
 }
 
 // slaDuration is how long an incident of this severity has before it counts
@@ -648,7 +653,8 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 			       coalesce(pol.name, ''),
 			       array(select t.tag from incident_tags t
 			             where t.tenant_id = i.tenant_id and t.incident_id = i.id order by t.tag),
-			       coalesce(i.fp_detector, ''), coalesce(i.fp_cause, ''), i.manager_escalated_at
+			       coalesce(i.fp_detector, ''), coalesce(i.fp_cause, ''), i.manager_escalated_at,
+			       i.attributed_unverified_mailbox
 			from incidents i
 			left join users a on a.id = i.assigned_to
 			left join users rb on rb.id = i.resolved_by
@@ -670,7 +676,8 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 				&i.AssignedTo, &i.AssignedEmail,
 				&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
 				&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt,
-				&i.PolicyName, &i.Tags, &i.FPDetector, &i.FPCause, &i.ManagerEscalatedAt); err != nil {
+				&i.PolicyName, &i.Tags, &i.FPDetector, &i.FPCause, &i.ManagerEscalatedAt,
+				&i.AttributedUnverifiedMailbox); err != nil {
 				return err
 			}
 			out = append(out, i)
@@ -697,7 +704,8 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 			       coalesce(pol.name, ''),
 			       array(select t.tag from incident_tags t
 			             where t.tenant_id = i.tenant_id and t.incident_id = i.id order by t.tag),
-			       coalesce(i.fp_detector, ''), coalesce(i.fp_cause, ''), i.manager_escalated_at
+			       coalesce(i.fp_detector, ''), coalesce(i.fp_cause, ''), i.manager_escalated_at,
+			       i.attributed_unverified_mailbox
 			from incidents i
 			left join users a on a.id = i.assigned_to
 			left join users rb on rb.id = i.resolved_by
@@ -710,7 +718,8 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 			&i.AssignedTo, &i.AssignedEmail,
 			&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
 			&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt,
-			&i.PolicyName, &i.Tags, &i.FPDetector, &i.FPCause, &i.ManagerEscalatedAt)
+			&i.PolicyName, &i.Tags, &i.FPDetector, &i.FPCause, &i.ManagerEscalatedAt,
+			&i.AttributedUnverifiedMailbox)
 	})
 	if err != nil {
 		return Incident{}, err

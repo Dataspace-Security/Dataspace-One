@@ -327,6 +327,11 @@ export interface Incident {
   fp_cause?: string;
   /** When the subject's manager was last emailed about it. */
   manager_escalated_at?: string;
+  /** Opened, before the Outlook add-in's mailbox was treated as unverified,
+   *  from an add-in event that recorded the claimed mailbox as its user:
+   *  user_ref is that claim. Not re-pointed; shown as a flag
+   *  (components/UnverifiedMailbox). */
+  attributed_unverified_mailbox?: boolean;
   /** user_ref is a pseudonym ("User 7F3A2C"), not the recorded user: the
    *  workspace shows pseudonyms until a case is opened. Show it with
    *  displayUser (lib/people.ts). */
