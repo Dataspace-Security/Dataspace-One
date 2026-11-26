@@ -188,8 +188,8 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleGetLegalHold answers "is incident deletion frozen for this tenant, and
-// since when". Open read, like the retention windows: whether a product is
+// handleGetLegalHold answers "is deletion frozen for this tenant -- retention
+// and DSAR erasure -- and since when". Open read, like the retention windows: whether a product is
 // keeping an investigation's records is exactly the question a regulator or an
 // auditor asks, and the reason and holder are part of the answer.
 func (s *Server) handleGetLegalHold(w http.ResponseWriter, r *http.Request) {
@@ -210,7 +210,9 @@ func (s *Server) handleGetLegalHold(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]any{"legal_hold": hold})
 }
 
-// handleSetLegalHold freezes incident deletion. Owner only, a fresh second
+// handleSetLegalHold freezes retention deletion of everything in the
+// workspace, and makes DSAR erasure keep everything of the person it names
+// (store.EraseSubjectDataBy). Owner only, a fresh second
 // factor, and on the audit chain: it is the one switch that stops the
 // retention clock from finishing a still-open investigation, and "who decided
 // to keep the records, and why" is asked under pressure, not "which uuid".
@@ -250,7 +252,9 @@ func (s *Server) handleSetLegalHold(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]any{"legal_hold": hold})
 }
 
-// handleReleaseLegalHold re-enables incident deletion. Owner only and stepped
+// handleReleaseLegalHold re-enables retention deletion and DSAR erasure. It
+// erases nothing itself: data an erasure request kept during the hold is
+// erased by a new request after the release. Owner only and stepped
 // up, so that lifting the protection is held to the same bar as the one that
 // froze it; the audit chain records the release with the reason that set the
 // hold, so a reviewer can read the whole interval.

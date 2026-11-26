@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"sort"
 	"testing"
@@ -119,33 +120,29 @@ func TestALegalHoldKeepsTheEventsBehindIncidentsFromPurgeAndErasure(t *testing.T
 		t.Errorf("%d employee reports left under a hold, want 2", got)
 	}
 
-	// Erasure under the hold: the incident, its note, the event behind it and
-	// the report on that event are exempt; the rest is erased, and the request
-	// does not fail.
+	// Erasure under the hold keeps everything of the person's, the event
+	// behind no incident and the report on it included, and the request does
+	// not fail. (TestALegalHoldKeepsEverythingOfTheSubjectFromErasure covers
+	// every table erasure reaches.)
 	counts, err := testDB.EraseSubjectDataBy(ctx, tenant.ID, subject, &counsel)
 	if err != nil {
 		t.Fatalf("erase under a hold: %v", err)
 	}
-	if counts.Incidents != 0 || counts.IncidentNotes != 0 {
-		t.Errorf("erasure under a hold rewrote %d incidents and %d notes, want 0", counts.Incidents, counts.IncidentNotes)
-	}
-	if counts.Events != 1 || counts.FalsePositiveReports != 1 {
-		t.Errorf("erasure under a hold: events %d, reports %d; want 1 each (the event behind no incident)",
-			counts.Events, counts.FalsePositiveReports)
+	if counts.Incidents != 0 || counts.IncidentNotes != 0 || counts.Events != 0 || counts.FalsePositiveReports != 0 {
+		t.Errorf("erasure under a hold changed rows: %+v, want none", counts)
 	}
 	w := counts.Withheld
 	if w == nil {
 		t.Fatal("erasure under a hold did not say anything was withheld")
 	}
 	if w.Reason != store.ErasureWithheldLegalHold || w.Incidents != 1 || w.IncidentNotes != 1 ||
-		w.Events != 1 || w.FalsePositiveReports != 1 || w.HoldSince.IsZero() || w.Note == "" {
+		w.Events != 2 || w.FalsePositiveReports != 2 || w.HoldSince.IsZero() || w.Note == "" {
 		t.Errorf("withheld = %+v", *w)
 	}
-	if got := actorOf(t, tenant, "held"); got != subject {
-		t.Errorf("the event behind a held incident was rewritten to %q", got)
-	}
-	if got := actorOf(t, tenant, "loose"); got != store.ErasedPlaceholder {
-		t.Errorf("the event behind no incident was not erased: %q", got)
+	for _, id := range []string{"held", "loose"} {
+		if got := actorOf(t, tenant, id); got != subject {
+			t.Errorf("event %q was rewritten to %q under a hold", id, got)
+		}
 	}
 	var userRef, author string
 	if err := adminConn(t).QueryRow(ctx, `select user_ref from incidents where id = $1`, incident).Scan(&userRef); err != nil {
@@ -169,7 +166,7 @@ func TestALegalHoldKeepsTheEventsBehindIncidentsFromPurgeAndErasure(t *testing.T
 	if err := json.Unmarshal(raw, &stored); err != nil {
 		t.Fatalf("withheld column %s: %v", raw, err)
 	}
-	if stored.Reason != store.ErasureWithheldLegalHold || stored.Incidents != 1 || stored.Events != 1 {
+	if stored.Reason != store.ErasureWithheldLegalHold || stored.Incidents != 1 || stored.Events != 2 {
 		t.Errorf("stored withheld = %+v", stored)
 	}
 	if bytes.Contains(raw, []byte(subject)) || bytes.Contains(raw, []byte("docket")) {
@@ -179,7 +176,8 @@ func TestALegalHoldKeepsTheEventsBehindIncidentsFromPurgeAndErasure(t *testing.T
 		t.Errorf("a later export does not show what the hold withheld: %+v", rec.Erasures)
 	}
 
-	// Released: erasure finishes the job, and every purge proceeds as before.
+	// Released: a new erasure request erases it all, and every purge proceeds
+	// as before.
 	if _, err := testDB.ReleaseLegalHold(ctx, tenant.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +185,8 @@ func TestALegalHoldKeepsTheEventsBehindIncidentsFromPurgeAndErasure(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if counts.Withheld != nil || counts.Incidents != 1 || counts.IncidentNotes != 1 || counts.Events != 1 {
+	if counts.Withheld != nil || counts.Incidents != 1 || counts.IncidentNotes != 1 || counts.Events != 2 ||
+		counts.FalsePositiveReports != 2 {
 		t.Errorf("erasure after release = %+v, want the held rows erased and nothing withheld", counts)
 	}
 	if n, err := testDB.ExpireEvidenceBefore(ctx, tenant.ID, evidenceCutoff, 100); err != nil || n != 2 {
@@ -201,6 +200,221 @@ func TestALegalHoldKeepsTheEventsBehindIncidentsFromPurgeAndErasure(t *testing.T
 	}
 	if n, err := testDB.PurgeIncidentsBefore(ctx, tenant.ID, eventCutoff, 100); err != nil || n != 1 {
 		t.Errorf("incidents purge after release: %d (err %v), want 1", n, err)
+	}
+}
+
+// seedEveryErasureCategory puts one or more rows naming subject in every
+// table DSAR erasure reaches, and returns how many per category (named as in
+// ErasedCounts' JSON).
+func seedEveryErasureCategory(t *testing.T, tenant store.Tenant, subject string) map[string]int {
+	t.Helper()
+	ctx := context.Background()
+	device := enrollTestDevice(t, tenant, "HOLD-ALL-"+uuid.NewString())
+	incident := *holdEvent(t, tenant, device, "linked", subject, time.Hour, true)
+	holdEvent(t, tenant, device, "unlinked", subject, time.Hour, false)
+	for _, id := range []string{"linked", "unlinked"} {
+		if _, err := testDB.CreateFalsePositiveReport(ctx, tenant.ID, device.ID, id, nil,
+			"my comment on "+id, time.Now()); err != nil {
+			t.Fatalf("report %s: %v", id, err)
+		}
+	}
+	if _, err := testDB.AddIncidentNote(ctx, tenant.ID, incident, newUser(t, tenant, subject), subject, "a note"); err != nil {
+		t.Fatalf("add note: %v", err)
+	}
+	if _, err := testDB.CreateApprovalRequest(ctx, tenant.ID, device.ID,
+		"hold-all-"+uuid.NewString(), "browser_upload", subject, "need to send the file"); err != nil {
+		t.Fatalf("create approval request: %v", err)
+	}
+	if _, err := adminConn(t).Exec(ctx, `
+		insert into exception_grants (id, tenant_id, device_id, policy_id, source, code_seq, actor_user, duration, expires_at)
+		values (gen_random_uuid(), $1, $2, gen_random_uuid(), 'offline_code', 1, $3, '1d', now() + interval '1 day')`,
+		tenant.ID, device.ID, subject); err != nil {
+		t.Fatalf("seed exception grant: %v", err)
+	}
+	pol, err := testDB.CreatePolicy(ctx, store.Policy{TenantID: tenant.ID, Name: "hold-all", Enabled: true, Severity: "high", EvalOrder: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, opened, err := testDB.OpenEscalation(ctx, tenant.ID,
+		store.RepeatCandidate{PolicyID: pol.ID, ActorUser: subject, Count: 3}, time.Now()); err != nil || !opened {
+		t.Fatalf("open escalation: %v %v", opened, err)
+	}
+	if _, err := testDB.InsertTamperReport(ctx, tenant.ID, store.TamperReport{
+		DeviceID: device.ID, Kind: "config_tampered", Detail: "settings edited by " + subject, OccurredAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	insertCleanupTask(t, tenant, device, subject)
+	insertRemoteSession(t, tenant, device, subject)
+	return map[string]int{
+		"events": 2, "incidents": 1, "incident_notes": 1, "approval_requests": 1, "exception_grants": 1,
+		"false_positive_reports": 2, "adaptive_escalations": 1, "tamper_reports": 1, "cleanup_tasks": 1,
+		"remote_sessions": 1,
+	}
+}
+
+// rowsNamingSubject counts, per category, the rows that still name subject
+// (for employee reports: that still carry the comment the person wrote).
+func rowsNamingSubject(t *testing.T, tenant store.Tenant, subject string) map[string]int {
+	t.Helper()
+	out := map[string]int{}
+	for key, q := range map[string]string{
+		"events":            `select count(*) from events where tenant_id = $1 and actor_user = $2`,
+		"incidents":         `select count(*) from incidents where tenant_id = $1 and user_ref = $2`,
+		"incident_notes":    `select count(*) from incident_notes where tenant_id = $1 and author_email = $2`,
+		"approval_requests": `select count(*) from approval_requests where tenant_id = $1 and actor_user = $2`,
+		"exception_grants":  `select count(*) from exception_grants where tenant_id = $1 and actor_user = $2`,
+		"false_positive_reports": `select count(*) from false_positive_reports
+			where tenant_id = $1 and comment like 'my comment on %' and $2::text <> ''`,
+		"adaptive_escalations": `select count(*) from adaptive_escalations where tenant_id = $1 and actor_user = $2`,
+		"tamper_reports":       `select count(*) from device_tamper_reports where tenant_id = $1 and strpos(detail, $2) > 0`,
+		"cleanup_tasks":        `select count(*) from cleanup_tasks where tenant_id = $1 and owner_ref = $2`,
+		"remote_sessions":      `select count(*) from remote_sessions where tenant_id = $1 and local_user = $2`,
+	} {
+		var n int
+		if err := adminConn(t).QueryRow(context.Background(), q, tenant.ID, subject).Scan(&n); err != nil {
+			t.Fatalf("count %s: %v", key, err)
+		}
+		out[key] = n
+	}
+	return out
+}
+
+func erasedMap(c store.ErasedCounts) map[string]int {
+	return map[string]int{
+		"events": c.Events, "incidents": c.Incidents, "incident_notes": c.IncidentNotes,
+		"approval_requests": c.ApprovalRequests, "exception_grants": c.ExceptionGrants,
+		"false_positive_reports": c.FalsePositiveReports, "adaptive_escalations": c.AdaptiveEscalations,
+		"tamper_reports": c.TamperReports, "cleanup_tasks": c.CleanupTasks, "remote_sessions": c.RemoteSessions,
+	}
+}
+
+func withheldMap(w store.ErasureWithheld) map[string]int {
+	return map[string]int{
+		"events": w.Events, "incidents": w.Incidents, "incident_notes": w.IncidentNotes,
+		"approval_requests": w.ApprovalRequests, "exception_grants": w.ExceptionGrants,
+		"false_positive_reports": w.FalsePositiveReports, "adaptive_escalations": w.AdaptiveEscalations,
+		"tamper_reports": w.TamperReports, "cleanup_tasks": w.CleanupTasks, "remote_sessions": w.RemoteSessions,
+	}
+}
+
+func zeroed(m map[string]int) map[string]int {
+	out := map[string]int{}
+	for k := range m {
+		out[k] = 0
+	}
+	return out
+}
+
+// TestALegalHoldKeepsEverythingOfTheSubjectFromErasure: while a hold is in
+// force, erasure erases nothing of the person's in any table it reaches --
+// events not linked to an incident, approval requests and exception grants
+// included -- and the record lists every category it kept, with counts and
+// reason legal_hold. Without a hold the same data is erased, and after the
+// hold is released a new request erases it.
+func TestALegalHoldKeepsEverythingOfTheSubjectFromErasure(t *testing.T) {
+	ctx := context.Background()
+	const subject = "rhea@bank.example"
+
+	// Without a hold: every category is erased, nothing is withheld.
+	free := newTenant(t, "free")
+	want := seedEveryErasureCategory(t, free, subject)
+	if got := rowsNamingSubject(t, free, subject); !maps.Equal(got, want) {
+		t.Fatalf("seeded rows = %v, want %v", got, want)
+	}
+	counts, err := testDB.EraseSubjectData(ctx, free.ID, subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Withheld != nil || !maps.Equal(erasedMap(counts), want) {
+		t.Errorf("erasure without a hold = %v (withheld %+v), want %v", erasedMap(counts), counts.Withheld, want)
+	}
+	if got := rowsNamingSubject(t, free, subject); !maps.Equal(got, zeroed(want)) {
+		t.Errorf("rows still naming the subject after erasure without a hold: %v", got)
+	}
+
+	// Under a hold: nothing changes, and the record says what was kept.
+	tenant := newTenant(t, "held")
+	seedEveryErasureCategory(t, tenant, subject)
+	if got := rowsNamingSubject(t, tenant, subject); !maps.Equal(got, want) {
+		t.Fatalf("seeded rows in the held tenant = %v, want %v", got, want)
+	}
+	counsel := newUser(t, tenant, "counsel@bank.example")
+	hold, err := testDB.SetLegalHold(ctx, tenant.ID, counsel, "docket 5512")
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts, err = testDB.EraseSubjectDataBy(ctx, tenant.ID, subject, &counsel)
+	if err != nil {
+		t.Fatalf("erase under a hold: %v", err)
+	}
+	if got := erasedMap(counts); !maps.Equal(got, zeroed(want)) {
+		t.Errorf("erasure under a hold changed rows: %v", got)
+	}
+	if counts.Withheld == nil {
+		t.Fatal("erasure under a hold recorded nothing withheld")
+	}
+	if got := withheldMap(*counts.Withheld); !maps.Equal(got, want) {
+		t.Errorf("withheld = %v, want %v", got, want)
+	}
+	if counts.Withheld.Reason != store.ErasureWithheldLegalHold || !counts.Withheld.HoldSince.Equal(hold.HeldAt) {
+		t.Errorf("withheld reason %q since %v, want legal_hold since %v",
+			counts.Withheld.Reason, counts.Withheld.HoldSince, hold.HeldAt)
+	}
+	if got := rowsNamingSubject(t, tenant, subject); !maps.Equal(got, want) {
+		t.Errorf("rows naming the subject after erasure under a hold = %v, want %v (all kept)", got, want)
+	}
+
+	var raw, countsRaw []byte
+	if err := adminConn(t).QueryRow(ctx,
+		`select withheld, counts from dsar_erasures where tenant_id = $1`, tenant.ID).Scan(&raw, &countsRaw); err != nil {
+		t.Fatalf("read erasure record: %v", err)
+	}
+	var stored map[string]any
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		t.Fatalf("withheld column %s: %v", raw, err)
+	}
+	if stored["reason"] != "legal_hold" || stored["hold_since"] == nil || stored["note"] == "" {
+		t.Errorf("stored withheld = %s", raw)
+	}
+	for key, n := range want {
+		if stored[key] != float64(n) {
+			t.Errorf("stored withheld %s = %v, want %d", key, stored[key], n)
+		}
+	}
+	if bytes.Contains(raw, []byte(subject)) || bytes.Contains(raw, []byte("docket")) {
+		t.Errorf("withheld record carries the identifier or the hold reason: %s", raw)
+	}
+	var storedCounts map[string]int
+	if err := json.Unmarshal(countsRaw, &storedCounts); err != nil {
+		t.Fatal(err)
+	}
+	for key, n := range storedCounts {
+		if n != 0 {
+			t.Errorf("the record says %d %s were erased under a hold", n, key)
+		}
+	}
+	if rec := findSubject(t, tenant.ID, subject); len(rec.Erasures) != 1 || rec.Erasures[0].Withheld == nil ||
+		rec.Erasures[0].Withheld.ApprovalRequests != 1 {
+		t.Errorf("a later export does not show what the hold kept: %+v", rec.Erasures)
+	}
+
+	// Released: the release itself erases nothing; a new request erases
+	// everything.
+	if _, err := testDB.ReleaseLegalHold(ctx, tenant.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := rowsNamingSubject(t, tenant, subject); !maps.Equal(got, want) {
+		t.Errorf("releasing the hold changed rows naming the subject: %v", got)
+	}
+	counts, err = testDB.EraseSubjectDataBy(ctx, tenant.ID, subject, &counsel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Withheld != nil || !maps.Equal(erasedMap(counts), want) {
+		t.Errorf("erasure after release = %v (withheld %+v), want %v", erasedMap(counts), counts.Withheld, want)
+	}
+	if got := rowsNamingSubject(t, tenant, subject); !maps.Equal(got, zeroed(want)) {
+		t.Errorf("rows still naming the subject after erasure after release: %v", got)
 	}
 }
 
