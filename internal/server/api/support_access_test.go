@@ -141,7 +141,7 @@ func TestOnlyTheOwnerGrantsSupportAccessAndWithAStepUp(t *testing.T) {
 	grant := map[string]any{"duration": "1d", "reason": "ticket 4471: policy publish fails"}
 
 	// Everyone reads it; it starts off.
-	for _, tok := range []string{"token-a-owner", "token-a", "token-a-auditor"} {
+	for _, tok := range []string{"token-a", "token-a-auditor"} {
 		rec := f.do(t, http.MethodGet, supportPath, tok)
 		if rec.Code != http.StatusOK || decode(t, rec.Body)["active"] != false {
 			t.Fatalf("GET as %s = %d %s, want off", tok, rec.Code, rec.Body)
@@ -168,6 +168,9 @@ func TestOnlyTheOwnerGrantsSupportAccessAndWithAStepUp(t *testing.T) {
 
 	owner := f.owner(t)
 	cookie := f.sessionFor(t, owner)
+	if rec := f.idReq(t, http.MethodGet, supportPath, cookie, nil, nil); rec.Code != http.StatusOK || decode(t, rec.Body)["active"] != false {
+		t.Fatalf("GET as the owner = %d %s, want off", rec.Code, rec.Body)
+	}
 
 	// The body is checked before the owner is asked to step up.
 	for name, body := range map[string]any{
