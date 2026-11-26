@@ -78,6 +78,16 @@ type pendingResponse struct {
 	// CanPublish is whether the caller holds policy.publish, so the console
 	// shows the publish controls only to someone the server would let use them.
 	CanPublish bool `json:"can_publish"`
+	// OwnBundleGroups are the device groups with a bundle of their own, in
+	// the console's group order. Their devices run that bundle, never the
+	// tenant-wide one, so a tenant-wide publish does not reach them.
+	OwnBundleGroups []ownBundleGroup `json:"own_bundle_groups"`
+}
+
+type ownBundleGroup struct {
+	DeviceGroupID uuid.UUID `json:"device_group_id"`
+	Name          string    `json:"name"`
+	Version       int64     `json:"version"`
 }
 
 const allDevices = "All devices"
@@ -184,7 +194,8 @@ func (s *Server) handleBundlePending(w http.ResponseWriter, r *http.Request) {
 
 	out := pendingResponse{
 		PolicyCount: len(draft.Policies), ClassifierCount: len(draft.Classifiers),
-		Policies: map[string]policyStatus{},
+		Policies:        map[string]policyStatus{},
+		OwnBundleGroups: []ownBundleGroup{},
 	}
 
 	tenantScope, tenantManifest, tenantOK := head(nil, tenantHead, false)
@@ -195,6 +206,8 @@ func (s *Server) handleBundlePending(w http.ResponseWriter, r *http.Request) {
 			id := g.ID
 			h, _, _ := head(&id, &b, false)
 			out.Scopes = append(out.Scopes, h)
+			out.OwnBundleGroups = append(out.OwnBundleGroups,
+				ownBundleGroup{DeviceGroupID: id, Name: g.Name, Version: b.Version})
 		}
 	}
 

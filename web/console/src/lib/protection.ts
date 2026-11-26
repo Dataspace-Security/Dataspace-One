@@ -5,6 +5,7 @@ import type {
   BundleSummary,
   EnforcementCapability,
   EnforcementState,
+  OwnBundleGroup,
   PolicyLiveStatus,
   PublishSpeed,
   RollingInfo,
@@ -257,6 +258,26 @@ export function supersedeWarning(
   if (!rolling) return undefined;
   return `v${rolling.version} is still rolling out, now at the ${rolling.ring_name} ring. Publishing stops that rollout where it is; devices then move to v${version} as it reaches their ring.`;
 }
+
+/** A tenant-wide publish's warning about the groups it will not reach: each
+ *  runs a bundle published to it alone, and nothing merges the two. */
+export function ownBundleGroupsWarning(
+  groups: readonly OwnBundleGroup[] | undefined,
+): string | undefined {
+  if (!groups || groups.length === 0) return undefined;
+  const names = groups.map((g) => g.name).join(", ");
+  return groups.length === 1
+    ? `1 group has its own bundle and won't get this: ${names}`
+    : `${groups.length} groups have their own bundle and won't get this: ${names}`;
+}
+
+/** The note on a group that runs a bundle of its own. */
+export function ownBundleNote(version: number): string {
+  return `Has its own bundle v${version}: tenant-wide publishes don't reach it`;
+}
+
+export const OWN_BUNDLE_HINT =
+  "This group's devices run the bundle published to this group alone, so to change what they enforce, publish to this group.";
 
 /* --- Rule diff ------------------------------------------------------------ */
 

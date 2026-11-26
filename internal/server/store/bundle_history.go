@@ -301,3 +301,31 @@ func (db *DB) DatasetDigests(ctx context.Context, tenantID uuid.UUID, names []st
 func (db *DB) CreateRolloutReplacing(ctx context.Context, tenantID, bundleID, rolledBack uuid.UUID) (Rollout, error) {
 	return db.CreateRolloutWith(ctx, tenantID, bundleID, RolloutOptions{AutoPromote: true, RolledBack: &rolledBack})
 }
+
+// GroupBundleVersions maps each device group that has a bundle of its own to
+// that bundle's newest version. A group in this map is served its own bundle
+// and never the tenant-wide one, so a tenant-wide publish does not reach it.
+func (db *DB) GroupBundleVersions(ctx context.Context, tenantID uuid.UUID) (map[uuid.UUID]int64, error) {
+	out := map[uuid.UUID]int64{}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select device_group_id, max(version)
+			from policy_bundles
+			where device_group_id is not null
+			group by device_group_id`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id uuid.UUID
+			var v int64
+			if err := rows.Scan(&id, &v); err != nil {
+				return err
+			}
+			out[id] = v
+		}
+		return rows.Err()
+	})
+	return out, err
+}

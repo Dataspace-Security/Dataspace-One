@@ -16,7 +16,9 @@ vi.mock("../lib/api", async () => {
   };
 });
 
-import { api } from "../lib/api";
+import { api, type DeviceGroup } from "../lib/api";
+import { GroupPicker } from "../components/GroupPicker";
+import { ownBundleGroupsWarning } from "../lib/protection";
 import { pilotEmptyWarning } from "../lib/stages";
 import { ReviewPublishSheet } from "./PolicyPublish";
 
@@ -37,11 +39,11 @@ function ringsWith(pilotDevices: number) {
   };
 }
 
-function mount() {
+function mount(groups: DeviceGroup[] = []) {
   return render(
     <MemoryRouter>
       <ReviewPublishSheet
-        groups={[]}
+        groups={groups}
         bundles={[]}
         preview={undefined}
         previewBusy={true}
@@ -107,5 +109,116 @@ describe("ReviewPublishSheet", () => {
     await toConfirm();
     await screen.findByText("Publish v1");
     expect(screen.queryByText(/pilot ring has 0 devices/)).toBeNull();
+  });
+});
+
+const branch: DeviceGroup = {
+  ID: "g-branch",
+  TenantID: "t",
+  Name: "branch-laptops",
+  CreatedAt: "2026-01-01T00:00:00Z",
+  own_bundle_version: 7,
+};
+const kiosks: DeviceGroup = {
+  ID: "g-kiosks",
+  TenantID: "t",
+  Name: "kiosks",
+  CreatedAt: "2026-01-01T00:00:00Z",
+  own_bundle_version: 4,
+};
+const office: DeviceGroup = {
+  ID: "g-office",
+  TenantID: "t",
+  Name: "head-office",
+  CreatedAt: "2026-01-01T00:00:00Z",
+};
+
+function pendingWithOwn(own: { device_group_id: string; name: string; version: number }[]) {
+  vi.mocked(api.bundlePending).mockResolvedValue({
+    scope,
+    scopes: [scope],
+    changes: [],
+    policy_count: 3,
+    classifier_count: 0,
+    policies: {},
+    can_publish: true,
+    own_bundle_groups: own,
+  } as never);
+}
+
+describe("groups with their own bundle", () => {
+  it("words the warning for one group and for several", () => {
+    expect(ownBundleGroupsWarning([])).toBeUndefined();
+    expect(ownBundleGroupsWarning(undefined)).toBeUndefined();
+    expect(
+      ownBundleGroupsWarning([{ device_group_id: "a", name: "branch-laptops", version: 7 }]),
+    ).toBe("1 group has its own bundle and won't get this: branch-laptops");
+    expect(
+      ownBundleGroupsWarning([
+        { device_group_id: "a", name: "branch-laptops", version: 7 },
+        { device_group_id: "b", name: "kiosks", version: 4 },
+      ]),
+    ).toBe("2 groups have their own bundle and won't get this: branch-laptops, kiosks");
+  });
+
+  it("warns on a tenant-wide publish, naming the groups it will not reach", async () => {
+    vi.mocked(api.rolloutStatus).mockResolvedValue(ringsWith(4) as never);
+    pendingWithOwn([
+      { device_group_id: branch.ID, name: branch.Name, version: 7 },
+      { device_group_id: kiosks.ID, name: kiosks.Name, version: 4 },
+    ]);
+    mount([branch, kiosks, office]);
+    expect(
+      await screen.findByText(
+        "2 groups have their own bundle and won't get this: branch-laptops, kiosks",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says nothing when no group has its own bundle", async () => {
+    vi.mocked(api.rolloutStatus).mockResolvedValue(ringsWith(4) as never);
+    pendingWithOwn([]);
+    mount([office]);
+    await screen.findByLabelText("Change note (required)");
+    expect(screen.queryByText(/won't get this/)).toBeNull();
+  });
+
+  it("drops the warning and notes the group when publishing to that group", async () => {
+    vi.mocked(api.rolloutStatus).mockResolvedValue(ringsWith(4) as never);
+    pendingWithOwn([{ device_group_id: branch.ID, name: branch.Name, version: 7 }]);
+    mount([branch, office]);
+    await screen.findByText(/won't get this: branch-laptops/);
+    fireEvent.change(screen.getByLabelText("Publish to"), {
+      target: { value: branch.ID },
+    });
+    expect(
+      await screen.findByText(
+        "Has its own bundle v7: tenant-wide publishes don't reach it",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/won't get this/)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Publish to"), {
+      target: { value: office.ID },
+    });
+    expect(screen.queryByText(/Has its own bundle/)).toBeNull();
+  });
+
+  it("notes the group in the group picker, and not a group that runs the tenant-wide bundle", () => {
+    const { rerender } = render(
+      <GroupPicker groups={[branch, office]} value={branch.ID} onChange={() => {}} canCreate={false} />,
+    );
+    const note = screen.getByText(
+      "Has its own bundle v7: tenant-wide publishes don't reach it",
+    );
+    expect(note.getAttribute("tabindex")).toBe("0");
+    rerender(
+      <GroupPicker groups={[branch, office]} value={office.ID} onChange={() => {}} canCreate={false} />,
+    );
+    expect(screen.queryByText(/Has its own bundle/)).toBeNull();
+    rerender(
+      <GroupPicker groups={[branch, office]} value="" onChange={() => {}} canCreate={false} />,
+    );
+    expect(screen.queryByText(/Has its own bundle/)).toBeNull();
   });
 });

@@ -24,6 +24,7 @@ import {
   compactDiff,
   lineDiff,
   nextVersion,
+  ownBundleGroupsWarning,
   pendingHeadline,
   pendingHint,
   publishSentence,
@@ -40,6 +41,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Hint } from "@/components/ui/hint";
+import { OwnBundleNote } from "../components/OwnBundleNote";
 
 /*
  * Publishing, on the Policies page.
@@ -361,6 +363,11 @@ export function ReviewPublishSheet({
   const scope: BundleScope | undefined = data?.scope;
   const version = nextVersion(bundles);
   const warning = supersedeWarning(scope?.rolling, version);
+  // A tenant-wide publish does not reach a group with a bundle of its own;
+  // nothing merges the two, so say which groups it misses.
+  const missedGroups = groupID
+    ? undefined
+    : ownBundleGroupsWarning(data?.own_bundle_groups);
   // An emergency publish goes to a second person, whose queue wants the
   // same minimum reason every gated change has.
   const noteProblem =
@@ -432,6 +439,11 @@ export function ReviewPublishSheet({
               </option>
             ))}
           </select>
+          {groupID ? (
+            <OwnBundleNote
+              version={groups.find((g) => g.ID === groupID)?.own_bundle_version}
+            />
+          ) : null}
         </div>
       </div>
 
@@ -488,6 +500,9 @@ export function ReviewPublishSheet({
             </section>
 
             {warning ? <Notice tone="warning">{warning}</Notice> : null}
+            {missedGroups ? (
+              <Notice tone="warning">{missedGroups}</Notice>
+            ) : null}
 
             <fieldset className="speed-options" disabled={busy}>
               <legend>How it spreads</legend>
