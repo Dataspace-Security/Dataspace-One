@@ -4,7 +4,7 @@
  * here is a second API -- every call is one a script could make with the token.
  */
 
-import { request } from "./api";
+import { ApiError, request } from "./api";
 import type {
   FeaturePrice,
   KillSwitch,
@@ -17,6 +17,20 @@ import type {
 } from "./platform";
 
 const P = "/api/v1/platform";
+
+/** Said when a workspace's owner has not granted support access (or the
+ *  grant has expired or been revoked): the server refuses the entry with
+ *  support_access_not_granted. */
+export const SUPPORT_NOT_GRANTED =
+  "This workspace hasn't granted support access.";
+
+/** What the operator is told when entering a workspace fails. */
+export function enterError(err: unknown): string {
+  if (err instanceof ApiError && err.code === "support_access_not_granted") {
+    return SUPPORT_NOT_GRANTED;
+  }
+  return err instanceof Error ? err.message : "Could not enter it";
+}
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
 
 export interface OperatorInfo {

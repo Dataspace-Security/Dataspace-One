@@ -523,6 +523,11 @@ const minEnterReason = 10
 // for an hour -- an administrator without evidence access -- so support is done
 // in the workspace's own console, as the workspace's own role model sees it.
 //
+// Only while the workspace's owner has granted support access (0127): without
+// a live grant the entry is refused (403 support_access_not_granted) and the
+// refusal audited on both chains, and the session lasts no longer than the
+// grant -- ending early if the owner revokes it (store.LookupSession).
+//
 // Always audited, on both chains: the platform chain names the operator and the
 // reason, and the workspace's own audit log shows its owners that Dataspace
 // support entered, who, why and until when. Only an operator's own session can
@@ -556,6 +561,24 @@ func (s *Server) handlePlatformEnterTenant(w http.ResponseWriter, r *http.Reques
 		s.fail(w, r, err)
 		return
 	}
+	// The owner's grant comes first: without a live one nothing is created
+	// in the workspace, and the refusal is on both chains like an entry.
+	operator := platformActor(r)
+	now := time.Now()
+	grant, err := s.db.GetSupportAccess(r.Context(), t.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !grant.ActiveAt(now) {
+		detail := map[string]any{
+			"tenant": t.Slug, "operator": operator, "reason": reason, "refused": "no_support_grant",
+		}
+		s.auditPlatformAct(r, "platform.tenant.enter_refused", "tenant", t.ID.String(), &t.ID, detail)
+		s.auditAsPlatform(r, t.ID, "platform.support.enter_refused", detail)
+		writeErrorCode(w, r, http.StatusForbidden, "support_access_not_granted", noSupportGrantMsg, nil)
+		return
+	}
 	user, err := s.db.EnsureSupportUser(r.Context(), t.ID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -565,15 +588,14 @@ func (s *Server) handlePlatformEnterTenant(w http.ResponseWriter, r *http.Reques
 		writeError(w, r, http.StatusConflict, "this workspace has turned off platform support access")
 		return
 	}
-	now := time.Now()
-	session, token, err := s.db.CreateSupportSession(r.Context(), t.ID, user.ID, r.UserAgent(), clientIP(r), now)
+	session, token, err := s.db.CreateSupportSession(r.Context(), t.ID, user.ID, r.UserAgent(), clientIP(r), now, *grant.ExpiresAt)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	operator := platformActor(r)
 	detail := map[string]any{
 		"tenant": t.Slug, "operator": operator, "reason": reason, "expires_at": session.ExpiresAt,
+		"grant_expires_at": grant.ExpiresAt,
 	}
 	s.auditPlatformAct(r, "platform.tenant.enter", "tenant", t.ID.String(), &t.ID, detail)
 	s.auditAsPlatform(r, t.ID, "platform.support.enter", detail)
