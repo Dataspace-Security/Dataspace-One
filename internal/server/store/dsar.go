@@ -534,6 +534,14 @@ func subjectErasureSteps(identifier string, erased *ErasedCounts, withheld *Eras
 	return append(subjectExtraErasureSteps(identifier, erased, withheld),
 		column("events", "e", "actor_user", &erased.Events, &withheld.Events),
 		column("events", "e", "unverified_mailbox", &erased.Events, &withheld.Events),
+		// The archive holds the same rows the archiving partition drop moved
+		// out of a partition (0133), and it holds them because a hold was in
+		// force -- the very situation DSAR erasure records what it kept.
+		// Blank the identifying columns on the archived copies too, sharing
+		// the events counter: a person's erasure reaches every row that
+		// names them, held row or not.
+		column("events_archive", "e", "actor_user", &erased.Events, &withheld.Events),
+		column("events_archive", "e", "unverified_mailbox", &erased.Events, &withheld.Events),
 		column("incidents", "i", "user_ref", &erased.Incidents, &withheld.Incidents),
 		column("incident_notes", "n", "author_email", &erased.IncidentNotes, &withheld.IncidentNotes),
 		column("approval_requests", "a", "actor_user", &erased.ApprovalRequests, &withheld.ApprovalRequests),
