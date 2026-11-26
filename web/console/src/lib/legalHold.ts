@@ -1,4 +1,4 @@
-import type { LegalHold } from "./api";
+import type { ErasureWithheld, LegalHold } from "./api";
 
 /*
  * Every sentence the console says about a tenant legal hold, in one place.
@@ -11,14 +11,17 @@ import type { LegalHold } from "./api";
  *    employee reports, incidents and their notes, the event partitions
  *    holding its rows, and the log-archive copy. Expired sign-in sessions
  *    are still cleared.
- *  - Erasure requests (DSAR) still run. They leave incidents, incident notes,
- *    and the events and employee reports linked to those incidents as they
- *    are, and erase the person's other data, events not linked to an
- *    incident included.
+ *  - Erasure requests (DSAR) are accepted and recorded, but erase nothing:
+ *    every row of the person's that erasure would change (events, linked to
+ *    an incident or not, incidents, incident notes, employee report
+ *    comments, exception requests and grants, stricter blocks, tamper
+ *    reports, clean-up tasks, remote sessions) is kept, and the erasure
+ *    record lists what was kept, per category, with reason "legal_hold".
+ *    Releasing the hold erases nothing by itself; a new erasure request
+ *    after the release erases as usual.
  *
- * The erasure half is a pending product decision, which is why it is one
- * constant (LEGAL_HOLD_ERASURE) and nothing else repeats it. If the server
- * changes what a hold spares, change the sentences here and nowhere else.
+ * If the server changes what a hold keeps, change the sentences here and
+ * nowhere else.
  */
 
 /** The info banner on Retention and Incidents while a hold is on. */
@@ -29,9 +32,38 @@ export const LEGAL_HOLD_BANNER =
 export const LEGAL_HOLD_COVERS =
   "While a hold is on, retention deletes none of this workspace's events, match evidence, employee reports, incidents or incident notes, whatever their windows say. Expired sign-in sessions are still cleared.";
 
-/** What the hold does not stop. The sentence most likely to change. */
+/** What the hold does to erasure requests. */
 export const LEGAL_HOLD_ERASURE =
-  "Erasure requests still run during a hold: they leave incidents, their notes, and the events and employee reports linked to them as they are, and erase the person's other data, including events not linked to an incident.";
+  "Erasure requests during a hold erase nothing: everything of the person's is kept and the request is recorded. Once the hold is released, request erasure again to erase it.";
+
+/** The verdict on an erasure request a legal hold kept from erasing. */
+export const LEGAL_HOLD_ERASURE_KEPT =
+  "Nothing was erased: a legal hold is in force, so all of this person's data was kept. Request erasure again after the hold is released to erase it.";
+
+const KEPT_LABELS: [keyof ErasureWithheld, string][] = [
+  ["events", "event(s)"],
+  ["incidents", "incident(s)"],
+  ["incident_notes", "incident note(s)"],
+  ["approval_requests", "exception request(s)"],
+  ["exception_grants", "exception grant(s)"],
+  ["false_positive_reports", "false-positive comment(s)"],
+  ["adaptive_escalations", "stricter-on-repeat block(s)"],
+  ["tamper_reports", "tamper report(s)"],
+  ["cleanup_tasks", "clean-up task(s)"],
+  ["remote_sessions", "remote session(s)"],
+];
+
+/** "Kept because of a legal hold: 2 event(s), 1 incident(s)." -- the
+ *  non-zero categories only, or the bare reason when nothing was counted. */
+export function erasureKeptSummary(w: ErasureWithheld): string {
+  const parts = KEPT_LABELS.flatMap(([key, label]) => {
+    const n = w[key];
+    return typeof n === "number" && n > 0 ? [`${n} ${label}`] : [];
+  });
+  return parts.length > 0
+    ? `Kept because of a legal hold: ${parts.join(", ")}.`
+    : "Kept because of a legal hold.";
+}
 
 export const LEGAL_HOLD_OFF = "Off";
 

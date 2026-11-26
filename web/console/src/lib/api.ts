@@ -4132,8 +4132,32 @@ export interface AuditQuery {
 }
 
 /**
+ * What a legal hold kept from one erasure request, as the server records it
+ * (dsar_erasures.withheld): rows per category that the request would
+ * otherwise have erased, with reason "legal_hold" and when the hold was set.
+ * Never the hold's own reason. Categories are absent on servers that predate
+ * them.
+ */
+export interface ErasureWithheld {
+  reason: string;
+  hold_since: string;
+  note?: string;
+  events?: number;
+  incidents?: number;
+  incident_notes?: number;
+  approval_requests?: number;
+  exception_grants?: number;
+  false_positive_reports?: number;
+  adaptive_escalations?: number;
+  tamper_reports?: number;
+  cleanup_tasks?: number;
+  remote_sessions?: number;
+}
+
+/**
  * What EraseSubjectData touched: how many rows in each free-text column
- * named the erased identifier before the call, now redacted.
+ * named the erased identifier before the call, now redacted. While a legal
+ * hold is in force every count is zero and `withheld` says what was kept.
  */
 export interface SubjectErasure {
   identifier: string;
@@ -4146,6 +4170,7 @@ export interface SubjectErasure {
     false_positive_reports?: number;
     adaptive_escalations?: number;
     tamper_reports?: number;
+    withheld?: ErasureWithheld;
   };
 }
 
@@ -4225,7 +4250,12 @@ export interface SubjectExport {
   /** Outlook add-in checks: a subset of `events`, listed apart. */
   mail_check_events?: EventRow[];
   /** Earlier erasures of this person, recorded beside the audit log. */
-  erasures?: { erased_at: string; counts: Record<string, number> }[];
+  erasures?: {
+    erased_at: string;
+    counts: Record<string, number>;
+    /** Set when a legal hold kept the data from that request. */
+    withheld?: ErasureWithheld;
+  }[];
   /** A readable account of the export: per-category counts, and the same
    *  as plain text for the person who asked. */
   summary?: {

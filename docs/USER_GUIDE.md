@@ -351,7 +351,10 @@ the network that have never enrolled at all.
   holds about a named person by email — across events, incidents, notes, approval requests,
   and the audit log — export it, or permanently erase the identifying link (not the
   underlying investigation record itself) with a "type the name to confirm" safeguard before
-  the button is even clickable, the only action in the console that asks for that.
+  the button is even clickable, the only action in the console that asks for that. While a
+  legal hold is on, an erasure request erases nothing: the person's data is kept, the
+  request is recorded with what was kept, and a new request after the hold is released
+  erases it.
 - **Draft breach notifications.** One click on a severe incident assembles a starting-point
   report from data the product already holds — the incident record, the events behind it,
   its audit timeline — while leaving every fact it genuinely cannot know (which regulation
