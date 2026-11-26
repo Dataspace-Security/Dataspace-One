@@ -126,6 +126,11 @@ export interface IdentitySecurity {
   your_ip: string;
   updated_at?: string;
   updated_by?: string;
+  /**
+   * The request carried X-Forwarded-For but its peer is not a configured
+   * trusted proxy: `your_ip` is the proxy's address, not the end users'.
+   */
+  untrusted_forwarded_peer?: boolean;
 }
 
 export type IdentitySecurityInput = Omit<
