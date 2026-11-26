@@ -287,6 +287,41 @@ func TestARetrievedFileIsTakenOnlyFromItsDeviceWithinItsCapSealed(t *testing.T) 
 	if err != nil || failed.Status != "failed" || failed.Error != "the file is gone" {
 		t.Errorf("failed retrieval = %+v %v", failed, err)
 	}
+	if failed.AgentNotified != nil {
+		t.Errorf("a refused retrieval reports the person as told or not: %v", *failed.AgentNotified)
+	}
+
+	// What the device says about telling the person is stored as what
+	// happened, whatever was asked: true and false both survive, and a
+	// retrieval nobody has answered stays null.
+	for _, told := range []bool{false, true} {
+		r3, err := f.env.DB.CreateRetrieval(t.Context(), f.tenant.ID, store.NewRetrieval{
+			IncidentID: *res.IncidentID, EventID: res.EventUUID, DeviceID: device, Path: "/home/asha/customers.csv",
+			Reason: "Confirm the content", RequestedBy: owner.ID, ExpiresAt: time.Now().Add(24 * time.Hour), MaxBytes: 64,
+			Notify: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r3.AgentNotified != nil {
+			t.Fatalf("new retrieval already reports notified = %v", *r3.AgentNotified)
+		}
+		c3, err := f.env.DB.CreateCommand(t.Context(), f.tenant.ID, device, protocol.CommandKindRetrieveFile, json.RawMessage(`{}`), &owner.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.env.DB.SetRetrievalCommand(t.Context(), f.tenant.ID, r3.ID, c3.ID); err != nil {
+			t.Fatal(err)
+		}
+		body, _ := json.Marshal(protocol.RetrieveFileResult{Size: 3, SHA256: hexSum, Notified: told})
+		if resp := f.postCommandResult(t, cert, c3.ID.String(), protocol.CommandResult{Result: body}); resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("command result = %d", resp.StatusCode)
+		}
+		got3, err := f.env.DB.GetRetrieval(t.Context(), f.tenant.ID, r3.ID)
+		if err != nil || got3.AgentNotified == nil || *got3.AgentNotified != told || !got3.EmployeeNotified {
+			t.Errorf("told=%v: stored %+v %v", told, got3, err)
+		}
+	}
 }
 
 func hexOf(b []byte) string {
