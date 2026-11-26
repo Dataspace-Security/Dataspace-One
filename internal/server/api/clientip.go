@@ -82,9 +82,32 @@ func clientIP(r *http.Request) string {
 // X-Forwarded-For values (several headers are read as one list, in order).
 // Pure, so the whole contract fits in a table test.
 func clientIPFor(remoteAddr string, forwarded []string, trusted []netip.Prefix) string {
+	return resolveClientIPView(remoteAddr, forwarded, trusted).ip
+}
+
+// clientIPView is clientIPFor broken out into the parts a caller that has
+// to explain its answer needs: the address it will use, the peer that
+// produced it, and whether the peer is trusted.
+type clientIPView struct {
+	// ip is what clientIPFor returns: the address to key a request on.
+	ip string
+	// peer is the direct peer, as it appears on the wire.
+	peer string
+	// trusted says whether the peer is in the trusted ranges. When it is
+	// not, ip == peer and no forwarded value was read.
+	trusted bool
+	// forwarded says whether the request carried an X-Forwarded-For value
+	// at all, trusted or not: a proxy in front of an untrusted server
+	// still writes the header, and that combination is the one the IP
+	// allow-list's save path has to flag.
+	forwarded bool
+}
+
+func resolveClientIPView(remoteAddr string, forwarded []string, trusted []netip.Prefix) clientIPView {
 	peer := hostOf(remoteAddr)
-	if !trustedProxy(peer, trusted) {
-		return peer
+	view := clientIPView{ip: peer, peer: peer, trusted: trustedProxy(peer, trusted), forwarded: len(forwarded) > 0}
+	if !view.trusted {
+		return view
 	}
 	var hops []string
 	for _, header := range forwarded {
@@ -96,12 +119,23 @@ func clientIPFor(remoteAddr string, forwarded []string, trusted []netip.Prefix) 
 			continue
 		}
 		if !trustedProxy(hop, trusted) {
-			return hop
+			view.ip = hop
+			return view
 		}
 	}
 	// Every hop was one of ours, or there were none: the proxy in front
 	// named nobody else, and it is the nearest honest answer.
-	return peer
+	return view
+}
+
+// forwardedPresent reports whether a request reached the server with an
+// X-Forwarded-For value, and the peer was not a configured trusted proxy
+// so none of it was believed: the load balancer's address is the client,
+// and whatever the header says about the user behind it is not on hand.
+// That is the configuration the IP allow-list's save path warns about.
+func forwardedPresent(r *http.Request, trusted []netip.Prefix) bool {
+	hdr := r.Header.Values("X-Forwarded-For")
+	return len(hdr) > 0 && !trustedProxy(hostOf(r.RemoteAddr), trusted)
 }
 
 // hostOf strips the port from a peer address, keeping an IPv6 literal whole
