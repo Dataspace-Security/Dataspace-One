@@ -19,11 +19,22 @@
 //   - the grant row and its audit entry commit in one transaction;
 //   - expiry is a SQL comparison on every read (ActiveGrant). The sweeper only
 //     writes the audit row for the end and alerts; stopping it cannot leave a
-//     grant alive.
+//     grant alive;
+//   - the session is time-boxed: a grant lasts at most MaxDuration, and the
+//     owner may tighten it per workspace with breakglass_max_minutes
+//     (0131's tenant_identity_settings, 30..120, default 120). It only ever
+//     shortens a window, so the schema's two-hour ceiling still holds;
+//   - while the owner's two-person rule is on (0131's
+//     tenant_identity_settings.breakglass_two_person), the activation is
+//     queued as a change request (change_approvals' 'breakglass.activate'):
+//     a second, different, step-up-proven owner or administrator approves
+//     it before anything elevates anyone, and every owner and administrator
+//     is told at the request and again at the activation. A queued request
+//     is itself time-boxed by 0083's 24-hour expiry window.
 //
 // An activation is never silent: webhook, an in-app notification (and email,
-// through notify's preferences) for every owner, a Warn log line and a
-// deployment-wide counter with no tenant label.
+// through notify's preferences) for every owner and administrator, a Warn log
+// line and a deployment-wide counter with no tenant label.
 package breakglass
 
 import (
