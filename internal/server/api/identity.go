@@ -242,6 +242,11 @@ type identitySettingsRequest struct {
 	AcceptIdPMFA       *bool    `json:"accept_idp_mfa"`
 	IdleTimeoutMinutes int      `json:"idle_timeout_minutes"`
 	IPAllowlist        []string `json:"ip_allowlist"`
+	// SsoRequired, when set, makes SSO the only regular sign-in: the emailed
+	// one-time code is refused for members (otp.go's ssoRequiredRefused).
+	// The owner recovery code and a break-glass fallback window stay open on
+	// purpose.
+	SsoRequired *bool `json:"sso_required"`
 }
 
 // handlePutIdentitySettings saves the workspace's sign-in rules.
@@ -297,6 +302,9 @@ func (s *Server) handlePutIdentitySettings(w http.ResponseWriter, r *http.Reques
 		}
 		next.IdleTimeoutMinutes = req.IdleTimeoutMinutes
 	}
+	if req.SsoRequired != nil {
+		next.SSORequired = *req.SsoRequired
+	}
 	untrustedPeer := s.untrustedForwardedPeer(r)
 	if req.IPAllowlist != nil {
 		list, err := normalizeAllowlist(req.IPAllowlist)
@@ -343,10 +351,12 @@ func (s *Server) handlePutIdentitySettings(w http.ResponseWriter, r *http.Reques
 		"before": map[string]any{
 			"mfa_required": before.MFARequired, "accept_idp_mfa": before.AcceptIdPMFA,
 			"idle_timeout_minutes": before.IdleTimeoutMinutes, "ip_allowlist": before.IPAllowlist,
+			"sso_required": before.SSORequired,
 		},
 		"after": map[string]any{
 			"mfa_required": next.MFARequired, "accept_idp_mfa": next.AcceptIdPMFA,
 			"idle_timeout_minutes": next.IdleTimeoutMinutes, "ip_allowlist": next.IPAllowlist,
+			"sso_required": next.SSORequired,
 		},
 	})
 	saved, err := s.db.IdentitySettingsFor(r.Context(), p.TenantID)
@@ -381,12 +391,17 @@ func mfaPolicyRank(policy string) int {
 //     stands in for our own second factor;
 //   - the IP allow-list lets in an address it did not (allowListWidened);
 //   - the idle timeout gets longer, so an unattended session stays signed
-//     in for longer before it has to sign in again.
+//     in for longer before it has to sign in again;
+//   - sso_required goes from true to false: the emailed one-time code,
+//     which was refused, becomes usable again -- the third sign-in path
+//     that bypasses the identity provider and its MFA (ssoRequiredRefused
+//     in otp.go). Turning it on tightens sign-in and asks for nothing.
 func signInWeakened(before, next store.IdentitySettings) bool {
 	return mfaPolicyRank(next.MFARequired) < mfaPolicyRank(before.MFARequired) ||
 		(next.AcceptIdPMFA && !before.AcceptIdPMFA) ||
 		allowListWidened(before.IPAllowlist, next.IPAllowlist) ||
-		next.IdleTimeoutMinutes > before.IdleTimeoutMinutes
+		next.IdleTimeoutMinutes > before.IdleTimeoutMinutes ||
+		(before.SSORequired && !next.SSORequired)
 }
 
 // allowListWidened reports whether next admits an address before did not.
