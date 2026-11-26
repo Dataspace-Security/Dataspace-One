@@ -510,6 +510,105 @@ func TestIPAllowListNeverLocksTheSaverOut(t *testing.T) {
 	}
 }
 
+// --- The allow-list behind a load balancer the server does not trust -----
+
+// The default fixture trusts 192.0.2.0/24, so the httptest peer is a
+// configured proxy and X-Forwarded-For is believed there. A fixture that
+// trusts nothing models the balancer in front of a process the operator
+// never configured -trusted-proxies on: every request carries
+// X-Forwarded-For, but the address the server sees is the balancer's own
+// peer address and the header is ignored.
+
+func untrustedProxyFixture(t *testing.T) *fixture {
+	t.Helper()
+	return newFixtureWithOptions(t, func(o *api.Options) {
+		o.TrustedProxies = nil
+	})
+}
+
+// A list that excludes the balancer is refused outright: it would lock the
+// whole deployment out, and the self-lockout check had already passed
+// against the balancer's address, which is exactly the hole the refusal
+// exists for.
+func TestIPAllowListExcludingTheUntrustedBalancerIsRefused(t *testing.T) {
+	f := untrustedProxyFixture(t)
+	cookie := f.signIn(t, "token-a")
+
+	rec := f.idReq(t, http.MethodPut, "/api/v1/security/identity", cookie,
+		map[string]any{"ip_allowlist": []string{"203.0.113.0/24"}}, from("203.0.113.7"))
+	if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "untrusted_forwarded_peer" {
+		t.Fatalf("a list without the untrusted balancer = %d %s, want 400 untrusted_forwarded_peer", rec.Code, rec.Body)
+	}
+	if got := decode(t, rec.Body); got["your_ip"] != "192.0.2.1" || got["untrusted_forwarded_peer"] != true {
+		t.Errorf("refusal carries the peer and the flag: %v", got)
+	}
+
+	// Nothing was saved: the workspace still admits everyone.
+	got := decode(t, f.idReq(t, http.MethodGet, "/api/v1/security/identity", cookie, nil, from("203.0.113.7")).Body)
+	if list, _ := got["ip_allowlist"].([]any); len(list) != 0 {
+		t.Errorf("the list was saved anyway: %v", got["ip_allowlist"])
+	}
+	// ... and the page keeps saying so.
+	if got["untrusted_forwarded_peer"] != true {
+		t.Errorf("GET carries the flag while the peer is untrusted: %v", got)
+	}
+}
+
+// A list that still admits the balancer saves: the deployment stays
+// reachable, and the response says the list is being managed against the
+// proxy's address, not the users' behind it.
+func TestIPAllowListAdmittingTheUntrustedBalancerSavesWithTheFlag(t *testing.T) {
+	f := untrustedProxyFixture(t)
+	cookie := f.signIn(t, "token-a")
+
+	rec := f.idReq(t, http.MethodPut, "/api/v1/security/identity", cookie,
+		map[string]any{"ip_allowlist": []string{"192.0.2.0/24"}}, from("203.0.113.7"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a list with the untrusted balancer = %d %s, want 200 with the flag", rec.Code, rec.Body)
+	}
+	got := decode(t, rec.Body)
+	if got["untrusted_forwarded_peer"] != true || got["your_ip"] != "192.0.2.1" {
+		t.Errorf("saved response = %v, want the flag and the balancer's address", got)
+	}
+}
+
+// The configured deployment: the peer is a trusted proxy, the header is
+// believed, and the flag is not set.
+func TestIPAllowListSaveWithTrustedProxyIsUnmarked(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.signIn(t, "token-a")
+
+	rec := f.idReq(t, http.MethodPut, "/api/v1/security/identity", cookie,
+		map[string]any{"ip_allowlist": []string{"203.0.113.0/24"}}, from("203.0.113.7"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("trusted save = %d %s", rec.Code, rec.Body)
+	}
+	got := decode(t, rec.Body)
+	if got["untrusted_forwarded_peer"] != nil || got["your_ip"] != "203.0.113.7" {
+		t.Errorf("trusted save carries the flag or the wrong address: %v", got)
+	}
+	if got := decode(t, f.idReq(t, http.MethodGet, "/api/v1/security/identity", cookie, nil, from("203.0.113.7")).Body); got["untrusted_forwarded_peer"] != nil {
+		t.Errorf("trusted GET carries the flag: %v", got)
+	}
+}
+
+// A direct connection: no X-Forwarded-For, nothing to flag, and the plain
+// self-lockout rule untouched.
+func TestIPAllowListSaveFromADirectConnectionIsUnmarked(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.signIn(t, "token-a")
+
+	got := decode(t, f.idReq(t, http.MethodGet, "/api/v1/security/identity", cookie, nil, nil).Body)
+	if got["untrusted_forwarded_peer"] != nil {
+		t.Errorf("a direct connection carries the flag: %v", got)
+	}
+	rec := f.idReq(t, http.MethodPut, "/api/v1/security/identity", cookie,
+		map[string]any{"ip_allowlist": []string{"203.0.113.0/24"}}, nil)
+	if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "ip_not_in_allowlist" {
+		t.Fatalf("a list without the direct peer = %d %s, want the plain refusal", rec.Code, rec.Body)
+	}
+}
+
 func TestIPAllowListIsEnforcedOnConsoleAndAPI(t *testing.T) {
 	f := newFixture(t)
 	inside, outside := from("198.51.100.9"), from("192.0.2.200")
