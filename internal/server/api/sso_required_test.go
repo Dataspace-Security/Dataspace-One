@@ -171,14 +171,20 @@ func TestSSORequiredNeedsAConfiguredIdP(t *testing.T) {
 }
 
 func TestTurningOffSSORequiredOwesStepUp(t *testing.T) {
-	f := newFixture(t)
+	// The IdP is configured: turning the switch on now requires it
+	// (sso_required_no_idp), and it is the state this test's weakening
+	// (turning it off) is meaningful in.
+	f, idp := samlFixture(t)
+	f.samlOwnerSave(t, idp, nil)
 	cookie := f.ssoSession(t)
 	office := from("198.51.100.9")
 	put := func(body map[string]any, hdr map[string]string) *httptest.ResponseRecorder {
 		return f.idReq(t, http.MethodPut, "/api/v1/security/identity", cookie, body, both(office, hdr))
 	}
 
-	// On: tightening, saves even with no factor proven at all.
+	// On: tightening, saves even with no factor proven at all -- and the
+	// IdP is configured, so the sso_required_no_idp guard is not the thing
+	// being exercised here.
 	if rec := put(map[string]any{"sso_required": true}, nil); rec.Code != http.StatusOK {
 		t.Fatalf("turning sso_required on = %d %s, want 200 with no step-up", rec.Code, rec.Body)
 	}
