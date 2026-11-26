@@ -623,7 +623,7 @@ type Incident struct {
 	// AttributedUnverifiedMailbox marks an incident opened, before 0129,
 	// from an Outlook add-in event that recorded the mailbox the add-in
 	// claimed as its user. Nothing verified that address, so UserRef here is
-	// a claim, not who did it. Set by 0131; the incident is not re-pointed.
+	// a claim, not who did it. Set by 0132's backfill; the incident is not re-pointed.
 	AttributedUnverifiedMailbox bool `json:"attributed_unverified_mailbox,omitempty"`
 }
 
