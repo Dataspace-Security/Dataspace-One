@@ -101,6 +101,11 @@ create policy tenant_isolation on events_archive_default
     with check (tenant_id = app_current_tenant());
 
 grant select on events_archive to dlp_app;
+-- DSAR erasure (store/dsar.go) blanks the archive's identifying columns:
+-- the same two narrow column grants as the live table, nothing else. The
+-- leaf needs its own: a grant on the partitioned parent does not
+-- retro-cover it, as the table grants above show.
+grant update (actor_user, unverified_mailbox) on events_archive to dlp_app;
 grant select, insert, update, delete on events_archive to dlp_system;
 
 -- Two details the parent's grants do not cover:
@@ -115,4 +120,5 @@ grant select, insert, update, delete on events_archive to dlp_system;
 --    same four as on events itself; there is no row-editing API, so update
 --    serves only the purge's lock.
 grant select on events_archive_default to dlp_app;
+grant update (actor_user, unverified_mailbox) on events_archive_default to dlp_app;
 grant select, insert, update, delete on events_archive_default to dlp_system;

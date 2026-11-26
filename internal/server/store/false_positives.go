@@ -181,7 +181,15 @@ func (db *DB) PurgeEmployeeReportsBefore(ctx context.Context, tenantID uuid.UUID
 				where f.tenant_id = $1 and f.reported_at < $2
 				  and `+tenantNotHeld+`
 				  and not exists (
-					select 1 from events e
+					-- The event may sit in the live table or in the archive
+					-- (0133's archiving drop moved a partition's protected rows
+					-- there): the report is about the event, and its protection
+					-- is the incident's, which outlives the move.
+					select 1 from (
+						select e.tenant_id, e.event_id, e.device_id, e.incident_id from events e
+						union all
+						select e.tenant_id, e.event_id, e.device_id, e.incident_id from events_archive e
+					) e
 					join incidents i on i.tenant_id = e.tenant_id and i.id = e.incident_id
 					where e.tenant_id = f.tenant_id and e.event_id = f.event_id
 					  and e.device_id = f.device_id and i.status <> 'resolved')
