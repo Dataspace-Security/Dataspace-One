@@ -220,6 +220,12 @@ func Enforce(cfg config.Config, s *protocol.AgentSettings) (config.Config, []str
 // With protection off in that document, or none recorded (an identity
 // written before the pin was), cfg is returned as it is: those fields were
 // the local administrator's to change.
+//
+// Whether protection is on is read from the pin alone, as Enforce reads it
+// from the verified document alone: config.json has no switch of its own,
+// and the only way to say "off" there -- an older signed document -- is
+// below the floor and refused. Turning protection off takes a verified
+// document.
 func HoldPin(cfg config.Config, p *config.SettingsPin) (config.Config, []string) {
 	if p == nil || !p.TamperProtection {
 		return cfg, nil
@@ -257,8 +263,22 @@ func (g *Guard) heal(effective config.Config) {
 	}
 }
 
+// maxReason bounds the joined reasons a heartbeat carries: the control plane
+// stores at most 500 characters of a reason or a report's detail.
+const maxReason = 500
+
+// detect records a detection. Reasons found before the last one was
+// reported are kept, joined, so that two refusals at one start -- an older
+// document that turned protection off, and a weaker mode beside it -- both
+// reach the console rather than the second hiding the first.
 func (g *Guard) detect(kind, reason string) {
-	g.detected, g.kind, g.reason = true, kind, reason
+	switch {
+	case !g.detected || g.reason == "":
+		g.reason = reason
+	case !strings.Contains(g.reason, reason) && len(g.reason)+2+len(reason) <= maxReason:
+		g.reason += "; " + reason
+	}
+	g.detected, g.kind = true, kind
 	g.events++
 	if g.log != nil {
 		g.log.Warn("tamper detected", "kind", kind, "reason", reason)

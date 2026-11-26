@@ -142,6 +142,13 @@ protection off or hand the agent an uninstall verifier of its choosing.
   written back and reported as `config_tampered`, at start-up and before every
   heartbeat. An identity written before the pin existed holds only the floor
   until its next verified document.
+- Whether protection is on comes only from the verified document, or while
+  it is missing from the pin; `config.json` has no switch of its own. The
+  only way to say "off" there is an older signed document, which is below
+  the floor and refused. So deleting the document, putting an older
+  protection-off one in its place and then weakening `mode` leaves everything
+  pinned, and the report names both edits. Turning protection off takes a
+  new verified document.
 - The agent reports the older sequence number it holds, so the server sends
   its current document, which is taken at the floor and restores it. A
   verified document always wins: its pinned values replace the pin, go into
