@@ -148,7 +148,9 @@ func (db *DB) SetTenantCustomPrices(ctx context.Context, tenantID uuid.UUID, she
 // EnsureSupportUser returns the workspace's platform-support user, creating it
 // on first use. It is an administrator without evidence access: enough to
 // reconfigure the workspace the operator was asked to help with, never to read
-// the data it protects. A user the workspace's owner disabled stays disabled,
+// the data it protects. The caller checks the workspace's support access
+// grant first (GetSupportAccess), so the user is created only once an owner
+// has let support in. A user the workspace's owner disabled stays disabled,
 // and the caller refuses the entry -- an owner who turned support off has the
 // last word.
 func (db *DB) EnsureSupportUser(ctx context.Context, tenantID uuid.UUID) (User, error) {
@@ -180,7 +182,16 @@ func (db *DB) EnsureSupportUser(ctx context.Context, tenantID uuid.UUID) (User, 
 	return u, nil
 }
 
-// CreateSupportSession is CreateSession with the shorter support lifetime.
-func (db *DB) CreateSupportSession(ctx context.Context, tenantID, userID uuid.UUID, userAgent, ip string, now time.Time) (Session, string, error) {
-	return db.createSession(ctx, tenantID, userID, userAgent, ip, now, SupportSessionLifetime, SessionOptions{})
+// CreateSupportSession is CreateSession with the shorter support lifetime,
+// cut short to end no later than grantEnds, when the workspace's support
+// access grant runs out.
+func (db *DB) CreateSupportSession(ctx context.Context, tenantID, userID uuid.UUID, userAgent, ip string, now, grantEnds time.Time) (Session, string, error) {
+	lifetime := SupportSessionLifetime
+	if left := grantEnds.Sub(now); left < lifetime {
+		lifetime = left
+	}
+	if lifetime <= 0 {
+		return Session{}, "", fmt.Errorf("store: create support session: the support access grant has ended")
+	}
+	return db.createSession(ctx, tenantID, userID, userAgent, ip, now, lifetime, SessionOptions{})
 }

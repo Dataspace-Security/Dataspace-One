@@ -77,8 +77,14 @@ change records the previous and the new sheet on the platform audit chain.
 ### Entering a workspace
 
 "Enter workspace" signs the operator in to that workspace as **Dataspace
-support** for one hour:
+support** for up to one hour:
 
+- only while a workspace owner has granted support access (Settings, Sign-in
+  settings, Vendor support access: 1 hour, 1 day or 3 days, with a reason and a
+  second-factor check). Off by default; without a live grant the entry is
+  refused with "This workspace hasn't granted support access", and the session
+  never outlasts the grant. When the owner revokes the grant, or it expires,
+  the support session stops working at once;
 - an administrator, so support can be done in the workspace's own console;
 - **without** evidence access;
 - only for a signed-in operator, never for the shared token, because access to a
@@ -87,8 +93,10 @@ support** for one hour:
 
 It is recorded twice. The platform audit log names the operator and the reason.
 The workspace's own audit log shows its owners `platform.support.enter`, who,
-why and until when. If a workspace owner disables the "Dataspace support" user,
-entry is refused for that workspace.
+why and until when -- and `platform.support.enter_refused` (on the platform
+log, `platform.tenant.enter_refused`) for an attempt without a grant. If a
+workspace owner disables the "Dataspace support" user, entry is refused for that
+workspace even with a grant.
 
 ## Audit
 

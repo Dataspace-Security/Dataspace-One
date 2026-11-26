@@ -25,6 +25,7 @@ import {
 import { PlanNotice } from "../components/PlanNotice";
 import { TwoStepCard } from "../components/TwoStep";
 import { SamlCard } from "../components/SamlCard";
+import { SupportAccessCard } from "../components/SupportAccess";
 import { identityApi, type WorkspaceSession } from "../lib/identity";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
@@ -118,6 +119,11 @@ export function Settings({
 
           <SessionsCard
             isAdmin={isAdmin}
+            onUnauthenticated={onUnauthenticated}
+          />
+
+          <SupportAccessCard
+            isOwner={isOwner}
             onUnauthenticated={onUnauthenticated}
           />
 
