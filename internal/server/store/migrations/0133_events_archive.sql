@@ -101,4 +101,18 @@ create policy tenant_isolation on events_archive_default
     with check (tenant_id = app_current_tenant());
 
 grant select on events_archive to dlp_app;
-grant select, insert, delete on events_archive to dlp_system;
+grant select, insert, update, delete on events_archive to dlp_system;
+
+-- Two details the parent's grants do not cover:
+--
+-- 1. The DEFAULT leaf was created above, before these grants, so it did not
+--    inherit them (a grant on a partitioned parent does not retro-cover
+--    existing leaves; 0076 is safe only because its partitions attach
+--    after the grants). The planner checks the leaf it routes to.
+-- 2. The retention purge locks its rows with "for update ... skip locked",
+--    and that locking form requires the UPDATE privilege on the locked
+--    table -- insert, select and delete are not enough. dlp_system gets the
+--    same four as on events itself; there is no row-editing API, so update
+--    serves only the purge's lock.
+grant select on events_archive_default to dlp_app;
+grant select, insert, update, delete on events_archive_default to dlp_system;
