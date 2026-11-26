@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -387,5 +388,91 @@ func TestRemoteConnectCapabilityOffRefusesSessionsAndEndsThem(t *testing.T) {
 	rec = rf.idReq(t, http.MethodGet, "/api/v1/remote/settings", rf.owner, nil, nil)
 	if body := rec.Body.String(); !strings.Contains(body, `"enabled":true`) || !strings.Contains(body, `"can":[]`) {
 		t.Errorf("settings while the capability is off = %s", body)
+	}
+}
+
+// The account signed in at the device (local_user) names a person: the
+// session list, the session and the end response follow the pseudonym rule
+// every list follows.
+func TestRemoteSessionLocalUserFollowsThePseudonymRule(t *testing.T) {
+	rf := newRemoteFixture(t)
+	rf.enable(t, map[string]any{"enabled": true})
+	rf.grant(t, "remote.view")
+	code, body := rf.start(t, rf.techCookie, map[string]any{"device_id": rf.deviceID, "reason": "Printer driver keeps failing"}, nil)
+	if code != http.StatusCreated {
+		t.Fatalf("start = %d %v", code, body)
+	}
+	id, _ := sessionOf(t, body)
+	if _, err := rf.env.AdminConn(t).Exec(context.Background(),
+		`update remote_sessions set local_user = 'CORP\priya' where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	privacy := func(on bool) {
+		t.Helper()
+		if rec := rf.idReq(t, http.MethodPut, "/api/v1/privacy", rf.owner, map[string]any{"pseudonymise_users": on}, nil); rec.Code != http.StatusOK {
+			t.Fatalf("pseudonyms %v = %d %s", on, rec.Code, rec.Body)
+		}
+	}
+	// shown is local_user from the list and from the session itself, which
+	// must agree; a bearer token or the owner's console session.
+	shown := func(token string) string {
+		t.Helper()
+		var list, one *httptest.ResponseRecorder
+		if token == "" {
+			list = rf.idReq(t, http.MethodGet, "/api/v1/remote/sessions", rf.owner, nil, nil)
+			one = rf.idReq(t, http.MethodGet, "/api/v1/remote/sessions/"+id, rf.owner, nil, nil)
+		} else {
+			list = rf.do(t, http.MethodGet, "/api/v1/remote/sessions", token)
+			one = rf.do(t, http.MethodGet, "/api/v1/remote/sessions/"+id, token)
+		}
+		if list.Code != http.StatusOK || one.Code != http.StatusOK {
+			t.Fatalf("%q: list = %d %s, get = %d %s", token, list.Code, list.Body, one.Code, one.Body)
+		}
+		sessions := decode(t, list.Body)["sessions"].([]any)
+		if len(sessions) != 1 {
+			t.Fatalf("%q: %d sessions listed", token, len(sessions))
+		}
+		row, got := sessions[0].(map[string]any), decode(t, one.Body)
+		if row["local_user"] != got["local_user"] || row["user_pseudonymous"] != got["user_pseudonymous"] {
+			t.Errorf("%q: list row %v and session %v disagree", token, row, got)
+		}
+		return got["local_user"].(string)
+	}
+
+	// Pseudonyms off: the recorded account, to everyone who reads sessions.
+	for _, token := range []string{"", "token-a", "token-a-auditor", "token-a-analyst"} {
+		if got := shown(token); got != `CORP\priya` {
+			t.Errorf("pseudonyms off: %q sees %q", token, got)
+		}
+	}
+
+	// On: the readers (admin, auditor) and the technician see one pseudonym;
+	// the owner holds people.identify.
+	privacy(true)
+	var pseudonym string
+	for _, token := range []string{"token-a", "token-a-auditor", "token-a-analyst"} {
+		got := shown(token)
+		if !pseudonymShape.MatchString(got) || (pseudonym != "" && got != pseudonym) {
+			t.Errorf("pseudonyms on: %q sees %q, want one stable pseudonym", token, got)
+		}
+		pseudonym = got
+	}
+	if got := shown(""); got != `CORP\priya` {
+		t.Errorf("pseudonyms on: the owner sees %q, want the recorded account", got)
+	}
+	// A technician given people.identify sees the account.
+	rf.grant(t, "remote.view", "people.identify")
+	if got := shown("token-a-analyst"); got != `CORP\priya` {
+		t.Errorf("technician with people.identify sees %q", got)
+	}
+	rf.grant(t, "remote.view")
+
+	// Ending answers with the session as the caller is shown it.
+	rec := rf.idReq(t, http.MethodPost, "/api/v1/remote/sessions/"+id+"/end", rf.techCookie, nil, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("end = %d %s", rec.Code, rec.Body)
+	}
+	if got := decode(t, rec.Body); got["local_user"] != pseudonym || got["user_pseudonymous"] != true {
+		t.Errorf("end response = %v, want %q", got, pseudonym)
 	}
 }

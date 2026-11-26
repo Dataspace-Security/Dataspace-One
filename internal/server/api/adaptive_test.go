@@ -292,6 +292,88 @@ func TestEscalationsListAndLift(t *testing.T) {
 	}
 }
 
+// A block names the person it blocks: the list and the lift response both
+// follow the pseudonym rule every list follows.
+func TestEscalationsFollowThePseudonymRule(t *testing.T) {
+	f := adaptiveFixture(t)
+	ctx := context.Background()
+	var ids []uuid.UUID
+	for _, name := range []string{"Justify one", "Justify two", "Justify three"} {
+		pid := f.policyWith(t, name, "justify")
+		e, opened, err := f.env.DB.OpenEscalation(ctx, f.tenantA.ID, store.RepeatCandidate{
+			PolicyID: uuid.MustParse(pid), ActorUser: "samiran@bank.example", Count: 3,
+		}, time.Now())
+		if err != nil || !opened {
+			t.Fatalf("open: %v %v", opened, err)
+		}
+		ids = append(ids, e.ID)
+	}
+	f.publish(t, map[string]any{"note": "first"})
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/adaptive/settings", "token-a-owner",
+		map[string]any{"strict_repeat_enabled": true}); rec.Code != http.StatusOK {
+		t.Fatal(rec.Body)
+	}
+	f.pseudonymsOn(t)
+
+	listed := func(token string) []string {
+		t.Helper()
+		rec := f.do(t, http.MethodGet, "/api/v1/adaptive/escalations", token)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s list = %d %s", token, rec.Code, rec.Body)
+		}
+		var users []string
+		for _, raw := range decode(t, rec.Body)["escalations"].([]any) {
+			users = append(users, raw.(map[string]any)["actor_user"].(string))
+		}
+		return users
+	}
+	lift := func(id uuid.UUID, token string) string {
+		t.Helper()
+		rec := f.postJSON(t, "/api/v1/adaptive/escalations/"+id.String()+"/lift", token, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s lift = %d %s", token, rec.Code, rec.Body)
+		}
+		return decode(t, rec.Body)["escalation"].(map[string]any)["actor_user"].(string)
+	}
+
+	var pseudonym string
+	for _, token := range []string{"token-a", "token-a-auditor"} {
+		for _, u := range listed(token) {
+			if !pseudonymShape.MatchString(u) || (pseudonym != "" && u != pseudonym) {
+				t.Errorf("%s list actor_user = %q, want one stable pseudonym", token, u)
+			}
+			pseudonym = u
+		}
+	}
+	for _, u := range listed("token-a-owner") {
+		if u != "samiran@bank.example" {
+			t.Errorf("owner list actor_user = %q, want the recorded user", u)
+		}
+	}
+	// The lift response is shown as the list shows it.
+	if got := lift(ids[0], "token-a"); got != pseudonym {
+		t.Errorf("admin lift response actor_user = %q, want %q", got, pseudonym)
+	}
+	if got := lift(ids[1], "token-a-owner"); got != "samiran@bank.example" {
+		t.Errorf("owner lift response actor_user = %q, want the recorded user", got)
+	}
+
+	// Pseudonyms off: the recorded user, as before.
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/privacy", "token-a-owner", map[string]any{"pseudonymise_users": false}); rec.Code != http.StatusOK {
+		t.Fatalf("pseudonyms off = %d %s", rec.Code, rec.Body)
+	}
+	for _, token := range []string{"token-a-owner", "token-a", "token-a-auditor"} {
+		for _, u := range listed(token) {
+			if u != "samiran@bank.example" {
+				t.Errorf("pseudonyms off: %s list actor_user = %q", token, u)
+			}
+		}
+	}
+	if got := lift(ids[2], "token-a"); got != "samiran@bank.example" {
+		t.Errorf("pseudonyms off: admin lift response actor_user = %q", got)
+	}
+}
+
 // Turning the switch on ships the blocks in force; turning it off takes
 // them out of what devices are served.
 func TestStrictRepeatSwitchControlsWhatShips(t *testing.T) {
