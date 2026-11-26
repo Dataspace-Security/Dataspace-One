@@ -135,17 +135,12 @@ describe("pages", () => {
 });
 
 describe("actionItems", () => {
-  it("offers the three actions and names the theme state", () => {
-    const all = actionItems("", "Dark");
-    expect(all.map((a) => a.action)).toEqual(["goto", "theme", "signout"]);
-    expect(all[1]!.sub).toBe("Dark");
-    expect(actionItems("sign", "Dark").map((a) => a.action)).toEqual([
-      "signout",
-    ]);
-    expect(actionItems("theme", "Dark").map((a) => a.action)).toEqual([
-      "theme",
-    ]);
-    expect(actionItems("nothing", "Dark")).toEqual([]);
+  it("offers the two actions; the theme toggle is gone (teal-only theme)", () => {
+    const all = actionItems("");
+    expect(all.map((a) => a.action)).toEqual(["goto", "signout"]);
+    expect(actionItems("sign").map((a) => a.action)).toEqual(["signout"]);
+    expect(actionItems("theme")).toEqual([]);
+    expect(actionItems("nothing")).toEqual([]);
   });
 });
 
@@ -189,7 +184,7 @@ describe("resultGroups", () => {
 });
 
 describe("buildGroups", () => {
-  const base = { role: "owner", themeLabel: "Dark", scope: "all" as const };
+  const base = { role: "owner", scope: "all" as const };
 
   it("keeps pages first and actions last around server results", () => {
     const groups = buildGroups({ ...base, query: "s", results: sample });
@@ -234,7 +229,9 @@ describe("buildGroups", () => {
   it("lists pages and actions before the server has answered", () => {
     const groups = buildGroups({ ...base, query: "", results: null });
     expect(groups.map((g) => g.id)).toEqual(["pages", "actions"]);
-    expect(flatten(groups).length).toBe(pagesFor("owner").length + 3);
+    // +2: the palette's two actions ("Go to…", "Sign out"); the theme
+    // toggle is gone with the teal-only theme.
+    expect(flatten(groups).length).toBe(pagesFor("owner").length + 2);
   });
 });
 

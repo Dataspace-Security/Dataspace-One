@@ -21,7 +21,6 @@ import { useLayout, useMediaQuery } from "../lib/useMediaQuery";
 import { workspaceSummary } from "../lib/workspace";
 import { filterByQuery, switcherMeta } from "../lib/workspaces";
 import { WorkspaceMark } from "../pages/Workspaces";
-import { ThemeToggle } from "./ui";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
@@ -161,7 +160,6 @@ export function Topbar({
         </label>
       )}
       <NotificationBell />
-      <ThemeToggle />
       {layout !== "phone" ? (
         <Button variant="outline" size="sm" onClick={onSignOut}>
           Sign out

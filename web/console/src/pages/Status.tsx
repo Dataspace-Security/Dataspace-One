@@ -18,7 +18,6 @@ import {
   Loading,
   Notice,
   Segmented,
-  ThemeToggle,
 } from "../components/ui";
 
 /**
@@ -54,7 +53,6 @@ export function Status() {
         >
           <Bell size={14} strokeWidth={2.25} aria-hidden="true" /> Subscribe
         </button>
-        <ThemeToggle />
         <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/">
           Console
         </Link>

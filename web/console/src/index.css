@@ -1,27 +1,17 @@
 /*
  * Cascade order, three layers:
  *
- *   1. "legacy"    -- the app's hand-tuned design system (styles.css, the Ink
- *                     & Signal baseline: heading sizes, button shape,
- *                     spacing, the box-sizing reset). Its rules sit at the
- *                     bottom of every conflict, so any shadcn utility or
- *                     this file's own base rules win where they overlap.
- *                     Without preflight, the ~70 pages not yet written
- *                     against shadcn primitives keep that baseline.
+ *   1. "legacy"    -- the app's hand-tuned design system (styles.css). Its
+ *                     colours are aliases onto the teal tokens defined below
+ *                     (theme §2), so every legacy rule follows the theme in
+ *                     light and dark without a value of its own.
  *   2. "base"      -- element-level defaults this file adds (the border-style
  *                     rule below, the minimal form-control reset, headings).
  *   3. "utilities" -- Tailwind utilities and shadcn class strings.
  *
- * The two variable sets coexist: shadcn names here, legacy
- * --accent/--surface/--page names in styles.css.
- *
  * Precedence is declared explicitly so it cannot drift: lowest to highest,
  * the reset ("base"), then the legacy system, then the theme tokens, then
- * the utilities. Putting the reset at the very bottom means legacy buttons
- * keep their own fills (a legacy class beats the element-level reset) while
- * a shadcn utility class still overrides the reset on migrated controls; and
- * "legacy" below "utilities" is exactly the fix for U-R1 (the sticky sheet
- * losing to a utility's fixed) without breaking the un-migrated pages.
+ * the utilities.
  */
 @layer base, legacy, theme, properties, utilities;
 @import "./styles.css" layer(legacy);
@@ -30,14 +20,11 @@
 
 /*
  * `dark:` utilities follow the app's theme switch, not the operating system.
- * Tailwind v4's default variant is `prefers-color-scheme`, so a dark-OS user
- * running the light theme gets `dark:` values applied anyway (U-R4:
- * destructive buttons dropped to ~2.7:1 when the two disagreed). The store
- * (store/theme.ts) always writes the *resolved* theme -- "light" or "dark",
- * including for the "system" setting -- as `data-theme` on <html>, so the
- * variant just keys on that attribute. Specificity 0-1-0, so the plain
- * `:root` token rules still set the values; the variant only picks which
- * side of a `dark:` pair applies.
+ * The store (store/theme.ts) always writes the *resolved* theme -- "light"
+ * or "dark", including for the "system" setting -- as `data-theme` on
+ * <html>, so the variant just keys on that attribute. Specificity 0-1-0, so
+ * the plain `:root` token rules still set the values; the variant only picks
+ * which side of a `dark:` pair applies.
  */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
@@ -46,9 +33,6 @@
  * Tailwind `border` utility (width + color, no style) would draw nothing.
  * shadcn's bordered components (Card, Button, Input, …) rely on preflight
  * having set `border-style: solid`, so we add that one rule back on its own.
- * It only sets `border-style` and zeroes `border-width`; the legacy design
- * system already supplies explicit borders on its own elements, and a
- * lowest-specificity `*` rule never overrides those.
  */
 @layer base {
   *,
@@ -60,11 +44,7 @@
 
   /* Minimal form-control reset: shadcn's Input, Textarea, Select, Tabs
      (native <button> toggles) and Segmented are written on the assumption
-     that controls inherit the document font and carry no fill -- without
-     it the browser's Arial and its default grey button face leak through
-     to every migrated control. Legacy controls keep their fills: the
-     legacy layer is not reset here, and a class selector always beats an
-     element selector. */
+     that controls inherit the document font and carry no fill. */
   button,
   input,
   select,
@@ -86,22 +66,20 @@
 }
 
 /*
- * shadcn/ui + Tailwind v4 theme.
+ * DSS ONE teal (final, user-approved 2026-11-27; DESIGN-SYSTEM.md §2).
  *
- * Slate + indigo (theme §1-§3): neutral slate surfaces, one indigo accent,
- * status colours only for status, four distinct severity steps. Two themes,
- * one rule set: light is the default `:root`, dark follows the OS under
- * `@media (prefers-color-scheme: dark)` guarded by `:not([data-theme="light"])`,
- * and the theme toggle forces either with `data-theme` (see store/theme.ts).
- * These are the only colour values in the console; styles.css aliases its
- * legacy names onto them.
+ * Teal is the only theme: light is "Airy" (no pure white anywhere) and dark
+ * follows the OS under `@media (prefers-color-scheme: dark)` guarded by
+ * `:not([data-theme="light"])`; the theme toggle forces either with
+ * `data-theme` (see store/theme.ts). These are the only colour values in the
+ * console; styles.css aliases its legacy names onto them.
  *
  * `@theme inline` maps Tailwind's color/shape utilities to the semantic CSS
  * variables below; because those variables are set per theme, `bg-primary`,
- * `text-muted-foreground` and friends resolve to the right value in either mode
- * without any class the app has to add. The status tones (`bg-tone-success-bg`),
- * severity steps (`bg-sev-high-bg`), severity bars and the chart ramp are
- * exposed too.
+ * `text-muted-foreground` and friends resolve to the right value in either
+ * mode without any class the app has to add. Status tones, severity steps,
+ * the channel ramp, the chart colours and the button-intent families are
+ * exposed as utilities too.
  */
 @theme inline {
   --color-background: var(--background);
@@ -135,7 +113,17 @@
   --color-code: var(--code-bg);
   --color-code-foreground: var(--code-fg);
 
-  /* Status and severity tones (theme §2): bg / fg / dot per tone. */
+  /* Shadcn chart variables: the channel colours, in DESIGN-SYSTEM order
+     (browser, email, usb, cloud sync, ai prompts, other). */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+
+  /* Status and severity tones (DESIGN-SYSTEM §2, §6): bg / fg / dot per
+     tone, four distinct severity steps. */
   --color-tone-success-bg: var(--tone-success-bg);
   --color-tone-success-fg: var(--tone-success-fg);
   --color-tone-success-dot: var(--tone-success-dot);
@@ -159,17 +147,47 @@
   --color-sev-medium-fg: var(--sev-medium-fg);
   --color-sev-low-bg: var(--sev-low-bg);
   --color-sev-low-fg: var(--sev-low-fg);
-
-  /* Domain palette (severity bars, the chart ramp, channels) -- kept as
-     first-class utilities. */
   --color-band-low: var(--band-low);
   --color-band-medium: var(--band-medium);
   --color-band-high: var(--band-high);
   --color-band-critical: var(--band-critical);
-  --color-ramp-1: var(--ramp-1);
-  --color-ramp-2: var(--ramp-2);
-  --color-ramp-3: var(--ramp-3);
-  --color-ramp-4: var(--ramp-4);
+
+  /* Button intent families (DESIGN-SYSTEM §4): tinted fill / border / text
+     per purpose. Consumed by the Button `intent` prop added in S2. */
+  --color-intent-neutral: var(--intent-neutral);
+  --color-intent-neutral-border: var(--intent-neutral-border);
+  --color-intent-neutral-foreground: var(--intent-neutral-foreground);
+  --color-intent-approve: var(--intent-approve);
+  --color-intent-approve-border: var(--intent-approve-border);
+  --color-intent-approve-foreground: var(--intent-approve-foreground);
+  --color-intent-export: var(--intent-export);
+  --color-intent-export-border: var(--intent-export-border);
+  --color-intent-export-foreground: var(--intent-export-foreground);
+  --color-intent-refresh: var(--intent-refresh);
+  --color-intent-refresh-border: var(--intent-refresh-border);
+  --color-intent-refresh-foreground: var(--intent-refresh-foreground);
+  --color-intent-share: var(--intent-share);
+  --color-intent-share-border: var(--intent-share-border);
+  --color-intent-share-foreground: var(--intent-share-foreground);
+  --color-intent-configure: var(--intent-configure);
+  --color-intent-configure-border: var(--intent-configure-border);
+  --color-intent-configure-foreground: var(--intent-configure-foreground);
+  --color-intent-help: var(--intent-help);
+  --color-intent-help-border: var(--intent-help-border);
+  --color-intent-help-foreground: var(--intent-help-foreground);
+  --color-intent-remote: var(--intent-remote);
+  --color-intent-remote-border: var(--intent-remote-border);
+  --color-intent-remote-foreground: var(--intent-remote-foreground);
+  --color-intent-undo: var(--intent-undo);
+  --color-intent-undo-border: var(--intent-undo-border);
+  --color-intent-undo-foreground: var(--intent-undo-foreground);
+  --color-intent-danger: var(--intent-danger);
+  --color-intent-danger-border: var(--intent-danger-border);
+  --color-intent-danger-foreground: var(--intent-danger-foreground);
+
+  /* Selection, hero glow pair and the page glow (DESIGN-SYSTEM §2, §5, §7). */
+  --color-selection: var(--selection);
+  --color-selection-foreground: var(--selection-foreground);
 
   --shadow-sm: var(--shadow-sm);
 
@@ -181,39 +199,58 @@
   --radius-md: var(--radius);
   --radius-lg: var(--radius-lg);
   --radius-xl: 16px;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
 }
 
-/* Light (default). Slate surfaces, one indigo accent (theme §1, §2, §6). */
+/* Light (default). "Airy" teal: no pure white anywhere (DESIGN-SYSTEM §1). */
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
-  --card: #ffffff;
-  --card-foreground: #0f172a;
-  --popover: #ffffff;
-  --popover-foreground: #0f172a;
-  --muted: #f1f5f9;
-  --foreground-secondary: #475569;
-  --muted-foreground: #64748b;
-  --border: #e2e8f0;
-  --input: #cbd5e1;
-  --primary: #4f46e5;
-  --primary-hover: #4338ca;
+  /* Surfaces and text (DESIGN-SYSTEM §2). */
+  --background: #ecf5f7; /* the content panel; the page glow paints over it */
+  --foreground: #0b1424;
+  --foreground-secondary: #40506a;
+  --muted-foreground: #5f6f86;
+  --card: #f6fbfc;
+  --card-foreground: #0b1424;
+  --popover: #f6fbfc;
+  --popover-foreground: #0b1424;
+  --muted: #dfeef1;
+  --secondary: #f6fbfc;
+  --secondary-foreground: #0b1424;
+  --accent: #e6f5f8; /* sidebar hover / quiet interactive fills */
+  --accent-foreground: #04505d;
+  --border: #cbe2e8;
+  --input: #b1d2da; /* strong border, input borders */
+  --overlay: rgba(8, 13, 26, 0.45);
+  --shadow-sm: 0 1px 2px rgba(10, 60, 72, 0.05), 0 2px 10px rgba(10, 60, 72, 0.045);
+
+  /* Brand (DESIGN-SYSTEM §2). */
+  --primary: #0a7e93;
+  --primary-hover: #076b7c;
   --primary-foreground: #ffffff;
-  --link: #4338ca;
-  --ring: #6366f1;
-  --accent: #f1f5f9;
-  --accent-foreground: #0f172a;
-  --secondary: #ffffff;
-  --secondary-foreground: #0f172a;
+  --link: #076f80;
+  --ring: #0fa9c2;
+  --selection: #d6f0f5;
+  --selection-foreground: #05505d;
+  --hero-a: #22c3dc; /* hero glow pair + gauge stroke gradient (DESIGN-SYSTEM §5) */
+  --hero-b: #a9b4ff;
+
+  /* Destructive: a true red, medium tint with 1 px border (DESIGN-SYSTEM §4). */
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
-  --destructive-text: #b91c1c;
-  --destructive-border: #fecaca;
-  --overlay: rgba(15, 23, 42, 0.5);
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --destructive-text: #b2261b;
+  --destructive-border: #f0bcb4;
   --success: #16a34a;
   --success-foreground: #ffffff;
   --warning: #d97706;
+
+  /* Status tones (DESIGN-SYSTEM §2 "Status and severity"). */
   --tone-success-bg: #dcfce7;
   --tone-success-fg: #166534;
   --tone-success-dot: #16a34a;
@@ -223,56 +260,102 @@
   --tone-danger-bg: #fee2e2;
   --tone-danger-fg: #991b1b;
   --tone-danger-dot: #dc2626;
-  --tone-info-bg: #e0e7ff;
-  --tone-info-fg: #3730a3;
-  --tone-info-dot: #4f46e5;
+  --tone-info-bg: #e2f6fa;
+  --tone-info-fg: #076f80;
+  --tone-info-dot: #3b82f6;
   --tone-neutral-bg: #f1f5f9;
   --tone-neutral-fg: #475569;
   --tone-neutral-dot: #94a3b8;
+
+  /* Severity steps (DESIGN-SYSTEM §2): four distinct steps. */
   --sev-critical-bg: #fee2e2;
   --sev-critical-fg: #991b1b;
-  --band-critical: #dc2626;
   --sev-high-bg: #ffedd5;
   --sev-high-fg: #9a3412;
-  --band-high: #ea580c;
   --sev-medium-bg: #fef9c3;
   --sev-medium-fg: #854d0e;
-  --band-medium: #ca8a04;
   --sev-low-bg: #f1f5f9;
   --sev-low-fg: #475569;
+  --band-critical: #dc2626;
+  --band-high: #ea580c;
+  --band-medium: #f59e0b;
   --band-low: #94a3b8;
-  --ramp-1: #c7d2fe;
-  --ramp-2: #818cf8;
-  --ramp-3: #6366f1;
-  --ramp-4: #4338ca;
-  --tile-indigo-bg: #eef2ff;
-  --tile-indigo-fg: #4f46e5;
-  --tile-emerald-bg: #ecfdf5;
-  --tile-emerald-fg: #059669;
-  --tile-sky-bg: #f0f9ff;
-  --tile-sky-fg: #0284c7;
-  --tile-orange-bg: #fff7ed;
-  --tile-orange-fg: #ea580c;
+
+  /* Channels: the legacy eight keep their names; the new chart six are the
+     DESIGN-SYSTEM channel order. */
+  --chart-1: #0aa5bd; /* browser */
+  --chart-2: #3e4ccb; /* email */
+  --chart-3: #0b9a72; /* usb */
+  --chart-4: #e0a030; /* cloud sync */
+  --chart-5: #7c6cf0; /* ai prompts */
+  --chart-6: #e0425a; /* other */
+  --ch-browser-upload: #0aa5bd;
+  --ch-ai-prompt: #7c6cf0;
+  --ch-usb: #0b9a72;
+  --ch-clipboard: #e0a030;
+  --ch-email: #3e4ccb;
+  --ch-print: #4d7c0f;
+  --ch-cloud-sync: #e0a030;
+  --ch-file: #a16207;
+  --ch-other: #e0425a;
+
+  /* Icon tiles (styles.css aliases the legacy tile names onto these). */
+  --tile-indigo-bg: #e8eafd;
+  --tile-indigo-fg: #343aa6;
+  --tile-emerald-bg: #e4f5eb;
+  --tile-emerald-fg: #156a3b;
+  --tile-sky-bg: #e1f1fc;
+  --tile-sky-fg: #0a5a8a;
+  --tile-orange-bg: #fdeedf;
+  --tile-orange-fg: #8a3f0c;
   --tile-windows-bg: #0078d4;
   --tile-windows-fg: #ffffff;
   --tile-macos-bg: #1f2937;
   --tile-macos-fg: #ffffff;
   --tile-linux-bg: #f59e0b;
   --tile-linux-fg: #1c1917;
-  --code-bg: #0f172a;
-  --code-fg: #e2e8f0;
-  --ch-browser-upload: #2563eb;
-  --ch-ai-prompt: #7c3aed;
-  --ch-usb: #0f8a7e;
-  --ch-clipboard: #c2410c;
-  --ch-email: #c0267a;
-  --ch-print: #4d7c0f;
-  --ch-cloud-sync: #0e7490;
-  --ch-file: #a16207;
-  --ch-other: #64748b;
+  --code-bg: #0b1424;
+  --code-fg: #e2f6f9;
 
-  /* Section tints: one accent everywhere (theme §3). The section shows in
-     the page header's icon tile, never in the nav or the tab underline. */
+  /* Button intent families, light (DESIGN-SYSTEM §4: medium tints, 1 px
+     borders, no pink). The `--ramp-*` names alias to the indigo export
+     family so the legacy ramp keeps resolving. */
+  --intent-neutral: #e0f2f5;
+  --intent-neutral-border: #bde2e9;
+  --intent-neutral-foreground: #0a5e6c;
+  --intent-approve: #e4f5eb;
+  --intent-approve-border: #b4dfc5;
+  --intent-approve-foreground: #156a3b;
+  --intent-export: #e8eafd;
+  --intent-export-border: #c3c8f5;
+  --intent-export-foreground: #343aa6;
+  --intent-refresh: #e1f1fc;
+  --intent-refresh-border: #b5d9f2;
+  --intent-refresh-foreground: #0a5a8a;
+  --intent-share: #fdeedf;
+  --intent-share-border: #f1cba3;
+  --intent-share-foreground: #8a3f0c;
+  --intent-configure: #efe8fc;
+  --intent-configure-border: #d0c1f4;
+  --intent-configure-foreground: #5130b3;
+  --intent-help: #ecf6dc;
+  --intent-help-border: #c7e19b;
+  --intent-help-foreground: #3b5c12;
+  --intent-remote: #e2eafd;
+  --intent-remote-border: #b8c9f4;
+  --intent-remote-foreground: #1f40a5;
+  --intent-undo: #fcf1d6;
+  --intent-undo-border: #ead08a;
+  --intent-undo-foreground: #6e4600;
+  --intent-danger: #fde6e3;
+  --intent-danger-border: #f0bcb4;
+  --intent-danger-foreground: #b2261b;
+  --ramp-1: #dfe9fd;
+  --ramp-2: #a9b4ff;
+  --ramp-3: #3e4ccb;
+  --ramp-4: #343aa6;
+
+  /* Section tints: one accent everywhere, the teal primary. */
   --tint-home: var(--primary);
   --tint-incidents: var(--primary);
   --tint-protect: var(--primary);
@@ -280,172 +363,282 @@
   --tint-reports: var(--primary);
   --tint-settings: var(--primary);
 
-  --radius-sm: 7px;
-  --radius: 10px;
-  --radius-lg: 14px;
+  --radius-sm: 6px; /* controls: 8 px family, smaller steps */
+  --radius: 8px; /* buttons, inputs, segmented controls */
+  --radius-lg: 12px; /* cards, stat bands, tables, heroes */
+
+  /* Inset-shell sidebar (DESIGN-SYSTEM §7): the canvas is the near-white
+     teal --side; the active item is the selection tint. */
+  --sidebar: #f7fbfc;
+  --sidebar-foreground: #0b1424;
+  --sidebar-primary: #0a7e93;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #d6f0f5;
+  --sidebar-accent-foreground: #04505d;
+  --sidebar-border: #cbe2e8;
+  --sidebar-ring: #0fa9c2;
 }
 
 /* Dark: OS default when the app has not forced light. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --background: #0b0f17;
-    --foreground: #f1f5f9;
-    --card: #111827;
-    --card-foreground: #f1f5f9;
-    --popover: #111827;
-    --popover-foreground: #f1f5f9;
-    --muted: #1f2937;
-    --foreground-secondary: #cbd5e1;
-    --muted-foreground: #94a3b8;
-    --border: #1e293b;
-    --input: #334155;
-    --primary-hover: #6366f1;
-    --link: #a5b4fc;
-    --ring: #818cf8;
-    --accent: #1f2937;
-    --accent-foreground: #f1f5f9;
-    --secondary: #111827;
-    --secondary-foreground: #e2e8f0;
-    --destructive-text: #fca5a5;
-    --destructive-border: #7f1d1d;
+    --background: #0a1120;
+    --foreground: #f2f6fc;
+    --foreground-secondary: #b4c2d8;
+    --muted-foreground: #8797b2;
+    --card: #0e1628;
+    --card-foreground: #f2f6fc;
+    --popover: #0e1628;
+    --popover-foreground: #f2f6fc;
+    --muted: #13203a;
+    --secondary: #0e1628;
+    --secondary-foreground: #f2f6fc;
+    --accent: rgba(34, 195, 220, 0.08);
+    --accent-foreground: #9eeaf7;
+    --border: rgba(148, 170, 210, 0.18);
+    --input: rgba(148, 170, 210, 0.3);
     --overlay: rgba(0, 0, 0, 0.6);
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.03) inset,
+      0 2px 10px rgba(0, 0, 0, 0.25);
+
+    --primary: #22c3dc;
+    --primary-hover: #4fd8ec;
+    --primary-foreground: #04141a; /* dark text on the light teal gradient */
+    --link: #5fdcf0;
+    --ring: #5fdcf0;
+    --selection: rgba(34, 195, 220, 0.14);
+    --selection-foreground: #9eeaf7;
+
+    --destructive-text: #ff9baa;
+    --destructive-border: rgba(255, 107, 129, 0.45);
     --success: #22c55e;
     --success-foreground: #052e16;
     --warning: #f59e0b;
-    --tone-success-bg: #052e16;
-    --tone-success-fg: #86efac;
+
+    --tone-success-bg: rgba(107, 232, 200, 0.13);
+    --tone-success-fg: #6be8c8;
     --tone-success-dot: #22c55e;
-    --tone-warning-bg: #422006;
-    --tone-warning-fg: #fcd34d;
+    --tone-warning-bg: rgba(245, 185, 74, 0.14);
+    --tone-warning-fg: #ffd27a;
     --tone-warning-dot: #f59e0b;
-    --tone-danger-bg: #450a0a;
-    --tone-danger-fg: #fca5a5;
+    --tone-danger-bg: rgba(255, 107, 129, 0.15);
+    --tone-danger-fg: #ff9baa;
     --tone-danger-dot: #ef4444;
-    --tone-info-bg: #1e1b4b;
-    --tone-info-fg: #c7d2fe;
-    --tone-info-dot: #818cf8;
-    --tone-neutral-bg: #1e293b;
-    --tone-neutral-fg: #94a3b8;
-    --tone-neutral-dot: #64748b;
-    --sev-critical-bg: #450a0a;
-    --sev-critical-fg: #fca5a5;
+    --tone-info-bg: rgba(34, 195, 220, 0.13);
+    --tone-info-fg: #5fdcf0;
+    --tone-info-dot: #3b82f6;
+    --tone-neutral-bg: rgba(148, 170, 210, 0.12);
+    --tone-neutral-fg: #b4c2d8;
+    --tone-neutral-dot: #94a3b8;
+
+    --sev-critical-bg: rgba(255, 107, 129, 0.15);
+    --sev-critical-fg: #ff9baa;
+    --sev-high-bg: rgba(255, 150, 90, 0.15);
+    --sev-high-fg: #ffb38a;
+    --sev-medium-bg: rgba(245, 185, 74, 0.14);
+    --sev-medium-fg: #ffd27a;
+    --sev-low-bg: rgba(148, 170, 210, 0.12);
+    --sev-low-fg: #b4c2d8;
     --band-critical: #ef4444;
-    --sev-high-bg: #431407;
-    --sev-high-fg: #fdba74;
     --band-high: #fb923c;
-    --sev-medium-bg: #422006;
-    --sev-medium-fg: #fde68a;
-    --band-medium: #facc15;
-    --sev-low-bg: #1e293b;
-    --sev-low-fg: #94a3b8;
+    --band-medium: #f5b94a;
     --band-low: #64748b;
-    --ramp-1: #312e81;
-    --ramp-2: #4338ca;
-    --ramp-4: #a5b4fc;
-    --tile-indigo-bg: #1e1b4b;
-    --tile-indigo-fg: #a5b4fc;
-    --tile-emerald-bg: #052e1f;
-    --tile-emerald-fg: #6ee7b7;
-    --tile-sky-bg: #082f49;
-    --tile-sky-fg: #7dd3fc;
-    --tile-orange-bg: #431407;
-    --tile-orange-fg: #fdba74;
+
+    --chart-1: #22c3dc;
+    --chart-2: #a9b4ff;
+    --chart-3: #6be8c8;
+    --chart-4: #f5b94a;
+    --chart-5: #c4a7ff;
+    --chart-6: #ff6b81;
+    --ch-browser-upload: #22c3dc;
+    --ch-ai-prompt: #c4a7ff;
+    --ch-usb: #6be8c8;
+    --ch-clipboard: #f5b94a;
+    --ch-email: #a9b4ff;
+    --ch-print: #a3e635;
+    --ch-cloud-sync: #f5b94a;
+    --ch-file: #facc15;
+    --ch-other: #ff6b81;
+
+    --tile-indigo-bg: rgba(62, 76, 204, 0.2);
+    --tile-indigo-fg: #a9b4ff;
+    --tile-emerald-bg: rgba(20, 120, 90, 0.25);
+    --tile-emerald-fg: #6be8c8;
+    --tile-sky-bg: rgba(10, 90, 138, 0.25);
+    --tile-sky-fg: #9ed3f5;
+    --tile-orange-bg: rgba(138, 63, 12, 0.25);
+    --tile-orange-fg: #ffc078;
     --tile-macos-bg: #374151;
     --code-bg: #020617;
-    --ch-browser-upload: #60a5fa;
-    --ch-ai-prompt: #a78bfa;
-    --ch-usb: #2dd4bf;
-    --ch-clipboard: #fb923c;
-    --ch-email: #f472b6;
-    --ch-print: #a3e635;
-    --ch-cloud-sync: #22d3ee;
-    --ch-file: #facc15;
-    --ch-other: #94a3b8;
+
+    --intent-neutral: rgba(34, 195, 220, 0.15);
+    --intent-neutral-border: rgba(34, 195, 220, 0.38);
+    --intent-neutral-foreground: #a5e9f4;
+    --intent-approve: rgba(22, 163, 74, 0.15);
+    --intent-approve-border: rgba(107, 232, 200, 0.42);
+    --intent-approve-foreground: #8df0d4;
+    --intent-export: rgba(62, 76, 204, 0.17);
+    --intent-export-border: rgba(169, 180, 255, 0.4);
+    --intent-export-foreground: #c3caff;
+    --intent-refresh: rgba(59, 130, 246, 0.15);
+    --intent-refresh-border: rgba(147, 197, 253, 0.38);
+    --intent-refresh-foreground: #a8d4f7;
+    --intent-share: rgba(234, 88, 12, 0.15);
+    --intent-share-border: rgba(255, 179, 138, 0.42);
+    --intent-share-foreground: #ffc49c;
+    --intent-configure: rgba(124, 108, 240, 0.15);
+    --intent-configure-border: rgba(196, 167, 255, 0.4);
+    --intent-configure-foreground: #d5c5ff;
+    --intent-help: rgba(101, 163, 34, 0.15);
+    --intent-help-border: rgba(199, 225, 155, 0.4);
+    --intent-help-foreground: #d3efb0;
+    --intent-remote: rgba(31, 64, 165, 0.17);
+    --intent-remote-border: rgba(184, 201, 244, 0.4);
+    --intent-remote-foreground: #b9cbf6;
+    --intent-undo: rgba(245, 185, 74, 0.14);
+    --intent-undo-border: rgba(255, 210, 122, 0.42);
+    --intent-undo-foreground: #ffd98f;
+    --intent-danger: rgba(255, 107, 129, 0.15);
+    --intent-danger-border: rgba(255, 107, 129, 0.42);
+    --intent-danger-foreground: #ff9baa;
+    --ramp-1: rgba(169, 180, 255, 0.15);
+    --ramp-2: #4338ca;
+    --ramp-3: #a9b4ff;
+    --ramp-4: #c3caff;
   }
 }
 
 /* Dark: the explicit toggle, overriding the OS. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: #0b0f17;
-  --foreground: #f1f5f9;
-  --card: #111827;
-  --card-foreground: #f1f5f9;
-  --popover: #111827;
-  --popover-foreground: #f1f5f9;
-  --muted: #1f2937;
-  --foreground-secondary: #cbd5e1;
-  --muted-foreground: #94a3b8;
-  --border: #1e293b;
-  --input: #334155;
-  --primary-hover: #6366f1;
-  --link: #a5b4fc;
-  --ring: #818cf8;
-  --accent: #1f2937;
-  --accent-foreground: #f1f5f9;
-  --secondary: #111827;
-  --secondary-foreground: #e2e8f0;
-  --destructive-text: #fca5a5;
-  --destructive-border: #7f1d1d;
+  --background: #0a1120;
+  --foreground: #f2f6fc;
+  --foreground-secondary: #b4c2d8;
+  --muted-foreground: #8797b2;
+  --card: #0e1628;
+  --card-foreground: #f2f6fc;
+  --popover: #0e1628;
+  --popover-foreground: #f2f6fc;
+  --muted: #13203a;
+  --secondary: #0e1628;
+  --secondary-foreground: #f2f6fc;
+  --accent: rgba(34, 195, 220, 0.08);
+  --accent-foreground: #9eeaf7;
+  --border: rgba(148, 170, 210, 0.18);
+  --input: rgba(148, 170, 210, 0.3);
   --overlay: rgba(0, 0, 0, 0.6);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.03) inset,
+    0 2px 10px rgba(0, 0, 0, 0.25);
+
+  --primary: #22c3dc;
+  --primary-hover: #4fd8ec;
+  --primary-foreground: #04141a;
+  --link: #5fdcf0;
+  --ring: #5fdcf0;
+  --selection: rgba(34, 195, 220, 0.14);
+  --selection-foreground: #9eeaf7;
+
+  --destructive-text: #ff9baa;
+  --destructive-border: rgba(255, 107, 129, 0.45);
   --success: #22c55e;
   --success-foreground: #052e16;
   --warning: #f59e0b;
-  --tone-success-bg: #052e16;
-  --tone-success-fg: #86efac;
+
+  --tone-success-bg: rgba(107, 232, 200, 0.13);
+  --tone-success-fg: #6be8c8;
   --tone-success-dot: #22c55e;
-  --tone-warning-bg: #422006;
-  --tone-warning-fg: #fcd34d;
+  --tone-warning-bg: rgba(245, 185, 74, 0.14);
+  --tone-warning-fg: #ffd27a;
   --tone-warning-dot: #f59e0b;
-  --tone-danger-bg: #450a0a;
-  --tone-danger-fg: #fca5a5;
+  --tone-danger-bg: rgba(255, 107, 129, 0.15);
+  --tone-danger-fg: #ff9baa;
   --tone-danger-dot: #ef4444;
-  --tone-info-bg: #1e1b4b;
-  --tone-info-fg: #c7d2fe;
-  --tone-info-dot: #818cf8;
-  --tone-neutral-bg: #1e293b;
-  --tone-neutral-fg: #94a3b8;
-  --tone-neutral-dot: #64748b;
-  --sev-critical-bg: #450a0a;
-  --sev-critical-fg: #fca5a5;
+  --tone-info-bg: rgba(34, 195, 220, 0.13);
+  --tone-info-fg: #5fdcf0;
+  --tone-info-dot: #3b82f6;
+  --tone-neutral-bg: rgba(148, 170, 210, 0.12);
+  --tone-neutral-fg: #b4c2d8;
+  --tone-neutral-dot: #94a3b8;
+
+  --sev-critical-bg: rgba(255, 107, 129, 0.15);
+  --sev-critical-fg: #ff9baa;
+  --sev-high-bg: rgba(255, 150, 90, 0.15);
+  --sev-high-fg: #ffb38a;
+  --sev-medium-bg: rgba(245, 185, 74, 0.14);
+  --sev-medium-fg: #ffd27a;
+  --sev-low-bg: rgba(148, 170, 210, 0.12);
+  --sev-low-fg: #b4c2d8;
   --band-critical: #ef4444;
-  --sev-high-bg: #431407;
-  --sev-high-fg: #fdba74;
   --band-high: #fb923c;
-  --sev-medium-bg: #422006;
-  --sev-medium-fg: #fde68a;
-  --band-medium: #facc15;
-  --sev-low-bg: #1e293b;
-  --sev-low-fg: #94a3b8;
+  --band-medium: #f5b94a;
   --band-low: #64748b;
-  --ramp-1: #312e81;
-  --ramp-2: #4338ca;
-  --ramp-4: #a5b4fc;
-  --tile-indigo-bg: #1e1b4b;
-  --tile-indigo-fg: #a5b4fc;
-  --tile-emerald-bg: #052e1f;
-  --tile-emerald-fg: #6ee7b7;
-  --tile-sky-bg: #082f49;
-  --tile-sky-fg: #7dd3fc;
-  --tile-orange-bg: #431407;
-  --tile-orange-fg: #fdba74;
+
+  --chart-1: #22c3dc;
+  --chart-2: #a9b4ff;
+  --chart-3: #6be8c8;
+  --chart-4: #f5b94a;
+  --chart-5: #c4a7ff;
+  --chart-6: #ff6b81;
+  --ch-browser-upload: #22c3dc;
+  --ch-ai-prompt: #c4a7ff;
+  --ch-usb: #6be8c8;
+  --ch-clipboard: #f5b94a;
+  --ch-email: #a9b4ff;
+  --ch-print: #a3e635;
+  --ch-cloud-sync: #f5b94a;
+  --ch-file: #facc15;
+  --ch-other: #ff6b81;
+
+  --tile-indigo-bg: rgba(62, 76, 204, 0.2);
+  --tile-indigo-fg: #a9b4ff;
+  --tile-emerald-bg: rgba(20, 120, 90, 0.25);
+  --tile-emerald-fg: #6be8c8;
+  --tile-sky-bg: rgba(10, 90, 138, 0.25);
+  --tile-sky-fg: #9ed3f5;
+  --tile-orange-bg: rgba(138, 63, 12, 0.25);
+  --tile-orange-fg: #ffc078;
   --tile-macos-bg: #374151;
   --code-bg: #020617;
-  --ch-browser-upload: #60a5fa;
-  --ch-ai-prompt: #a78bfa;
-  --ch-usb: #2dd4bf;
-  --ch-clipboard: #fb923c;
-  --ch-email: #f472b6;
-  --ch-print: #a3e635;
-  --ch-cloud-sync: #22d3ee;
-  --ch-file: #facc15;
-  --ch-other: #94a3b8;
+
+  --intent-neutral: rgba(34, 195, 220, 0.15);
+  --intent-neutral-border: rgba(34, 195, 220, 0.38);
+  --intent-neutral-foreground: #a5e9f4;
+  --intent-approve: rgba(22, 163, 74, 0.15);
+  --intent-approve-border: rgba(107, 232, 200, 0.42);
+  --intent-approve-foreground: #8df0d4;
+  --intent-export: rgba(62, 76, 204, 0.17);
+  --intent-export-border: rgba(169, 180, 255, 0.4);
+  --intent-export-foreground: #c3caff;
+  --intent-refresh: rgba(59, 130, 246, 0.15);
+  --intent-refresh-border: rgba(147, 197, 253, 0.38);
+  --intent-refresh-foreground: #a8d4f7;
+  --intent-share: rgba(234, 88, 12, 0.15);
+  --intent-share-border: rgba(255, 179, 138, 0.42);
+  --intent-share-foreground: #ffc49c;
+  --intent-configure: rgba(124, 108, 240, 0.15);
+  --intent-configure-border: rgba(196, 167, 255, 0.4);
+  --intent-configure-foreground: #d5c5ff;
+  --intent-help: rgba(101, 163, 34, 0.15);
+  --intent-help-border: rgba(199, 225, 155, 0.4);
+  --intent-help-foreground: #d3efb0;
+  --intent-remote: rgba(31, 64, 165, 0.17);
+  --intent-remote-border: rgba(184, 201, 244, 0.4);
+  --intent-remote-foreground: #b9cbf6;
+  --intent-undo: rgba(245, 185, 74, 0.14);
+  --intent-undo-border: rgba(255, 210, 122, 0.42);
+  --intent-undo-foreground: #ffd98f;
+  --intent-danger: rgba(255, 107, 129, 0.15);
+  --intent-danger-border: rgba(255, 107, 129, 0.42);
+  --intent-danger-foreground: #ff9baa;
+  --ramp-1: rgba(169, 180, 255, 0.15);
+  --ramp-2: #4338ca;
+  --ramp-3: #a9b4ff;
+  --ramp-4: #c3caff;
 }
 
-/* Base element styling so un-styled tags still look right. */
+/* Base element styling so un-styled tags still look right. The canvas is
+ * the sidebar colour in the inset shell (S1 owns the .shell geometry). */
 @layer base {
   * {
     border-color: var(--border);
@@ -453,5 +646,32 @@
   body {
     background-color: var(--background);
     color: var(--foreground);
+    /* The page glow: a quiet teal + indigo wash at the top of the panel
+       (DESIGN-SYSTEM §2 "Page glow"). S1 moves it onto the panel element;
+       on the body it is the no-JS / pre-shell fallback. */
+    background-image: radial-gradient(
+        1200px 420px at 72% -140px,
+        rgba(34, 195, 220, 0.11),
+        transparent 70%
+      ),
+      radial-gradient(
+        900px 360px at 0% -160px,
+        rgba(169, 180, 255, 0.07),
+        transparent 70%
+      );
+    background-attachment: fixed;
   }
+}
+/*
+ ---break---
+ */
+.dark {
+  --sidebar: #080d1a;
+  --sidebar-foreground: #f2f6fc;
+  --sidebar-primary: #22c3dc;
+  --sidebar-primary-foreground: #04141a;
+  --sidebar-accent: rgba(34, 195, 220, 0.24);
+  --sidebar-accent-foreground: #9eeaf7;
+  --sidebar-border: rgba(148, 170, 210, 0.18);
+  --sidebar-ring: #5fdcf0;
 }

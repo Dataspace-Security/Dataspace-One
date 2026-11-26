@@ -10,7 +10,6 @@ import {
   Loading,
   Notice,
   SeverityBadge,
-  ThemeToggle,
 } from "../components/ui";
 
 /**
@@ -34,7 +33,6 @@ export function Trust() {
         <h1 className="status-brand">DSS ONE trust and security</h1>
         <span className="mono muted status-bar-note">public, no sign-in</span>
         <span className="status-bar-grow" />
-        <ThemeToggle />
         <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/status">
           Status
         </Link>

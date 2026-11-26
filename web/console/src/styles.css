@@ -2808,9 +2808,6 @@ tr[aria-selected="true"] td {
   font-weight: 600;
   letter-spacing: -0.02em;
 }
-.signup-hero-theme {
-  margin-left: auto;
-}
 .signup-hero-body {
   display: flex;
   flex-direction: column;

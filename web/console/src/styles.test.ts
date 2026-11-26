@@ -85,7 +85,7 @@ describe("severity and channel colours", () => {
   });
 });
 
-describe("slate + indigo tokens (theme §1-§3)", () => {
+describe("DSS ONE teal tokens (final, DESIGN-SYSTEM §2)", () => {
   // The first value of a token in the light :root and in the forced-dark
   // block of index.css.
   function token(name: string, theme: "light" | "dark"): string | undefined {
@@ -97,15 +97,17 @@ describe("slate + indigo tokens (theme §1-§3)", () => {
   }
 
   it("sets the core light and dark values", () => {
-    expect(token("background", "light")).toBe("#f8fafc");
-    expect(token("background", "dark")).toBe("#0b0f17");
-    expect(token("card", "light")).toBe("#ffffff");
-    expect(token("card", "dark")).toBe("#111827");
-    expect(token("primary", "light")).toBe("#4f46e5");
-    expect(token("link", "light")).toBe("#4338ca");
-    expect(token("link", "dark")).toBe("#a5b4fc");
-    expect(token("ring", "light")).toBe("#6366f1");
-    expect(token("ring", "dark")).toBe("#818cf8");
+    // "Airy" light surfaces: no pure white anywhere (DESIGN-SYSTEM §1).
+    expect(token("background", "light")).toBe("#ecf5f7");
+    expect(token("background", "dark")).toBe("#0a1120");
+    expect(token("card", "light")).toBe("#f6fbfc");
+    expect(token("card", "dark")).toBe("#0e1628");
+    expect(token("primary", "light")).toBe("#0a7e93");
+    expect(token("primary", "dark")).toBe("#22c3dc");
+    expect(token("link", "light")).toBe("#076f80");
+    expect(token("link", "dark")).toBe("#5fdcf0");
+    expect(token("ring", "light")).toBe("#0fa9c2");
+    expect(token("ring", "dark")).toBe("#5fdcf0");
     expect(token("destructive", "light")).toBe("#dc2626");
   });
 
@@ -118,11 +120,21 @@ describe("slate + indigo tokens (theme §1-§3)", () => {
       "shadow-sm",
       "foreground-secondary",
       "input",
+      // The chart channel colours and the button-intent families.
+      "chart-1",
+      "chart-2",
+      "chart-3",
+      "chart-4",
+      "chart-5",
+      "chart-6",
+      "intent-neutral",
+      "intent-approve",
+      "intent-danger",
     ]) {
       expect(token(name, "light"), name).toBeTruthy();
       expect(token(name, "dark"), name).toBeTruthy();
       expect(tokens).toMatch(
-        new RegExp(`@theme inline \\{[^}]*--[a-z-]*${name}:`),
+        new RegExp(`@theme inline \\{[^}]*--[a-z0-9-]*${name}:`),
       );
     }
   });
@@ -144,7 +156,9 @@ describe("slate + indigo tokens (theme §1-§3)", () => {
     ]) {
       expect(tokens).toMatch(new RegExp(`--tint-${s}:\\s*var\\(--primary\\)`));
     }
-    // No cyan left anywhere.
-    expect(css + tokens).not.toMatch(/#0a7e93|#22c3dc/i);
+    // Teal is the only theme: the old slate/indigo accent set is gone.
+    expect(tokens).not.toMatch(/--primary:\s*#4f46e5/);
+    expect(tokens).toMatch(/--primary:\s*#0a7e93/);
+    expect(tokens).toMatch(/--primary:\s*#22c3dc/);
   });
 });
