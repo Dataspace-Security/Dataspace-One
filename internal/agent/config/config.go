@@ -260,9 +260,51 @@ type Identity struct {
 	// removing this file un-enrols the device. Renewal and patch-key
 	// rotation preserve it; zero on an identity written before the floor
 	// existed or by a fresh enrolment, when the settings held seed it.
-	SettingsSeq int64     `json:"settings_seq,omitempty"`
-	EnrolledAt  time.Time `json:"enrolled_at"`
-	MachineID   string    `json:"machine_id"`
+	SettingsSeq int64 `json:"settings_seq,omitempty"`
+	// SettingsPin is what the signed settings document at SettingsSeq said
+	// about the pinned fields, written in the same write as SettingsSeq. It
+	// is what the agent holds config.json to while that document is missing
+	// from config.json. Nil on an identity written before it existed, until
+	// the next verified document.
+	SettingsPin *SettingsPin `json:"settings_pin,omitempty"`
+	EnrolledAt  time.Time    `json:"enrolled_at"`
+	MachineID   string       `json:"machine_id"`
+}
+
+// SettingsPin is the pinned part of the last verified signed settings
+// document: whether it turned tamper protection on, and the server_url and
+// mode it pinned.
+type SettingsPin struct {
+	TamperProtection bool   `json:"tamper_protection"`
+	ServerURL        string `json:"server_url"`
+	Mode             Mode   `json:"mode"`
+}
+
+// WithSettingsFloor returns id with SettingsSeq and SettingsPin set to seq
+// and pin, and whether that changed anything. A seq below the one recorded
+// is refused (false): the floor is never lowered, and a pin is only ever
+// written with the seq of the document it came from.
+func WithSettingsFloor(id Identity, seq int64, pin SettingsPin) (Identity, bool) {
+	if seq < id.SettingsSeq || (seq == id.SettingsSeq && id.SettingsPin != nil && *id.SettingsPin == pin) {
+		return id, false
+	}
+	id.SettingsSeq, id.SettingsPin = seq, &pin
+	return id, true
+}
+
+// AtLeast reports whether m is at least as strict as o: enforce blocks,
+// monitor only records, so enforce is the stricter. An empty or unknown mode
+// is weaker than both.
+func (m Mode) AtLeast(o Mode) bool { return modeStrictness(m) >= modeStrictness(o) }
+
+func modeStrictness(m Mode) int {
+	switch m {
+	case ModeEnforce:
+		return 2
+	case ModeMonitor:
+		return 1
+	}
+	return 0
 }
 
 func (i Identity) Valid() bool {

@@ -130,10 +130,22 @@ protection off or hand the agent an uninstall verifier of its choosing.
   `config.json`. Removing `identity.json` (or the whole data directory)
   un-enrols the device; it then needs a new enrolment token, and starts with
   no floor until its first heartbeat.
+- With the floor, in the same write, `identity.json` keeps the document's
+  pinned `server_url` and `mode` and its tamper-protection switch, as
+  `settings_pin`.
 - While the document held is missing or below the floor, the agent checks no
-  uninstall code (offline or running) and lifts no hardening. It reports the
-  older sequence number it holds, so the server sends its current document,
-  which is taken at the floor and restores it.
+  uninstall code (offline or running) and lifts no hardening. If the last
+  verified document had protection on, it also holds `config.json` to that
+  pin: it keeps using the pinned `server_url`, and runs at least as strictly
+  as the pinned `mode` (`enforce` is stricter than `monitor`; a stricter local
+  mode stands). A different `server_url` or a weaker `mode` is refused,
+  written back and reported as `config_tampered`, at start-up and before every
+  heartbeat. An identity written before the pin existed holds only the floor
+  until its next verified document.
+- The agent reports the older sequence number it holds, so the server sends
+  its current document, which is taken at the floor and restores it. A
+  verified document always wins: its pinned values replace the pin, go into
+  `config.json`, and are what the agent runs with from its next start.
 - The server sends a new document only when the device reports an older
   sequence number than the workspace's current one. Switching protection and
   rotating secrets both raise it.

@@ -56,11 +56,12 @@ type Options struct {
 	// means this agent cannot be hardened (a per-user install, Linux, macOS).
 	Harden   func(on bool) error
 	Hardened func() (bool, error)
-	// SaveFloor persists a raised settings floor as Identity.SettingsSeq.
+	// SaveFloor persists a verified document's sequence number and pinned
+	// fields as Identity.SettingsSeq and Identity.SettingsPin, in one write.
 	// Nil rewrites identity.json in the data directory directly; the agent
 	// passes one that goes through its own identity, so a certificate
 	// renewal cannot write an older floor back.
-	SaveFloor func(seq int64) error
+	SaveFloor func(seq int64, pin config.SettingsPin) error
 }
 
 // Guard is the agent's tamper protection while it runs.
@@ -71,7 +72,7 @@ type Guard struct {
 	log      *slog.Logger
 	harden   func(bool) error
 	hardened func() (bool, error)
-	save     func(int64) error
+	save     func(int64, config.SettingsPin) error
 
 	mu sync.Mutex
 	// floor is the highest settings sequence number this device has held,
@@ -81,11 +82,16 @@ type Guard struct {
 	// uninstall code and lifts no hardening until the control plane sends
 	// the current document, which it does because the agent reports the
 	// older sequence number it holds.
-	floor    int64
+	floor int64
+	// pin is the pinned part of the document at the floor, as persisted
+	// beside it; nil on an identity written before it existed. While the
+	// guard is behind, config.json is held to it (see HoldPin).
+	pin      *config.SettingsPin
 	signed   *protocol.SignedAgentSettings
 	settings *protocol.AgentSettings
-	// effective is the configuration the agent actually runs with, after the
-	// pinned fields were enforced.
+	// effective is the configuration the agent runs with, after the pinned
+	// fields were enforced; a document applied since start-up sets its
+	// pinned fields here, and the process takes them at its next start.
 	effective config.Config
 	// applied is set once hardening has been put on successfully; after that a
 	// descriptor found without it was changed by someone else.
@@ -112,6 +118,10 @@ type Guard struct {
 // the current ones on the next heartbeat, because the agent then reports
 // holding none.
 //
+// While the guard is behind, the pinned fields are held to the last verified
+// document's instead (HoldPin), so a weaker mode or another server_url
+// written beside the deleted document is refused and reported too.
+//
 // A floor of zero is an identity written before the floor existed, or by a
 // fresh enrolment: the document in config.json then seeds it, and the first
 // heartbeat raises it to the control plane's current one.
@@ -126,11 +136,15 @@ func Open(cfg config.Config, opt Options) (*Guard, config.Config) {
 		save:     opt.SaveFloor,
 		floor:    opt.Identity.SettingsSeq,
 	}
+	if p := opt.Identity.SettingsPin; p != nil {
+		pin := *p
+		g.pin = &pin
+	}
 	if g.log == nil {
 		g.log = slog.Default()
 	}
 	if g.save == nil {
-		g.save = func(seq int64) error { return saveFloor(g.dataDir, seq) }
+		g.save = func(seq int64, pin config.SettingsPin) error { return saveFloor(g.dataDir, seq, pin) }
 	}
 
 	// The data directory's config.json is where settings are kept, even when
@@ -149,14 +163,14 @@ func Open(cfg config.Config, opt Options) (*Guard, config.Config) {
 				"than settings this device already held (%d) and were ignored", s.Seq, g.floor))
 		default:
 			g.signed, g.settings = signed, &s
-			if s.Seq > g.floor {
+			if pin := pinOf(&s); s.Seq > g.floor || g.pin == nil || *g.pin != pin {
 				// Already on disk, so already the state the agent runs in:
 				// a floor that could not be written is raised in memory and
 				// written again when the next document arrives.
-				if err := g.save(s.Seq); err != nil {
+				if err := g.save(s.Seq, pin); err != nil {
 					g.log.Warn("could not record the signed settings floor", "err", err)
 				}
-				g.floor = s.Seq
+				g.floor, g.pin = s.Seq, &pin
 			}
 		}
 	} else if g.floor > 0 {
@@ -166,7 +180,11 @@ func Open(cfg config.Config, opt Options) (*Guard, config.Config) {
 	cfg.SignedSettings = g.signed
 
 	var changed []string
-	cfg, changed = Enforce(cfg, g.settings)
+	if g.behind() {
+		cfg, changed = HoldPin(cfg, g.pin)
+	} else {
+		cfg, changed = Enforce(cfg, g.settings)
+	}
 	if len(changed) > 0 {
 		g.detect(protocol.TamperConfigChanged, "unsigned change to "+strings.Join(changed, ", ")+" refused")
 		g.heal(cfg)
@@ -192,6 +210,36 @@ func Enforce(cfg config.Config, s *protocol.AgentSettings) (config.Config, []str
 		changed = append(changed, "mode")
 	}
 	return cfg, changed
+}
+
+// HoldPin is Enforce for a guard that is behind, against the pinned part of
+// the last verified document: the server_url it pinned is used whatever
+// config.json now says, so the agent keeps reaching the control plane that
+// will send the current document back; and the mode is at least as strict as
+// the one it pinned -- a stricter local mode stands, a weaker one is refused.
+// With protection off in that document, or none recorded (an identity
+// written before the pin was), cfg is returned as it is: those fields were
+// the local administrator's to change.
+func HoldPin(cfg config.Config, p *config.SettingsPin) (config.Config, []string) {
+	if p == nil || !p.TamperProtection {
+		return cfg, nil
+	}
+	var changed []string
+	if p.ServerURL != "" && cfg.ServerURL != p.ServerURL {
+		cfg.ServerURL = p.ServerURL
+		changed = append(changed, "server_url")
+	}
+	if p.Mode != "" && !cfg.Mode.AtLeast(p.Mode) {
+		cfg.Mode = p.Mode
+		changed = append(changed, "mode")
+	}
+	return cfg, changed
+}
+
+// pinOf is the part of a verified document HoldPin needs.
+func pinOf(s *protocol.AgentSettings) config.SettingsPin {
+	return config.SettingsPin{TamperProtection: s.TamperProtection,
+		ServerURL: s.Pinned.ServerURL, Mode: config.Mode(s.Pinned.Mode)}
 }
 
 // heal writes the enforced values and the signed document back to
@@ -317,28 +365,34 @@ func (g *Guard) Apply(signed protocol.SignedAgentSettings) error {
 	if s.Seq < g.floor {
 		return fmt.Errorf("tamper: settings %d are older than settings %d this device already held", s.Seq, g.floor)
 	}
-	// The floor first: once anything has acted on this document, an older
-	// one must be refused even if config.json is then deleted. A failure
-	// here applies nothing, and the control plane sends it again.
-	if s.Seq > g.floor {
-		if err := g.save(s.Seq); err != nil {
+	// The floor and its pin first: once anything has acted on this
+	// document, an older one must be refused, and its pinned fields held,
+	// even if config.json is then deleted. A failure here applies nothing,
+	// and the control plane sends it again.
+	if pin := pinOf(&s); s.Seq > g.floor || g.pin == nil || *g.pin != pin {
+		if err := g.save(s.Seq, pin); err != nil {
 			return fmt.Errorf("tamper: record the settings floor: %w", err)
 		}
-		g.floor = s.Seq
+		g.floor, g.pin = s.Seq, &pin
 	}
 	// Written before it is used, like a renewed certificate: an agent that
-	// restarts must come back holding what it last acted on.
+	// restarts must come back holding what it last acted on. The document
+	// wins over whatever was held before it, so its pinned fields go into
+	// config.json with it, and the running process starts with them next
+	// time.
 	disk, err := config.LoadFromDataDir(g.dataDir)
 	if errors.Is(err, os.ErrNotExist) {
 		disk = g.effective
 	} else if err != nil {
 		return fmt.Errorf("tamper: read config.json: %w", err)
 	}
+	disk, _ = Enforce(disk, &s)
 	disk.SignedSettings = &signed
 	if err := config.Save(g.dataDir, disk); err != nil {
 		return fmt.Errorf("tamper: write config.json: %w", err)
 	}
 	g.signed, g.settings = &signed, &s
+	g.effective, _ = Enforce(g.effective, &s)
 	g.effective.SignedSettings = &signed
 	g.log.Info("applied signed agent settings", "seq", s.Seq,
 		"tamper_protection", s.TamperProtection, "code_generation", generation(&s))
@@ -365,6 +419,13 @@ func (g *Guard) Check() {
 			why = append(why, changed...)
 			if len(why) > 0 {
 				g.detect(protocol.TamperConfigChanged, "unsigned change to "+strings.Join(why, ", ")+" refused")
+				g.heal(g.effective)
+			}
+		}
+	} else if g.behind() {
+		if disk, err := config.LoadFromDataDir(g.dataDir); err == nil {
+			if _, changed := HoldPin(disk, g.pin); len(changed) > 0 {
+				g.detect(protocol.TamperConfigChanged, "unsigned change to "+strings.Join(changed, ", ")+" refused")
 				g.heal(g.effective)
 			}
 		}
@@ -504,15 +565,16 @@ func CheckUninstall(dataDir, code string) (Uninstall, error) {
 	return u, checkCode(&s, id.DeviceID, code)
 }
 
-// saveFloor raises Identity.SettingsSeq in dataDir's identity.json to seq.
-func saveFloor(dataDir string, seq int64) error {
+// saveFloor writes seq and pin into dataDir's identity.json as SettingsSeq
+// and SettingsPin, in one write. A seq below the one recorded changes
+// nothing: the floor is never lowered.
+func saveFloor(dataDir string, seq int64, pin config.SettingsPin) error {
 	id, err := config.LoadIdentity(dataDir)
 	if err != nil {
 		return err
 	}
-	if seq <= id.SettingsSeq {
-		return nil
+	if next, ok := config.WithSettingsFloor(id, seq, pin); ok {
+		return config.SaveIdentity(dataDir, next)
 	}
-	id.SettingsSeq = seq
-	return config.SaveIdentity(dataDir, id)
+	return nil
 }
