@@ -19,6 +19,16 @@ several versions at once, and the Software page already reports which.
 
 ## 2026.11.1 — 2026-11-26
 
+### [security] The Outlook add-in does not yet verify the sender
+Correcting an earlier change description: the add-in does not verify which
+mailbox is sending. The mailbox it reports is recorded on the event as an
+unverified mailbox, never as the event's user; it is hidden behind a
+pseudonym like any other user when pseudonyms are on, and it never opens an
+incident against a named person. Checks are also rate limited per add-in
+token. Verified attribution, through the Office nested app authentication
+(SSO) token, is planned.
+Link: /events | See recorded events
+
 ### [feature] "Open an incident" decides whether a match opens an incident
 Until now only the verdict decided: Warn and stronger opened an incident, Allow
 and Log did not, whatever the policy's "Open an incident" box said. The box now

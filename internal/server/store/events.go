@@ -27,7 +27,7 @@ type IncomingEvent struct {
 	ActorProcess string
 	// UnverifiedMailbox is a sending mailbox the reporter claimed and could
 	// not verify (the Outlook add-in's; protocol.Actor.UnverifiedMailbox).
-	// Never ActorUser, so never an incident's user. See 0125.
+	// Never ActorUser, so never an incident's user. See 0129.
 	UnverifiedMailbox string
 
 	ObjectPath   string
