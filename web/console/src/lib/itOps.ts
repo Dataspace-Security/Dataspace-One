@@ -81,6 +81,56 @@ export interface Isolation {
   release_reason?: string;
   release_method?: ReleaseMethod;
   last_error?: string;
+  /** Who on the device can still reach this console and its proxy while
+   * isolated, as the device reported it; absent from agents that predate
+   * the report. */
+  control_path_scope?: ControlPathScope;
+}
+
+/** protocol.IsolationScope: who on an isolated device can still reach the
+ * console and the proxy the agent rides to it. */
+export type ControlPathScope = "agent" | "root" | "account" | "all";
+
+/**
+ * What to say about an applied isolation's control path: a short label, the
+ * one-sentence hint behind it, and whether it is a way out of the isolation.
+ * Undefined while the isolation is not in force.
+ */
+export function controlPathScopeWords(
+  i: Pick<Isolation, "status" | "control_path_scope">,
+): { label: string; hint: string; open: boolean } | undefined {
+  if (i.status !== "active") return undefined;
+  switch (i.control_path_scope) {
+    case "agent":
+      return {
+        label: "Console path: agent only",
+        hint: "Only the agent's own service on this device can reach this console and the proxy it uses; every other program is blocked.",
+        open: false,
+      };
+    case "root":
+      return {
+        label: "Console path: open to root programs",
+        hint: "This device's firewall can only limit this console and the agent's proxy to programs running as root, so any root program on it can still use them, and through the proxy reach the internet.",
+        open: true,
+      };
+    case "account":
+      return {
+        label: "Console path: open to the agent's account",
+        hint: "This device's firewall can only limit this console and the agent's proxy to programs running as the agent's user account, so any of them can still use them, and through the proxy reach the internet.",
+        open: true,
+      };
+    case "all":
+      return {
+        label: "Console path: open to every program",
+        hint: "This device's firewall cannot single out the agent, so every program on it can still reach this console and the agent's proxy, and through the proxy the internet.",
+        open: true,
+      };
+  }
+  return {
+    label: "Console path: not reported",
+    hint: "This agent version does not report who can reach this console and its proxy while isolated, and agents that old leave both open to every program on the device.",
+    open: true,
+  };
 }
 
 export interface DeviceIsolationState {
