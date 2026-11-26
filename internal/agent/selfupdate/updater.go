@@ -113,8 +113,23 @@ func New(opt Options) (*Updater, error) {
 	}
 	st, err := LoadState(opt.DataDir)
 	if err != nil {
-		// A corrupt state file must not stop the agent; start over.
-		opt.Log.Warn("agent update state unreadable; starting afresh", "err", err)
+		if IsCorruptState(err) {
+			// The file does not parse (a truncated or hand-damaged
+			// state.json). It is not "the device has already seen every
+			// update": the floor it held is gone, so start over at no floor
+			// and let the next offer re-teach it. Rewrite the file as the
+			// zero state so a restart does not keep tripping on the same
+			// bytes.
+			opt.Log.Warn("agent update state corrupt; starting over and re-syncing from the control plane",
+				"err", err)
+			if err := resetCorruptState(opt.DataDir); err != nil {
+				opt.Log.Warn("could not rewrite the corrupt state; the next offer re-syncs it", "err", err)
+			}
+		} else {
+			// An I/O error reading the state file must not stop the agent;
+			// start over.
+			opt.Log.Warn("agent update state unreadable; starting afresh", "err", err)
+		}
 		st = State{}
 	}
 	return &Updater{opt: opt, renameAside: aside, st: st, started: opt.Now(),
@@ -233,18 +248,35 @@ func (u *Updater) Handle(ctx context.Context, upd protocol.AgentUpdate) error {
 	switch d.Action {
 	case Nothing:
 		if offer.Version == u.opt.Running {
-			u.recordSeq(offer.Seq)
+			u.adoptSeq(offer.Seq)
 		}
 		return nil
-	case Refuse:
-		u.setStatus(protocol.UpdateRefused, offer.Version, d.Reason)
+	case Refuse, Managed, Unavailable:
+		// Not applied, but the device has been shown its ring's newest step:
+		// adopt that sequence as the floor. This is the re-sync a device does
+		// when its state.json is missing or corrupt (so its floor was lost):
+		// it takes the highest sequence the server has issued for its ring as
+		// its floor, so a replayed older signed rollback is out of order from
+		// then on and the device re-fetches rather than half-applying a
+		// rollback it never actually saw. The floor only ever rises, so a
+		// device already at or past the offer is untouched: adoption is a
+		// floor, not a regression. The apply path records the floor on a
+		// *successful* swap only, so a swap that fails still leaves room to
+		// retry it; these Decide-level outcomes are terminal and are not
+		// retried as applies, so recording the floor here is safe.
+		u.adoptSeq(offer.Seq)
+		switch d.Action {
+		case Refuse:
+			u.setStatus(protocol.UpdateRefused, offer.Version, d.Reason)
+		case Managed:
+			u.setStatus(protocol.UpdateManaged, offer.Version, d.Reason)
+		case Unavailable:
+			u.setStatus(protocol.UpdateFailed, offer.Version, d.Reason)
+		}
+		if d.Action == Unavailable {
+			return errors.New(d.Reason)
+		}
 		return nil
-	case Managed:
-		u.setStatus(protocol.UpdateManaged, offer.Version, d.Reason)
-		return nil
-	case Unavailable:
-		u.setStatus(protocol.UpdateFailed, offer.Version, d.Reason)
-		return errors.New(d.Reason)
 	}
 
 	key := offer.Version + "@" + offer.SHA256
@@ -271,10 +303,22 @@ func (u *Updater) Handle(ctx context.Context, upd protocol.AgentUpdate) error {
 	return nil
 }
 
-// recordSeq raises the persisted high-water mark to seq for an offer of the
-// version already running: the machine is at that step without a swap, so an
-// older signed offer replayed later is out of order here too.
-func (u *Updater) recordSeq(seq int64) {
+// adoptSeq is the ratchet for the persisted floor. It raises it to seq and
+// persists it atomically; it never lowers it, so a device that is already at
+// or past seq is untouched and a restart does not re-adopt.
+//
+// Every outcome of a verified offer that the server issued numbers the step
+// it put the device at: an applied swap (recorded in swap, before the swap,
+// so a swap that fails still leaves room to retry it), an offer of the
+// version already running (the machine is at that step without a swap), and
+// an outcome that ends without applying (refused, managed, unavailable). The
+// last is the re-sync a device does when its state.json is missing or
+// corrupt: it adopts the highest sequence the server has issued for its ring
+// as its floor, so a replayed older signed rollback is out of order from then
+// on and the device re-fetches rather than half-applying a rollback it never
+// actually saw. The server selects the offer, so its signed sequence is the
+// floor.
+func (u *Updater) adoptSeq(seq int64) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if seq <= u.st.HighestSeq {
@@ -283,7 +327,9 @@ func (u *Updater) recordSeq(seq int64) {
 	u.st.HighestSeq = seq
 	if err := SaveState(u.opt.DataDir, u.st); err != nil {
 		u.opt.Log.Warn("could not record the agent update sequence", "err", err)
+		return
 	}
+	u.opt.Log.Info("adopted the agent update sequence as the local floor", "seq", seq)
 }
 
 // install downloads, verifies, stages and swaps in offer.
