@@ -554,21 +554,26 @@ func TestIPAllowListExcludingTheUntrustedBalancerIsRefused(t *testing.T) {
 	}
 }
 
-// A list that still admits the balancer saves: the deployment stays
-// reachable, and the response says the list is being managed against the
-// proxy's address, not the users' behind it.
-func TestIPAllowListAdmittingTheUntrustedBalancerSavesWithTheFlag(t *testing.T) {
+// A list that still admits the balancer is refused too: under an untrusted
+// peer every non-empty list would be managed against the proxy's address,
+// and through it everyone. Only clearing the list saves.
+func TestIPAllowListAdmittingTheUntrustedBalancerIsAlsoRefused(t *testing.T) {
 	f := untrustedProxyFixture(t)
 	cookie := f.signIn(t, "token-a")
 
 	rec := f.idReq(t, http.MethodPut, "/api/v1/security/identity", cookie,
 		map[string]any{"ip_allowlist": []string{"192.0.2.0/24"}}, from("203.0.113.7"))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("a list with the untrusted balancer = %d %s, want 200 with the flag", rec.Code, rec.Body)
+	if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "untrusted_forwarded_peer" {
+		t.Fatalf("a list that admits the untrusted balancer = %d %s, want 400 untrusted_forwarded_peer", rec.Code, rec.Body)
 	}
-	got := decode(t, rec.Body)
-	if got["untrusted_forwarded_peer"] != true || got["your_ip"] != "192.0.2.1" {
-		t.Errorf("saved response = %v, want the flag and the balancer's address", got)
+
+	// ... but clearing the list saves: empty means "admit everyone", and
+	// that is the one save that is not a decision about addresses behind
+	// the proxy.
+	rec = f.idReq(t, http.MethodPut, "/api/v1/security/identity", cookie,
+		map[string]any{"ip_allowlist": []string{}}, from("203.0.113.7"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("clearing the list = %d %s, want 200", rec.Code, rec.Body)
 	}
 }
 
