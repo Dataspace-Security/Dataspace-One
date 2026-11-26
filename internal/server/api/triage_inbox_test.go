@@ -488,3 +488,102 @@ func TestTuningView(t *testing.T) {
 		t.Fatalf("days=0 = %d, want 400", rec.Code)
 	}
 }
+
+// The escalation state names two people: the incident's user (the subject)
+// and their manager. Both follow the pseudonym rule every list follows.
+func TestEscalationStateFollowsThePseudonymRule(t *testing.T) {
+	f := adaptiveFixture(t)
+	ctx := context.Background()
+	id, _ := seedIncident(t, f, f.tenantA, nil) // the subject is priya@alpha.example
+	base := "/api/v1/incidents/" + id.String()
+	priya, err := f.env.DB.CreateUser(ctx, store.User{TenantID: f.tenantA.ID, Email: "priya@alpha.example", Role: "analyst"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := func(token string) map[string]any {
+		t.Helper()
+		rec := f.do(t, http.MethodGet, base+"/escalation", token)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s escalation = %d %s", token, rec.Code, rec.Body)
+		}
+		return decode(t, rec.Body)
+	}
+
+	// No manager yet: the reason names the subject.
+	f.pseudonymsOn(t)
+	pseudonym := f.incidentRow(t, "token-a-analyst", id)["user_ref"].(string)
+	for _, token := range []string{"token-a", "token-a-analyst", "token-a-auditor"} {
+		st := state(token)
+		if st["subject"] != pseudonym || st["user_pseudonymous"] != true ||
+			!strings.Contains(st["reason"].(string), pseudonym) || strings.Contains(st["reason"].(string), "priya") {
+			t.Errorf("%s, no manager, pseudonyms on = %v; want the incident's pseudonym %q", token, st, pseudonym)
+		}
+	}
+	if rec := f.postJSON(t, base+"/escalate", "token-a-analyst", map[string]any{}); rec.Code != http.StatusConflict ||
+		strings.Contains(rec.Body.String(), "priya") {
+		t.Errorf("escalate with no manager = %d %s; want 409 without the name", rec.Code, rec.Body)
+	}
+	if st := state("token-a-owner"); st["subject"] != "priya@alpha.example" || st["user_pseudonymous"] != nil ||
+		!strings.Contains(st["reason"].(string), "priya@alpha.example") {
+		t.Errorf("owner, no manager = %v; want the recorded subject", st)
+	}
+
+	if _, err := f.env.DB.SetUserManager(ctx, f.tenantA.ID, priya.ID, "meera@alpha.example"); err != nil {
+		t.Fatal(err)
+	}
+	// Roles without people.identify see pseudonyms for both people.
+	var managerPseudonym string
+	for _, token := range []string{"token-a", "token-a-analyst", "token-a-auditor"} {
+		st := state(token)
+		manager, _ := st["manager"].(string)
+		if st["available"] != true || st["subject"] != pseudonym || !pseudonymShape.MatchString(manager) ||
+			manager == pseudonym || st["user_pseudonymous"] != true {
+			t.Errorf("%s, pseudonyms on = %v; want pseudonyms for subject and manager", token, st)
+		}
+		if managerPseudonym == "" {
+			managerPseudonym = manager
+		} else if manager != managerPseudonym {
+			t.Errorf("the manager is %q to %s and %q to another role", manager, token, managerPseudonym)
+		}
+	}
+	// The owner holds people.identify.
+	if st := state("token-a-owner"); st["subject"] != "priya@alpha.example" || st["manager"] != "meera@alpha.example" ||
+		st["user_pseudonymous"] != nil {
+		t.Errorf("owner, pseudonyms on = %v; want the recorded people", st)
+	}
+
+	// Escalating still emails the real manager; the analyst is told the
+	// pseudonym.
+	rec := f.postJSON(t, base+"/escalate", "token-a-analyst", map[string]any{})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("escalate = %d %s", rec.Code, rec.Body)
+	}
+	if got := decode(t, rec.Body)["manager"]; got != managerPseudonym {
+		t.Errorf("escalate response manager = %v, want %q", got, managerPseudonym)
+	}
+	if mail, _ := f.mailer.last(); mail.To != "meera@alpha.example" {
+		t.Errorf("email went to %q", mail.To)
+	}
+
+	// Opening the case shows its people, as it shows its user.
+	if rec := f.postJSON(t, base+"/reveal", "token-a-analyst", nil); rec.Code != http.StatusOK {
+		t.Fatalf("reveal = %d %s", rec.Code, rec.Body)
+	}
+	if st := state("token-a-auditor"); st["subject"] != "priya@alpha.example" || st["manager"] != "meera@alpha.example" ||
+		st["user_pseudonymous"] != nil {
+		t.Errorf("opened case = %v; want the recorded people", st)
+	}
+
+	// Pseudonyms off: everyone sees what was recorded, as before.
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/privacy", "token-a-owner", map[string]any{"pseudonymise_users": false}); rec.Code != http.StatusOK {
+		t.Fatalf("pseudonyms off = %d %s", rec.Code, rec.Body)
+	}
+	second, _ := seedIncident(t, f, f.tenantA, nil)
+	base = "/api/v1/incidents/" + second.String()
+	for _, token := range []string{"token-a-owner", "token-a", "token-a-analyst", "token-a-auditor"} {
+		if st := state(token); st["subject"] != "priya@alpha.example" || st["manager"] != "meera@alpha.example" ||
+			st["user_pseudonymous"] != nil {
+			t.Errorf("%s, pseudonyms off = %v; want the recorded people", token, st)
+		}
+	}
+}
