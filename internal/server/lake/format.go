@@ -86,6 +86,12 @@ type Record struct {
 	ActorUser    string `json:"actor_user,omitempty"`
 	ActorProcess string `json:"actor_process,omitempty"`
 
+	// UnverifiedMailbox is the sending mailbox the Outlook add-in claimed and
+	// nothing verified. Its own field beside actor_user, which an add-in event
+	// leaves empty: a cold copy that repopulated the address as the user would
+	// re-open the forgery the column exists to close.
+	UnverifiedMailbox string `json:"unverified_mailbox,omitempty"`
+
 	ObjectPath   string `json:"object_path,omitempty"`
 	ObjectSize   int64  `json:"object_size,omitempty"`
 	ObjectSHA256 string `json:"object_sha256,omitempty"`
@@ -136,6 +142,7 @@ func FromIncoming(tenant uuid.UUID, ev store.IncomingEvent, receivedAt time.Time
 
 		ActorUser:    ev.ActorUser,
 		ActorProcess: ev.ActorProcess,
+		UnverifiedMailbox: ev.UnverifiedMailbox,
 
 		ObjectPath:   ev.ObjectPath,
 		ObjectSize:   ev.ObjectSize,
@@ -174,7 +181,8 @@ func FromIncoming(tenant uuid.UUID, ev store.IncomingEvent, receivedAt time.Time
 // marshalling twice to measure would double the cost of the hot path.
 func (r Record) approxSize() int {
 	return 256 + len(r.EventID) + len(r.Channel) + len(r.Operation) + len(r.ActorUser) +
-		len(r.ActorProcess) + len(r.ObjectPath) + len(r.ObjectSHA256) + len(r.DetectedType) +
+		len(r.ActorProcess) + len(r.UnverifiedMailbox) + len(r.ObjectPath) + len(r.ObjectSHA256) +
+		len(r.DetectedType) +
 		len(r.DestinationDetail) + len(r.Label) + len(r.Matches) + len(r.Datasets) +
 		len(r.Fingerprints) + len(r.Justification) + len(r.AgentVersion)
 }

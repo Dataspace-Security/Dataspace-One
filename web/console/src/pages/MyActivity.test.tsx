@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 
 // The page reads from two fetchers -- myEvents (agent telemetry) and myAudit
 // (the caller's own console actions, a new self-scoped endpoint). Stub the
@@ -19,7 +26,15 @@ vi.mock("../lib/api", async () => {
 });
 
 import { api } from "../lib/api";
+import { UNVERIFIED_MAILBOX_HINT } from "../components/UnverifiedMailbox";
 import { MyActivity } from "./MyActivity";
+
+// Radix measures an open tooltip; jsdom has no ResizeObserver.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 
 const session = {
   user_id: "u-1",
@@ -41,6 +56,18 @@ const eventRow: import("../lib/api").EventRow = {
   verdict: "block",
   enforced: true,
   risk_score: 8,
+};
+
+// An Outlook add-in event the server found because the caller's own address
+// was the claimed (unverified) mailbox: no actor_user, the claim labelled.
+const claimedMailboxRow: import("../lib/api").EventRow = {
+  ...eventRow,
+  id: "2",
+  event_id: "e-2",
+  channel: "email",
+  operation: "mail_send",
+  actor_user: undefined,
+  unverified_mailbox: "meera@alpha.example",
 };
 
 const auditRow = {
@@ -81,6 +108,27 @@ describe("MyActivity", () => {
     // The row's operation text comes from the events fetcher only.
     await waitFor(() => expect(screen.getByText(/file_copy/)).toBeTruthy());
     expect(api.myEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an event claimed under the caller's mailbox, labelled unverified", async () => {
+    vi.mocked(api.myEvents).mockResolvedValue({
+      events: [claimedMailboxRow],
+      nextBefore: undefined,
+    });
+
+    render(<MyActivity session={session} onUnauthenticated={() => {}} />);
+
+    // The row appears (the API matched the claimed mailbox to the caller),
+    // labelled as a claim -- not rendered as if it were the confirmed user.
+    const note = await screen.findByText(
+      "unverified mailbox: meera@alpha.example",
+    );
+    await act(async () => {
+      fireEvent.focus(note);
+    });
+    expect(
+      (await screen.findAllByText(UNVERIFIED_MAILBOX_HINT)).length,
+    ).toBeGreaterThan(0);
   });
 
   it("renders the console-actions section from myAudit", async () => {
