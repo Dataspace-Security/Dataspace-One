@@ -19,6 +19,32 @@ several versions at once, and the Software page already reports which.
 
 ## 2026.11.1 — 2026-11-26
 
+### [security] A longer idle timeout asks for step-up
+Saving a longer sign-in idle timeout now asks you to confirm with your second
+factor and say why. A shorter one asks for nothing.
+Link: /settings/security | Open Security controls
+
+### [security] Weakening sign-in asks for step-up
+A sign-in settings save that weakens sign-in now asks you to confirm with your
+second factor and say why: asking fewer roles for a second factor (including
+turning the requirement off), starting to accept the identity provider's MFA,
+or widening the IP allow-list (adding an entry, widening a range, or clearing
+it). Tightening any of these asks for nothing.
+Link: /settings/security | Open Security controls
+
+### [security] A week-long offline exception code asks for step-up
+Generating an offline exception code for a week now asks for step-up, the same
+as approving an exception for a week. Codes for an hour or a day do not.
+
+### [security] Weakening a policy by import or edit asks for step-up
+A policies-as-code apply now asks for step-up when it prunes a policy, turns
+one off, moves one to a weaker stage or verdict, or narrows the match of a
+policy that is on (enabled, at Notify or Enforce). Editing a single policy that
+is on asks for step-up when it narrows the match: a detector, dataset,
+fingerprint, channel or destination taken out. Adding to a match, or an import
+that only adds or strengthens, asks for nothing.
+Link: /policies | Review your policies
+
 ### [feature] "Open an incident" decides whether a match opens an incident
 Until now only the verdict decided: Warn and stronger opened an incident, Allow
 and Log did not, whatever the policy's "Open an incident" box said. The box now
