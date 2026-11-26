@@ -252,7 +252,15 @@ type Identity struct {
 	// PatchKeySeq is the last patch-key rotation applied to PatchSigningKeys.
 	// Renewal preserves it; zero on a device enrolled before rotation existed
 	// (it applies documents from seq 1).
-	PatchKeySeq int64     `json:"patch_key_seq"`
+	PatchKeySeq int64 `json:"patch_key_seq"`
+	// SettingsSeq is the highest signed agent settings sequence number this
+	// device has held: the floor below which a settings document is refused
+	// (internal/agent/tamper). It lives here rather than beside the document
+	// in config.json so that deleting the document does not lower it, and
+	// removing this file un-enrols the device. Renewal and patch-key
+	// rotation preserve it; zero on an identity written before the floor
+	// existed or by a fresh enrolment, when the settings held seed it.
+	SettingsSeq int64     `json:"settings_seq,omitempty"`
 	EnrolledAt  time.Time `json:"enrolled_at"`
 	MachineID   string    `json:"machine_id"`
 }

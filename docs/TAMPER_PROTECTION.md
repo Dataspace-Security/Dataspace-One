@@ -123,6 +123,17 @@ protection off or hand the agent an uninstall verifier of its choosing.
   that fails is refused and logged; the agent keeps what it has.
 - The document is stored verbatim in `config.json` as `signed_settings`, and
   written to disk before it is acted on.
+- The highest sequence number the device has held is its floor, kept in
+  `identity.json` as `settings_seq` and raised before a document is acted on.
+  Deleting `signed_settings` does not lower it: a document below the floor is
+  refused, whether it arrives from the network or is written into
+  `config.json`. Removing `identity.json` (or the whole data directory)
+  un-enrols the device; it then needs a new enrolment token, and starts with
+  no floor until its first heartbeat.
+- While the document held is missing or below the floor, the agent checks no
+  uninstall code (offline or running) and lifts no hardening. It reports the
+  older sequence number it holds, so the server sends its current document,
+  which is taken at the floor and restores it.
 - The server sends a new document only when the device reports an older
   sequence number than the workspace's current one. Switching protection and
   rotating secrets both raise it.
