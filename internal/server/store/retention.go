@@ -279,6 +279,46 @@ func (db *DB) PurgeEventsBefore(ctx context.Context, tenantID uuid.UUID, cutoff 
 	return n, nil
 }
 
+// PurgeProtectedEventsArchiveBefore deletes up to limit rows of
+// events_archive that no longer need keeping: older than cutoff, and no
+// longer protected -- a tenant whose hold was released, or an event whose
+// incident was since resolved. 0133's archiving drop is what keeps a
+// protected row's month from being dropped, but the archive is a partition
+// like any other, and retention has to reach it too: a hold that outlives
+// the event window would otherwise pin a copy of that month forever.
+//
+// The guards are the mirror image of PurgeEventsBefore's: no row of a tenant
+// under a hold, and no row behind an open incident -- the two rules "what no
+// purge may take", re-asserted on the copy in case the original's fate
+// changed while it was archived. Rows whose protection is gone are expired
+// exactly like the rows they were copied out of, oldest first, in batches.
+func (db *DB) PurgeProtectedEventsArchiveBefore(ctx context.Context, tenantID uuid.UUID, cutoff time.Time, limit int) (int64, error) {
+	var n int64
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			with doomed as (
+				select e.id from events_archive e
+				where e.tenant_id = $1 and e.occurred_at < $2
+				  and `+tenantNotHeld+`
+				  and `+eventNotBehindOpenIncident+`
+				order by e.occurred_at
+				limit $3
+				for update of e skip locked
+			)
+			delete from events_archive where id in (select id from doomed)`,
+			tenantID, cutoff, limit)
+		if err != nil {
+			return err
+		}
+		n = tag.RowsAffected()
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("store: purge protected event archive: %w", err)
+	}
+	return n, nil
+}
+
 // ExpireEvidenceBefore clears the evidence blob on up to limit events older than
 // cutoff, leaving the rows themselves alone.
 //
