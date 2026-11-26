@@ -236,7 +236,8 @@ describe("posture", () => {
       now: NOW,
     });
     expect(without.map((c) => c.id)).toEqual(["devices", "policies", "sla"]);
-    expect(without[0]).toMatchObject({ value: "1 of 2", percent: 50 });
+    expect(without[0]).toMatchObject({ value: "1", percent: 50 });
+    expect(without[0]!.sub).toMatch(/^of 2 in the fleet · /);
     expect(without[1]).toMatchObject({ value: "1 of 2" });
     expect(without[2]).toMatchObject({
       value: "1 of 2",
@@ -337,7 +338,8 @@ describe("Home's one denominator (CL-1b)", () => {
       protected: fleetFigures(counts),
       now: new Date(),
     });
-    expect(card!.value).toBe("9 of 13");
+    expect(card!.value).toBe("9");
+    expect(card!.sub).toMatch(/^of 13 in the fleet/);
     expect(card!.percent).toBe(69);
   });
 
