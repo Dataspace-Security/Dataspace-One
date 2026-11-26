@@ -56,6 +56,40 @@ func scanBreakGlass(row pgx.Row) (BreakGlassGrant, error) {
 	return g, err
 }
 
+// ActivateBreakGlassTx is the same activation run on a tenant transaction
+// the caller holds: the user-row lock, the live-grant check, the insert and
+// the audit row all commit or roll back with it. The change-approval
+// executor uses it inside the deciding transaction (a grant and the approval
+// that authorised it are one commit); ErrBreakGlassActive surfaces to the
+// caller so the decision stays pending.
+func (db *DB) ActivateBreakGlassTx(ctx context.Context, tx pgx.Tx, g BreakGlassGrant, audit AuditEntry) error {
+	var one int
+	if err := tx.QueryRow(ctx, `select 1 from users where id = $1 for update`, g.UserID).Scan(&one); err != nil {
+		return err
+	}
+	var live bool
+	if err := tx.QueryRow(ctx, `
+		select exists (
+			select 1 from break_glass_grants
+			where user_id = $1 and revoked_at is null and expires_at > $2)`,
+		g.UserID, g.RequestedAt).Scan(&live); err != nil {
+		return err
+	}
+	if live {
+		return ErrBreakGlassActive
+	}
+	if _, err := tx.Exec(ctx, `
+		insert into break_glass_grants
+			(tenant_id, id, user_id, reason, requested_at, expires_at, client_ip)
+		values ($1, $2, $3, $4, $5, $6, $7)`,
+		g.TenantID, g.ID, g.UserID, g.Reason, g.RequestedAt, g.ExpiresAt, g.ClientIP); err != nil {
+		return err
+	}
+	audit.TenantID = g.TenantID
+	_, err := db.AppendAuditTx(ctx, tx, audit)
+	return err
+}
+
 // ActivateBreakGlass inserts a grant and its audit row in ONE transaction.
 //
 // "One live grant per user" is enforced here, not by an index: the user row is
@@ -64,31 +98,7 @@ func scanBreakGlass(row pgx.Row) (BreakGlassGrant, error) {
 // sees the first and gets ErrBreakGlassActive.
 func (db *DB) ActivateBreakGlass(ctx context.Context, g BreakGlassGrant, audit AuditEntry) error {
 	err := db.InTenant(ctx, g.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var one int
-		if err := tx.QueryRow(ctx, `select 1 from users where id = $1 for update`, g.UserID).Scan(&one); err != nil {
-			return err
-		}
-		var live bool
-		if err := tx.QueryRow(ctx, `
-			select exists (
-				select 1 from break_glass_grants
-				where user_id = $1 and revoked_at is null and expires_at > $2)`,
-			g.UserID, g.RequestedAt).Scan(&live); err != nil {
-			return err
-		}
-		if live {
-			return ErrBreakGlassActive
-		}
-		if _, err := tx.Exec(ctx, `
-			insert into break_glass_grants
-				(tenant_id, id, user_id, reason, requested_at, expires_at, client_ip)
-			values ($1, $2, $3, $4, $5, $6, $7)`,
-			g.TenantID, g.ID, g.UserID, g.Reason, g.RequestedAt, g.ExpiresAt, g.ClientIP); err != nil {
-			return err
-		}
-		audit.TenantID = g.TenantID
-		_, err := db.AppendAuditTx(ctx, tx, audit)
-		return err
+		return db.ActivateBreakGlassTx(ctx, tx, g, audit)
 	})
 	if errors.Is(err, ErrBreakGlassActive) {
 		return err

@@ -792,7 +792,13 @@ export type ChangeAction =
   | "billing.change"
   | "bundle.publish"
   | "agent.secrets.rotate"
-  | "patch.expedite";
+  | "patch.expedite"
+  /**
+   * Queued while the owner's two-person break-glass rule is on
+   * (sign-in settings, 0131): the elevation takes effect only when a
+   * different, step-up-proven owner or admin approves it.
+   */
+  | "breakglass.activate";
 
 export type ChangeApprovalMode = "direct" | "two_person";
 
@@ -835,6 +841,20 @@ export interface BreakGlassGrant {
   /** "expired" when the sweep ended it, "" while live. */
   end_reason?: string;
   client_ip?: string;
+}
+
+/**
+ * The answer when the owner's two-person break-glass rule is on: nothing was
+ * elevated. The request is a pending change approval
+ * ("breakglass.activate"), and it takes effect only when a different,
+ * step-up-proven owner or admin approves it in Change approvals.
+ */
+export interface QueuedBreakGlass {
+  queued: true;
+  change_approval: Pick<
+    ChangeApproval,
+    "id" | "status" | "expires_at" | "requested_by_email"
+  >;
 }
 
 export interface BundleSummary {
@@ -3579,8 +3599,14 @@ export const api = {
       (r) => r.grants ?? [],
     ),
 
+  /**
+   * Requests a break-glass elevation. With the owner's two-person rule on
+   * the answer is the queued approval, not a grant: `queued: true` and a
+   * `change_approval` waiting for a second person. The 202 is a success,
+   * not an error, so a queued answer must not throw.
+   */
   breakGlassRequest: (reason: string, minutes: number) =>
-    request<BreakGlassGrant>("/api/v1/break-glass", {
+    request<BreakGlassGrant | QueuedBreakGlass>("/api/v1/break-glass", {
       method: "POST",
       body: JSON.stringify({ reason, minutes }),
     }),

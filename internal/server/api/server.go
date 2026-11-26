@@ -500,6 +500,7 @@ func New(db *store.DB, opt Options) *Server {
 		})
 	}
 	s.elevation = s.breakglass
+	s.registerBreakGlassExecutor()
 	s.webauthn = newWebAuthn(opt.ConsoleURL)
 	s.samlSP = samlsp.New(db, opt.Sealer, opt.ConsoleURL, nil)
 	s.platformAdminToken = opt.PlatformAdminToken
