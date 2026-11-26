@@ -19,6 +19,11 @@ import { humanize, relativeTime, sentence, severityTone } from "../lib/format";
 import { gatedReasonProblem, isPendingChange } from "../lib/changeApprovals";
 import { useAsync } from "../lib/useAsync";
 import { saveText } from "../lib/reportPacks";
+import {
+  erasureKeptSummary,
+  LEGAL_HOLD_ERASURE,
+  LEGAL_HOLD_ERASURE_KEPT,
+} from "../lib/legalHold";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
@@ -690,7 +695,13 @@ function DataSubjectRequests() {
 
       {error ? <Notice>{error}</Notice> : null}
 
-      {erasure ? (
+      {erasure?.erased.withheld ? (
+        <Notice tone="warning">
+          {LEGAL_HOLD_ERASURE_KEPT}{" "}
+          {erasureKeptSummary(erasure.erased.withheld)} The request is recorded
+          beside the audit log.
+        </Notice>
+      ) : erasure ? (
         <Notice tone="success">
           Erased {erasure.identifier}: {erasure.erased.events} event(s),{" "}
           {erasure.erased.incidents} incident(s),{" "}
@@ -748,7 +759,11 @@ function DataSubjectRequests() {
                     <td>Earlier erasures</td>
                     <td>
                       {result.erasures
-                        .map((e) => relativeTime(e.erased_at))
+                        .map((e) =>
+                          e.withheld
+                            ? `${relativeTime(e.erased_at)} (${erasureKeptSummary(e.withheld)})`
+                            : relativeTime(e.erased_at),
+                        )
                         .join(", ")}
                     </td>
                   </tr>
@@ -797,7 +812,7 @@ function DataSubjectRequests() {
                 incident(s), {result.incident_notes.length} incident note(s),
                 and {result.approval_requests.length} approval request(s) in
                 this tenant. It cannot be undone. The audit log itself is never
-                touched — see the coverage note above.
+                touched — see the coverage note above. {LEGAL_HOLD_ERASURE}
               </Notice>
               <div className="field" style={{ marginTop: 8 }}>
                 <label htmlFor="erase-confirm">
