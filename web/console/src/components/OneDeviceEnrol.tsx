@@ -319,7 +319,7 @@ export function OneDeviceEnrol({
               >
                 <IconTile
                   tone={c.id}
-                  className={ok ? undefined : "bg-muted text-muted-foreground"}
+                  className={ok ? undefined : "bg-muted text-foreground-secondary"}
                 >
                   <OsMark os={c.id} />
                 </IconTile>
