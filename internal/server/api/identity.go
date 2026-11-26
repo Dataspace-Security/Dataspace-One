@@ -379,14 +379,14 @@ func mfaPolicyRank(policy string) int {
 //     admins -> off, all -> off);
 //   - accept_idp_mfa goes from false to true, so an identity provider's say-so
 //     stands in for our own second factor;
-//   - the IP allow-list lets in an address it did not (allowListWidened).
-//
-// The idle timeout is not a sign-in rule in this sense: it decides how long
-// a session that already signed in lasts, not who may sign in.
+//   - the IP allow-list lets in an address it did not (allowListWidened);
+//   - the idle timeout gets longer, so an unattended session stays signed
+//     in for longer before it has to sign in again.
 func signInWeakened(before, next store.IdentitySettings) bool {
 	return mfaPolicyRank(next.MFARequired) < mfaPolicyRank(before.MFARequired) ||
 		(next.AcceptIdPMFA && !before.AcceptIdPMFA) ||
-		allowListWidened(before.IPAllowlist, next.IPAllowlist)
+		allowListWidened(before.IPAllowlist, next.IPAllowlist) ||
+		next.IdleTimeoutMinutes > before.IdleTimeoutMinutes
 }
 
 // allowListWidened reports whether next admits an address before did not.
