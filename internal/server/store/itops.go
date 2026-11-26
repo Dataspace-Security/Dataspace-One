@@ -523,16 +523,21 @@ type FileRetrieval struct {
 	SHA256           string     `json:"sha256,omitempty"`
 	UploadedAt       *time.Time `json:"uploaded_at,omitempty"`
 	Error            string     `json:"error,omitempty"`
-	EmployeeNotified bool       `json:"employee_notified"`
-	CommandID        *uuid.UUID `json:"-"`
-	Downloads        int        `json:"downloads"`
+	// EmployeeNotified is what the analyst asked for at request time.
+	EmployeeNotified bool `json:"employee_notified"`
+	// AgentNotified is what the agent reported it did: true when a desktop
+	// notice was shown to the person, false when it could not (no notifier
+	// on that OS, or none was asked for), nil until the agent has answered.
+	AgentNotified *bool      `json:"agent_notified"`
+	CommandID     *uuid.UUID `json:"-"`
+	Downloads     int        `json:"downloads"`
 }
 
 const retrievalColumns = `
 	f.id, f.incident_id, f.event_id, f.device_id, coalesce(d.hostname, ''), f.path, f.reason,
 	case when f.status in ('requested', 'uploaded') and f.expires_at <= now() then 'expired' else f.status end,
 	f.requested_by, coalesce(u.email, ''), f.requested_at, f.expires_at, f.max_bytes, f.size_bytes,
-	coalesce(f.sha256, ''), f.uploaded_at, coalesce(f.error, ''), f.employee_notified, f.command_id, f.downloads`
+	coalesce(f.sha256, ''), f.uploaded_at, coalesce(f.error, ''), f.employee_notified, f.agent_notified, f.command_id, f.downloads`
 
 const retrievalFrom = `
 	from file_retrievals f
@@ -543,7 +548,7 @@ func scanRetrieval(row pgx.Row) (FileRetrieval, error) {
 	var f FileRetrieval
 	err := row.Scan(&f.ID, &f.IncidentID, &f.EventID, &f.DeviceID, &f.Hostname, &f.Path, &f.Reason, &f.Status,
 		&f.RequestedBy, &f.RequestedByEmail, &f.RequestedAt, &f.ExpiresAt, &f.MaxBytes, &f.SizeBytes,
-		&f.SHA256, &f.UploadedAt, &f.Error, &f.EmployeeNotified, &f.CommandID, &f.Downloads)
+		&f.SHA256, &f.UploadedAt, &f.Error, &f.EmployeeNotified, &f.AgentNotified, &f.CommandID, &f.Downloads)
 	return f, err
 }
 
@@ -749,6 +754,25 @@ func (db *DB) CompleteRetrieval(ctx context.Context, tenantID, deviceID, id uuid
 		return FileRetrieval{}, fmt.Errorf("store: complete retrieval: %w", err)
 	}
 	return out, nil
+}
+
+// RecordRetrievalNotified stores what the agent reported about telling the
+// person at the device, on the retrieval its command asked for. False when no
+// retrieval matches the command.
+func (db *DB) RecordRetrievalNotified(ctx context.Context, tenantID, deviceID, commandID uuid.UUID, notified bool) (bool, error) {
+	var ok bool
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update file_retrievals set agent_notified = $4
+			where tenant_id = $1 and device_id = $2 and command_id = $3`,
+			tenantID, deviceID, commandID, notified)
+		ok = err == nil && tag.RowsAffected() > 0
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("store: record retrieval notified: %w", err)
+	}
+	return ok, nil
 }
 
 // FailRetrievalByCommand marks the retrieval a failed command asked for, with

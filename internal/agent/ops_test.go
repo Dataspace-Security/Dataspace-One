@@ -176,6 +176,22 @@ func TestRetrieveRefusedWhileSwitchedOff(t *testing.T) {
 // This is the round-trip of the server's attach: the server signs under the
 // tenant's active bundle signing key, the agent verifies under the one it
 // pinned at enrolment.
+// A retrieval reports Notified only when a desktop notifier exists to show the
+// notice. Off Windows tellUser only writes the log, so the answer is false.
+func TestNotifiedIsFalseOffWindows(t *testing.T) {
+	defer func(prev string) { notifierOS = prev }(notifierOS)
+	for _, goos := range []string{"linux", "darwin", "freebsd"} {
+		notifierOS = goos
+		if hasDesktopNotifier() {
+			t.Errorf("%s reported a desktop notifier", goos)
+		}
+	}
+	notifierOS = "windows"
+	if !hasDesktopNotifier() {
+		t.Error("windows has the message box and must report a notifier")
+	}
+}
+
 func TestRetrieveFileGrantVerifies(t *testing.T) {
 	a, priv, _ := opsAgent(t)
 	// The evidence file is incident material on the device, not agent state:

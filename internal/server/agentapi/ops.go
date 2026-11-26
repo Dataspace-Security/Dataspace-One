@@ -300,6 +300,22 @@ func (s *Server) retrievalCommandFailed(ctx context.Context, device tenancy.Devi
 	}
 }
 
+// retrievalCommandAnswered keeps what the device says about telling the person
+// at it, on the retrieval its command was for. A command that is not a
+// retrieval's matches nothing and is left alone. Best effort.
+func (s *Server) retrievalCommandAnswered(ctx context.Context, device tenancy.Device, commandID uuid.UUID, result json.RawMessage) {
+	if s.itops == nil || len(result) == 0 {
+		return
+	}
+	var res protocol.RetrieveFileResult
+	if err := json.Unmarshal(result, &res); err != nil {
+		return
+	}
+	if _, err := s.db.RecordRetrievalNotified(ctx, device.TenantID, device.DeviceID, commandID, res.Notified); err != nil {
+		s.log.Warn("record retrieval notified", "err", err, "device_id", device.DeviceID)
+	}
+}
+
 var fimDay = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
 func (s *Server) handleFIMReport(w http.ResponseWriter, r *http.Request) {

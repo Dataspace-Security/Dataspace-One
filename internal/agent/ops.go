@@ -97,12 +97,21 @@ func agentServiceFiles() []string {
 	return nil
 }
 
+// notifierOS is the operating system the desktop-notifier check reads; a
+// variable so a test can stand in for another OS.
+var notifierOS = runtime.GOOS
+
+// hasDesktopNotifier says whether this OS has a way to show a notice to the
+// person at the device. Only Windows does (the patch prompter's message box);
+// on Linux and macOS tellUser only writes the log, so nobody is told.
+func hasDesktopNotifier() bool { return notifierOS == "windows" }
+
 // tellUser shows a notice to the person at the device. Windows has a
 // message box for it; elsewhere the agent has no user-facing surface, and
 // the notice goes to the log (isolation also writes its status file).
 func (a *Agent) tellUser(title, message string) {
 	a.log.Info("user notice", "title", title, "message", message)
-	if runtime.GOOS != "windows" {
+	if !hasDesktopNotifier() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
@@ -209,7 +218,9 @@ func (a *Agent) answerRetrieveFile(ctx context.Context, payload json.RawMessage)
 		}
 		go a.tellUser("A copy of a file was taken",
 			fmt.Sprintf("%s took a copy of %s for a security review.", org, filepath.Base(p.Path)))
-		res.Notified = true
+		// Notified is what happened, not what was asked: off Windows the
+		// notice only goes to the log, and nobody at the device saw it.
+		res.Notified = hasDesktopNotifier()
 	}
 	a.log.Info("file retrieved for an incident", "retrieval_id", p.RetrievalID, "size", res.Size)
 	body, err := json.Marshal(res)
