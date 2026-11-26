@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -235,6 +236,91 @@ func TestDSAREraseActuallyRemovesTheIdentifyingLink(t *testing.T) {
 	if len(exportBody.Events) != 0 || len(exportBody.Incidents) != 0 {
 		t.Errorf("export after erase still found %d events, %d incidents -- the identifying "+
 			"link was not actually removed", len(exportBody.Events), len(exportBody.Incidents))
+	}
+}
+
+// TestDSAREraseUnderALegalHoldKeepsTheDataAndSaysWhy: through the endpoint,
+// an erasure while a hold is in force erases nothing, the response and the
+// person's export say the data was kept because of a legal hold (never the
+// hold's reason), and a new request after release erases it.
+func TestDSAREraseUnderALegalHoldKeepsTheDataAndSaysWhy(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	identifier := "erase-" + uuid.NewString() + "@alpha.example"
+	seedSubjectEvent(t, f, f.tenantA, identifier)
+	if _, err := f.env.DB.SetLegalHold(ctx, f.tenantA.ID, uuid.Nil, "docket 7781"); err != nil {
+		t.Fatalf("set hold: %v", err)
+	}
+
+	type erasedBody struct {
+		Erased struct {
+			Events    int `json:"events"`
+			Incidents int `json:"incidents"`
+			Withheld  *struct {
+				Reason    string `json:"reason"`
+				Events    int    `json:"events"`
+				Incidents int    `json:"incidents"`
+				Note      string `json:"note"`
+			} `json:"withheld"`
+		} `json:"erased"`
+	}
+	erase := func() erasedBody {
+		t.Helper()
+		rec := f.postJSON(t, "/api/v1/dsar/erase", "token-a", map[string]any{"identifier": identifier})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("erase: status = %d, body %s", rec.Code, rec.Body)
+		}
+		if strings.Contains(rec.Body.String(), "docket") {
+			t.Errorf("the erase response carries the hold's reason: %s", rec.Body)
+		}
+		var body erasedBody
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode erase response: %v", err)
+		}
+		return body
+	}
+
+	held := erase()
+	if held.Erased.Events != 0 || held.Erased.Incidents != 0 {
+		t.Errorf("erased under a hold = %+v, want nothing", held.Erased)
+	}
+	if w := held.Erased.Withheld; w == nil || w.Reason != "legal_hold" || w.Events != 1 || w.Incidents != 1 ||
+		!strings.Contains(w.Note, "legal hold") {
+		t.Errorf("withheld = %+v, want 1 event and 1 incident kept for legal_hold", w)
+	}
+
+	exportRec := f.postJSON(t, "/api/v1/dsar/export", "token-a", map[string]any{"identifier": identifier})
+	if exportRec.Code != http.StatusOK {
+		t.Fatalf("export: status = %d, body %s", exportRec.Code, exportRec.Body)
+	}
+	var export struct {
+		Events  []json.RawMessage `json:"events"`
+		Summary struct {
+			Text string `json:"text"`
+		} `json:"summary"`
+	}
+	if err := json.Unmarshal(exportRec.Body.Bytes(), &export); err != nil {
+		t.Fatalf("decode export: %v", err)
+	}
+	if len(export.Events) != 1 {
+		t.Errorf("export under a hold found %d events, want the 1 kept", len(export.Events))
+	}
+	for _, want := range []string{"nothing was erased", "kept because of the legal hold", "1 policy event(s)",
+		"after the hold is released"} {
+		if !strings.Contains(export.Summary.Text, want) {
+			t.Errorf("export summary does not say %q:\n%s", want, export.Summary.Text)
+		}
+	}
+	if strings.Contains(exportRec.Body.String(), "docket") {
+		t.Error("the export carries the hold's reason")
+	}
+
+	if _, err := f.env.DB.ReleaseLegalHold(ctx, f.tenantA.ID); err != nil {
+		t.Fatal(err)
+	}
+	after := erase()
+	if after.Erased.Withheld != nil || after.Erased.Events != 1 || after.Erased.Incidents != 1 {
+		t.Errorf("erasure after release = %+v, want 1 event and 1 incident erased", after.Erased)
 	}
 }
 
