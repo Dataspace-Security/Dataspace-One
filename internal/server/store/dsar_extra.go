@@ -377,7 +377,7 @@ func (db *DB) findMailCheckEvents(ctx context.Context, tenantID uuid.UUID, ident
 		return fmt.Errorf("find mail check device: %w", err)
 	}
 	// Older events name the mailbox as their user; newer ones carry it as an
-	// unverified mailbox and no user (0125). Both are the person's address,
+	// unverified mailbox and no user (0129). Both are the person's address,
 	// so both are in the export.
 	for _, d := range devices {
 		device := d
