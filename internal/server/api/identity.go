@@ -247,6 +247,14 @@ type identitySettingsRequest struct {
 	// The owner recovery code and a break-glass fallback window stay open on
 	// purpose.
 	SsoRequired *bool `json:"sso_required"`
+	// BreakglassTwoPerson, when set, makes a break-glass activation wait for a
+	// second, different, step-up-proven owner or admin to approve it before
+	// anyone is elevated (0131's two-person rule; api/breakglass.go).
+	BreakglassTwoPerson *bool `json:"breakglass_two_person"`
+	// BreakglassMaxMinutes is the workspace's break-glass time-box: the longest
+	// a grant may last here, on both the direct and the two-person path (0131,
+	// 30..120, only ever shorter than 0084's two-hour ceiling).
+	BreakglassMaxMinutes int `json:"breakglass_max_minutes"`
 }
 
 // handlePutIdentitySettings saves the workspace's sign-in rules.
@@ -306,6 +314,16 @@ func (s *Server) handlePutIdentitySettings(w http.ResponseWriter, r *http.Reques
 	if req.SsoRequired != nil {
 		next.SSORequired = *req.SsoRequired
 	}
+	if req.BreakglassTwoPerson != nil {
+		next.BreakglassTwoPerson = *req.BreakglassTwoPerson
+	}
+	if req.BreakglassMaxMinutes != 0 {
+		if req.BreakglassMaxMinutes < 30 || req.BreakglassMaxMinutes > 120 {
+			writeError(w, r, http.StatusBadRequest, "breakglass_max_minutes must be between 30 and 120")
+			return
+		}
+		next.BreakglassMaxMinutes = req.BreakglassMaxMinutes
+	}
 	untrustedPeer := s.untrustedForwardedPeer(r)
 	if req.IPAllowlist != nil {
 		list, err := normalizeAllowlist(req.IPAllowlist)
@@ -352,11 +370,15 @@ func (s *Server) handlePutIdentitySettings(w http.ResponseWriter, r *http.Reques
 			"mfa_required": before.MFARequired, "accept_idp_mfa": before.AcceptIdPMFA,
 			"idle_timeout_minutes": before.IdleTimeoutMinutes, "ip_allowlist": before.IPAllowlist,
 			"sso_required": before.SSORequired,
+			"breakglass_two_person": before.BreakglassTwoPerson,
+			"breakglass_max_minutes": before.BreakglassMaxMinutes,
 		},
 		"after": map[string]any{
 			"mfa_required": next.MFARequired, "accept_idp_mfa": next.AcceptIdPMFA,
 			"idle_timeout_minutes": next.IdleTimeoutMinutes, "ip_allowlist": next.IPAllowlist,
 			"sso_required": next.SSORequired,
+			"breakglass_two_person": next.BreakglassTwoPerson,
+			"breakglass_max_minutes": next.BreakglassMaxMinutes,
 		},
 	})
 	saved, err := s.db.IdentitySettingsFor(r.Context(), p.TenantID)
@@ -383,7 +405,8 @@ func mfaPolicyRank(policy string) int {
 	return 0
 }
 
-// signInWeakened reports whether saving next over before loosens sign-in:
+// signInWeakened reports whether saving next over before loosens sign-in or
+// the break-glass controls the owner set on the same page:
 //
 //   - mfa_required asks fewer roles for a second factor (all -> admins,
 //     admins -> off, all -> off);
@@ -395,13 +418,22 @@ func mfaPolicyRank(policy string) int {
 //   - sso_required goes from true to false: the emailed one-time code,
 //     which was refused, becomes usable again -- the third sign-in path
 //     that bypasses the identity provider and its MFA (ssoRequiredRefused
-//     in otp.go). Turning it on tightens sign-in and asks for nothing.
+//     in otp.go). Turning it on tightens sign-in and asks for nothing;
+//   - breakglass_two_person goes from true to false: a break-glass
+//     elevation, which waited for a second person, takes effect at once
+//     again (0131's two-person rule; api/breakglass.go). Turning it on
+//     tightens and asks for nothing;
+//   - breakglass_max_minutes gets longer: a longer elevation window
+//     (0131's time-box; only ever shortening, so a lower value asks for
+//     nothing).
 func signInWeakened(before, next store.IdentitySettings) bool {
 	return mfaPolicyRank(next.MFARequired) < mfaPolicyRank(before.MFARequired) ||
 		(next.AcceptIdPMFA && !before.AcceptIdPMFA) ||
 		allowListWidened(before.IPAllowlist, next.IPAllowlist) ||
 		next.IdleTimeoutMinutes > before.IdleTimeoutMinutes ||
-		(before.SSORequired && !next.SSORequired)
+		(before.SSORequired && !next.SSORequired) ||
+		(before.BreakglassTwoPerson && !next.BreakglassTwoPerson) ||
+		next.BreakglassMaxMinutes > before.BreakglassMaxMinutes
 }
 
 // allowListWidened reports whether next admits an address before did not.

@@ -6,6 +6,7 @@ import {
   DEFAULT_MINUTES,
   expiryLine,
   grantState,
+  isQueuedBreakGlass,
   mayRevoke,
   reasonProblem,
 } from "../lib/breakGlass";
@@ -16,9 +17,8 @@ import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
 
-/** breakglass.Activate and Revoke: no approver, owners told both times. */
 export const REQUEST_ELEVATION_HINT =
-  "Gives you the elevated permissions at once, with no approver, until the time you pick runs out, and every owner is notified.";
+  "Gives you the elevated permissions at once, with no approver, until the time you pick runs out, and every owner is notified. If the owner has turned on the two-person rule, the request is queued instead: a different, step-up-proven owner or admin approves it, and they are told the moment you ask.";
 export const END_GRANT_HINT =
   "Asks why, then takes the elevated permissions away from this holder at once, and every owner is notified that it ended.";
 
@@ -81,11 +81,22 @@ export function BreakGlass({
     setBusy(true);
     setMessage(undefined);
     try {
-      const g = await api.breakGlassRequest(reason.trim(), minutes);
-      setMessage({
-        tone: "success",
-        text: `Elevated until ${absoluteTime(g.expires_at)}. The owners were told, and the audit log says so; the grant ends on its own.`,
-      });
+      const r = await api.breakGlassRequest(reason.trim(), minutes);
+      if (isQueuedBreakGlass(r)) {
+        setMessage({
+          tone: "success",
+          text:
+            `Queued: your elevation takes effect only when a different, ` +
+            `step-up-proven owner or admin approves it in Change approvals; ` +
+            `they were told, and the request stays approvable until ` +
+            `${absoluteTime(r.change_approval.expires_at)}.`,
+        });
+      } else {
+        setMessage({
+          tone: "success",
+          text: `Elevated until ${absoluteTime(r.expires_at)}. The owners were told, and the audit log says so; the grant ends on its own.`,
+        });
+      }
       setReason("");
       setMinutes(DEFAULT_MINUTES);
       grants.reload();

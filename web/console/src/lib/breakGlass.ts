@@ -1,4 +1,19 @@
-import type { BreakGlassGrant } from "./api";
+import type { BreakGlassGrant, QueuedBreakGlass } from "./api";
+
+/**
+ * Whether a break-glass request came back as a queued approval (the owner's
+ * two-person rule is on: nothing elevated yet, a second person has to
+ * approve) rather than a live grant.
+ */
+export function isQueuedBreakGlass(
+  r: BreakGlassGrant | QueuedBreakGlass,
+): r is QueuedBreakGlass {
+  return (
+    typeof r === "object" &&
+    r !== null &&
+    (r as { queued?: unknown }).queued === true
+  );
+}
 
 /**
  * The Break-glass page's rules, as plain functions.
