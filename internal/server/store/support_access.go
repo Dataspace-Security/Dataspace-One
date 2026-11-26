@@ -71,8 +71,10 @@ func readSupportAccess(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, out *
 }
 
 // GrantSupportAccess lets support in from now for d (at most
-// MaxSupportGrant), replacing any earlier grant. It also clears the upgrade
-// notice: an owner who granted access has seen that it needs granting.
+// MaxSupportGrant), replacing any earlier grant. Replacing a live grant keeps
+// its support sessions; a grant after none was live ends any left on file.
+// It also clears the upgrade notice: an owner who granted access has seen
+// that it needs granting.
 func (db *DB) GrantSupportAccess(ctx context.Context, tenantID, by uuid.UUID, d time.Duration, reason string, now time.Time) (SupportAccess, error) {
 	if d <= 0 || d > MaxSupportGrant {
 		return SupportAccess{}, fmt.Errorf("store: grant support access: duration %v out of range", d)
@@ -80,6 +82,22 @@ func (db *DB) GrantSupportAccess(ctx context.Context, tenantID, by uuid.UUID, d 
 	now = now.UTC().Truncate(time.Microsecond)
 	var out SupportAccess
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// A session belongs to the grant it was issued under. When no grant
+		// is live, end any support session still on file, so a new grant
+		// lets support in afresh rather than reviving an old session.
+		var live bool
+		if err := tx.QueryRow(ctx, `
+			select exists (select 1 from tenant_support_access
+			               where tenant_id = $1 and granted_at is not null
+			                 and revoked_at is null and expires_at > $2)`,
+			tenantID, now).Scan(&live); err != nil {
+			return err
+		}
+		if !live {
+			if _, err := endSupportSessions(ctx, tx, tenantID, now); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `
 			insert into tenant_support_access (tenant_id, granted_at, granted_by, expires_at, reason)
 			values ($1, $2, $3, $4, $5)
