@@ -295,6 +295,10 @@ func TestARetrievedFileIsTakenOnlyFromItsDeviceWithinItsCapSealed(t *testing.T) 
 	// happened, whatever was asked: true and false both survive, and a
 	// retrieval nobody has answered stays null.
 	for _, told := range []bool{false, true} {
+		reason := ""
+		if !told {
+			reason = "locked"
+		}
 		r3, err := f.env.DB.CreateRetrieval(t.Context(), f.tenant.ID, store.NewRetrieval{
 			IncidentID: *res.IncidentID, EventID: res.EventUUID, DeviceID: device, Path: "/home/asha/customers.csv",
 			Reason: "Confirm the content", RequestedBy: owner.ID, ExpiresAt: time.Now().Add(24 * time.Hour), MaxBytes: 64,
@@ -313,12 +317,13 @@ func TestARetrievedFileIsTakenOnlyFromItsDeviceWithinItsCapSealed(t *testing.T) 
 		if err := f.env.DB.SetRetrievalCommand(t.Context(), f.tenant.ID, r3.ID, c3.ID); err != nil {
 			t.Fatal(err)
 		}
-		body, _ := json.Marshal(protocol.RetrieveFileResult{Size: 3, SHA256: hexSum, Notified: told})
+		body, _ := json.Marshal(protocol.RetrieveFileResult{Size: 3, SHA256: hexSum, Notified: told, NotifyReason: reason})
 		if resp := f.postCommandResult(t, cert, c3.ID.String(), protocol.CommandResult{Result: body}); resp.StatusCode != http.StatusNoContent {
 			t.Fatalf("command result = %d", resp.StatusCode)
 		}
 		got3, err := f.env.DB.GetRetrieval(t.Context(), f.tenant.ID, r3.ID)
-		if err != nil || got3.AgentNotified == nil || *got3.AgentNotified != told || !got3.EmployeeNotified {
+		if err != nil || got3.AgentNotified == nil || *got3.AgentNotified != told || !got3.EmployeeNotified ||
+			(told && got3.NotifyReason != nil) || (!told && (got3.NotifyReason == nil || *got3.NotifyReason != reason)) {
 			t.Errorf("told=%v: stored %+v %v", told, got3, err)
 		}
 	}

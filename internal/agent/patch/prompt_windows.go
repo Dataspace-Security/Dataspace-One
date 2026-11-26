@@ -117,6 +117,88 @@ func wtsAsk(p Prompt) (Choice, error) {
 	return choiceFromResponse(response, p.CanDefer), nil
 }
 
+var (
+	procWTSQuerySessionInformationW = modWtsapi32.NewProc("WTSQuerySessionInformationW")
+	procWTSFreeMemory               = modWtsapi32.NewProc("WTSFreeMemory")
+)
+
+const (
+	wtsUserName      = 5  // WTS_INFO_CLASS WTSUserName
+	wtsSessionInfoEx = 25 // WTSSessionInfoEx
+	// WTS_SESSIONSTATE_LOCK in WTSINFOEX_LEVEL1.SessionFlags.
+	wtsSessionLocked = 0
+)
+
+// wtsQuery returns the buffer WTSQuerySessionInformationW filled for the
+// session, or nil. The caller must free it with wtsFree.
+func wtsQuery(session uintptr, class uintptr) (unsafe.Pointer, uint32) {
+	var buf unsafe.Pointer
+	var n uint32
+	ret, _, _ := procWTSQuerySessionInformationW.Call(wtsCurrentServerHandle, session, class,
+		uintptr(unsafe.Pointer(&buf)), uintptr(unsafe.Pointer(&n)))
+	if ret == 0 {
+		return nil, 0
+	}
+	return buf, n
+}
+
+func wtsFree(p unsafe.Pointer) { procWTSFreeMemory.Call(uintptr(p)) }
+
+// showNoticePlatform sends the notice with bWait=FALSE: a successful return
+// means WTSSendMessageW handed it to the target session, which is what counts
+// as shown. It is never read as "the person read it". A session with no one
+// signed in, or a locked screen, is reported as such instead of sending.
+func showNoticePlatform(titleText, messageText string) NoticeReason {
+	if procWTSGetActiveConsoleSessionI.Find() != nil || procWTSSendMessageW.Find() != nil ||
+		procWTSQuerySessionInformationW.Find() != nil || procWTSFreeMemory.Find() != nil {
+		return NoticeFailed
+	}
+	session, _, _ := procWTSGetActiveConsoleSessionI.Call()
+	if uint32(session) == noActiveSession {
+		return NoticeNoSession
+	}
+	buf, _ := wtsQuery(session, wtsUserName)
+	if buf == nil {
+		return NoticeNoSession
+	}
+	signedOut := *(*uint16)(buf) == 0
+	wtsFree(buf)
+	if signedOut {
+		return NoticeNoSession
+	}
+	// WTSINFOEXW: Level, then WTSINFOEX_LEVEL1_W {SessionId, SessionState,
+	// SessionFlags, ...}, so SessionFlags is the fourth 32-bit word.
+	if buf, n := wtsQuery(session, wtsSessionInfoEx); buf != nil {
+		locked := n >= 16 && *(*int32)(unsafe.Add(buf, 12)) == wtsSessionLocked
+		wtsFree(buf)
+		if locked {
+			return NoticeLocked
+		}
+	}
+	title, err := syscall.UTF16FromString(titleText)
+	if err != nil {
+		return NoticeFailed
+	}
+	msg, err := syscall.UTF16FromString(messageText)
+	if err != nil {
+		return NoticeFailed
+	}
+	var response uint32
+	ret, _, _ := procWTSSendMessageW.Call(
+		uintptr(wtsCurrentServerHandle), session,
+		uintptr(unsafe.Pointer(&title[0])), uintptr((len(title)-1)*2),
+		uintptr(unsafe.Pointer(&msg[0])), uintptr((len(msg)-1)*2),
+		uintptr(mbOK|mbIconInformation|mbSetForeground),
+		600, // seconds the box stays up
+		uintptr(unsafe.Pointer(&response)),
+		0, // bWait=FALSE: return once the message is delivered
+	)
+	if ret == 0 {
+		return NoticeFailed
+	}
+	return NoticeShown
+}
+
 // choiceFromResponse maps the dialog's response code. Anything but an explicit
 // Yes or No (a timeout, an async return, a closed session) is NoAnswer.
 func choiceFromResponse(resp uint32, canDefer bool) Choice {

@@ -528,16 +528,19 @@ type FileRetrieval struct {
 	// AgentNotified is what the agent reported it did: true when a desktop
 	// notice was shown to the person, false when it could not (no notifier
 	// on that OS, or none was asked for), nil until the agent has answered.
-	AgentNotified *bool      `json:"agent_notified"`
-	CommandID     *uuid.UUID `json:"-"`
-	Downloads     int        `json:"downloads"`
+	AgentNotified *bool `json:"agent_notified"`
+	// NotifyReason is why the agent showed no notice: one of the
+	// NoticeReasons, nil when one was shown or none was asked for.
+	NotifyReason *string    `json:"notify_reason"`
+	CommandID    *uuid.UUID `json:"-"`
+	Downloads    int        `json:"downloads"`
 }
 
 const retrievalColumns = `
 	f.id, f.incident_id, f.event_id, f.device_id, coalesce(d.hostname, ''), f.path, f.reason,
 	case when f.status in ('requested', 'uploaded') and f.expires_at <= now() then 'expired' else f.status end,
 	f.requested_by, coalesce(u.email, ''), f.requested_at, f.expires_at, f.max_bytes, f.size_bytes,
-	coalesce(f.sha256, ''), f.uploaded_at, coalesce(f.error, ''), f.employee_notified, f.agent_notified, f.command_id, f.downloads`
+	coalesce(f.sha256, ''), f.uploaded_at, coalesce(f.error, ''), f.employee_notified, f.agent_notified, f.notify_reason, f.command_id, f.downloads`
 
 const retrievalFrom = `
 	from file_retrievals f
@@ -548,7 +551,7 @@ func scanRetrieval(row pgx.Row) (FileRetrieval, error) {
 	var f FileRetrieval
 	err := row.Scan(&f.ID, &f.IncidentID, &f.EventID, &f.DeviceID, &f.Hostname, &f.Path, &f.Reason, &f.Status,
 		&f.RequestedBy, &f.RequestedByEmail, &f.RequestedAt, &f.ExpiresAt, &f.MaxBytes, &f.SizeBytes,
-		&f.SHA256, &f.UploadedAt, &f.Error, &f.EmployeeNotified, &f.AgentNotified, &f.CommandID, &f.Downloads)
+		&f.SHA256, &f.UploadedAt, &f.Error, &f.EmployeeNotified, &f.AgentNotified, &f.NotifyReason, &f.CommandID, &f.Downloads)
 	return f, err
 }
 
@@ -756,16 +759,31 @@ func (db *DB) CompleteRetrieval(ctx context.Context, tenantID, deviceID, id uuid
 	return out, nil
 }
 
+// validNoticeReason reports whether r is a reason the agent may give for
+// showing no notice; anything else is stored as "failed".
+func validNoticeReason(r string) bool {
+	switch r {
+	case "no_session", "locked", "failed", "timeout", "no_notifier":
+		return true
+	}
+	return false
+}
+
 // RecordRetrievalNotified stores what the agent reported about telling the
 // person at the device, on the retrieval its command asked for. False when no
 // retrieval matches the command.
-func (db *DB) RecordRetrievalNotified(ctx context.Context, tenantID, deviceID, commandID uuid.UUID, notified bool) (bool, error) {
+func (db *DB) RecordRetrievalNotified(ctx context.Context, tenantID, deviceID, commandID uuid.UUID, notified bool, reason string) (bool, error) {
+	if notified {
+		reason = ""
+	} else if !validNoticeReason(reason) {
+		reason = "failed"
+	}
 	var ok bool
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
-			update file_retrievals set agent_notified = $4
+			update file_retrievals set agent_notified = $4, notify_reason = nullif($5, '')
 			where tenant_id = $1 and device_id = $2 and command_id = $3`,
-			tenantID, deviceID, commandID, notified)
+			tenantID, deviceID, commandID, notified, reason)
 		ok = err == nil && tag.RowsAffected() > 0
 		return err
 	})
