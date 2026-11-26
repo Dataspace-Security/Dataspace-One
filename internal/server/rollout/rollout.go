@@ -360,8 +360,16 @@ func (s *Service) assess(ctx context.Context, r store.Rollout) (Assessment, erro
 	// floor above is the evidence available, so take it.
 	if health.OnVersion < MinReportingDevices {
 		a.Promote = true
-		a.Reason = fmt.Sprintf("only %d device(s) on this version — too few to judge, promoting on soak time alone",
-			health.OnVersion)
+		if r.Speed == SpeedEmergency {
+			a.Reason = fmt.Sprintf("only %d device(s) on this version — too few to judge, promoting on soak time alone (emergency rollout)",
+				health.OnVersion)
+		} else {
+			// Reached only with the floor met on THIS version (also after an
+			// override refresh, which re-signs under a new version), so it is
+			// never soak time alone.
+			a.Reason = fmt.Sprintf("only %d device(s) on this version — too few to judge; the reporting floor of %d on this bundle is met",
+				health.OnVersion, floor)
+		}
 		return a, nil
 	}
 
