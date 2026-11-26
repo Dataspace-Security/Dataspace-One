@@ -588,6 +588,123 @@ func TestPlatformClearsAnAllowListThatLockedTheWorkspaceOut(t *testing.T) {
 	}
 }
 
+// --- Weakening sign-in asks for step-up -------------------------------------------
+
+// both merges two header sets for idReq.
+func both(a, b map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range a {
+		out[k] = v
+	}
+	for k, v := range b {
+		out[k] = v
+	}
+	return out
+}
+
+func TestWeakeningSignInAsksForStepUp(t *testing.T) {
+	f := newFixture(t)
+	office := from("198.51.100.9")
+	cookie := f.signIn(t, "token-a")
+	secret, step := f.enrolTOTP(t, cookie)
+	put := func(body map[string]any, hdr map[string]string) *httptest.ResponseRecorder {
+		return f.idReq(t, http.MethodPut, "/api/v1/security/identity", cookie, body, both(office, hdr))
+	}
+	settings := func() string {
+		rec := f.idReq(t, http.MethodGet, "/api/v1/security/identity", cookie, nil, office)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET = %d %s", rec.Code, rec.Body)
+		}
+		got := decode(t, rec.Body)
+		b, _ := json.Marshal([]any{got["mfa_required"], got["accept_idp_mfa"], got["ip_allowlist"]})
+		return string(b)
+	}
+
+	// Tightening never asks, even with no reason given.
+	// In order: each builds on the one before.
+	for _, c := range []struct {
+		name string
+		body map[string]any
+	}{
+		{"mfa off -> admins", map[string]any{"mfa_required": "admins"}},
+		{"mfa admins -> all", map[string]any{"mfa_required": "all"}},
+		{"stop accepting the IdP's MFA", map[string]any{"accept_idp_mfa": false}},
+		{"a list where there was none", map[string]any{"ip_allowlist": []string{"198.51.100.0/24", "203.0.113.0/24"}}},
+		{"dropping an entry", map[string]any{"ip_allowlist": []string{"198.51.100.0/24"}}},
+	} {
+		if rec := put(c.body, nil); rec.Code != http.StatusOK {
+			t.Fatalf("%s = %d %s", c.name, rec.Code, rec.Body)
+		}
+	}
+	tightened := settings()
+
+	// Age the proof past the window: each weakening is refused, and
+	// nothing is saved.
+	if _, err := f.env.AdminConn(t).Exec(context.Background(),
+		`update sessions set mfa_at = now() - interval '6 minutes' where token_hash = $1`,
+		store.HashSessionToken(cookie.Value)); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]map[string]any{
+		"mfa all -> admins":            {"mfa_required": "admins"},
+		"mfa all -> off":               {"mfa_required": "off"},
+		"accept the IdP's MFA":         {"accept_idp_mfa": true},
+		"adding an entry":              {"ip_allowlist": []string{"198.51.100.0/24", "192.0.2.0/24"}},
+		"a wider range":                {"ip_allowlist": []string{"198.51.0.0/16"}},
+		"clearing the list":            {"ip_allowlist": []string{}},
+		"a weakening among tightening": {"idle_timeout_minutes": 15, "ip_allowlist": []string{}},
+	} {
+		rec := put(body, reason(goodReason))
+		got := decode(t, rec.Body)
+		if rec.Code != http.StatusForbidden || got["code"] != "step_up_required" || got["factor_fresh"] != false ||
+			got["action"] != "identity.settings_weaken" {
+			t.Errorf("%s with a stale factor = %d %v, want 403 step_up_required", name, rec.Code, got)
+		}
+	}
+	if now := settings(); now != tightened {
+		t.Errorf("a refused weakening changed the settings: %s, was %s", now, tightened)
+	}
+	if n := len(f.auditDetails(t, "identity.settings")); n != 5 {
+		t.Errorf("identity.settings rows = %d, want only the five tightening saves", n)
+	}
+	// Narrowing further, and the idle timeout, still need nothing.
+	if rec := put(map[string]any{"ip_allowlist": []string{"198.51.100.0/25"}, "idle_timeout_minutes": 120}, nil); rec.Code != http.StatusOK {
+		t.Errorf("narrowing with a stale factor = %d %s", rec.Code, rec.Body)
+	}
+
+	// Prove the factor again: the weakening goes through, with the reason
+	// on the record.
+	rec := f.idReq(t, http.MethodPost, "/api/v1/me/mfa/verify", cookie,
+		map[string]string{"code": totp.HOTP(secret, uint64(step+1), 6)}, office)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("verify = %d %s", rec.Code, rec.Body)
+	}
+	if rec := put(map[string]any{"mfa_required": "off", "accept_idp_mfa": true, "ip_allowlist": []string{}}, nil); errorCode(t, rec) != "step_up_required" {
+		t.Errorf("a fresh factor without a reason = %d %s", rec.Code, rec.Body)
+	}
+	if rec := put(map[string]any{"mfa_required": "off", "accept_idp_mfa": true, "ip_allowlist": []string{}}, reason(goodReason)); rec.Code != http.StatusOK {
+		t.Fatalf("weakening with step-up = %d %s", rec.Code, rec.Body)
+	}
+	if got := settings(); got != `["off",true,[]]` {
+		t.Errorf("after the step-up save = %s", got)
+	}
+	d := f.auditDetails(t, "identity.settings")
+	if last := d[len(d)-1]; !strings.Contains(last, goodReason) || !strings.Contains(last, `"step_up"`) {
+		t.Errorf("identity.settings audit = %s, want the step-up on it", last)
+	}
+	if got := f.auditDetails(t, "stepup.authorise"); len(got) != 1 || !strings.Contains(got[0], "identity.settings_weaken") {
+		t.Errorf("stepup.authorise = %v", got)
+	}
+
+	// An API credential is not asked (requireStepUp): it has no factor.
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/security/identity", "token-a", map[string]any{"mfa_required": "all"}); rec.Code != http.StatusOK {
+		t.Fatalf("token tightening = %d", rec.Code)
+	}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/security/identity", "token-a", map[string]any{"mfa_required": "off"}); rec.Code != http.StatusOK {
+		t.Errorf("token weakening = %d %s", rec.Code, rec.Body)
+	}
+}
+
 // --- Idle timeout ---------------------------------------------------------------------
 
 func TestIdleTimeoutEndsTheSession(t *testing.T) {
