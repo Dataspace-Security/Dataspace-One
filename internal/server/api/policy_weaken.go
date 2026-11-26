@@ -163,6 +163,10 @@ func (m *matchRefs) collect(c policy.Condition) {
 // narrowing too and asks for step-up -- the cautious side to be wrong on.
 // Introducing a restriction a match did not have (a first channel, say) is
 // not detected.
+//
+// Known, accepted limit: raising a threshold (min_count, min_confidence)
+// or adding an AND condition also narrows a rule, but is not flagged as
+// weakening yet. To be revisited with the W5 tuning work.
 func matchNarrowing(before, next policy.Condition, unknown []string) []string {
 	var b, n matchRefs
 	b.collect(before)
