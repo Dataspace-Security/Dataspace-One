@@ -30,6 +30,15 @@ const (
 	// emergency deployment that skips the ring waits. A tenant can put it
 	// behind a second person.
 	ChangeActionPatchExpedite = "patch.expedite"
+	// ChangeActionBreakGlassActivate is a break-glass elevation that, because
+	// the owner turned on the workspace's two-person mode
+	// (tenant_identity_settings.breakglass_two_person, 0131), waits for a
+	// second, different, step-up-proven approver before it takes effect. It
+	// is not a change-approval *setting*: the mode lives on the identity
+	// settings, so an administrator's per-action list
+	// (change_approval_settings) never carries it and the 0131 migration
+	// widens only change_approvals.
+	ChangeActionBreakGlassActivate = "breakglass.activate"
 )
 
 // Approval modes.
@@ -53,7 +62,8 @@ func ChangeAction(a string) bool {
 	switch a {
 	case ChangeActionEnforcementDisable, ChangeActionRetention, ChangeActionBilling,
 		ChangeActionBundlePublish, ChangeActionAgentSecretsRotate,
-		ChangeActionScriptRunHigh, ChangeActionRemoteUnattended, ChangeActionPatchExpedite:
+		ChangeActionScriptRunHigh, ChangeActionRemoteUnattended, ChangeActionPatchExpedite,
+		ChangeActionBreakGlassActivate:
 		return true
 	}
 	return false
