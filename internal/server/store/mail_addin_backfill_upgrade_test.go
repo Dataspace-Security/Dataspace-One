@@ -36,8 +36,9 @@ func TestMailAddinEventsLoseTheClaimedUserOnUpgrade(t *testing.T) {
 	}{
 		{`insert into tenants (id, slug, name) values ($1,'alpha','Alpha'), ($2,'beta','Beta')`,
 			[]any{alpha, beta}},
-		{`insert into devices (id, tenant_id, machine_id, hostname, os, agent_version, retired_at)
-		  values ($1, $2, $3, $4, 'm365', 'outlook-addin', now() - interval '30 days')`,
+		{`insert into devices (id, tenant_id, machine_id, hostname, os, agent_version, retired_at, retirement_reason)
+		  values ($1, $2, $3, $4, 'm365', 'outlook-addin', now() - interval '30 days',
+			  'the mailbox device of the mail add-in, retired when the tenant decommissions it')`,
 			[]any{addin, alpha, store.MailAddinMachineID, store.MailAddinHostname}},
 		{`insert into devices (id, tenant_id, machine_id, hostname, os)
 		  values ($1, $2, 'LAPTOP-1', 'laptop-1.alpha.example', 'windows'),

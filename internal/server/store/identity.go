@@ -112,6 +112,13 @@ func (db *DB) PutIdentitySettings(ctx context.Context, tenantID, by uuid.UUID, s
 	if s.IPAllowlist == nil {
 		s.IPAllowlist = []string{}
 	}
+	// Zero means "unset" on the caller side (a partial IdentitySettings, as
+	// the identity tests' literals are): the table's CHECK (0131) will not
+	// hold a value outside 30..120, so an unset time-box stores its schema
+	// default, 120, rather than violating it.
+	if s.BreakglassMaxMinutes == 0 {
+		s.BreakglassMaxMinutes = 120
+	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			insert into tenant_identity_settings
