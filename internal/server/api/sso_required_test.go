@@ -138,6 +138,38 @@ func TestSSORequiredRefusesTheEmailCode(t *testing.T) {
 // (nothing asked); off reopens the email path that bypasses the identity
 // provider and its MFA, so it is a weakening of sign-in and owes the same
 // step-up the other weakening saves do (identity.settings_weaken).
+// TestSSORequiredNeedsAConfiguredIdP: with no identity provider at all, the
+// switch cannot be turned on -- it would refuse the email code and leave
+// nothing else to sign in with. The owner recovery code and the break-glass
+// window are back doors, not sign-in paths; a mis-configuration must stay
+// reversible, so turning it off is never refused.
+func TestSSORequiredNeedsAConfiguredIdP(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.ssoSession(t)
+
+	if rec := f.idReq(t, http.MethodPut, "/api/v1/security/identity", cookie,
+		map[string]any{"sso_required": true}, nil); rec.Code != http.StatusBadRequest ||
+		errorCode(t, rec) != "sso_required_no_idp" {
+		t.Fatalf("turning sso_required on with no IdP = %d %s, want 400 sso_required_no_idp", rec.Code, rec.Body)
+	}
+	if ssoRequiredSetting(t, f) {
+		t.Error("the setting was saved although no identity provider is configured")
+	}
+	if rec := f.idReq(t, http.MethodPut, "/api/v1/security/identity", cookie,
+		map[string]any{"sso_required": false}, nil); rec.Code != http.StatusOK {
+		t.Errorf("turning it off = %d %s, want 200", rec.Code, rec.Body)
+	}
+
+	// With an IdP on the workspace the same save goes through: the refusal
+	// is about the missing provider, not the switch.
+	f2, idp := samlFixture(t)
+	f2.samlOwnerSave(t, idp, nil)
+	if rec := f2.idReq(t, http.MethodPut, "/api/v1/security/identity", f2.ssoSession(t),
+		map[string]any{"sso_required": true}, nil); rec.Code != http.StatusOK {
+		t.Errorf("with SAML configured, turning it on = %d %s, want 200", rec.Code, rec.Body)
+	}
+}
+
 func TestTurningOffSSORequiredOwesStepUp(t *testing.T) {
 	f := newFixture(t)
 	cookie := f.ssoSession(t)
