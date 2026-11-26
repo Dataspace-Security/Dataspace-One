@@ -312,6 +312,29 @@ func (s *Server) handlePutIdentitySettings(w http.ResponseWriter, r *http.Reques
 		next.IdleTimeoutMinutes = req.IdleTimeoutMinutes
 	}
 	if req.SsoRequired != nil {
+		// Turning the rule ON with no identity provider configured would
+		// leave members no regular way in: the email code is refused and
+		// there is no SSO to fall back to. The owner recovery code and the
+		// break-glass window stay open, but that is a back door, not a
+		// sign-in path, so the save is refused and says what is missing.
+		// Turning it OFF is never refused: a mis-configuration is always
+		// reversible that way.
+		if *req.SsoRequired {
+			_, oidcErr := s.db.OIDCConfigByTenant(r.Context(), p.TenantID)
+			_, samlErr := s.db.SAMLConfigByTenant(r.Context(), p.TenantID)
+			if errors.Is(oidcErr, store.ErrNoOIDCConfig) && errors.Is(samlErr, store.ErrNoSAMLConfig) {
+				writeErrorCode(w, r, http.StatusBadRequest, "sso_required_no_idp",
+					"Single sign-on is not configured for this workspace: there is no "+
+						"identity provider to require. Configure one (OIDC or SAML) first.",
+					map[string]any{"sso_required": true})
+				return
+			}
+			if oidcErr != nil && !errors.Is(oidcErr, store.ErrNoOIDCConfig) ||
+				samlErr != nil && !errors.Is(samlErr, store.ErrNoSAMLConfig) {
+				s.fail(w, r, fmt.Errorf("read identity provider configuration: %v / %v", oidcErr, samlErr))
+				return
+			}
+		}
 		next.SSORequired = *req.SsoRequired
 	}
 	if req.BreakglassTwoPerson != nil {
