@@ -201,7 +201,11 @@ func (s *Server) handleImportPolicies(w http.ResponseWriter, r *http.Request) {
 	// step-up. One that only adds or strengthens is not asked. Checked after
 	// the plan is known valid and before anything is written, so a refusal
 	// changes nothing.
-	weakens := importWeakens(plan, req, current)
+	weakens, err := s.importWeakens(r.Context(), p.TenantID, plan, req, current)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if len(weakens) > 0 && !s.requireStepUp(w, r, p, "policy.import_weaken") {
 		return
 	}
@@ -295,12 +299,14 @@ func stageRank(stage string) int {
 //   - a delete (prune);
 //   - enabled turned off;
 //   - a weaker stage (enforce -> notify -> simulate);
-//   - a weaker verdict (policy.VerdictRank: block -> warn, say).
+//   - a weaker verdict (policy.VerdictRank: block -> warn, say);
+//   - a narrower match on a policy that is on (policyMatchWeakening, the
+//     check PUT /policies/{id} makes too).
 //
 // A create, an unchanged policy and a change in the stronger direction are
-// not listed. Nor is a change to what a rule matches: whether a different
-// condition catches more or less is not something a plan can tell.
-func importWeakens(plan policyCodePlan, req policyImportRequest, current map[string]store.PolicyAsCode) []string {
+// not listed.
+func (s *Server) importWeakens(ctx context.Context, tenantID uuid.UUID, plan policyCodePlan, req policyImportRequest,
+	current map[string]store.PolicyAsCode) ([]string, error) {
 	items := map[string]policyCodeItem{}
 	for _, item := range req.Policies {
 		items[strings.ToLower(strings.TrimSpace(item.Name))] = item
@@ -330,10 +336,16 @@ func importWeakens(plan policyCodePlan, req policyImportRequest, current map[str
 					out = append(out, fmt.Sprintf("%s: verdict %s -> %s", existing.Name,
 						have.Action.Verdict, item.Document.Action.Verdict))
 				}
+				narrowed, err := s.policyMatchWeakening(ctx, tenantID, existing.Name, existing.Enabled,
+					existing.Stage, existing.Document, item.Document.Match)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, narrowed...)
 			}
 		}
 	}
-	return out
+	return out, nil
 }
 
 // checkPolicyItem runs the checks the console's editor gets.
