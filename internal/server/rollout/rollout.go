@@ -654,6 +654,10 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 }
 
 // RingName is the operator-facing label for a ring.
+//
+// A name only: the 1/10/50% figures are cutoffs on a hash of the device id
+// (store.ringCutoffs), not each ring's share of a fleet, which with a small
+// fleet can be far from them. The console shows the real share beside it.
 func RingName(ring int16) string {
 	switch ring {
 	case store.RingInternal:
@@ -661,13 +665,13 @@ func RingName(ring int16) string {
 		// hand-picked first ring; the constant keeps its older name.
 		return "pilot"
 	case store.RingCanary:
-		return "canary (1%)"
+		return "canary"
 	case store.RingEarly:
-		return "early (10%)"
+		return "early"
 	case store.RingBroad:
-		return "broad (50%)"
+		return "broad"
 	case store.RingGeneral:
-		return "general (100%)"
+		return "general"
 	default:
 		return fmt.Sprintf("ring %d", ring)
 	}

@@ -106,29 +106,29 @@ describe("Promote through all remaining rings", () => {
       walkNotice("Bundle v7", {
         ...base,
         ring: 4,
-        ring_name: "general (100%)",
+        ring_name: "general",
         stopped: false,
       }),
-    ).toBe("Bundle v7 is now at the general (100%) ring.");
+    ).toBe("Bundle v7 is now at the general ring.");
     expect(
       walkNotice("Bundle v7", {
         ...base,
         ring: 2,
-        ring_name: "early (10%)",
+        ring_name: "early",
         stopped: true,
         stop_reason:
-          "stopped at the early (10%) ring: promotion is frozen: quarter-end",
+          "stopped at the early ring: promotion is frozen: quarter-end",
       }),
     ).toBe(
-      "Bundle v7 is now at the early (10%) ring; it stopped at the early (10%) ring: promotion is frozen: quarter-end.",
+      "Bundle v7 is now at the early ring; it stopped at the early ring: promotion is frozen: quarter-end.",
     );
   });
 });
 
 describe("a later ring's reporting floor", () => {
   it("asks a one-device ring for its one report", () => {
-    expect(awaitingDevicesText("canary (1%)", 1)).toBe(
-      "Waiting at canary (1%): needs its 1 device to report to advance, or promote it manually.",
+    expect(awaitingDevicesText("canary", 1)).toBe(
+      "Waiting at canary: needs its 1 device to report to advance, or promote it manually.",
     );
     expect(awaitingDevicesText("pilot")).toBe(
       "Waiting at pilot: needs 2+ reporting devices to advance, or promote it manually.",

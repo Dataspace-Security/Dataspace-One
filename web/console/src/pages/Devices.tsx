@@ -54,13 +54,9 @@ import { osDisplay } from "../lib/agentInstall";
 const WIDE_ONLY = "max-[1280px]:hidden @max-[66rem]:hidden";
 const ENROLLED_COL = "@max-[71.5rem]:hidden";
 
-const RING_NAMES = [
-  "internal",
-  "canary (1%)",
-  "early (10%)",
-  "broad (50%)",
-  "general (100%)",
-];
+// Names only: the 1/10/50% figures are hash cutoffs, not shares of the fleet
+// (the Rollout page shows each ring's real share).
+const RING_NAMES = ["internal", "canary", "early", "broad", "general"];
 
 export function Devices({
   session,
