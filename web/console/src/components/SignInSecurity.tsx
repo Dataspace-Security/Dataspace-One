@@ -12,6 +12,9 @@ import {
   type IdentitySecurity,
   type MfaPolicy,
   recoveryCodeSummary,
+  breakglassMaxMinutesProblem,
+  BREAKGLASS_MAX_MINUTES,
+  BREAKGLASS_MIN_MINUTES,
 } from "../lib/identity";
 import { stepUpChallenge } from "../lib/stepUp";
 import { absoluteTime, relativeTime } from "../lib/format";
@@ -90,6 +93,12 @@ function SignInSecurityForm({
   const [policy, setPolicy] = useState<MfaPolicy>(data.mfa_required);
   const [acceptIdp, setAcceptIdp] = useState(data.accept_idp_mfa);
   const [ssoRequired, setSsoRequired] = useState(data.sso_required);
+  const [breakglassTwoPerson, setBreakglassTwoPerson] = useState(
+    data.breakglass_two_person,
+  );
+  const [breakglassMaxMinutes, setBreakglassMaxMinutes] = useState(
+    String(data.breakglass_max_minutes || 120),
+  );
   const [idle, setIdle] = useState(String(data.idle_timeout_minutes || 30));
   const [allowlist, setAllowlist] = useState(data.ip_allowlist.join("\n"));
   const [busy, setBusy] = useState(false);
@@ -101,6 +110,8 @@ function SignInSecurityForm({
     setPolicy(data.mfa_required);
     setAcceptIdp(data.accept_idp_mfa);
     setSsoRequired(data.sso_required);
+    setBreakglassTwoPerson(data.breakglass_two_person);
+    setBreakglassMaxMinutes(String(data.breakglass_max_minutes || 120));
     setIdle(String(data.idle_timeout_minutes || 30));
     setAllowlist((data.ip_allowlist ?? []).join("\n"));
   }, [data]);
@@ -111,6 +122,8 @@ function SignInSecurityForm({
     .filter((p): p is string => !!p);
   const minutes = Number(idle);
   const idleProblem = idleTimeoutProblem(minutes);
+  const bgMinutes = Number(breakglassMaxMinutes);
+  const bgProblem = breakglassMaxMinutesProblem(bgMinutes);
   const locksOut =
     entries.length > 0 &&
     entryProblems.length === 0 &&
@@ -124,7 +137,7 @@ function SignInSecurityForm({
   };
 
   const save = async () => {
-    if (busy || idleProblem || entryProblems.length > 0) return;
+    if (busy || idleProblem || entryProblems.length > 0 || bgProblem) return;
     setBusy(true);
     setNote(undefined);
     try {
@@ -132,6 +145,8 @@ function SignInSecurityForm({
         mfa_required: policy,
         accept_idp_mfa: acceptIdp,
         sso_required: ssoRequired,
+        breakglass_two_person: breakglassTwoPerson,
+        breakglass_max_minutes: bgMinutes,
         idle_timeout_minutes: minutes,
         ip_allowlist: entries,
       });
@@ -218,6 +233,34 @@ function SignInSecurityForm({
         as any other weakening of sign-in.
       </p>
 
+      <h3 className="identity-subhead">Break-glass</h3>
+      <Hint text="While on, a break-glass request is queued in change approvals: a different, step-up-proven owner or admin must approve it before anything is elevated; every owner and admin is told at the request and at the activation.">
+        <span tabIndex={0} style={{ display: "block" }}>
+          <Switch
+            checked={breakglassTwoPerson}
+            onChange={setBreakglassTwoPerson}
+            label="Break-glass needs a second person"
+          />
+        </span>
+      </Hint>
+      <div className="identity-row" style={{ justifyContent: "flex-start" }}>
+        <Input
+          id="breakglass-minutes"
+          type="number"
+          aria-label="Break-glass session limit in minutes"
+          title="The longest a break-glass elevation may last in this workspace; it only tightens the two-hour ceiling."
+          min={BREAKGLASS_MIN_MINUTES}
+          max={BREAKGLASS_MAX_MINUTES}
+          style={{ width: 100 }}
+          value={breakglassMaxMinutes}
+          onChange={(e) => setBreakglassMaxMinutes(e.target.value)}
+        />
+        <span className="muted">
+          minutes, the longest an elevation may last ({BREAKGLASS_MIN_MINUTES}–{BREAKGLASS_MAX_MINUTES}).
+        </span>
+      </div>
+      {bgProblem ? <span className="attention">{bgProblem}</span> : null}
+
       <h3 className="identity-subhead">Idle timeout</h3>
       <div className="identity-row" style={{ justifyContent: "flex-start" }}>
         <Input
@@ -292,7 +335,7 @@ function SignInSecurityForm({
       <Button variant="default"
         type="button"
         style={{ marginTop: 12 }}
-        disabled={busy || !!idleProblem || entryProblems.length > 0 || locksOut}
+        disabled={busy || !!idleProblem || entryProblems.length > 0 || !!bgProblem || locksOut}
         onClick={() => void save()}
       >
         {busy ? "Saving…" : "Save sign-in security"}

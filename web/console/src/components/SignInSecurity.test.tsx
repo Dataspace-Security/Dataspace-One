@@ -35,6 +35,8 @@ const settings: IdentitySecurity = {
   mfa_required: "off",
   accept_idp_mfa: false,
   sso_required: false,
+  breakglass_two_person: false,
+  breakglass_max_minutes: 120,
   idle_timeout_minutes: 30,
   ip_allowlist: ["192.0.2.0/24"],
   your_ip: "192.0.2.1",
@@ -69,5 +71,25 @@ describe("Sign-in security", () => {
     renderCard(() => {});
     await screen.findByText(/Two-step verification required for/i);
     expect(screen.queryByText(/allow-list is being managed/i)).toBeNull();
+  });
+
+  it("renders the break-glass controls and saves the two settings", async () => {
+    stub({ breakglass_two_person: true, breakglass_max_minutes: 45 });
+    mocked.putSecurityIdentity.mockResolvedValue(settings as never);
+
+    renderCard(() => {});
+    await screen.findByText(/Break-glass needs a second person/i);
+    expect(screen.getByLabelText(/Break-glass session limit/i)).toBeTruthy();
+
+    mocked.putSecurityIdentity.mockClear();
+    // Save with the loaded values: the two break-glass fields ride the body.
+    mocked.putSecurityIdentity.mockImplementation(async (input: Record<string, unknown>) => {
+      expect(input.breakglass_two_person).toBe(true);
+      expect(input.breakglass_max_minutes).toBe(45);
+      return settings as never;
+    });
+    const save = screen.getByRole("button", { name: /Save sign-in security/i });
+    await save.click();
+    expect(mocked.putSecurityIdentity).toHaveBeenCalled();
   });
 });

@@ -19,6 +19,27 @@ several versions at once, and the Software page already reports which.
 
 ## 2026.11.1 — 2026-11-26
 
+### [security] Break-glass two-person rule
+Under Sign-in settings, an owner can make a break-glass request wait for a
+second person: while the rule is on, a break-glass request is queued in
+Change approvals and takes effect only when a different, step-up-proven
+owner or admin approves it; every owner and admin is told at the request
+and again at the activation. Turning the rule on (or shortening the
+session limit below) asks for nothing; turning it off, or lengthening the
+session limit, asks for step-up with the other sign-in weakenings. The
+session still ends on its own, capped by the owner's limit, 30 to 120
+minutes; a request longer than the limit is refused, and an approval that
+finds a longer limit than the request did only ever shortens the grant.
+Link: /settings/security | Open Sign-in settings
+
+### [security] SSO required
+While on, the emailed one-time code is refused for members: single
+sign-on, the owner recovery code, and an open break-glass window stay
+open, and those are the only ways in. Turning the setting on tightens
+sign-in and asks for nothing; turning it off reopens the email code and
+asks for step-up.
+Link: /settings/sign-in | Require single sign-on
+
 ### [security] Vendor support access is off until an owner grants it
 Dataspace support can enter a workspace only while one of its owners has
 granted access, for 1 hour, 1 day or 3 days, with a reason and a second-factor

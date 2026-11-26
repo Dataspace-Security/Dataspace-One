@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/billing"
+	"github.com/dataspace-security/dssone/internal/server/breakglass"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/changeapproval"
 	"github.com/dataspace-security/dssone/internal/server/notify"
@@ -505,6 +506,12 @@ func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bo
 	}
 	a, err := s.changes.Decide(r.Context(), p, id, approve, body.Note)
 	if err != nil {
+		if approve && errors.Is(err, breakglass.ErrAlreadyActive) {
+			// The grant was created in Apply; a refusal there rolls the
+			// decision back, so the request stays pending and says why.
+			writeError(w, r, http.StatusConflict, "the requester already holds a live break-glass grant; end it first")
+			return
+		}
 		s.changeError(w, r, err)
 		return
 	}
@@ -530,11 +537,15 @@ const (
 //   - agent.secrets.rotate: requireStepUp (tamper.go)
 //   - script.run.high: requireStepUp (scripts.go) -- the approval runs it
 //   - remote.unattended: requireStepUp (remote.go) -- the approval opens it
+//   - breakglass.activate: requireStepUp (breakglass.go) -- the request does
+//     the ordinary breakglass.activate step-up; the approval is the one that
+//     elevates, so it is held to the same bar
 var approvalStepUps = map[string]stepUpKind{
 	store.ChangeActionEnforcementDisable: stepUpProtection,
 	store.ChangeActionAgentSecretsRotate: stepUpOrdinary,
 	store.ChangeActionScriptRunHigh:      stepUpOrdinary,
 	store.ChangeActionRemoteUnattended:   stepUpOrdinary,
+	store.ChangeActionBreakGlassActivate: stepUpOrdinary,
 }
 
 // approvalStepUp asks for the step-up approving action owes, writing the
@@ -695,6 +706,11 @@ func gatedPermission(action string) (rbac.Permission, bool) {
 		// leave a workspace with a single owner unable to approve anything. An
 		// administrator holds approval.configure, and that is the level the
 		// second person has to be at.
+		return rbac.ApprovalConfigure, true
+	case store.ChangeActionBreakGlassActivate:
+		// The one who asks for the elevation is the analyst (breakglass.request);
+		// the second person has to be at least an owner or admin, which is
+		// approval.configure, the billing precedent.
 		return rbac.ApprovalConfigure, true
 	}
 	return "", false
