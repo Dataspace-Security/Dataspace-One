@@ -111,7 +111,10 @@ type Status struct {
 	Until       time.Time
 	AppliedAt   time.Time
 	Backend     string
-	OrgName     string
+	// Scope is who besides the agent can reach the control plane and its
+	// proxy (a protocol.IsolationScope value; ScopeWords says it).
+	Scope   string
+	OrgName string
 	// Verified says the ops document in the file checks out.
 	Verified bool
 	// Pending is how many reports are waiting to reach the control plane.
@@ -141,6 +144,7 @@ func ReadStatus(dir string, pinned []byte, deviceID string) (Status, error) {
 	if p.Applied != nil {
 		st.Isolated, st.IsolationID = true, p.Applied.ID
 		st.Until, st.AppliedAt, st.Backend = p.Applied.Until, p.Applied.AppliedAt, p.Applied.Backend
+		st.Scope = p.Applied.Scope
 	}
 	return st, nil
 }

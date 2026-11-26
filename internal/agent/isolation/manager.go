@@ -100,6 +100,9 @@ type Options struct {
 	EffectiveProxy func() string
 	// Backend writes the rules. Nil picks the platform's (NewBackend).
 	Backend Backend
+	// Self says how the firewall can recognise the agent, so the control
+	// plane and its proxy stay reachable for it alone; nil is DetectSelf.
+	Self func() Self
 	// Resolve looks host names up; nil is DefaultResolver.
 	Resolve Resolver
 	// Resolvers lists the device's DNS servers; nil is SystemResolvers.
@@ -122,7 +125,10 @@ type applied struct {
 	Until     time.Time `json:"until"`
 	Backend   string    `json:"backend,omitempty"`
 	AppliedAt time.Time `json:"applied_at"`
-	Plan      *Plan     `json:"-"`
+	// Scope is Backend.Scope after the last apply: who besides the agent
+	// can reach the control plane and its proxy.
+	Scope string `json:"scope,omitempty"`
+	Plan  *Plan  `json:"-"`
 }
 
 type persisted struct {
@@ -163,6 +169,9 @@ func Open(opt Options) *Manager {
 	}
 	if opt.Resolvers == nil {
 		opt.Resolvers = SystemResolvers
+	}
+	if opt.Self == nil {
+		opt.Self = DetectSelf
 	}
 	m := &Manager{opt: opt}
 	m.st = persisted{Received: map[string]time.Time{}, Released: map[string]time.Time{}}
@@ -255,6 +264,7 @@ func (m *Manager) resultLocked() protocol.IsolationCommandResult {
 	until := m.st.Applied.Until
 	return protocol.IsolationCommandResult{
 		IsolationID: m.st.Applied.ID, Isolated: true, Until: &until, Backend: m.st.Applied.Backend,
+		ControlPathScope: m.st.Applied.Scope,
 	}
 }
 
@@ -377,7 +387,11 @@ func (m *Manager) applyLocked(ctx context.Context, o protocol.IsolationOrder, no
 		return err
 	}
 	org := m.orgLocked()
-	m.writeStatusLocked(fmt.Sprintf("Isolated by %s until %s.\n", org, untilWords(m.st.Applied.Until)))
+	status := fmt.Sprintf("Isolated by %s until %s.\n", org, untilWords(m.st.Applied.Until))
+	if w := ScopeWords(m.st.Applied.Scope); w != "" {
+		status += w + "\n"
+	}
+	m.writeStatusLocked(status)
 	m.notify("Network isolated by "+org,
 		fmt.Sprintf("Isolated by %s until %s. Only %s's management server is reachable. "+
 			"Contact your IT helpdesk; they can give you a release code.", org, untilWords(m.st.Applied.Until), org))
@@ -423,25 +437,52 @@ func (m *Manager) writeLocked(ctx context.Context, o protocol.IsolationOrder, fi
 	if err != nil {
 		return fail(err)
 	}
+	plan.Self = m.opt.Self()
 	if err := b.Apply(ctx, plan); err != nil {
 		return fail(err)
 	}
 	m.plan = &plan
 	m.lastApply = now
+	scope := b.Scope()
+	scopeChanged := false
 	if m.st.Applied != nil {
 		m.st.Applied.Backend = b.Name()
 		if first {
 			m.st.Applied.AppliedAt = now
 		}
+		scopeChanged = m.st.Applied.Scope != scope
+		m.st.Applied.Scope = scope
 	}
-	if first {
-		r := protocol.IsolationReport{IsolationID: o.ID, State: protocol.IsolationStateApplied, At: now, Backend: b.Name()}
+	if scope != protocol.IsolationScopeAgent && (first || scopeChanged) {
+		m.opt.Log.Warn("isolation: the control plane and its proxy stay reachable by more than the agent",
+			"isolation_id", o.ID, "scope", scope, "backend", b.Name())
+	}
+	// A re-apply whose scope moved (the agent restarted outside its service,
+	// a cgroup match newly refused) is reported again, so the console never
+	// shows a tighter scope than the device has.
+	if first || scopeChanged {
+		r := protocol.IsolationReport{IsolationID: o.ID, State: protocol.IsolationStateApplied, At: now,
+			Backend: b.Name(), ControlPathScope: scope}
 		if len(plan.Unresolved) > 0 {
 			r.Error = "these exceptions did not resolve and are not reachable: " + strings.Join(plan.Unresolved, ", ")
 		}
 		m.queueLocked(r)
 	}
 	return nil
+}
+
+// ScopeWords is what a person at the device is told about a control path
+// scope wider than the agent: "" for the agent alone.
+func ScopeWords(scope string) string {
+	switch scope {
+	case protocol.IsolationScopeAgent, "":
+		return ""
+	case protocol.IsolationScopeRoot:
+		return "Any program running as root on this device can still reach the management server and its proxy."
+	case protocol.IsolationScopeAccount:
+		return "Any program running as the agent's user account can still reach the management server and its proxy."
+	}
+	return "Every program on this device can still reach the management server and its proxy: this firewall cannot limit them to the agent."
 }
 
 func (m *Manager) removeLocked(ctx context.Context, id, state, method string) error {

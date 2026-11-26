@@ -113,9 +113,11 @@ func TestTheOpsDocumentIsSignedPerDeviceAndCarriesTheIsolation(t *testing.T) {
 	}
 
 	// The device says it applied it, then that it was released offline.
+	scope := protocol.IsolationScopeRoot
 	report := func(c tls.Certificate, state, method string) *http.Response {
 		resp, _ := f.post(t, f.client(c), protocol.OpsIsolationPath, protocol.IsolationReport{
 			IsolationID: iso.ID.String(), State: state, Method: method, At: time.Now(), Backend: "nftables",
+			ControlPathScope: scope,
 		})
 		return resp
 	}
@@ -130,9 +132,32 @@ func TestTheOpsDocumentIsSignedPerDeviceAndCarriesTheIsolation(t *testing.T) {
 		t.Fatalf("applied = %d", resp.StatusCode)
 	}
 	open, err := f.env.DB.OpenIsolation(t.Context(), f.tenant.ID, iso.DeviceID)
-	if err != nil || open == nil || open.Status != store.IsolationActive || open.Backend != "nftables" || open.AppliedAt == nil {
+	if err != nil || open == nil || open.Status != store.IsolationActive || open.Backend != "nftables" || open.AppliedAt == nil ||
+		open.ControlPathScope != protocol.IsolationScopeRoot {
 		t.Fatalf("after applied = %+v %v", open, err)
 	}
+	// A re-apply whose scope moved keeps the record current; a scope the
+	// server does not know is dropped, not stored and not refused.
+	scope = protocol.IsolationScopeAgent
+	if resp := report(cert, protocol.IsolationStateApplied, ""); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("re-applied = %d", resp.StatusCode)
+	}
+	scope = "everyone"
+	if resp := report(cert, protocol.IsolationStateApplied, ""); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("re-applied with an unknown scope = %d", resp.StatusCode)
+	}
+	if open, _ := f.env.DB.OpenIsolation(t.Context(), f.tenant.ID, iso.DeviceID); open == nil ||
+		open.ControlPathScope != protocol.IsolationScopeAgent {
+		t.Fatalf("after re-apply = %+v", open)
+	}
+	entries, err := f.env.DB.ListAuditEntries(t.Context(), f.tenant.ID, store.AuditFilter{Action: "device.isolation.applied"})
+	var detail struct {
+		Scope string `json:"control_path_scope"`
+	}
+	if err != nil || len(entries) != 1 || json.Unmarshal(entries[0].Detail, &detail) != nil || detail.Scope != protocol.IsolationScopeRoot {
+		t.Errorf("applied audit = %+v %v", entries, err)
+	}
+	scope = ""
 	for range 2 { // said twice, recorded once
 		if resp := report(cert, protocol.IsolationStateReleased, protocol.IsolationReleaseOfflineCode); resp.StatusCode != http.StatusNoContent {
 			t.Fatalf("released = %d", resp.StatusCode)
@@ -142,7 +167,7 @@ func TestTheOpsDocumentIsSignedPerDeviceAndCarriesTheIsolation(t *testing.T) {
 	if err != nil || len(hist) != 1 || hist[0].Status != store.IsolationReleased || hist[0].ReleaseMethod != "offline_code" {
 		t.Errorf("history = %+v %v", hist, err)
 	}
-	entries, err := f.env.DB.ListAuditEntries(t.Context(), f.tenant.ID, store.AuditFilter{Action: "device.isolation.released"})
+	entries, err = f.env.DB.ListAuditEntries(t.Context(), f.tenant.ID, store.AuditFilter{Action: "device.isolation.released"})
 	if err != nil || len(entries) != 1 {
 		t.Errorf("release audited %d times: %v", len(entries), err)
 	}

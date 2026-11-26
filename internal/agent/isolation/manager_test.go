@@ -30,9 +30,18 @@ type fakeBackend struct {
 	applies  []Plan
 	removes  int
 	applyErr error
+	scope    string
 }
 
 func (b *fakeBackend) Name() string { return "fake" }
+func (b *fakeBackend) Scope() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.scope == "" {
+		return protocol.IsolationScopeAgent
+	}
+	return b.scope
+}
 func (b *fakeBackend) Apply(_ context.Context, p Plan) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -78,6 +87,7 @@ func (r *rig) open() *Manager {
 	return Open(Options{
 		Dir: r.dir, DeviceID: testDevice, Pinned: r.pub,
 		ServerURL: "https://agents.example.com", Backend: r.backend,
+		Self: func() Self { return Self{UID: 0, Cgroup: "system.slice/DataspaceDLPAgent.service"} },
 		Resolve: func(_ context.Context, host string) ([]netip.Addr, error) {
 			if host == "agents.example.com" {
 				return []netip.Addr{netip.MustParseAddr("203.0.113.10")}, nil
