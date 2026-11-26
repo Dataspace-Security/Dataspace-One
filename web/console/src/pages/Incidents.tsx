@@ -72,7 +72,10 @@ import {
 } from "../lib/inbox";
 import { displayUser, userContext } from "../lib/people";
 import { UserName } from "../components/UserName";
-import { UnverifiedMailbox } from "../components/UnverifiedMailbox";
+import {
+  AttributedUnverifiedMailbox,
+  UnverifiedMailbox,
+} from "../components/UnverifiedMailbox";
 import { RevealButton } from "../components/RevealButton";
 import { EmployeeReportNote } from "../components/EmployeeReport";
 import { AllowDeviceLink } from "../components/AllowDevice";
@@ -482,6 +485,9 @@ function IncidentRow({
           pseudonymous={incident.user_pseudonymous}
           max={28}
         />
+        <AttributedUnverifiedMailbox
+          attributed={incident.attributed_unverified_mailbox}
+        />
         {(incident.tags ?? []).length > 0 ? (
           <div className="inbox-row-tags">
             {(incident.tags ?? []).map((t) => (
@@ -661,6 +667,9 @@ function IncidentPanel({
                 max={32}
               />
               <RevealButton incident={incident} />
+              <AttributedUnverifiedMailbox
+                attributed={incident.attributed_unverified_mailbox}
+              />
             </dd>
           </div>
           {incident.employee_fp_reports ? (

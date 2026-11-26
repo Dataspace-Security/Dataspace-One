@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -159,4 +160,65 @@ func (db *DB) TouchMailAddinToken(ctx context.Context, tenantID, tokenID uuid.UU
 			`update mail_addin_tokens set last_used_at = $2 where id = $1`, tokenID, at)
 		return err
 	})
+}
+
+// MailAddinBackfillAction is the audit action written once per workspace
+// whose stored add-in events 0131 took the claimed mailbox off.
+const MailAddinBackfillAction = "events.mail_addin_unverified_backfill"
+
+// AuditMailAddinBackfill writes, for each workspace 0131 marked, the one audit
+// row that says how many of its Outlook add-in events had the claimed mailbox
+// moved off the event's user and how many incidents were flagged as
+// attributed from it, clearing the mark in the same transaction. Idempotent
+// and safe on every replica at once: the row lock on the mark lets one writer
+// through. Returns how many rows it wrote.
+func (db *DB) AuditMailAddinBackfill(ctx context.Context, now time.Time) (int, error) {
+	var pending []uuid.UUID
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx,
+			`select tenant_id from mail_addin_backfill_audit where audit_pending`)
+		if err != nil {
+			return err
+		}
+		pending, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("store: mail add-in backfill audit: %w", err)
+	}
+	written := 0
+	for _, tenantID := range pending {
+		err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+			var moved, flagged int
+			err := tx.QueryRow(ctx, `
+				update mail_addin_backfill_audit set audit_pending = false
+				where tenant_id = $1 and audit_pending
+				returning events_moved, incidents_flagged`, tenantID).Scan(&moved, &flagged)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil // another replica wrote it
+			}
+			if err != nil {
+				return err
+			}
+			detail, _ := json.Marshal(map[string]any{
+				"message": "Outlook add-in events recorded before the mailbox was treated as unverified " +
+					"no longer name it as their user; incidents opened from them are marked as " +
+					"attributed from an unverified mailbox.",
+				"events_moved":      moved,
+				"incidents_flagged": flagged,
+			})
+			if _, err := db.AppendAuditTx(ctx, tx, AuditEntry{
+				TenantID: tenantID, ActorEmail: "system", Action: MailAddinBackfillAction,
+				TargetType: "tenant", TargetID: tenantID.String(), Detail: detail, OccurredAt: now,
+			}); err != nil {
+				return err
+			}
+			written++
+			return nil
+		})
+		if err != nil {
+			return written, fmt.Errorf("store: mail add-in backfill audit: %w", err)
+		}
+	}
+	return written, nil
 }

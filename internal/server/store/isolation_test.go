@@ -114,6 +114,8 @@ var tenantScopedTables = []string{
 	"patch_auto_approve_rules", "patch_settings", "patch_compensating_controls",
 	// The owner's vendor support access grant (0127).
 	"tenant_support_access",
+	// The per-workspace counts and audit mark of the mail add-in backfill (0131).
+	"mail_addin_backfill_audit",
 }
 
 func pgCode(err error) string {
