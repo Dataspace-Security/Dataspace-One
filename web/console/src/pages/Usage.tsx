@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
+import { motion } from "motion/react";
 import {
   api,
   type SessionInfo,
@@ -21,11 +22,18 @@ import {
   meterTone,
   quotaTone,
   scaleBars,
+  type MeterTone,
 } from "../lib/usage";
-import { Loading, Notice, PageHead, Segmented } from "../components/ui";
+import { Notice, Segmented } from "../components/ui";
 import { humanize } from "../lib/format";
-import { Badge } from "@/components/ui/badge";
+import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
+import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
+import { PageHeader } from "../components/PageHeader";
+import { ErrorState } from "../components/ErrorState";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { InfoTooltip } from "../components/InfoTooltip";
 
 /**
  * Usage & quotas: what this workspace consumes against what the server allows.
@@ -66,6 +74,32 @@ const CHANNEL_LABELS: Record<string, string> = {
   usb: "USB",
 };
 
+const TITLE = "Usage & quotas";
+const DESCRIPTION =
+  "What this workspace consumes against what the server allows. Nothing here is billed by the event: seats are the flat meter and paid add-ons meter their live endpoints. Quotas exist to keep one tenant from slowing another.";
+
+/** The card every block on the page sits in (DESIGN-SYSTEM §3). */
+const CARD = "rounded-lg border border-border bg-card shadow-sm";
+
+function SectionHead({
+  title,
+  aside,
+}: {
+  title: string;
+  aside?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+        {title}
+      </h2>
+      {aside ? (
+        <span className="text-xs text-foreground-secondary">{aside}</span>
+      ) : null}
+    </div>
+  );
+}
+
 export function Usage({
   onUnauthenticated,
 }: {
@@ -74,69 +108,101 @@ export function Usage({
 }) {
   const [days, setDays] = useState<UsageDays>(30);
   const [message, setMessage] = useState<string | undefined>();
+  const stagger = useStaggerContainer();
 
   const usage = useAsync(() => api.usage(days), [days], { onUnauthenticated });
 
-  if (usage.loading && !usage.data) return <Loading />;
+  if (usage.loading && !usage.data)
+    return (
+      <div className="flex flex-col gap-5">
+        <PageHeader title={TITLE} description={DESCRIPTION} />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <BlockSkeleton key={i} rows={3} size="sm" />
+          ))}
+        </div>
+        <BlockSkeleton label="Loading usage" rows={6} size="lg" />
+      </div>
+    );
   if (usage.error)
     return (
-      <>
-        <PageHead title="Usage & quotas" />
-        <Notice>{usage.error}</Notice>
-      </>
+      <div className="flex flex-col gap-5">
+        <PageHeader title={TITLE} description={DESCRIPTION} />
+        <div className={CARD}>
+          <ErrorState
+            what="usage"
+            hint={usage.error}
+            onRetry={usage.reload}
+            retrying={usage.loading}
+          />
+        </div>
+      </div>
     );
   if (!usage.data) return null;
 
   const u = usage.data;
 
   return (
-    <>
-      <PageHead
-        title="Usage & quotas"
-        subtitle="What this workspace consumes against what the server allows. Nothing here is billed by the event: seats are the flat meter and paid add-ons meter their live endpoints. Quotas exist to keep one tenant from slowing another."
-        actions={
-          <div className="usage-actions">
-            <Segmented
-              kind="tabs"
-              label="Range"
-              value={String(days) as RangeKey}
-              onChange={(v) => {
-                setDays(RANGE_DAYS[v]);
-                setMessage(undefined);
-              }}
-              options={RANGES}
-            />
-            <a
-              className={buttonVariants({ variant: "outline" })}
-              href={api.usageExportURL(days)}
-              download={csvFilename(days)}
-              onClick={() =>
-                setMessage(
-                  `${csvFilename(days)} is downloading: one row per day, detector counts only.`,
-                )
-              }
-            >
-              <Download size={14} aria-hidden="true" />
-              Usage report
-            </a>
-          </div>
-        }
-      />
+    <motion.div {...stagger} className="flex flex-col gap-5">
+      <motion.div variants={StaggerChildVariants}>
+        <PageHeader
+          title={TITLE}
+          description={DESCRIPTION}
+          actions={
+            <>
+              <Segmented
+                kind="tabs"
+                label="Range"
+                value={String(days) as RangeKey}
+                onChange={(v) => {
+                  setDays(RANGE_DAYS[v]);
+                  setMessage(undefined);
+                }}
+                options={RANGES}
+              />
+              <InfoTooltip text="Downloads a CSV file with one row per day of the chosen range: the day, its event count and how many would block.">
+                <a
+                  className={buttonVariants({ intent: "export", size: "sm" })}
+                  href={api.usageExportURL(days)}
+                  download={csvFilename(days)}
+                  onClick={() =>
+                    setMessage(
+                      `${csvFilename(days)} is downloading: one row per day, detector counts only.`,
+                    )
+                  }
+                >
+                  <Download aria-hidden="true" />
+                  Usage report
+                </a>
+              </InfoTooltip>
+            </>
+          }
+        />
+      </motion.div>
 
-      {message ? <Notice tone="success">{message}</Notice> : null}
+      {message ? (
+        <motion.div variants={StaggerChildVariants}>
+          <Notice tone="success">{message}</Notice>
+        </motion.div>
+      ) : null}
 
-      <Meters u={u} days={days} />
+      <motion.div variants={StaggerChildVariants}>
+        <Meters u={u} days={days} />
+      </motion.div>
 
-      <div className="usage-grid">
+      <motion.div
+        variants={StaggerChildVariants}
+        className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]"
+      >
         <DailyChart u={u} days={days} />
 
-        <div className="usage-aside">
+        <div className="flex min-w-0 flex-col gap-5">
           <ByChannel u={u} />
           <Quotas u={u} />
           <Metered u={u} />
         </div>
-      </div>
-    </>
+      </motion.div>
+    </motion.div>
   );
 }
 
@@ -204,34 +270,65 @@ function metersFor(u: UsageReport, days: UsageDays): Meter[] {
   ];
 }
 
+/** The meter fill by threshold: primary below 80 %, amber, then red at 95. */
+const METER_FILL: Record<MeterTone, string> = {
+  accent: "bg-primary",
+  warn: "bg-tone-warning-dot",
+  crit: "bg-tone-danger-dot",
+};
+
+/** A meter card's border once it needs attention. */
+const METER_BORDER: Record<"" | "warn" | "crit", string> = {
+  "": "border-border",
+  warn: "border-tone-warning-dot/60",
+  crit: "border-tone-danger-dot/60",
+};
+
 function Meters({ u, days }: { u: UsageReport; days: UsageDays }) {
   return (
-    <div className="tile-row">
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {metersFor(u, days).map((m) => {
         const pct = m.used === null ? 0 : meterPct(m.used, m.limit);
         const tone = meterTone(pct);
+        const attn = meterAttn(pct);
         return (
           <div
             key={m.label}
-            className="tile usage-meter"
-            data-attn={meterAttn(pct)}
+            data-attn={attn}
+            className={cn(
+              "flex flex-col gap-2 rounded-lg border bg-card p-4 shadow-sm",
+              METER_BORDER[attn],
+            )}
           >
-            <div className="usage-meter-head">
-              <span className="tile-label">{m.label}</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] text-foreground-secondary">
+                {m.label}
+              </span>
               {m.limit !== null && m.used !== null ? (
-                <span className="mono muted">{pct}%</span>
+                <span className="font-mono text-xs text-foreground-secondary tabular-nums">
+                  {pct}%
+                </span>
               ) : null}
             </div>
-            <div className="tile-value usage-meter-value">
+            <div className="text-[22px] leading-tight font-semibold tracking-tight text-foreground tabular-nums">
               {m.used === null ? "—" : m.format(m.used)}
-              <span className="usage-meter-limit">
+              <span className="text-xs font-medium tracking-normal text-foreground-secondary">
                 {m.limit === null ? " · no cap" : ` / ${m.format(m.limit)}`}
               </span>
             </div>
-            <div className="usage-bar" aria-hidden="true">
-              <span style={{ width: `${pct}%` }} data-tone={tone} />
+            <div
+              className="h-1.5 overflow-hidden rounded-full bg-muted"
+              aria-hidden="true"
+            >
+              <span
+                data-tone={tone}
+                className={cn("block h-full rounded-full", METER_FILL[tone])}
+                style={{ width: `${pct}%` }}
+              />
             </div>
-            <div className="tile-note">{m.note}</div>
+            <div className="text-[12.5px] text-foreground-secondary">
+              {m.note}
+            </div>
           </div>
         );
       })}
@@ -249,43 +346,49 @@ function DailyChart({ u, days }: { u: UsageReport; days: UsageDays }) {
   const sumBlock = u.events_per_day.reduce((a, d) => a + d.would_block, 0);
 
   return (
-    <section className="card usage-chart-card">
-      <div className="usage-chart-head">
-        <h2 className="card-title">Events ingested per day</h2>
-        <span className="muted">
-          Last {days} days · peak {compact(peak)} · detector counts only, no
-          contents
-        </span>
-      </div>
+    <section
+      className={cn(CARD, "flex min-w-0 flex-col gap-3 p-5")}
+      aria-label="Events ingested per day"
+    >
+      <SectionHead
+        title="Events ingested per day"
+        aside={`Last ${days} days · peak ${compact(peak)} · detector counts only, no contents`}
+      />
 
-      <div className="usage-plot">
-        <div className="usage-axis" aria-hidden="true">
+      <div className="grid min-h-[220px] grid-cols-[44px_1fr] gap-2">
+        <div
+          className="flex flex-col justify-between text-right text-xs text-foreground-secondary tabular-nums"
+          aria-hidden="true"
+        >
           <span>{compact(top)}</span>
           <span>{compact(top / 2)}</span>
           <span>0</span>
         </div>
         <div
-          className="usage-bars"
+          className="relative flex min-h-[220px] items-end border-b border-l border-border px-1"
           style={{ gap: barGap(days) }}
           role="img"
           aria-label={`${sumAll.toLocaleString()} events over ${days} days, ${sumBlock.toLocaleString()} would block`}
         >
-          <div className="usage-midline" aria-hidden="true" />
+          <div
+            className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-border"
+            aria-hidden="true"
+          />
           {bars.map((b) => (
             <div
               key={b.day}
-              className="usage-bar-col"
+              className="flex h-[calc(100%-18px)] min-w-[2px] flex-1 flex-col justify-end gap-px"
               title={`${dayLabel(b.day)}: ${b.total.toLocaleString()} ${b.total === 1 ? "event" : "events"}, ${b.wouldBlock.toLocaleString()} would block`}
             >
               <span
-                className="usage-seg-block"
+                className="block rounded-t-[2px] bg-tone-danger-dot"
                 style={{
                   height: `${b.blockPct}%`,
                   minHeight: b.wouldBlock > 0 ? 2 : 0,
                 }}
               />
               <span
-                className="usage-seg-rest"
+                className="block bg-primary opacity-75"
                 style={{
                   height: `${b.restPct}%`,
                   borderRadius: b.wouldBlock > 0 ? 0 : "2px 2px 0 0",
@@ -296,16 +399,22 @@ function DailyChart({ u, days }: { u: UsageReport; days: UsageDays }) {
         </div>
       </div>
 
-      <div className="usage-legend">
-        <span>
-          <span className="usage-swatch" data-seg="rest" aria-hidden="true" />
+      <div className="flex flex-wrap gap-4 text-xs text-foreground-secondary">
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            className="size-2 shrink-0 rounded-full bg-primary"
+            aria-hidden="true"
+          />
           All events
         </span>
-        <span>
-          <span className="usage-swatch" data-seg="block" aria-hidden="true" />
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            className="size-2 shrink-0 rounded-full bg-tone-danger-dot"
+            aria-hidden="true"
+          />
           Would block
         </span>
-        <span className="usage-legend-totals">
+        <span className="ml-auto tabular-nums">
           Totals: {sumAll.toLocaleString()} events · {sumBlock.toLocaleString()}{" "}
           would block
         </span>
@@ -316,28 +425,51 @@ function DailyChart({ u, days }: { u: UsageReport; days: UsageDays }) {
 
 /* --- By channel ----------------------------------------------------------- */
 
+/** The ordinal ramp: channel volume is a rank, not a status. */
+const RAMP: Record<1 | 2 | 3 | 4, string> = {
+  1: "bg-(--ramp-1)",
+  2: "bg-(--ramp-2)",
+  3: "bg-(--ramp-3)",
+  4: "bg-(--ramp-4)",
+};
+
 function ByChannel({ u }: { u: UsageReport }) {
   const max = u.by_channel.reduce((m, c) => Math.max(m, c.events), 0);
   return (
-    <section className="card usage-channels">
-      <h2 className="card-title">By channel</h2>
+    <section
+      className={cn(CARD, "flex flex-col gap-2.5 p-5")}
+      aria-label="By channel"
+    >
+      <SectionHead title="By channel" />
       {u.by_channel.length === 0 ? (
-        <p className="tile-note" style={{ margin: 0 }}>
+        <p className="text-[13px] text-foreground-secondary">
           No events in this window.
         </p>
       ) : (
-        u.by_channel.map((c) => (
-          <div className="usage-channel" key={c.channel}>
-            <span>{CHANNEL_LABELS[c.channel] ?? c.channel}</span>
-            <div className="usage-bar" aria-hidden="true">
-              <span
-                style={{ width: `${max > 0 ? (100 * c.events) / max : 0}%` }}
-                data-step={channelStep(c.events, max)}
-              />
+        u.by_channel.map((c) => {
+          const step = channelStep(c.events, max);
+          return (
+            <div
+              className="grid grid-cols-[110px_1fr_56px] items-center gap-2.5 text-[12.5px]"
+              key={c.channel}
+            >
+              <span>{CHANNEL_LABELS[c.channel] ?? c.channel}</span>
+              <div
+                className="h-2 overflow-hidden rounded-full bg-muted"
+                aria-hidden="true"
+              >
+                <span
+                  data-step={step}
+                  className={cn("block h-full rounded-full", RAMP[step])}
+                  style={{ width: `${max > 0 ? (100 * c.events) / max : 0}%` }}
+                />
+              </div>
+              <span className="text-right font-mono text-xs text-foreground-secondary tabular-nums">
+                {compact(c.events)}
+              </span>
             </div>
-            <span className="mono muted num">{compact(c.events)}</span>
-          </div>
-        ))
+          );
+        })
       )}
     </section>
   );
@@ -351,45 +483,48 @@ const STATE_LABELS: Record<UsageQuota["state"], string> = {
   over: "Over",
 };
 
+const TH =
+  "h-[38px] px-3 text-left text-xs font-semibold whitespace-nowrap text-foreground-secondary";
+
 function Quotas({ u }: { u: UsageReport }) {
   return (
-    <section className="card usage-quotas">
-      <div className="usage-chart-head">
-        <h2 className="card-title">Quotas</h2>
-        <span className="muted">per workspace</span>
+    <section className={cn(CARD, "overflow-hidden")} aria-label="Quotas">
+      <div className="px-5 pt-4 pb-3">
+        <SectionHead title="Quotas" aside="per workspace" />
       </div>
-      <div className="max-w-full overflow-x-auto">
-        <table>
+      <div className="max-w-full overflow-x-auto border-t border-border">
+        <table className="w-full border-collapse text-sm">
           <thead>
-            <tr>
-              <th>Limit</th>
-              <th>Plan</th>
-              <th>Peak</th>
-              <th></th>
+            <tr className="bg-head">
+              <th scope="col" className={TH}>Limit</th>
+              <th scope="col" className={TH}>Plan</th>
+              <th scope="col" className={TH}>Peak</th>
+              <th scope="col" className={TH}>
+                <span className="sr-only">State</span>
+              </th>
             </tr>
           </thead>
           <tbody>
             {u.quotas.map((q) => (
-              <tr key={q.id} title={q.note}>
-                <td>{q.name}</td>
-                <td className="mono">
+              <tr key={q.id} title={q.note} className="border-t border-border">
+                <td className="h-11 px-3">{q.name}</td>
+                <td className="px-3 font-mono text-[13px] tabular-nums">
                   {formatQuotaValue(q.limit, q.unit, "limit")}
                 </td>
-                <td className="mono">
+                <td className="px-3 font-mono text-[13px] tabular-nums">
                   {formatQuotaValue(q.peak, q.unit, "peak")}
                 </td>
-                <td>
-                  <Badge className="badge" data-tone={quotaTone(q.state)}>
-                    <span className="badge-dot" aria-hidden="true" />
+                <td className="px-3">
+                  <StatusChip tone={statusToneOf(quotaTone(q.state))}>
                     {STATE_LABELS[q.state]}
-                  </Badge>
+                  </StatusChip>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p className="tile-note" style={{ margin: 0 }}>
+      <p className="border-t border-border px-5 py-3 text-[12.5px] text-foreground-secondary">
         {u.ingest.throttle_drops_events
           ? "Hitting the ingest limit drops the batch that crossed it."
           : "Hitting a quota never drops an event on the server: a throttled batch is refused with a retry time and stays spooled on the endpoint until it is accepted. An endpoint whose spool overflows discards its oldest telemetry, never a block or quarantine record, and the Devices page shows that machine as lost."}
@@ -412,42 +547,50 @@ function Quotas({ u }: { u: UsageReport }) {
 function Metered({ u }: { u: UsageReport }) {
   const lines = u.metering.lines;
   return (
-    <section className="card usage-metered">
-      <div className="usage-chart-head">
-        <h2 className="card-title">Metered this period</h2>
+    <section
+      className={cn(CARD, "overflow-hidden")}
+      aria-label="Metered this period"
+    >
+      <div className="px-5 pt-4 pb-3">
+        <SectionHead title="Metered this period" />
       </div>
       {lines.length === 0 ? (
-        <p className="tile-note" style={{ margin: 0 }}>
+        <p className="px-5 pb-3 text-[13px] text-foreground-secondary">
           No metered features on this workspace: nothing is entitled to a paid
           add-on, or every add-on the kill switch holds. Seats stay the only
           flat meter; a line lands here the moment a paid add-on is entitled,
           with its endpoint count at zero until one runs it.
         </p>
       ) : (
-        <div className="max-w-full overflow-x-auto">
-          <table>
+        <div className="max-w-full overflow-x-auto border-t border-border">
+          <table className="w-full border-collapse text-sm">
             <thead>
-              <tr>
-                <th>Feature</th>
-                <th>Endpoints</th>
+              <tr className="bg-head">
+                <th scope="col" className={TH}>Feature</th>
+                <th scope="col" className={cn(TH, "text-right")}>Endpoints</th>
               </tr>
             </thead>
             <tbody>
               {lines.map((l) => (
-                <tr key={`${l.product}-${l.feature}`}>
-                  <td>
-                    <span className="mono">
+                <tr
+                  key={`${l.product}-${l.feature}`}
+                  className="border-t border-border"
+                >
+                  <td className="h-11 px-3">
+                    <span className="font-mono text-[13px]">
                       {humanize(l.product)} · {humanize(l.feature)}
                     </span>
                   </td>
-                  <td className="mono num">{l.distinct_endpoints}</td>
+                  <td className="px-3 text-right font-mono text-[13px] tabular-nums">
+                    {l.distinct_endpoints}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-      <p className="tile-note" style={{ margin: 0 }}>
+      <p className="border-t border-border px-5 py-3 text-[12.5px] text-foreground-secondary">
         Endpoints count distinct machines with the feature on. Pricing is agreed
         with Dataspace, so no price is shown here.
       </p>
