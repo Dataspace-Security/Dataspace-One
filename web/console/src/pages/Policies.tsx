@@ -420,7 +420,19 @@ function StageCell({
           {badge.label}
         </StatusChip>
       )}
-      {line ? <span className="sr-only">{line}</span> : null}
+      {/* The evidence for moving it on ("Simulating for 3 d: matched 4
+          times on 2 devices…", "Not on devices yet: publish to start."),
+          visible under the control as before, on the phone cards too; two
+          lines at most, the whole sentence in the title. */}
+      {line ? (
+        <span
+          className="mt-1 line-clamp-2 block max-w-[220px] text-[11.5px] leading-snug text-muted-foreground"
+          title={line}
+          data-slot="stage-evidence"
+        >
+          {line}
+        </span>
+      ) : null}
     </div>
   );
 }
