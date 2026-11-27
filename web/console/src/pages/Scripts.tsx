@@ -208,16 +208,27 @@ export function Scripts({
         hint: "Script runs started in the last 7 days, all tiers.",
       },
     ];
-    if (stats.okShare !== undefined)
-      c.push({
-        key: "ok",
-        icon: <CircleCheck aria-hidden="true" />,
-        tileTone: "emerald",
-        value: stats.okShare,
-        unit: "%",
-        label: "device results OK",
-        hint: "Share of the last 30 days' runs whose devices all reported success.",
-      });
+    // The cell keeps its place with no runs yet: a dash, not a gap.
+    c.push(
+      stats.okShare !== undefined
+        ? {
+            key: "ok",
+            icon: <CircleCheck aria-hidden="true" />,
+            tileTone: "emerald",
+            value: stats.okShare,
+            unit: "%",
+            label: "device results OK",
+            hint: "Share of the last 30 days' runs whose devices all reported success.",
+          }
+        : {
+            key: "ok",
+            icon: <CircleCheck aria-hidden="true" />,
+            tileTone: "emerald",
+            valueLabel: "—",
+            label: "device results OK",
+            hint: "No run has finished in the last 30 days, so there is no share to give yet.",
+          },
+    );
     c.push({
       key: "pending",
       icon: <UserCheck aria-hidden="true" />,
@@ -540,32 +551,19 @@ export function Scripts({
             <SectionHead
               title="Library"
               sub="High-tier scripts (an install, a delete or a network change) need a second approver before every run; the others run as soon as you give a reason."
+              actions={
+                canWrite && !editing ? (
+                  <Button
+                    intent="approve"
+                    size="sm"
+                    onClick={() => openEditor("detect_fix")}
+                  >
+                    <ListPlus aria-hidden="true" />
+                    New detect and fix pair
+                  </Button>
+                ) : null
+              }
             />
-            <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-              <details className="min-w-0 text-[13px]">
-                <summary className="cursor-pointer font-medium text-link">
-                  The library's rules
-                </summary>
-                <ul
-                  style={{ margin: "6px 0 0", paddingLeft: 18 }}
-                  className="text-[13px] text-foreground-secondary"
-                >
-                  {data.rules.map((r) => (
-                    <li key={r}>{r}</li>
-                  ))}
-                </ul>
-              </details>
-              {canWrite && !editing ? (
-                <Button
-                  intent="approve"
-                  size="sm"
-                  onClick={() => openEditor("detect_fix")}
-                >
-                  <ListPlus aria-hidden="true" />
-                  New detect and fix pair
-                </Button>
-              ) : null}
-            </div>
 
             {editing ? (
               <ScriptEditor
@@ -667,6 +665,21 @@ export function Scripts({
               }
               className="min-w-0"
             />
+            {/* Below the table, so the mockup's head and toolbar sit
+                together above it. */}
+            <details className="mt-3 min-w-0 text-[13px]">
+              <summary className="cursor-pointer font-medium text-link">
+                The library's rules
+              </summary>
+              <ul
+                style={{ margin: "6px 0 0", paddingLeft: 18 }}
+                className="text-[13px] text-foreground-secondary"
+              >
+                {data.rules.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            </details>
           </motion.div>
 
           {canWrite && templates.data && templates.data.length > 0 ? (
@@ -759,15 +772,27 @@ function ConfirmArchive({ onConfirm }: { onConfirm: () => void }) {
   );
 }
 
-function SectionHead({ title, sub }: { title: string; sub?: string }) {
+/** scripts.html's .sh: a 15 px title, a 13 px line, actions on the right. */
+function SectionHead({
+  title,
+  sub,
+  actions,
+}: {
+  title: string;
+  sub?: string;
+  actions?: React.ReactNode;
+}) {
   return (
-    <div className="mb-2 mt-1">
-      <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
-        {title}
-      </h2>
-      {sub ? (
-        <p className="text-[13px] text-foreground-secondary">{sub}</p>
-      ) : null}
+    <div className="mt-1 mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+      <div className="min-w-0">
+        <h2 className="text-[15px] leading-[22.5px] font-semibold tracking-[-0.01em] text-foreground">
+          {title}
+        </h2>
+        {sub ? (
+          <p className="text-[13px] leading-[19.5px] text-foreground-secondary">{sub}</p>
+        ) : null}
+      </div>
+      {actions}
     </div>
   );
 }
@@ -783,22 +808,22 @@ function HistoryTable({ runs }: { runs: RunSummary[] }) {
           <thead>
             <tr className="bg-head">
               <th scope="col" className="h-[42px] w-11 px-3" aria-label="Expand" />
-              <th scope="col" className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary">
+              <th scope="col" className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground">
                 When
               </th>
-              <th scope="col" className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary">
+              <th scope="col" className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground">
                 Script
               </th>
-              <th scope="col" className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary">
+              <th scope="col" className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground">
                 Who and why
               </th>
-              <th scope="col" className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary">
+              <th scope="col" className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground">
                 Target
               </th>
-              <th scope="col" className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary">
+              <th scope="col" className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground">
                 Results
               </th>
-              <th scope="col" className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary">
+              <th scope="col" className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground">
                 Status
               </th>
             </tr>
