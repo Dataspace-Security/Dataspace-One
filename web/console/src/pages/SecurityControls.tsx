@@ -112,7 +112,7 @@ export function SecurityControls({
     return (
       <>
         <PageHeader title="Security controls" />
-        <ErrorState what="security controls" onRetry={sec.reload} />
+        <ErrorState what="security controls" hint={sec.error} onRetry={sec.reload} />
       </>
     );
   const s = sec.data;
@@ -121,10 +121,11 @@ export function SecurityControls({
   const say = (tone: "success" | "error" | "warning" | "info", text: string) =>
     setMessage({ tone, text });
 
-  // The banner's count: pending requests for what this page proposes.
+  // The banner's count: pending requests for what this page proposes. The
+  // workspace's approval_mode here covers one thing only: rotating every
+  // agent secret (the server reads ChangeActionAgentSecretsRotate).
   const waiting = (pending.data ?? []).filter(
-    (a) =>
-      a.action === "agent.secrets.rotate" || a.action === "enforcement.disable",
+    (a) => a.action === "agent.secrets.rotate",
   ).length;
 
   const scriptCap = caps.data?.capabilities.find((c) => c.name === "script.run");
@@ -141,7 +142,7 @@ export function SecurityControls({
       valueLabel: s.tamper_protection ? "On" : "Off",
       label: "tamper protection",
       hint: s.tamper_protection
-        ? "On: removing the agent takes a code, and each code is recorded in the Audit log."
+        ? "On: removing the agent the ordinary way needs that device's code, and every time a code is shown it is recorded in the Audit log. It is not a kernel lock."
         : "Off: any local admin can stop or uninstall the agent, and no code is asked for.",
       countUp: false,
     },
@@ -177,8 +178,8 @@ export function SecurityControls({
         title="Security controls"
         description="Keep the agent running on every device, and limit what admins can do to those devices."
         actions={
-          <InfoTooltip text="Opens the Audit log filtered to tamper-protection changes on this page.">
-            <Link to="/audit?action=agent.tamper_protection" className={buttonVariants({ intent: "export", size: "sm" })}>
+          <InfoTooltip text="Opens the Audit log, where every change on this page is recorded.">
+            <Link to="/audit" className={buttonVariants({ intent: "export", size: "sm" })}>
               <History aria-hidden="true" />
               Audit log
             </Link>
@@ -191,11 +192,12 @@ export function SecurityControls({
           <GitPullRequest aria-hidden="true" className="size-5 shrink-0 text-tone-warning-fg" />
           <div className="min-w-0 flex-1 text-sm">
             <div className="font-medium">
-              Changes on this page need a second approver.
+              Rotating every agent secret needs a second approver.
             </div>
             <div className="text-foreground-secondary">
-              You can propose one here; it takes effect only after another owner or admin
-              approves it in Change approvals.
+              The owner can propose a rotation here; it takes effect only after another
+              person approves it in Change approvals. Other changes on this page apply
+              directly.
             </div>
           </div>
           <Link
@@ -334,12 +336,8 @@ function ProtectionCard({
             </StatusChip>
           </div>
           <p className="mt-1 max-w-prose text-[13px] text-foreground-secondary">
-            Stops anyone on the device, local admins included, from stopping, changing or
-            uninstalling the agent. Each device's code is on its page in{" "}
-            <Link to="/devices" className="text-link underline-offset-2 hover:underline">
-              Devices
-            </Link>
-            , under Show uninstall code.
+            Makes removing the agent need that device's uninstall code, and reports
+            attempts on it. What it does and does not stop differs by platform, below.
           </p>
           {confirm ? (
             <div
@@ -371,7 +369,14 @@ function ProtectionCard({
               </div>
             </div>
           ) : null}
-          <dl className="mt-3 grid gap-x-6 gap-y-1 text-[13px] sm:grid-cols-[80px_1fr]">
+          <p className="mt-3 max-w-prose text-[13px] text-foreground-secondary">
+            No kernel component: this makes removing the agent a deliberate,
+            reported act, not an impossible one.
+          </p>
+          <dl
+            className="mt-2 grid gap-x-6 gap-y-1 text-[13px] sm:grid-cols-[80px_1fr]"
+            aria-label="What it does on each platform"
+          >
             {OS_PROTECTION.map((p) => (
               <div key={p.os} className="sm:contents">
                 <dt className="font-medium text-foreground-secondary sm:mt-0.5">{p.os}</dt>
@@ -381,6 +386,14 @@ function ProtectionCard({
               </div>
             ))}
           </dl>
+          <p className="mt-3 max-w-prose text-[13px] text-foreground-secondary">
+            Each device's code is on its page in{" "}
+            <Link to="/devices" className="text-link underline-offset-2 hover:underline">
+              Devices
+            </Link>
+            , under Show uninstall code. The Windows service hardening has not yet
+            been run on a real fleet; try it on the pilot ring first.
+          </p>
         </div>
         <div className="shrink-0">
           <Switch
@@ -433,9 +446,10 @@ function UninstallCodes({
           )}
         </div>
         <p className="mt-1 max-w-prose text-[13px] text-foreground-secondary">
-          Needed to remove the agent while tamper protection is on. Each code works once,
-          on one device, and its use is recorded in the Audit log. Certificates rotate
-          together with every agent secret.
+          Needed to remove the agent while tamper protection is on. Each device has its
+          own code; it stays the same, and can be shown again, until agent secrets are
+          rotated. Every time a code is shown it is recorded in the Audit log with the
+          reason. Certificates rotate together with every agent secret.
         </p>
         {canChange && sec.available ? (
           <Button type="button" size="sm" intent="configure" className="mt-2.5" onClick={() => setOpen(true)}>
@@ -450,9 +464,10 @@ function UninstallCodes({
 }
 
 /**
- * The single-use uninstall code: pick a device, give the reason that is
- * written to the Audit log, and the code is shown once. It is never stored
- * client-side or logged, and rotating agent secrets replaces it.
+ * A device's uninstall code: pick a device, give the reason that is written
+ * to the Audit log, and the code is shown. The code itself is never stored
+ * client-side or logged. It is the same each time it is shown until agent
+ * secrets are rotated, which replaces it (internal/server/tamper RevealCode).
  */
 function CodeDialog({
   open,
@@ -509,8 +524,9 @@ function CodeDialog({
         <DialogHeader>
           <DialogTitle>Get an uninstall code</DialogTitle>
           <DialogDescription>
-            The code removes the agent from one device and works once. It is written to
-            the Audit log with your reason, and rotating agent secrets replaces it.
+            The code removes the agent from one device. Showing it is written to the
+            Audit log with your reason (the code is not), and rotating agent secrets
+            replaces it.
           </DialogDescription>
         </DialogHeader>
 
@@ -569,8 +585,9 @@ function CodeDialog({
         ) : (
           <div className="flex flex-col gap-2">
             <p className="text-[13px] text-foreground-secondary">
-              This code works once, on {chosen ? (chosen.Hostname || chosen.ID) : "the device"}
-              , and is recorded in the Audit log. It is not shown again.
+              This code removes the agent from{" "}
+              {chosen ? (chosen.Hostname || chosen.ID) : "the device"} only. It stays the
+              same until agent secrets are rotated in Security controls, which replaces it.
             </p>
             <div className="flex items-center gap-2 rounded-md border border-border bg-muted px-3 py-2.5">
               <span className="min-w-0 flex-1 select-all font-mono text-sm break-all">
@@ -592,6 +609,11 @@ function CodeDialog({
                 {copied ? "Copied" : "Copy"}
               </Button>
             </div>
+            {code.note ? (
+              <p className="text-[13px] font-semibold text-tone-danger-fg">
+                {code.note}
+              </p>
+            ) : null}
             <div className="flex justify-end">
               <Button type="button" size="sm" onClick={close}>
                 Done
@@ -782,7 +804,7 @@ function AgentUpdates({
         <h2 className="border-b border-border px-5 py-3 text-[13px] font-semibold text-foreground-secondary">
           Agent updates
         </h2>
-        <ErrorState what="agent updates" onRetry={updates.reload} />
+        <ErrorState what="agent updates" hint={updates.error} onRetry={updates.reload} />
       </section>
     );
   if (!s)
@@ -1010,7 +1032,7 @@ function actionLine(action: string): string {
     case "agent.secrets.rotate":
       return "rotated every agent secret (codes, certificates, signed settings)";
     case "device.uninstall_code.reveal":
-      return "asked for a one-time uninstall code";
+      return "was shown a device's uninstall code";
     case "device.tamper.acknowledge":
       return "marked tamper reports as dealt with";
     default:
@@ -1054,7 +1076,7 @@ function TamperReports({
       </h2>
       {summary.error && !data ? (
         <div className="p-5">
-          <ErrorState what="tamper reports" onRetry={summary.reload} />
+          <ErrorState what="tamper reports" hint={summary.error} onRetry={summary.reload} />
         </div>
       ) : !data ? (
         <div className="p-5">

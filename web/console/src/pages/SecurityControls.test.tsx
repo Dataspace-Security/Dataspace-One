@@ -21,6 +21,19 @@ vi.mock("../lib/agentSecurity", async () => {
       rotate: vi.fn(),
       summary: vi.fn(),
       acknowledge: vi.fn(),
+      revealCode: vi.fn(),
+    },
+  };
+});
+
+vi.mock("../lib/api", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      devices: vi.fn(async () => [{ ID: "d-1", Hostname: "fin-lt-07" }]),
     },
   };
 });
@@ -204,5 +217,80 @@ describe("Security controls", () => {
     page("admin");
     fireEvent.click(await screen.findByText("Dealt with"));
     await waitFor(() => expect(m.acknowledge).toHaveBeenCalledWith("d-1"));
+  });
+
+  it("keeps the honesty notes and says what the switch does not stop", async () => {
+    m.get.mockResolvedValue(settings());
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
+    page("admin");
+    expect(await screen.findByText(/No kernel component/)).toBeTruthy();
+    expect(
+      screen.getByText(/Windows service hardening has not yet been run on a real fleet/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/local admins included/)).toBeNull();
+    expect(screen.queryByText(/Each code works once/)).toBeNull();
+    // The Audit log does not read URL filters, so the link carries none.
+    for (const a of screen.getAllByRole("link"))
+      expect(a.getAttribute("href") ?? "").not.toMatch(/^\/audit\?/);
+  });
+
+  it("says only rotation needs a second approver when the workspace asks for one", async () => {
+    m.get.mockResolvedValue(settings({ approval_mode: "two_person" }));
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
+    page("owner");
+    expect(
+      await screen.findByText("Rotating every agent secret needs a second approver."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Changes on this page need a second approver/)).toBeNull();
+  });
+
+  it("shows the server's message when the page cannot load", async () => {
+    m.get.mockRejectedValue(new Error("the database is not reachable"));
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
+    page("admin");
+    expect(await screen.findByText("the database is not reachable")).toBeTruthy();
+  });
+
+  it("shows the server's note with a revealed code", async () => {
+    m.get.mockResolvedValue(
+      settings({ configured: true, tamper_protection: true, code_generation: 2 }),
+    );
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
+    m.revealCode.mockResolvedValue({
+      code: "ABCD-EFGH",
+      generation: 1,
+      current_generation: 2,
+      device_generation: 1,
+      note: "This device has not checked in since secrets were rotated, so it still expects its previous code.",
+    });
+    page("admin");
+    fireEvent.click(await screen.findByText("Get a code…"));
+    await screen.findByRole("option", { name: "fin-lt-07" });
+    fireEvent.change(screen.getByLabelText("Device"), {
+      target: { value: "d-1" },
+    });
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), {
+      target: { value: "Reimaging the laptop" },
+    });
+    fireEvent.click(screen.getByText("Show code"));
+    expect(await screen.findByText("ABCD-EFGH")).toBeTruthy();
+    expect(screen.getByText(/still expects its previous code/)).toBeTruthy();
+    expect(m.revealCode).toHaveBeenCalledWith("d-1", "Reimaging the laptop");
   });
 });
