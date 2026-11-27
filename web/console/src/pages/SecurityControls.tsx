@@ -480,7 +480,9 @@ function UninstallCodes({
       <ToneTile tone="indigo">
         <KeyRound aria-hidden="true" />
       </ToneTile>
-      <div className="min-w-0 flex-1">
+      {/* A floor on the text's width, so on a phone the button wraps under
+          it instead of squeezing it into a narrow column. */}
+      <div className="min-w-[min(100%,220px)] flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm leading-[21px] font-semibold">Uninstall codes</h3>
           {sec.secrets_rotated_at ? (
@@ -731,7 +733,7 @@ function RotateCard({
         <ToneTile tone="warn">
           <RefreshCw aria-hidden="true" />
         </ToneTile>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[min(100%,220px)] flex-1">
           <h3 className="text-sm leading-[21px] font-semibold">Rotate all agent secrets</h3>
           <p className="mt-0.5 max-w-[640px] text-[13px] leading-[1.5] text-foreground-secondary">
             After a suspected compromise of the console, a leaked code, or an administrator
@@ -758,7 +760,9 @@ function RotateCard({
             </ul>
           ) : null}
         </div>
-        <div className="shrink-0">
+        {/* The confirm takes its own full-width line on a narrow screen
+            rather than running past the card's edge. */}
+        <div className={asking && isOwner ? "w-full md:w-auto md:shrink-0" : "shrink-0"}>
           {!isOwner ? (
             <p className="text-[13px] text-foreground-secondary">
               Only the workspace owner can rotate.
@@ -778,7 +782,7 @@ function RotateCard({
             </Button>
           ) : (
             <form
-              className="w-[min(100%,380px)] rounded-lg border border-tone-danger-dot/40 bg-tone-danger-bg p-3"
+              className="w-full rounded-lg border border-tone-danger-dot/40 bg-tone-danger-bg p-3 md:w-[380px]"
               aria-label="Confirm rotation"
               onSubmit={(e) => {
                 e.preventDefault();
