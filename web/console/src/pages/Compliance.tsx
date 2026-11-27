@@ -450,6 +450,9 @@ export function Compliance({
       <motion.div variants={StaggerChildVariants} className="min-w-0">
         <History
           rows={history.data ?? []}
+          error={history.data ? undefined : history.error}
+          retrying={history.loading}
+          onRetry={history.reload}
           onUnauthenticated={onUnauthenticated}
         />
       </motion.div>
@@ -1330,9 +1333,16 @@ function Remediation({
  */
 function History({
   rows,
+  error,
+  retrying = false,
+  onRetry,
   onUnauthenticated,
 }: {
   rows: ComplianceSnapshotRow[];
+  /** A failed read with nothing to show: not "nothing recorded". */
+  error?: string;
+  retrying?: boolean;
+  onRetry: () => void;
   onUnauthenticated: () => void;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -1349,7 +1359,14 @@ function History({
           cannot, because the evidence behind it has its own retention.
         </p>
       </div>
-      {rows.length === 0 ? (
+      {error ? (
+        <ErrorState
+          what="the recorded history"
+          hint={error}
+          retrying={retrying}
+          onRetry={onRetry}
+        />
+      ) : rows.length === 0 ? (
         <EmptyState
           title="Nothing recorded yet."
           hint="One snapshot is filed automatically each day; “Take today's snapshot” in the Export menu files one now."
