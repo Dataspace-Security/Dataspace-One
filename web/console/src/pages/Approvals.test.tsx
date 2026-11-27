@@ -34,6 +34,7 @@ vi.mock("../lib/exceptions", async () => {
 import { api, type ApprovalRequest } from "../lib/api";
 import { exceptionsApi } from "../lib/exceptions";
 import { fireEvent } from "@testing-library/react";
+import { rungOf } from "../lib/modeLadder";
 import { Approvals } from "./Approvals";
 
 const session = {
@@ -312,6 +313,22 @@ describe("Exception requests parity", () => {
     expect(approve()).toContain("for 1 hour");
     fireEvent.click(screen.getByLabelText(/Only to drive.google.com/));
     expect(approve()).toContain("to any destination");
+  });
+
+  it("points 'Which policies allow requests?' at the Justify mode, the rung that asks for a reason", async () => {
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const link = await screen.findByRole("link", {
+      name: "Which policies allow requests?",
+    });
+    // Policies filters on ?mode= by ladder rung; justify (and approve)
+    // verdicts sit on the "justify" rung (lib/modeLadder rungOf).
+    expect(link.getAttribute("href")).toBe("/policies?mode=justify");
+    expect(rungOf("justify", "enforce")).toBe("justify");
+    expect(rungOf("approve", "enforce")).toBe("justify");
   });
 
   it("labels the pending queue's time column as when it was asked, not an expiry", async () => {
