@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
+  Activity,
   Ban,
   BarChart2,
   BarChart3,
@@ -17,9 +18,11 @@ import {
   Timer,
   TimerOff,
   UserRoundSearch,
+  UserSearch,
 } from "lucide-react";
 import {
   api,
+  type DataFlowEdge,
   type EnforcementCapability,
   type PatchNeeded,
   type RangedSummary,
@@ -51,6 +54,7 @@ import {
   firstName,
   greeting,
   heroLede,
+  ledeSentence,
   newIncidents,
   openCount,
   openIncidentStats,
@@ -83,7 +87,7 @@ import {
   useEmergencyStop,
   type EmergencyStopControl,
 } from "../components/EmergencyStop";
-import { absoluteTime, pluralize, relativeTime } from "../lib/format";
+import { absoluteTime, channelLabel, pluralize, relativeTime } from "../lib/format";
 import { cn } from "../lib/utils";
 
 const POLL_MS = 30_000;
@@ -263,6 +267,14 @@ export function Dashboard({
     refreshMs: POLL_MS,
     onUnauthenticated,
   });
+  // "Where data tried to go" (index-home row 3): the data-flow edges since
+  // the start of the chart's window, summed per destination.
+  const flowSince = new Date(
+    Date.now() - (range === "30d" ? 30 : range === "7d" ? 7 : 1) * 86_400_000,
+  ).toISOString();
+  const flows = useAsync(() => api.dataFlow(flowSince), [range], {
+    onUnauthenticated,
+  });
   // The emergency stop's state, read once and shared by the always-visible
   // card and the hero's ⋯ menu.
   const stopControl = useEmergencyStop({
@@ -433,6 +445,7 @@ export function Dashboard({
         lede={heroLede({
           monitorOnly,
           monitoring: enforcement.data?.monitoring,
+          reporting,
           activeRollout: rollout.data?.active,
           blocked: s.events_block_day,
           range: s.range,
@@ -446,13 +459,19 @@ export function Dashboard({
         stop={stop}
       />
 
-      {showsChecklist(onboarding.data) ? (
-        <GetStarted state={onboarding.data!} />
-      ) : null}
-
-      {cards.length > 0 ? <PostureRow cards={cards} /> : null}
-
-      <KpiRow cells={kpi} className={cn(KPI_GRID, "mt-5")} />
+      {/* The mockup's KPI strip, right under the hero (index-home .strip). */}
+      <KpiStrip
+        cells={kpiStripCells({
+          summary: s,
+          protectedCount,
+          fleetCount,
+          reporting,
+          enrolled,
+          pending: exceptions.data ? pendingExceptions : undefined,
+          decided: decided.data,
+          now,
+        })}
+      />
 
       {/* Row 1 (index-home .r1): the activity chart and the open queue. */}
       <div className={cn(ROW, "xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]")}>
@@ -483,25 +502,14 @@ export function Dashboard({
         />
       </div>
 
-      {/* Row 3 (.r3): three equal cards. The Protection card and the
-          always-visible emergency stop take the destinations slot (G5). */}
+      {/* Row 3 (.r3): three equal cards, as in the mockup. */}
       <div className={cn(ROW, "md:grid-cols-2 xl:grid-cols-3")}>
-        <div className="flex min-w-0 flex-col gap-5">
-          <ProtectionCard
-            summary={s}
-            mode={mode}
-            stop={stop}
-            stopEngaged={!!rollout.data?.enforcement.disabled}
-          />
-          <div className="[&_.card]:m-0">
-            <EmergencyStop
-              isAdmin={isAdmin}
-              onUnauthenticated={onUnauthenticated}
-              onChanged={rollout.reload}
-              control={stopControl}
-            />
-          </div>
-        </div>
+        <WhereDataWent
+          edges={flows.data}
+          range={range}
+          loading={flows.loading && !flows.data}
+          error={flows.error}
+        />
         {holdsPatcher ? (
           <PatchPosture
             compliance={patches.data}
@@ -517,6 +525,34 @@ export function Dashboard({
           loading={enforcement.loading && !enforcement.data}
           error={enforcement.error}
         />
+      </div>
+
+      {/* Below the mockup's content: what this console adds to it -- the
+          first-run checklist, the posture cards, the stat tiles, and the
+          Protection card with the always-visible emergency stop under it. */}
+      {showsChecklist(onboarding.data) ? (
+        <GetStarted state={onboarding.data!} />
+      ) : null}
+
+      {cards.length > 0 ? <PostureRow cards={cards} /> : null}
+
+      <KpiRow cells={kpi} className={cn(KPI_GRID, "mt-5")} />
+
+      <div className={cn(ROW, "xl:grid-cols-2")}>
+        <ProtectionCard
+          summary={s}
+          mode={mode}
+          stop={stop}
+          stopEngaged={!!rollout.data?.enforcement.disabled}
+        />
+        <div className="[&_.card]:m-0">
+          <EmergencyStop
+            isAdmin={isAdmin}
+            onUnauthenticated={onUnauthenticated}
+            onChanged={rollout.reload}
+            control={stopControl}
+          />
+        </div>
       </div>
     </>
   );
@@ -689,7 +725,7 @@ function Hero(props: {
           </h1>
           {lede.length > 0 ? (
             <p className="ovc-lede !max-w-[640px] !text-[15px] !leading-relaxed">
-              {lede.join("; ")}.
+              {ledeSentence(lede)}
             </p>
           ) : null}
           <p className="mt-2 mb-0 text-[12.5px] text-muted-foreground">
@@ -891,7 +927,9 @@ function SensitiveActivityCard({
             {peak === "no events" ? null : <> · {peak}</>}
           </p>
         </div>
-        <div className="ml-auto flex flex-none flex-wrap items-center justify-end gap-2">
+        {/* May shrink and wrap: on a phone the range control drops under
+            the chart types instead of being clipped by the card. */}
+        <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
           <div
             role="tablist"
             aria-label="Chart type"
@@ -1624,6 +1662,248 @@ const POSTURE_ICON: Record<PostureCard["id"], React.ReactNode> = {
   patches: <PackageCheck aria-hidden="true" />,
   sla: <Timer aria-hidden="true" />,
 };
+
+/* --- The KPI strip under the hero (index-home .strip) ----------------- */
+
+interface StripCell {
+  key: string;
+  icon: React.ReactNode;
+  label: string;
+  value: React.ReactNode;
+  /** The small grey unit after the number ("/ 14", "pending"). */
+  unit?: string;
+  foot: React.ReactNode;
+  /** A sparkline, only where the server gives a real series. */
+  spark?: number[];
+  to: string;
+  hint?: string;
+}
+
+/**
+ * The mockup's four KPI cells, from what the console has: sensitive events
+ * over the chart's window (with its series), devices protected of the
+ * fleet, mean time to resolve (not measured by the server yet, so an
+ * honest "—"), and pending exception requests with the decisions of the
+ * last 7 days.
+ */
+export function kpiStripCells(f: {
+  summary: RangedSummary;
+  protectedCount: number;
+  fleetCount: number;
+  reporting: number;
+  enrolled: number;
+  pending?: number;
+  decided?: readonly { decided_at?: string | null }[];
+  now: number;
+}): StripCell[] {
+  const s = f.summary;
+  const silent = Math.max(0, f.enrolled - f.reporting);
+  // Decisions per day over the last 7 days, oldest first.
+  const perDay = f.decided
+    ? Array.from({ length: 7 }, (_, i) => {
+        const end = f.now - (6 - i) * 86_400_000;
+        return f.decided!.filter((a) => {
+          const t = a.decided_at ? new Date(a.decided_at).getTime() : NaN;
+          return t <= end && t > end - 86_400_000;
+        }).length;
+      })
+    : undefined;
+  const decidedWeek = perDay?.reduce((a, b) => a + b, 0);
+  return [
+    {
+      key: "events",
+      icon: <Activity aria-hidden="true" />,
+      label: "Sensitive events",
+      value: s.events_day.toLocaleString(),
+      foot: rangeLabel(s.range),
+      spark:
+        s.events_series.length > 1 && s.events_series.some((v) => v > 0)
+          ? s.events_series
+          : undefined,
+      to: "/events",
+    },
+    {
+      key: "protected",
+      icon: <ShieldCheck aria-hidden="true" />,
+      label: "Devices protected",
+      value: f.protectedCount.toLocaleString(),
+      unit: ` / ${f.fleetCount.toLocaleString()}`,
+      foot: `${f.reporting} reporting today · ${silent} silent`,
+      to: "/devices",
+    },
+    {
+      key: "mttr",
+      icon: <Timer aria-hidden="true" />,
+      label: "Mean time to resolve",
+      value: "—",
+      foot: "not measured yet",
+      hint: "The server does not measure time to resolve yet; Incidents lists each incident's age.",
+      to: "/incidents",
+    },
+    {
+      key: "exceptions",
+      icon: <UserSearch aria-hidden="true" />,
+      label: "Exception requests",
+      value: f.pending === undefined ? "—" : f.pending.toLocaleString(),
+      unit: f.pending === undefined ? undefined : " pending",
+      foot:
+        decidedWeek === undefined ? "—" : `${decidedWeek} decided this week`,
+      spark: perDay?.some((v) => v > 0) ? perDay : undefined,
+      to: "/approvals",
+    },
+  ];
+}
+
+function KpiStrip({ cells }: { cells: StripCell[] }) {
+  return (
+    <div
+      role="group"
+      aria-label="Key figures"
+      className="mt-5 grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-sm sm:grid-cols-2 xl:grid-cols-4"
+    >
+      {cells.map((c) => {
+        const foot = (
+          <span className="min-w-0 truncate" tabIndex={c.hint ? 0 : undefined}>
+            {c.foot}
+          </span>
+        );
+        return (
+          <Link
+            key={c.key}
+            to={c.to}
+            data-kpi={c.key}
+            className="flex min-w-0 flex-col gap-1.5 bg-card px-5 py-[18px] text-inherit no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--muted)_45%,var(--card))] hover:no-underline"
+          >
+            <span className="flex items-center gap-1.5 text-[13px] leading-[19.5px] font-medium text-foreground-secondary [&_svg]:size-[15px] [&_svg]:text-muted-foreground">
+              {c.icon}
+              {c.label}
+            </span>
+            <span className="text-[30px] leading-[1.1] font-semibold tracking-[-0.03em] text-foreground tabular-nums">
+              {c.value}
+              {c.unit ? (
+                <small className="text-sm font-medium tracking-normal text-muted-foreground">
+                  {c.unit}
+                </small>
+              ) : null}
+            </span>
+            <span className="flex h-7 items-center justify-between gap-2 text-xs text-muted-foreground">
+              {c.hint ? <Hint text={c.hint}>{foot}</Hint> : foot}
+              {c.spark ? <Spark values={c.spark} /> : null}
+            </span>
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The strip's 96 × 28 sparkline: a teal line over a 12 % teal area. */
+function Spark({ values }: { values: number[] }) {
+  const max = Math.max(1, ...values);
+  const step = values.length > 1 ? 96 / (values.length - 1) : 96;
+  const pts = values.map(
+    (v, i) => `${(i * step).toFixed(1)},${(25 - (v / max) * 22).toFixed(1)}`,
+  );
+  const line = `M${pts.join(" L")}`;
+  return (
+    <svg viewBox="0 0 96 28" width="96" height="28" aria-hidden="true" className="flex-none">
+      <path d={`${line} L96,28 L0,28 Z`} fill="var(--primary)" opacity={0.12} />
+      <path
+        d={line}
+        fill="none"
+        stroke="var(--primary)"
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/* --- Where data tried to go (index-home row 3) ------------------------- */
+
+/** The data-flow edges summed per destination, biggest first. */
+export function topDestinations(
+  edges: readonly DataFlowEdge[],
+  limit = 5,
+): { name: string; events: number }[] {
+  const by = new Map<string, number>();
+  for (const e of edges) {
+    const dest = (e.destination_kind || "unknown").replace(/_/g, " ");
+    const name = `${channelLabel(e.channel)} · ${dest}`;
+    by.set(name, (by.get(name) ?? 0) + e.events);
+  }
+  return [...by.entries()]
+    .map(([name, events]) => ({ name, events }))
+    .filter((d) => d.events > 0)
+    .sort((a, b) => b.events - a.events)
+    .slice(0, limit);
+}
+
+function WhereDataWent({
+  edges,
+  range,
+  loading,
+  error,
+}: {
+  edges?: DataFlowEdge[];
+  range: SummaryRange;
+  loading: boolean;
+  error?: string;
+}) {
+  const head = (
+    <div className={SEC_H}>
+      <h2 className={CARD_H}>Where data tried to go</h2>
+      <Link to="/data-flow" className="ml-auto text-[12.5px] font-medium text-link">
+        Data flow
+      </Link>
+    </div>
+  );
+  if (loading)
+    return (
+      <div className="card">
+        {head}
+        <BlockSkeleton rows={4} />
+      </div>
+    );
+  if (error && !edges)
+    return (
+      <div className="card">
+        {head}
+        <EmptyState title="Couldn't load where data went." />
+      </div>
+    );
+  const top = topDestinations(edges ?? []);
+  const max = Math.max(1, ...top.map((d) => d.events));
+  return (
+    <div className="card">
+      {head}
+      {top.length === 0 ? (
+        <EmptyState
+          title="No labelled data moved."
+          hint={`Nothing labelled left a device in the ${rangeLabel(range).replace(/^last /, "last ")}.`}
+        />
+      ) : (
+        <ul className="m-0 grid list-none gap-3 p-0">
+          {top.map((d) => (
+            <li key={d.name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5">
+              <span className="truncate text-[13px] font-medium text-foreground">{d.name}</span>
+              <span className="row-span-2 self-center text-[13px] text-foreground-secondary tabular-nums">
+                {d.events.toLocaleString()}
+              </span>
+              <span className="block h-1.5 overflow-hidden rounded-[3px] bg-muted" aria-hidden="true">
+                <i
+                  className="block h-full rounded-[3px] bg-(--ch-browser-upload)"
+                  style={{ width: `${Math.round((d.events / max) * 100)}%` }}
+                />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /* --- First-run checklist (kept from the pre-revamp page) -------------- */
 

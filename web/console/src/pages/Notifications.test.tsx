@@ -24,7 +24,7 @@ vi.mock("../lib/api", async () => {
 import { api, type NotificationRow } from "../lib/api";
 import { absoluteTime } from "../lib/format";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { dayGroups, Notifications } from "./Notifications";
+import { dayGroups, deliveryChannels, Notifications } from "./Notifications";
 
 globalThis.ResizeObserver ??= class {
   observe() {}
@@ -113,5 +113,32 @@ describe("Notifications inbox", () => {
       name: "Couldn't load notifications",
     });
     expect(alert.textContent).toContain("database is unavailable");
+  });
+});
+
+describe("deliveryChannels", () => {
+  const prefs = (available: boolean) => ({
+    email: "o@example.com",
+    channels: {
+      email: { available, detail: available ? undefined : "No mail relay on this deployment" },
+      push: { available: false },
+      slack_dm: { available: false },
+    },
+    preferences: [
+      { kind: "incident.new", label: "New incident", note: "", email: true, push: false, slack_dm: false, timing: "instant" },
+    ],
+  }) as unknown as Parameters<typeof deliveryChannels>[0];
+
+  it("neither counts nor switches on an email channel the deployment does not offer", () => {
+    expect(deliveryChannels(prefs(false), [])).toEqual({
+      on: 0,
+      total: 0,
+      emailAvailable: false,
+      emailOn: false,
+    });
+  });
+
+  it("counts email when it is offered", () => {
+    expect(deliveryChannels(prefs(true), [])).toMatchObject({ on: 1, total: 1, emailOn: true });
   });
 });

@@ -48,7 +48,7 @@ export function ChoiceCard({
     >
       <IconTile tone={tone}>{icon}</IconTile>
       <span className="flex min-w-0 flex-col">
-        <span className="text-sm font-medium">{title}</span>
+        <span className="text-sm font-semibold">{title}</span>
         {subtitle ? (
           <span className="text-xs text-muted-foreground">{subtitle}</span>
         ) : null}

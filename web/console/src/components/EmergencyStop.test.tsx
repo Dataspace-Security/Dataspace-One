@@ -189,10 +189,11 @@ describe("the hero's ⋯ menu", () => {
         { button: 0 },
       );
     });
-    const items = await screen.findAllByRole("button", {
+    // A real menu item, inside the menu.
+    const inMenu = await screen.findByRole("menuitem", {
       name: "Engage emergency stop…",
     });
-    const inMenu = items.find((b) => b.closest("[role=menu]"))!;
+    expect(inMenu.closest("[role=menu]")).toBeTruthy();
     await act(async () => {
       fireEvent.focus(inMenu);
     });
@@ -203,5 +204,7 @@ describe("the hero's ⋯ menu", () => {
       fireEvent.click(inMenu);
     });
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    // Choosing it closed the menu: nothing is left open behind the dialog.
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 });

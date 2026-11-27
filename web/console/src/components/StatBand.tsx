@@ -9,8 +9,9 @@ import { InfoTooltip } from "./InfoTooltip";
 /**
  * The stat band (DESIGN-SYSTEM §8.1, §3): one bordered card, 4 equal
  * columns with hairline dividers and square inner segments — the card's
- * 12 px radius lives only on the outside. 36 px icon tile, 22 px tabular
- * number, 12.5 px label. 4 columns at ≥ 1024, 2 × 2 at 640–1023; a band
+ * 12 px radius lives only on the outside. Each cell is the mockup's: 16 ×
+ * 22 px padding, a 36 px icon tile 14 px from a 22 px / 650 tabular number
+ * (line-height 1) over a 12.5 px label, 4 px apart — a 75 px band. 4 columns at ≥ 1024, 2 × 2 at 640–1023; a band
  * of one to three stats is that many columns at every width from 640, so
  * it sizes to its items and never shows an empty filled cell. A
  * horizontal scroll-snap row of 70 %-width cards below 640
@@ -82,13 +83,21 @@ export function StatBand({
   className?: string;
 }) {
   const snap = useMediaQuery("(max-width: 639.98px)");
+  // The phone's scroll row starts at its first cell: cells that mount one at
+  // a time must not leave the row snapped to the last (proximity snapping,
+  // and back to the start whenever the cell count changes).
+  const rowRef = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (snap && rowRef.current) rowRef.current.scrollLeft = 0;
+  }, [snap, cells.length]);
   return (
     <div
+      ref={rowRef}
       data-slot="stat-band"
       className={cn(
         "rounded-lg border border-border bg-card shadow-sm",
         snap
-          ? "flex snap-x snap-mandatory gap-3 overflow-x-auto p-3"
+          ? "flex snap-x snap-proximity scroll-px-3 gap-3 overflow-x-auto p-3"
           : cn("grid gap-px bg-border", gridCols(cells.length)),
         className,
       )}
@@ -134,7 +143,7 @@ function StatCellView({
       // (ARIA-STANDARD: keyboard path to every tooltip).
       tabIndex={cell.hint && !cell.to && !loading ? 0 : undefined}
       className={cn(
-        "flex items-center gap-3 bg-card px-4 py-[22px]",
+        "flex items-center gap-[14px] bg-card px-[22px] py-4",
         !linked && span,
         snap && "w-[70%] min-w-[240px] shrink-0 snap-start rounded-lg border border-border shadow-sm",
         !loading && cell.to && "transition-colors hover:bg-muted/40",
@@ -143,9 +152,9 @@ function StatCellView({
       <IconTile tone={cell.tileTone ?? "indigo"}>
         {loading ? <span className="block size-4 animate-pulse rounded bg-muted" /> : cell.icon}
       </IconTile>
-      <div className="min-w-0">
+      <div className="flex min-w-0 flex-col gap-1">
         <div
-          className="text-[22px] font-semibold leading-tight tracking-tight text-foreground tabular-nums"
+          className="text-[22px] font-[650] leading-none tracking-[-0.025em] text-foreground tabular-nums"
           aria-label={cell.label}
         >
           {loading ? (
@@ -156,9 +165,11 @@ function StatCellView({
             <>{shown}{cell.unit ? <span className="text-base text-foreground-secondary"> {cell.unit}</span> : null}</>
           )}
         </div>
-        <div className="text-[12.5px] text-foreground-secondary">{cell.label}</div>
+        <div className="truncate text-[12.5px] leading-[1.2] text-foreground-secondary">
+          {cell.label}
+        </div>
         {cell.note != null && !loading ? (
-          <div data-slot="stat-note" className="mt-0.5 text-xs text-muted-foreground">
+          <div data-slot="stat-note" className="text-xs leading-[1.2] text-muted-foreground">
             {cell.note}
           </div>
         ) : null}

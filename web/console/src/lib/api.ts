@@ -7,6 +7,8 @@
  * unauthenticate every request.
  */
 
+import { announceNavCountsChanged, changesNavCounts } from "./navCounts";
+
 /** What a person is told when the request never reached the server. */
 export const NETWORK_ERROR =
   "Can't reach the server. Check your connection and try again.";
@@ -19,6 +21,9 @@ export class ApiError extends Error {
     readonly code?: string,
     /** The parsed error body, for a caller that needs more than the text. */
     readonly body?: unknown,
+    /** The server's Retry-After, in seconds, when it sent one (a 429 or a
+     *  503 says how long to wait before asking again). */
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = "ApiError";
@@ -51,7 +56,9 @@ export async function request<T>(
   bearer?: string,
 ): Promise<T> {
   try {
-    return await send<T>(path, init, bearer, hookHeaders(bearer));
+    const out = await send<T>(path, init, bearer, hookHeaders(bearer));
+    if (changesNavCounts(path, init.method)) announceNavCountsChanged();
+    return out;
   } catch (err) {
     if (bearer || !(err instanceof ApiError)) throw err;
     // The retry goes through send(), not request(), so a request is retried
@@ -60,7 +67,11 @@ export async function request<T>(
       const recovered = hook.recover?.(err, (extra) =>
         send(path, init, bearer, { ...hookHeaders(bearer), ...extra }),
       );
-      if (recovered) return (await recovered) as T;
+      if (recovered) {
+        const out = (await recovered) as T;
+        if (changesNavCounts(path, init.method)) announceNavCountsChanged();
+        return out;
+      }
     }
     throw err;
   }
@@ -152,10 +163,25 @@ async function send<T>(
       message,
       typeof code === "string" ? code : undefined,
       body,
+      retryAfterSeconds(response.headers?.get?.("Retry-After") ?? null),
     );
   }
 
   return body as T;
+}
+
+/** Retry-After as seconds: the delta-seconds form, or an HTTP date turned
+ *  into the seconds left until it. Undefined when absent or unreadable. */
+export function retryAfterSeconds(
+  value: string | null,
+  now: number = Date.now(),
+): number | undefined {
+  if (!value) return undefined;
+  const v = value.trim();
+  if (/^\d+$/.test(v)) return Number(v);
+  const at = Date.parse(v);
+  if (Number.isNaN(at)) return undefined;
+  return Math.max(0, Math.ceil((at - now) / 1000));
 }
 
 /* --- Types: mirror the Go structs ---------------------------------------- */

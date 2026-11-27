@@ -102,13 +102,13 @@ describe("DataTable", () => {
   it("selects a row and announces 'N of M selected'", () => {
     table({ selectable: true, totalRows: DATA.length });
     fireEvent.click(screen.getByRole("checkbox", { name: "Select row 1" }));
-    expect(screen.getByText(/1 of 3 rows selected/i)).not.toBeNull();
+    expect(screen.getByText(/1 of 3 row\(s\) selected/i)).not.toBeNull();
   });
 
   it("select-all in the header selects the page", () => {
     table({ selectable: true });
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all rows on this page" }));
-    expect(screen.getByText(/3 of 3 rows selected/i)).not.toBeNull();
+    expect(screen.getByText(/3 of 3 row\(s\) selected/i)).not.toBeNull();
   });
 
   it("shows the View column menu (the views family)", () => {
@@ -171,9 +171,21 @@ describe("DataTable", () => {
 
   it("the pager reports the position, and pages", () => {
     table({ defaultPageSize: 2 });
-    expect(screen.getByText("1 / 2")).not.toBeNull();
+    expect(screen.getByText("Page 1 of 2")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-    expect(screen.getByText("2 / 2")).not.toBeNull();
+    expect(screen.getByText("Page 2 of 2")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "First page" }));
+    expect(screen.getByText("Page 1 of 2")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Last page" }));
+    expect(screen.getByText("Page 2 of 2")).not.toBeNull();
+  });
+
+  it("puts the toolbar above the table's card and the footer below it, as the mockup does", () => {
+    table({ defaultPageSize: 2 });
+    const root = document.querySelector('[data-slot="data-table"]')!;
+    const parts = Array.from(root.children).map((c) => c.getAttribute("data-slot"));
+    expect(parts).toEqual(["dt-bar", "dt-wrap", "dt-foot"]);
+    expect(root.querySelector('[data-slot="dt-wrap"] table')).not.toBeNull();
   });
 });
 

@@ -12,6 +12,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { api, type LicenseState, type WorkspaceRow } from "../lib/api";
 import { activeRowFor } from "../lib/shellLayout";
 import { Sidebar } from "./Sidebar";
+import { useShellRail } from "../store/shellRail";
 
 // Every other call fails quietly: the sidebar's counts are best effort.
 vi.stubGlobal(
@@ -107,14 +108,18 @@ describe("activeRowFor", () => {
 });
 
 describe("Sidebar", () => {
-  it("lists Home and lights exactly one row, the current page", () => {
+  it("lists Overview (Home) and lights exactly one row, the current page", () => {
     renderAt("/events");
     const nav = screen.getByRole("navigation", { name: "Sections" });
-    const home = within(nav).getByRole("link", { name: "Home" });
+    // The mockup's labels: Overview, Events, Requests.
+    const home = within(nav).getByRole("link", { name: "Overview" });
     expect(home.getAttribute("href")).toBe("/");
     const current = nav.querySelectorAll('[aria-current="page"]');
     expect(current.length).toBe(1);
-    expect(current[0]!.textContent).toContain("All events");
+    expect(current[0]!.textContent).toContain("Events");
+    expect(within(nav).getByRole("link", { name: "Requests" }).getAttribute("href")).toBe(
+      "/approvals",
+    );
   });
 
   it("lights Home on the home page", () => {
@@ -165,5 +170,25 @@ describe("Sidebar", () => {
       within(menu).getByRole("link", { name: "Manage all workspaces" }),
     ).toHaveProperty("pathname", "/workspaces");
     expect(within(menu).getByTitle("3 open incidents").textContent).toBe("3");
+  });
+});
+
+describe("the collapsed rail's footer", () => {
+  afterEach(() => useShellRail.getState().setRail(false));
+
+  it("renders What changed and Status as centred icon items with names, not the wide version row", () => {
+    useShellRail.getState().setRail(true);
+    const { container } = renderAt("/");
+    const row = container.querySelector(".sidebar-version-row");
+    expect(row?.getAttribute("data-rail")).toBe("true");
+    // Both footer links are rail items like the nav rows above them…
+    const items = row!.querySelectorAll(".nav-item.sidebar-rail-item");
+    expect(items).toHaveLength(2);
+    // …named for a screen reader, with no visible version text to overflow.
+    expect(
+      within(row as HTMLElement).getByRole("button", { name: /What changed/ }),
+    ).toBeTruthy();
+    expect(within(row as HTMLElement).getByRole("link", { name: "Status" })).toBeTruthy();
+    expect(row!.textContent?.trim()).toBe("");
   });
 });

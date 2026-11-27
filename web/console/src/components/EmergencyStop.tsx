@@ -392,8 +392,8 @@ export function EmergencyStopMenu({
   pollMs?: number;
 }) {
   const data = control.data;
-  const itemClass =
-    "w-full cursor-pointer rounded-sm px-2 py-1.5 text-left text-sm outline-none select-none focus:bg-accent focus:text-accent-foreground";
+  // Every action is a real menu item: choosing one closes the menu, so it
+  // never stays open after Refresh or behind the confirm dialog.
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -407,12 +407,7 @@ export function EmergencyStopMenu({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">
-        <DropdownMenuItem
-          onSelect={(e) => {
-            e.preventDefault();
-            onRefresh?.();
-          }}
-        >
+        <DropdownMenuItem onSelect={() => onRefresh?.()}>
           <RefreshCw size={14} aria-hidden="true" />
           <span>Refresh</span>
           <span className="muted ml-auto text-[11px]" aria-hidden="true">
@@ -435,14 +430,12 @@ export function EmergencyStopMenu({
             </div>
             {isAdmin ? (
               <Hint text={RELEASE_HINT}>
-                <button
-                  type="button"
-                  className={itemClass}
+                <DropdownMenuItem
                   disabled={control.busy}
-                  onClick={() => void control.set(false, "")}
+                  onSelect={() => void control.set(false, "")}
                 >
                   {control.busy ? "Releasing…" : "Release emergency stop"}
-                </button>
+                </DropdownMenuItem>
               </Hint>
             ) : (
               <div className="px-2 py-1 text-xs text-muted-foreground">
@@ -452,13 +445,9 @@ export function EmergencyStopMenu({
           </>
         ) : isAdmin ? (
           <Hint text={ENGAGE_HINT}>
-            <button
-              type="button"
-              className={itemClass}
-              onClick={control.startEngage}
-            >
+            <DropdownMenuItem onSelect={() => control.startEngage()}>
               Engage emergency stop…
-            </button>
+            </DropdownMenuItem>
           </Hint>
         ) : (
           <div className="px-2 py-1 text-xs text-muted-foreground">

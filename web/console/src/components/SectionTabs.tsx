@@ -8,6 +8,7 @@ import {
   type NavContext,
   type NavItem,
 } from "../lib/nav";
+import { isDetailPath } from "../lib/shellLayout";
 
 /**
  * The tabs across the top of every page: the pages of the section you are
@@ -34,6 +35,12 @@ export function SectionTabs({
 }) {
   const section = sectionOf(path);
   if (!section) return null;
+  // A record's own page (one incident, one device, one remote session) has
+  // no tab strip in the design; the page keeps its back link.
+  if (isDetailPath(path) || /^\/remote\/[^/]+\/?$/.test(path)) return null;
+  // Notifications is a page of its own in the design (the bell's page, with
+  // its own category tabs); the Settings strip stays on its siblings.
+  if (path === "/notifications") return null;
   const mine = groupsFor(role).find((s) => s.id === section.id);
   if (!mine) return null;
 
@@ -93,6 +100,14 @@ export function SectionTabs({
   );
 }
 
+/** A tab row that scrolls sideways (a phone) shows its current tab: the
+ *  active link is scrolled into view, sideways only, when it mounts. */
+function revealActive(el: HTMLAnchorElement | null) {
+  if (el && typeof el.scrollIntoView === "function") {
+    el.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }
+}
+
 function TabRow({
   items,
   active,
@@ -144,8 +159,8 @@ function TabRow({
               className={here ? "section-tab active" : "section-tab"}
               to={it.to}
               aria-current={here ? "page" : undefined}
+              ref={here ? revealActive : undefined}
             >
-              <it.icon size={14} strokeWidth={2} aria-hidden="true" />
               {it.label}
             </Link>
           </li>
