@@ -641,13 +641,13 @@ function AuditTable({
 
   if (phone) {
     return (
-      <ul aria-label="Audit entries">
+      <ul aria-label="Audit entries" className="m-0 list-none p-0">
         {groups.map((g) => (
           <li key={g.day + g.entries[0]!.seq}>
             <div className="sticky top-0 border-b border-border bg-head px-4 py-2 text-xs font-semibold text-foreground-secondary">
               {g.day}
             </div>
-            <ul>
+            <ul className="m-0 list-none p-0">
               {g.entries.map((e) => {
                 const isOpen = open.has(e.seq);
                 return (
