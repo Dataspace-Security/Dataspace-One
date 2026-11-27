@@ -250,8 +250,8 @@ function AddDevicesStatBand({
       valueLabel: agentDistributionEnabled ? "On" : "Off",
       label: "agent downloads from this server",
       hint: agentDistributionEnabled
-        ? "This server serves the agent, so the install commands and downloads below fetch it from here."
-        : "This server was started without the agent distribution settings, so it serves no agent; the enrol command still works with an agent copied to the device.",
+        ? "This deployment serves the agent installer downloads."
+        : "This deployment was started without the agent distribution settings, so it serves no agent; the page still gives the enrol command for an agent copied to the device.",
     });
   }
   if (cells.length === 0) return null;
