@@ -201,9 +201,17 @@ describe("SectionTabs on the settings pages the design draws with tabs", () => {
         .getAllByRole("link")
         .slice(1)
         .map((a) => a.getAttribute("href")),
-    ).toEqual(["/siem", "/ticketing", "/playbooks", "/notifications"]);
+    ).toEqual(["/siem", "/ticketing", "/playbooks", "/notifications/settings"]);
     const playbooks = within(row).getByRole("link", { name: /^Playbooks/ });
     expect(await within(playbooks).findByText("4")).toBeTruthy();
     expect(api.members).not.toHaveBeenCalled();
+  });
+
+  it("opens the notification preferences from the integrations' Notifications tab, and marks it there", () => {
+    vi.mocked(integrationsApi.playbooks).mockResolvedValue([] as never);
+    tabs("/notifications/settings", "analyst", withIntegrations);
+    const tab = screen.getByRole("link", { name: /^Notifications/ });
+    expect(tab.getAttribute("href")).toBe("/notifications/settings");
+    expect(tab.getAttribute("aria-current")).toBe("page");
   });
 });

@@ -134,6 +134,19 @@ describe("pages", () => {
   });
 });
 
+describe("the notification pages in the palette", () => {
+  it("lists the inbox and its preferences as two pages with distinct names", () => {
+    for (const role of ["owner", "analyst", "auditor"]) {
+      const pages = pagesFor(role);
+      const inbox = pages.find((p) => p.to === "/notifications");
+      const prefs = pages.find((p) => p.to === "/notifications/settings");
+      expect(inbox?.label, role).toBe("Notifications");
+      expect(prefs?.label, role).toBe("Notification settings");
+      expect(prefs?.hint).toMatch(/Email, Slack, Teams and PagerDuty/);
+    }
+  });
+});
+
 describe("actionItems", () => {
   it("offers the three actions and names the theme state", () => {
     const all = actionItems("", "Dark");
