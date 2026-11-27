@@ -145,6 +145,19 @@ describe("the invite step's links", () => {
   });
 });
 
+describe("when the progress cannot be read", () => {
+  it("says why and still shows the steps, so a token can be minted", async () => {
+    vi.mocked(api.onboarding).mockRejectedValue(new Error("onboarding store unavailable"));
+    renderAt();
+    expect(await screen.findByText(/onboarding store unavailable/)).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Enrol your first device" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Create token" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Try again|Retry/ })).toBeTruthy();
+  });
+});
+
 describe("truthful tooltips", () => {
   it("Skip does not promise a way back from the checklist it hides", async () => {
     vi.mocked(api.onboarding).mockResolvedValue(state({}));
