@@ -1,4 +1,4 @@
-import type { Incident } from "./api";
+import type { Incident, Summary, SummaryRange } from "./api";
 import { isOverdue } from "./inbox";
 import { bandOf, type RiskBand } from "./format";
 
@@ -121,4 +121,78 @@ export function firstName(
   const local = (email.split("@")[0] ?? email).trim();
   if (!local) return "there";
   return local.charAt(0).toUpperCase() + local.slice(1);
+}
+
+/**
+ * The newest-incidents table: the first `limit` incidents still in "new",
+ * in the order the server lists them (newest first), as the pre-revamp
+ * Home showed. An incident somebody has picked up is in the queue, not
+ * here.
+ */
+export function newIncidents(
+  incidents: readonly Incident[] | undefined,
+  limit = 8,
+): Incident[] {
+  return (incidents ?? []).filter((i) => i.status === "new").slice(0, limit);
+}
+
+/**
+ * How many incidents are open, from the server's summary: every incident
+ * not resolved, counted on the server, so the figure does not stop at the
+ * length of the list page the browser holds.
+ */
+export function openCount(
+  s: Pick<Summary, "incidents_open" | "incidents_investigating">,
+): number {
+  return s.incidents_open + s.incidents_investigating;
+}
+
+/**
+ * The hero's sentence under the headline, as clauses joined by "; ". Each
+ * clause is there only when its fact is: the monitor clause when no device
+ * enforces and some record, the bundle clause while a rollout is active,
+ * the blocked clause when anything was. "Blocked" is said only when a
+ * device can enforce; while the whole fleet only records, the same count
+ * is what would have been stopped, as the stat tile says.
+ */
+export function heroLede(input: {
+  /** No device is set to enforce (lib/dashboard's monitorOnly). */
+  monitorOnly: boolean;
+  /** Devices reporting in monitor mode (EnforcementCapability.monitoring). */
+  monitoring?: number;
+  activeRollout?: { bundle_version: number; ring_name: string };
+  /** Events with a block or quarantine verdict in the window. */
+  blocked: number;
+  range: SummaryRange;
+}): string[] {
+  const out: string[] = [];
+  const m = input.monitoring ?? 0;
+  if (input.monitorOnly && m > 0)
+    out.push(
+      m === 1
+        ? "the 1 reporting device is in Monitor mode, so nothing is blocked yet"
+        : `all ${m} reporting devices are in Monitor mode, so nothing is blocked yet`,
+    );
+  if (input.activeRollout)
+    out.push(
+      `bundle v${input.activeRollout.bundle_version} is at the ${input.activeRollout.ring_name} ring`,
+    );
+  if (input.blocked > 0) {
+    const n = input.blocked;
+    const events = `${n.toLocaleString()} ${n === 1 ? "event" : "events"}`;
+    out.push(
+      input.monitorOnly
+        ? `${events} would have been stopped in the ${windowWords(input.range)}`
+        : `${events} ${n === 1 ? "was" : "were"} blocked in the ${windowWords(input.range)}`,
+    );
+  }
+  return out;
+}
+
+function windowWords(range: SummaryRange): string {
+  return range === "7d"
+    ? "last 7 days"
+    : range === "30d"
+      ? "last 30 days"
+      : "last 24 hours";
 }
