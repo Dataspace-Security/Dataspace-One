@@ -11,6 +11,7 @@ import {
   Check,
   ChevronsUpDown,
   LogOut,
+  Megaphone,
   Plus,
   Settings as SettingsIcon,
   ShieldCheck,
@@ -185,7 +186,7 @@ function NavBody({
       <div className="sidebar-footer">
         <PostureCard posture={posture} rail={rail} />
         <SettingsRow current={current} rail={rail} />
-        <VersionRow />
+        <VersionRow rail={rail} />
       </div>
     </nav>
   );
@@ -746,9 +747,12 @@ function SettingsRow({ current, rail }: { current: string; rail: boolean }) {
 
 /**
  * The footer's version link ("What changed") and the Status link, as before
- * S1; the person's row is gone -- the avatar is in the top bar now.
+ * S1; the person's row is gone -- the avatar is in the top bar now. In the
+ * 72 px rail both become centred 44 px icon items like the rows above them,
+ * each with a dark tooltip on the right: the version and any unread count
+ * move into the What changed tooltip, and an unread release shows as a dot.
  */
-function VersionRow() {
+function VersionRow({ rail = false }: { rail?: boolean }) {
   const releases = useAsync(() => api.releases(), []);
   const seen = useAsync(() => api.releasesSeen(), []);
   // The server's marker, overridden locally once "Mark all read" succeeds
@@ -769,6 +773,83 @@ function VersionRow() {
     await api.markReleasesSeen(current);
     setLastSeen(current);
   };
+
+  const whatChanged =
+    unread > 0
+      ? `What changed — ${unread} unread`
+      : "What changed in this release";
+  const notes =
+    open && releases.data ? (
+      <ReleaseNotes
+        releases={entries}
+        lastSeen={lastSeen ?? ""}
+        onMarkRead={markRead}
+        onClose={close}
+      />
+    ) : null;
+
+  if (rail) {
+    return (
+      <div className="sidebar-footer-row sidebar-version-row" data-rail="true">
+        <ul className="nav-group-items">
+          <li>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  className="nav-item sidebar-rail-item"
+                  onClick={() => setOpen(true)}
+                  disabled={!releases.data}
+                  aria-haspopup="dialog"
+                  aria-expanded={open}
+                  aria-label={
+                    unread > 0
+                      ? `What changed, ${unread} unread`
+                      : "What changed in this release"
+                  }
+                >
+                  <Megaphone size={20} strokeWidth={2} aria-hidden="true" />
+                  {unread > 0 ? (
+                    <span
+                      className="nav-count"
+                      data-tone="neutral"
+                      data-unread="true"
+                      role="img"
+                      aria-label={`${unread} unread release notes`}
+                    />
+                  ) : null}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                <span className="rail-tip-line">
+                  {current ? `${whatChanged} · ${current}` : whatChanged}
+                </span>
+              </TooltipContent>
+            </Tooltip>
+          </li>
+          <li>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Link
+                  className="nav-item sidebar-rail-item"
+                  to="/status"
+                  aria-label="Status"
+                >
+                  <Activity size={20} strokeWidth={2} aria-hidden="true" />
+                </Link>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                <span className="rail-tip-line">
+                  Platform status — public, no sign-in needed
+                </span>
+              </TooltipContent>
+            </Tooltip>
+          </li>
+        </ul>
+        {notes}
+      </div>
+    );
+  }
 
   return (
     <div className="sidebar-footer-row sidebar-version-row">
@@ -802,11 +883,7 @@ function VersionRow() {
             </Badge>
           </button>
         </TooltipTrigger>
-        <TooltipContent>
-          {unread > 0
-            ? `What changed — ${unread} unread`
-            : "What changed in this release"}
-        </TooltipContent>
+        <TooltipContent>{whatChanged}</TooltipContent>
       </Tooltip>
       <Link
         className="sidebar-footer-link"
@@ -816,14 +893,7 @@ function VersionRow() {
         <Activity size={12} strokeWidth={2.25} aria-hidden="true" />
         Status
       </Link>
-      {open && releases.data ? (
-        <ReleaseNotes
-          releases={entries}
-          lastSeen={lastSeen ?? ""}
-          onMarkRead={markRead}
-          onClose={close}
-        />
-      ) : null}
+      {notes}
     </div>
   );
 }
