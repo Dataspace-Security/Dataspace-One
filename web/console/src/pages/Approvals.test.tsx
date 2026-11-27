@@ -313,4 +313,14 @@ describe("Exception requests parity", () => {
     fireEvent.click(screen.getByLabelText(/Only to drive.google.com/));
     expect(approve()).toContain("to any destination");
   });
+
+  it("labels the pending queue's time column as when it was asked, not an expiry", async () => {
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("columnheader", { name: "Asked" })).toBeTruthy();
+    expect(screen.queryByRole("columnheader", { name: "Expires" })).toBeNull();
+  });
 });
