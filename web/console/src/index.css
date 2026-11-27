@@ -718,6 +718,23 @@ tr[data-slot="dt-row"]:focus-within .row-menu {
 }
 
 /*
+ * The row "⋯" trigger itself (DataTable's and RowMenu's): a ghost button,
+ * muted icon, no border and no fill at rest; a light teal fill on its own
+ * hover, while its row is hovered, and while its menu is open.
+ */
+.row-menu-trigger {
+  color: var(--muted-foreground);
+  background: transparent;
+  border-color: transparent;
+}
+.row-menu-trigger:hover,
+.row-menu-trigger[aria-expanded="true"],
+tr:hover .row-menu-trigger {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--link);
+}
+
+/*
  * Sparkline stroke draw (CHARTS-AND-MOTION §4: the 0.9 s draw, the fill
  * fades in after). The element sets pathLength=1; the keyframe is off
  * under reduced motion (ARIA-STANDARD: motion only when the user wants it).
