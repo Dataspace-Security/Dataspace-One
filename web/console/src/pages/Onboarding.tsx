@@ -156,7 +156,7 @@ export function Onboarding({
           </Link>
         ) : (
           <InfoTooltip
-            text="Hides this checklist from Home; you can reopen it from the checklist card on the dashboard."
+            text="Hides the Get started checklist from Home and stops this page opening after you sign in; you can still come back to it at /welcome."
           >
             <button
               type="button"
@@ -351,8 +351,9 @@ export function Onboarding({
 
         <div className="onboarding-foot wl-foot">
           <span className="muted onboarding-foot-note">
-            Progress is read from what the workspace has done, so you can come
-            back from the checklist on Home at any time.
+            Progress is read from what the workspace has done, so nothing is
+            lost if you leave. The Get started checklist on Home brings you
+            back here until you skip it.
           </span>
         </div>
       </div>
@@ -476,6 +477,24 @@ function stepFromParam(v: string | null): StepID | undefined {
   return v ? STEP_PARAMS[v] : undefined;
 }
 
+/**
+ * The open step's own heading and the one sentence that explains it, as
+ * each step's page header said before the checklist folded the steps into
+ * one card.
+ */
+function StepHead({ title, sub }: { title: string; sub: string }) {
+  return (
+    <div className="grid gap-1">
+      <h4 className="m-0 text-base font-semibold tracking-tight text-foreground">
+        {title}
+      </h4>
+      <p className="m-0 max-w-[68ch] text-[13.5px] text-foreground-secondary">
+        {sub}
+      </p>
+    </div>
+  );
+}
+
 /* --- Step 1: install the agent ---------------------------------------- */
 
 function InstallStep({
@@ -534,6 +553,10 @@ function InstallStep({
 
   return (
     <div className="ck-body onboarding-card">
+      <StepHead
+        title="Enrol your first device"
+        sub="A token is a bearer credential: it ends up in imaging scripts, so give it a label, a cap and a short life."
+      />
       {done ? (
         <Notice tone="success">
           <div className="onboarding-row">
@@ -720,6 +743,10 @@ function ProtectStep({
 
   return (
     <div className="ck-body onboarding-card">
+      <StepHead
+        title="What do you want to protect?"
+        sub="Pick what matters to you. Each choice switches on a policy in Simulate: DSS ONE records what it would have done, and nobody is warned or blocked until you move it on."
+      />
       {error ? <Notice>{error}</Notice> : null}
 
       {!isAdmin ? (
@@ -763,7 +790,7 @@ function ProtectStep({
       {isAdmin ? (
         <div className="onboarding-row">
           <InfoTooltip
-            text="Adds these packs' policies in Monitor mode to the next bundle; it logs matches and blocks nothing."
+            text="Creates these packs' policies in Simulate and publishes them, unless publishing needs a second approver: devices record what each would have done, and nobody is warned or blocked."
           >
             <Button
               type="button"
@@ -855,6 +882,10 @@ function TestStep({
 
   return (
     <div className="ck-body onboarding-card">
+      <StepHead
+        title={done ? "Your test event arrived." : "Send a test event"}
+        sub="Made-up data that looks real to DSS ONE. Nothing in it belongs to anyone."
+      />
       <ol className="test-steps">
         <li>
           On the laptop you added, <strong>download this file</strong> (it
@@ -916,6 +947,10 @@ function TeamStep({ state }: { state: OnboardingState | undefined }) {
   const done = stepDone(state, "invite_team");
   return (
     <div className="ck-body onboarding-card">
+      <StepHead
+        title="Invite your team"
+        sub="Analysts work incidents, auditors read the audit log and compliance, admins change policy. Nobody needs to share a login."
+      />
       {done ? (
         <Notice tone="success">
           <div className="onboarding-row">
