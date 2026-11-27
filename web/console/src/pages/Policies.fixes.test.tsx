@@ -306,3 +306,40 @@ describe("the table's version history", () => {
     ).toBeNull();
   });
 });
+
+describe("the table at laptop widths", () => {
+  it("keeps Order, Status and the stage, and shows each policy's matches", async () => {
+    vi.mocked(api.policyEvidence).mockResolvedValue([
+      {
+        policy_id: "p-1",
+        stage: "simulate",
+        matched: 37,
+        devices: 2,
+        users: 1,
+        overrides: 0,
+        declined: 0,
+        incidents: 0,
+      },
+    ]);
+    page();
+    await screen.findByRole("table");
+    // Narrow columns: Order is headed "#" but keeps its name.
+    expect(screen.getByRole("columnheader", { name: /Order/ })).toBeTruthy();
+    const matches = screen.getByRole("columnheader", { name: /Matches/ });
+    expect(matches).toBeTruthy();
+    const row = screen
+      .getByText("Aadhaar to removable media")
+      .closest("tr") as HTMLElement;
+    await waitFor(() => expect(row.textContent).toMatch(/37/));
+    // The stage (a badge here: this workspace may not publish) now sits
+    // under the status, in the Status column.
+    const status = screen.getByRole("columnheader", { name: /Status/ });
+    const statusIndex = [...status.parentElement!.children].indexOf(status);
+    const cell = row.children[statusIndex] as HTMLElement;
+    expect(cell.textContent).toMatch(/Changed since v9/);
+    expect(cell.textContent).toMatch(/Simulat/);
+    // Without the room for an Applies to column, the scope leads the
+    // policy's second line.
+    expect(row.textContent).toMatch(/All devices ·/);
+  });
+});
