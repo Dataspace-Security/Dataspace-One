@@ -1,6 +1,6 @@
 import {
-  Fragment,
   useEffect,
+  useMemo,
   useState,
   type MouseEvent as ReactMouseEvent,
 } from "react";
@@ -9,6 +9,7 @@ import {
   useLocation,
   useNavigate,
   useSearchParams,
+  type SetURLSearchParams,
 } from "react-router-dom";
 import {
   api,
@@ -36,14 +37,15 @@ import {
   stageBadge,
 } from "../lib/stages";
 import { matrixPolicies, type MatrixPolicy } from "../lib/channelMatrix";
-import { detectorLabel } from "../lib/policyForm";
-import { rungOf } from "../lib/modeLadder";
+import { CHANNEL_LABELS, detectorLabel } from "../lib/policyForm";
+import { LADDER, rungOf } from "../lib/modeLadder";
 import { useAsync } from "../lib/useAsync";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { StaggerChildVariants, useStaggerContainer } from "../lib/motion";
 import { motion } from "motion/react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import { Hint } from "@/components/ui/hint";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -67,6 +69,7 @@ import {
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { PageHeader } from "@/components/PageHeader";
 import { StatBand } from "@/components/StatBand";
+import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
 import { BlockSkeleton } from "@/components/BlockSkeleton";
@@ -78,6 +81,8 @@ import {
   Eye,
   FileDown,
   MoreHorizontal,
+  Pause,
+  Play,
   Plus,
   Rocket,
   ScrollText,
@@ -291,6 +296,58 @@ function PolicyStatusBadge({
   return b.title ? <Hint text={b.title}>{chip}</Hint> : chip;
 }
 
+/**
+ * The publish-lifecycle tags under a row's name (policies.md §4.4): a
+ * saved-but-unpublished version reads "Draft vN", a policy that has
+ * published nothing reads "Never published", a turned-off one "Off in next
+ * bundle". All from bundlePending, the same read the card list shows; the
+ * tooltip names the consequence. A live-or-disabled policy carries no tag.
+ */
+function PolicyTags({
+  policy,
+  status,
+}: {
+  policy: Policy;
+  status: Parameters<typeof policyStatus>[0];
+}) {
+  if (!status || policy.CurrentVersion <= 0) return null;
+  let tag: { label: string; tone: "info" | "neutral"; title: string } | null;
+  switch (status.state) {
+    case "changed":
+      tag = {
+        label: `Draft v${policy.CurrentVersion}`,
+        tone: "info",
+        title: `A saved version ${policy.CurrentVersion} is not published yet; devices still run version ${
+          status.live_version ?? "?"
+        }.`,
+      };
+      break;
+    case "unpublished":
+      tag = {
+        label: "Never published",
+        tone: "neutral",
+        title:
+          "This policy has never reached a device; it applies from the next publish.",
+      };
+      break;
+    case "disabled_pending":
+      tag = {
+        label: "Off in next bundle",
+        tone: "neutral",
+        title: `Turned off after v${status.live_version ?? "?"} was published, so devices still enforce it until you publish again.`,
+      };
+      break;
+    default:
+      tag = null;
+  }
+  if (!tag) return null;
+  return (
+    <StatusChip variant="tint" tone={tag.tone} title={tag.title}>
+      {tag.label}
+    </StatusChip>
+  );
+}
+
 /** A policy's stage, what it has done there, and -- for someone who may
  *  publish -- the control that moves it on. */
 function StageCell({
@@ -386,7 +443,8 @@ function PoliciesRolloutCard({
       {st.enforcement.disabled ? (
         <Notice tone="error">
           Emergency stop is on: nothing is blocked anywhere, whatever these
-          policies say. It is a control on the <Link to="/#emergency">Overview</Link>.
+          policies say. It is a control on the{" "}
+          <Link to="/#emergency">Overview</Link>.
         </Notice>
       ) : null}
       <div className="card policies-rollout" style={{ marginBottom: 20 }}>
@@ -431,9 +489,13 @@ function PoliciesRolloutCard({
                 const empty = ring.devices === 0;
                 const reached =
                   !active &&
-                  ((lastComplete && ring.ring <= (st.recent?.find((r) => r.status === "complete")?.ring ?? -1)) ||
+                  ((lastComplete &&
+                    ring.ring <=
+                      (st.recent?.find((r) => r.status === "complete")?.ring ??
+                        -1)) ||
                     totalDevices === 0);
-                let label = "Waiting" as "Waiting" | "Checking" | "Delivered" | "Skipped";
+                let label =
+                  "Waiting" as "Waiting" | "Checking" | "Delivered" | "Skipped";
                 let tone: "neutral" | "warning" | "success" = "neutral";
                 if (!active) {
                   if (empty) label = "Skipped";
@@ -489,7 +551,8 @@ function PoliciesRolloutCard({
                       </StatusChip>
                     </div>
                     <div className="mt-1 text-xs text-foreground-secondary tabular-nums">
-                      {ring.devices} {ring.devices === 1 ? "device" : "devices"}
+                      {ring.devices}{" "}
+                      {ring.devices === 1 ? "device" : "devices"}
                       {empty ? " · skipped" : null}
                       {ring.pinned > 0 ? ` · ${ring.pinned} pinned` : null}
                     </div>
@@ -508,7 +571,10 @@ function PoliciesRolloutCard({
               })}
             </div>
             {note ? (
-              <p className="tile-note flex items-start gap-2" style={{ marginTop: 8 }}>
+              <p
+                className="tile-note flex items-start gap-2"
+                style={{ marginTop: 8 }}
+              >
                 <ShieldCheck
                   size={15}
                   aria-hidden="true"
@@ -553,9 +619,9 @@ function PolicyVersion({
   // beside it.
   return (
     <span className="inline-flex items-center gap-1">
-      <Badge variant="neutral" className="tabular-nums">
+      <span className="inline-flex h-[22px] items-center rounded-[6px] bg-tone-neutral-bg px-2 text-xs font-medium tabular-nums text-tone-neutral-fg">
         v{policy.CurrentVersion}
-      </Badge>
+      </span>
       <InfoTooltip text="Show every version this policy has published.">
         <button
           type="button"
@@ -649,8 +715,8 @@ export function PolicyRowMenu({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{name}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              The policy is removed from this list now. Devices keep enforcing
-              it until the next publish.
+              The policy is removed from this list now. Devices keep
+              enforcing it until the next publish.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -703,6 +769,44 @@ function OnSwitch({
   );
 }
 
+/* --- List filters, in the URL (policies.md §6) --------------------------- */
+
+/** One facet's applied values, out of the URL's comma-separated param. */
+function facetValues(sp: URLSearchParams, key: string): string[] {
+  const raw = sp.get(key);
+  if (!raw) return [];
+  return raw.split(",").filter(Boolean);
+}
+
+/** Toggle one value inside a facet's applied set (both directions). */
+function toggleFacetValue(values: string[], value: string): string[] {
+  return values.includes(value)
+    ? values.filter((v) => v !== value)
+    : [...values, value];
+}
+
+/** Set one URL param from a facet's values; an empty array clears it.
+ *  With `all`, clears every named filter param at once (the Reset button). */
+function setFacet(
+  sp: URLSearchParams,
+  setSp: SetURLSearchParams,
+  key: string,
+  values: string[],
+  all?: string[],
+) {
+  const next = new URLSearchParams(sp);
+  if (all) {
+    for (const k of all) next.delete(k);
+  } else if (values.length) {
+    next.set(key, values.join(","));
+  } else {
+    next.delete(key);
+  }
+  setSp(next, { replace: true });
+}
+
+const FILTER_PARAMS = ["q", "mode", "channel", "type", "status"];
+
 export function Policies({
   session,
   onUnauthenticated,
@@ -721,14 +825,14 @@ export function Policies({
   const bundles = useAsync(() => api.bundles(), [], { onUnauthenticated });
   const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
   // Each policy's stage and what it has done since it got there.
+  const evidence = useAsync(() => api.policyEvidence(), [], {
+    refreshMs: 120_000,
+    onUnauthenticated,
+  });
   // Where the last publish has got to, for the rollout card under the header.
   const rollout = useAsync(() => api.rolloutStatus(), [], {
     onUnauthenticated,
     refreshMs: 30_000,
-  });
-  const evidence = useAsync(() => api.policyEvidence(), [], {
-    refreshMs: 120_000,
-    onUnauthenticated,
   });
   // The fleet's protection picture, for the header's device sentence: the
   // same home read the Overview's "protected" figure comes from.
@@ -755,10 +859,14 @@ export function Policies({
   );
   // The export joined onto the list by name: each row's channels, data
   // types, verdict and stage without a fetch per row.
-  const matrix = new Map<string, MatrixPolicy>(
-    matrixPolicies(exported.data?.policies ?? [], policies.data ?? []).map(
-      (m) => [m.name, m],
-    ),
+  const matrix = useMemo(
+    () =>
+      new Map<string, MatrixPolicy>(
+        matrixPolicies(exported.data?.policies ?? [], policies.data ?? []).map(
+          (m) => [m.name, m],
+        ),
+      ),
+    [exported.data, policies.data],
   );
   const impact = useImpactPreview();
   const [editing, setEditing] = useState<Editing>({ mode: "closed" });
@@ -769,11 +877,14 @@ export function Policies({
   // Below 640 px the list is a stack of cards: the table does not fit a
   // phone, and the page must not scroll sideways.
   const narrow = useMediaQuery(POLICY_CARDS_QUERY);
-  // The list, or the channel x setting matrix derived from it. The view
-  // switch lives in the header's ⋯ menu, not a tab (policies.md §4.3).
+  // The channel × setting matrix derived from the list. The view switch
+  // lives in the header's ⋯ menu, not a tab (policies.md §4.3).
   const [view, setView] = useState<"list" | "channels">("list");
   const [reviewing, setReviewing] = useState(false);
   const [importing, setImporting] = useState(false);
+  // The selection the table's header checkbox drives: bulk turn on/off.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [published, setPublished] = useState<
     { result: PublishOutcome; scope: string } | undefined
   >();
@@ -865,7 +976,8 @@ export function Policies({
 
   // ?edit=<id> opens that policy in the editor on arrival: how a tuning
   // suggestion and an incident's preview link to "the policy editor". Taken
-  // out of the address once handled, so a reload does not reopen it.
+  // out of the address once handled, so a reload does not reopen it. The
+  // same params also hold the list's filters (policies.md §6).
   const [search, setSearch] = useSearchParams();
   const editLink = search.get("edit");
   const linkedPolicy = editLink
@@ -882,9 +994,9 @@ export function Policies({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editLink, policies.data]);
 
-  // Deliberately not routed through the editor. Disabling a rule is the thing
-  // somebody does while work has stopped across a branch network, and it must
-  // not be able to change what the rule matches.
+  // Deliberately not routed through the editor. Disabling a rule is the
+  // thing somebody does while work has stopped across a branch network,
+  // and it must not be able to change what the rule matches.
   const setEnabled = async (policy: Policy, enabled: boolean) => {
     setError(undefined);
     try {
@@ -901,6 +1013,38 @@ export function Policies({
           ? err.message
           : `Could not ${enabled ? "enable" : "disable"} the policy`,
       );
+    }
+  };
+
+  // The selection's bulk switch (policies.md §4.4): one loop over the row's
+  // own setEnabled -- the deliberately-not-via-editor path -- and one
+  // toast when every row has landed, so a partial failure is not sold as
+  // "all on".
+  const bulkSetEnabled = async (on: boolean) => {
+    const targets = (policies.data ?? []).filter((p) =>
+      selectedIds.includes(p.ID),
+    );
+    if (targets.length === 0) return;
+    setBulkBusy(true);
+    setError(undefined);
+    try {
+      for (const p of targets) {
+        await policyApi.setEnabled(p.ID, on);
+      }
+      toast(
+        `${targets.length} ${targets.length === 1 ? "policy" : "policies"} ${
+          on ? "added to" : "removed from"
+        } the next bundle.`,
+      );
+      changed();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `Could not ${on ? "enable" : "disable"} the selection`,
+      );
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -974,9 +1118,243 @@ export function Policies({
       : `${counts.monitoring} of ${counts.live} devices are in Monitor mode, ${tail}`;
   })();
 
+  // The list's filters, in the URL (policies.md §6): ?q=&mode=&channel=
+  // &type=&status=, one comma-separated param per facet. They narrow the
+  // already-loaded list client-side; every value shown is real, from the
+  // same joined read the table itself renders.
+  const query = search.get("q") ?? "";
+  const modeSel = facetValues(search, "mode");
+  const channelSel = facetValues(search, "channel");
+  const typeSel = facetValues(search, "type");
+  const statusSel = facetValues(search, "status");
+
+  const rungOfPolicy = (p: Policy) => {
+    const m = matrix.get(p.Name);
+    return rungOf(m?.document.action?.verdict ?? "log", m?.stage ?? "enforce");
+  };
+
+  // The facets count the whole list, not the filtered one (a value's count
+  // is the "n of 12" behind its checkbox in the menu). The filter runs over
+  // at most a few dozen rows, so both are plain loops, not memos.
+  const filtered = (() => {
+    if (
+      !query &&
+      !modeSel.length &&
+      !channelSel.length &&
+      !typeSel.length &&
+      !statusSel.length
+    )
+      return rows;
+    const q = query.toLowerCase();
+    return rows.filter((p) => {
+      if (q && !p.Name.toLowerCase().includes(q)) return false;
+      const m = matrix.get(p.Name);
+      const named = m
+        ? channelsOf(m.document.match).filter((c) => c !== "*")
+        : [];
+      if (channelSel.length) {
+        // A policy that names no channel fires on every channel, so it
+        // survives a channel facet (lib/channelMatrix's own rule).
+        if (named.length > 0 && !channelSel.some((c) => named.includes(c)))
+          return false;
+      }
+      if (typeSel.length) {
+        const types = m ? dataTypesOf(m.document.match) : [];
+        if (!typeSel.some((t) => types.includes(t))) return false;
+      }
+      if (modeSel.length && !modeSel.includes(rungOfPolicy(p))) return false;
+      if (statusSel.length) {
+        if (statusSel.includes("on") && p.Enabled) return true;
+        if (statusSel.includes("off") && !p.Enabled) return true;
+        return false;
+      }
+      return true;
+    });
+  })();
+
+  const facetCounts = (() => {
+    const modes: Record<string, number> = {};
+    const channels: Record<string, number> = {};
+    const types: Record<string, number> = {};
+    let on = 0;
+    let off = 0;
+    for (const p of rows) {
+      const rung = rungOfPolicy(p);
+      modes[rung] = (modes[rung] ?? 0) + 1;
+      if (p.Enabled) on += 1;
+      else off += 1;
+      const m = matrix.get(p.Name);
+      if (m) {
+        for (const c of channelsOf(m.document.match))
+          if (c !== "*") channels[c] = (channels[c] ?? 0) + 1;
+        for (const t of dataTypesOf(m.document.match))
+          types[t] = (types[t] ?? 0) + 1;
+      }
+    }
+    return { modes, channels, types, on, off };
+  })();
+
+  const anyFilter =
+    query !== "" ||
+    modeSel.length > 0 ||
+    channelSel.length > 0 ||
+    typeSel.length > 0 ||
+    statusSel.length > 0;
+
+  /* The table's columns: the view menu names them through meta.label. */
+  const columns = useMemo<LegacyColumnDef<Policy>[]>(
+    () => [
+      {
+        id: "policy",
+        meta: { label: "Policy" },
+        header: "Policy",
+        enableSorting: true,
+        accessorFn: (row) => ((row as unknown as Policy).Name ?? "").toLowerCase(),
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          return (
+            <div className="min-w-0">
+              <button
+                type="button"
+                onClick={() => void openEdit(p)}
+                disabled={!isAdmin || editing.mode !== "closed"}
+                className={cn(
+                  "max-w-[310px] truncate text-left text-sm font-medium",
+                  isAdmin ? "hover:text-link" : "cursor-default",
+                )}
+                title={isAdmin ? "Open in the policy editor" : undefined}
+              >
+                {p.Name}
+              </button>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                <SeverityBadge severity={p.Severity} />
+                <PolicyTags
+                  policy={p}
+                  status={pending.data?.policies[p.ID]}
+                />
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: "channels",
+        meta: { label: "Channels" },
+        header: "Channels",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          const m = matrix.get(p.Name);
+          return <ChannelsCell channels={m ? channelsOf(m.document.match) : []} />;
+        },
+      },
+      {
+        id: "types",
+        meta: { label: "Data types" },
+        header: "Data types",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          const m = matrix.get(p.Name);
+          return <TypesCell types={m ? dataTypesOf(m.document.match) : []} />;
+        },
+      },
+      {
+        id: "mode",
+        meta: { label: "Mode" },
+        header: "Mode",
+        enableSorting: true,
+        accessorFn: (row) => {
+          const p = row as unknown as Policy;
+          const m = matrix.get(p.Name);
+          return LADDER.indexOf(
+            rungOf(m?.document.action?.verdict ?? "log", m?.stage ?? "enforce"),
+          );
+        },
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          const m = matrix.get(p.Name);
+          return m ? (
+            <ModeChip
+              verdict={m.document.action?.verdict ?? "log"}
+              stage={m.stage ?? "enforce"}
+            />
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          );
+        },
+      },
+      {
+        id: "applies",
+        meta: { label: "Applies to" },
+        header: "Applies to",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          const m = matrix.get(p.Name);
+          const counts = appliesTo(m?.document.match);
+          return (
+            <span className="text-foreground-secondary">
+              {counts.length === 0 ? "All devices" : counts.join(" · ")}
+            </span>
+          );
+        },
+      },
+      {
+        id: "stage",
+        meta: { label: "Stage" },
+        header: "Stage",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          return (
+            <StageCell
+              evidence={evidenceFor.get(p.ID)}
+              canChange={canPublish}
+              onChange={(stage) => void setStage(p, stage)}
+            />
+          );
+        },
+      },
+      {
+        id: "version",
+        meta: { label: "Version" },
+        header: "Version",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          return (
+            <PolicyVersion
+              policy={p}
+              open={historyFor === p.ID}
+              onToggle={() => toggleHistory(p.ID)}
+            />
+          );
+        },
+      },
+      {
+        id: "on",
+        meta: { label: "On" },
+        header: "On",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          return (
+            <OnSwitch policy={p} canChange={isAdmin} onToggle={toggleEnabled} />
+          );
+        },
+      },
+    ],
+    // openEdit/evidenceFor/canPublish/… are fresh closures every render;
+    // rebuilding the column array when their inputs move keeps them honest.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [matrix, evidenceFor, canPublish, isAdmin, editing, historyFor, pending.data],
+  );
+
   // A row click outside any control opens the editor (policies.md §4.4);
   // on a phone the card does the same. Nobody without the editor's role
-  // gets the shortcut.
+  // gets the shortcut. The table's own row opens through the name button
+  // and the ⋯ menu; the card keeps the click.
   const rowClick =
     (policy: Policy) =>
     (event: ReactMouseEvent) => {
@@ -1002,22 +1380,7 @@ export function Policies({
         actions={
           <>
             {isAdmin && editing.mode === "closed" ? (
-              <InfoTooltip
-                text="Start from a ready-made policy for Aadhaar, PAN or card numbers; nothing is published until you choose to."
-              >
-                <Button intent="configure" asChild>
-                  <Link to="/policy-templates">
-                    <Tag aria-hidden="true" />
-                    Templates
-                  </Link>
-                </Button>
-              </InfoTooltip>
-            ) : null}
-            {isAdmin && editing.mode === "closed" ? (
-              <Button
-                onClick={() => setEditing({ mode: "new" })}
-                aria-label="New policy"
-              >
+              <Button onClick={() => setEditing({ mode: "new" })}>
                 <Plus aria-hidden="true" />
                 New policy
               </Button>
@@ -1086,6 +1449,20 @@ export function Policies({
               </DropdownMenuContent>
             </DropdownMenu>
           </>
+        }
+        foldActions={
+          isAdmin && editing.mode === "closed" ? (
+            <InfoTooltip
+              text="Start from a ready-made policy for Aadhaar, PAN or card numbers; nothing is published until you choose to."
+            >
+              <Button intent="configure" asChild>
+                <Link to="/policy-templates">
+                  <Tag aria-hidden="true" />
+                  Templates
+                </Link>
+              </Button>
+            </InfoTooltip>
+          ) : undefined
         }
       />
 
@@ -1159,9 +1536,10 @@ export function Policies({
           {published.result.speed
             ? `${published.result.speed} publish`
             : "restore"}{" "}
-          to <strong>{published.scope}</strong> waits for a second person under{" "}
-          <Link to="/change-approvals">Change approvals</Link>. Nothing reaches
-          a device until they approve it
+          to <strong>{published.scope}</strong> waits for a second person
+          under{" "}
+          <Link to="/change-approvals">Change approvals</Link>. Nothing
+          reaches a device until they approve it
           {published.result.speed
             ? ", and it is refused if the policies change before then."
             : "."}
@@ -1196,10 +1574,7 @@ export function Policies({
       ) : null}
 
       {importing ? (
-        <ImportPoliciesSheet
-          onClose={() => setImporting(false)}
-          onApplied={changed}
-        />
+        <ImportPoliciesSheet onClose={() => setImporting(false)} onApplied={changed} />
       ) : null}
 
       {reviewing ? (
@@ -1218,8 +1593,8 @@ export function Policies({
 
       {!isAdmin ? (
         <Notice tone="warning">
-          Editing policies requires an admin role. What is enabled here decides
-          what every endpoint enforces.
+          Editing policies requires an admin role. What is enabled here
+          decides what every endpoint enforces.
         </Notice>
       ) : null}
 
@@ -1257,41 +1632,75 @@ export function Policies({
             policies={rows}
             canEdit={isAdmin}
             onOpen={(p) => {
-              openEdit(p);
+              void openEdit(p);
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
             onUnauthenticated={onUnauthenticated}
             version={versionKey}
           />
+        ) : rows.length === 0 ? (
+          <div className="rounded-lg border border-border bg-card shadow-sm">
+            <EmptyState
+              title="No policies yet"
+              hint="Start from a template; it begins in Monitor and blocks nothing until you publish it."
+              action={
+                isAdmin ? (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button intent="configure" asChild>
+                      <Link to="/policy-templates">
+                        <Tag aria-hidden="true" />
+                        Templates
+                      </Link>
+                    </Button>
+                    <Button onClick={() => setEditing({ mode: "new" })}>
+                      <Plus aria-hidden="true" />
+                      New policy
+                    </Button>
+                  </div>
+                ) : undefined
+              }
+            />
+          </div>
         ) : (
-          <div className="table-wrap policies-table">
-            {rows.length === 0 ? (
-              <EmptyState
-                title="No policies yet"
-                hint="Start from a template; it begins in Monitor and blocks nothing until you publish it."
-                action={
-                  isAdmin ? (
-                    <div className="flex flex-wrap justify-center gap-2">
-                      <Button intent="configure" asChild>
-                        <Link to="/policy-templates">
-                          <Tag aria-hidden="true" />
-                          Templates
-                        </Link>
-                      </Button>
-                      <Button onClick={() => setEditing({ mode: "new" })}>
-                        <Plus aria-hidden="true" />
-                        New policy
-                      </Button>
-                    </div>
-                  ) : undefined
-                }
-              />
-            ) : narrow ? (
+          <>
+            {isAdmin && selectedIds.length > 0 ? (
+              <div
+                className="mb-3 flex flex-wrap items-center gap-2"
+                role="region"
+                aria-label="Bulk policy actions"
+              >
+                <span
+                  aria-live="polite"
+                  className="text-[13px] tabular-nums text-foreground-secondary"
+                >
+                  {selectedIds.length} of {rows.length} selected
+                </span>
+                <Button
+                  intent="approve"
+                  size="sm"
+                  onClick={() => void bulkSetEnabled(true)}
+                  disabled={bulkBusy}
+                >
+                  <Play aria-hidden="true" />
+                  Turn on
+                </Button>
+                <Button
+                  intent="undo"
+                  size="sm"
+                  onClick={() => void bulkSetEnabled(false)}
+                  disabled={bulkBusy}
+                >
+                  <Pause aria-hidden="true" />
+                  Turn off
+                </Button>
+              </div>
+            ) : null}
+            {narrow ? (
               <ul
-                className="m-0 list-none divide-y divide-border p-0"
+                className="m-0 list-none divide-y divide-border rounded-lg border border-border bg-card p-0 shadow-sm"
                 aria-label="Policies"
               >
-                {rows.map((policy) => (
+                {filtered.map((policy) => (
                   <li
                     key={policy.ID}
                     className="flex min-w-0 flex-col gap-3 p-4"
@@ -1300,7 +1709,7 @@ export function Policies({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="font-semibold break-words">
+                        <div className="break-words font-semibold">
                           {policy.Name}
                         </div>
                         <div className="text-xs text-muted-foreground">
@@ -1319,6 +1728,10 @@ export function Policies({
                         status={pending.data?.policies[policy.ID]}
                         enabled={policy.Enabled}
                       />
+                      <PolicyTags
+                        policy={policy}
+                        status={pending.data?.policies[policy.ID]}
+                      />
                     </div>
                     <StageCell
                       evidence={evidenceFor.get(policy.ID)}
@@ -1329,8 +1742,8 @@ export function Policies({
                       <PolicyRowActions
                         policy={policy}
                         onSetEnabled={(on) => setEnabled(policy, on)}
-                        onEdit={() => openEdit(policy)}
-                        onDelete={() => remove(policy)}
+                        onEdit={() => void openEdit(policy)}
+                        onDelete={() => void remove(policy)}
                       />
                     ) : null}
                     {historyFor === policy.ID ? (
@@ -1348,157 +1761,167 @@ export function Policies({
                 ))}
               </ul>
             ) : (
-              <table>
-                <thead className="bg-head">
-                  <tr>
-                    <th>Name</th>
-                    <th>Status</th>
-                    <th>Channels</th>
-                    <th>Data types</th>
-                    <th>Mode</th>
-                    <th>Applies to</th>
-                    <th>Stage</th>
-                    <th className="num">Version</th>
-                    <th
-                      title="On or off in the next bundle; devices keep the published bundle until it moves."
-                    >
-                      On
-                    </th>
-                    {isAdmin ? <th /> : null}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((policy) => {
-                    const m = matrix.get(policy.Name);
-                    const next = canPublish
-                      ? nextStage(
-                          evidenceFor.get(policy.ID)?.stage ?? "enforce",
-                        )
-                      : undefined;
-                    return (
-                      <Fragment key={policy.ID}>
-                        <tr
-                          data-off={policy.Enabled ? undefined : true}
-                          onClick={rowClick(policy)}
-                        >
-                          <td className="cell-text">
-                            <div className="font-medium">{policy.Name}</div>
-                            <div className="text-xs text-muted-foreground">
-                              Order {policy.EvalOrder}
-                            </div>
-                          </td>
-                          <td>
-                            <PolicyStatusBadge
-                              status={pending.data?.policies[policy.ID]}
-                              enabled={policy.Enabled}
+              <>
+                <DataTable
+                  columns={columns}
+                  data={filtered}
+                  getRowId={(p) => p.ID}
+                  search={{
+                    value: query,
+                    placeholder: "Filter policies…",
+                    onSearch: (q) => setFacet(search, setSearch, "q", [q]),
+                  }}
+                  facets={[
+                    {
+                      id: "mode",
+                      label: "Mode",
+                      counts: facetCounts.modes,
+                      valueLabels: {
+                        log: "Monitor",
+                        simulate: "Monitor",
+                        warn: "Warn",
+                        justify: "Warn & reason",
+                        block: "Block",
+                      },
+                      appliedValues: modeSel,
+                      onToggle: (v) =>
+                        setFacet(
+                          search,
+                          setSearch,
+                          "mode",
+                          toggleFacetValue(modeSel, v),
+                        ),
+                      onClear: () => setFacet(search, setSearch, "mode", []),
+                    },
+                    {
+                      id: "channel",
+                      label: "Channel",
+                      counts: facetCounts.channels,
+                      valueLabels: Object.fromEntries(
+                        Object.entries(facetCounts.channels).map(([c]) => [
+                          c,
+                          CHANNEL_LABELS[c] ?? c,
+                        ]),
+                      ),
+                      appliedValues: channelSel,
+                      onToggle: (v) =>
+                        setFacet(
+                          search,
+                          setSearch,
+                          "channel",
+                          toggleFacetValue(channelSel, v),
+                        ),
+                      onClear: () => setFacet(search, setSearch, "channel", []),
+                    },
+                    {
+                      id: "type",
+                      label: "Data type",
+                      counts: facetCounts.types,
+                      appliedValues: typeSel,
+                      onToggle: (v) =>
+                        setFacet(
+                          search,
+                          setSearch,
+                          "type",
+                          toggleFacetValue(typeSel, v),
+                        ),
+                      onClear: () => setFacet(search, setSearch, "type", []),
+                    },
+                    {
+                      id: "status",
+                      label: "Status",
+                      counts: { on: facetCounts.on, off: facetCounts.off },
+                      valueLabels: { on: "On", off: "Off" },
+                      appliedValues: statusSel,
+                      onToggle: (v) =>
+                        setFacet(
+                          search,
+                          setSearch,
+                          "status",
+                          toggleFacetValue(statusSel, v),
+                        ),
+                      onClear: () => setFacet(search, setSearch, "status", []),
+                    },
+                  ]}
+                  onReset={() =>
+                    setFacet(search, setSearch, "", [], FILTER_PARAMS)
+                  }
+                  viewMenu
+                  selectable={isAdmin}
+                  onSelected={setSelectedIds}
+                  totalRows={rows.length}
+                  rowActions={
+                    isAdmin
+                      ? (row) => {
+                          const p = row as Policy;
+                          const m = matrix.get(p.Name);
+                          const next = canPublish
+                            ? nextStage(evidenceFor.get(p.ID)?.stage ?? "enforce")
+                            : undefined;
+                          return (
+                            <PolicyRowMenu
+                              name={p.Name}
+                              onEdit={() => void openEdit(p)}
+                              onVersion={() => toggleHistory(p.ID)}
+                              deviceControl={!!m?.document.device_control}
+                              nextStageLabel={
+                                next ? STAGE_INFO[next].label : undefined
+                              }
+                              onNextStage={() => {
+                                if (next) void setStage(p, next);
+                              }}
+                              onDelete={() => void remove(p)}
                             />
-                          </td>
-                          <td>
-                            <ChannelsCell
-                              channels={m ? channelsOf(m.document.match) : []}
-                            />
-                          </td>
-                          <td>
-                            <TypesCell types={m ? dataTypesOf(m.document.match) : []} />
-                          </td>
-                          <td>
-                            {m ? (
-                              <ModeChip
-                                verdict={m.document.action?.verdict ?? "log"}
-                                stage={m.stage ?? "enforce"}
-                              />
-                            ) : (
-                              <span className="text-muted-foreground">—</span>
-                            )}
-                          </td>
-                          <td>
-                            {appliesTo(m?.document.match).length === 0 ? (
-                              <span className="text-foreground-secondary">
-                                All devices
-                              </span>
-                            ) : (
-                              <span className="text-foreground-secondary">
-                                {appliesTo(m?.document.match).join(" · ")}
-                              </span>
-                            )}
-                          </td>
-                          <td className="stage-cell">
-                            <StageCell
-                              evidence={evidenceFor.get(policy.ID)}
-                              canChange={canPublish}
-                              onChange={(stage) => setStage(policy, stage)}
-                            />
-                          </td>
-                          <td className="num">
-                            <PolicyVersion
-                              policy={policy}
-                              open={historyFor === policy.ID}
-                              onToggle={() => toggleHistory(policy.ID)}
-                            />
-                          </td>
-                          <td data-always>
-                            <OnSwitch
-                              policy={policy}
-                              canChange={isAdmin}
-                              onToggle={toggleEnabled}
-                            />
-                          </td>
-                          {isAdmin ? (
-                            <td data-always>
-                              <PolicyRowMenu
-                                name={policy.Name}
-                                onEdit={() => openEdit(policy)}
-                                onVersion={() => toggleHistory(policy.ID)}
-                                deviceControl={!!m?.document.device_control}
-                                nextStageLabel={
-                                  next ? STAGE_INFO[next].label : undefined
-                                }
-                                onNextStage={() => {
-                                  if (next) void setStage(policy, next);
-                                }}
-                                onDelete={() => remove(policy)}
-                              />
-                            </td>
-                          ) : null}
-                        </tr>
-                        {historyFor === policy.ID ? (
-                          <tr>
-                            <td
-                              colSpan={isAdmin ? 10 : 9}
-                              style={{ background: "var(--wash)" }}
-                            >
-                              <PolicyVersionHistory
-                                policyId={policy.ID}
-                                onUnauthenticated={onUnauthenticated}
-                              />
-                            </td>
-                          </tr>
-                        ) : null}
-                      </Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
+                          );
+                        }
+                      : undefined
+                  }
+                  pageSizes={[10, 25, 50]}
+                  defaultPageSize={25}
+                  loading={policies.loading && !policies.data}
+                  emptyTitle={
+                    filtered.length === 0 && anyFilter
+                      ? "No policies match these filters."
+                      : undefined
+                  }
+                  emptyHint={
+                    filtered.length === 0 && anyFilter
+                      ? "Clear the search and facets to see the full list."
+                      : undefined
+                  }
+                />
+                {historyFor && rows.some((p) => p.ID === historyFor) ? (
+                  <div
+                    className="rounded-b-lg border-x border-b border-border px-4 py-3"
+                    style={{ background: "var(--wash)" }}
+                  >
+                    <PolicyVersionHistory
+                      policyId={historyFor}
+                      onUnauthenticated={onUnauthenticated}
+                    />
+                  </div>
+                ) : null}
+              </>
             )}
-          </div>
+            <p className="tile-note" style={{ marginTop: 16 }}>
+              Enabling, editing or disabling a policy — or saving a custom
+              detector, fingerprint, dataset or label — changes nothing on an
+              endpoint until it is published. Each publish starts at the
+              pilot ring and widens ring by ring on the{" "}
+              <Link to="/rollout">Rollout</Link> page.
+              {rows.length > 0 && week.data ? (
+                <InfoTooltip text="Sensitive events in the last 7 days across the whole fleet, the same figure the Overview and Events pages quote; individual policies do not break it down.">
+                  <span className="inline-flex cursor-help" tabIndex={0}>
+                    <strong className="tabular-nums">
+                      {rows.length} policies · {week.data.events_day} matches in 7 days
+                    </strong>
+                  </span>
+                </InfoTooltip>
+              ) : null}
+            </p>
+          </>
         )}
       </motion.div>
-
-      <p className="tile-note" style={{ marginTop: 16 }}>
-        Enabling, editing or disabling a policy — or saving a custom detector,
-        fingerprint, dataset or label — changes nothing on an endpoint until it
-        is published. Each publish starts at the pilot ring and widens ring by
-        ring on the <Link to="/rollout">Rollout</Link> page.
-        {rows.length > 0 && week.data ? (
-          <InfoTooltip text="Sensitive events in the last 7 days across the whole fleet, the same figure the Overview and Events pages quote; individual policies do not break it down.">
-            <span className="inline-flex cursor-help" tabIndex={0}>
-              <strong className="tabular-nums">
-                {rows.length} policies · {week.data.events_day} matches in 7 days
-              </strong>
-            </span>
-          </InfoTooltip>
-        ) : null}
-      </p>
 
       <motion.div variants={StaggerChildVariants}>
         <PublishedVersions
@@ -1524,9 +1947,9 @@ export function Policies({
               Turn off {turningOff?.Name ?? "this policy"}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              It warns or blocks today, so devices stop enforcing it once they
-              receive the next bundle. Turning it back on adds it to the one
-              after that.
+              It warns or blocks today, so devices stop enforcing it once
+              they receive the next bundle. Turning it back on adds it to the
+              one after that.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1618,7 +2041,7 @@ function TypesCell({ types }: { types: string[] }) {
 }
 
 /** Enable or disable, Edit, and the ⋯ menu, for one policy (the card
- *  list's row actions; the table's row click covers the same edits). */
+ *  list's row actions; the table's row ⋯ covers the same edits). */
 function PolicyRowActions({
   policy,
   onSetEnabled,
