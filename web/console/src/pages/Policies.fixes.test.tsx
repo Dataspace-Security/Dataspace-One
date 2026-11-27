@@ -379,6 +379,54 @@ describe("the stage evidence under the stage control", () => {
   });
 });
 
+describe("Policies on a phone with filters in the address", () => {
+  function phoneAt(path: string) {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          matches: query.includes("639.98"),
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    return render(
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <Policies
+            session={{
+              user_id: "u",
+              tenant_id: "t",
+              email: "o@example.com",
+              role: "owner",
+              may_view_evidence: true,
+            }}
+            onUnauthenticated={() => {}}
+          />
+        </MemoryRouter>
+      </TooltipProvider>,
+    );
+  }
+
+  it("says the cards are filtered, and Clear filters shows them all", async () => {
+    phoneAt("/policies?q=Print");
+    expect(
+      await screen.findByText("Showing 1 of 3 policies, filtered by “Print”."),
+    ).toBeTruthy();
+    expect(screen.getAllByTestId("policy-card")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(screen.getAllByTestId("policy-card")).toHaveLength(3));
+    expect(screen.queryByText(/filtered by/)).toBeNull();
+  });
+
+  it("says when nothing matches", async () => {
+    phoneAt("/policies?q=nothing-like-this");
+    expect(await screen.findByText("No policies match these filters.")).toBeTruthy();
+    expect(screen.queryAllByTestId("policy-card")).toHaveLength(0);
+  });
+});
+
 describe("New policy", () => {
   it("scrolls the inline editor into view when it opens", async () => {
     const scrolled = vi.fn();
