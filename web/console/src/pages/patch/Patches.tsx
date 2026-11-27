@@ -8,14 +8,17 @@ import {
 } from "react-router-dom";
 import {
   CircleHelp,
+  Package,
   PackageCheck,
+  RefreshCw,
+  X,
   RotateCw,
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { api } from "../../lib/api";
-import { relativeTime } from "../../lib/format";
+import { absoluteTime, relativeTime } from "../../lib/format";
 import { SEVERITIES, severityLabel, severityTone } from "../../lib/patchNeeded";
 import {
   CLASSIFICATIONS,
@@ -40,7 +43,7 @@ import {
 } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
 import { Textarea } from "@/components/ui/textarea";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Tooltip,
   TooltipContent,
@@ -334,6 +337,26 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
       <PageHeader
         title="Patches"
         description="Which approved patches every device has, and what is left to do about the rest."
+        actions={
+          <>
+            <span
+              className="text-xs text-muted-foreground"
+              title={absoluteTime(c.computed_at)}
+            >
+              Figures from {relativeTime(c.computed_at)}
+            </span>
+            <Hint text="Reads the patch list and the compliance figures again.">
+              <button
+                type="button"
+                className={buttonVariants({ intent: "refresh" })}
+                onClick={data.reload}
+              >
+                <RefreshCw aria-hidden="true" />
+                Refresh
+              </button>
+            </Hint>
+          </>
+        }
         tabs={
           <PageTabsList aria-label="Patches">
             {tabs.map((t) => (
@@ -416,6 +439,26 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
               </option>
             ))}
           </select>
+          {filter.status !== "needed" ||
+          filter.severity ||
+          filter.classification ||
+          filter.group ? (
+            <button
+              type="button"
+              className="inline-flex h-[30px] cursor-pointer items-center gap-2 rounded-lg border border-transparent bg-primary/10 px-2.5 text-[13px] font-medium text-link hover:bg-primary/15 [&_svg]:size-3.5"
+              onClick={() =>
+                setFilter({
+                  status: "needed",
+                  severity: "",
+                  classification: "",
+                  group: "",
+                })
+              }
+            >
+              Reset
+              <X aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
 
         {pending ? (
@@ -476,10 +519,12 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
             <table className="table-cards">
               <thead>
                 <tr>
-                  <th>Patch</th>
+                  <th>Package</th>
                   <th>Severity</th>
-                  <th>Status</th>
+                  <th className="max-[1439.98px]:hidden">CVEs</th>
                   <th>Devices</th>
+                  <th className="max-lg:hidden">Released</th>
+                  <th>Status</th>
                   <th>
                     <span className="sr-only">Actions</span>
                   </th>
@@ -489,42 +534,89 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                 {shown.map((r) => (
                   <tr key={r.package_id} data-kev={r.kev.length > 0 ? "true" : undefined}>
                     <td
-                      data-label="Patch"
+                      data-label="Package"
                       // Known-exploited rows carry a 3 px red edge (patches.md §4.2).
                       className={cn(
                         r.kev.length > 0 &&
                           "shadow-[inset_3px_0_0_var(--tone-danger-dot)]",
                       )}
                     >
+                      <div className="flex items-center gap-2.5">
+                        <IconTile tone="sky" size="sm">
+                          <Package aria-hidden="true" />
+                        </IconTile>
+                        <div className="min-w-0">
+                          <div className="text-sm leading-[21px] font-semibold 2xl:whitespace-nowrap">
+                            {r.title}
+                          </div>
+                          <div
+                            className="font-mono text-xs leading-[18px] text-muted-foreground"
+                            title={[r.vendor, classificationLabel(r.classification)]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          >
+                            {[r.kb, r.version].filter(Boolean).join(" · ") ||
+                              r.vendor}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+                    <td data-label="Severity">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-semibold">{r.title}</span>
                         {r.kev.length > 0 ? (
                           <ToneBadge tone="critical" variant="tint" title={kevLine(r)}>
                             Known exploited
                           </ToneBadge>
                         ) : null}
+                        <ToneBadge tone={severityTone(r.severity)} variant="tint">
+                          {severityLabel(r.severity || "unrated")}
+                        </ToneBadge>
                       </div>
-                      <div className="text-xs text-muted-foreground">
-                        {[
-                          r.kb,
-                          r.vendor,
-                          classificationLabel(r.classification),
-                          r.version,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </div>
+                    </td>
+                    <td data-label="CVEs" className="max-[1439.98px]:hidden">
                       {r.cves.length > 0 ? (
-                        <div className="font-mono text-xs text-muted-foreground">
-                          {r.cves.slice(0, 4).join(", ")}
-                          {r.cves.length > 4 ? ` +${r.cves.length - 4}` : ""}
+                        <span
+                          className="font-mono text-xs whitespace-nowrap"
+                          title={r.cves.join(", ")}
+                        >
+                          {r.cves[0]}
+                          {r.cves.length > 1 ? (
+                            <span className="ml-1 font-sans text-muted-foreground">
+                              +{r.cves.length - 1} more
+                            </span>
+                          ) : null}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
+                    <td data-label="Devices" className="text-[13px] lg:min-w-[120px]">
+                      {coverageLine(r)}
+                      {r.groups.length > 0 ? (
+                        <div className="text-xs text-muted-foreground">
+                          {r.groups.join(", ")}
                         </div>
                       ) : null}
                     </td>
-                    <td data-label="Severity">
-                      <ToneBadge tone={severityTone(r.severity)} variant="tint">
-                        {severityLabel(r.severity || "unrated")}
-                      </ToneBadge>
+                    <td data-label="Released" className="max-lg:hidden">
+                      {r.release_date ? (
+                        <>
+                          <div className="text-[13px] whitespace-nowrap">
+                            {new Date(r.release_date).toLocaleDateString("en-GB", {
+                              day: "numeric",
+                              month: "short",
+                            })}
+                          </div>
+                          <div
+                            className="text-xs text-muted-foreground"
+                            title={absoluteTime(r.release_date)}
+                          >
+                            {relativeTime(r.release_date)}
+                          </div>
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </td>
                     <td data-label="Status">
                       <ToneBadge
@@ -537,16 +629,8 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                         {statusDetail(r)}
                       </div>
                     </td>
-                    <td data-label="Devices">
-                      {coverageLine(r)}
-                      {r.groups.length > 0 ? (
-                        <div className="text-xs text-muted-foreground">
-                          {r.groups.join(", ")}
-                        </div>
-                      ) : null}
-                    </td>
                     <td data-label="Actions">
-                      <div className="flex flex-wrap justify-end gap-1.5">
+                      <div className="flex flex-wrap justify-end gap-1.5 2xl:flex-nowrap">
                         {rowActions(r, can).map((a) => (
                           <Button
                             key={a}
@@ -630,10 +714,10 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
  *  list, then a solid teal border on a teal tint (DESIGN-SYSTEM §5). */
 function facetClass(applied: boolean): string {
   return cn(
-    "h-9 max-w-full rounded-md border bg-card px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    "h-[34px] max-w-full cursor-pointer rounded-lg border bg-card px-2.5 text-[13px] font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
     applied
-      ? "border-primary bg-primary/[0.06]"
-      : "border-dashed border-input",
+      ? "border-primary/55 bg-primary/[0.06]"
+      : "border-dashed border-input hover:bg-muted",
   );
 }
 
