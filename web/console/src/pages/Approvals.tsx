@@ -30,9 +30,11 @@ import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   ConfirmButton,
+  LoadError,
   Notice,
 } from "../components/ui";
 import { EmptyState } from "../components/EmptyState";
+import { ErrorState } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand } from "../components/StatBand";
 import { BlockSkeleton } from "../components/BlockSkeleton";
@@ -199,10 +201,11 @@ export function Approvals({
   const [q, setQ] = useState("");
   const [policy, setPolicy] = useState("");
   const [channel, setChannel] = useState("");
-  const [range, setRange] = useState<"week" | "7d" | "30d" | "all">("week");
+  // The decided history shows everything by default, as it did before the
+  // revamp; the window is an opt-in narrowing.
+  const [range, setRange] = useState<"week" | "7d" | "30d" | "all">("all");
   const [sortKey, setSortKey] = useState<"decided" | "time">("decided");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [page, setPage] = useState(0);
 
   const matchFilters = (r: ApprovalRequest) => {
     const needle = q.trim().toLowerCase();
@@ -299,9 +302,6 @@ export function Approvals({
           : -1;
     return sortDir === "asc" ? av - bv : bv - av;
   });
-  const PER_PAGE = 10;
-  const pages = Math.max(1, Math.ceil(sortedDecided.length / PER_PAGE));
-  const pageRows = sortedDecided.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
 
   // Client-side CSV of the decided rows exactly as they are shown -- the
   // full list is loaded, so the file matches the table, filtered and ranged.
@@ -503,8 +503,7 @@ export function Approvals({
               className={cn("rq-seg", status === id && "active")}
               onClick={() => {
                 setStatus(id);
-                setPage(0);
-              }}
+                }}
             >
               {label} <span className="rq-seg-count tabular-nums">{count}</span>
             </button>
@@ -518,7 +517,6 @@ export function Approvals({
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
-              setPage(0);
             }}
           />
         </div>
@@ -529,7 +527,6 @@ export function Approvals({
             value={policy}
             onChange={(e) => {
               setPolicy(e.target.value);
-              setPage(0);
             }}
           >
             <option value="">All</option>
@@ -556,7 +553,6 @@ export function Approvals({
             value={channel}
             onChange={(e) => {
               setChannel(e.target.value);
-              setPage(0);
             }}
           >
             <option value="">All</option>
@@ -575,13 +571,12 @@ export function Approvals({
             value={range}
             onChange={(e) => {
               setRange(e.target.value as typeof range);
-              setPage(0);
             }}
           >
+            <option value="all">All time</option>
             <option value="week">This week</option>
             <option value="7d">Last 7 days</option>
             <option value="30d">Last 30 days</option>
-            <option value="all">All</option>
           </select>
         </label>
       </div>
@@ -589,6 +584,10 @@ export function Approvals({
       {status === "pending" ? (
         <PendingCard
           rows={pendingRows}
+          loading={approvals.loading && !approvals.data}
+          error={approvals.error}
+          hasData={approvals.data !== undefined}
+          onRetry={approvals.reload}
           canDecide={canDecide}
           full={phone}
           noteDrafts={noteDrafts}
@@ -609,11 +608,14 @@ export function Approvals({
       ) : null}
 
       <DecidedCard
-        rows={pageRows}
+        rows={sortedDecided}
         total={shownDecided.length}
-        page={page}
-        pages={pages}
-        onPage={setPage}
+        loading={decided.loading && !decided.data}
+        error={decided.error}
+        hasData={decided.data !== undefined}
+        onRetry={decided.reload}
+        onOpen={setSheet}
+        openId={openRequest?.id}
         full={phone}
         sortKey={sortKey}
         sortDir={sortDir}
@@ -658,6 +660,10 @@ export function Approvals({
 
 function PendingCard({
   rows,
+  loading,
+  error,
+  hasData,
+  onRetry,
   canDecide,
   full,
   noteDrafts,
@@ -669,6 +675,13 @@ function PendingCard({
   openId,
 }: {
   rows: ApprovalRequest[];
+  /** The first load is still out. */
+  loading: boolean;
+  /** The last load failed (the server's message). */
+  error?: string;
+  /** Rows from an earlier load are on screen. */
+  hasData: boolean;
+  onRetry: () => void;
   canDecide: boolean;
   full?: boolean;
   noteDrafts: Record<string, string>;
@@ -685,7 +698,24 @@ function PendingCard({
   const openRow = openId ? rows.find((r) => r.id === openId) : undefined;
   return (
     <div className="card card-flush rq-card">
-      {rows.length === 0 ? (
+      {/* The pre-revamp loading and error states: a failed fetch never
+          reads as "Nothing is waiting". */}
+      {error && hasData ? (
+        <div className="rq-pad">
+          <LoadError message={error} onRetry={onRetry} stale />
+        </div>
+      ) : null}
+      {loading ? (
+        <div className="rq-pad">
+          <BlockSkeleton label="Loading requests" rows={3} size="sm" />
+        </div>
+      ) : error && !hasData ? (
+        <ErrorState
+          what="the requests waiting on a decision"
+          onRetry={onRetry}
+          hint={error}
+        />
+      ) : rows.length === 0 ? (
         <div className="rq-pad">
           <EmptyState
             title={
@@ -774,7 +804,8 @@ function ApprovalRow({
   const exception = isException(request);
   const choices = durationsUpTo(request.duration);
   const duration = grant.duration ?? choices[choices.length - 1];
-  const longest = choices[choices.length - 1];
+  // Kept to the destination unless the approver unticks "Only to".
+  const narrow = grant.narrow ?? true;
 
   return (
     <tr
@@ -868,11 +899,7 @@ function ApprovalRow({
             <button
               className={buttonVariants({ variant: "outline", size: "sm" })}
               data-decision="approve"
-              title={
-                `Lets ${request.actor_user ?? "the person"} go through matching requests to ${
-                  request.destination ?? "that destination"
-                } for ${durationWords(longest)}; every match is still logged.`
-              }
+              title={approveTitle(request, duration, narrow)}
               onClick={(e) => {
                 e.stopPropagation();
                 onDecide(request.id, true);
@@ -903,19 +930,27 @@ function ApprovalRow({
 function DecidedCard({
   rows,
   total,
-  page,
-  pages,
-  onPage,
+  loading,
+  error,
+  hasData,
+  onRetry,
+  onOpen,
+  openId,
   full,
   sortKey,
   sortDir,
   onSort,
 }: {
+  /** Every decided row in view: no pager, as before the revamp. */
   rows: ApprovalRequest[];
   total: number;
-  page: number;
-  pages: number;
-  onPage: (p: number) => void;
+  loading: boolean;
+  error?: string;
+  hasData: boolean;
+  onRetry: () => void;
+  /** Open the request's sheet, as a pending row does. */
+  onOpen: (id: string) => void;
+  openId?: string;
   full?: boolean;
   sortKey: "decided" | "time";
   sortDir: "asc" | "desc";
@@ -926,12 +961,29 @@ function DecidedCard({
       <div className="rq-card-head">
         <h2 className="card-title">Decided</h2>
         <span className="muted">
-          {total === 0
-            ? "Nothing has been decided yet."
-            : `${total} decision${total === 1 ? "" : "s"} in range`}
+          {loading || (error && !hasData)
+            ? "What happened to a request once it left the queue, and who decided it."
+            : total === 0
+              ? "Nothing has been decided yet."
+              : `${total} decision${total === 1 ? "" : "s"} in range`}
         </span>
       </div>
-      {total === 0 ? (
+      {error && hasData ? (
+        <div className="rq-pad">
+          <LoadError message={error} onRetry={onRetry} stale />
+        </div>
+      ) : null}
+      {loading ? (
+        <div className="rq-pad">
+          <BlockSkeleton label="Loading decided requests" rows={3} size="sm" />
+        </div>
+      ) : error && !hasData ? (
+        <ErrorState
+          what="the decided requests"
+          onRetry={onRetry}
+          hint={error}
+        />
+      ) : total === 0 ? (
         <div className="rq-pad">
           <EmptyState title="Nothing has been decided yet." />
         </div>
@@ -960,6 +1012,7 @@ function DecidedCard({
                     </button>
                   </th>
                   <th scope="col">Person</th>
+                  <th scope="col">Kind</th>
                   <th scope="col">Request</th>
                   <th scope="col">Outcome</th>
                   <th scope="col">By</th>
@@ -986,7 +1039,16 @@ function DecidedCard({
               </thead>
               <tbody>
                 {rows.map((request) => (
-                  <tr key={request.id}>
+                  <tr
+                    key={request.id}
+                    className={cn("rq-row", openId === request.id && "rq-sel")}
+                    data-testid="decided-row"
+                    onClick={(e) => {
+                      // The row opens its sheet; links keep their own jobs.
+                      if (!(e.target as HTMLElement).closest("button, a"))
+                        onOpen(request.id);
+                    }}
+                  >
                     <td
                       data-label="Decided"
                       className="muted"
@@ -1008,6 +1070,7 @@ function DecidedCard({
                         max={28}
                       />
                     </td>
+                    <td data-label="Kind">{kindLabel(request)}</td>
                     <td data-label="Request" data-wide title={request.message}>
                       <span
                         className="rq-chan"
@@ -1016,9 +1079,13 @@ function DecidedCard({
                       >
                         {channelLabel(request.channel)}
                       </span>{" "}
+                      <span className="sr-only">
+                        {channelLabel(request.channel)}:{" "}
+                      </span>
                       {full
                         ? request.message
                         : shortText(request.message, 60)}
+                      <ExceptionDetail request={request} full={full} />
                     </td>
                     <td data-label="Outcome">
                       <StatusChip
@@ -1058,31 +1125,35 @@ function DecidedCard({
           </div>
           <div className="rq-foot">
             <span>
-              Showing {rows.length} of {total} · Page {page + 1} of {pages}
-            </span>
-            <span className="rq-pager">
-              <button
-                type="button"
-                className={buttonVariants({ variant: "outline", size: "sm" })}
-                disabled={page === 0}
-                onClick={() => onPage(page - 1)}
-              >
-                Prev
-              </button>
-              <button
-                type="button"
-                className={buttonVariants({ variant: "outline", size: "sm" })}
-                disabled={page >= pages - 1}
-                onClick={() => onPage(page + 1)}
-              >
-                Next
-              </button>
+              Showing {rows.length} of {total}
             </span>
           </div>
         </>
       )}
     </div>
   );
+}
+
+/**
+ * What Approve does, for the tooltip: the time box the approver chose and
+ * whether it is kept to the destination asked about ("Only to"), or, for the
+ * browser/AI-prompt approve verdict, the device's retry going through.
+ */
+function approveTitle(
+  request: ApprovalRequest,
+  duration: string | undefined,
+  narrow: boolean,
+): string {
+  if (!isException(request))
+    return "Lets the device's next try of this same operation through; it is still logged.";
+  const who = request.actor_user ?? "the person";
+  const where =
+    narrow && request.destination
+      ? ` to ${request.destination}`
+      : request.destination
+        ? " to any destination"
+        : "";
+  return `Lets ${who} go through matching requests${where} for ${durationWords(duration)}; every match is still logged.`;
 }
 
 /* --- The detail sheet ---------------------------------------------------- */
@@ -1290,7 +1361,7 @@ function RequestSheet({
                         variant: "secondary",
                         size: "sm",
                       })}
-                      title={`Lets matching requests to ${request.destination ?? "the destination"} through for ${durationWords(duration)}; still logged.`}
+                      title={approveTitle(request, duration, grant.narrow ?? true)}
                       onClick={() =>
                         onDecide(true, {
                           duration,
@@ -1303,7 +1374,7 @@ function RequestSheet({
                     <button
                       type="button"
                       className={buttonVariants({ variant: "default", size: "sm" })}
-                      title="Approves this request."
+                      title={approveTitle(request, duration, grant.narrow ?? true)}
                       onClick={() =>
                         onDecide(
                           true,
