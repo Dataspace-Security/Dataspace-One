@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/remote", async () => {
@@ -24,6 +24,13 @@ import { ApiError } from "../lib/api";
 import { remoteApi, type RemoteSession } from "../lib/remote";
 import { itOpsApi } from "../lib/itOps";
 import { RemoteSessions } from "./RemoteSessions";
+
+// Radix measures an open tooltip; jsdom has no ResizeObserver.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 
 function session(role: string) {
   return {
@@ -213,5 +220,27 @@ describe("Remote sessions list parity", () => {
     renderAs("owner");
     expect(await screen.findByText("relay down")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
+  });
+});
+
+describe("Remote sessions Export with nothing listed", () => {
+  it("is off, and says why on keyboard focus", async () => {
+    vi.mocked(remoteApi.list).mockResolvedValue([]);
+    vi.mocked(remoteApi.settings).mockRejectedValue(new Error("x"));
+    vi.mocked(itOpsApi.capabilities).mockRejectedValue(new Error("x"));
+    renderAs("owner");
+    const exportButton = (await screen.findByRole("button", {
+      name: /Export/,
+    })) as HTMLButtonElement;
+    expect(exportButton.disabled).toBe(true);
+    // The focusable wrapper carries the reason the disabled button can't.
+    const wrapper = exportButton.closest('[data-slot="export-disabled"]') as HTMLElement;
+    expect(wrapper.tabIndex).toBe(0);
+    await act(async () => {
+      fireEvent.focus(wrapper);
+    });
+    expect(
+      (await screen.findAllByText("Nothing to export: no sessions are listed below.")).length,
+    ).toBeGreaterThan(0);
   });
 });

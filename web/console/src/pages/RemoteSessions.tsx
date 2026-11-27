@@ -412,16 +412,28 @@ export function RemoteSessions({
                   Remote policy
                 </Link>
               </InfoTooltip>
-              <InfoTooltip text="Downloads the sessions listed below as a CSV file, with the filter applied.">
-                <Button
-                  intent="export"
-                  disabled={filtered.length === 0}
-                  onClick={() => downloadSessionsCsv(filtered)}
-                >
-                  <Download aria-hidden="true" />
-                  Export
-                </Button>
-              </InfoTooltip>
+              {filtered.length === 0 ? (
+                // A disabled button takes no pointer events or focus, so the
+                // reason goes on a focusable wrapper (as PromoteThroughRings).
+                <InfoTooltip text="Nothing to export: no sessions are listed below.">
+                  <span tabIndex={0} className="inline-flex" data-slot="export-disabled">
+                    <Button intent="export" disabled>
+                      <Download aria-hidden="true" />
+                      Export
+                    </Button>
+                  </span>
+                </InfoTooltip>
+              ) : (
+                <InfoTooltip text="Downloads the sessions listed below as a CSV file, with the filter applied.">
+                  <Button
+                    intent="export"
+                    onClick={() => downloadSessionsCsv(filtered)}
+                  >
+                    <Download aria-hidden="true" />
+                    Export
+                  </Button>
+                </InfoTooltip>
+              )}
             </>
           }
         />
