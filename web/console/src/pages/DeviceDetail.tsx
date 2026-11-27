@@ -252,8 +252,14 @@ export function DeviceDetail({
           {
             id: "patches" as const,
             label: "Patches",
+            // No count while nothing is confirmed either way (no inventory).
             count:
-              patches.data && !patches.data.forbidden
+              patches.data &&
+              !patches.data.forbidden &&
+              !(
+                patches.data.value.state === "unknown" &&
+                patches.data.value.missing_patches.length === 0
+              )
                 ? patches.data.value.missing_patches.length
                 : undefined,
           },
