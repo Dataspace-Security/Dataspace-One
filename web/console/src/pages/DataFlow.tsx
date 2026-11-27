@@ -1,30 +1,61 @@
-import { useState } from "react";
-import { api, type DataFlowEdge } from "../lib/api";
-import { absoluteTime, channelLabel, relativeTime } from "../lib/format";
-import { useAsync } from "../lib/useAsync";
-import { buttonVariants } from "@/components/ui/button";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  EmptyState,
-  Loading,
-  Notice,
-  PageHead,
-  StatTile,
-} from "../components/ui";
+  ArrowLeftRight,
+  ArrowRight,
+  Ban,
+  Gauge,
+  Info,
+  RefreshCw,
+  Route,
+} from "lucide-react";
+import { motion } from "motion/react";
+import { api, type DataFlowEdge } from "../lib/api";
+import {
+  absoluteTime,
+  channelColor,
+  channelLabel,
+  relativeTime,
+} from "../lib/format";
+import {
+  DATA_FLOW_WINDOWS,
+  FLOW_MIN_WIDTH,
+  FLOW_WIDTH,
+  columnX,
+  DEFAULT_WINDOW_HOURS,
+  NODE_WIDTH,
+  dataFlowTotals,
+  destOf,
+  edgeKey,
+  flowLayout,
+  linkPath,
+  niceAxisMax,
+  type FlowNode,
+} from "../lib/dataFlow";
+import { useAsync } from "../lib/useAsync";
+import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
+import { cn } from "@/lib/utils";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+import { CHIP_TINT, STATUS_TONE_CLASS } from "@/components/ui/status-chip";
+import { Button } from "@/components/ui/button";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { ErrorState } from "../components/ErrorState";
+import { EmptyState } from "../components/EmptyState";
+import { BlockSkeleton } from "../components/BlockSkeleton";
 
-/** The windows an analyst actually asks for, rather than a date picker. */
-const WINDOWS: { label: string; hours: number }[] = [
-  { label: "Last 7 days", hours: 24 * 7 },
-  { label: "Last 30 days", hours: 24 * 30 },
-  { label: "Last 90 days", hours: 24 * 90 },
-  { label: "All time", hours: 0 },
-];
-
+/**
+ * Where labelled data moved, rolled up by label, channel and destination
+ * kind -- the three keys GET /api/v1/analytics/data-flow groups by. The
+ * diagram and the table below it are two reads of the same edges; nothing
+ * on the page is a dimension the server does not send.
+ */
 export function DataFlow({
   onUnauthenticated,
 }: {
   onUnauthenticated: () => void;
 }) {
-  const [windowHours, setWindowHours] = useState(24 * 30);
+  const [windowHours, setWindowHours] = useState(DEFAULT_WINDOW_HOURS);
 
   // Anchored to the minute, as Events does: a `since` that moves on every
   // render changes the fetch key on every render, and the page refetches
@@ -40,214 +71,531 @@ export function DataFlow({
   });
 
   const edges = flow.data ?? [];
-  const totalEvents = edges.reduce((sum, e) => sum + e.events, 0);
-  const totalBlocked = edges.reduce((sum, e) => sum + e.blocked, 0);
-  const highestRisk = edges.reduce((max, e) => Math.max(max, e.max_risk), 0);
+  const totals = dataFlowTotals(edges);
+  const windowLabel =
+    DATA_FLOW_WINDOWS.find((w) => w.hours === windowHours)?.label ?? "";
+  const stagger = useStaggerContainer();
+
+  const cells: StatCell[] = [
+    {
+      key: "events",
+      icon: <ArrowLeftRight aria-hidden="true" />,
+      tileTone: "sky",
+      value: totals.events,
+      label: "events with labelled data",
+      hint: "Every event in this window that a detector labelled, whatever the policy did with it.",
+    },
+    {
+      key: "blocked",
+      icon: <Ban aria-hidden="true" />,
+      tileTone: "orange",
+      value: totals.blocked,
+      label: `blocked · ${
+        totals.events > 0
+          ? Math.round((totals.blocked / totals.events) * 100)
+          : 0
+      }% of events on these paths`,
+      hint: "Events a policy actually stopped on the device; events that were only logged are not counted.",
+    },
+    {
+      key: "paths",
+      icon: <Route aria-hidden="true" />,
+      tileTone: "emerald",
+      value: totals.paths,
+      label: "paths tracked",
+      hint: "Distinct label, channel and destination-kind combinations with at least one event in this window.",
+    },
+    {
+      key: "risk",
+      icon: <Gauge aria-hidden="true" />,
+      tileTone: totals.highestRisk >= 80 ? "orange" : "indigo",
+      value: totals.highestRisk,
+      label: "highest risk · out of 100",
+      hint: "The single highest-scored event on any path in this window, not an average.",
+    },
+  ];
+
+  const firstLoad = flow.loading && !flow.data;
 
   return (
-    <>
-      <PageHead
-        title="Data flow"
-        subtitle="Where labelled data actually moved -- by label, channel, and destination -- not just what happened on any one incident."
-        actions={
-          <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={flow.reload}>
-            Refresh
-          </button>
-        }
-      />
+    <motion.div {...stagger} className="flex flex-col gap-5">
+      <motion.div variants={StaggerChildVariants}>
+        <PageHeader
+          title="Data flow"
+          description="Where labelled data actually moved: from label, through a channel, to the kind of destination, across every event rather than one incident."
+          actions={
+            <>
+              <WindowControl value={windowHours} onChange={setWindowHours} />
+              <InfoTooltip text="Asks the server for this window's flows again; nothing else changes.">
+                <Button intent="refresh" size="sm" onClick={flow.reload}>
+                  <RefreshCw aria-hidden="true" />
+                  Refresh
+                </Button>
+              </InfoTooltip>
+            </>
+          }
+        />
+      </motion.div>
 
-      <div className="filters">
-        <select
-          className="select"
-          value={windowHours}
-          onChange={(e) => setWindowHours(Number(e.target.value))}
-          aria-label="Time window"
-        >
-          {WINDOWS.map((w) => (
-            <option key={w.hours} value={w.hours}>
-              {w.label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {flow.loading && !flow.data ? (
-        <Loading />
+      {firstLoad ? (
+        <motion.div variants={StaggerChildVariants} className="flex flex-col gap-5">
+          <StatBand cells={cells} loading />
+          <BlockSkeleton label="Loading data flow" rows={8} size="lg" className="min-h-[400px]" />
+        </motion.div>
       ) : flow.error ? (
-        <Notice>{flow.error}</Notice>
+        <motion.div
+          variants={StaggerChildVariants}
+          className="rounded-lg border border-border bg-card shadow-sm"
+        >
+          <ErrorState what="data flow" onRetry={flow.reload} hint={flow.error} />
+        </motion.div>
       ) : edges.length === 0 ? (
-        <EmptyState>
-          No labelled data moved in this window. Widen it, or nothing has
-          matched a detector yet.
-        </EmptyState>
+        <motion.div
+          variants={StaggerChildVariants}
+          className="rounded-lg border border-border bg-card shadow-sm"
+        >
+          <EmptyState
+            title="No labelled data moved in this window."
+            hint="Widen it, or nothing has matched a detector yet."
+          />
+        </motion.div>
       ) : (
         <>
-          <div className="tile-row">
-            <StatTile label="Events" value={totalEvents.toLocaleString()} />
-            <StatTile
-              label="Blocked"
-              value={totalBlocked.toLocaleString()}
-              note={`${Math.round((totalBlocked / totalEvents) * 100)}% of events on these paths`}
+          <motion.div variants={StaggerChildVariants}>
+            <StatBand cells={cells} />
+          </motion.div>
+          <motion.div variants={StaggerChildVariants} className="min-w-0">
+            <FlowCard
+              edges={edges}
+              windowLabel={windowLabel}
+              total={totals.events}
             />
-            <StatTile label="Paths tracked" value={edges.length} />
-            <StatTile
-              label="Highest risk"
-              value={highestRisk}
-              note="out of 100"
-              attention={highestRisk >= 80}
-            />
-          </div>
-
-          <FlowChart edges={edges} />
+          </motion.div>
+          <motion.div variants={StaggerChildVariants} className="min-w-0">
+            <PathsTable edges={edges} windowLabel={windowLabel} />
+          </motion.div>
         </>
       )}
-    </>
+    </motion.div>
   );
 }
 
-function edgeKey(e: DataFlowEdge): string {
-  return `${e.label}\u0000${e.channel}\u0000${e.destination_kind}`;
+/** The window as a segmented control (DESIGN-SYSTEM §5): solid teal when
+ *  selected. The same four windows the page always offered. */
+function WindowControl({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (hours: number) => void;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label="Time window"
+      className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-[3px]"
+    >
+      {DATA_FLOW_WINDOWS.map((w) => {
+        const on = w.hours === value;
+        return (
+          <button
+            key={w.hours}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            aria-label={w.label}
+            onClick={() => onChange(w.hours)}
+            className={cn(
+              "rounded-md px-2.5 py-1 text-xs whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              on
+                ? "bg-gradient-to-b from-primary to-primary-hover font-semibold text-primary-foreground dark:from-primary-hover dark:to-primary"
+                : "font-medium text-foreground-secondary hover:bg-primary/10 hover:text-foreground",
+            )}
+          >
+            {w.short}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function capitalise(s: string): string {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+
+function nodeName(n: FlowNode): string {
+  if (n.column === "channel") return channelLabel(n.key);
+  if (n.column === "destination") return n.key ? capitalise(n.key) : "Not recorded";
+  return n.key;
+}
+
+function nodeColor(n: FlowNode): string {
+  if (n.column === "channel") return channelColor(n.key);
+  if (n.column === "destination") return "var(--primary)";
+  return "var(--muted-foreground)";
 }
 
 /**
- * One bar per path, length proportional to its own event count against a
- * shared axis -- not the busiest row alone, so the reader can compare any two
- * rows against each other, not just against the top one.
- *
- * Each bar is itself a two-segment stack (blocked, in the same green
- * StatusBadge/resolved already uses; reached its destination, in the
- * product's own accent blue) -- part-to-whole riding on the same mark that
- * carries magnitude, per the stacked-bar-over-donut convention this console
- * already uses for risk-band distribution. Every value a segment encodes is
- * also printed as a number beside the bar, so nothing here is reachable only
- * by hovering.
+ * Label → channel → destination kind, band width the number of events.
+ * Every band carries its count in a native tooltip; the table below holds
+ * the same numbers for anyone who cannot use the diagram.
  */
-function FlowChart({ edges }: { edges: DataFlowEdge[] }) {
+function FlowCard({
+  edges,
+  windowLabel,
+  total,
+}: {
+  edges: DataFlowEdge[];
+  windowLabel: string;
+  total: number;
+}) {
+  // Drawn at the card's own width, so text in the diagram stays 12 px
+  // rather than scaling with a stretched viewBox.
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(FLOW_WIDTH);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () =>
+      setWidth(Math.max(FLOW_MIN_WIDTH, Math.floor(el.clientWidth) - 24));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const layout = useMemo(() => flowLayout(edges, width), [edges, width]);
+  const COLUMN_X = columnX(layout.width);
+  const channels = useMemo(
+    () => [...new Set(edges.map((e) => e.channel))],
+    [edges],
+  );
+  const pct = (v: number) => (total > 0 ? Math.round((v / total) * 100) : 0);
+
+  return (
+    <section
+      aria-labelledby="flow-title"
+      className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-4">
+        <div className="min-w-0">
+          <h2 id="flow-title" className="text-[15px] font-semibold tracking-tight text-foreground">
+            Label → channel → destination
+          </h2>
+          <p className="text-[13px] text-foreground-secondary">
+            {windowLabel} · {total.toLocaleString()} events · band width is the
+            number of events
+          </p>
+        </div>
+        <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground-secondary" aria-label="Channels">
+          {channels.map((c) => (
+            <li key={c} className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="size-2.5 rounded-[3px]"
+                style={{ background: channelColor(c) }}
+              />
+              {channelLabel(c)}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div ref={box} className="overflow-x-auto px-3 pb-2">
+        <svg
+          viewBox={`0 0 ${layout.width} ${layout.height}`}
+          width={layout.width}
+          height={layout.height}
+          className="block"
+          role="img"
+          aria-label={`Flow of ${total.toLocaleString()} labelled events from label to channel to destination kind`}
+        >
+          {(
+            [
+              ["label", "LABEL", "end", COLUMN_X.label - 10],
+              ["channel", "CHANNEL", "middle", COLUMN_X.channel + NODE_WIDTH / 2],
+              ["destination", "DESTINATION", "start", COLUMN_X.destination],
+            ] as const
+          ).map(([k, text, anchor, x]) => (
+            <text
+              key={k}
+              x={x}
+              y={16}
+              textAnchor={anchor}
+              className="fill-muted-foreground text-[11px] font-semibold tracking-wide"
+            >
+              {text}
+            </text>
+          ))}
+          <g>
+            {layout.links.map((l, i) => (
+              <path
+                key={i}
+                d={linkPath(l)}
+                fill="none"
+                stroke={
+                  l.from.column === "label" ? channelColor(l.to.key) : channelColor(l.from.key)
+                }
+                strokeWidth={l.width}
+                className="opacity-30 transition-opacity duration-150 hover:opacity-60"
+              >
+                <title>{`${nodeName(l.from)} → ${nodeName(l.to)}: ${l.value.toLocaleString()} event${l.value === 1 ? "" : "s"}`}</title>
+              </path>
+            ))}
+          </g>
+          <g>
+            {layout.nodes.map((n) => {
+              const showText = n.height >= 12 || layout.nodes.filter((m) => m.column === n.column).length <= 12;
+              const left = n.column === "label";
+              const tx = left ? n.x - 8 : n.x + NODE_WIDTH + 8;
+              const cy = n.y + n.height / 2;
+              return (
+                <g key={`${n.column}-${n.key}`}>
+                  <rect
+                    x={n.x}
+                    y={n.y}
+                    width={NODE_WIDTH}
+                    height={n.height}
+                    rx={3}
+                    fill={nodeColor(n)}
+                  >
+                    <title>{`${nodeName(n)}: ${n.value.toLocaleString()} events (${pct(n.value)}%)`}</title>
+                  </rect>
+                  {showText && n.column === "channel" ? (
+                    <text
+                      x={tx}
+                      y={cy}
+                      dominantBaseline="middle"
+                      className="fill-foreground text-[12px]"
+                      style={{ paintOrder: "stroke", stroke: "var(--card)", strokeWidth: 3 }}
+                    >
+                      <tspan className="font-semibold">{nodeName(n)}</tspan>
+                      <tspan className="fill-foreground-secondary">{`  ${n.value.toLocaleString()}`}</tspan>
+                    </text>
+                  ) : showText ? (
+                    <text
+                      x={tx}
+                      y={cy - (n.height >= 26 ? 7 : 0)}
+                      dominantBaseline="middle"
+                      textAnchor={left ? "end" : "start"}
+                      className="fill-foreground text-[12px]"
+                      style={{ paintOrder: "stroke", stroke: "var(--card)", strokeWidth: 3 }}
+                    >
+                      <tspan className="font-semibold">{nodeName(n)}</tspan>
+                      {n.height >= 26 ? (
+                        <tspan x={tx} dy={15} className="fill-foreground-secondary font-normal">
+                          {`${n.value.toLocaleString()} · ${pct(n.value)}%`}
+                        </tspan>
+                      ) : (
+                        <tspan className="fill-foreground-secondary">
+                          {`  ${n.value.toLocaleString()} · ${pct(n.value)}%`}
+                        </tspan>
+                      )}
+                    </text>
+                  ) : null}
+                </g>
+              );
+            })}
+          </g>
+        </svg>
+      </div>
+
+      <p className="flex items-start gap-2 border-t border-border px-5 py-3 text-[12.5px] text-foreground-secondary">
+        <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        <span>
+          Only labelled events are counted: an event no detector matched carries
+          nothing this view calls sensitive. Destination is the kind of place
+          the data went. Hover a band for its count; every path is listed below.
+        </span>
+      </p>
+    </section>
+  );
+}
+
+/**
+ * Every path, one row each, in the order the server returns them (busiest
+ * first) -- the mockup's "Top flows" table, with every row rather than the
+ * top six, because this page always listed them all. The meter shares one
+ * axis across rows so any two compare; the split chips print what the
+ * meter cannot.
+ */
+function PathsTable({
+  edges,
+  windowLabel,
+}: {
+  edges: DataFlowEdge[];
+  windowLabel: string;
+}) {
+  const phone = useMediaQuery("(max-width: 767.98px)");
   const maxEvents = Math.max(...edges.map((e) => e.events));
   const axisMax = niceAxisMax(maxEvents);
-  const ticks = axisTicks(axisMax);
-
   return (
-    <div className="card flow-card">
-      <div className="flow-chart-head">
-        <h2 className="card-title">Events by path</h2>
-        <div className="flow-legend">
-          <span className="flow-legend-item">
-            <span
-              className="flow-swatch"
-              data-seg="blocked"
-              aria-hidden="true"
-            />
-            Blocked
-          </span>
-          <span className="flow-legend-item">
-            <span className="flow-swatch" data-seg="open" aria-hidden="true" />
-            Reached destination
-          </span>
-        </div>
+    <section aria-labelledby="paths-title">
+      <div className="mb-2.5 flex flex-wrap items-baseline gap-3">
+        <h2 id="paths-title" className="text-base font-semibold tracking-tight text-foreground">
+          Events by path
+        </h2>
+        <span className="ml-auto text-[12.5px] text-foreground-secondary">
+          Label, channel and destination, {windowLabel.toLowerCase()}
+        </span>
       </div>
-
-      <div className="flow-plot">
-        {/* An overlay using the exact same grid template as each row below,
-            so its column 2 lines up with every row's track column without
-            needing to measure anything in JS. Absolutely positioned so it
-            never takes part in row auto-placement -- the bug an earlier
-            version of this hit when the gridlines shared one grid with the
-            rows and blocked column 2 for every row after the first. */}
-        <div className="flow-gridlines-layer flow-row-cols" aria-hidden="true">
-          <div className="flow-gridlines">
-            {ticks.map((t) => (
-              <div
-                key={t}
-                className="flow-gridline"
-                style={{ left: `${(t / axisMax) * 100}%` }}
-              >
-                <span className="flow-gridline-label">
-                  {t.toLocaleString()}
-                </span>
-              </div>
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+        {phone ? (
+          <ul aria-label="Paths">
+            {edges.map((e, i) => (
+              <PathCard key={edgeKey(e)} edge={e} rank={i + 1} />
             ))}
+          </ul>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[860px] border-collapse text-sm">
+              <thead>
+                <tr className="bg-head text-left font-sans text-xs font-semibold tracking-normal normal-case text-foreground-secondary [&>th]:font-sans [&>th]:tracking-normal [&>th]:normal-case">
+                  <th scope="col" className="h-[42px] w-10 px-3 pl-4">#</th>
+                  <th scope="col" className="h-[42px] px-3">Path</th>
+                  <th scope="col" className="h-[42px] px-3">Events</th>
+                  <th scope="col" className="h-[42px] px-3">
+                    <InfoTooltip text="Reached its destination · blocked by a policy on the device">
+                      <span tabIndex={0} className="cursor-help">Outcome split</span>
+                    </InfoTooltip>
+                  </th>
+                  <th scope="col" className="h-[42px] px-3">Destination</th>
+                  <th scope="col" className="h-[42px] px-3">Highest risk</th>
+                  <th scope="col" className="h-[42px] px-3 pr-4">Last seen</th>
+                </tr>
+              </thead>
+              <tbody>
+                {edges.map((e, i) => (
+                  <PathRow key={edgeKey(e)} edge={e} axisMax={axisMax} rank={i + 1} />
+                ))}
+              </tbody>
+            </table>
           </div>
-        </div>
-
-        <div className="flow-rows">
-          {edges.map((e) => (
-            <FlowRow key={edgeKey(e)} edge={e} axisMax={axisMax} />
-          ))}
-        </div>
+        )}
       </div>
-    </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-3 text-[13px] text-muted-foreground">
+        <span>
+          {edges.length.toLocaleString()} {edges.length === 1 ? "path" : "paths"} · busiest first
+        </span>
+        <span>Full meter = {axisMax.toLocaleString()} events</span>
+      </div>
+    </section>
   );
 }
 
-function FlowRow({ edge, axisMax }: { edge: DataFlowEdge; axisMax: number }) {
+function PathName({ edge }: { edge: DataFlowEdge }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      <span className="text-foreground">{edge.label}</span>
+      <ArrowRight aria-hidden="true" className="size-[13px] text-muted-foreground" />
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-foreground">
+        <span
+          aria-hidden="true"
+          className="size-2 rounded-[2px]"
+          style={{ background: channelColor(edge.channel) }}
+        />
+        {channelLabel(edge.channel)}
+      </span>
+    </span>
+  );
+}
+
+function OutcomeSplit({ edge }: { edge: DataFlowEdge }) {
+  const escaped = edge.events - edge.blocked;
+  return (
+    <span className="inline-flex items-center gap-1">
+      <InfoTooltip text={`Reached its destination: ${escaped.toLocaleString()}`}>
+        <span tabIndex={0} className={cn(CHIP_TINT, STATUS_TONE_CLASS.success, "h-5 min-w-7 justify-center px-1.5 tabular-nums")}>
+          {escaped.toLocaleString()}
+        </span>
+      </InfoTooltip>
+      <InfoTooltip text={`Blocked: ${edge.blocked.toLocaleString()}`}>
+        <span tabIndex={0} className={cn(CHIP_TINT, STATUS_TONE_CLASS.danger, "h-5 min-w-7 justify-center px-1.5 tabular-nums")}>
+          {edge.blocked.toLocaleString()}
+        </span>
+      </InfoTooltip>
+    </span>
+  );
+}
+
+function Meter({ edge, axisMax }: { edge: DataFlowEdge; axisMax: number }) {
   const escaped = edge.events - edge.blocked;
   const barPct = Math.min(100, (edge.events / axisMax) * 100);
-  const blockedPct = edge.events > 0 ? (edge.blocked / edge.events) * 100 : 0;
-  const openPct = 100 - blockedPct;
-
   return (
-    <div className="flow-row flow-row-cols">
-      <div className="flow-row-label">
-        <span className="flow-row-title">{edge.label}</span>
-        <span className="muted">
-          {channelLabel(edge.channel)} · {edge.destination_kind || "—"}
-        </span>
-      </div>
-      <div className="flow-row-track">
-        <div
-          className="flow-bar"
-          style={{ width: `${barPct}%` }}
-          title={
-            escaped > 0
-              ? `${edge.blocked.toLocaleString()} blocked, ${escaped.toLocaleString()} reached its destination`
-              : `All ${edge.events.toLocaleString()} event(s) on this path were blocked`
-          }
-        >
-          {edge.blocked > 0 ? (
-            <div
-              className="flow-seg"
-              data-seg="blocked"
-              style={{ width: `${blockedPct}%` }}
-            />
-          ) : null}
-          {escaped > 0 ? (
-            <div
-              className="flow-seg"
-              data-seg="open"
-              style={{ width: `${openPct}%` }}
-            />
-          ) : null}
-        </div>
-      </div>
-      <div className="flow-row-stats">
-        <span className="flow-row-value">{edge.events.toLocaleString()}</span>
-        <span className="muted">
-          {edge.blocked.toLocaleString()} blocked · risk {edge.max_risk} ·{" "}
-          <span title={absoluteTime(edge.last_seen)}>
-            {relativeTime(edge.last_seen)}
-          </span>
-        </span>
-      </div>
+    <div
+      className="h-1.5 w-full max-w-[140px] overflow-hidden rounded-full bg-muted"
+      title={
+        escaped > 0
+          ? `${edge.blocked.toLocaleString()} blocked, ${escaped.toLocaleString()} reached its destination`
+          : `All ${edge.events.toLocaleString()} event(s) on this path were blocked`
+      }
+    >
+      <div
+        className="h-full rounded-full"
+        style={{ width: `${barPct}%`, background: channelColor(edge.channel) }}
+      />
     </div>
   );
 }
 
-/** Rounds a raw maximum up to a clean axis ceiling: 1/2/5/10/20/50... times a
- *  power of ten, so tick labels read 0 / 25 / 50 / 75 / 100 rather than
- *  0 / 23 / 46 / 69 / 92. */
-function niceAxisMax(max: number): number {
-  if (max <= 0) return 4;
-  const roughStep = max / 4;
-  const magnitude = Math.pow(10, Math.floor(Math.log10(roughStep)));
-  const residual = roughStep / magnitude;
-  const niceResidual =
-    residual > 5 ? 10 : residual > 2 ? 5 : residual > 1 ? 2 : 1;
-  const step = niceResidual * magnitude;
-  return step * 4;
+function PathRow({
+  edge,
+  axisMax,
+  rank,
+}: {
+  edge: DataFlowEdge;
+  axisMax: number;
+  rank: number;
+}) {
+  return (
+    <tr className="h-[54px] border-t border-border/60 transition-colors hover:bg-muted/60">
+      <td className="px-3 pl-4 tabular-nums text-muted-foreground">{rank}</td>
+      <td className="px-3">
+        <PathName edge={edge} />
+      </td>
+      <td className="px-3">
+        <div className="flex items-center gap-2.5">
+          <span className="min-w-7 font-semibold tabular-nums text-foreground">
+            {edge.events.toLocaleString()}
+          </span>
+          <Meter edge={edge} axisMax={axisMax} />
+        </div>
+      </td>
+      <td className="px-3">
+        <OutcomeSplit edge={edge} />
+      </td>
+      <td className="px-3 whitespace-nowrap text-foreground-secondary">
+        {destOf(edge) || "—"}
+      </td>
+      <td className="px-3 tabular-nums text-foreground-secondary">
+        {edge.max_risk}
+      </td>
+      <td className="px-3 pr-4 whitespace-nowrap text-foreground-secondary">
+        <span title={absoluteTime(edge.last_seen)}>{relativeTime(edge.last_seen)}</span>
+      </td>
+    </tr>
+  );
 }
 
-function axisTicks(axisMax: number): number[] {
-  const step = axisMax / 4;
-  return [0, step, 2 * step, 3 * step, axisMax].map((t) => Math.round(t));
+/** Below 768 a row is a card (RESPONSIVE §4): the path and its count, then
+ *  the destination, risk and last seen, then the split. */
+function PathCard({ edge, rank }: { edge: DataFlowEdge; rank: number }) {
+  return (
+    <li className="flex flex-col gap-1.5 border-t border-border/60 px-4 py-3 first:border-t-0">
+      <div className="flex items-start justify-between gap-3">
+        <span className="flex min-w-0 items-start gap-2">
+          <span className="tabular-nums text-muted-foreground">{rank}</span>
+          <PathName edge={edge} />
+        </span>
+        <span className="font-semibold tabular-nums text-foreground">
+          {edge.events.toLocaleString()}
+        </span>
+      </div>
+      <div className="text-[13px] text-foreground-secondary">
+        {destOf(edge) || "—"} · risk {edge.max_risk} ·{" "}
+        <span title={absoluteTime(edge.last_seen)}>{relativeTime(edge.last_seen)}</span>
+      </div>
+      <OutcomeSplit edge={edge} />
+    </li>
+  );
 }
