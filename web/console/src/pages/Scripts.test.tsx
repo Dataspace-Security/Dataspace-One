@@ -27,6 +27,7 @@ vi.mock("../lib/scripts", async () => {
       templates: vi.fn(),
       runs: vi.fn(),
       run: vi.fn(),
+      archive: vi.fn(),
     },
   };
 });
@@ -48,6 +49,13 @@ import {
   type Tier,
 } from "../lib/scripts";
 import { Scripts } from "./Scripts";
+
+// Radix measures its open menus; jsdom has no ResizeObserver.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
 
 function script(id: string, name: string, tier: Tier): Script {
   return {
@@ -280,5 +288,73 @@ describe("the header's Run script", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Run script/ }));
     expect(await screen.findByRole("form", { name: "Run Restart spooler" })).toBeTruthy();
     expect(screen.queryByRole("form", { name: "Run Install agent" })).toBeNull();
+  });
+});
+
+describe("the library row's ⋯ menu", () => {
+  /** Opens the ⋯ of a library row (Radix opens on pointer down). */
+  async function openRowMenu(name: string) {
+    const table = (await screen.findAllByRole("table"))[0]!;
+    const row = within(table)
+      .getAllByRole("row")
+      .find((r) => r.textContent?.includes(name))!;
+    fireEvent.pointerDown(within(row).getByRole("button", { name: "Row actions" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    return screen.findByRole("menu");
+  }
+
+  /** Presses a key on whatever has focus. */
+  const press = (key: string) =>
+    fireEvent.keyDown(document.activeElement ?? document.body, { key });
+
+  it("offers Run, Edit and Archive as menu items the arrow keys reach", async () => {
+    page();
+    const menu = await openRowMenu("Restart spooler");
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["Run", "Edit", "Archive"]);
+    press("ArrowDown");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Run"));
+    press("ArrowDown");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Edit"));
+    press("ArrowDown");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Archive"));
+  });
+
+  it("Enter on Run opens the run form", async () => {
+    page();
+    await openRowMenu("Restart spooler");
+    press("ArrowDown");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Run"));
+    press("Enter");
+    expect(await screen.findByRole("form", { name: "Run Restart spooler" })).toBeTruthy();
+  });
+
+  it("archives only on the second Enter, the menu staying open between", async () => {
+    vi.mocked(scriptsApi.archive).mockResolvedValue(undefined as never);
+    page();
+    const menu = await openRowMenu("Restart spooler");
+    press("ArrowUp");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Archive"));
+    press("Enter");
+    expect(await within(menu).findByText("Confirm archive")).toBeTruthy();
+    expect(scriptsApi.archive).not.toHaveBeenCalled();
+    expect(screen.getByRole("menu")).toBe(menu);
+    press("Enter");
+    await waitFor(() => expect(scriptsApi.archive).toHaveBeenCalledWith("s1"));
+  });
+
+  it("moving off an armed Archive disarms it", async () => {
+    page();
+    const menu = await openRowMenu("Restart spooler");
+    press("ArrowUp");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Archive"));
+    press("Enter");
+    expect(await within(menu).findByText("Confirm archive")).toBeTruthy();
+    press("ArrowUp");
+    await waitFor(() => expect(within(menu).getByText("Archive")).toBeTruthy());
+    expect(within(menu).queryByText("Confirm archive")).toBeNull();
+    expect(scriptsApi.archive).not.toHaveBeenCalled();
   });
 });
