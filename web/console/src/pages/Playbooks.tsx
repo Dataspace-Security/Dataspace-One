@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Bolt, Plus } from "lucide-react";
+import { Clock4, History, Plus, TriangleAlert, Zap } from "lucide-react";
 import { api, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import {
@@ -12,6 +12,7 @@ import {
   stepProblem,
   type Playbook,
   type PlaybookInput,
+  type PlaybookRun,
   type PlaybookStep,
   type PlaybookTrigger,
   type StepNames,
@@ -31,6 +32,13 @@ import { BlockSkeleton } from "../components/BlockSkeleton";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { cn } from "@/lib/utils";
+import {
+  CardHead,
+  INTEGRATIONS_DESCRIPTION,
+  INTEGRATIONS_TITLE,
+  IntCard,
+  ToneTile,
+} from "./integrationsUi";
 
 /**
  * Response playbooks: when an incident opens or escalates and matches,
@@ -178,7 +186,7 @@ export function Playbooks({
   const cells = [
     {
       key: "playbooks",
-      icon: <Bolt aria-hidden="true" />,
+      icon: <Zap aria-hidden="true" />,
       tileTone: "orange" as const,
       valueLabel: `${on} of ${list.length}`,
       label: "playbooks on",
@@ -187,7 +195,7 @@ export function Playbooks({
     },
     {
       key: "runs",
-      icon: <Bolt aria-hidden="true" />,
+      icon: <History aria-hidden="true" />,
       tileTone: "indigo" as const,
       value: history.length,
       label: history.length >= 100 ? "recent runs (newest 100)" : "runs recorded",
@@ -195,7 +203,7 @@ export function Playbooks({
     },
     {
       key: "recent",
-      icon: <Bolt aria-hidden="true" />,
+      icon: <Clock4 aria-hidden="true" />,
       tileTone: "sky" as const,
       // The server lists runs newest first, so the first one is the last run.
       valueLabel: history.length ? relativeTime(history[0]!.started_at) : "—",
@@ -203,19 +211,26 @@ export function Playbooks({
       hint: "The newest recorded run across every playbook on this page.",
       countUp: false,
     },
+    {
+      key: "trouble",
+      icon: <TriangleAlert aria-hidden="true" />,
+      tileTone: "orange" as const,
+      value: history.filter((r) => r.status === "failed" || r.status === "partial").length,
+      label: "runs failed or partly",
+      hint: "Recorded runs where at least one step did not succeed; each step's outcome is under Recent runs.",
+    },
   ];
 
   return (
     <>
       <PageHeader
-        title="Playbooks"
-        description="When an incident opens or escalates and matches, run these steps."
+        title={INTEGRATIONS_TITLE}
+        description={INTEGRATIONS_DESCRIPTION}
         actions={
           isAdmin && !editing ? (
             <InfoTooltip text="Builds a new playbook; it starts switched on, and you can switch it off before saving.">
               <Button
                 type="button"
-                size="sm"
                 onClick={() => {
                   setResult(undefined);
                   setEditing({ input: { ...EMPTY, steps: [blankStep("tag")] } });
@@ -230,11 +245,7 @@ export function Playbooks({
       />
 
       <div className="mt-4">
-        <StatBand
-          cells={cells}
-          className="lg:grid-cols-3"
-          loading={playbooks.loading && !playbooks.data}
-        />
+        <StatBand cells={cells} loading={playbooks.loading && !playbooks.data} />
       </div>
 
       {error ? (
@@ -248,24 +259,9 @@ export function Playbooks({
         </div>
       ) : null}
 
-      <div className="mt-5 rounded-lg border border-border bg-card p-4 shadow-sm">
-        <p className="text-[13px] text-foreground-secondary">
-          A step can notify one of your channels, open a ticket in a ServiceNow,
-          Jira or webhook destination, call a webhook, assign the incident to
-          someone (only if nobody owns it yet), or tag it. Notices and tickets
-          carry the incident's summary and detector counts — never file contents
-          — and name the user as your pseudonym setting shows them. Playbooks do
-          not act on devices.
-        </p>
-        {!isAdmin ? (
-          <p className="mt-2 text-[13px] font-medium text-tone-danger-fg">
-            Changing playbooks requires an admin role.
-          </p>
-        ) : null}
-      </div>
 
       {editing ? (
-        <div className="mt-5">
+        <div className="mt-4">
           <PlaybookForm
             value={editing.input}
             onChange={(input) => setEditing({ ...editing, input })}
@@ -285,11 +281,11 @@ export function Playbooks({
       ) : null}
 
       {playbooks.loading && !playbooks.data ? (
-        <div className="mt-5">
+        <div className="mt-4">
           <BlockSkeleton rows={3} label="Loading playbooks" />
         </div>
       ) : playbooks.error ? (
-        <div className="mt-5 rounded-lg border border-border bg-card shadow-sm">
+        <IntCard className="mt-4 p-0">
           <EmptyState
             title="Couldn't load playbooks."
             hint={playbooks.error}
@@ -299,9 +295,9 @@ export function Playbooks({
               </Button>
             }
           />
-        </div>
+        </IntCard>
       ) : list.length === 0 ? (
-        <div className="mt-5 rounded-lg border border-border bg-card shadow-sm">
+        <IntCard className="mt-4 p-0">
           <EmptyState
             title="No playbooks yet."
             hint="A playbook notifies, tickets, assigns or tags when an incident opens or escalates."
@@ -321,9 +317,9 @@ export function Playbooks({
               ) : undefined
             }
           />
-        </div>
+        </IntCard>
       ) : (
-        <div className="mt-5 overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+        <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
           <div className="flex flex-col divide-y divide-border">
             {list.map((p) => (
               <PlaybookRow
@@ -331,6 +327,7 @@ export function Playbooks({
                 p={p}
                 names={names}
                 isAdmin={isAdmin}
+                lastRun={history.find((r) => r.playbook_id === p.id)}
                 onEdit={() =>
                   setEditing({
                     id: p.id,
@@ -354,12 +351,31 @@ export function Playbooks({
         </div>
       )}
 
+      <div className="mt-4 rounded-xl border border-border bg-muted/40 px-5 py-3.5">
+        <p className="text-[13px] text-foreground-secondary">
+          A step can notify one of your channels, open a ticket in a ServiceNow,
+          Jira or webhook destination, call a webhook, assign the incident to
+          someone (only if nobody owns it yet), or tag it. Notices and tickets
+          carry the incident's summary and detector counts — never file contents
+          — and name the user as your pseudonym setting shows them. Playbooks do
+          not act on devices.
+        </p>
+        {!isAdmin ? (
+          <p className="mt-2 text-[13px] font-medium text-tone-danger-fg">
+            Changing playbooks requires an admin role.
+          </p>
+        ) : null}
+      </div>
+
       <section
-        className="mt-5 rounded-lg border border-border bg-card shadow-sm"
+        className="mt-4 overflow-hidden rounded-xl border border-border bg-card shadow-sm"
         aria-label="Recent runs"
       >
-        <div className="border-b border-border px-5 py-3">
-          <h2 className="text-[13px] font-semibold text-foreground-secondary">Recent runs</h2>
+        <div className="border-b border-border px-5 pt-4">
+          <CardHead
+            title="Recent runs"
+            sub="Every run with each step's outcome, newest first; a playbook runs once per incident per trigger."
+          />
         </div>
         {runs.loading && !runs.data ? (
           <div className="p-5">
@@ -451,12 +467,33 @@ export function Playbooks({
   );
 }
 
-/* --- One playbook, as a row: its when, its steps, and its switch ----------- */
+/* --- One playbook, as a row: its when, its steps, its last run, its switch -- */
+
+function runTone(status: PlaybookRun["status"]) {
+  return status === "ok"
+    ? "success"
+    : status === "partial"
+      ? "warning"
+      : status === "failed"
+        ? "danger"
+        : "neutral";
+}
+
+function runLabel(status: PlaybookRun["status"]) {
+  return status === "running"
+    ? "Running"
+    : status === "ok"
+      ? "Succeeded"
+      : status === "partial"
+        ? "Partly"
+        : "Failed";
+}
 
 function PlaybookRow({
   p,
   names,
   isAdmin,
+  lastRun,
   onEdit,
   onToggle,
   onDelete,
@@ -464,6 +501,8 @@ function PlaybookRow({
   p: Playbook;
   names: StepNames;
   isAdmin: boolean;
+  /** This playbook's newest recorded run, if any. */
+  lastRun?: PlaybookRun;
   onEdit: () => void;
   onToggle: (enabled: boolean) => void;
   onDelete: () => void;
@@ -471,27 +510,66 @@ function PlaybookRow({
   const problem = p.steps.map(stepProblem).find(Boolean);
   const stepChips = p.steps.map((s) => STEP_LABELS[s.type as StepType] ?? s.type);
   return (
-    <div className={cn("flex flex-wrap items-start gap-3 px-5 py-4", !p.enabled && "opacity-70")}>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold">{p.name}</span>
-          <StatusChip tone={p.enabled ? "success" : "neutral"} dot>
-            {p.enabled ? "On" : "Off"}
-          </StatusChip>
-          {problem ? <StatusChip tone="warning" dot>Can't run</StatusChip> : null}
+    <div
+      className={cn(
+        "grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5 px-5 py-4 lg:grid-cols-[40px_minmax(0,1fr)_220px_auto] lg:gap-4",
+      )}
+    >
+      <ToneTile tone={p.enabled ? "amber" : "neutral"} className="self-start lg:self-center">
+        <Zap />
+      </ToneTile>
+      <div className="min-w-0">
+        <div
+          className={cn(
+            "text-sm leading-relaxed font-semibold",
+            p.enabled ? "text-foreground" : "text-foreground-secondary",
+          )}
+        >
+          {describeConditions(p)}
+          <span aria-hidden="true" className="mx-1.5 font-normal text-muted-foreground">
+            →
+          </span>
+          <span className="sr-only"> then </span>
+          {p.steps.map((s) => describeStep(s, names)).join(", ")}
         </div>
-        <p className="mt-0.5 text-[13px] text-foreground-secondary">
-          {describeConditions(p)} → {p.steps.map((s) => describeStep(s, names)).join(", ")}
-        </p>
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-[12.5px] text-muted-foreground">{p.name}</span>
           {stepChips.map((c, i) => (
             <StatusChip key={`${c}-${i}`} tone="neutral" variant="tint">
               {c}
             </StatusChip>
           ))}
+          {problem ? (
+            <span title={problem}>
+              <StatusChip tone="warning" dot>
+                Can't run
+              </StatusChip>
+            </span>
+          ) : null}
         </div>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
+      <div className="col-start-2 flex flex-wrap items-center gap-x-2 gap-y-1 lg:col-start-3 lg:row-start-1 lg:flex-col lg:items-start">
+        <span className="text-[12.5px] text-muted-foreground">Last run</span>
+        {lastRun ? (
+          <>
+            <StatusChip tone={runTone(lastRun.status)} dot>
+              {runLabel(lastRun.status)}
+            </StatusChip>
+            <span
+              className="text-[12.5px] text-muted-foreground"
+              title={absoluteTime(lastRun.started_at)}
+            >
+              {relativeTime(lastRun.started_at)} · on{" "}
+              {lastRun.trigger === "opened" ? "open" : "escalation"}
+            </span>
+          </>
+        ) : (
+          <span className="text-[12.5px] text-muted-foreground">
+            none in the recent runs
+          </span>
+        )}
+      </div>
+      <div className="col-start-2 flex shrink-0 items-center gap-2 lg:col-start-4 lg:row-start-1">
         {isAdmin ? (
           <>
             <Button type="button" variant="ghost" size="sm" onClick={onEdit}>

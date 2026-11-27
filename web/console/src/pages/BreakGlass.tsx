@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Gavel,
   History,
+  Info,
   LifeBuoy,
   ShieldCheck,
 } from "lucide-react";
@@ -366,10 +367,10 @@ export function BreakGlass({
 
       <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <section
-          className="rounded-lg border border-border bg-card p-5 shadow-sm"
+          className="rounded-xl border border-border bg-card p-5 shadow-sm"
           aria-label="Start emergency access"
         >
-          <h2 className="text-sm font-semibold">Start emergency access</h2>
+          <h2 className="text-[15px] font-semibold">Start emergency access</h2>
           <p className="mt-0.5 text-[13px] text-foreground-secondary">
             Use it only when a change can't wait for a second approver.
           </p>
@@ -393,16 +394,21 @@ export function BreakGlass({
           ) : (
             <div className="mt-4 flex flex-col gap-4">
               {isOwner || session.role === "admin" ? (
-                <div className="rounded-lg border border-border bg-muted/40 p-3 text-[13px] text-foreground-secondary">
+                <div className="flex items-start gap-2.5 rounded-lg bg-[color-mix(in_srgb,var(--primary)_9%,transparent)] px-3.5 py-3 text-[13px] text-foreground-secondary">
+                  <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-link" />
+                  <span>
                   You already hold these permissions; break-glass is for analysts.
                   The form stays open because a custom role can grant{" "}
                   <span className="font-mono text-xs">breakglass.request</span>; the
                   server's 403 is the answer until one does.
+                  </span>
                 </div>
               ) : null}
 
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="bg-reason">Reason (required)</Label>
+                <Label htmlFor="bg-reason">
+                  Reason <span className="font-normal text-tone-danger-fg">(required)</span>
+                </Label>
                 <Textarea
                   id="bg-reason"
                   rows={4}
@@ -422,9 +428,9 @@ export function BreakGlass({
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <span className="text-[13px] font-medium">For</span>
+                <span className="text-sm font-medium">For</span>
                 <div
-                  className="inline-flex rounded-lg bg-muted p-1"
+                  className="inline-flex w-fit rounded-lg border border-border bg-muted p-0.5"
                   role="tablist"
                   aria-label="Duration"
                 >
@@ -436,7 +442,7 @@ export function BreakGlass({
                       aria-selected={chosenMinutes === c.minutes}
                       onClick={() => setMinutes(c.minutes)}
                       className={cn(
-                        "rounded-md px-3 py-1.5 text-xs font-semibold",
+                        "rounded-md px-3.5 py-1.5 text-[13px] font-semibold",
                         chosenMinutes === c.minutes
                           ? "bg-primary text-primary-foreground shadow-sm"
                           : "text-foreground-secondary hover:text-foreground",
@@ -452,7 +458,7 @@ export function BreakGlass({
               </div>
 
               <div className="flex flex-col gap-1">
-                <span className="text-[13px] font-medium">Notified straight away</span>
+                <span className="text-sm font-medium">Notified straight away</span>
                 {owners.data && owners.data.length > 0 ? (
                   <div className="flex flex-wrap items-center gap-2">
                     {owners.data
@@ -519,14 +525,14 @@ export function BreakGlass({
         </section>
 
         <section
-          className="h-fit rounded-lg border border-border bg-card p-5 shadow-sm"
+          className="h-fit rounded-xl border border-border bg-card p-5 shadow-sm"
           aria-label="What happens in a session"
         >
-          <h2 className="text-sm font-semibold">What happens in a session</h2>
+          <h2 className="text-[15px] font-semibold">What happens in a session</h2>
           <p className="mt-0.5 text-[13px] text-foreground-secondary">
             The same rules every time.
           </p>
-          <ul className="mt-4 flex flex-col gap-4">
+          <ul className="m-0 mt-3 flex list-none flex-col divide-y divide-border p-0">
             <SessionRow
               tone="orange"
               icon={<Gavel aria-hidden="true" />}
@@ -566,11 +572,8 @@ export function BreakGlass({
         />
       ) : null}
 
-      <section
-        className="mt-5 rounded-lg border border-border bg-card shadow-sm"
-        aria-label="History"
-      >
-        <div className="flex items-baseline justify-between border-b border-border px-5 py-3">
+      <section className="mt-7" aria-label="History">
+        <div className="mb-2.5 flex items-baseline justify-between gap-2">
           <h2 className="text-[13px] font-semibold text-foreground-secondary">
             History
           </h2>
@@ -580,6 +583,14 @@ export function BreakGlass({
             the Audit log
           </span>
         </div>
+        {/* The table brings its own card; the other states get one here. */}
+        <div
+          className={
+            grants.data && !grants.error && ended.length > 0
+              ? undefined
+              : "overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+          }
+        >
         {grants.loading && !grants.data ? (
           <div className="p-5">
             <BlockSkeleton rows={3} />
@@ -602,6 +613,7 @@ export function BreakGlass({
             renderRowCard={(row) => <EndedCardRow g={row} />}
           />
         )}
+        </div>
       </section>
     </>
   );
@@ -796,13 +808,13 @@ function SessionRow({
   text: string;
 }) {
   return (
-    <li className="flex items-start gap-3">
+    <li className="flex items-start gap-3 py-3.5 last:pb-0">
       <IconTile tone={tone === "orange" ? "orange" : tone === "emerald" ? "emerald" : tone === "sky" ? "sky" : "indigo"}>
         {icon}
       </IconTile>
       <div className="min-w-0">
-        <div className="text-[13px] font-semibold">{title}</div>
-        <div className="mt-0.5 text-[13px] leading-relaxed text-foreground-secondary">{text}</div>
+        <div className="text-sm font-semibold">{title}</div>
+        <div className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">{text}</div>
       </div>
     </li>
   );

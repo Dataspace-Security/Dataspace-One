@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { FileDown, FileSearch, MonitorSmartphone, SquareTerminal, Unplug } from "lucide-react";
 import {
   enableConsequence,
   fimOptions,
@@ -22,7 +23,7 @@ import { LoadError, Loading, Switch } from "./ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Card } from "@/components/ui/card";
+import { SettingsTile, type SettingsTileTone } from "./SettingsTile";
 import { buttonVariants } from "@/components/ui/button";
 
 /**
@@ -58,22 +59,24 @@ export function CapabilitiesCard({
   if (!data) return null;
 
   return (
-    <Card className="card" role="region" aria-label="Risky capabilities">
-      <h2 className="card-title">Risky capabilities</h2>
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
+    <section role="region" aria-label="Risky capabilities">
+      <h2 className="text-[13px] font-semibold text-foreground-secondary">
+        Risky capabilities
+      </h2>
+      <p className="mt-0.5 mb-2.5 text-[12.5px] text-muted-foreground">
         Each starts off. Only the owner can switch one on, after confirming
         it&apos;s them; each has its own permissions, and every use is recorded
         in the audit log.
       </p>
       {message ? (
         <div
-          className={`notice notice-${message.tone}`}
+          className={`notice notice-${message.tone} mb-2.5`}
           role={message.tone === "error" ? "alert" : "status"}
         >
           {message.text}
         </div>
       ) : null}
-      <ul className="capability-list" style={{ listStyle: "none", padding: 0 }}>
+      <ul className="m-0 list-none rounded-xl border border-border bg-card p-0 shadow-sm">
         {data.capabilities.map((c) => (
           <CapabilityRow
             key={c.name}
@@ -89,9 +92,18 @@ export function CapabilitiesCard({
           />
         ))}
       </ul>
-    </Card>
+    </section>
   );
 }
+
+/** Each capability's decorative tile (the mockup's risky-capability rows). */
+const CAP_TILE: Record<string, { tone: SettingsTileTone; icon: ReactNode }> = {
+  "script.run": { tone: "rose", icon: <SquareTerminal /> },
+  file_retrieval: { tone: "orange", icon: <FileDown /> },
+  remote_connect: { tone: "sky", icon: <MonitorSmartphone /> },
+  device_isolation: { tone: "violet", icon: <Unplug /> },
+  fim: { tone: "emerald", icon: <FileSearch /> },
+};
 
 function CapabilityRow({
   cap,
@@ -133,29 +145,27 @@ function CapabilityRow({
   };
 
   return (
-    <li style={{ padding: "10px 0", borderTop: "1px solid var(--border)" }}>
-      <div className="confirm-inline-row" style={{ alignItems: "center" }}>
-        <Switch
-          checked={cap.enabled}
-          onChange={(v) => setAsking(v)}
-          label={<strong>{cap.label}</strong>}
-          disabled={!canChange || busy || asking !== undefined}
-          title={!canChange ? "Only the owner can switch this on." : undefined}
-        />
+    <li className="flex items-start gap-4 border-t border-border px-5 py-4 first:border-t-0">
+      <SettingsTile tone={CAP_TILE[cap.name]?.tone ?? "indigo"}>
+        {CAP_TILE[cap.name]?.icon ?? <SquareTerminal />}
+      </SettingsTile>
+      <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold text-foreground">{cap.label}</h3>
         {canChange && hasOptions(cap.name) && !editing ? (
           <button
             type="button"
-            className="linklike"
+            className="inline-flex h-[22px] items-center rounded-[6px] border border-border bg-card px-2 text-xs font-medium text-foreground-secondary hover:bg-muted"
             onClick={() => setEditing(true)}
           >
             Settings
           </button>
         ) : null}
       </div>
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: "4px 0 0" }}>
+      <p className="mt-1 text-[13px] leading-[1.55] text-foreground-secondary">
         {cap.description}
       </p>
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: "4px 0 0" }}>
+      <p className="mt-1 text-[12.5px] text-muted-foreground">
         Needs{" "}
         {cap.permissions.map((p, i) => (
           <span key={p}>
@@ -222,6 +232,16 @@ function CapabilityRow({
       ) : hasOptions(cap.name) ? (
         <OptionsSummary cap={cap} />
       ) : null}
+      </div>
+      <div className="shrink-0 pt-1">
+        <Switch
+          checked={cap.enabled}
+          onChange={(v) => setAsking(v)}
+          label={<span className="sr-only">{cap.label}</span>}
+          disabled={!canChange || busy || asking !== undefined}
+          title={!canChange ? "Only the owner can switch this on." : undefined}
+        />
+      </div>
     </li>
   );
 }
@@ -246,7 +266,7 @@ function OptionsSummary({ cap }: { cap: Capability }) {
       : "Built-in watch set for each operating system.";
   }
   return text ? (
-    <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: "4px 0 0" }}>
+    <p className="mt-1 text-[12.5px] text-muted-foreground">
       {text}
     </p>
   ) : null;

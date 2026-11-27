@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   Copy,
@@ -7,6 +7,7 @@ import {
   KeyRound,
   Pause,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   Terminal,
 } from "lucide-react";
@@ -51,6 +52,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { SettingsTile } from "../components/SettingsTile";
 
 /**
  * Security controls: whether agents resist being removed, the switch that
@@ -187,8 +189,12 @@ export function SecurityControls({
         }
       />
 
+      <div className="mt-4">
+        <StatBand cells={cells} className="lg:grid-cols-3" />
+      </div>
+
       {s.approval_mode === "two_person" ? (
-        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border border-tone-warning-dot/40 bg-tone-warning-bg px-4 py-3">
+        <div className="mt-5 flex flex-wrap items-center gap-3 rounded-lg border border-tone-warning-dot/40 bg-tone-warning-bg px-4 py-3">
           <GitPullRequest aria-hidden="true" className="size-5 shrink-0 text-tone-warning-fg" />
           <div className="min-w-0 flex-1 text-sm">
             <div className="font-medium">
@@ -208,10 +214,6 @@ export function SecurityControls({
           </Link>
         </div>
       ) : null}
-
-      <div className="mt-4">
-        <StatBand cells={cells} className="lg:grid-cols-3" />
-      </div>
 
       {message ? (
         <div className="mt-4">
@@ -242,7 +244,17 @@ export function SecurityControls({
               );
             }}
             onError={(text) => say("error", text)}
-          />
+          >
+            <RotateCard
+              sec={s}
+              isOwner={isOwner}
+              onDone={(text, tone) => {
+                sec.reload();
+                say(tone, text);
+              }}
+              onError={(text) => say("error", text)}
+            />
+          </ProtectionCard>
 
           <CapabilitiesCard
             onUnauthenticated={onUnauthenticated}
@@ -255,16 +267,6 @@ export function SecurityControls({
           <RemoteConnectSettings session={session} capsVersion={capsVersion} />
 
           <AgentUpdates updates={updates} canHold={canChange} />
-
-          <RotateCard
-            sec={s}
-            isOwner={isOwner}
-            onDone={(text, tone) => {
-              sec.reload();
-              say(tone, text);
-            }}
-            onError={(text) => say("error", text)}
-          />
 
           <TamperReports
             summary={summary}
@@ -290,11 +292,14 @@ function ProtectionCard({
   canChange,
   onChanged,
   onError,
+  children,
 }: {
   sec: AgentSecurity;
   canChange: boolean;
   onChanged: (next: AgentSecurity) => void;
   onError: (text: string) => void;
+  /** The rotate-every-secret row, the card's last row. */
+  children?: ReactNode;
 }) {
   // The value the person asked for, waiting for their one confirmation.
   const [asking, setAsking] = useState<boolean>();
@@ -318,16 +323,12 @@ function ProtectionCard({
   };
 
   return (
-    <section
-      className="rounded-lg border border-border bg-card shadow-sm"
-      aria-label="Agent protection"
-    >
-      <h2 className="border-b border-border px-5 py-3 text-[13px] font-semibold text-foreground-secondary">
-        Agent protection
-      </h2>
-
+    <Group label="Agent protection">
       {/* Tamper protection */}
-      <div className="flex flex-wrap items-start gap-4 px-5 py-4">
+      <div className="flex items-start gap-4 px-5 py-[18px]">
+        <SettingsTile tone="emerald">
+          <ShieldCheck aria-hidden="true" />
+        </SettingsTile>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold">Tamper protection</h3>
@@ -335,7 +336,7 @@ function ProtectionCard({
               {sec.tamper_protection ? "On for every device" : "Off"}
             </StatusChip>
           </div>
-          <p className="mt-1 max-w-prose text-[13px] text-foreground-secondary">
+          <p className="mt-1 max-w-[640px] text-[13px] leading-[1.55] text-foreground-secondary">
             Makes removing the agent need that device's uninstall code, and reports
             attempts on it. What it does and does not stop differs by platform, below.
           </p>
@@ -369,12 +370,12 @@ function ProtectionCard({
               </div>
             </div>
           ) : null}
-          <p className="mt-3 max-w-prose text-[13px] text-foreground-secondary">
+          <p className="mt-2.5 text-[12.5px] text-muted-foreground">
             No kernel component: this makes removing the agent a deliberate,
             reported act, not an impossible one.
           </p>
           <dl
-            className="mt-2 grid gap-x-6 gap-y-1 text-[13px] sm:grid-cols-[80px_1fr]"
+            className="mt-2 grid gap-x-5 gap-y-1.5 rounded-[10px] border border-border bg-background px-3.5 py-3 text-[12.5px] leading-[1.5] sm:grid-cols-[72px_1fr]"
             aria-label="What it does on each platform"
           >
             {OS_PROTECTION.map((p) => (
@@ -386,7 +387,7 @@ function ProtectionCard({
               </div>
             ))}
           </dl>
-          <p className="mt-3 max-w-prose text-[13px] text-foreground-secondary">
+          <p className="mt-2.5 text-[12.5px] text-muted-foreground">
             Each device's code is on its page in{" "}
             <Link to="/devices" className="text-link underline-offset-2 hover:underline">
               Devices
@@ -414,6 +415,31 @@ function ProtectionCard({
       {/* Uninstall codes + rotation, one card: rotating is the single
           action that moves codes, certificates and signed settings together. */}
       <UninstallCodes sec={sec} canChange={canChange} onError={onError} />
+      {children}
+    </Group>
+  );
+}
+
+/**
+ * One group of settings as on the mockup: the small heading outside, the
+ * rows inside one card.
+ */
+function Group({
+  label,
+  action,
+  children,
+}: {
+  label: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label={label}>
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <h2 className="text-[13px] font-semibold text-foreground-secondary">{label}</h2>
+        {action}
+      </div>
+      <div className="rounded-xl border border-border bg-card shadow-sm">{children}</div>
     </section>
   );
 }
@@ -429,7 +455,10 @@ function UninstallCodes({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex flex-wrap items-start gap-4 border-t border-border px-5 py-4">
+    <div className="flex flex-wrap items-start gap-4 border-t border-border px-5 py-[18px] md:flex-nowrap">
+      <SettingsTile tone="indigo">
+        <KeyRound aria-hidden="true" />
+      </SettingsTile>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm font-semibold">Uninstall codes</h3>
@@ -445,19 +474,19 @@ function UninstallCodes({
             <span className="text-[12.5px] text-muted-foreground">Never rotated</span>
           )}
         </div>
-        <p className="mt-1 max-w-prose text-[13px] text-foreground-secondary">
+        <p className="mt-1 max-w-[640px] text-[13px] leading-[1.55] text-foreground-secondary">
           Needed to remove the agent while tamper protection is on. Each device has its
           own code; it stays the same, and can be shown again, until agent secrets are
           rotated. Every time a code is shown it is recorded in the Audit log with the
           reason. Certificates rotate together with every agent secret.
         </p>
-        {canChange && sec.available ? (
-          <Button type="button" size="sm" intent="configure" className="mt-2.5" onClick={() => setOpen(true)}>
-            <KeyRound aria-hidden="true" />
-            Get a code…
-          </Button>
-        ) : null}
       </div>
+      {canChange && sec.available ? (
+        <Button type="button" size="sm" intent="configure" className="shrink-0" onClick={() => setOpen(true)}>
+          <KeyRound aria-hidden="true" />
+          Get a code…
+        </Button>
+      ) : null}
       <CodeDialog sec={sec} open={open} onOpenChange={setOpen} onError={onError} />
     </div>
   );
@@ -674,15 +703,16 @@ function RotateCard({
 
   return (
     <section
-      className="rounded-lg border border-border bg-card shadow-sm"
+      className="border-t border-border"
       aria-label="Rotate all agent secrets"
     >
-      <h2 className="border-b border-border px-5 py-3 text-[13px] font-semibold text-foreground-secondary">
-        Rotate all agent secrets
-      </h2>
-      <div className="flex flex-wrap items-start gap-4 px-5 py-4">
+      <div className="flex flex-wrap items-start gap-4 px-5 py-[18px] md:flex-nowrap">
+        <SettingsTile tone="orange">
+          <RefreshCw aria-hidden="true" />
+        </SettingsTile>
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] text-foreground-secondary">
+          <h3 className="text-sm font-semibold">Rotate all agent secrets</h3>
+          <p className="mt-1 max-w-[640px] text-[13px] leading-[1.55] text-foreground-secondary">
             After a suspected compromise of the console, a leaked code, or an administrator
             leaving: new uninstall codes, new device certificates and new signed settings
             for every device.
@@ -717,6 +747,7 @@ function RotateCard({
             // confirm's own button below (theme §4).
             <Button
               type="button"
+              size="sm"
               variant="destructive-outline"
               disabled={!sec.available || busy}
               onClick={() => setAsking(true)}
@@ -797,27 +828,15 @@ function AgentUpdates({
 
   if (updates.error)
     return (
-      <section
-        className="rounded-lg border border-border bg-card shadow-sm"
-        aria-label="Agent updates"
-      >
-        <h2 className="border-b border-border px-5 py-3 text-[13px] font-semibold text-foreground-secondary">
-          Agent updates
-        </h2>
+      <Group label="Agent updates">
         <ErrorState what="agent updates" hint={updates.error} onRetry={updates.reload} />
-      </section>
+      </Group>
     );
   if (!s)
     return (
-      <section
-        className="rounded-lg border border-border bg-card shadow-sm"
-        aria-label="Agent updates"
-      >
-        <h2 className="border-b border-border px-5 py-3 text-[13px] font-semibold text-foreground-secondary">
-          Agent updates
-        </h2>
+      <Group label="Agent updates">
         <BlockSkeleton rows={2} />
-      </section>
+      </Group>
     );
 
   const rolling = active && active.status === "rolling";
@@ -842,21 +861,24 @@ function AgentUpdates({
   };
 
   return (
-    <section
-      className="rounded-lg border border-border bg-card shadow-sm"
-      aria-label="Agent updates"
-    >
-      <h2 className="flex items-center justify-between gap-2 border-b border-border px-5 py-3 text-[13px] font-semibold text-foreground-secondary">
-        Agent updates
+    <Group
+      label="Agent updates"
+      action={
         <Link
           to="/rollout"
           className="text-[12.5px] font-medium text-link underline-offset-2 hover:underline"
         >
           Manage on Publish &amp; rollout →
         </Link>
-      </h2>
-      <div className="px-5 py-4">
-        <p className="text-[13px] text-foreground-secondary">
+      }
+    >
+      <div className="flex items-start gap-4 px-5 py-[18px]">
+      <SettingsTile tone="sky">
+        <RefreshCw aria-hidden="true" />
+      </SettingsTile>
+      <div className="min-w-0 flex-1">
+        <h3 className="text-sm font-semibold">Self-update by ring</h3>
+        <p className="mt-1 text-[13px] leading-[1.55] text-foreground-secondary">
           New agent versions reach the pilot ring first, then each ring in turn, the same
           way a policy rollout walks the rings.
         </p>
@@ -880,7 +902,7 @@ function AgentUpdates({
                   "rounded-[10px] border p-3",
                   isAt
                     ? "border-ring bg-primary/5 ring-1 ring-ring"
-                    : "border-border bg-background",
+                    : "border-border bg-card",
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -941,7 +963,8 @@ function AgentUpdates({
           <p className="mt-2 text-[13px] text-foreground-secondary">{haltedNotice}</p>
         ) : null}
       </div>
-    </section>
+      </div>
+    </Group>
   );
 }
 
@@ -971,16 +994,16 @@ function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void })
 
   return (
     <section
-      className="h-fit rounded-lg border border-border bg-card shadow-sm"
+      className="h-fit rounded-xl border border-border bg-card p-5 shadow-sm"
       aria-label="Recent changes"
     >
-      <h2 className="border-b border-border px-5 py-3 text-[13px] font-semibold text-foreground-secondary">
+      <h2 className="text-sm font-semibold text-foreground">
         Recent changes
-        <span className="mt-0.5 block text-[12px] font-normal text-muted-foreground">
+        <span className="mt-1 block text-[13px] font-normal text-foreground-secondary">
           From the Audit log; every change here is recorded.
         </span>
       </h2>
-      <div className="px-5 py-4">
+      <div className="mt-4">
         {recent.loading && !recent.data ? (
           <BlockSkeleton rows={4} size="sm" />
         ) : recent.error ? (
@@ -996,22 +1019,32 @@ function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void })
             Nothing on this page has been changed yet.
           </p>
         ) : (
-          <ul className="flex flex-col gap-3">
-            {recent.data!.map((e) => (
-              <li key={`${e.seq}`} className="text-[13px]">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-medium">
-                    {e.actor ? humanize(e.actor) : "The scheduled sweep"}
+          <ul className="flex flex-col divide-y divide-border">
+            {recent.data!.map((e) => {
+              const who = e.actor ? humanize(e.actor) : "The scheduled sweep";
+              return (
+                <li key={`${e.seq}`} className="flex gap-3 py-3 text-[13px] first:pt-0">
+                  <span
+                    aria-hidden="true"
+                    className="grid size-7 shrink-0 place-items-center rounded-full bg-(--tile-indigo-bg) text-[10.5px] font-semibold text-(--tile-indigo-fg)"
+                  >
+                    {initials(who)}
                   </span>
-                  <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">
-                    {relativeTime(e.occurred_at)}
+                  <span className="min-w-0 flex-1">
+                    <span className="block leading-[1.45]">
+                      <span className="font-semibold">{who}</span>{" "}
+                      {actionLine(e.action)}
+                    </span>
+                    <span
+                      className="mt-0.5 block text-[12px] text-muted-foreground tabular-nums"
+                      title={absoluteTime(e.occurred_at)}
+                    >
+                      {relativeTime(e.occurred_at)}
+                    </span>
                   </span>
-                </div>
-                <div className="text-foreground-secondary">
-                  {actionLine(e.action)}
-                </div>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         )}
         <Link
@@ -1023,6 +1056,13 @@ function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void })
       </div>
     </section>
   );
+}
+
+/** Two letters for the avatar: the first of two name parts, else two letters. */
+function initials(name: string): string {
+  const parts = name.replace(/@.*$/, "").split(/[\s._-]+/).filter(Boolean);
+  if (parts.length >= 2) return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase();
+  return (parts[0] ?? "?").slice(0, 2).toUpperCase();
 }
 
 function actionLine(action: string): string {
@@ -1067,13 +1107,7 @@ function TamperReports({
   };
 
   return (
-    <section
-      className="rounded-lg border border-border bg-card shadow-sm"
-      aria-label="Tamper reports"
-    >
-      <h2 className="border-b border-border px-5 py-3 text-[13px] font-semibold text-foreground-secondary">
-        Tamper reports
-      </h2>
+    <Group label="Tamper reports">
       {summary.error && !data ? (
         <div className="p-5">
           <ErrorState what="tamper reports" hint={summary.error} onRetry={summary.reload} />
@@ -1083,14 +1117,18 @@ function TamperReports({
           <BlockSkeleton rows={3} />
         </div>
       ) : (
-        <div className="px-5 py-4">
-          <p className="text-[13px] text-foreground-secondary">
+        <div className="flex items-start gap-4 px-5 py-[18px]">
+        <SettingsTile tone="rose">
+          <ShieldAlert aria-hidden="true" />
+        </SettingsTile>
+        <div className="min-w-0 flex-1">
+          <p className="pt-2 text-[13px] text-foreground-secondary">
             {data.devices_tampered === 0 && data.open_reports === 0
               ? "Nothing open: no device reports tampering."
               : `${data.devices_tampered} device${data.devices_tampered === 1 ? "" : "s"} reporting tampering now · ${data.open_reports} open report${data.open_reports === 1 ? "" : "s"}.`}
           </p>
           {data.recent.length === 0 ? (
-            <EmptyState title="No open reports." className="border-0" />
+            <EmptyState title="No open reports." className="mt-2 border-0 p-0 py-2" />
           ) : (
             <ul className="mt-3 flex flex-col divide-y divide-border">
               {data.recent.map((r) => (
@@ -1137,7 +1175,8 @@ function TamperReports({
             </div>
           ) : null}
         </div>
+        </div>
       )}
-    </section>
+    </Group>
   );
 }
