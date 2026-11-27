@@ -39,6 +39,12 @@ import {
 import { Avatar, ThemeToggle } from "./ui";
 import { ReleaseNotes } from "./ReleaseNotes";
 
+/** The bar's quiet icon buttons (bell, theme): 34 px, a light teal fill,
+ *  a teal hairline and a teal icon, as the mockups draw them
+ *  (DESIGN-SYSTEM §7); the toggle matches through .topbar-toggle. */
+const ICON_BUTTON =
+  "size-[34px] rounded-md border border-(--iconbtn-border) bg-(--iconbtn) text-(--iconbtn-foreground) hover:bg-[color-mix(in_srgb,var(--primary)_16%,transparent)] hover:text-(--iconbtn-foreground)";
+
 /** Below this the search box would shrink to "Sear…": it becomes an icon. */
 export const SEARCH_ICON_QUERY = "(max-width: 639.98px)";
 
@@ -185,7 +191,7 @@ export function Topbar({
       ) : null}
 
       <NotificationBell />
-      <ThemeToggle />
+      <ThemeToggle className={ICON_BUTTON} />
       <AvatarMenu session={session} onSignOut={onSignOut} />
     </div>
   );
@@ -216,7 +222,10 @@ function AvatarMenu({
           aria-label="Account menu"
           title="Account menu"
         >
-          <Avatar email={session.email} />
+          <Avatar
+            email={session.email}
+            className="size-[34px] bg-tone-info-bg text-xs font-semibold text-tone-info-fg"
+          />
           <span className="topbar-avatar-dot" aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
@@ -319,14 +328,14 @@ function NotificationBell() {
   const unread = feed.data?.unread ?? 0;
   const label = `Notifications, ${unread} unread`;
   return (
-    <Button asChild variant="ghost" size="icon-sm">
+    <Button asChild variant="ghost" size="icon-sm" className={ICON_BUTTON}>
       <Link
         to="/notifications"
         className="topbar-bell"
         aria-label={label}
         title={label}
       >
-        <Bell size={15} strokeWidth={2} aria-hidden="true" />
+        <Bell size={16} strokeWidth={2} aria-hidden="true" />
         {unread > 0 ? (
           <span className="topbar-bell-badge" aria-hidden="true">
             {unread > 99 ? "99+" : unread}
