@@ -163,4 +163,40 @@ describe("Compliance", () => {
       await screen.findByText("the database is not reachable"),
     ).toBeTruthy();
   });
+  it("labels a known framework card short, keeps its full name, and lists every control unpaged", async () => {
+    const many: ComplianceFramework = {
+      id: "gdpr",
+      name: "General Data Protection Regulation (EU) 2016/679",
+      authority: "European Parliament and Council of the European Union",
+      summary: { total: 14, satisfied: 14, gaps: 0, manual: 0, unknown: 0 },
+      controls: Array.from({ length: 14 }, (_, i) => ({
+        ref: `Art. ${i + 1}`,
+        title: `Control number ${i + 1}`,
+        requirement: "Something is done",
+        severity: "low" as const,
+        status: "satisfied" as const,
+        findings: [
+          {
+            probe_id: `probe_${i}`,
+            status: "satisfied" as const,
+            summary: "it holds",
+            measured_at: measured,
+          },
+        ],
+      })),
+    };
+    m.compliance.mockResolvedValue({
+      frameworks: [many],
+      totals: many.summary,
+    } as never);
+    page();
+    const card = await screen.findByRole("radio", {
+      name: /General Data Protection Regulation.*European Parliament/,
+    });
+    expect(within(card).getByText("GDPR")).toBeTruthy();
+    expect(within(card).getByText("EU")).toBeTruthy();
+    // Every control is on the page: no "Rows per page" paging.
+    expect(screen.getByText("Control number 14")).toBeTruthy();
+    expect(screen.queryByLabelText("Rows per page")).toBeNull();
+  });
 });
