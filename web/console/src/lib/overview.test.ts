@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Incident } from "./api";
-import { heroLede, newIncidents, openCount } from "./overview";
+import { heroLede, ledeSentence, newIncidents, openCount } from "./overview";
 
 function inc(id: string, status: Incident["status"]): Incident {
   return {
@@ -42,11 +42,26 @@ describe("openCount", () => {
 });
 
 describe("heroLede", () => {
+  it("never calls monitor-mode devices reporting when none has reported", () => {
+    const lede = heroLede({
+      monitorOnly: true,
+      monitoring: 14,
+      reporting: 0,
+      blocked: 0,
+      range: "24h",
+    });
+    expect(lede).toEqual(["all 14 devices are set to Monitor mode; none has reported today"]);
+    expect(ledeSentence(lede)).toBe(
+      "All 14 devices are set to Monitor mode; none has reported today.",
+    );
+    expect(lede.join(" ")).not.toMatch(/reporting/);
+  });
+
   it("says 'would have been stopped' while nothing enforces", () => {
     expect(
       heroLede({ monitorOnly: true, monitoring: 4, blocked: 3, range: "24h" }),
     ).toEqual([
-      "all 4 reporting devices are in Monitor mode, so nothing is blocked yet",
+      "all 4 devices are set to Monitor mode, so nothing is blocked yet",
       "3 events would have been stopped in the last 24 hours",
     ]);
   });
@@ -72,7 +87,7 @@ describe("heroLede", () => {
     expect(
       heroLede({ monitorOnly: true, monitoring: 1, blocked: 0, range: "24h" }),
     ).toEqual([
-      "the 1 reporting device is in Monitor mode, so nothing is blocked yet",
+      "the 1 device is set to Monitor mode, so nothing is blocked yet",
     ]);
   });
 });
