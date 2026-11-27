@@ -344,7 +344,9 @@ export function DataTable<T extends object>({
     );
   } else {
     body = (
-      <div className="overflow-x-auto">
+      // relative: a visually hidden (absolute) header cell stays inside the
+      // scroll clip instead of widening the page on a phone.
+      <div className="relative overflow-x-auto">
         <table className="w-full border-collapse text-sm">
           <thead>
             {table.getHeaderGroups().map((hg) => (
@@ -372,6 +374,11 @@ export function DataTable<T extends object>({
                         "h-[42px] border-b border-border px-3 text-left align-middle text-xs font-medium text-muted-foreground",
                         !header.isPlaceholder && "min-w-16",
                       )}
+                      style={
+                        (col.columnDef.meta as { width?: string | number } | undefined)?.width !== undefined
+                          ? { width: (col.columnDef.meta as { width?: string | number }).width }
+                          : undefined
+                      }
                     >
                       {header.isPlaceholder ? null : sortable ? (
                         <button
@@ -709,7 +716,7 @@ function ViewMenu({ table }: { table: any }) {
             id: string;
             getIsVisible: () => boolean;
             toggleVisibility: (v: boolean) => void;
-            columnDef: { meta?: { label?: string } };
+            columnDef: { meta?: { label?: string; width?: string | number } };
           }) => (
             <DropdownMenuCheckboxItem
               key={c.id}
