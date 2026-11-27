@@ -986,6 +986,14 @@ export function Policies({
   const [historyFor, setHistoryFor] = useState<string | undefined>();
   const toggleHistory = (id: string) =>
     setHistoryFor((cur) => (cur === id ? undefined : id));
+  // The table's history opens under the whole table, named for its policy;
+  // bring it into view so the click visibly did something.
+  useEffect(() => {
+    if (!historyFor) return;
+    document
+      .getElementById("policy-version-history")
+      ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [historyFor]);
   // Below 640 px the list is a stack of cards: the table does not fit a
   // phone, and the page must not scroll sideways.
   const narrow = useMediaQuery(POLICY_CARDS_QUERY);
@@ -1179,6 +1187,9 @@ export function Policies({
   };
 
   const rows = policies.data ?? [];
+  const historyPolicy = historyFor
+    ? rows.find((p) => p.ID === historyFor)
+    : undefined;
   const enabled = rows.filter((p) => p.Enabled).length;
 
   // Stat band cell 3: the enabled policies grouped by what the ladder reads
@@ -2042,17 +2053,41 @@ export function Policies({
                     if (p) void remove(p);
                   }}
                 />
-                {historyFor && rows.some((p) => p.ID === historyFor) ? (
-                  <div
-                    className="rounded-b-lg border-x border-b border-border px-4 py-3"
-                    style={{ background: "var(--wash)" }}
+                {historyPolicy ? (
+                  <section
+                    id="policy-version-history"
+                    aria-labelledby="policy-version-history-title"
+                    className="mt-3 scroll-mt-20 overflow-hidden rounded-lg border border-border bg-card shadow-sm"
                   >
-                    <PolicyVersionHistory
-                      policyId={historyFor}
-                      inBundle={pending.data?.policies[historyFor]?.in_bundle}
-                      onUnauthenticated={onUnauthenticated}
-                    />
-                  </div>
+                    <div className="flex items-center gap-3 border-b border-border px-4 py-3">
+                      <ScrollText
+                        size={16}
+                        aria-hidden="true"
+                        className="text-muted-foreground"
+                      />
+                      <h2
+                        id="policy-version-history-title"
+                        className="min-w-0 flex-1 truncate text-[15px] font-semibold text-foreground"
+                      >
+                        Version history · {historyPolicy.Name}
+                      </h2>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setHistoryFor(undefined)}
+                        aria-label={`Close the version history of ${historyPolicy.Name}`}
+                      >
+                        Close
+                      </Button>
+                    </div>
+                    <div className="px-4 py-3" style={{ background: "var(--wash)" }}>
+                      <PolicyVersionHistory
+                        policyId={historyPolicy.ID}
+                        inBundle={pending.data?.policies[historyPolicy.ID]?.in_bundle}
+                        onUnauthenticated={onUnauthenticated}
+                      />
+                    </div>
+                  </section>
                 ) : null}
               </>
             )}

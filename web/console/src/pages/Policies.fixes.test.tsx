@@ -280,3 +280,29 @@ describe("the Mode column", () => {
     expect(legacy.textContent).toMatch(/Monitor/);
   });
 });
+
+describe("the table's version history", () => {
+  it("opens under the table named for its policy, scrolled into view, and closes", async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    page();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Version history of Print of confidential documents",
+      }),
+    );
+    const panel = await screen.findByRole("region", {
+      name: "Version history · Print of confidential documents",
+    });
+    expect(panel).toBeTruthy();
+    await waitFor(() => expect(scrolled).toHaveBeenCalled());
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Close the version history of Print of confidential documents",
+      }),
+    );
+    expect(
+      screen.queryByRole("region", { name: /^Version history ·/ }),
+    ).toBeNull();
+  });
+});
