@@ -13,6 +13,7 @@ import {
   RefreshCw,
   X,
   RotateCw,
+  Search,
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
@@ -34,6 +35,7 @@ import {
   kevLine,
   patchLiveApi,
   rowActions,
+  searchUpdates,
   statusCounts,
   statusLabel,
   statusTone,
@@ -43,6 +45,7 @@ import {
 } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Tooltip,
@@ -168,7 +171,13 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
 
   const rows = useMemo(() => data.data?.updates ?? [], [data.data]);
   const counts = useMemo(() => statusCounts(rows), [rows]);
-  const shown = useMemo(() => filterUpdates(rows, filter), [rows, filter]);
+  // The design's search box: it narrows the rows already loaded (no new
+  // request); the filters beside it keep their meaning and their address.
+  const [query, setQuery] = useState("");
+  const shown = useMemo(
+    () => searchUpdates(filterUpdates(rows, filter), query),
+    [rows, filter, query],
+  );
   const can = { approve: isAdmin, deploy: isAdmin };
 
   const head = (
@@ -378,6 +387,20 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
 
       <PageTabsContent value="needed" className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search
+              size={13}
+              aria-hidden="true"
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter by package, KB or CVE…"
+              aria-label="Search patches"
+              className="h-[34px] w-[280px] max-w-full bg-card pl-8 text-[13px]"
+            />
+          </div>
           {/* A select like the three beside it, not a second segmented
               row: stacked under the tabs, a row starting "Needed" read as
               the tabs again. Same values, same counts. */}
@@ -439,21 +462,23 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
               </option>
             ))}
           </select>
-          {filter.status !== "needed" ||
+          {query ||
+          filter.status !== "needed" ||
           filter.severity ||
           filter.classification ||
           filter.group ? (
             <button
               type="button"
               className="inline-flex h-[30px] cursor-pointer items-center gap-2 rounded-lg border border-transparent bg-primary/10 px-2.5 text-[13px] font-medium text-link hover:bg-primary/15 [&_svg]:size-3.5"
-              onClick={() =>
+              onClick={() => {
+                setQuery("");
                 setFilter({
                   status: "needed",
                   severity: "",
                   classification: "",
                   group: "",
-                })
-              }
+                });
+              }}
             >
               Reset
               <X aria-hidden="true" />

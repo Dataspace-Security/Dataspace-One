@@ -250,6 +250,39 @@ describe("Patches tabs", () => {
     expect(screen.queryByText("Needed one")).toBeNull();
   });
 
+  it("searches the loaded rows by package, KB or CVE, and Reset clears it", async () => {
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance,
+      updates: [
+        { ...update("p1", "Cumulative Update for Windows 11", "needed"), kb: "KB5044284" },
+        { ...update("p2", "Chrome 131", "needed"), cves: ["CVE-2026-1234"] },
+        update("p3", "7-Zip 24.08", "needed"),
+      ],
+      groups: [],
+      classifications: [],
+      kev_import: null,
+    });
+    renderAt("/patches/needed");
+    const search = await screen.findByRole("textbox", { name: "Search patches" });
+    expect(await screen.findByText("7-Zip 24.08")).toBeTruthy();
+    const calls = vi.mocked(patchLiveApi.updates).mock.calls.length;
+    fireEvent.change(search, { target: { value: "kb5044" } });
+    expect(screen.getByText("Cumulative Update for Windows 11")).toBeTruthy();
+    expect(screen.queryByText("Chrome 131")).toBeNull();
+    fireEvent.change(search, { target: { value: "cve-2026-1234" } });
+    expect(screen.getByText("Chrome 131")).toBeTruthy();
+    expect(screen.queryByText("7-Zip 24.08")).toBeNull();
+    // No new request: the search narrows what is loaded.
+    expect(vi.mocked(patchLiveApi.updates).mock.calls.length).toBe(calls);
+    // The status filter keeps its address and its meaning.
+    expect(
+      (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement).value,
+    ).toBe("needed");
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect((search as HTMLInputElement).value).toBe("");
+    expect(screen.getByText("7-Zip 24.08")).toBeTruthy();
+  });
+
   it("says — and 'No catalogue yet' while nothing is approved", async () => {
     renderAt("/patches/needed");
     const tile = await screen.findByText("Patch compliance");
