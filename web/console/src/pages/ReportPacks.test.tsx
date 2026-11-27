@@ -23,6 +23,21 @@ vi.mock("../lib/api", async () => {
       createReportSchedule: vi.fn(),
       updateReportSchedule: vi.fn(),
       deleteReportSchedule: vi.fn(),
+      compliance: vi.fn(async () => ({
+        frameworks: [
+          {
+            id: "dpdp",
+            name: "DPDP Act 2023",
+            authority: "MeitY",
+            summary: { total: 2, satisfied: 1, gaps: 1, manual: 0, unknown: 0 },
+            controls: [
+              { ref: "s.8(5)", title: "Breach notification readiness", requirement: "", severity: "high", status: "gap", findings: [] },
+              { ref: "s.8(4)", title: "Reasonable security safeguards", requirement: "", severity: "high", status: "satisfied", findings: [] },
+            ],
+          },
+        ],
+        totals: { total: 2, satisfied: 1, gaps: 1, manual: 0, unknown: 0 },
+      })),
     },
   };
 });
@@ -94,6 +109,19 @@ afterEach(() => {
 });
 
 describe("Report packs", () => {
+  it("a card shows its ring and what the pack covers, and Generate PDF makes that one pack", async () => {
+    setup();
+    m.generateReportPacks.mockResolvedValue([{ ...pack, id: "pk-3" }]);
+    page();
+    expect(await screen.findByTitle("50% of this framework's controls are evidenced today")).toBeTruthy();
+    expect(screen.getByText("Reasonable security safeguards")).toBeTruthy();
+    expect(screen.getByText(/Breach notification readiness: open item/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Generate PDF" })[1]!);
+    await waitFor(() => expect(m.generateReportPacks).toHaveBeenCalled());
+    expect(m.generateReportPacks.mock.calls[0]![0].framework_ids).toEqual(["rbi"]);
+    expect(await screen.findByText(/Ready:/)).toBeTruthy();
+  });
+
   it("generates the ticked frameworks for the chosen period", async () => {
     setup();
     m.generateReportPacks.mockResolvedValue([{ ...pack, id: "pk-2" }]);

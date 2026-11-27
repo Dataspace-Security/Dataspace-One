@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import gsap from "gsap";
 import { motion } from "motion/react";
 import {
   CircleCheck,
@@ -31,17 +30,16 @@ import { humanize, relativeTime, sentence } from "../lib/format";
 import { gatedReasonProblem, isPendingChange } from "../lib/changeApprovals";
 import { useAsync } from "../lib/useAsync";
 import { saveText } from "../lib/reportPacks";
+import { looksLikeEmail } from "../lib/signup";
 import {
   erasureKeptSummary,
   LEGAL_HOLD_ERASURE,
   LEGAL_HOLD_ERASURE_KEPT,
 } from "../lib/legalHold";
-import {
-  prefersReducedMotion,
-  StaggerChildVariants,
-  useStaggerContainer,
-} from "@/lib/motion";
+import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
+import { FRAMEWORK_LABEL, Ring, ringPct } from "./frameworkUi";
 import { PageHeader } from "../components/PageHeader";
+import { BandIcon } from "./bandIcon";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { DataTable } from "../components/DataTable";
 import { BlockSkeleton } from "../components/BlockSkeleton";
@@ -129,98 +127,6 @@ function gapProbe(control: ComplianceControl): string | undefined {
   const failing =
     control.findings.find((f) => f.status === "gap") ?? control.findings[0];
   return failing?.probe_id;
-}
-
-/** C8: the framework card's progress ring. 52 px, stroke 6, the percentage
- *  in the centre. Colour by threshold (ok ≥ 70, warn 40–69, danger < 40); a
- *  framework with no gaps earns the ok colour even below 70. The arc draws
- *  itself once on first paint (GSAP, 1 s, off under reduced motion, where
- *  the final arc renders in place). While the draw plays, GSAP owns the
- *  dash offset attribute; after it settles the value is a plain prop, so a
- *  later re-render can never restart the animation (CHARTS-AND-MOTION §4). */
-function Ring({ pct, noGaps = false }: { pct: number; noGaps?: boolean }) {
-  const size = 52;
-  const stroke = 6;
-  const radius = (size - stroke) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference * (1 - pct / 100);
-  const color =
-    noGaps || pct >= 70
-      ? "var(--tone-success-dot)"
-      : pct >= 40
-        ? "var(--tone-warning-dot)"
-        : "var(--tone-danger-dot)";
-  const circle = useRef<SVGCircleElement>(null);
-  const [settled, setSettled] = useState(false);
-
-  useEffect(() => {
-    if (settled) return;
-    if (!circle.current || prefersReducedMotion()) {
-      setSettled(true);
-      return;
-    }
-    const state = { o: circumference };
-    const tween = gsap.to(state, {
-      o: offset,
-      duration: 1,
-      ease: "power2.out",
-      onUpdate: () =>
-        circle.current?.setAttribute("stroke-dashoffset", String(state.o)),
-      onComplete: () => setSettled(true),
-    });
-    // Draw once on first paint; a later value change renders instantly.
-    return () => {
-      tween.kill();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settled]);
-
-  return (
-    <div
-      className="relative shrink-0"
-      style={{ width: size, height: size }}
-      aria-hidden="true"
-    >
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="var(--border)"
-          strokeWidth={stroke}
-          opacity={0.4}
-        />
-        <circle
-          ref={circle}
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke={color}
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={String(circumference)}
-          strokeDashoffset={settled ? offset : circumference}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`}
-        />
-      </svg>
-      <span
-        className="absolute inset-0 flex items-center justify-center text-[12px] font-semibold tabular-nums text-foreground"
-        aria-label={`${Math.round(pct)}% of controls evidenced`}
-      >
-        {Math.round(pct)}%
-      </span>
-    </div>
-  );
-}
-
-/** The ring's percentage: satisfied over total; a framework with nothing
- *  to check earns 100 rather than a blank. */
-function ringPct(fw: ComplianceFramework): number {
-  return fw.summary.total === 0
-    ? 100
-    : Math.round((100 * fw.summary.satisfied) / fw.summary.total);
 }
 
 export function Compliance({
@@ -359,55 +265,53 @@ export function Compliance({
       ? totals.satisfied - oldestInWindow.controls_satisfied
       : undefined;
 
+  // The band is the mockup's four stats. "Could not check" joins them as a
+  // fifth only when a check failed to run: with every check run there is
+  // nothing to report, and the band keeps the mockup's four columns.
   const cells: StatCell[] = [
     {
       key: "evidenced",
-      icon: <CircleCheck aria-hidden="true" />,
-      tileTone: "emerald",
-      valueLabel: totals ? `${totals.satisfied} / ${totals.total}` : "—",
+      icon: <BandIcon icon={CircleCheck} tone="ok" />,
+      valueLabel: totals ? `${totals.satisfied}/${totals.total}` : "—",
       label: "controls evidenced",
       hint: "Checked against this workspace's own data, not a setting anyone ticked.",
     },
     {
       key: "gaps",
-      icon: <OctagonAlert aria-hidden="true" />,
-      tileTone: "orange",
+      icon: <BandIcon icon={OctagonAlert} tone="danger" />,
       value: totals?.gaps ?? 0,
       label: "gaps, worst first",
       hint: "One weakness can fail several controls at once; each is listed under What to fix.",
     },
     {
       key: "outside",
-      icon: <FileSearch aria-hidden="true" />,
-      tileTone: "sky",
+      icon: <BandIcon icon={FileSearch} tone="violet" />,
       value: totals?.manual ?? 0,
       label: "need outside evidence",
       hint: "Controls this product cannot see; the evidence has to come from outside, or be filed in Report packs.",
     },
-    {
-      key: "unknown",
-      icon: <CircleHelp aria-hidden="true" />,
-      tileTone: totals && totals.unknown > 0 ? "orange" : "sky",
-      value: totals?.unknown ?? 0,
-      label: "could not check",
-      hint:
-        totals && totals.unknown > 0
-          ? "Controls whose check failed to run this time; their evidence says why."
-          : "Every check ran.",
-    },
+    ...(totals && totals.unknown > 0
+      ? [
+          {
+            key: "unknown",
+            icon: <BandIcon icon={CircleHelp} tone="warn" />,
+            value: totals.unknown,
+            label: "could not check",
+            hint: "Controls whose check failed to run this time; their evidence says why.",
+          },
+        ]
+      : []),
     delta30 === undefined
       ? {
           key: "delta",
-          icon: <TrendingUp aria-hidden="true" />,
-          tileTone: "emerald",
+          icon: <BandIcon icon={TrendingUp} tone="ok" />,
           valueLabel: "—",
           label: "evidenced in 30 days",
           hint: "No daily snapshot inside the last 30 days, so there is no baseline to compare against.",
         }
       : {
           key: "delta",
-          icon: <TrendingUp aria-hidden="true" />,
-          tileTone: "emerald",
+          icon: <BandIcon icon={TrendingUp} tone="ok" />,
           valueLabel:
             delta30 === 0 ? "0" : delta30 > 0 ? `+${delta30}` : `−${Math.abs(delta30)}`,
           label: "evidenced in 30 days",
@@ -418,13 +322,13 @@ export function Compliance({
   const headActions = (
     <>
       {newestMeasured ? (
-        <span className="text-[13px] text-foreground-secondary">
+        <span className="text-xs text-muted-foreground">
           Checked {relativeTime(newestMeasured)}
         </span>
       ) : null}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" intent="export" size="sm">
+          <Button variant="outline" intent="export" className="px-3.5">
             <Download aria-hidden="true" />
             Export
             <ChevronDown aria-hidden="true" />
@@ -459,13 +363,20 @@ export function Compliance({
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+      {/* A product action the mockup lacks: an icon button after Export, so
+          the header keeps the mockup's shape. */}
       <InfoTooltip text="Re-runs every check against live data; nothing is changed.">
-        <Button variant="outline" intent="neutral" size="sm" onClick={reevaluate}>
+        <Button
+          variant="outline"
+          intent="refresh"
+          size="icon"
+          aria-label="Re-evaluate"
+          onClick={reevaluate}
+        >
           <RefreshCw
             aria-hidden="true"
             className={status.loading ? "animate-spin" : undefined}
           />
-          Re-evaluate
         </Button>
       </InfoTooltip>
     </>
@@ -580,29 +491,6 @@ export function Compliance({
  * table below. (The spec's URL-backed selection is deferred with the rest of
  * the URL state; today's in-memory selection is kept.)
  */
-/**
- * The card's short label for each framework the server ships: the name a
- * reader says aloud, a region code and the scope, as on the mockup. Display
- * only; the full name and the authority stay the card's accessible name and
- * tooltip, and head the controls card below. A framework this map does not
- * know shows its full name and authority instead.
- */
-const FRAMEWORK_LABEL: Record<
-  string,
-  { short: string; region: string; scope: string }
-> = {
-  dpdp: { short: "DPDP Act 2023", region: "IN", scope: "India" },
-  "rbi-csf": { short: "RBI Cyber Security", region: "IN", scope: "India · banks" },
-  "cert-in": { short: "CERT-In Directions", region: "IN", scope: "India" },
-  "sebi-cscrf": { short: "SEBI CSCRF", region: "IN", scope: "India · markets" },
-  "irdai-ics": { short: "IRDAI Cyber Security", region: "IN", scope: "India · insurance" },
-  "iso-27001": { short: "ISO/IEC 27001:2022", region: "INTL", scope: "International" },
-  "pci-dss": { short: "PCI DSS v4.0", region: "PCI", scope: "Card data" },
-  gdpr: { short: "GDPR", region: "EU", scope: "European Union" },
-  ccpa: { short: "CCPA / CPRA", region: "US", scope: "California" },
-  lgpd: { short: "LGPD", region: "BR", scope: "Brazil" },
-  hipaa: { short: "HIPAA", region: "US", scope: "United States" },
-};
 
 function FrameworkCard({
   fw,
@@ -625,18 +513,18 @@ function FrameworkCard({
       title={`${fw.name} — ${fw.authority}`}
       onClick={onSelect}
       className={
-        "flex min-h-[104px] items-center gap-3.5 rounded-xl border bg-card px-5 py-4 text-left transition-[border-color,box-shadow,transform] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring " +
+        "flex min-h-[104px] items-center gap-3.5 rounded-lg border p-5 text-left transition-[border-color,box-shadow,transform] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring " +
         (selected
           ? "border-primary bg-[color-mix(in_srgb,var(--primary)_5%,var(--card))] shadow-[0_0_0_1px_var(--primary),0_0_0_5px_color-mix(in_srgb,var(--primary)_12%,transparent)]"
-          : "border-border shadow-sm hover:-translate-y-px hover:border-ring/40")
+          : "border-border bg-card shadow-sm hover:-translate-y-px hover:border-ring/40")
       }
     >
       <Ring pct={pct} noGaps={noGaps} />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[14.5px] font-semibold text-foreground">
+        <div className="text-sm leading-[21px] font-semibold text-foreground [overflow-wrap:anywhere]">
           {label ? label.short : fw.name}
         </div>
-        <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] text-foreground-secondary">
+        <div className="flex min-w-0 items-center gap-1.5 text-xs leading-[18px] text-muted-foreground">
           {label ? (
             <>
               <span className="shrink-0 rounded-[4px] border border-border px-1 font-mono text-[11px] leading-[16px] text-muted-foreground">
@@ -648,13 +536,13 @@ function FrameworkCard({
             <span className="truncate">{fw.authority}</span>
           )}
         </div>
-        <div className="mt-1.5">
+        <div className="mt-1 flex">
           {fw.summary.total === 0 ? (
             <StatusChip
               tone="neutral"
               variant="tint"
               dot={false}
-              className="!h-[18px]"
+              className={FW_CHIP}
             >
               No controls
             </StatusChip>
@@ -663,7 +551,7 @@ function FrameworkCard({
               tone="success"
               variant="tint"
               dot={false}
-              className="!h-[18px]"
+              className={FW_CHIP}
             >
               No gaps
             </StatusChip>
@@ -672,7 +560,7 @@ function FrameworkCard({
               tone="danger"
               variant="tint"
               dot={false}
-              className="!h-[18px]"
+              className={FW_CHIP}
             >
               {fw.summary.gaps} gap{fw.summary.gaps === 1 ? "" : "s"}
             </StatusChip>
@@ -683,6 +571,10 @@ function FrameworkCard({
   );
 }
 
+/** The card's 18 px gap chip, with the mockup's hairline in its own tone. */
+const FW_CHIP =
+  "!h-[18px] leading-[18px] border border-[color-mix(in_srgb,currentColor_22%,transparent)]";
+
 /* --- Controls card (the selected framework) ------------------------------- */
 
 type Segment = "all" | "gap" | "satisfied";
@@ -690,17 +582,30 @@ type Segment = "all" | "gap" | "satisfied";
 /** One option of the segmented All | Gaps | Evidenced filter: solid teal
  *  when selected, on a muted track (DESIGN-SYSTEM active state). */
 const SEGMENT_ITEM =
-  "h-7 rounded-md border-0 px-3 text-[13px] font-medium text-foreground-secondary shadow-none hover:bg-transparent hover:text-foreground data-[state=on]:bg-primary data-[state=on]:font-semibold data-[state=on]:text-primary-foreground data-[state=on]:shadow-sm";
+  "h-7 !rounded-[6px] border-0 px-3 text-[13px] font-medium text-foreground-secondary shadow-none hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] hover:text-foreground data-[state=on]:bg-primary data-[state=on]:font-semibold data-[state=on]:text-primary-foreground data-[state=on]:shadow-[0_1px_3px_color-mix(in_srgb,var(--primary)_40%,transparent)]";
+
+/** The table's columns at the mockup's grid (140 · 1fr · 160 · 150 · 90,
+ *  12 px gaps, 16 px row padding): each cell carries half a gap on either
+ *  side, the outer cells the row padding. Owner folds away below 1280, as
+ *  the mockup does at 1024. */
+const CONTROLS_TABLE =
+  "rounded-none border-0 shadow-none [&>div:last-child:empty]:hidden [&_table]:table-fixed [&_th]:h-[43px] [&_th]:px-1.5 [&_th]:font-medium [&_td]:px-1.5 [&_td]:py-3 [&_th:first-child]:pl-4 [&_td:first-child]:pl-4 [&_th:last-child]:pr-4 [&_td:last-child]:pr-4 [&_th:nth-child(1)]:w-[162px] [&_th:nth-child(3)]:w-[172px] [&_th:nth-child(4)]:w-[162px] [&_th:nth-child(5)]:w-[112px] max-xl:[&_th:nth-child(4)]:hidden max-xl:[&_td:nth-child(4)]:hidden";
+
+/** The row's action button: the mockup's small 30 px button. */
+const ROW_BUTTON = "h-[30px] px-2.5 text-[13px] has-[>svg]:px-2.5";
+/** The quiet row button (View): a 9 % teal fill and link-coloured text. */
+const ROW_GHOST =
+  "h-[30px] border border-transparent bg-[color-mix(in_srgb,var(--primary)_9%,transparent)] px-2.5 text-[13px] font-medium text-link hover:bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] hover:text-link";
 
 /**
  * The selected framework's controls, evidenced or not, as a data table.
  *
  * Owner and Upload are the two cells the data does not carry (gap GB9): the
  * control has no owner field, and there is no endpoint that attaches outside
- * evidence, so both are hidden rather than showing blanks -- a blank owner
- * column reads as "nobody is responsible", which is worse than no column.
- * Outside-evidence controls instead point at Report packs, where the evidence
- * is at least filed.
+ * evidence. The Owner column keeps its place in the layout with "—" and a
+ * header tooltip that says owners are not assigned in the product yet; an
+ * outside-evidence control gets View, whose sheet says the evidence is kept
+ * outside and links to Report packs, instead of an Upload that cannot work.
  *
  * The local open/view state keeps the behaviour contract: a snapshot detail
  * and the live table can both render the same framework with different
@@ -805,10 +710,17 @@ function ControlsCard({
         const c = row.original;
         return (
           <div className="min-w-0">
-            <div className="text-sm font-medium text-foreground">{c.title}</div>
-            <div className="text-[12.5px] text-foreground-secondary">
+            <div className="text-sm leading-[21px] font-medium text-foreground">{c.title}</div>
+            <div className="text-xs leading-[18px] text-muted-foreground">
               {c.ref} · {c.requirement}
             </div>
+            {/* The control's note qualifies its evidence; it reads here, in
+                the wide column, rather than stretching the Evidence cell. */}
+            {c.note && c.findings.length > 0 ? (
+              <div className="mt-0.5 text-xs leading-[18px] text-muted-foreground">
+                {c.note}
+              </div>
+            ) : null}
           </div>
         );
       },
@@ -825,9 +737,27 @@ function ControlsCard({
             control={row.original}
             expanded={open === key}
             onToggle={() => toggle(key)}
+            showNote={false}
           />
         );
       },
+    },
+    {
+      id: "owner",
+      meta: { label: "Owner" },
+      header: () => (
+        <InfoTooltip text="Controls have no owner field yet, so no one is assigned here.">
+          <span tabIndex={0} className="rounded-sm focus-visible:outline-2 focus-visible:outline-ring">
+            Owner
+          </span>
+        </InfoTooltip>
+      ),
+      enableSorting: false,
+      cell: () => (
+        <span className="text-foreground-secondary" aria-label="No owner assigned">
+          —
+        </span>
+      ),
     },
     {
       id: "action",
@@ -847,14 +777,14 @@ function ControlsCard({
   return (
     <section
       aria-label={fw.name}
-      className="overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+      className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
     >
-      <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3.5">
+      <div className="flex flex-wrap items-center gap-4 border-b border-border px-4 py-3.5">
         <div className="min-w-0 flex-1">
           <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
             {fw.name}
           </h3>
-          <p className="text-[12.5px] text-foreground-secondary">{meta}</p>
+          <p className="text-xs leading-[18px] text-muted-foreground">{meta}</p>
         </div>
         <ToggleGroup
           type="single"
@@ -862,7 +792,7 @@ function ControlsCard({
           value={segment}
           onValueChange={(v) => setSegment((v as Segment) || "all")}
           aria-label="Filter controls"
-          className="gap-0.5 rounded-lg border border-border bg-muted p-0.5"
+          className="gap-0.5 rounded-md border border-border bg-muted p-[3px]"
         >
           <ToggleGroupItem value="all" className={SEGMENT_ITEM}>
             All
@@ -890,7 +820,7 @@ function ControlsCard({
         // Every control is listed, as before the restyle: no paging. The
         // table sits flush inside this card, and the footer it would draw
         // with nothing in it is hidden.
-        className="rounded-none border-0 shadow-none [&>div:last-child:empty]:hidden"
+        className={CONTROLS_TABLE}
         paginate={false}
         columns={columns}
         data={shown}
@@ -973,6 +903,18 @@ function ControlsCard({
                     {view.note || "This product cannot evidence this control."}
                   </p>
                 ) : null}
+                {view.status === "manual" ? (
+                  <p className="text-sm text-foreground-secondary">
+                    Record this evidence outside the product. Report packs list
+                    the control as not covered.{" "}
+                    <Link
+                      to="/report-packs"
+                      className="font-medium text-link hover:underline"
+                    >
+                      Report packs →
+                    </Link>
+                  </p>
+                ) : null}
               </div>
             </>
           ) : null}
@@ -1006,6 +948,7 @@ function ControlAction({
               variant: "outline",
               intent: "neutral",
               size: "sm",
+              className: ROW_BUTTON,
             })}
           >
             Fix
@@ -1013,7 +956,7 @@ function ControlAction({
         </InfoTooltip>
       );
     return (
-      <span className="text-[13px] whitespace-nowrap text-foreground-secondary">
+      <span className="text-[13px] leading-[18px] text-foreground-secondary">
         {canEdit ? "No in-console fix" : "Record outside"}
       </span>
     );
@@ -1022,27 +965,31 @@ function ControlAction({
     return (
       <button
         type="button"
-        className={buttonVariants({
-          variant: "outline",
-          intent: "neutral",
-          size: "sm",
-        })}
+        className={buttonVariants({ variant: "ghost", size: "sm", className: ROW_GHOST })}
         onClick={() => onView(control)}
       >
         View
       </button>
     );
+  // Outside evidence: the mockup's Upload slot. Nothing can be uploaded
+  // (GB9), so the button opens the control's sheet, which says the evidence
+  // is kept outside and links to Report packs.
   if (control.status === "manual")
     return (
-      <div className="flex flex-col items-start gap-0.5 text-[13px] whitespace-nowrap">
-        <span className="text-foreground-secondary">Record outside</span>
-        <Link
-          to="/report-packs"
-          className="font-medium text-link hover:underline"
+      <InfoTooltip text="Evidence for this control is recorded outside the product; opens what it needs, with a link to Report packs.">
+        <button
+          type="button"
+          className={buttonVariants({
+            variant: "outline",
+            intent: "neutral",
+            size: "sm",
+            className: ROW_BUTTON,
+          })}
+          onClick={() => onView(control)}
         >
-          Report packs →
-        </Link>
-      </div>
+          View
+        </button>
+      </InfoTooltip>
     );
   return null;
 }
@@ -1102,27 +1049,33 @@ function Evidence({
   control,
   expanded,
   onToggle,
+  showNote = true,
 }: {
   control: ComplianceControl;
   expanded: boolean;
   onToggle: () => void;
+  /** False where the caller shows the control's note itself (the live
+   *  table puts it under the control, in the wide column). */
+  showNote?: boolean;
 }) {
   if (control.findings.length === 0) {
     return (
-      <div className="text-[13px] text-foreground-secondary">
+      <div className="text-sm text-foreground-secondary">
         {control.note || "This product cannot evidence this control."}
       </div>
     );
   }
   const n = control.findings.length;
   return (
-    <div className="flex min-w-0 flex-col gap-1 text-[13px] text-foreground-secondary">
+    <div className="flex min-w-0 flex-col gap-1 text-sm text-foreground-secondary">
+      {/* Two lines at most in the row; the whole sentence is the title and
+          is listed again, with every other check, under "N checks". */}
       {!expanded ? (
-        <div className="text-foreground">
+        <div className="line-clamp-2" title={sentence(control.findings[0]!.summary)}>
           {sentence(control.findings[0]!.summary)}
         </div>
       ) : null}
-      {control.note ? <div>{control.note}</div> : null}
+      {showNote && control.note ? <div>{control.note}</div> : null}
       <div>
         <button
           type="button"
@@ -1262,7 +1215,7 @@ function Remediation({
   if (loading && gaps.length === 0) return null;
 
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5">
         <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
           What to fix
@@ -1368,7 +1321,7 @@ function History({
   const [expanded, setExpanded] = useState<string | null>(null);
 
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
       <div className="border-b border-border px-4 py-3.5">
         <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
           Recorded history
@@ -1667,7 +1620,7 @@ function Retention({
   };
 
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
       <div className="border-b border-border px-5 py-3.5">
         <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
           Retention
@@ -1859,9 +1812,18 @@ function DataSubjectRequests() {
   const [eraseError, setEraseError] = useState<string | undefined>();
   const [erasure, setErasure] = useState<SubjectErasure | undefined>();
 
+  // Checked here before anything is sent: a search is itself an audited
+  // act, and one for "not-an-email" only records a mistake. The server's own
+  // refusal still shows as before for anything this lets through.
+  const [invalid, setInvalid] = useState(false);
   const search = async () => {
     const trimmed = identifier.trim();
     if (!trimmed) return;
+    if (!looksLikeEmail(trimmed)) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
     setLoading(true);
     setError(undefined);
     setResult(undefined);
@@ -1944,7 +1906,7 @@ function DataSubjectRequests() {
     : false;
 
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
       <div className="border-b border-border px-5 py-3.5">
         <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
           Data subject requests
@@ -1961,10 +1923,15 @@ function DataSubjectRequests() {
             type="email"
             placeholder="employee@bank.example"
             value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
+            onChange={(e) => {
+              setIdentifier(e.target.value);
+              setInvalid(false);
+            }}
             onKeyDown={(e) => e.key === "Enter" && search()}
             className="w-72"
             aria-label="Email address to search for"
+            aria-invalid={invalid || undefined}
+            aria-describedby={invalid ? "dsar-email-problem" : undefined}
           />
           <Button
             variant="outline"
@@ -1975,6 +1942,11 @@ function DataSubjectRequests() {
             {loading ? "Searching…" : "Search"}
           </Button>
         </div>
+        {invalid ? (
+          <p id="dsar-email-problem" role="alert" className="-mt-2 text-[13px] text-destructive-text">
+            Enter an email address, such as name@company.com.
+          </p>
+        ) : null}
 
         {error ? <Notice>{error}</Notice> : null}
 
@@ -2224,7 +2196,7 @@ function WorkingHoursCard({
   };
 
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
       <div className="border-b border-border px-5 py-3.5">
         <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
           Working hours
@@ -2417,7 +2389,7 @@ function PrivilegedUsersCard({
   };
 
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
       <div className="border-b border-border px-5 py-3.5">
         <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
           Privileged users

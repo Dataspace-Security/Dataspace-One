@@ -2,6 +2,8 @@ import { useRef, useState } from "react";
 import {
   CalendarClock,
   CalendarPlus,
+  CircleAlert,
+  CircleCheck,
   Download,
   FileBadge,
   FileText,
@@ -14,6 +16,7 @@ import {
 import { motion } from "motion/react";
 import {
   api,
+  type ComplianceFramework,
   type ReportCadence,
   type ReportPack,
   type ReportSchedule,
@@ -37,7 +40,8 @@ import { cn } from "@/lib/utils";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
+import { BandIcon, type BandTone } from "./bandIcon";
+import { FRAMEWORK_LABEL, Ring, ringPct } from "./frameworkUi";
 import {
   CHIP_TINT,
   STATUS_TONE_CLASS,
@@ -60,7 +64,8 @@ const ROW =
 const CARD = "rounded-lg border border-border bg-card shadow-sm";
 const SELECT =
   "h-9 rounded-md border border-input bg-card px-2.5 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
-const TILE_TONES: IconTileTone[] = ["emerald", "orange", "indigo", "sky"];
+/** The pack cards' tile colours, in the mockup's order. */
+const TILE_TONES: BandTone[] = ["ok", "warn", "indigo", "violet"];
 
 /**
  * Reports › Report packs: the document a regulator is handed.
@@ -88,6 +93,10 @@ export function ReportPacks({
   const schedules = useAsync(() => api.reportSchedules(), [], {
     onUnauthenticated,
   });
+  // Each card's ring and "What's included" read today's compliance status:
+  // the same controls a pack is built from. Optional -- if it cannot be
+  // read, the cards simply leave both out.
+  const compliance = useAsync(() => api.compliance(), [], {});
   const canSchedule = session.role === "owner" || session.role === "admin";
   const stagger = useStaggerContainer();
 
@@ -124,11 +133,11 @@ export function ReportPacks({
   const header = (
     <PageHeader
       title="Report packs"
-      description="One PDF per framework for a regulator or auditor: a cover page, a summary, and each control's status, evidence and the dates it was observed over."
+      description="Ready-made evidence for auditors, built from this workspace's own records. Every file carries a SHA-256 hash."
       actions={
         canSchedule && m && editing === undefined ? (
           <InfoTooltip text="Opens the schedule form: a recurring pack, emailed to the recipients you choose or kept here for download.">
-            <Button intent="share" onClick={() => openSchedule()}>
+            <Button variant="outline" intent="share" className="px-3.5" onClick={() => openSchedule()}>
               <CalendarPlus aria-hidden="true" />
               New schedule
             </Button>
@@ -187,6 +196,7 @@ export function ReportPacks({
       <motion.div variants={StaggerChildVariants} className="min-w-0">
         <Generate
           frameworks={m.frameworks}
+          compliance={compliance.data?.frameworks}
           packs={packs.data ?? []}
           schedules={schedules.data ?? []}
           onDone={() => packs.reload()}
@@ -267,23 +277,20 @@ function statCells(
   return [
     {
       key: "frameworks",
-      icon: <Files aria-hidden="true" />,
-      tileTone: "sky",
+      icon: <BandIcon icon={Files} tone="teal" />,
       value: frameworks.length,
       label: frameworks.length === 1 ? "framework you can generate" : "frameworks you can generate",
     },
     {
       key: "schedules",
-      icon: <CalendarClock aria-hidden="true" />,
-      tileTone: "indigo",
+      icon: <BandIcon icon={CalendarClock} tone="indigo" />,
       value: enabled.length,
       label: enabled.length === 1 ? "schedule running" : "schedules running",
       hint: "Enabled schedules; a paused one is not counted.",
     },
     {
       key: "next",
-      icon: <Send aria-hidden="true" />,
-      tileTone: "emerald",
+      icon: <BandIcon icon={Send} tone="ok" />,
       valueLabel: next
         ? new Date(next).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
         : "—",
@@ -292,8 +299,7 @@ function statCells(
     },
     {
       key: "recent",
-      icon: <History aria-hidden="true" />,
-      tileTone: "orange",
+      icon: <BandIcon icon={History} tone="neutral" />,
       valueLabel: `${recent}${capped ? "+" : ""}`,
       label: "generated in 90 days",
     },
@@ -317,7 +323,7 @@ function SectionHead({
         {title}
       </h2>
       {sub ? (
-        <span className="text-[12.5px] text-foreground-secondary sm:ml-auto">{sub}</span>
+        <span className="text-xs text-muted-foreground sm:ml-auto">{sub}</span>
       ) : null}
       {action}
     </div>
@@ -325,18 +331,22 @@ function SectionHead({
 }
 
 /**
- * One card per framework, chosen with its checkbox, then one Generate for
- * the period below: the same request as before (any number of frameworks,
- * one period). Each card also says when that framework's pack was last
- * made and which schedules include it, from the lists already loaded.
+ * One card per framework, as on the mockup: its ring and what the pack
+ * covers, when it was last made and which schedules include it, and
+ * Generate PDF for that framework alone. Ticking Include on several cards
+ * and choosing a period in the bar below the cards makes them in one go --
+ * the same request as before (any number of frameworks, one period); the
+ * per-card button uses that period too.
  */
 function Generate({
   frameworks,
+  compliance,
   packs,
   schedules,
   onDone,
 }: {
   frameworks: Framework[];
+  compliance?: ComplianceFramework[];
   packs: ReportPack[];
   schedules: ReportSchedule[];
   onDone: () => void;
@@ -345,7 +355,8 @@ function Generate({
   const [chosen, setChosen] = useState<string[]>([]);
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
-  const [busy, setBusy] = useState(false);
+  // What is being generated: "several" for the bar, or one framework id.
+  const [busy, setBusy] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [made, setMade] = useState<ReportPack[] | undefined>();
 
@@ -353,21 +364,22 @@ function Generate({
   const toggle = (id: string, on: boolean) =>
     setChosen((c) => (on ? [...c, id] : c.filter((x) => x !== id)));
 
-  const generate = async () => {
-    if (problem) return;
-    setBusy(true);
+  const run = async (ids: string[], what: string) => {
+    setBusy(what);
     setError(undefined);
     setMade(undefined);
     try {
-      setMade(
-        await api.generateReportPacks({ framework_ids: chosen, from, to }),
-      );
+      setMade(await api.generateReportPacks({ framework_ids: ids, from, to }));
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not generate");
     } finally {
-      setBusy(false);
+      setBusy(undefined);
     }
+  };
+  const generate = () => {
+    if (problem) return;
+    void run(chosen, "several");
   };
 
   return (
@@ -375,69 +387,21 @@ function Generate({
       <h2 id="generate-title" className="sr-only">
         Generate a pack
       </h2>
-      <div className={cn(CARD, "flex flex-col gap-3 p-4")}>
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-0 flex-1 basis-56">
-            <div className="text-[15px] font-semibold tracking-tight text-foreground">
-              Generate a pack
-            </div>
-            <p className="text-[13px] text-foreground-secondary">
-              {chosen.length === 0
-                ? "Tick the frameworks below, then choose the period."
-                : `${chosen.length} ${chosen.length === 1 ? "framework" : "frameworks"} chosen: one PDF each.`}
-            </p>
-          </div>
-          <label className="flex flex-col gap-1 text-[12.5px] text-foreground-secondary">
-            From
-            <Input
-              type="date"
-              value={from}
-              max={to}
-              onChange={(e) => setFrom(e.target.value)}
-              className="w-[160px]"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-[12.5px] text-foreground-secondary">
-            To
-            <Input
-              type="date"
-              value={to}
-              min={from}
-              onChange={(e) => setTo(e.target.value)}
-              className="w-[160px]"
-            />
-          </label>
-          <InfoTooltip text="Builds one PDF per chosen framework for this period from live data; it is added to Pack history and nothing is sent.">
-            <Button
-              onClick={generate}
-              disabled={busy || problem !== undefined}
-              title={problem}
-            >
-              <FileText aria-hidden="true" />
-              {busy
-                ? "Generating…"
-                : chosen.length > 1
-                  ? `Generate ${chosen.length} packs`
-                  : "Generate"}
-            </Button>
-          </InfoTooltip>
-        </div>
-        {error ? <Notice>{error}</Notice> : null}
-        {made && made.length > 0 ? (
-          <Notice tone="success">
-            Ready:{" "}
-            {made.map((p, i) => (
-              <span key={p.id}>
-                {i > 0 ? ", " : null}
-                <a className="text-link underline-offset-4 hover:underline" href={packDownloadURL(p.id)}>
-                  {p.framework_name} (PDF)
-                </a>
-              </span>
-            ))}
-            .
-          </Notice>
-        ) : null}
-      </div>
+      {error ? <Notice>{error}</Notice> : null}
+      {made && made.length > 0 ? (
+        <Notice tone="success">
+          Ready:{" "}
+          {made.map((p, i) => (
+            <span key={p.id}>
+              {i > 0 ? ", " : null}
+              <a className="text-link underline-offset-4 hover:underline" href={packDownloadURL(p.id)}>
+                {p.framework_name} (PDF)
+              </a>
+            </span>
+          ))}
+          .
+        </Notice>
+      ) : null}
       <fieldset className="m-0 min-w-0 border-0 p-0">
         <legend className="sr-only">Frameworks</legend>
         <div className="grid gap-4 md:grid-cols-2">
@@ -445,36 +409,139 @@ function Generate({
             <FrameworkCard
               key={f.id}
               framework={f}
+              status={compliance?.find((c) => c.id === f.id)}
               tone={TILE_TONES[i % TILE_TONES.length]!}
               chosen={chosen.includes(f.id)}
               onToggle={(on) => toggle(f.id, on)}
               last={packs.find((p) => p.framework_id === f.id)}
               schedules={schedules.filter((s) => s.framework_ids.includes(f.id))}
+              period={`${from} to ${to}`}
+              generating={busy === f.id}
+              disabled={busy !== undefined || generateProblem([f.id], from, to) !== undefined}
+              disabledWhy={generateProblem([f.id], from, to)}
+              onGenerate={() => void run([f.id], f.id)}
             />
           ))}
         </div>
       </fieldset>
-
+      {/* Product features beyond the mockup -- a period of your own and
+          several frameworks at once -- in one bar under the cards. */}
+      <div className={cn(CARD, "flex flex-wrap items-end gap-3 p-4")}>
+        <div className="min-w-0 flex-1 basis-56">
+          <div className="text-[15px] font-semibold tracking-tight text-foreground">
+            Period and several at once
+          </div>
+          <p className="text-[13px] text-foreground-secondary">
+            {chosen.length === 0
+              ? "Every Generate PDF covers this period. Tick Include on several cards to make them together."
+              : `${chosen.length} ${chosen.length === 1 ? "framework" : "frameworks"} chosen: one PDF each.`}
+          </p>
+        </div>
+        <label className="flex flex-col gap-1 text-[12.5px] text-foreground-secondary">
+          From
+          <Input
+            type="date"
+            value={from}
+            max={to}
+            onChange={(e) => setFrom(e.target.value)}
+            className="w-[160px]"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-[12.5px] text-foreground-secondary">
+          To
+          <Input
+            type="date"
+            value={to}
+            min={from}
+            onChange={(e) => setTo(e.target.value)}
+            className="w-[160px]"
+          />
+        </label>
+        <InfoTooltip text="Builds one PDF per ticked framework for this period from live data; it is added to Pack history and nothing is sent.">
+          <Button
+            onClick={generate}
+            disabled={busy !== undefined || problem !== undefined}
+            title={problem}
+          >
+            <FileText aria-hidden="true" />
+            {busy === "several"
+              ? "Generating…"
+              : chosen.length > 1
+                ? `Generate ${chosen.length} packs`
+                : "Generate"}
+          </Button>
+        </InfoTooltip>
+      </div>
     </section>
+  );
+}
+
+/** "What's included": the framework's controls as the pack carries them,
+ *  covered ones first, six at most. */
+function Included({ fw }: { fw: ComplianceFramework }) {
+  const order = { satisfied: 0, gap: 1, manual: 2, unknown: 3 } as const;
+  const controls = [...fw.controls].sort((a, b) => order[a.status] - order[b.status]);
+  const shown = controls.slice(0, 6);
+  const rest = controls.length - shown.length;
+  if (controls.length === 0) return null;
+  const note = { satisfied: "", gap: ": open item", manual: ": not covered", unknown: ": not checked" } as const;
+  return (
+    <div>
+      <div className="mb-2 text-[12.5px] text-muted-foreground">What&rsquo;s included</div>
+      <ul className="m-0 grid list-none grid-cols-1 gap-x-4 gap-y-1.5 p-0 text-[13px] text-foreground sm:grid-cols-2">
+        {shown.map((c) => (
+          <li key={c.ref} className="flex items-start gap-2">
+            {c.status === "satisfied" ? (
+              <CircleCheck aria-label="Covered" className="mt-0.5 size-3.5 shrink-0 text-tone-success-dot" />
+            ) : (
+              <CircleAlert aria-label="Not covered" className="mt-0.5 size-3.5 shrink-0 text-tone-warning-dot" />
+            )}
+            <span>
+              {c.title}
+              {note[c.status]}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {rest > 0 ? (
+        <div className="mt-1.5 text-[12.5px] text-muted-foreground">
+          and {rest} more {rest === 1 ? "control" : "controls"}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
 function FrameworkCard({
   framework: f,
+  status,
   tone,
   chosen,
   onToggle,
   last,
   schedules,
+  period,
+  generating,
+  disabled,
+  disabledWhy,
+  onGenerate,
 }: {
   framework: Framework;
-  tone: IconTileTone;
+  status?: ComplianceFramework;
+  tone: BandTone;
   chosen: boolean;
   onToggle: (on: boolean) => void;
   last?: ReportPack;
   schedules: ReportSchedule[];
+  period: string;
+  generating: boolean;
+  disabled: boolean;
+  disabledWhy?: string;
+  onGenerate: () => void;
 }) {
   const id = `gen-${f.id}`;
+  const label = FRAMEWORK_LABEL[f.id];
+  const pct = status ? ringPct(status) : undefined;
   return (
     <article
       className={cn(
@@ -485,37 +552,38 @@ function FrameworkCard({
       )}
     >
       <div className="flex items-start gap-3">
-        <IconTile tone={tone}>
-          <FileBadge aria-hidden="true" />
-        </IconTile>
+        <BandIcon icon={FileBadge} tone={tone} />
         <div className="min-w-0 flex-1">
-          <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
-            {f.name}
+          <h3
+            className="text-[15px] font-semibold tracking-tight text-foreground"
+            title={label ? f.name : undefined}
+          >
+            {label ? label.short : f.name}
           </h3>
-          <p className="text-[12.5px] text-foreground-secondary">{f.authority}</p>
+          <p className="flex min-w-0 items-center gap-1.5 text-xs leading-[18px] text-muted-foreground">
+            {label ? (
+              <>
+                <span className="shrink-0 rounded-[4px] border border-border px-1 font-mono text-[11px] leading-[16px]">
+                  {label.region}
+                </span>
+                <span className="truncate">{label.scope}</span>
+              </>
+            ) : (
+              <span className="truncate">{f.authority}</span>
+            )}
+          </p>
         </div>
-        <label
-          htmlFor={id}
-          title={f.authority}
-          className={cn(
-            "inline-flex h-8 cursor-pointer items-center gap-2 rounded-md border px-2.5 text-[13px] font-medium",
-            chosen
-              ? "border-primary bg-[color-mix(in_srgb,var(--primary)_10%,var(--card))] text-foreground"
-              : "border-input bg-card text-foreground-secondary hover:bg-muted/40",
-          )}
-        >
-          <input
-            id={id}
-            type="checkbox"
-            className="size-4 accent-[var(--primary)]"
-            checked={chosen}
-            onChange={(e) => onToggle(e.target.checked)}
+        {status && pct !== undefined ? (
+          <Ring
+            pct={pct}
+            noGaps={status.summary.gaps === 0}
+            size={46}
+            stroke={5}
+            title={`${pct}% of this framework's controls are evidenced today`}
           />
-          <span>
-            Include <span className="sr-only">{f.name}</span>
-          </span>
-        </label>
+        ) : null}
       </div>
+      {status ? <Included fw={status} /> : null}
       <dl className="grid gap-3 rounded-[10px] bg-muted/60 px-3.5 py-3 text-[13px] sm:grid-cols-2">
         <div className="min-w-0">
           <dt className="text-[12px] text-foreground-secondary">Last generated</dt>
@@ -555,6 +623,42 @@ function FrameworkCard({
           </dd>
         </div>
       </dl>
+      <div className="mt-auto flex items-center gap-2">
+        <InfoTooltip text={`Builds this framework's PDF for ${period} from live data now; it is added to Pack history and nothing is sent.`}>
+          <Button
+            size="sm"
+            className="h-[30px] px-2.5 text-[13px]"
+            onClick={onGenerate}
+            disabled={disabled}
+            title={disabledWhy}
+          >
+            <FileText aria-hidden="true" />
+            {generating ? "Generating…" : "Generate PDF"}
+          </Button>
+        </InfoTooltip>
+        <span className="flex-1" aria-hidden="true" />
+        <label
+          htmlFor={id}
+          title={f.authority}
+          className={cn(
+            "inline-flex h-[30px] cursor-pointer items-center gap-2 rounded-md border px-2.5 text-[13px] font-medium",
+            chosen
+              ? "border-primary bg-[color-mix(in_srgb,var(--primary)_10%,var(--card))] text-foreground"
+              : "border-transparent bg-[color-mix(in_srgb,var(--primary)_9%,transparent)] text-link",
+          )}
+        >
+          <input
+            id={id}
+            type="checkbox"
+            className="size-4 accent-[var(--primary)]"
+            checked={chosen}
+            onChange={(e) => onToggle(e.target.checked)}
+          />
+          <span>
+            Include <span className="sr-only">{f.name}</span>
+          </span>
+        </label>
+      </div>
     </article>
   );
 }

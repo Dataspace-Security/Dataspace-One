@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeftRight,
   ArrowRight,
   Ban,
   Gauge,
   Info,
   RefreshCw,
   Route,
+  Split,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { api, type DataFlowEdge } from "../lib/api";
@@ -38,6 +38,7 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import { CHIP_TINT, STATUS_TONE_CLASS } from "@/components/ui/status-chip";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "../components/PageHeader";
+import { BandIcon } from "./bandIcon";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { ErrorState } from "../components/ErrorState";
@@ -76,42 +77,42 @@ export function DataFlow({
     DATA_FLOW_WINDOWS.find((w) => w.hours === windowHours)?.label ?? "";
   const stagger = useStaggerContainer();
 
+  // The mockup's band order and colours: total (teal), stopped (red), the
+  // attention figure (amber; red from 80) and the path figure (green).
   const cells: StatCell[] = [
     {
       key: "events",
-      icon: <ArrowLeftRight aria-hidden="true" />,
-      tileTone: "sky",
+      icon: <BandIcon icon={Split} tone="teal" />,
       value: totals.events,
       label: "events with labelled data",
       hint: "Every event in this window that a detector labelled, whatever the policy did with it.",
     },
     {
       key: "blocked",
-      icon: <Ban aria-hidden="true" />,
-      tileTone: "orange",
+      icon: <BandIcon icon={Ban} tone="danger" />,
       value: totals.blocked,
       label: `blocked · ${
         totals.events > 0
           ? Math.round((totals.blocked / totals.events) * 100)
           : 0
-      }% of events on these paths`,
-      hint: "Events a policy actually stopped on the device; events that were only logged are not counted.",
-    },
-    {
-      key: "paths",
-      icon: <Route aria-hidden="true" />,
-      tileTone: "emerald",
-      value: totals.paths,
-      label: "paths tracked",
-      hint: "Distinct label, channel and destination-kind combinations with at least one event in this window.",
+      }% of events`,
+      hint: "Events a policy actually stopped on the device, as a share of the events on these paths; events that were only logged are not counted.",
     },
     {
       key: "risk",
-      icon: <Gauge aria-hidden="true" />,
-      tileTone: totals.highestRisk >= 80 ? "orange" : "indigo",
+      icon: (
+        <BandIcon icon={Gauge} tone={totals.highestRisk >= 80 ? "danger" : "warn"} />
+      ),
       value: totals.highestRisk,
       label: "highest risk · out of 100",
       hint: "The single highest-scored event on any path in this window, not an average.",
+    },
+    {
+      key: "paths",
+      icon: <BandIcon icon={Route} tone="ok" />,
+      value: totals.paths,
+      label: "paths tracked",
+      hint: "Distinct label, channel and destination-kind combinations with at least one event in this window.",
     },
   ];
 
@@ -122,17 +123,24 @@ export function DataFlow({
       <motion.div variants={StaggerChildVariants}>
         <PageHeader
           title="Data flow"
-          description="Where labelled data actually moved: from label, through a channel, to the kind of destination, across every event rather than one incident."
+          description="Where labelled data moved: from label, through a channel, to the kind of destination, across every event."
           actions={
-            <>
+            // One row that never wraps: the window choice, then Refresh as
+            // an icon button in the mockup's Export slot.
+            <div className="flex shrink-0 items-center gap-2">
               <WindowControl value={windowHours} onChange={setWindowHours} />
               <InfoTooltip text="Asks the server for this window's flows again; nothing else changes.">
-                <Button intent="refresh" size="sm" onClick={flow.reload}>
+                <Button
+                  variant="outline"
+                  intent="refresh"
+                  size="icon"
+                  aria-label="Refresh"
+                  onClick={flow.reload}
+                >
                   <RefreshCw aria-hidden="true" />
-                  Refresh
                 </Button>
               </InfoTooltip>
-            </>
+            </div>
           }
         />
       </motion.div>
@@ -193,7 +201,7 @@ function WindowControl({
     <div
       role="tablist"
       aria-label="Time window"
-      className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-[3px]"
+      className="inline-flex items-center gap-0.5 rounded-md border border-border bg-muted p-[3px]"
     >
       {DATA_FLOW_WINDOWS.map((w) => {
         const on = w.hours === value;
@@ -206,9 +214,9 @@ function WindowControl({
             aria-label={w.label}
             onClick={() => onChange(w.hours)}
             className={cn(
-              "rounded-md px-2.5 py-1 text-xs whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              "h-7 rounded-[6px] px-3 text-[13px] whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
               on
-                ? "bg-gradient-to-b from-primary to-primary-hover font-semibold text-primary-foreground dark:from-primary-hover dark:to-primary"
+                ? "bg-gradient-to-b from-primary to-primary-hover font-semibold text-primary-foreground shadow-[0_1px_3px_color-mix(in_srgb,var(--primary)_40%,transparent)] dark:from-primary-hover dark:to-primary"
                 : "font-medium text-foreground-secondary hover:bg-primary/10 hover:text-foreground",
             )}
           >
@@ -258,7 +266,7 @@ function FlowCard({
     const el = box.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const measure = () =>
-      setWidth(Math.max(FLOW_MIN_WIDTH, Math.floor(el.clientWidth) - 24));
+      setWidth(Math.max(FLOW_MIN_WIDTH, Math.floor(el.clientWidth) - 40));
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -277,9 +285,9 @@ function FlowCard({
       aria-labelledby="flow-title"
       className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-4">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-4 px-5 pt-5">
         <div className="min-w-0">
-          <h2 id="flow-title" className="text-[15px] font-semibold tracking-tight text-foreground">
+          <h2 id="flow-title" className="mb-0.5 text-[15px] font-semibold tracking-tight text-foreground">
             Label → channel → destination
           </h2>
           <p className="text-[13px] text-foreground-secondary">
@@ -287,7 +295,7 @@ function FlowCard({
             number of events
           </p>
         </div>
-        <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground-secondary" aria-label="Channels">
+        <ul className="m-0 flex list-none flex-wrap items-center gap-x-3.5 gap-y-1 p-0 text-xs leading-[18px] text-foreground-secondary" aria-label="Channels">
           {channels.map((c) => (
             <li key={c} className="inline-flex items-center gap-1.5">
               <span
@@ -301,7 +309,7 @@ function FlowCard({
         </ul>
       </div>
 
-      <div ref={box} className="overflow-x-auto px-3 pb-2">
+      <div ref={box} className="overflow-x-auto px-5 pb-3">
         <svg
           viewBox={`0 0 ${layout.width} ${layout.height}`}
           width={layout.width}
@@ -312,7 +320,7 @@ function FlowCard({
         >
           {(
             [
-              ["label", "LABEL", "end", COLUMN_X.label - 10],
+              ["label", "LABEL", "end", COLUMN_X.label + NODE_WIDTH],
               ["channel", "CHANNEL", "middle", COLUMN_X.channel + NODE_WIDTH / 2],
               ["destination", "DESTINATION", "start", COLUMN_X.destination],
             ] as const
@@ -320,7 +328,7 @@ function FlowCard({
             <text
               key={k}
               x={x}
-              y={16}
+              y={12}
               textAnchor={anchor}
               className="fill-muted-foreground text-[11px] font-semibold tracking-wide"
             >
@@ -435,7 +443,7 @@ function PathsTable({
         <h2 id="paths-title" className="text-base font-semibold tracking-tight text-foreground">
           Events by path
         </h2>
-        <span className="ml-auto text-[12.5px] text-foreground-secondary">
+        <span className="ml-auto text-xs text-muted-foreground">
           Label, channel and destination, {windowLabel.toLowerCase()}
         </span>
       </div>
@@ -450,7 +458,7 @@ function PathsTable({
           <div className="overflow-x-auto">
             <table className="w-full min-w-[860px] border-collapse text-sm">
               <thead>
-                <tr className="bg-head text-left font-sans text-xs font-semibold tracking-normal normal-case text-foreground-secondary [&>th]:font-sans [&>th]:tracking-normal [&>th]:normal-case">
+                <tr className="bg-head text-left font-sans text-xs font-medium tracking-normal normal-case text-muted-foreground [&>th]:font-sans [&>th]:font-medium [&>th]:tracking-normal [&>th]:normal-case">
                   <th scope="col" className="h-[42px] w-10 px-3 pl-4">#</th>
                   <th scope="col" className="h-[42px] px-3">Path</th>
                   <th scope="col" className="h-[42px] px-3">Events</th>
@@ -500,17 +508,21 @@ function PathName({ edge }: { edge: DataFlowEdge }) {
   );
 }
 
+/** The split's 20 px value chips, with the mockup's hairline in each tone. */
+const SPLIT_CHIP =
+  "h-5 min-w-7 justify-center border border-[color-mix(in_srgb,currentColor_22%,transparent)] px-1.5 tabular-nums";
+
 function OutcomeSplit({ edge }: { edge: DataFlowEdge }) {
   const escaped = edge.events - edge.blocked;
   return (
     <span className="inline-flex items-center gap-1">
       <InfoTooltip text={`Reached its destination: ${escaped.toLocaleString()}`}>
-        <span tabIndex={0} className={cn(CHIP_TINT, STATUS_TONE_CLASS.success, "h-5 min-w-7 justify-center px-1.5 tabular-nums")}>
+        <span tabIndex={0} className={cn(CHIP_TINT, STATUS_TONE_CLASS.success, SPLIT_CHIP)}>
           {escaped.toLocaleString()}
         </span>
       </InfoTooltip>
       <InfoTooltip text={`Blocked: ${edge.blocked.toLocaleString()}`}>
-        <span tabIndex={0} className={cn(CHIP_TINT, STATUS_TONE_CLASS.danger, "h-5 min-w-7 justify-center px-1.5 tabular-nums")}>
+        <span tabIndex={0} className={cn(CHIP_TINT, STATUS_TONE_CLASS.danger, SPLIT_CHIP)}>
           {edge.blocked.toLocaleString()}
         </span>
       </InfoTooltip>
