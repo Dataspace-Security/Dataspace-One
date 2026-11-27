@@ -172,6 +172,47 @@ describe("Destinations", () => {
     expect(puts()[0].domains).toEqual(["mail.google.com"]);
   });
 
+  it("says truthfully which host goes and that the rest stay, naming the enabled policies", async () => {
+    open();
+    await screen.findByRole("region", { name: "Personal webmail" });
+    await screen.findByText("1 policy");
+    await act(async () => {
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: "Actions for *.yahoo.com" }),
+        { button: 0 },
+      );
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Remove/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain(
+      "1 policy names this list (1 enabled); from the next publish it stops matching *.yahoo.com, and the list's other websites stay as they are.",
+    );
+  });
+
+  it("refuses to remove a list's last website (delete the list instead)", async () => {
+    m.request.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === "/api/v1/destination-groups" && !init?.method)
+        return Promise.resolve({ groups: [{ ...webmail, domains: ["mail.google.com"] }] });
+      return Promise.resolve({});
+    });
+    open();
+    await screen.findByRole("region", { name: "Personal webmail" });
+    await act(async () => {
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: "Actions for mail.google.com" }),
+        { button: 0 },
+      );
+    });
+    const item = await screen.findByRole("menuitem", { name: /Last website/ });
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    expect(item.getAttribute("title")).toBe(
+      "A list needs at least one website; delete the list instead.",
+    );
+    fireEvent.click(item);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(puts()).toHaveLength(0);
+  });
+
   it("names the enabled policies in the delete confirm, then deletes", async () => {
     open();
     await screen.findByRole("region", { name: "Personal webmail" });
