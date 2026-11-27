@@ -9,6 +9,7 @@ import {
   MoreHorizontal,
   Search,
   Timer,
+  TimerOff,
   UserRoundSearch,
 } from "lucide-react";
 import { api, type ApprovalRequest, type SessionInfo } from "../lib/api";
@@ -484,15 +485,23 @@ export function Approvals({
             label: "median time to decide",
             hint: "The middle of the time between asking and deciding, over this week's decided rows.",
           },
+          {
+            key: "expired",
+            icon: <TimerOff size={16} />,
+            tileTone: "indigo",
+            valueLabel: "—",
+            label: "auto-expired this week",
+            hint: "Requests don't expire on their own yet; each one waits until someone decides it.",
+          },
         ]}
         loading={!approvals.data && !decided.data}
       />
 
       {/* The toolbar: which list, narrowed by person or file, by policy, by
           channel, over which window. */}
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="-mb-2 flex flex-wrap items-center gap-2">
         <div
-          className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-card p-[3px] shadow-sm"
+          className="inline-flex items-center gap-0.5 rounded-[8px] border border-border bg-muted p-[3px]"
           role="tablist"
           aria-label="Request status"
         >
@@ -509,7 +518,7 @@ export function Approvals({
               role="tab"
               aria-selected={status === id}
               className={cn(
-                "inline-flex h-[30px] items-center gap-1.5 rounded-md px-3 text-[13px] font-medium text-foreground-secondary transition-colors hover:bg-muted hover:text-foreground",
+                "inline-flex h-7 items-center gap-1.5 rounded-[6px] px-3 text-[13px] font-medium text-foreground-secondary transition-colors hover:bg-muted hover:text-foreground",
                 status === id &&
                   "bg-primary font-semibold text-primary-foreground shadow-sm hover:bg-primary hover:text-primary-foreground",
               )}
@@ -597,7 +606,7 @@ export function Approvals({
           </select>
         </label>
         <label
-          className="ml-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-[12.5px] text-foreground [&>select]:cursor-pointer [&>select]:border-0 [&>select]:bg-transparent [&>select]:text-[12.5px]"
+          className="ml-auto inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[7px] border border-border px-2 text-xs font-medium text-foreground-secondary [&>select]:cursor-pointer [&>select]:border-0 [&>select]:bg-transparent [&>select]:text-xs [&>select]:font-medium [&>select]:text-foreground-secondary"
           title="The window the decided history, the counts and the export cover."
         >
           <CalendarDays size={14} aria-hidden="true" className="text-muted-foreground" />
@@ -1052,7 +1061,7 @@ function DecidedCard({
       ) : (
         <>
           <div className="overflow-x-auto">
-            <table className="table-cards rq-table">
+            <table className="table-cards rq-table min-[900px]:[&_th]:!h-[42px] min-[900px]:[&_th]:!px-3 min-[900px]:[&_th]:!py-0 min-[900px]:[&_th]:!font-medium min-[900px]:[&_th]:!text-muted-foreground min-[900px]:[&_th_button]:!font-medium">
               <thead>
                 <tr>
                   <th
@@ -1074,8 +1083,8 @@ function DecidedCard({
                     </button>
                   </th>
                   <th scope="col">Person</th>
-                  <th scope="col">Kind</th>
                   <th scope="col">Request</th>
+                  <th scope="col">Kind</th>
                   <th scope="col">Outcome</th>
                   <th scope="col">By</th>
                   <th
@@ -1113,7 +1122,7 @@ function DecidedCard({
                   >
                     <td
                       data-label="Decided"
-                      className="muted"
+                      className="muted whitespace-nowrap"
                       title={
                         request.decided_at
                           ? absoluteTime(request.decided_at)
@@ -1127,7 +1136,6 @@ function DecidedCard({
                     <td data-label="Person">
                       <PersonCell request={request} showKind={false} />
                     </td>
-                    <td data-label="Kind">{kindLabel(request)}</td>
                     <td data-label="Request" data-wide title={request.message}>
                       <span
                         className="mr-1 inline-flex align-[-2px]"
@@ -1145,6 +1153,7 @@ function DecidedCard({
                         : shortText(request.message, 60)}
                       <ExceptionDetail request={request} full={full} />
                     </td>
+                    <td data-label="Kind">{kindLabel(request)}</td>
                     <td data-label="Outcome">
                       <StatusChip
                         tone={request.status === "approved" ? "success" : "danger"}
@@ -1181,14 +1190,14 @@ function DecidedCard({
               </tbody>
             </table>
           </div>
-          <div className="rq-foot">
-            <span>
-              Showing {rows.length} of {total}
-            </span>
-          </div>
         </>
       )}
       </div>
+      {!loading && !(error && !hasData) && total > 0 ? (
+        <div className="px-1 text-[13px] text-muted-foreground tabular-nums">
+          Showing {rows.length} of {total}
+        </div>
+      ) : null}
     </section>
   );
 }
