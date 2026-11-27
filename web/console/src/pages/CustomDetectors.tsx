@@ -494,7 +494,7 @@ export function CustomDetectors({
                       Updated
                     </th>
                     {isAdmin ? (
-                      <th scope="col" className="w-11">
+                      <th scope="col" className={`${TH} w-11`}>
                         <span className="sr-only">Actions</span>
                       </th>
                     ) : null}

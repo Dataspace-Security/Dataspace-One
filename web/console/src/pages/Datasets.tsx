@@ -311,7 +311,7 @@ export function Datasets({
                         Updated
                       </th>
                       {isAdmin ? (
-                        <th scope="col" className="w-11">
+                        <th scope="col" className={`${TH} w-11`}>
                           <span className="sr-only">Actions</span>
                         </th>
                       ) : null}
@@ -322,7 +322,11 @@ export function Datasets({
                       <tr key={d.id} className={TR}>
                         <td className={TD}>
                           <div className="flex items-center gap-2.5">
-                            <IconTile tone="orange" size="sm">
+                            <IconTile
+                              tone="orange"
+                              size="sm"
+                              className="size-8 rounded-[9px]"
+                            >
                               <Database aria-hidden="true" />
                             </IconTile>
                             <code className="font-mono text-[12.5px] text-foreground">
