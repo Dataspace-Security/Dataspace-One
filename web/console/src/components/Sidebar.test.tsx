@@ -237,3 +237,17 @@ describe("the footer's Posture card", () => {
     expect(await screen.findByText("no data yet")).toBeTruthy();
   });
 });
+
+describe("the Incidents badge", () => {
+  it("counts open incidents as Overview does: new plus investigating", async () => {
+    vi.spyOn(api, "summary").mockResolvedValue({
+      incidents_open: 1,
+      incidents_investigating: 3,
+    } as never);
+    renderAt("/");
+    const row = screen.getByRole("link", { name: /Incidents/ });
+    await vi.waitFor(() =>
+      expect(row.querySelector(".nav-count")?.textContent).toBe("4"),
+    );
+  });
+});
