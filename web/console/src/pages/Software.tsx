@@ -26,6 +26,7 @@ import { ErrorState } from "../components/ErrorState";
 import { IconTile } from "@/components/ui/icon-tile";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { csvCell } from "../lib/csv";
 
 /**
  * Fleet visibility's first slice: what is actually installed, and on which
@@ -100,8 +101,6 @@ function aggregateApps(rows: SoftwareRow[]): AppAgg[] {
 /** The CSV the Export action downloads: every app, version and device row. */
 function inventoryCsv(rows: SoftwareRow[]): string {
   const head = ["app", "version", "publisher", "device", "first_seen", "last_seen"];
-  const q = (s: string) =>
-    /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   const lines = rows.map((r) =>
     [
       r.name,
@@ -110,7 +109,8 @@ function inventoryCsv(rows: SoftwareRow[]): string {
       r.hostname || r.device_id,
       r.first_seen,
       r.last_seen,
-    ].map(q),
+    // App and publisher come from the devices' scans: the shared guard.
+    ].map(csvCell),
   );
   return [head.join(","), ...lines.map((l) => l.join(","))].join("\n");
 }

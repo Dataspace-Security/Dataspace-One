@@ -61,6 +61,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { toCsv } from "../lib/csv";
 
 /**
  * Exception requests: two kinds of request in one queue.
@@ -344,10 +345,10 @@ export function Approvals({
               3_600_000
             ).toFixed(1)
           : "",
-      ]
-        .map((c) => `"${String(c).replaceAll('"', '""')}"`)
-        .join(",");
-    const csv = [head.join(","), ...rows_.map(line)].join("\n");
+      ];
+    // Every cell through the shared guard (lib/csv): Message, Note, Person
+    // and By are free text and must never read as a spreadsheet formula.
+    const csv = toCsv(head, rows_.map(line));
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     const a = document.createElement("a");
     a.href = url;
