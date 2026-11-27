@@ -129,4 +129,19 @@ describe("Break-glass", () => {
       await screen.findByText("the database is not reachable"),
     ).toBeTruthy();
   });
+
+  it("names everyone the server alerts: active owners and admins, not suspended owners", async () => {
+    m.breakGlass.mockResolvedValue([]);
+    m.members.mockResolvedValue([
+      { id: "1", email: "olga@acme.in", role: "owner", disabled: false },
+      { id: "2", email: "adam@acme.in", role: "admin", disabled: false },
+      { id: "3", email: "sam@acme.in", role: "owner", disabled: true },
+      { id: "4", email: "ana@acme.in", role: "analyst", disabled: false },
+    ] as never);
+    page("analyst");
+    expect(await screen.findByText(/olga · Owner/)).toBeTruthy();
+    expect(screen.getByText(/adam · Admin/)).toBeTruthy();
+    expect(screen.queryByText(/sam ·/)).toBeNull();
+    expect(screen.queryByText(/ana ·/)).toBeNull();
+  });
 });
