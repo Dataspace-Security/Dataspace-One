@@ -29,6 +29,7 @@ import {
   OS_CHOICES,
   isSingleUse,
   parseAgentSums,
+  sumsListMsi,
   tokenStatus,
   type OsId,
 } from "../lib/agentInstall";
@@ -86,7 +87,9 @@ export function Enrollment({
   // the page's historical wording.
   const methods = useAsync(() => api.authMethods(), []);
   const agentDistributionEnabled = methods.data?.agent_distribution_enabled;
-  const availability = useAgentAvailability(agentDistributionEnabled === true);
+  const { availability, msiHosted } = useAgentAvailability(
+    agentDistributionEnabled === true,
+  );
 
   const [params, setParams] = useSearchParams();
   const mode: AddMode = params.get("mode") === "fleet" ? "fleet" : "one";
@@ -174,6 +177,7 @@ export function Enrollment({
           reloadGroups={groups.reload}
           groupName={groupName}
           agentDistributionEnabled={agentDistributionEnabled}
+          msiHosted={msiHosted}
           labelRef={labelRef}
           onCreated={onMinted}
         />
@@ -268,8 +272,13 @@ function AddDevicesStatBand({
  * when downloads are off or the list cannot be read: then no system is marked
  * unavailable, because "unknown" is not "missing".
  */
-function useAgentAvailability(enabled: boolean): Record<OsId, string[]> | undefined {
+function useAgentAvailability(enabled: boolean): {
+  availability?: Record<OsId, string[]>;
+  /** The list names the Windows MSI; false until it is read and does. */
+  msiHosted: boolean;
+} {
   const [sums, setSums] = useState<Record<OsId, string[]> | undefined>();
+  const [msi, setMsi] = useState(false);
   useEffect(() => {
     if (!enabled || typeof fetch === "undefined") return;
     let cancelled = false;
@@ -278,14 +287,18 @@ function useAgentAvailability(enabled: boolean): Record<OsId, string[]> | undefi
       .then((text) => {
         const parsed = parseAgentSums(text);
         const any = Object.values(parsed).some((a) => a.length > 0);
-        if (!cancelled && any) setSums(parsed);
+        if (cancelled) return;
+        if (any) setSums(parsed);
+        setMsi(sumsListMsi(text));
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [enabled]);
-  return enabled ? sums : undefined;
+  return enabled
+    ? { availability: sums, msiHosted: msi }
+    : { availability: undefined, msiHosted: false };
 }
 
 /** A label with a one-sentence explanation behind an info button. */
@@ -320,6 +333,7 @@ function FleetToken({
   reloadGroups,
   groupName,
   agentDistributionEnabled,
+  msiHosted,
   labelRef,
   onCreated,
 }: {
@@ -328,6 +342,8 @@ function FleetToken({
   reloadGroups: () => void;
   groupName: (id?: string) => string | undefined;
   agentDistributionEnabled?: boolean;
+  /** This server's agent list names the Windows MSI. */
+  msiHosted: boolean;
   labelRef: RefObject<HTMLInputElement | null>;
   onCreated: () => void;
 }) {
@@ -510,6 +526,7 @@ function FleetToken({
             token={created}
             groupName={groupName(created.device_group_id)}
             agentDistributionEnabled={agentDistributionEnabled}
+            msiHosted={msiHosted}
           />
         </section>
       ) : null}

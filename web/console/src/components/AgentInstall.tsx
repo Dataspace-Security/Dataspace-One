@@ -216,12 +216,16 @@ export function FleetInstall({
   token,
   groupName,
   agentDistributionEnabled,
+  msiHosted = false,
 }: {
   token: CreatedToken;
   groupName?: string;
   agentDistributionEnabled?: boolean;
+  /** This server's SHA256SUMS lists the Windows MSI (see sumsListMsi). */
+  msiHosted?: boolean;
 }) {
-  const recipes = agentDistributionEnabled === false ? [] : fleetRecipes(token);
+  const recipes =
+    agentDistributionEnabled === false ? [] : fleetRecipes(token, { msiHosted });
   if (recipes.length === 0) {
     return (
       <AgentInstall
@@ -246,6 +250,11 @@ export function FleetInstall({
       </div>
       {recipes.map((r) => (
         <TabsContent key={r.id} value={r.id} className="flex min-w-0 flex-col gap-2">
+          {r.note ? (
+            <p role="note" className="m-0 rounded-[10px] border border-tone-warning-dot/40 bg-tone-warning-bg px-3 py-2 text-xs text-tone-warning-fg">
+              {r.note}
+            </p>
+          ) : null}
           <CodeBlock code={r.code} label={`${r.label} command`} />
           <p className="m-0 text-xs text-muted-foreground">
             {r.howTo[0]}
