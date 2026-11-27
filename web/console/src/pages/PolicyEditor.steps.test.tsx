@@ -212,6 +212,23 @@ describe("the three-step editor", () => {
     expect(policyApi.setEnabled).toHaveBeenCalledWith("new-id", true);
   });
 
+  it("brings a failed create's message into view from the sticky footer", async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+      scrolled.push(this);
+    });
+    vi.mocked(policyApi.create).mockRejectedValueOnce(new Error("name already in use"));
+    render(
+      <PolicyEditor initial={templateState()} onSaved={() => {}} onCancel={() => {}} />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create policy in Simulate" }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("name already in use");
+    await waitFor(() => expect(scrolled).toContain(alert));
+  });
+
   it("creates an Enforce policy in one call, as asked", async () => {
     const onSaved = vi.fn();
     const state = templateState();
