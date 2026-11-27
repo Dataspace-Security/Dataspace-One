@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Pencil, Plus } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Check, ChevronDown, Pencil, Plus } from "lucide-react";
 import { api, type RbacRole, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import {
@@ -9,17 +9,35 @@ import {
   roleNameProblem,
 } from "../lib/rbac";
 import { useAsync } from "../lib/useAsync";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
-import {
-  Chip,
-  ConfirmButton,
-  EmptyState,
-  Loading,
-  Notice,
-  PageHead,
-} from "../components/ui";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { StatusChip } from "@/components/ui/status-chip";
+import { Chip, ConfirmButton, Notice } from "../components/ui";
+import { PageHeader } from "../components/PageHeader";
+import { EmptyState } from "../components/EmptyState";
+import { ErrorState } from "../components/ErrorState";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { InfoTooltip } from "../components/InfoTooltip";
+
+const CARD = "rounded-lg border border-border bg-card shadow-sm";
+const LABEL = "mb-1 block text-[12.5px] font-medium text-foreground-secondary";
+
+function CardTitle({ children }: { children: ReactNode }) {
+  return (
+    <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+      {children}
+    </h2>
+  );
+}
+
+/** A group heading inside a card (the old "eyebrow"). */
+function Eyebrow({ children }: { children: ReactNode }) {
+  return (
+    <h3 className="mb-1.5 text-[11px] font-semibold tracking-wide text-foreground-secondary uppercase">
+      {children}
+    </h3>
+  );
+}
 
 type Message = { tone: "success" | "warning" | "error"; text: string };
 
@@ -61,26 +79,26 @@ export function Roles({
   const [rolesVersion, setRolesVersion] = useState(0);
 
   return (
-    <>
-      <PageHead
+    <div className="flex flex-col gap-5">
+      <PageHeader
         title="Roles"
-        subtitle="Custom roles add permissions to the four built-in roles; they can never take them away."
+        description="Custom roles add permissions to the four built-in roles; they can never take them away."
       />
 
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
 
       {!canEdit ? (
         <Notice tone="warning">
-          Only a role holding <span className="mono">rbac.manage</span> (owners)
-          changes roles and assignments.{" "}
+          Only a role holding <span className="font-mono">rbac.manage</span>{" "}
+          (owners) changes roles and assignments.{" "}
           {canRead
             ? "You can read them."
             : "Custom roles are visible to owners and admins."}
         </Notice>
       ) : null}
 
-      <div className="split-layout">
-        <div className="split-main">
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
+        <div className="flex min-w-0 flex-col gap-5">
           <RolesCard
             canEdit={canEdit}
             canRead={canRead}
@@ -105,7 +123,7 @@ export function Roles({
 
         <MatrixCard onUnauthenticated={onUnauthenticated} />
       </div>
-    </>
+    </div>
   );
 }
 
@@ -116,27 +134,45 @@ function MatrixCard({ onUnauthenticated }: { onUnauthenticated: () => void }) {
     onUnauthenticated,
   });
 
-  if (perms.loading && !perms.data) return <Loading />;
-  if (perms.error) return <Notice>{perms.error}</Notice>;
+  if (perms.loading && !perms.data)
+    return <BlockSkeleton label="Loading the built-in roles" rows={6} />;
+  if (perms.error)
+    return (
+      <section className={CARD}>
+        <ErrorState
+          what="the built-in roles"
+          hint={perms.error}
+          onRetry={perms.reload}
+          retrying={perms.loading}
+        />
+      </section>
+    );
 
   const builtIn = perms.data?.built_in ?? {};
 
   return (
-    <aside className="split-aside">
-      <section className="card">
-        <h2 className="card-title">What each built-in role holds</h2>
-        <p className="tile-note" style={{ marginTop: -6 }}>
+    <aside className="min-w-0">
+      <section className={`${CARD} p-4`}>
+        <CardTitle>What each built-in role holds</CardTitle>
+        <p className="mt-1 text-[12.5px] text-foreground-secondary">
           Straight from the catalogue; a custom role only adds to one of these,
           never subtracts.
         </p>
-        <table className="role-matrix">
+        <table className="mt-3 w-full table-fixed border-collapse text-[13px] [&_td]:px-2 [&_td]:py-2 [&_th]:px-2 [&_th]:font-sans [&_th]:text-xs [&_th]:font-semibold [&_th]:tracking-normal [&_th]:normal-case">
           <thead>
-            <tr>
-              <th>Permission</th>
+            <tr className="bg-head text-xs text-foreground-secondary">
+              <th scope="col" className="h-9 text-left font-semibold">
+                Permission
+              </th>
               {/* The four columns under 400px: the Members matrix's own
                   shortened heads, so the table fits its column. */}
               {BUILTIN_RANK.map((r) => (
-                <th key={r} title={r}>
+                <th
+                  key={r}
+                  scope="col"
+                  title={r}
+                  className="h-9 w-11 text-center font-semibold"
+                >
                   {r === "owner"
                     ? "Own"
                     : r === "admin"
@@ -151,23 +187,35 @@ function MatrixCard({ onUnauthenticated }: { onUnauthenticated: () => void }) {
           <tbody>
             {(perms.data?.permissions ?? []).map((p) => (
               <tr key={p.name}>
-                <td>
-                  <span className="mono">{p.name}</span>
-                  <div className="muted tile-note" style={{ margin: 0 }}>
+                <td className="min-w-0">
+                  <span className="block font-mono break-words text-foreground">
+                    {p.name}
+                  </span>
+                  <div className="text-[12px] text-foreground-secondary">
                     {p.description}
                   </div>
                 </td>
                 {BUILTIN_RANK.map((r) => (
                   <td
                     key={r}
-                    className={
-                      (builtIn[r] ?? []).includes(p.name) ? "yes" : "no"
-                    }
+                    className="text-center"
                     aria-label={
                       (builtIn[r] ?? []).includes(p.name) ? "yes" : "no"
                     }
                   >
-                    {(builtIn[r] ?? []).includes(p.name) ? "●" : "—"}
+                    {(builtIn[r] ?? []).includes(p.name) ? (
+                      <Check
+                        className="mx-auto size-4 text-tone-success-dot"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="text-foreground-secondary/60"
+                      >
+                        —
+                      </span>
+                    )}
                   </td>
                 ))}
               </tr>
@@ -243,23 +291,27 @@ function RolesCard({
   const rows = roles.data ?? [];
 
   return (
-    <section className="card">
-      <div className="hooks-head">
-        <h2 className="card-title">Custom roles</h2>
+    <section className={CARD}>
+      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <CardTitle>Custom roles</CardTitle>
         {canEdit ? (
-          <button
-            type="button"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-            aria-expanded={creating}
-            onClick={() => setCreating((v) => !v)}
-          >
-            <Plus size={14} aria-hidden="true" /> New role
-          </button>
+          <InfoTooltip text="Opens the form for a new custom role; nothing is saved until you create it.">
+            <Button
+              type="button"
+              intent="approve"
+              size="sm"
+              aria-expanded={creating}
+              onClick={() => setCreating((v) => !v)}
+            >
+              <Plus aria-hidden="true" /> New role
+            </Button>
+          </InfoTooltip>
         ) : null}
       </div>
 
       {creating ? (
         <RoleForm
+          className="border-b border-border"
           existing={rows}
           busy={busy}
           setBusy={setBusy}
@@ -274,59 +326,78 @@ function RolesCard({
       ) : null}
 
       {!canRead ? (
-        <EmptyState>
-          Custom roles are visible to owners and admins. The permissions each
-          built-in role holds are listed alongside.
-        </EmptyState>
+        <EmptyState
+          title="Custom roles are visible to owners and admins."
+          hint="The permissions each built-in role holds are listed alongside."
+        />
       ) : roles.loading && !roles.data ? (
-        <Loading />
+        <BlockSkeleton
+          label="Loading custom roles"
+          className="rounded-none border-0 shadow-none"
+        />
       ) : roles.error ? (
-        <Notice>{roles.error}</Notice>
+        <ErrorState
+          what="custom roles"
+          hint={roles.error}
+          onRetry={roles.reload}
+          retrying={roles.loading}
+        />
       ) : rows.length === 0 ? (
-        <EmptyState>
-          No custom roles yet. The four built-in roles carry the whole console;
-          a custom role is how one grants exactly one more permission.
-        </EmptyState>
+        <EmptyState
+          title="No custom roles yet."
+          hint="The four built-in roles carry the whole console; a custom role is how one grants exactly one more permission."
+        />
       ) : (
-        rows.map((role) => (
-          <div className="hooks-row" key={role.name}>
-            <div style={{ minWidth: 0, flexGrow: 1 }}>
-              <span className="hooks-url" style={{ display: "block" }}>
-                {role.name}
-              </span>
-              <span className="hooks-summary" style={{ display: "block" }}>
-                {role.description || "no description"} · {permissionCount(role)}{" "}
-                · changed{" "}
-                <span title={absoluteTime(role.updated_at)}>
-                  {relativeTime(role.updated_at)}
+        <ul>
+          {rows.map((role) => (
+            <li
+              className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 first:border-t-0"
+              key={role.name}
+            >
+              <div className="min-w-0 flex-1">
+                <span className="block font-mono text-sm font-semibold text-foreground">
+                  {role.name}
                 </span>
-              </span>
-            </div>
-            {canEdit ? (
-              <div className="hooks-actions">
-                <button
-                  type="button"
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                  disabled={busy !== undefined}
-                  onClick={() => setEditing(role)}
-                >
-                  <Pencil size={14} aria-hidden="true" /> Edit
-                </button>
-                <ConfirmButton
-                  className={buttonVariants({ variant: "destructive", size: "sm" })}
-                  disabled={busy !== undefined}
-                  label="Delete"
-                  armedLabel="Confirm delete"
-                  onConfirm={() => void remove(role)}
-                />
+                <span className="block text-[12.5px] text-foreground-secondary">
+                  {role.description || "no description"} ·{" "}
+                  {permissionCount(role)} · changed{" "}
+                  <span title={absoluteTime(role.updated_at)}>
+                    {relativeTime(role.updated_at)}
+                  </span>
+                </span>
               </div>
-            ) : null}
-          </div>
-        ))
+              {canEdit ? (
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    intent="configure"
+                    size="sm"
+                    disabled={busy !== undefined}
+                    onClick={() => setEditing(role)}
+                  >
+                    <Pencil aria-hidden="true" /> Edit
+                  </Button>
+                  <ConfirmButton
+                    className={buttonVariants({
+                      variant: "outline",
+                      size: "sm",
+                      intent: "danger",
+                    })}
+                    disabled={busy !== undefined}
+                    label="Delete"
+                    armedLabel="Confirm delete"
+                    onConfirm={() => void remove(role)}
+                  />
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
       )}
 
       {editing ? (
         <RoleForm
+          className="border-t border-border"
           role={editing}
           busy={busy}
           setBusy={setBusy}
@@ -348,6 +419,7 @@ function RolesCard({
  * whole of the grant: pick what the role holds, and the server keeps it.
  */
 function RoleForm({
+  className,
   role,
   existing = [],
   busy,
@@ -356,6 +428,7 @@ function RoleForm({
   onCancel,
   onUnauthenticated,
 }: {
+  className?: string;
   role?: RbacRole;
   /** The roles that exist, so a taken name is said before the request. */
   existing?: readonly RbacRole[];
@@ -429,36 +502,40 @@ function RoleForm({
 
   return (
     <form
-      className="hooks-form"
-      style={{ margin: "12px 0" }}
+      className={`flex flex-col gap-3 bg-head/50 px-4 py-4 ${className ?? ""}`}
       onSubmit={(e) => {
         e.preventDefault();
         if (canSave) void save();
       }}
     >
-      {role ? null : (
-        <div className="field" style={{ margin: "0 0 10px" }}>
-          <label htmlFor="role-name">Name</label>
+      {role ? (
+        <h3 className="text-sm font-semibold text-foreground">
+          Edit <span className="font-mono">{role.name}</span>
+        </h3>
+      ) : (
+        <div>
+          <label htmlFor="role-name" className={LABEL}>
+            Name
+          </label>
           <Input
             id="role-name"
-            className="input mono"
+            className="font-mono"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="patch-reviewer"
           />
           {problem ? (
-            <span
-              className="tile-note attention"
-              style={{ display: "block", margin: "4px 0 0" }}
-            >
+            <span className="mt-1 block text-[12.5px] text-tone-warning-fg">
               {problem}
             </span>
           ) : null}
         </div>
       )}
 
-      <div className="field" style={{ margin: "0 0 10px" }}>
-        <label htmlFor="role-description">Description</label>
+      <div>
+        <label htmlFor="role-description" className={LABEL}>
+          Description
+        </label>
         <Input
           id="role-description"
           value={description}
@@ -468,9 +545,9 @@ function RoleForm({
       </div>
 
       {groups.map((g) => (
-        <div key={g.group} style={{ margin: "8px 0" }}>
-          <h3 className="eyebrow">{g.group}</h3>
-          <div className="chips">
+        <div key={g.group}>
+          <Eyebrow>{g.group}</Eyebrow>
+          <div className="flex flex-wrap gap-1.5">
             {g.permissions.map((p) => (
               <Chip
                 key={p.name}
@@ -487,25 +564,23 @@ function RoleForm({
 
       {refusal ? <Notice>{refusal}</Notice> : null}
 
-      <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-        <button
-          type="submit"
-          className={buttonVariants({ variant: "default" })}
-          disabled={!canSave}
-        >
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" disabled={!canSave}>
           {busy ? "Saving…" : role ? "Save" : "Create role"}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className={buttonVariants({ variant: "outline" })}
+          size="sm"
+          intent="neutral"
+          variant="outline"
           onClick={onCancel}
           disabled={busy !== undefined}
         >
           Cancel
-        </button>
+        </Button>
       </div>
 
-      <p className="tile-note" style={{ margin: "8px 0 0" }}>
+      <p className="text-[12.5px] text-foreground-secondary">
         A role needs at least one permission, and you may only grant permissions
         you hold yourself — the server names the one that stops you.
       </p>
@@ -593,114 +668,119 @@ function AssignmentCard({
   const d = detail.data;
 
   return (
-    <section className="card" style={{ marginTop: 16 }}>
-      <h2 className="card-title">Assign custom roles</h2>
+    <section className={`${CARD} flex flex-col gap-3 p-4`}>
+      <CardTitle>Assign custom roles</CardTitle>
 
-      <div className="field" style={{ margin: "10px 0" }}>
-        <label htmlFor="assign-user">Member</label>
-        <select
-          id="assign-user"
-          className="select"
-          value={userId}
-          onChange={(e) => {
-            setUserId(e.target.value);
-            setDraft(new Set());
-            setError(undefined);
-            onMessage(undefined);
-          }}
-        >
-          <option value="">Choose a member…</option>
-          {(users.data ?? []).map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.display_name ? `${u.display_name} · ${u.email}` : u.email} —{" "}
-              {u.role}
-            </option>
-          ))}
-        </select>
+      <div>
+        <label htmlFor="assign-user" className={LABEL}>
+          Member
+        </label>
+        <span className="relative flex max-w-md">
+          <select
+            id="assign-user"
+            className="h-[38px] w-full appearance-none rounded-[9px] border border-input bg-card pr-8 pl-3 text-[13.5px] text-foreground"
+            value={userId}
+            onChange={(e) => {
+              setUserId(e.target.value);
+              setDraft(new Set());
+              setError(undefined);
+              onMessage(undefined);
+            }}
+          >
+            <option value="">Choose a member…</option>
+            {(users.data ?? []).map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.display_name ? `${u.display_name} · ${u.email}` : u.email} —{" "}
+                {u.role}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-foreground-secondary"
+          />
+        </span>
       </div>
 
-      {detail.loading && userId ? <Loading /> : null}
+      {detail.loading && userId ? (
+        <BlockSkeleton label="Loading their roles" rows={2} size="sm" />
+      ) : null}
       {detail.error ? <Notice>{detail.error}</Notice> : null}
       {error ? <Notice tone="warning">{error}</Notice> : null}
 
       {d ? (
         <>
-          <div
-            style={{
-              margin: "10px 0",
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 4,
-            }}
-          >
-            <Badge
-              className="badge"
-              data-tone="neutral"
+          <div className="flex flex-wrap gap-1.5">
+            <StatusChip
+              variant="tint"
+              tone="neutral"
               title="The role from the Members page; a custom role only adds to it."
             >
-              <span className="badge-dot" aria-hidden="true" />
               built-in: {d.built_in}
-            </Badge>
+            </StatusChip>
             {d.group_roles.length ? (
-              <Badge
-                className="badge"
-                data-tone="info"
+              <StatusChip
+                variant="tint"
+                tone="info"
                 title="Added by the groups this person is in (see SCIM groups); not changed here."
               >
-                <span className="badge-dot" aria-hidden="true" />
                 via groups: {d.group_roles.join(", ")}
-              </Badge>
+              </StatusChip>
             ) : null}
           </div>
 
-          <h3 className="eyebrow">Custom roles</h3>
-          {rows.length === 0 ? (
-            <p className="tile-note">
-              No custom roles exist yet; create one above.
-            </p>
-          ) : (
-            <div className="chips">
-              {rows.map((r) => (
-                <Chip
-                  key={r.name}
-                  on={picked.has(r.name)}
-                  onClick={() => canEdit && toggle(r.name)}
-                  title={
-                    canEdit
-                      ? `${r.description || "no description"} · ${permissionCount(r)}`
-                      : "Read-only"
-                  }
-                >
-                  {r.name}
-                </Chip>
-              ))}
-            </div>
-          )}
+          <div>
+            <Eyebrow>Custom roles</Eyebrow>
+            {rows.length === 0 ? (
+              <p className="text-[13px] text-foreground-secondary">
+                No custom roles exist yet; create one above.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {rows.map((r) => (
+                  <Chip
+                    key={r.name}
+                    on={picked.has(r.name)}
+                    onClick={() => canEdit && toggle(r.name)}
+                    title={
+                      canEdit
+                        ? `${r.description || "no description"} · ${permissionCount(r)}`
+                        : "Read-only"
+                    }
+                  >
+                    {r.name}
+                  </Chip>
+                ))}
+              </div>
+            )}
+          </div>
 
           {canEdit ? (
-            <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-              <button
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
                 type="button"
-                className={buttonVariants({ variant: "default", size: "sm" })}
+                size="sm"
                 disabled={busy !== undefined}
                 onClick={() => void save()}
               >
                 {busy === "assign:" + user?.id ? "Saving…" : "Save assignment"}
-              </button>
-              <span className="tile-note" style={{ alignSelf: "center" }}>
+              </Button>
+              <span className="text-[12.5px] text-foreground-secondary">
                 Replaces the member's direct assignment; group-added roles are
                 untouched.
               </span>
             </div>
           ) : (
-            <p className="tile-note">
-              Read-only: <span className="mono">rbac.manage</span> is needed to
-              change an assignment.
+            <p className="text-[12.5px] text-foreground-secondary">
+              Read-only: <span className="font-mono">rbac.manage</span> is
+              needed to change an assignment.
             </p>
           )}
         </>
       ) : userId ? (
-        <p className="tile-note">Select a member to see their roles.</p>
+        <p className="text-[13px] text-foreground-secondary">
+          Select a member to see their roles.
+        </p>
       ) : null}
     </section>
   );
