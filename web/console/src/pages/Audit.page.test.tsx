@@ -198,8 +198,13 @@ describe("Audit log on a phone", () => {
     m.auditLog.mockResolvedValue({ entries: [entry(2), entry(1)], nextBefore: undefined });
     m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 2 });
     page();
-    expect(await screen.findByRole("list", { name: "Audit entries" })).toBeTruthy();
+    const list = await screen.findByRole("list", { name: "Audit entries" });
     expect(screen.queryByRole("table")).toBeNull();
+    // No browser bullets or 40 px indent: the lists are the cards' own.
+    for (const ul of [list, ...Array.from(list.querySelectorAll("ul"))]) {
+      expect(ul.className).toMatch(/\blist-none\b/);
+      expect(ul.className).toMatch(/\bp-0\b/);
+    }
     const show = screen.getByRole("button", { name: "Show entry #2" });
     expect(show.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByText("Links to #1")).toBeNull();

@@ -682,7 +682,7 @@ function PackTable({ packs }: { packs: ReportPack[] }) {
   const phone = useMediaQuery("(max-width: 767.98px)");
   if (phone) {
     return (
-      <ul aria-label="Packs">
+      <ul aria-label="Packs" className="m-0 list-none p-0">
         {packs.map((p) => (
           <li key={p.id} className="flex flex-col gap-1 border-b border-border/60 px-4 py-3 last:border-0">
             <div className="flex items-center justify-between gap-2">
