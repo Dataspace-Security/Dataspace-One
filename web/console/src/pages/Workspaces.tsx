@@ -1,10 +1,24 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Plus } from "lucide-react";
+import {
+  Building2,
+  CircleCheck,
+  Gauge,
+  Link2,
+  Lock,
+  MonitorSmartphone,
+  Plus,
+  Siren,
+  X,
+  Check,
+} from "lucide-react";
+import { motion } from "motion/react";
 import { api, type WorkspaceRow } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
-import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
+import { cn } from "@/lib/utils";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import {
   WORKSPACE_TABS,
   enforcementBadge,
@@ -19,20 +33,20 @@ import {
   totals,
   type WorkspaceTab,
 } from "../lib/workspaces";
-import {
-  EmptyState,
-  Loading,
-  Notice,
-  PageHead,
-  Segmented,
-  StatTile,
-} from "../components/ui";
+import { Notice } from "../components/ui";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { EmptyState } from "../components/EmptyState";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+
+const CARD = "rounded-lg border border-border bg-card shadow-sm";
 
 /**
- * Every tenant the signed-in person belongs to, one row each.
+ * Every tenant the signed-in person belongs to, one card each.
  *
  * No nav item: the switcher in the top bar is how this page is reached, and
- * a person with one workspace has no reason to come here. Opening a row is a
+ * a person with one workspace has no reason to come here. Switching is a
  * real switch -- a new session in that tenant, the current one ended -- so
  * the whole app reloads afterwards rather than trying to swap state under
  * every page at once.
@@ -45,8 +59,9 @@ export function Workspaces({
   const [tab, setTab] = useState<WorkspaceTab>("all");
   const [switching, setSwitching] = useState<WorkspaceRow | null>(null);
   const [error, setError] = useState<string | undefined>();
+  const stagger = useStaggerContainer();
 
-  // Polled: the copy in the table header promises it.
+  // Polled: the copy above the cards promises it.
   const list = useAsync(() => api.workspaces(), [], {
     refreshMs: 60_000,
     onUnauthenticated,
@@ -70,18 +85,54 @@ export function Workspaces({
   const t = totals(rows);
   const counts = tabCounts(rows);
   const visible = filterByTab(rows, tab);
+  const firstLoad = list.loading && !list.data;
+
+  const cells: StatCell[] = [
+    {
+      key: "workspaces",
+      icon: <Building2 aria-hidden="true" />,
+      tileTone: "sky",
+      value: t.workspaces,
+      label: `workspaces · ${t.owned} as owner`,
+    },
+    {
+      key: "incidents",
+      icon: <Siren aria-hidden="true" />,
+      tileTone: t.overdueIncidents > 0 ? "orange" : "indigo",
+      value: t.openIncidents,
+      label: `open incidents, all · ${t.overdueIncidents} overdue`,
+    },
+    {
+      key: "devices",
+      icon: <MonitorSmartphone aria-hidden="true" />,
+      tileTone: "emerald",
+      valueLabel: t.devices.toLocaleString("en-IN"),
+      label: `devices, all · ${t.notReporting} not reporting`,
+    },
+    {
+      key: "near-cap",
+      icon: <Gauge aria-hidden="true" />,
+      tileTone: t.nearCap > 0 ? "orange" : "indigo",
+      value: t.nearCap,
+      label: "seats near cap · within 10 of the limit",
+      hint: "Workspaces within 10 seats of the plan limit, or over it.",
+    },
+  ];
 
   return (
-    <>
-      <PageHead
-        title="All workspaces"
-        subtitle="Every tenant you belong to, one row each. For partners and MSPs this is the home page; everyone else lands on Overview and reaches this from the switcher."
-        actions={
-          <Link className={buttonVariants({ variant: "default" })} to="/signup">
-            <Plus size={14} strokeWidth={2.25} /> Create a workspace
-          </Link>
-        }
-      />
+    <motion.div {...stagger} className="flex flex-col gap-5">
+      <motion.div variants={StaggerChildVariants} className="flex flex-col gap-[18px]">
+        <PageHeader
+          title="All workspaces"
+          description="Every tenant you belong to, one card each. For partners and MSPs this is the home page; everyone else lands on Overview and reaches this from the switcher."
+          actions={
+            <Link className={buttonVariants({ variant: "default" })} to="/signup">
+              <Plus aria-hidden="true" /> Create a workspace
+            </Link>
+          }
+        />
+        <StatBand cells={cells} loading={firstLoad} />
+      </motion.div>
 
       {error ? <Notice tone="error">{error}</Notice> : null}
       {list.error ? <Notice tone="error">{list.error}</Notice> : null}
@@ -91,95 +142,155 @@ export function Workspaces({
         </Notice>
       ) : null}
 
-      {list.loading && !list.data ? (
-        <Loading />
+      {firstLoad ? (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <BlockSkeleton key={i} rows={5} className="min-h-[240px]" />
+          ))}
+        </div>
       ) : (
-        <>
-          <div className="tile-row">
-            <StatTile
-              label="Workspaces"
-              value={t.workspaces}
-              note={`${t.owned} as owner`}
-            />
-            <StatTile
-              label="Open incidents, all"
-              value={t.openIncidents}
-              note={`${t.overdueIncidents} overdue`}
-              attention={t.overdueIncidents > 0}
-            />
-            <StatTile
-              label="Devices, all"
-              value={t.devices.toLocaleString("en-IN")}
-              note={`${t.notReporting} not reporting`}
-            />
-            <StatTile
-              label="Seats near cap"
-              value={t.nearCap}
-              note="within 10 of the plan limit"
-              attention={t.nearCap > 0}
-            />
+        <motion.div variants={StaggerChildVariants} className="flex min-w-0 flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div
+              role="tablist"
+              aria-label="Filter"
+              className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-[3px]"
+            >
+              {WORKSPACE_TABS.map((o) => {
+                const on = o.value === tab;
+                return (
+                  <button
+                    key={o.value}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => setTab(o.value)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                      on
+                        ? "bg-gradient-to-b from-primary to-primary-hover font-semibold text-primary-foreground dark:from-primary-hover dark:to-primary"
+                        : "font-medium text-foreground-secondary hover:bg-primary/10 hover:text-foreground",
+                    )}
+                  >
+                    {o.label}
+                    <span
+                      className={cn(
+                        "rounded-full px-1.5 text-[11px] tabular-nums",
+                        on
+                          ? "bg-primary-foreground/20"
+                          : "bg-tone-neutral-bg text-foreground-secondary",
+                      )}
+                    >
+                      {counts[o.value]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[12.5px] text-foreground-secondary sm:ml-auto">
+              Counts refresh every 60 s · {t.devices.toLocaleString("en-IN")}{" "}
+              devices across {t.workspaces} workspaces
+            </span>
           </div>
 
-          <div className="table-wrap">
-            <div className="ws-table-head">
-              <Segmented
-                kind="tabs"
-                label="Filter"
-                value={tab}
-                onChange={setTab}
-                options={WORKSPACE_TABS.map((o) => ({
-                  value: o.value,
-                  label: o.label,
-                  count: counts[o.value],
-                }))}
+          {visible.length === 0 ? (
+            <div className={CARD}>
+              <EmptyState
+                title={
+                  rows.length === 0
+                    ? "You do not belong to any workspace."
+                    : tab === "owner"
+                      ? "You own none of these workspaces."
+                      : "Nothing needs attention."
+                }
               />
-              <span className="ws-table-note">
-                Counts refresh every 60 s · {t.devices.toLocaleString("en-IN")}{" "}
-                devices across {t.workspaces} workspaces
-              </span>
             </div>
-            {visible.length === 0 ? (
-              <EmptyState>
-                {rows.length === 0
-                  ? "You do not belong to any workspace."
-                  : tab === "owner"
-                    ? "You own none of these workspaces."
-                    : "Nothing needs attention."}
-              </EmptyState>
-            ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Workspace</th>
-                    <th>Plan · seats</th>
-                    <th>Region</th>
-                    <th>Open incidents</th>
-                    <th>Fleet</th>
-                    <th>Fleet mode</th>
-                    <th>Your role</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((w) => (
-                    <WorkspaceLine
-                      key={w.id}
-                      w={w}
-                      busy={switching !== null}
-                      onOpen={() => void open(w)}
-                    />
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {visible.map((w) => (
+                <WorkspaceCard
+                  key={w.id}
+                  w={w}
+                  busy={switching !== null}
+                  onOpen={() => void open(w)}
+                />
+              ))}
+            </div>
+          )}
+        </motion.div>
       )}
-    </>
+
+      <motion.section
+        variants={StaggerChildVariants}
+        aria-label="Creating a workspace and what it shares"
+        className={cn(CARD, "grid overflow-hidden lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]")}
+      >
+        <div className="flex flex-col gap-3 p-5">
+          <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+            Create a workspace
+          </h2>
+          <p className="text-[13px] text-foreground-secondary">
+            A separate workspace for another country, a subsidiary or testing.
+            Creating one signs this browser into it, with you as its owner.
+          </p>
+          <div>
+            <Link className={buttonVariants({ variant: "default" })} to="/signup">
+              <Plus aria-hidden="true" /> Create a workspace
+            </Link>
+          </div>
+        </div>
+        <div className="flex flex-col gap-3 border-t border-border p-5 lg:border-t-0 lg:border-l">
+          <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+            What is shared between workspaces
+          </h2>
+          <p className="text-[13px] text-foreground-secondary">
+            Very little: each workspace is its own tenant with its own data.
+            This page shows only the headline counts of the ones you belong to.
+          </p>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div>
+              <h3 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
+                <Link2 aria-hidden="true" className="size-3.5 text-link" /> Shared
+              </h3>
+              <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[13px] text-foreground-secondary">
+                <SharedItem ok>
+                  Your email address: it is how this list finds you in each
+                  workspace, once you have confirmed it here with an emailed code.
+                </SharedItem>
+              </ul>
+            </div>
+            <div>
+              <h3 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
+                <Lock aria-hidden="true" className="size-3.5 text-muted-foreground" /> Not shared
+              </h3>
+              <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[13px] text-foreground-secondary">
+                <SharedItem>Your membership and role: you hold a separate one in each</SharedItem>
+                <SharedItem>Your session: switching starts a new one there and ends this one</SharedItem>
+                <SharedItem>Devices, policies, events and incidents</SharedItem>
+                <SharedItem>API keys: each belongs to one workspace and cannot switch</SharedItem>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </motion.section>
+    </motion.div>
   );
 }
 
-function WorkspaceLine({
+function SharedItem({ ok, children }: { ok?: boolean; children: React.ReactNode }) {
+  return (
+    <li className="flex items-start gap-2">
+      {ok ? (
+        <Check aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-tone-success-dot" />
+      ) : (
+        <X aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+      )}
+      <span>{children}</span>
+    </li>
+  );
+}
+
+function WorkspaceCard({
   w,
   busy,
   onOpen,
@@ -192,69 +303,100 @@ function WorkspaceLine({
   const enf = enforcementBadge(w);
   const pct = seatPercent(w);
   const plan = w.plan ? w.plan.charAt(0).toUpperCase() + w.plan.slice(1) : "";
+  const role = w.role ? w.role.charAt(0).toUpperCase() + w.role.slice(1) : "";
   return (
-    <tr aria-selected={w.current}>
-      <td>
-        <div className="ws-name">
-          <WorkspaceMark name={w.name} slug={w.slug} />
-          <span className="ws-name-text">
-            <strong>{w.name}</strong>
-            <span className="ws-host">{w.slug}</span>
-          </span>
+    <article
+      aria-current={w.current ? "true" : undefined}
+      aria-label={w.name}
+      className={cn(
+        CARD,
+        "flex flex-col gap-4 p-5 transition",
+        w.current
+          ? "border-primary bg-[color-mix(in_srgb,var(--primary)_5%,var(--card))] shadow-[0_0_0_1px_var(--primary),0_0_0_5px_color-mix(in_srgb,var(--primary)_12%,transparent)]"
+          : "hover:-translate-y-px hover:border-input",
+      )}
+    >
+      <div className="flex items-start gap-3">
+        <WorkspaceMark name={w.name} slug={w.slug} />
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-[15px] font-semibold tracking-tight text-foreground">
+            {w.name}
+          </h3>
+          <p className="truncate font-mono text-[12px] text-foreground-secondary">{w.slug}</p>
         </div>
-      </td>
-      <td>
-        <span className="ws-seats">
+        {w.current ? (
+          <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-link">
+            <CircleCheck aria-hidden="true" className="size-3.5" />
+            Current
+          </span>
+        ) : null}
+      </div>
+
+      <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-[13.5px]">
+        <dt className="text-foreground-secondary">Region</dt>
+        <dd className="m-0 text-right text-foreground">{w.region}</dd>
+        <dt className="text-foreground-secondary">Plan · seats</dt>
+        <dd className="m-0 flex flex-col items-end gap-1 text-foreground">
           <span>
-            {plan} · <span className="mono">{seatLabel(w)}</span>
+            {plan} · <span className="font-mono tabular-nums">{seatLabel(w)}</span>
           </span>
           {pct !== null ? (
             <span
-              className="ws-bar"
-              data-tone={nearCap(w) ? "warn" : "neutral"}
               role="img"
               aria-label={`${seatLabel(w)} seats used`}
+              className="block h-1.5 w-28 overflow-hidden rounded-full bg-muted"
             >
-              <span style={{ width: `${pct}%` }} />
+              <span
+                className={cn(
+                  "block h-full rounded-full",
+                  nearCap(w) ? "bg-tone-warning-dot" : "bg-primary",
+                )}
+                style={{ width: `${pct}%` }}
+              />
             </span>
           ) : null}
+        </dd>
+        <dt className="text-foreground-secondary">Fleet</dt>
+        <dd className="m-0 text-right tabular-nums text-foreground">
+          {w.reporting}
+          <span className="text-foreground-secondary"> / {w.seats.used} reporting</span>
+        </dd>
+        <dt className="text-foreground-secondary">Fleet mode</dt>
+        <dd className="m-0 text-right">
+          <StatusChip tone={statusToneOf(enf.tone)} title={enf.title}>
+            {enf.label}
+          </StatusChip>
+        </dd>
+        <dt className="text-foreground-secondary">Open incidents</dt>
+        <dd className="m-0 text-right">
+          <StatusChip tone={statusToneOf(inc.tone)}>{inc.label}</StatusChip>
+        </dd>
+        <dt className="text-foreground-secondary">Your role</dt>
+        <dd className="m-0 text-right text-foreground">{role}</dd>
+      </dl>
+
+      <div className="mt-auto flex items-center gap-3 border-t border-border pt-4">
+        <span className="min-w-0 flex-1 text-[12.5px] text-foreground-secondary">
+          {w.current ? "You're working here now" : `You are ${w.role} there`}
         </span>
-      </td>
-      <td className="ws-region">{w.region}</td>
-      <td>
-        <Badge className="badge" data-tone={inc.tone}>
-          <span className="badge-dot" aria-hidden="true" />
-          {inc.label}
-        </Badge>
-      </td>
-      <td className="ws-fleet">
-        {w.reporting}
-        <span className="muted"> / {w.seats.used} reporting</span>
-      </td>
-      <td>
-        <Badge className="badge" data-tone={enf.tone} title={enf.title}>
-          <span className="badge-dot" aria-hidden="true" />
-          {enf.label}
-        </Badge>
-      </td>
-      <td className="ws-role">{w.role}</td>
-      <td className="ws-action">
         {w.current ? (
-          <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/">
+          <Link
+            className={buttonVariants({ intent: "neutral", size: "sm" })}
+            to="/"
+          >
             Current
           </Link>
         ) : (
-          <button
-            type="button"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-            disabled={busy}
-            onClick={onOpen}
+          <InfoTooltip
+            text={`Opens ${w.name} with your ${w.role} role there: this session ends and the console reloads in that workspace.`}
           >
-            Open
-          </button>
+            <Button size="sm" disabled={busy} onClick={onOpen}>
+              Open
+            </Button>
+          </InfoTooltip>
         )}
-      </td>
-    </tr>
+      </div>
+    </article>
   );
 }
 
