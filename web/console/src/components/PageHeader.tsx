@@ -55,7 +55,9 @@ export function PageHeader({
             </p>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {/* The actions keep to one line and never shrink; a long
+            description wraps instead (md and up). */}
+        <div className="flex flex-wrap items-center gap-2 md:flex-none md:flex-nowrap">
           {actions}
           {/* The responsive rule: one element, two placements. */}
           {foldable && fold ? (
