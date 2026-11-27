@@ -63,6 +63,15 @@ describe("Top-bar search", () => {
     expect(onSearch).toHaveBeenCalledWith("");
   });
 
+  it("is a 40 px touch target on a phone, like the top bar's other controls", () => {
+    viewport([SEARCH_ICON_QUERY]);
+    renderTopbar();
+    const button = screen.getByRole("button", {
+      name: "Search devices, users, incidents",
+    });
+    expect(button.className.split(/\s+/)).toContain("max-[1023.98px]:size-10");
+  });
+
   it("is the search box from 640 px up", () => {
     viewport([]);
     renderTopbar();
