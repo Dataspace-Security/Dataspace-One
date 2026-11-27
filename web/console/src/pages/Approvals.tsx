@@ -9,6 +9,7 @@ import {
   MoreHorizontal,
   Search,
   Timer,
+  TimerOff,
   UserRoundSearch,
 } from "lucide-react";
 import { api, type ApprovalRequest, type SessionInfo } from "../lib/api";
@@ -273,10 +274,8 @@ export function Approvals({
     )
     .filter((ms) => ms > 0)
     .sort((a, b) => a - b);
-  const medianH =
-    medianMs.length > 0
-      ? (medianMs[Math.floor(medianMs.length / 2)] ?? 0) / 3_600_000
-      : undefined;
+  const mid = medianOf(medianMs);
+  const medianH = mid === undefined ? undefined : mid / 3_600_000;
   const oldestPending = (approvals.data ?? []).reduce<
     string | undefined
   >(
@@ -486,15 +485,23 @@ export function Approvals({
             label: "median time to decide",
             hint: "The middle of the time between asking and deciding, over this week's decided rows.",
           },
+          {
+            key: "expired",
+            icon: <TimerOff size={16} />,
+            tileTone: "indigo",
+            valueLabel: "—",
+            label: "auto-expired this week",
+            hint: "Requests don't expire on their own yet; each one waits until someone decides it.",
+          },
         ]}
         loading={!approvals.data && !decided.data}
       />
 
       {/* The toolbar: which list, narrowed by person or file, by policy, by
           channel, over which window. */}
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="-mb-2 flex flex-wrap items-center gap-2">
         <div
-          className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-card p-[3px] shadow-sm"
+          className="inline-flex items-center gap-0.5 rounded-[8px] border border-border bg-muted p-[3px]"
           role="tablist"
           aria-label="Request status"
         >
@@ -511,7 +518,7 @@ export function Approvals({
               role="tab"
               aria-selected={status === id}
               className={cn(
-                "inline-flex h-[30px] items-center gap-1.5 rounded-md px-3 text-[13px] font-medium text-foreground-secondary transition-colors hover:bg-muted hover:text-foreground",
+                "inline-flex h-7 items-center gap-1.5 rounded-[6px] px-3 text-[13px] font-medium text-foreground-secondary transition-colors hover:bg-muted hover:text-foreground",
                 status === id &&
                   "bg-primary font-semibold text-primary-foreground shadow-sm hover:bg-primary hover:text-primary-foreground",
               )}
@@ -599,7 +606,7 @@ export function Approvals({
           </select>
         </label>
         <label
-          className="ml-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-[12.5px] text-foreground [&>select]:cursor-pointer [&>select]:border-0 [&>select]:bg-transparent [&>select]:text-[12.5px]"
+          className="ml-auto inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[7px] border border-border px-2 text-xs font-medium text-foreground-secondary [&>select]:cursor-pointer [&>select]:border-0 [&>select]:bg-transparent [&>select]:text-xs [&>select]:font-medium [&>select]:text-foreground-secondary"
           title="The window the decided history, the counts and the export cover."
         >
           <CalendarDays size={14} aria-hidden="true" className="text-muted-foreground" />
@@ -645,6 +652,7 @@ export function Approvals({
       ) : null}
 
       <DecidedCard
+        status={status}
         rows={sortedDecided}
         total={shownDecided.length}
         loading={decided.loading && !decided.data}
@@ -775,7 +783,7 @@ function PendingCard({
                 <tr>
                   <th scope="col">Person</th>
                   <th scope="col">Request</th>
-                  <th scope="col">Expires</th>
+                  <th scope="col">Asked</th>
                   {canDecide ? (
                     <th scope="col" className="text-right">
                       Decision
@@ -881,10 +889,13 @@ function ApprovalRow({
           <ExceptionDetail request={request} full={full} />
         </div>
       </td>
-      <td data-label="Expires" className="align-top">
-        {/* Request expiry is not built yet: no badge, no bar -- the ask-time
-            is the only truthful figure. */}
-        <span className="text-[12.5px] text-foreground-secondary">
+      <td data-label="Asked" className="align-top">
+        {/* Request expiry is not built yet, so the column is the ask-time,
+            labelled as what it is. */}
+        <span
+          className="text-[12.5px] text-foreground-secondary"
+          title={absoluteTime(request.requested_at)}
+        >
           {relativeTime(request.requested_at)}
         </span>
       </td>
@@ -966,9 +977,19 @@ function ApprovalRow({
   );
 }
 
+/** The median of sorted numbers: the middle one, or the mean of the two
+ *  middle ones for an even count; undefined for none. */
+function medianOf(sorted: number[]): number | undefined {
+  const n = sorted.length;
+  if (n === 0) return undefined;
+  const hi = sorted[Math.floor(n / 2)]!;
+  return n % 2 === 1 ? hi : (sorted[n / 2 - 1]! + hi) / 2;
+}
+
 /* --- The decided history ------------------------------------------------- */
 
 function DecidedCard({
+  status,
   rows,
   total,
   loading,
@@ -982,6 +1003,8 @@ function DecidedCard({
   sortDir,
   onSort,
 }: {
+  /** The tab in view: Approved and Denied narrow the history to theirs. */
+  status: string;
   /** Every decided row in view: no pager, as before the revamp. */
   rows: ApprovalRequest[];
   total: number;
@@ -1002,11 +1025,9 @@ function DecidedCard({
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 className="m-0 text-[15px] font-semibold text-foreground">Decided</h2>
         <span className="text-[12.5px] text-foreground-secondary">
-          {loading || (error && !hasData)
+          {loading || (error && !hasData) || total === 0
             ? "What happened to a request once it left the queue, and who decided it."
-            : total === 0
-              ? "Nothing has been decided yet."
-              : `${total} decision${total === 1 ? "" : "s"} in range`}
+            : `${total} decision${total === 1 ? "" : "s"} in range`}
         </span>
       </div>
       <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
@@ -1027,12 +1048,20 @@ function DecidedCard({
         />
       ) : total === 0 ? (
         <div className="rq-pad">
-          <EmptyState title="Nothing has been decided yet." />
+          <EmptyState
+            title={
+              status === "approved"
+                ? "No approved requests in this range."
+                : status === "denied"
+                  ? "No denied requests in this range."
+                  : "No decided requests in this range."
+            }
+          />
         </div>
       ) : (
         <>
           <div className="overflow-x-auto">
-            <table className="table-cards rq-table">
+            <table className="table-cards rq-table min-[900px]:[&_th]:!h-[42px] min-[900px]:[&_th]:!px-3 min-[900px]:[&_th]:!py-0 min-[900px]:[&_th]:!font-medium min-[900px]:[&_th]:!text-muted-foreground min-[900px]:[&_th_button]:!font-medium">
               <thead>
                 <tr>
                   <th
@@ -1054,8 +1083,8 @@ function DecidedCard({
                     </button>
                   </th>
                   <th scope="col">Person</th>
-                  <th scope="col">Kind</th>
                   <th scope="col">Request</th>
+                  <th scope="col">Kind</th>
                   <th scope="col">Outcome</th>
                   <th scope="col">By</th>
                   <th
@@ -1093,7 +1122,7 @@ function DecidedCard({
                   >
                     <td
                       data-label="Decided"
-                      className="muted"
+                      className="muted whitespace-nowrap"
                       title={
                         request.decided_at
                           ? absoluteTime(request.decided_at)
@@ -1107,7 +1136,6 @@ function DecidedCard({
                     <td data-label="Person">
                       <PersonCell request={request} showKind={false} />
                     </td>
-                    <td data-label="Kind">{kindLabel(request)}</td>
                     <td data-label="Request" data-wide title={request.message}>
                       <span
                         className="mr-1 inline-flex align-[-2px]"
@@ -1125,6 +1153,7 @@ function DecidedCard({
                         : shortText(request.message, 60)}
                       <ExceptionDetail request={request} full={full} />
                     </td>
+                    <td data-label="Kind">{kindLabel(request)}</td>
                     <td data-label="Outcome">
                       <StatusChip
                         tone={request.status === "approved" ? "success" : "danger"}
@@ -1161,14 +1190,14 @@ function DecidedCard({
               </tbody>
             </table>
           </div>
-          <div className="rq-foot">
-            <span>
-              Showing {rows.length} of {total}
-            </span>
-          </div>
         </>
       )}
       </div>
+      {!loading && !(error && !hasData) && total > 0 ? (
+        <div className="px-1 text-[13px] text-muted-foreground tabular-nums">
+          Showing {rows.length} of {total}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -1239,7 +1268,13 @@ function RequestSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        className="rq-sheet"
+        className={cn(
+          "rq-sheet gap-0 bg-card",
+          // The mockup's inset panel: 8 px off the window's edges, half the
+          // window up to 760 px, 14 px radius.
+          "sm:!top-2 sm:!right-2 sm:!bottom-2 sm:!h-auto sm:!w-[min(760px,calc(50vw-8px))] sm:!max-w-none sm:rounded-[14px] sm:border",
+          "[&_.rq-sheet-section_h4]:!text-[12px] [&_.rq-sheet-section_h4]:!font-semibold [&_.rq-sheet-section_h4]:!tracking-[0.02em] [&_.rq-sheet-section_h4]:!normal-case",
+        )}
         onKeyDown={onKeyDown}
         aria-label={
           request
@@ -1250,17 +1285,18 @@ function RequestSheet({
         {request ? (
           <>
             <SheetHeader>
-              <div className="rq-sheet-head">
-                <span className="rq-sheet-tile" aria-hidden="true">
+              <div className="rq-sheet-head !flex-row items-start !gap-3.5">
+                <span className="rq-sheet-tile shrink-0" aria-hidden="true">
                   <UserRoundSearch size={16} />
                 </span>
+                <div className="flex min-w-0 flex-col gap-1">
                 <div className="rq-sheet-idline">
                   {request.id.slice(0, 8)} · asked{" "}
                   {relativeTime(request.requested_at)}
                 </div>
                 <SheetTitle className="rq-sheet-title">
                   {request.actor_user
-                    ? `${request.actor_user} wants to ${request.message}`
+                    ? `${request.actor_user} asked to go ahead: ${request.message}`
                     : request.message}
                 </SheetTitle>
                 <div className="rq-sheet-badges">
@@ -1276,6 +1312,7 @@ function RequestSheet({
                   ) : (
                     <span className="muted">Approval</span>
                   )}
+                </div>
                 </div>
               </div>
             </SheetHeader>
@@ -1294,7 +1331,7 @@ function RequestSheet({
 
             <div className="rq-sheet-section">
               <h4>What they want to do</h4>
-              <dl className="rq-kv">
+              <dl className="rq-kv [&>div]:contents">
                 <div>
                   <dt>Channel</dt>
                   <dd>{channelLabel(request.channel)}</dd>
@@ -1362,6 +1399,32 @@ function RequestSheet({
                   sent to the roles that decide.
                 </span>
               </div>
+              {!pending && request.decided_at ? (
+                <div className="rq-history" data-testid="sheet-decision">
+                  <span
+                    className="rq-history-when mono"
+                    title={absoluteTime(request.decided_at)}
+                  >
+                    {relativeTime(request.decided_at)}
+                  </span>
+                  <span>
+                    {request.status === "approved" ? "Approved" : "Denied"}
+                    {request.decided_by_email
+                      ? ` by ${request.decided_by_email}`
+                      : ""}
+                    {request.note ? (
+                      <>
+                        {": "}
+                        <span className="text-foreground">
+                          &ldquo;{request.note}&rdquo;
+                        </span>
+                      </>
+                    ) : (
+                      ", with no note"
+                    )}
+                  </span>
+                </div>
+              ) : null}
             </div>
 
             <div className="rq-sheet-foot">

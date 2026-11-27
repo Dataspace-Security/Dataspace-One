@@ -110,8 +110,14 @@ describe("the events page", () => {
     const would = await screen.findByText("Would block");
     expect(would.getAttribute("title")).toBe("block (monitored)");
     expect(screen.getByText("Warned").getAttribute("title")).toBe("warn");
-    // The derivation stays inline under the scored row.
+    // The derivation is in the row's detail, one click away (the mockup's
+    // expandable rows); every row starts closed.
+    expect(screen.queryByText(/Why 73/)).toBeNull();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Show this event's detail" })[0]!,
+    );
     expect(screen.getByText(/Why 73/)).toBeTruthy();
+    expect(screen.getByText(/Data classified RESTRICTED/)).toBeTruthy();
     // The page opens on the last 7 days, sent as `since`, 100 a page.
     const q = vi.mocked(api.events).mock.calls[0]![0]!;
     expect(q.limit).toBe(100);
@@ -202,5 +208,30 @@ describe("the events page", () => {
       name: "Couldn't load events",
     });
     expect(within(alert).getByText("database is down")).toBeTruthy();
+  });
+
+  it("opens a row's detail with its policy, person and incident", async () => {
+    vi.mocked(api.events).mockResolvedValue({
+      events: [
+        row({
+          incident_id: "inc-9",
+          policy_id: "pol-1",
+          actor_user: "ravi@acme.example",
+        }),
+      ],
+    } as never);
+    renderEvents();
+    await screen.findByText("Would block");
+    // Clicking the row itself opens it; clicking again closes it.
+    fireEvent.click(screen.getByText("kyc-batch-07.xlsx"));
+    expect(
+      screen.getByRole("link", { name: /Open incident/ }).getAttribute("href"),
+    ).toBe("/incidents/inc-9");
+    expect(
+      screen.getByRole("link", { name: "Open the policy that decided this" }),
+    ).toBeTruthy();
+    expect(screen.getByText("ravi@acme.example")).toBeTruthy();
+    fireEvent.click(screen.getByText("kyc-batch-07.xlsx"));
+    expect(screen.queryByRole("link", { name: /Open incident/ })).toBeNull();
   });
 });

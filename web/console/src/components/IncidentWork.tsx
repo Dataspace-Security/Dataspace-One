@@ -8,6 +8,7 @@ import {
 } from "../lib/api";
 import {
   absoluteTime,
+  describeDestination,
   describeMatches,
   relativeTime,
   shortPath,
@@ -24,7 +25,7 @@ import {
 import type { TicketChoice } from "../lib/autoTicket";
 import { EvidencePanel } from "./triage";
 import { EscalateControl, ResolveButtons } from "./inbox";
-import { Destination, Notice } from "./ui";
+import { Notice } from "./ui";
 import { UnverifiedMailbox } from "./UnverifiedMailbox";
 import { EmployeeReportNote } from "./EmployeeReport";
 import { AllowDeviceLink } from "./AllowDevice";
@@ -72,6 +73,7 @@ export function IncidentActions({
   onChanged,
   onTrusted,
   className,
+  stacked = false,
 }: {
   incident: Incident;
   session: SessionInfo;
@@ -83,6 +85,8 @@ export function IncidentActions({
   onChanged: () => void;
   onTrusted: () => void;
   className?: string;
+  /** Full-width rows, one action per line (the detail page's Next steps). */
+  stacked?: boolean;
 }) {
   const [ticketBusy, setTicketBusy] = useState(false);
   const [ticketResult, setTicketResult] = useState<string | undefined>();
@@ -143,157 +147,181 @@ export function IncidentActions({
     session.role === "admin" ||
     session.role === "auditor";
 
-  return (
-    <div className={cn("flex flex-col gap-3", className)}>
-      {canTriage && incident.status !== "resolved" ? (
-        <ResolveButtons
-          key={defaultDetector}
-          detectors={detectors}
-          defaultDetector={defaultDetector}
-          busy={busy}
-          onResolve={(resolution, fp) => onResolve(incident.id, resolution, fp)}
-        />
-      ) : null}
-      {canTriage ? (
-        <div className="flex flex-wrap items-center gap-2 empty:hidden">
-          {incident.status !== "waiting" && incident.status !== "resolved" ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              intent="undo"
-              disabled={busy}
-              title="Parked on someone outside the security team. Still open, still on the SLA clock."
-              onClick={() =>
-                act(
-                  () => api.setIncidentStatus(incident.id, "waiting"),
-                  "Marked as waiting on someone.",
-                )
-              }
-            >
-              <Hourglass aria-hidden="true" />
-              Waiting on someone
-            </Button>
-          ) : null}
-          {incident.status === "waiting" ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              intent="undo"
-              disabled={busy}
-              onClick={() =>
-                act(
-                  () => api.setIncidentStatus(incident.id, "investigating"),
-                  "Back to investigating.",
-                )
-              }
-            >
-              <Undo2 aria-hidden="true" />
-              Back to investigating
-            </Button>
-          ) : null}
-          {isAdmin && host && incident.policy_id ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              intent="configure"
-              disabled={busy}
-              title={`Events to ${host} under this policy will still be recorded but will no longer open incidents. Reversible under Trusted activity.`}
-              onClick={() =>
-                act(async () => {
-                  await inboxApi.trust({
-                    destination: host,
-                    policy_id: incident.policy_id,
-                    note: `From incident ${incident.id.slice(0, 8)}`,
-                  });
-                  onTrusted();
-                }, `${host} is now trusted for this policy.`)
-              }
-            >
-              <ShieldCheck aria-hidden="true" />
-              Trust {host}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      <EscalateControl
-        incident={incident}
-        canTriage={canTriage}
-        onChanged={onChanged}
+  // The detail page lists the actions as full-width rows, one per line, as
+  // the mockup's Next steps card does; the queue's panel keeps them in rows.
+  const btn = stacked ? "w-full justify-start" : undefined;
+  const size = stacked ? "default" : "sm";
+
+  const resolveBlock =
+    canTriage && incident.status !== "resolved" ? (
+      <ResolveButtons
+        key={defaultDetector}
+        detectors={detectors}
+        defaultDetector={defaultDetector}
+        busy={busy}
+        onResolve={(resolution, fp) => onResolve(incident.id, resolution, fp)}
       />
-      {incident.tickets && incident.tickets.length > 0 ? (
-        <p className="m-0 text-[12.5px] text-foreground-secondary">
-          Tickets:{" "}
-          {incident.tickets.map((t, i) => (
-            <span key={t.id}>
-              {i > 0 ? ", " : ""}
-              {t.external_key && t.external_url ? (
-                <a
-                  href={t.external_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-link hover:underline"
-                >
-                  {t.external_key}
-                </a>
-              ) : (
-                <span title={t.last_error}>
-                  {t.state === "failed"
-                    ? `${t.destination}: failed`
-                    : `${t.destination}: creating…`}
-                </span>
-              )}
-              {t.external_status ? ` (${t.external_status})` : ""}
-            </span>
-          ))}
-        </p>
-      ) : null}
-      {mayDraftBreach || canTriage ? (
-        <div className="flex flex-wrap items-center gap-2">
-          {mayDraftBreach ? (
-            <Button asChild variant="outline" size="sm" intent="export">
+    ) : null;
+
+  const waiting =
+    canTriage &&
+    incident.status !== "waiting" &&
+    incident.status !== "resolved" ? (
+      <Button
+        type="button"
+        variant="outline"
+        size={size}
+        intent="undo"
+        className={btn}
+        disabled={busy}
+        title="Parked on someone outside the security team. Still open, still on the SLA clock."
+        onClick={() =>
+          act(
+            () => api.setIncidentStatus(incident.id, "waiting"),
+            "Marked as waiting on someone.",
+          )
+        }
+      >
+        <Hourglass aria-hidden="true" />
+        Waiting on someone
+      </Button>
+    ) : null;
+
+  const backToInvestigating =
+    canTriage && incident.status === "waiting" ? (
+      <Button
+        type="button"
+        variant="outline"
+        size={size}
+        intent="undo"
+        className={btn}
+        disabled={busy}
+        onClick={() =>
+          act(
+            () => api.setIncidentStatus(incident.id, "investigating"),
+            "Back to investigating.",
+          )
+        }
+      >
+        <Undo2 aria-hidden="true" />
+        Back to investigating
+      </Button>
+    ) : null;
+
+  const trust =
+    canTriage && isAdmin && host && incident.policy_id ? (
+      <Button
+        type="button"
+        variant="outline"
+        size={size}
+        intent="configure"
+        className={btn}
+        disabled={busy}
+        title={`Events to ${host} under this policy will still be recorded but will no longer open incidents. Reversible under Trusted activity.`}
+        onClick={() =>
+          act(async () => {
+            await inboxApi.trust({
+              destination: host,
+              policy_id: incident.policy_id,
+              note: `From incident ${incident.id.slice(0, 8)}`,
+            });
+            onTrusted();
+          }, `${host} is now trusted for this policy.`)
+        }
+      >
+        <ShieldCheck aria-hidden="true" />
+        Trust {host}
+      </Button>
+    ) : null;
+
+  const escalate = (
+    <EscalateControl
+      incident={incident}
+      canTriage={canTriage}
+      onChanged={onChanged}
+      stacked={stacked}
+    />
+  );
+
+  const tickets =
+    incident.tickets && incident.tickets.length > 0 ? (
+      <p className="m-0 text-[12.5px] text-foreground-secondary">
+        Tickets:{" "}
+        {incident.tickets.map((t, i) => (
+          <span key={t.id}>
+            {i > 0 ? ", " : ""}
+            {t.external_key && t.external_url ? (
               <a
-                href={`/api/v1/incidents/${incident.id}/breach-notification`}
-                title="A starting point for the regulator-facing report a severe incident may require -- review with counsel before sending anything."
+                href={t.external_url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-link hover:underline"
               >
-                <FileText aria-hidden="true" />
-                Breach notification draft
+                {t.external_key}
               </a>
-            </Button>
-          ) : null}
-          {canTriage && pickDestination ? (
-            <select
-              className="h-8 rounded-md border border-input bg-card px-2 text-[13px] text-foreground"
-              aria-label="Ticketing destination"
-              value={ticketDestination}
-              onChange={(e) => setTicketDestination(e.target.value)}
-            >
-              <option value="">Send ticket to…</option>
-              {ticketChoices.map((c) => (
-                <option key={c.name} value={c.name}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          ) : null}
-          {canTriage ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              intent="share"
-              onClick={createTicket}
-              disabled={ticketBusy || (pickDestination && !ticketDestination)}
-              title="Open a ServiceNow or Jira record for this incident, or send it to your ticketing webhook (see Settings › Ticketing)."
-            >
-              <Ticket aria-hidden="true" />
-              {ticketBusy ? "Sending…" : "Create ticket"}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
+            ) : (
+              <span title={t.last_error}>
+                {t.state === "failed"
+                  ? `${t.destination}: failed`
+                  : `${t.destination}: creating…`}
+              </span>
+            )}
+            {t.external_status ? ` (${t.external_status})` : ""}
+          </span>
+        ))}
+      </p>
+    ) : null;
+
+  const breach = mayDraftBreach ? (
+    <Button asChild variant="outline" size={size} intent="export" className={btn}>
+      <a
+        href={`/api/v1/incidents/${incident.id}/breach-notification`}
+        title="A starting point for the regulator-facing report a severe incident may require -- review with counsel before sending anything."
+      >
+        <FileText aria-hidden="true" />
+        Breach notification draft
+      </a>
+    </Button>
+  ) : null;
+
+  const destination =
+    canTriage && pickDestination ? (
+      <select
+        className={cn(
+          "rounded-md border border-input bg-card px-2 text-[13px] text-foreground",
+          stacked ? "h-9 w-full" : "h-8",
+        )}
+        aria-label="Ticketing destination"
+        value={ticketDestination}
+        onChange={(e) => setTicketDestination(e.target.value)}
+      >
+        <option value="">Send ticket to…</option>
+        {ticketChoices.map((c) => (
+          <option key={c.name} value={c.name}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+    ) : null;
+
+  const ticket = canTriage ? (
+    <Button
+      type="button"
+      variant="outline"
+      size={size}
+      intent="share"
+      className={btn}
+      onClick={createTicket}
+      disabled={ticketBusy || (pickDestination && !ticketDestination)}
+      title="Open a ServiceNow or Jira record for this incident, or send it to your ticketing webhook (see Settings › Ticketing)."
+    >
+      <Ticket aria-hidden="true" />
+      {ticketBusy ? "Sending…" : "Create ticket"}
+    </Button>
+  ) : null;
+
+  const notes = (
+    <>
       {actionNote ? (
         <p className="m-0 text-[12.5px] text-foreground-secondary">
           {actionNote}
@@ -306,8 +334,68 @@ export function IncidentActions({
           {ticketResult}
         </Notice>
       ) : null}
+    </>
+  );
+
+  if (stacked) {
+    return (
+      <div className={cn("flex flex-col gap-2", className)}>
+        {destination}
+        {ticket}
+        {breach}
+        {escalate}
+        {waiting}
+        {backToInvestigating}
+        {trust}
+        {tickets}
+        {notes}
+        {resolveBlock ? (
+          <div className="mt-2 border-t border-border pt-3">{resolveBlock}</div>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn("flex flex-col gap-3", className)}>
+      {resolveBlock}
+      {canTriage ? (
+        <div className="flex flex-wrap items-center gap-2 empty:hidden">
+          {waiting}
+          {backToInvestigating}
+          {trust}
+        </div>
+      ) : null}
+      {escalate}
+      {tickets}
+      {mayDraftBreach || canTriage ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {breach}
+          {destination}
+          {ticket}
+        </div>
+      ) : null}
+      {notes}
     </div>
   );
+}
+
+/** The last segment of a path: the file a person would recognise. */
+function fileName(path: string | undefined): string {
+  return path?.split(/[\\/]/).pop() ?? "";
+}
+
+/** The folder a file sat in, without the file's own name. */
+function folderOf(path: string | undefined): string {
+  if (!path) return "";
+  const name = fileName(path);
+  return path.slice(0, path.length - name.length).replace(/[\\/]$/, "");
+}
+
+/** Where the event's data went, on one line ("removable · SanDisk 64GB"). */
+function destinationLine(event: EventRow): string {
+  const { device, detail } = describeDestination(event);
+  return [device, detail].filter(Boolean).join(" · ") || "—";
 }
 
 /** The ring colour of a timeline item, from what the device did. */
@@ -359,11 +447,11 @@ export function IncidentTimeline({
         {rows.map((event) => (
           <li
             key={event.id}
-            className="relative grid grid-cols-[16px_minmax(0,1fr)] gap-x-3 pb-4 last:pb-0"
+            className="relative grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5 pb-[18px] last:pb-0"
           >
             <span
               className={cn(
-                "relative z-[1] mt-0.5 size-4 rounded-full border-[3px] bg-card",
+                "relative z-[1] mx-0.5 mt-1 size-3 rounded-full border-[3px] bg-card",
                 RING[verdictTone(event.verdict)],
               )}
               data-tone={verdictTone(event.verdict)}
@@ -372,15 +460,21 @@ export function IncidentTimeline({
             <div className="min-w-0 text-[13px]">
               <div className="flex items-start gap-3">
                 <div className="min-w-0 grow">
-                  <strong className="font-semibold text-foreground">
+                  <strong className="text-sm font-semibold text-foreground">
                     {event.operation}
-                  </strong>{" "}
-                  <span
-                    className="break-all text-foreground-secondary"
+                  </strong>
+                  <div
+                    className="break-all text-[13px] text-foreground-secondary"
                     title={event.object_path}
                   >
-                    {shortPath(event.object_path)}
-                  </span>
+                    {fileName(event.object_path) || "—"}
+                    {folderOf(event.object_path) ? (
+                      <span className="text-muted-foreground">
+                        {" "}
+                        · {shortPath(folderOf(event.object_path), 40)}
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
                 <span
                   className="shrink-0 whitespace-nowrap text-xs text-muted-foreground tabular-nums"
@@ -391,11 +485,8 @@ export function IncidentTimeline({
               </div>
               <UnverifiedMailbox mailbox={event.unverified_mailbox} />
               <EmployeeReportNote report={event.employee_fp_report} />
-              <div className="mt-0.5 text-xs text-foreground-secondary">
-                <Destination event={event} />
-                <AllowDeviceLink event={event} session={session} />
-              </div>
-              <div className="mt-0.5 text-xs text-foreground-secondary">
+              <div className="text-xs text-muted-foreground">
+                {destinationLine(event)} ·{" "}
                 {describeMatches(event.matches) || "nothing specific"} ·{" "}
                 {event.verdict}
                 {event.enforced ? "" : " (monitored)"}
@@ -408,7 +499,10 @@ export function IncidentTimeline({
                   ? " · declined to give a reason"
                   : ""}
               </div>
-              <EvidencePanel eventID={event.id} session={session} />
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 [&>button]:h-7 [&>button]:rounded-md [&>button]:border-0 [&>button]:bg-transparent [&>button]:px-0 [&>button]:text-[13px] [&>button]:font-semibold [&>button]:text-link [&>button]:shadow-none [&>button:hover]:underline [&_a]:mt-0">
+                <EvidencePanel eventID={event.id} session={session} />
+                <AllowDeviceLink event={event} session={session} />
+              </div>
             </div>
           </li>
         ))}

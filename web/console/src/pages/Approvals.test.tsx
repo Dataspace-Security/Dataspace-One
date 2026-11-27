@@ -313,4 +313,85 @@ describe("Exception requests parity", () => {
     fireEvent.click(screen.getByLabelText(/Only to drive.google.com/));
     expect(approve()).toContain("to any destination");
   });
+
+  it("labels the pending queue's time column as when it was asked, not an expiry", async () => {
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("columnheader", { name: "Asked" })).toBeTruthy();
+    expect(screen.queryByRole("columnheader", { name: "Expires" })).toBeNull();
+  });
+
+  it("takes the median time to decide as the mean of the two middle values for an even count", async () => {
+    const decidedAt = Date.now() - 3600_000;
+    const decidedIn = (id: string, hours: number): ApprovalRequest => ({
+      ...decidedRow(0),
+      id,
+      decided_at: new Date(decidedAt).toISOString(),
+      requested_at: new Date(decidedAt - hours * 3600_000).toISOString(),
+    });
+    vi.mocked(api.decidedApprovals).mockResolvedValue([
+      decidedIn("m-1", 1),
+      decidedIn("m-2", 2),
+    ]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("1.5 h")).toBeTruthy();
+  });
+
+  it("shows the decider's note in a decided request's sheet history", async () => {
+    vi.mocked(api.decidedApprovals).mockResolvedValue([
+      { ...decidedRow(1), note: "Use the managed drive instead" },
+    ]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const row = await screen.findByTestId("decided-row");
+    fireEvent.click(row.querySelector("td")!);
+    const line = await screen.findByTestId("sheet-decision");
+    expect(line.textContent).toContain("Denied by lead@alpha.example");
+    expect(line.textContent).toContain("Use the managed drive instead");
+  });
+
+  it("titles the request sheet as a sentence that reads with any message", async () => {
+    vi.mocked(api.decidedApprovals).mockResolvedValue([
+      { ...decidedRow(0), actor_user: "sanjay", message: "Syncing branch-ledger.xlsx to Dropbox" },
+    ]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const row = await screen.findByTestId("decided-row");
+    fireEvent.click(row.querySelector("td")!);
+    expect(
+      await screen.findByRole("heading", {
+        name: "sanjay asked to go ahead: Syncing branch-ledger.xlsx to Dropbox",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("says once, for the tab, that it has no decided requests", async () => {
+    // An earlier test's open sheet is kept in the page URL; start clean.
+    window.history.replaceState(null, "", "/");
+    vi.mocked(api.decidedApprovals).mockResolvedValue([decidedRow(0)]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    await screen.findByTestId("decided-row");
+    fireEvent.click(screen.getByRole("tab", { name: /Denied/ }));
+    expect(
+      await screen.findAllByText("No denied requests in this range."),
+    ).toHaveLength(1);
+    expect(screen.queryByText("Nothing has been decided yet.")).toBeNull();
+  });
 });
