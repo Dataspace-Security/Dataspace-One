@@ -83,6 +83,18 @@ describe("Software", () => {
     expect(box.getAttribute("placeholder") ?? "").not.toMatch(/publisher/i);
   });
 
+  it("lists every device with version, first and last seen on desktop, with no menu to open", async () => {
+    viewport(false);
+    page();
+    const devices = await screen.findAllByTestId("software-device");
+    expect(devices).toHaveLength(2);
+    expect(devices[0]!.textContent).toMatch(/laptop-one/);
+    expect(devices[0]!.textContent).toMatch(/120/);
+    expect(devices[0]!.textContent).toMatch(/first seen 10d ago/);
+    expect(devices[0]!.textContent).toMatch(/last seen 2d ago/);
+    expect(screen.getByRole("columnheader", { name: /Installed on/ })).toBeTruthy();
+  });
+
   it("lists every device with its last seen on a phone", async () => {
     viewport(true);
     page();
