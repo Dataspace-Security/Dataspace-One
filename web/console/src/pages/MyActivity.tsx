@@ -543,9 +543,14 @@ export function MyActivity({
                 hint="This section shows what you did in this console -- policy changes, evidence reads, device actions -- not agent activity on your devices."
               />
             ) : (
+              // On a phone (below sm) each action stacks: when and the
+              // action name on one line, the detail at full width beneath.
+              // As three columns the detail was squeezed to about 70px and a
+              // row could run over 1000px tall. One DOM, restyled, so every
+              // column stays and nothing is duplicated.
               <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-sm">
-                  <thead>
+                <table className="w-full border-collapse text-sm max-sm:block">
+                  <thead className="max-sm:sr-only">
                     <tr className="bg-head">
                       {["When", "Action", "Detail"].map((h) => (
                         <th
@@ -558,22 +563,22 @@ export function MyActivity({
                       ))}
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="max-sm:block">
                     {auditRows.map((entry) => (
                       <tr
                         key={entry.seq}
-                        className="h-[54px] border-b border-border/60 last:border-0 hover:bg-muted/60"
+                        className="h-[54px] border-b border-border/60 last:border-0 hover:bg-muted/60 max-sm:flex max-sm:h-auto max-sm:flex-wrap max-sm:items-baseline max-sm:gap-y-1 max-sm:py-3"
                       >
                         <td
-                          className="px-4 align-middle whitespace-nowrap text-foreground-secondary tabular-nums"
+                          className="px-4 align-middle whitespace-nowrap text-foreground-secondary tabular-nums max-sm:border-0 max-sm:py-0 max-sm:pr-0"
                           title={absoluteTime(entry.occurred_at)}
                         >
                           {relativeTime(entry.occurred_at)}
                         </td>
-                        <td className="px-4 align-middle font-mono text-[12.5px]">
+                        <td className="px-4 align-middle font-mono text-[12.5px] max-sm:min-w-0 max-sm:border-0 max-sm:py-0 max-sm:[overflow-wrap:anywhere]">
                           {entry.action}
                         </td>
-                        <td className="px-4 py-2 align-middle text-foreground-secondary [overflow-wrap:anywhere]">
+                        <td className="px-4 py-2 align-middle text-foreground-secondary [overflow-wrap:anywhere] max-sm:basis-full max-sm:border-0 max-sm:py-0">
                           {describeDetail(entry.detail) || "—"}
                         </td>
                       </tr>
