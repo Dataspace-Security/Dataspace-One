@@ -6,6 +6,7 @@ import {
   CircleCheck,
   ChevronDown,
   Download,
+  CircleHelp,
   FileSearch,
   OctagonAlert,
   RefreshCw,
@@ -308,6 +309,7 @@ export function Compliance({
         <div className="rounded-lg border border-border bg-card shadow-sm">
           <ErrorState
             what="compliance checks"
+            hint={status.error}
             onRetry={reevaluate}
             retrying={status.loading}
           />
@@ -316,11 +318,9 @@ export function Compliance({
     );
   }
 
-  const frameworks = (status.data?.frameworks ?? []).filter(
-    // A framework with no controls has nothing to show -- the card would be
-    // an empty ring, which is hidden rather than rendered.
-    (fw) => fw.controls.length > 0,
-  );
+  // Every framework the server returns is listed, a zero-control one too:
+  // hiding it would make the page claim less coverage than it reports.
+  const frameworks = status.data?.frameworks ?? [];
   const totals = status.data?.totals;
 
   // Owners outrank admins everywhere else in this console; the admin-only
@@ -383,6 +383,17 @@ export function Compliance({
       value: totals?.manual ?? 0,
       label: "need outside evidence",
       hint: "Controls this product cannot see; the evidence has to come from outside, or be filed in Report packs.",
+    },
+    {
+      key: "unknown",
+      icon: <CircleHelp aria-hidden="true" />,
+      tileTone: totals && totals.unknown > 0 ? "orange" : "sky",
+      value: totals?.unknown ?? 0,
+      label: "could not check",
+      hint:
+        totals && totals.unknown > 0
+          ? "Controls whose check failed to run this time; their evidence says why."
+          : "Every check ran.",
     },
     delta30 === undefined
       ? {
@@ -473,7 +484,7 @@ export function Compliance({
       {note ? <Notice tone="success">{note}</Notice> : null}
 
       <motion.div variants={StaggerChildVariants}>
-        <StatBand cells={cells} />
+        <StatBand cells={cells} className="lg:grid-cols-5" />
       </motion.div>
 
       <motion.div variants={StaggerChildVariants} className="min-w-0">
@@ -483,8 +494,8 @@ export function Compliance({
         {frameworks.length === 0 ? (
           <div className="rounded-lg border border-border bg-card shadow-sm">
             <EmptyState
-              title="No frameworks with controls."
-              hint="The server returned no compliance frameworks, or their controls have all been retired."
+              title="No frameworks."
+              hint="The server returned no compliance frameworks."
             />
           </div>
         ) : (
@@ -602,7 +613,16 @@ function FrameworkCard({
           {fw.authority}
         </div>
         <div className="mt-1">
-          {noGaps ? (
+          {fw.summary.total === 0 ? (
+            <StatusChip
+              tone="neutral"
+              variant="tint"
+              dot={false}
+              className="!h-[18px]"
+            >
+              No controls
+            </StatusChip>
+          ) : noGaps ? (
             <StatusChip
               tone="success"
               variant="tint"
@@ -654,6 +674,10 @@ function ControlsCard({
 }) {
   const [segment, setSegment] = useState<Segment>("all");
   const [view, setView] = useState<ComplianceControl | null>(null);
+  // Which control's checks are expanded in this card. Local, so a snapshot
+  // and the live table can each have their own open.
+  const [open, setOpen] = useState<string | null>(null);
+  const toggle = (key: string) => setOpen(open === key ? null : key);
 
   const s = fw.summary;
   // Rows read gaps first (worst severity up top), then outside evidence,
@@ -754,12 +778,13 @@ function ControlsCard({
       header: "Evidence",
       enableSorting: false,
       cell: ({ row }) => {
-        const c = row.original;
-        const finding = c.findings[0];
+        const key = `${fw.id}:${row.original.ref}`;
         return (
-          <div className="text-[13px] text-foreground-secondary">
-            {finding?.summary ?? c.note ?? "—"}
-          </div>
+          <Evidence
+            control={row.original}
+            expanded={open === key}
+            onToggle={() => toggle(key)}
+          />
         );
       },
     },
@@ -843,9 +868,18 @@ function ControlsCard({
             ? "Every control here is evidenced, outside this product's view, or unchecked."
             : undefined
         }
-        renderRowCard={(c) => (
-          <ControlRowCard control={c} canEdit={canEdit} onView={setView} />
-        )}
+        renderRowCard={(c) => {
+          const key = `${fw.id}:${c.ref}`;
+          return (
+            <ControlRowCard
+              control={c}
+              canEdit={canEdit}
+              onView={setView}
+              expanded={open === key}
+              onToggle={() => toggle(key)}
+            />
+          );
+        }}
       />
 
       <Sheet open={view !== null} onOpenChange={(o) => o || setView(null)}>
@@ -971,10 +1005,14 @@ function ControlRowCard({
   control: c,
   canEdit,
   onView,
+  expanded,
+  onToggle,
 }: {
   control: ComplianceControl;
   canEdit: boolean;
   onView: (c: ComplianceControl) => void;
+  expanded: boolean;
+  onToggle: () => void;
 }) {
   return (
     <div className="flex flex-col gap-1.5 py-1">
@@ -995,14 +1033,154 @@ function ControlRowCard({
       <div className="text-[12.5px] text-foreground-secondary">
         {c.ref} · {c.requirement}
       </div>
-      {c.findings[0] ? (
-        <div className="text-[13px] text-foreground-secondary">
-          {c.findings[0].summary}
-        </div>
-      ) : c.note ? (
-        <div className="text-[13px] text-foreground-secondary">{c.note}</div>
-      ) : null}
+      <Evidence control={c} expanded={expanded} onToggle={onToggle} />
       <ControlAction control={c} canEdit={canEdit} onView={onView} />
+    </div>
+  );
+}
+
+/**
+ * Evidence for one control: every check behind it, not just the first.
+ *
+ * Shown for passing controls as well as failing ones. Answering "why do you
+ * believe this" only for the failures would make the green rows the ones
+ * nobody could check, which is the wrong way round for a page an auditor
+ * reads. The first finding's summary stays visible; the "N checks" toggle
+ * lists each probe, its summary and when it was measured, and the control's
+ * own note is always shown.
+ */
+function Evidence({
+  control,
+  expanded,
+  onToggle,
+}: {
+  control: ComplianceControl;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  if (control.findings.length === 0) {
+    return (
+      <div className="text-[13px] text-foreground-secondary">
+        {control.note || "This product cannot evidence this control."}
+      </div>
+    );
+  }
+  const n = control.findings.length;
+  return (
+    <div className="flex min-w-0 flex-col gap-1 text-[13px] text-foreground-secondary">
+      {!expanded ? <div>{control.findings[0]!.summary}</div> : null}
+      {control.note ? <div>{control.note}</div> : null}
+      <div>
+        <button
+          type="button"
+          className={buttonVariants({ variant: "outline", size: "xs" })}
+          aria-expanded={expanded}
+          onClick={onToggle}
+        >
+          {expanded ? "Hide" : `${n} check${n === 1 ? "" : "s"}`}
+        </button>
+      </div>
+      {expanded ? (
+        <ul className="flex flex-col gap-1.5">
+          {control.findings.map((f) => (
+            <li key={f.probe_id} className="border-l-2 border-border pl-2.5">
+              <span className="font-mono text-[12px] text-foreground">
+                {f.probe_id}
+              </span>{" "}
+              — {f.summary}
+              <div className="text-[12px] text-muted-foreground">
+                measured {relativeTime(f.measured_at)}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** A control's status, in the words the page uses everywhere. */
+function ControlStatusChip({ status }: { status: ControlStatus }) {
+  if (status === "satisfied")
+    return <StatusChip tone="success">Evidenced</StatusChip>;
+  if (status === "gap") return <StatusChip tone="danger">Gap</StatusChip>;
+  if (status === "manual")
+    return <StatusChip tone="neutral">Not verifiable here</StatusChip>;
+  return <StatusChip tone="warning">Could not check</StatusChip>;
+}
+
+/**
+ * One framework's controls inside a stored snapshot: read-only, every
+ * control with its status and its evidence, expandable per control. Its own
+ * open state, so two copies of the same framework (live and archived) can be
+ * on screen with different controls expanded in each.
+ */
+function SnapshotFramework({ fw }: { fw: ComplianceFramework }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const s = fw.summary;
+  return (
+    <div className="rounded-lg border border-border bg-card">
+      <div className="border-b border-border px-4 py-3">
+        <div className="text-sm font-semibold text-foreground">{fw.name}</div>
+        <div className="text-[13px] text-foreground-secondary">
+          {fw.authority} · {s.satisfied} of {s.total} controls evidenced
+          {s.manual > 0 ? ` · ${s.manual} not verifiable here` : ""}
+          {s.gaps > 0 ? ` · ${s.gaps} gap${s.gaps === 1 ? "" : "s"}` : ""}
+          {s.unknown > 0 ? ` · ${s.unknown} could not be checked` : ""}
+        </div>
+      </div>
+      {fw.controls.length === 0 ? (
+        <p className="px-4 py-3 text-[13px] text-foreground-secondary">
+          This framework had no controls.
+        </p>
+      ) : (
+        <div className="max-w-full overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="bg-head">
+                <th scope="col" className="h-[38px] px-3 text-left text-xs font-semibold text-foreground-secondary">
+                  Reference
+                </th>
+                <th scope="col" className="h-[38px] px-3 text-left text-xs font-semibold text-foreground-secondary">
+                  Control
+                </th>
+                <th scope="col" className="h-[38px] px-3 text-left text-xs font-semibold text-foreground-secondary">
+                  Status
+                </th>
+                <th scope="col" className="h-[38px] px-3 text-left text-xs font-semibold text-foreground-secondary">
+                  Evidence
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {fw.controls.map((c) => {
+                const key = `${fw.id}:${c.ref}`;
+                return (
+                  <tr key={key} className="border-b border-border/60 align-top last:border-0">
+                    <td className="px-3 py-2.5 font-mono text-[12.5px]">{c.ref}</td>
+                    <td className="px-3 py-2.5">
+                      <div className="font-medium text-foreground">{c.title}</div>
+                      <div className="text-[12.5px] text-foreground-secondary">
+                        {c.requirement}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <ControlStatusChip status={c.status} />
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <Evidence
+                        control={c}
+                        expanded={open === key}
+                        onToggle={() => setOpen(open === key ? null : key)}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -1295,20 +1473,18 @@ function SnapshotDetail({
     );
   if (detail.error)
     return (
-      <div className="py-2 text-[13px] text-foreground">{detail.error}</div>
+      <ErrorState
+        what="this snapshot"
+        hint={detail.error}
+        onRetry={detail.reload}
+      />
     );
 
   const frameworks = detail.data?.document.frameworks ?? [];
   return (
     <div className="flex flex-col gap-3">
       {frameworks.map((fw) => (
-        <div key={fw.id} className="rounded-lg border border-border bg-card p-4">
-          <div className="text-sm font-semibold text-foreground">{fw.name}</div>
-          <div className="text-[13px] text-foreground-secondary">
-            {fw.summary.satisfied} of {fw.summary.total} controls evidenced
-            {fw.summary.gaps > 0 ? ` · ${fw.summary.gaps} gaps` : ""}
-          </div>
-        </div>
+        <SnapshotFramework key={fw.id} fw={fw} />
       ))}
     </div>
   );

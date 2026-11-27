@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+vi.mock("../lib/api", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      ticketing: vi.fn(),
+      riskTicketThreshold: vi.fn(),
+      setRiskTicketThreshold: vi.fn(),
+      escalationContacts: vi.fn(),
+      incidents: vi.fn(async () => []),
+    },
+  };
+});
+
+import { api, type TicketingDestination } from "../lib/api";
+import { Ticketing } from "./Ticketing";
+
+const m = vi.mocked(api);
+
+const session = (role: string) => ({
+  user_id: "u-1",
+  tenant_id: "t-1",
+  email: `${role}@alpha.example`,
+  role,
+  may_view_evidence: false,
+});
+
+const dest = (d: Partial<TicketingDestination> = {}): TicketingDestination => ({
+  id: "td-1",
+  name: "Service desk",
+  url: "https://desk.example/api",
+  enabled: true,
+  auto_file_ticket: false,
+  tickets_created: 0,
+  created_at: "2026-11-01T00:00:00Z",
+  kind: "servicenow",
+  ...d,
+});
+
+const page = (role: string) =>
+  render(
+    <MemoryRouter>
+      <Ticketing session={session(role)} onUnauthenticated={() => {}} />
+    </MemoryRouter>,
+  );
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("Ticketing", () => {
+  it("lets only an admin step the threshold, and saves only on Save", async () => {
+    m.ticketing.mockResolvedValue({ destinations: [] });
+    m.riskTicketThreshold.mockResolvedValue({ threshold: 70 } as never);
+    m.escalationContacts.mockResolvedValue({ emails: [] } as never);
+    m.setRiskTicketThreshold.mockResolvedValue({ threshold: 75 } as never);
+
+    page("analyst");
+    expect(await screen.findByText("70")).toBeTruthy();
+    expect(screen.queryByLabelText("Raise the threshold by 5")).toBeNull();
+    cleanup();
+
+    page("admin");
+    fireEvent.click(await screen.findByLabelText("Raise the threshold by 5"));
+    expect(m.setRiskTicketThreshold).not.toHaveBeenCalled();
+    expect(
+      (screen.getByLabelText("Threshold (0-100)") as HTMLInputElement).value,
+    ).toBe("75");
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(() =>
+      expect(m.setRiskTicketThreshold).toHaveBeenCalledWith(75),
+    );
+  });
+
+  it("shows delivery and status-read state apart, and never 'Delivering' for a destination that has filed nothing", async () => {
+    m.ticketing.mockResolvedValue({
+      destinations: [
+        dest({
+          last_sync_at: "2026-11-27T08:00:00Z",
+          last_sync_error: "401 from the instance",
+        }),
+        dest({
+          id: "td-2",
+          name: "Jira",
+          last_ok_at: "2026-11-27T08:00:00Z",
+          tickets_created: 3,
+        }),
+      ],
+    });
+    m.riskTicketThreshold.mockResolvedValue({ threshold: null } as never);
+    m.escalationContacts.mockResolvedValue({ emails: [] } as never);
+    page("auditor");
+    expect(await screen.findByText("no ticket filed yet")).toBeTruthy();
+    expect(
+      screen.getByText("Status read failing: 401 from the instance"),
+    ).toBeTruthy();
+    expect(screen.getAllByText("Delivering").length).toBe(1);
+    expect(screen.getByText(/^last /)).toBeTruthy();
+    // A risk-threshold breach has no assignee, and the empty text says so.
+    expect(screen.getByText(/risk-threshold breach, which has no assignee/)).toBeTruthy();
+  });
+});
