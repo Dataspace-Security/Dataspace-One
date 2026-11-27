@@ -830,7 +830,9 @@ function PatchStatBand({ stats }: { stats: PatchStat[] }) {
             {st.attention ? (
               <StatusChip
                 tone="warning"
-                className="mt-1.5"
+                // Wraps inside its cell rather than running past it in the
+                // phone's two-column band.
+                className="mt-1.5 h-auto min-h-6 max-w-full py-1 leading-tight whitespace-normal"
                 title="Something behind this number wants someone to look at it."
               >
                 Needs attention
