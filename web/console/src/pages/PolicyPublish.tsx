@@ -78,7 +78,7 @@ const errorText = (err: unknown, fallback: string) =>
   err instanceof Error ? err.message : fallback;
 
 /* Shared look (DESIGN-SYSTEM §3). */
-const CARD = "min-w-0 rounded-xl border border-border bg-card shadow-sm";
+const CARD = "min-w-0 rounded-lg border border-border bg-card shadow-sm";
 const NOTE = "m-0 text-[12.5px] leading-normal text-foreground-secondary";
 const SELECT =
   "h-9 min-w-0 rounded-md border border-input bg-card px-2.5 text-sm text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";

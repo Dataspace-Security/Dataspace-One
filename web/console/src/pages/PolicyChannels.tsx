@@ -79,14 +79,14 @@ export function PolicyChannels({
         row is in bold. Pick a number to see the policies behind it.
       </p>
       {!any ? (
-        <div className="rounded-xl border border-border bg-card shadow-sm">
+        <div className="rounded-lg border border-border bg-card shadow-sm">
           <EmptyState
             title="No enabled policy applies to any channel yet"
             hint="Enable a policy, or write one, and it appears here."
           />
         </div>
       ) : null}
-      <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
+      <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-sm">
         <table className="w-full border-collapse text-sm">
           <caption className="sr-only">
             Enabled policies by channel and setting
@@ -182,7 +182,7 @@ export function PolicyChannels({
       </div>
 
       {selected && open ? (
-        <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+        <div className="rounded-lg border border-border bg-card p-4 shadow-sm">
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <h3 className="m-0 text-[15px] font-semibold">
