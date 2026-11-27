@@ -37,7 +37,7 @@ export function StepCard({
         >
           {step}
         </span>
-        <h3 id={headingId} className="text-sm font-medium">
+        <h3 id={headingId} className="text-sm font-semibold">
           <span className="sr-only">{`Step ${step}, `}</span>
           {title}
         </h3>

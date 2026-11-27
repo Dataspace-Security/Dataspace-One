@@ -158,8 +158,11 @@ export function openCount(
 export function heroLede(input: {
   /** No device is set to enforce (lib/dashboard's monitorOnly). */
   monitorOnly: boolean;
-  /** Devices reporting in monitor mode (EnforcementCapability.monitoring). */
+  /** Devices set to monitor mode (EnforcementCapability.monitoring): what
+   *  they are set to, not whether they have reported. */
   monitoring?: number;
+  /** Devices that reported today (the page's reporting tile), when known. */
+  reporting?: number;
   activeRollout?: { bundle_version: number; ring_name: string };
   /** Events with a block or quarantine verdict in the window. */
   blocked: number;
@@ -167,12 +170,17 @@ export function heroLede(input: {
 }): string[] {
   const out: string[] = [];
   const m = input.monitoring ?? 0;
-  if (input.monitorOnly && m > 0)
-    out.push(
+  if (input.monitorOnly && m > 0) {
+    const set =
       m === 1
-        ? "the 1 reporting device is in Monitor mode, so nothing is blocked yet"
-        : `all ${m} reporting devices are in Monitor mode, so nothing is blocked yet`,
+        ? "the 1 device is set to Monitor mode"
+        : `all ${m} devices are set to Monitor mode`;
+    out.push(
+      input.reporting === 0
+        ? `${set}; none has reported today`
+        : `${set}, so nothing is blocked yet`,
     );
+  }
   if (input.activeRollout)
     out.push(
       `bundle v${input.activeRollout.bundle_version} is at the ${input.activeRollout.ring_name} ring`,
@@ -187,6 +195,12 @@ export function heroLede(input: {
     );
   }
   return out;
+}
+
+/** The lede as one sentence: its clauses joined, the first letter capital. */
+export function ledeSentence(clauses: readonly string[]): string {
+  const s = clauses.join("; ");
+  return s ? `${s.charAt(0).toUpperCase()}${s.slice(1)}.` : "";
 }
 
 function windowWords(range: SummaryRange): string {

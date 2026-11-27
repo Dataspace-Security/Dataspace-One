@@ -359,25 +359,21 @@ export function Notifications({
   // Day groups, newest first within a day (the feed's own order).
   const groups = dayGroups(visible);
 
-  // Delivery channels on: the personal email channel (any unlocked kind
-  // switched on) plus the workspace routes the admin set up, over the rows
-  // the Delivery card shows.
-  const emailOn = prefs.data
-    ? prefs.data.preferences.some((p) => p.email && !p.locked)
-    : false;
-  const routeRows = (routes.data?.routes ?? []).filter((r) =>
-    ["slack", "teams", "pagerduty"].includes(r.kind),
+  const {
+    on: channelsOn,
+    total: channelTotal,
+    emailOn,
+    emailAvailable,
+  } = deliveryChannels(
+    prefs.data,
+    routes.data?.routes,
   );
-  const channelsOn =
-    (emailOn ? 1 : 0) +
-    routeRows.filter((r) => r.enabled && !r.failing).length;
-  const channelTotal = (prefs.data ? 1 : 0) + routeRows.length;
 
   const bandCells = [
     {
       key: "unread",
       icon: <Bell size={16} />,
-      tileTone: "sky" as const,
+      tileTone: "c1" as const,
       value: feed.data ? feed.data.unread : 0,
       valueLabel: feed.data ? undefined : "—",
       label: "unread",
@@ -388,7 +384,7 @@ export function Notifications({
       ? [{
           key: "pending",
           icon: <Hourglass size={16} />,
-          tileTone: "orange" as const,
+          tileTone: "warn" as const,
           value: pending.data ? pending.data.length : 0,
           valueLabel: pending.data ? undefined : "—",
           label: "request waiting on you",
@@ -399,7 +395,7 @@ export function Notifications({
     {
       key: "sla",
       icon: <Clock size={16} />,
-      tileTone: "orange" as const,
+      tileTone: "danger" as const,
       value: sla.data ? sla.data.incidents_overdue : 0,
       valueLabel: sla.data ? undefined : "—",
       label: "incidents past SLA",
@@ -410,7 +406,7 @@ export function Notifications({
       ? {
           key: "channels",
           icon: <Send size={16} />,
-          tileTone: "emerald" as const,
+          tileTone: "ok" as const,
           valueLabel:
             prefs.data || routes.data
               ? `${channelsOn}/${channelTotal}`
@@ -422,15 +418,17 @@ export function Notifications({
       : {
           key: "channels",
           icon: <Send size={16} />,
-          tileTone: "emerald" as const,
+          tileTone: "ok" as const,
           valueLabel:
             prefs.data
-              ? emailOn
-                ? "Email on"
-                : "Email off"
+              ? !emailAvailable
+                ? "No email"
+                : emailOn
+                  ? "Email on"
+                  : "Email off"
               : "—",
           label: "delivery channels",
-          hint: "Your personal email channel: whether it is switched on.",
+          hint: "Your personal email channel: whether it is switched on, or not offered on this deployment.",
           to: "/notifications/settings",
         },
   ];
@@ -732,6 +730,31 @@ const CATEGORY_ICON: Record<string, React.ReactNode> = {
 };
 
 /**
+ * Delivery channels on, over the rows the Delivery card shows: the personal
+ * email channel (any unlocked kind switched on) plus the workspace routes
+ * the admin set up. A channel this deployment does not offer (the server's
+ * `available: false`, e.g. no mail relay) is neither on nor counted.
+ */
+export function deliveryChannels(
+  prefs: NotificationPreferences | undefined,
+  routes: readonly NotificationRoute[] | undefined,
+): { on: number; total: number; emailAvailable: boolean; emailOn: boolean } {
+  const emailAvailable = prefs?.channels.email.available ?? false;
+  const emailOn =
+    emailAvailable &&
+    (prefs?.preferences.some((p) => p.email && !p.locked) ?? false);
+  const routeRows = (routes ?? []).filter((r) =>
+    ["slack", "teams", "pagerduty"].includes(r.kind),
+  );
+  return {
+    on: (emailOn ? 1 : 0) + routeRows.filter((r) => r.enabled && !r.failing).length,
+    total: (emailAvailable ? 1 : 0) + routeRows.length,
+    emailAvailable,
+    emailOn,
+  };
+}
+
+/**
  * Where the notices also go. The email row is personal -- switching it
  * only changes this person. The workspace rows reach a channel everyone
  * reads, so a pause is confirmed and uses the route's own pause/resume.
@@ -749,10 +772,7 @@ function DeliveryCard({
   const [confirm, setConfirm] = useState<NotificationRoute | undefined>();
   const [busy, setBusy] = useState<string | undefined>();
 
-  const emailOn = prefs.data
-    ? prefs.data.preferences.some((p) => p.email && !p.locked)
-    : false;
-  const emailAvailable = prefs.data?.channels.email.available ?? false;
+  const { emailOn, emailAvailable } = deliveryChannels(prefs.data, undefined);
 
   const setEmail = async (on: boolean) => {
     if (!prefs.data) return;
@@ -826,7 +846,9 @@ function DeliveryCard({
         <span className="notif-delivery-body min-w-0">
           <span className="notif-delivery-name block text-sm font-semibold">Email</span>
           <span className="muted notif-small block truncate text-xs text-muted-foreground">
-            {prefs.data?.email ?? "…"}
+            {prefs.data && !emailAvailable
+              ? prefs.data.channels.email.detail ?? "Not available on this deployment"
+              : prefs.data?.email ?? "…"}
           </span>
         </span>
         <RouteSwitch

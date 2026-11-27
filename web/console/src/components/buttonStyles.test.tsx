@@ -14,7 +14,7 @@ describe("filter chips (T-3)", () => {
     );
     const chip = screen.getByRole("button", { name: "Active only" });
     expect(chip.getAttribute("aria-pressed")).toBe("true");
-    expect(chip.className).toContain("h-8");
+    expect(chip.className).toContain("h-[30px]");
     expect(chip.className).toContain("rounded-md");
     expect(chip.className).not.toContain("rounded-full");
     expect(chip.className).toContain("aria-pressed:bg-tone-info-bg");

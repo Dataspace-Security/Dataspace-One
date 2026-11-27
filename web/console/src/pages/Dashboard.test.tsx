@@ -44,7 +44,7 @@ vi.mock("../lib/coverage", async () => {
 
 import { api, type Incident, type SessionInfo } from "../lib/api";
 import { coverageApi } from "../lib/coverage";
-import { Dashboard } from "./Dashboard";
+import { Dashboard, topDestinations } from "./Dashboard";
 
 const session = {
   user_id: "u-1",
@@ -228,14 +228,28 @@ describe("Overview parity with the pre-revamp Home", () => {
 
   it("restores the four posture cards, each a link", async () => {
     renderOverview();
-    const devices = await screen.findByRole("link", {
+    // "Devices protected" is also the mockup's KPI strip cell under the
+    // hero; the posture card is the one in the posture row.
+    const all = await screen.findAllByRole("link", {
       name: /Devices protected/,
     });
+    const devices = all.find((a) => a.classList.contains("posture-card"))!;
     expect(devices.getAttribute("href")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Policies enforcing/ })).toBeTruthy();
     expect(
       screen.getByRole("link", { name: /Incidents within SLA/ }),
     ).toBeTruthy();
+  });
+
+  it("leads with the mockup's KPI strip under the hero", async () => {
+    renderOverview();
+    const strip = await screen.findByRole("group", { name: "Key figures" });
+    const labels = Array.from(strip.querySelectorAll("[data-kpi]")).map((a) =>
+      a.getAttribute("data-kpi"),
+    );
+    expect(labels).toEqual(["events", "protected", "mttr", "exceptions"]);
+    // Not measured by the server: an honest dash, never an invented figure.
+    expect(strip.querySelector('[data-kpi="mttr"]')!.textContent).toContain("—");
   });
 
   it("counts open incidents from the server and splits them by risk", async () => {
@@ -326,5 +340,27 @@ describe("Overview parity with the pre-revamp Home", () => {
       name: "Couldn't load the overview",
     });
     expect(alert.textContent).toContain("database is down");
+  });
+});
+
+describe("topDestinations", () => {
+  it("sums the data-flow edges per destination, biggest first", () => {
+    const edge = (channel: string, kind: string, events: number) => ({
+      label: "aadhaar",
+      channel,
+      destination_kind: kind,
+      events,
+      blocked: 0,
+      max_risk: 0,
+      last_seen: "",
+    });
+    const top = topDestinations([
+      edge("usb", "removable", 4),
+      edge("browser_upload", "personal_cloud", 9),
+      edge("usb", "removable", 7),
+      edge("email", "external", 0),
+    ]);
+    expect(top.map((d) => d.events)).toEqual([11, 9]);
+    expect(top[1]!.name).toContain("personal cloud");
   });
 });

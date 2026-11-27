@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   Bell,
@@ -42,8 +42,9 @@ import { ReleaseNotes } from "./ReleaseNotes";
 /** The bar's quiet icon buttons (bell, theme): 34 px, a light teal fill,
  *  a teal hairline and a teal icon, as the mockups draw them
  *  (DESIGN-SYSTEM §7); the toggle matches through .topbar-toggle. */
+// 34 px squares; 40 px under 1024, where they are touch targets.
 const ICON_BUTTON =
-  "size-[34px] rounded-md border border-(--iconbtn-border) bg-(--iconbtn) text-(--iconbtn-foreground) hover:bg-[color-mix(in_srgb,var(--primary)_16%,transparent)] hover:text-(--iconbtn-foreground)";
+  "size-[34px] max-lg:size-10 rounded-md border border-(--iconbtn-border) bg-(--iconbtn) text-(--iconbtn-foreground) hover:bg-[color-mix(in_srgb,var(--primary)_16%,transparent)] hover:text-(--iconbtn-foreground)";
 
 /** Below this the search box would shrink to "Sear…": it becomes an icon. */
 export const SEARCH_ICON_QUERY = "(max-width: 639.98px)";
@@ -212,8 +213,13 @@ function AvatarMenu({
 }) {
   const role =
     session.role.charAt(0).toUpperCase() + session.role.slice(1);
+  // The release notes' state and panel live here, outside the menu: the
+  // menu's content unmounts as soon as an item is chosen, and the panel has
+  // to outlive it.
+  const notes = useReleaseNotes();
 
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
@@ -224,7 +230,7 @@ function AvatarMenu({
         >
           <Avatar
             email={session.email}
-            className="size-[34px] bg-tone-info-bg text-xs font-semibold text-tone-info-fg"
+            className="size-[34px] max-lg:size-10 bg-tone-info-bg text-xs font-semibold text-tone-info-fg"
           />
           <span className="topbar-avatar-dot" aria-hidden="true" />
         </button>
@@ -242,7 +248,7 @@ function AvatarMenu({
             <History aria-hidden="true" /> My activity
           </Link>
         </DropdownMenuItem>
-        <ReleaseNotesItem />
+        <ReleaseNotesItem notes={notes} />
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"
@@ -253,16 +259,21 @@ function AvatarMenu({
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    {notes.open && notes.data ? (
+      <ReleaseNotes
+        releases={notes.entries}
+        lastSeen={notes.lastSeen ?? ""}
+        onMarkRead={notes.markRead}
+        onClose={notes.close}
+      />
+    ) : null}
+    </>
   );
 }
 
-/**
- * The release-notes trigger, kept reachable from the account menu as well as
- * the sidebar footer (which is off-screen on the phone, inside the Sheet):
- * the same panel, the same data -- the server's notes and this person's
- * "marked read" marker.
- */
-function ReleaseNotesItem() {
+/** The release notes' data, the person's "marked read" marker and whether
+ *  the panel is open -- the same server data the sidebar footer reads. */
+function useReleaseNotes() {
   const releases = useAsync(() => api.releases(), []);
   const seen = useAsync(() => api.releasesSeen(), []);
   const [lastSeen, setLastSeen] = useState<string | undefined>();
@@ -270,6 +281,7 @@ function ReleaseNotesItem() {
     if (seen.data) setLastSeen(seen.data.last_seen_release);
   }, [seen.data]);
   const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
 
   const entries = releases.data?.releases ?? [];
   const unread = lastSeen === undefined ? 0 : unreadCount(entries, lastSeen);
@@ -280,32 +292,43 @@ function ReleaseNotesItem() {
     await api.markReleasesSeen(current);
     setLastSeen(current);
   };
+  return {
+    data: releases.data,
+    entries,
+    lastSeen,
+    unread,
+    open,
+    show: () => setOpen(true),
+    close,
+    markRead,
+  };
+}
 
+/**
+ * The release-notes trigger, kept reachable from the account menu as well as
+ * the sidebar footer (which is off-screen on the phone, inside the Sheet):
+ * the same panel, the same data. Choosing it only opens the panel; the
+ * panel itself renders outside the menu (AvatarMenu).
+ */
+function ReleaseNotesItem({
+  notes,
+}: {
+  notes: ReturnType<typeof useReleaseNotes>;
+}) {
+  const { unread } = notes;
   return (
-    <>
-      <DropdownMenuItem
-        onSelect={() => setOpen(true)}
-        disabled={!releases.data}
-        aria-label={
-          unread > 0 ? `What changed, ${unread} unread` : "What changed"
-        }
-      >
-        <ScrollText aria-hidden="true" /> What changed
-        {unread > 0 ? (
-          <span className="avatar-menu-unread" aria-hidden="true">
-            {unread}
-          </span>
-        ) : null}
-      </DropdownMenuItem>
-      {open && releases.data ? (
-        <ReleaseNotes
-          releases={entries}
-          lastSeen={lastSeen ?? ""}
-          onMarkRead={markRead}
-          onClose={() => setOpen(false)}
-        />
+    <DropdownMenuItem
+      onSelect={() => notes.show()}
+      disabled={!notes.data}
+      aria-label={unread > 0 ? `What changed, ${unread} unread` : "What changed"}
+    >
+      <ScrollText aria-hidden="true" /> What changed
+      {unread > 0 ? (
+        <span className="avatar-menu-unread" aria-hidden="true">
+          {unread}
+        </span>
       ) : null}
-    </>
+    </DropdownMenuItem>
   );
 }
 
