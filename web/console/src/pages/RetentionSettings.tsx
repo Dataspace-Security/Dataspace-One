@@ -3,12 +3,22 @@ import { Link } from "react-router-dom";
 import { motion } from "motion/react";
 import {
   Activity,
+  AlertTriangle,
   Archive,
+  ArchiveX,
+  CalendarCheck,
+  CircleSlash,
+  Clock,
   Database,
+  FileCheck,
   FileSearch,
+  FileText,
+  Flag,
   Gavel,
   History,
   Info,
+  Lock,
+  Repeat,
   ShieldAlert,
   type LucideIcon,
 } from "lucide-react";
@@ -27,12 +37,15 @@ import { PageHeader } from "../components/PageHeader";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { ErrorState } from "../components/ErrorState";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { RetentionLegalHoldCard } from "../components/RetentionLegalHold";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
+import { IconTile } from "@/components/ui/icon-tile";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { capNote } from "./Compliance";
-import { LegalHoldCard, LegalHoldNotice } from "../components/LegalHold";
+import { EmployeeNoticeCard } from "./EmployeeNotice";
+import { LegalHoldNotice } from "../components/LegalHold";
 
 type Field = keyof RetentionWindows;
 
@@ -40,29 +53,48 @@ const TITLE = "Data retention";
 const DESCRIPTION =
   "How long each kind of data is kept, the most your plan keeps, and what this workspace has chosen.";
 
+type TileTone = "sky" | "orange" | "rose" | "violet" | "indigo" | "emerald";
+
+/** The mockup's tile colours; rose and violet have no IconTile tone, so
+ *  they borrow the danger and configure tints. */
+const TILE_CLASS: Record<TileTone, string> = {
+  sky: "bg-(--tile-sky-bg) text-(--tile-sky-fg)",
+  orange: "bg-(--tile-orange-bg) text-(--tile-orange-fg)",
+  indigo: "bg-(--tile-indigo-bg) text-(--tile-indigo-fg)",
+  emerald: "bg-(--tile-emerald-bg) text-(--tile-emerald-fg)",
+  rose: "bg-tone-danger-bg text-tone-danger-fg",
+  violet: "bg-intent-configure text-intent-configure-foreground",
+};
+
 /** A decorative tile per kind of data the server lists; anything else gets
  *  the generic one. The tile never carries meaning. */
-const KIND_TILE: Record<string, { icon: LucideIcon; tone: IconTileTone }> = {
+const KIND_TILE: Record<string, { icon: LucideIcon; tone: TileTone }> = {
   events: { icon: Activity, tone: "sky" },
-  evidence: { icon: FileSearch, tone: "orange" },
-  lake: { icon: Archive, tone: "sky" },
+  evidence: { icon: FileSearch, tone: "rose" },
+  lake: { icon: Archive, tone: "violet" },
   incidents: { icon: ShieldAlert, tone: "orange" },
+  false_positive_reports: { icon: Flag, tone: "sky" },
+  adaptive_escalations: { icon: Repeat, tone: "orange" },
+  exception_requests: { icon: FileCheck, tone: "emerald" },
+  tamper_reports: { icon: AlertTriangle, tone: "rose" },
+  report_packs: { icon: FileText, tone: "violet" },
+  compliance_snapshots: { icon: CalendarCheck, tone: "emerald" },
   audit: { icon: History, tone: "indigo" },
 };
-const GENERIC_TILE: { icon: LucideIcon; tone: IconTileTone } = {
+const GENERIC_TILE: { icon: LucideIcon; tone: TileTone } = {
   icon: Database,
   tone: "indigo",
 };
 
-/** The stat band's windows: what the sweep applies, read from the classes. */
-const STAT_FIELDS: { field: Field; label: string; tone: IconTileTone }[] = [
-  { field: "event_days", label: "policy events kept", tone: "sky" },
-  { field: "evidence_days", label: "match evidence kept", tone: "orange" },
-  { field: "incident_days", label: "incidents kept", tone: "indigo" },
-];
+/** The row grid (mockup `.rt`): name · keep for · what this means at
+ *  ≥ 1024; the explanation drops to its own row at 768–1023; one column
+ *  below 768. */
+const ROW_GRID =
+  "grid-cols-1 gap-2.5 px-4 md:grid-cols-[minmax(0,1fr)_160px] md:gap-4 md:px-5 lg:grid-cols-[minmax(0,1.3fr)_170px_minmax(0,1.6fr)]";
 
-const TH =
-  "h-[42px] px-4 text-left text-xs font-semibold whitespace-nowrap text-foreground-secondary";
+/** The 150 × 34 "Keep for" control (mockup `.keep`). */
+const KEEP =
+  "inline-flex h-[34px] w-[150px] max-w-full items-center gap-2 rounded-[9px] border border-input bg-card px-2.5 text-[13.5px] font-medium whitespace-nowrap text-foreground tabular-nums";
 
 const LINK = "text-link underline-offset-4 hover:underline";
 
@@ -180,217 +212,219 @@ export function RetentionSettings({
   };
 
   const cap = capNote(d);
+  const configured = d.retention.is_default
+    ? "Nothing has been configured for this workspace: the shipped defaults apply."
+    : `Configured ${d.retention.updated_at ? relativeTime(d.retention.updated_at) : ""}${d.retention.updated_by_email ? ` by ${d.retention.updated_by_email}` : ""}.`;
 
   return (
     <motion.div {...stagger} className="flex flex-col gap-5">
       <motion.div variants={StaggerChildVariants} className="flex flex-col gap-5">
-        <PageHeader title={TITLE} description={DESCRIPTION} />
+        <PageHeader
+          title={TITLE}
+          description={DESCRIPTION}
+          actions={
+            <InfoTooltip text="Opens the audit log, where each retention pass that deletes anything is recorded.">
+              <Button asChild intent="export" size="sm">
+                <Link to="/audit">
+                  <History aria-hidden="true" />
+                  Audit log
+                </Link>
+              </Button>
+            </InfoTooltip>
+          }
+        />
         <StatBand cells={statCells(classes, hold.data)} />
       </motion.div>
 
       <LegalHoldNotice hold={hold.data} />
 
-      <motion.p
+      <motion.section
         variants={StaggerChildVariants}
-        className="text-[13px] text-foreground-secondary"
+        aria-labelledby="retention-kinds-title"
+        className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
       >
-        {d.retention.is_default
-          ? "Nothing has been configured for this workspace: the shipped defaults apply."
-          : `Configured ${d.retention.updated_at ? relativeTime(d.retention.updated_at) : ""}${d.retention.updated_by_email ? ` by ${d.retention.updated_by_email}` : ""}.`}{" "}
-        Deletion runs every six hours, in batches, and each pass that deletes
-        anything is written to the{" "}
-        <Link to="/audit" className={LINK}>
-          audit log
-        </Link>
-        .
-      </motion.p>
-      {cap ? <Notice tone="warning">{cap}</Notice> : null}
-      {classes.length === 0 ? (
-        <Notice tone="info">
-          This server does not list its data types yet. The windows can still be
-          changed from{" "}
-          <Link to="/compliance" className={LINK}>
-            Compliance
-          </Link>
-          .
-        </Notice>
-      ) : null}
-
-      {classes.length > 0 ? (
-        <motion.section
-          variants={StaggerChildVariants}
-          aria-labelledby="retention-kinds-title"
-          className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
-        >
-          <div className="px-5 pt-4 pb-3">
-            <h2
-              id="retention-kinds-title"
-              className="text-[15px] font-semibold tracking-tight text-foreground"
-            >
-              Retention by kind of data
-            </h2>
-            <p className="text-[13px] text-foreground-secondary">
-              Every kind of data this workspace keeps: what you set, the
-              default, the plan's cap and what applies.
-            </p>
+        <div className="px-5 pt-[18px] pb-3.5">
+          <h2
+            id="retention-kinds-title"
+            className="text-[15px] font-semibold tracking-tight text-foreground"
+          >
+            Retention by kind of data
+          </h2>
+          <p className="text-[13px] text-foreground-secondary">
+            {configured} Deletion runs every six hours, in batches, and each
+            pass that deletes anything is written to the{" "}
+            <Link to="/audit" className={LINK}>
+              audit log
+            </Link>
+            .
+          </p>
+        </div>
+        {cap ? (
+          <div className="px-5 pb-3.5">
+            <Notice tone="warning">{cap}</Notice>
           </div>
-          <div className="max-w-full overflow-x-auto border-t border-border">
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr className="bg-head">
-                  <th scope="col" className={TH}>Data type</th>
-                  <th scope="col" className={TH}>You set</th>
-                  <th scope="col" className={TH}>Default</th>
-                  <th scope="col" className={TH}>Plan cap</th>
-                  <th scope="col" className={TH}>Applies</th>
-                  <th scope="col" className={TH}>Note</th>
-                </tr>
-              </thead>
-              <tbody>
-                {classes.map((c) => {
-                  const tile = KIND_TILE[c.key] ?? GENERIC_TILE;
-                  const Icon = tile.icon;
-                  return (
-                    <tr key={c.key} className="border-t border-border align-top">
-                      <td className="min-w-[260px] px-4 py-3">
-                        <div className="flex items-start gap-3">
-                          <IconTile tone={tile.tone} size="sm">
-                            <Icon aria-hidden="true" />
-                          </IconTile>
-                          <div className="min-w-0">
-                            <strong className="font-semibold text-foreground">
-                              {c.label}
-                            </strong>
-                            <div className="text-[12.5px] text-foreground-secondary">
-                              {c.description}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        {c.field && canEdit ? (
-                          <>
-                            <span className="inline-flex items-center gap-2">
-                              <Input
-                                type="number"
-                                min={c.min_days}
-                                max={c.max_days}
-                                value={draft[c.field] ?? ""}
-                                onChange={(e) =>
-                                  setDraft({ ...draft, [c.field!]: e.target.value })
-                                }
-                                className="h-[34px] w-[90px] tabular-nums"
-                                aria-label={`${c.label} retention in days`}
-                              />
-                              <span className="text-foreground-secondary">days</span>
-                            </span>
-                            {c.min_days !== undefined ? (
-                              <div className="mt-1 text-[12px] text-foreground-secondary tabular-nums">
-                                {c.min_days} to {c.max_days ?? "…"}
-                              </div>
-                            ) : null}
-                          </>
-                        ) : c.set_days !== null ? (
-                          <span className="tabular-nums">{daysLabel(c.set_days)}</span>
-                        ) : c.field ? (
-                          "Default"
-                        ) : (
-                          <span className="text-foreground-secondary">
-                            Not adjustable
+        ) : null}
+        {classes.length === 0 ? (
+          <div className="px-5 pb-5">
+            <Notice tone="info">
+              This server does not list its data types yet. The windows can
+              still be changed from{" "}
+              <Link to="/compliance" className={LINK}>
+                Compliance
+              </Link>
+              .
+            </Notice>
+          </div>
+        ) : (
+          <>
+            <div
+              aria-hidden="true"
+              className={`${ROW_GRID} hidden border-t border-border bg-head py-2.5 text-xs font-medium text-foreground-secondary md:grid`}
+            >
+              <span>Kind of data</span>
+              <span>Keep for</span>
+              <span className="md:hidden lg:block">What this means</span>
+            </div>
+            <ul aria-label="Retention by kind of data" className="m-0 list-none p-0">
+              {classes.map((c) => (
+                <li
+                  key={c.key}
+                  className={`${ROW_GRID} grid items-center border-t border-border py-3.5`}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <KindTile kind={c.key} />
+                    <div className="min-w-0">
+                      <b className="block font-semibold text-foreground">{c.label}</b>
+                      <span className="block text-[12px] text-foreground-secondary">
+                        {c.description}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div>
+                    {c.field && canEdit ? (
+                      <>
+                        <span className={`${KEEP} focus-within:ring-2 focus-within:ring-ring`}>
+                          <input
+                            type="number"
+                            min={c.min_days}
+                            max={c.max_days}
+                            value={draft[c.field] ?? ""}
+                            onChange={(e) =>
+                              setDraft({ ...draft, [c.field!]: e.target.value })
+                            }
+                            className="w-full min-w-0 bg-transparent font-medium tabular-nums text-foreground outline-none"
+                            aria-label={`${c.label} retention in days`}
+                          />
+                          <span className="text-[13px] font-normal text-foreground-secondary">
+                            days
                           </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap tabular-nums">
-                        {daysLabel(c.default_days)}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap tabular-nums">
-                        {c.field ? capLabel(c.plan_cap_days) : "—"}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap tabular-nums">
-                        <span className="font-medium">
-                          {daysLabel(c.effective_days)}
                         </span>
-                        {cappedByPlan(c) ? (
-                          <div className="text-[12px] text-foreground-secondary">
-                            cut to the plan's cap
+                        {c.min_days !== undefined ? (
+                          <div className="mt-1 text-[12px] text-foreground-secondary tabular-nums">
+                            {c.min_days} to {c.max_days ?? "…"}
                           </div>
                         ) : null}
-                      </td>
-                      <td className="min-w-[240px] px-4 py-3 text-[13px] text-foreground-secondary">
-                        {c.note}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="flex flex-col gap-3 border-t border-border bg-head px-5 py-3">
-            {canEdit && gated ? (
-              <div className="max-w-xl">
-                <label
-                  htmlFor="retention-settings-reason"
-                  className="mb-1 block text-[12.5px] text-foreground-secondary"
-                >
-                  Reason for the change (a second person approves it)
-                </label>
-                <Input
-                  id="retention-settings-reason"
-                  value={reason}
-                  maxLength={500}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Why these windows are changing"
-                />
-                {changed.length > 0 && gatedReasonProblem(reason) ? (
-                  <div className="mt-1 text-[12.5px] text-foreground-secondary">
-                    {gatedReasonProblem(reason)}
+                      </>
+                    ) : c.set_days !== null ? (
+                      <span className={KEEP}>{daysLabel(c.set_days)}</span>
+                    ) : c.field ? (
+                      <span className={KEEP}>Default</span>
+                    ) : (
+                      <span className={`${KEEP} justify-between border-transparent bg-muted text-foreground-secondary`}>
+                        Not adjustable
+                        <Lock aria-hidden="true" className="size-4 shrink-0" />
+                      </span>
+                    )}
                   </div>
-                ) : null}
-              </div>
-            ) : null}
 
-            {canEdit ? (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="flex items-start gap-2 text-[13px] text-foreground-secondary">
-                  <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                  Shortening a window deletes data on the next sweep and cannot
-                  be undone.
-                </p>
-                <Button
-                  size="sm"
-                  onClick={save}
-                  disabled={
-                    saving ||
-                    changed.length === 0 ||
-                    (gated && gatedReasonProblem(reason) !== undefined)
-                  }
-                >
-                  {saving ? "Saving…" : gated ? "Send for approval" : "Save"}
-                </Button>
-              </div>
-            ) : (
-              <p className="text-[13px] text-foreground-secondary">
-                Only an owner or administrator can change these.
-              </p>
-            )}
-            {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
-          </div>
-        </motion.section>
-      ) : null}
+                  <div className="text-[13px] leading-[1.45] text-foreground-secondary md:col-span-2 lg:col-span-1">
+                    {c.note}
+                    <div className="mt-1 text-[12.5px] tabular-nums">
+                      Applies{" "}
+                      <b className="font-medium text-foreground">
+                        {daysLabel(c.effective_days)}
+                      </b>
+                      {cappedByPlan(c) ? ", cut to the plan's cap" : ""} ·
+                      Default {daysLabel(c.default_days)}
+                      {c.field ? ` · Plan cap ${capLabel(c.plan_cap_days)}` : ""}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            <div className="flex flex-wrap items-center gap-2.5 border-t border-border bg-head px-4 py-3 text-[13px] text-foreground-secondary md:px-5">
+              {canEdit && gated ? (
+                <div className="basis-full">
+                  <label
+                    htmlFor="retention-settings-reason"
+                    className="mb-1 block text-[12.5px] text-foreground-secondary"
+                  >
+                    Reason for the change (a second person approves it)
+                  </label>
+                  <Input
+                    id="retention-settings-reason"
+                    value={reason}
+                    maxLength={500}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder="Why these windows are changing"
+                    className="max-w-xl bg-card"
+                  />
+                  {changed.length > 0 && gatedReasonProblem(reason) ? (
+                    <div className="mt-1 text-[12.5px] text-foreground-secondary">
+                      {gatedReasonProblem(reason)}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+              <Info aria-hidden="true" className="size-4 shrink-0 self-start md:self-center" />
+              {canEdit ? (
+                <>
+                  <span className="min-w-0 flex-[1_1_220px]">
+                    Shortening a window deletes data on the next sweep and
+                    cannot be undone.
+                  </span>
+                  <Button
+                    size="sm"
+                    intent={changed.length > 0 ? "primary" : "neutral"}
+                    className="ml-auto"
+                    onClick={save}
+                    disabled={
+                      saving ||
+                      changed.length === 0 ||
+                      (gated && gatedReasonProblem(reason) !== undefined)
+                    }
+                  >
+                    {saving ? "Saving…" : gated ? "Send for approval" : "Save changes"}
+                  </Button>
+                </>
+              ) : (
+                <span className="min-w-0 flex-1">
+                  Only an owner or administrator can change these.
+                </span>
+              )}
+              {note ? (
+                <div className="basis-full">
+                  <Notice tone={note.tone}>{note.text}</Notice>
+                </div>
+              ) : null}
+            </div>
+          </>
+        )}
+      </motion.section>
 
       <motion.div
         variants={StaggerChildVariants}
         className={
           d.not_swept.length > 0
-            ? "grid items-start gap-5 lg:grid-cols-2"
+            ? "grid gap-4 lg:grid-cols-2"
             : "flex flex-col"
         }
       >
-        {/* The legal-hold anchor wraps the card itself. The card carries its
-            own bottom margin; here the page's gap spaces it instead. */}
-        <div id="legal-hold" className="min-w-0 [&_.card]:mb-0!">
-          <LegalHoldCard isOwner={isOwner} hold={hold} />
+        {/* Settings and others point at #legal-hold: it wraps the card. */}
+        <div id="legal-hold" className="min-w-0 [&>section]:h-full">
+          <RetentionLegalHoldCard isOwner={isOwner} hold={hold} />
         </div>
 
         {d.not_swept.length > 0 ? (
@@ -398,63 +432,123 @@ export function RetentionSettings({
             aria-labelledby="retention-not-swept-title"
             className="rounded-lg border border-border bg-card p-5 shadow-sm"
           >
-            <h2
-              id="retention-not-swept-title"
-              className="text-[15px] font-semibold tracking-tight text-foreground"
-            >
-              Not covered by the sweep.
-            </h2>
-            <ul className="mt-2 flex flex-col gap-1.5 text-[13px] text-foreground-secondary">
+            <div className="mb-3.5 flex items-center gap-3">
+              <IconTile tone="sky">
+                <ArchiveX aria-hidden="true" />
+              </IconTile>
+              <div className="min-w-0">
+                <h2
+                  id="retention-not-swept-title"
+                  className="text-[15px] font-semibold tracking-tight text-foreground"
+                >
+                  Not covered by the sweep.
+                </h2>
+                <p className="text-[13px] text-foreground-secondary">
+                  What the retention sweep does not touch, and why.
+                </p>
+              </div>
+            </div>
+            <ul className="m-0 flex list-none flex-col gap-[7px] p-0 text-[13px] leading-[1.45] text-foreground-secondary">
               {d.not_swept.map((n) => (
-                <li key={n.class}>
-                  <span className="font-medium text-foreground">{n.class}</span>{" "}
-                  — {n.reason}
+                <li key={n.class} className="flex items-start gap-2">
+                  <CircleSlash aria-hidden="true" className="mt-0.5 size-[15px] shrink-0" />
+                  <span>
+                    <b className="font-medium text-foreground">{n.class}</b> —{" "}
+                    {n.reason}
+                  </span>
                 </li>
               ))}
             </ul>
           </section>
         ) : null}
       </motion.div>
+
+      <motion.div variants={StaggerChildVariants}>
+        <EmployeeNoticeCard
+          session={session}
+          onUnauthenticated={onUnauthenticated}
+        />
+      </motion.div>
     </motion.div>
+  );
+}
+
+/** A 32 px decorative tile per kind of data (the mockup's row tiles); the
+ *  tile never carries meaning, and a kind the page does not know gets the
+ *  generic one. */
+function KindTile({ kind }: { kind: string }) {
+  const t = KIND_TILE[kind] ?? GENERIC_TILE;
+  const Icon = t.icon;
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex size-8 shrink-0 items-center justify-center rounded-[9px] [&_svg]:size-4 ${TILE_CLASS[t.tone]}`}
+    >
+      <Icon />
+    </span>
   );
 }
 
 /** Skeleton cells while the settings load: the band keeps its size. */
 function placeholderCells(): StatCell[] {
-  return [...STAT_FIELDS.map((s) => s.field as string), "legal-hold"].map(
-    (key) => ({ key, icon: null, label: "" }),
-  );
+  return ["events", "legal-hold", "evidence", "sweep"].map((key) => ({
+    key,
+    icon: null,
+    label: "",
+  }));
 }
 
-/** The band: the three editable windows as the sweep applies them (after the
- *  plan cap), and the legal hold. A window the server does not list is left
- *  out, and a hold that is not known (loading or unreadable) shows "—". */
+/** The band (mockup: events kept, legal hold, data requests, next run).
+ *  Only real numbers: the event and evidence windows the sweep applies
+ *  (after the plan cap), the hold, and how often the sweep runs. The
+ *  mockup's data-request count and next-run time have no source. */
 function statCells(
   classes: RetentionClass[],
   hold: { held_at: string } | null | undefined,
 ): StatCell[] {
+  const kept = (field: Field) => {
+    const c = classes.find((k) => k.field === field);
+    if (!c) return undefined;
+    return c.effective_days === null ? "Indefinitely" : `${c.effective_days} d`;
+  };
+  const hint =
+    "What the retention sweep applies today, with any plan cap taken into account; the table below shows how it is made up.";
   const cells: StatCell[] = [];
-  for (const s of STAT_FIELDS) {
-    const c = classes.find((k) => k.field === s.field);
-    if (!c) continue;
-    const Icon = (KIND_TILE[c.key] ?? GENERIC_TILE).icon;
+  const events = kept("event_days");
+  if (events !== undefined)
     cells.push({
-      key: s.field,
-      icon: <Icon aria-hidden="true" />,
-      tileTone: s.tone,
-      valueLabel:
-        c.effective_days === null ? "Indefinitely" : `${c.effective_days} d`,
-      label: s.label,
-      hint: "What the retention sweep applies today, with any plan cap taken into account; the table below shows how it is made up.",
+      key: "events",
+      icon: <Database aria-hidden="true" />,
+      tileTone: "sky",
+      valueLabel: events,
+      label: "policy events kept",
+      hint,
     });
-  }
   cells.push({
     key: "legal-hold",
     icon: <Gavel aria-hidden="true" />,
-    tileTone: "emerald",
+    tileTone: hold ? "orange" : "indigo",
     valueLabel: hold === undefined ? "—" : hold ? "On" : "Off",
     label: "legal hold",
     hint: "Whether a legal hold is on for this workspace; only an owner can place or release one.",
+  });
+  const evidence = kept("evidence_days");
+  if (evidence !== undefined)
+    cells.push({
+      key: "evidence",
+      icon: <FileSearch aria-hidden="true" />,
+      tileTone: "orange",
+      valueLabel: evidence,
+      label: "match evidence kept",
+      hint,
+    });
+  cells.push({
+    key: "sweep",
+    icon: <Clock aria-hidden="true" />,
+    tileTone: "emerald",
+    valueLabel: "6 h",
+    label: "between deletion runs",
+    hint: "The retention sweep runs every six hours and deletes in batches.",
   });
   return cells;
 }

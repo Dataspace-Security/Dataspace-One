@@ -27,6 +27,8 @@ vi.mock("../lib/api", async () => {
       setRetention: vi.fn(),
       legalHold: vi.fn(),
       changeSettings: vi.fn(),
+      notice: vi.fn(),
+      setNotice: vi.fn(),
     },
   };
 });
@@ -45,6 +47,7 @@ const m = api as unknown as {
   setRetention: ReturnType<typeof vi.fn>;
   legalHold: ReturnType<typeof vi.fn>;
   changeSettings: ReturnType<typeof vi.fn>;
+  notice: ReturnType<typeof vi.fn>;
 };
 
 function retention(overrides: Record<string, unknown> = {}) {
@@ -130,6 +133,13 @@ beforeEach(() => {
   m.retention.mockResolvedValue(retention());
   m.legalHold.mockResolvedValue(null);
   m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+  m.notice.mockResolvedValue({
+    published: true,
+    contact_email: "privacy@alpha.example",
+    extra_text: "",
+    url: "https://dss.example/notice/alpha",
+    slug: "alpha",
+  });
 });
 
 afterEach(() => {
@@ -141,7 +151,11 @@ describe("retention settings", () => {
   it("shows every class with what applies, and the effective windows in the band", async () => {
     renderPage("owner");
     expect(await screen.findByText("Policy events")).toBeTruthy();
-    expect(screen.getByText("Audit log")).toBeTruthy();
+    const kinds = within(screen.getByRole("list", { name: "Retention by kind of data" }));
+    expect(kinds.getByText("Audit log")).toBeTruthy();
+    // What used to be the Default / Plan cap / Applies columns.
+    expect(kinds.getByText(/Default 90 days · Plan cap No cap/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Audit log" }).getAttribute("href")).toBe("/audit");
     expect(screen.getByText("Not adjustable")).toBeTruthy();
     expect(screen.getByText(/Deletion runs every six hours/)).toBeTruthy();
     expect(screen.getByText(/by owner@alpha\.example/)).toBeTruthy();
@@ -154,6 +168,8 @@ describe("retention settings", () => {
     // Not covered by the sweep.
     expect(screen.getByText("Not covered by the sweep.")).toBeTruthy();
     expect(screen.getByText(/kept on the device/)).toBeTruthy();
+    // The employee notice card closes the page.
+    expect(await screen.findByRole("link", { name: "Open the notice" })).toBeTruthy();
     // The anchor Settings and others can point at wraps the card.
     expect(
       document.getElementById("legal-hold")?.querySelector('[aria-label="Legal hold"]'),
@@ -169,7 +185,7 @@ describe("retention settings", () => {
     const input = await screen.findByLabelText("Policy events retention in days");
     expect(input.getAttribute("min")).toBe("30");
     expect(input.getAttribute("max")).toBe("3650");
-    const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    const save = screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
 
     fireEvent.change(input, { target: { value: "400" } });
@@ -192,7 +208,7 @@ describe("retention settings", () => {
       { target: { value: "40" } },
     );
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     });
     expect(m.setRetention).toHaveBeenCalledWith({ evidence_days: 40 });
     expect(
@@ -235,7 +251,7 @@ describe("retention settings", () => {
       renderPage(role);
       expect(await screen.findByText("Policy events")).toBeTruthy();
       expect(screen.queryByLabelText("Policy events retention in days")).toBeNull();
-      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
       expect(
         screen.getByText("Only an owner or administrator can change these."),
       ).toBeTruthy();
