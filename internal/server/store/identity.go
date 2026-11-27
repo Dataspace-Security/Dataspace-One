@@ -477,7 +477,9 @@ type MFACoverageRow struct {
 }
 
 // MFACoverage lists every enabled member and their factors: "which of your
-// administrators have MFA" answered from the data, not from memory.
+// administrators have MFA" answered from the data, not from memory. API-key
+// service accounts are not people and cannot enrol a factor, so they are left
+// out (they made "0 of 5 members" read for a workspace of 4 people).
 func (db *DB) MFACoverage(ctx context.Context, tenantID uuid.UUID) ([]MFACoverageRow, error) {
 	out := []MFACoverageRow{}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -487,7 +489,7 @@ func (db *DB) MFACoverage(ctx context.Context, tenantID uuid.UUID) ([]MFACoverag
 			               and t.user_id = u.id and t.confirmed_at is not null),
 			       (select count(*) from user_passkeys k where k.tenant_id = u.tenant_id and k.user_id = u.id)
 			from users u
-			where u.tenant_id = $1 and not u.disabled
+			where u.tenant_id = $1 and not u.disabled and not u.is_service_account
 			order by case u.role when 'owner' then 0 when 'admin' then 1 else 2 end, lower(u.email)
 			limit 5000`, tenantID)
 		if err != nil {
