@@ -1,0 +1,323 @@
+// @vitest-environment jsdom
+// The pre-revamp Policies behaviour the revamp must keep: the rollout status
+// line, the Order and Status columns, the Draft tag's in_bundle wording,
+// one-click turn off, every row on one page, and the server's own message
+// on a failed load.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { TooltipProvider } from "@/components/ui/tooltip";
+
+vi.mock("../lib/api", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      policies: vi.fn(),
+      bundlePending: vi.fn(),
+      bundles: vi.fn(),
+      deviceGroups: vi.fn(),
+      rolloutStatus: vi.fn(),
+      policyEvidence: vi.fn(),
+      home: vi.fn(),
+      summaryRange: vi.fn(),
+      exportPolicies: vi.fn(),
+    },
+    policyApi: {
+      ...actual.policyApi,
+      versions: vi.fn(),
+      setEnabled: vi.fn(),
+    },
+  };
+});
+vi.mock("sonner", () => ({ toast: vi.fn() }));
+vi.mock("./PolicyPublish", () => ({
+  ImpactPreview: () => null,
+  PendingBar: () => null,
+  PublishedVersions: () => null,
+  ReviewPublishSheet: () => null,
+  useImpactPreview: () => ({
+    preview: undefined,
+    busy: false,
+    error: undefined,
+    run: () => {},
+    clear: () => {},
+  }),
+}));
+vi.mock("./PolicyEditor", () => ({
+  PolicyEditor: () => null,
+  emptyEditorState: () => ({}),
+  stateFromDetail: () => ({}),
+}));
+vi.mock("./PolicyChannels", () => ({ PolicyChannels: () => null }));
+vi.mock("./PolicyCode", () => ({
+  downloadPolicies: () => Promise.resolve(),
+  ImportPoliciesSheet: () => null,
+}));
+
+import {
+  api,
+  policyApi,
+  type BundlePending,
+  type Policy,
+  type RolloutStatus,
+} from "../lib/api";
+import { toast } from "sonner";
+import { Policies } from "./Policies";
+
+const rows: Policy[] = [
+  {
+    ID: "p-1",
+    TenantID: "t",
+    Name: "Aadhaar to removable media",
+    Enabled: true,
+    Severity: "high",
+    EvalOrder: 10,
+    CurrentVersion: 4,
+  },
+  {
+    ID: "p-2",
+    TenantID: "t",
+    Name: "Print of confidential documents",
+    Enabled: true,
+    Severity: "low",
+    EvalOrder: 20,
+    CurrentVersion: 1,
+  },
+  {
+    ID: "p-3",
+    TenantID: "t",
+    Name: "Legacy rule",
+    Enabled: true,
+    Severity: "low",
+    EvalOrder: 30,
+    CurrentVersion: 1,
+  },
+];
+
+const pending = {
+  scope: { name: "All devices", pending: 1 },
+  scopes: [],
+  changes: [],
+  policy_count: 3,
+  classifier_count: 0,
+  can_publish: false,
+  own_bundle_groups: [],
+  policies: {
+    "p-1": { state: "changed", live_version: 9, in_bundle: 3 },
+    "p-2": { state: "live", live_version: 9, in_bundle: 1 },
+    "p-3": { state: "mystery" },
+  },
+} as unknown as BundlePending;
+
+function rollout(over: Partial<RolloutStatus> = {}): RolloutStatus {
+  return {
+    rings: [{ ring: 0, name: "pilot", devices: 2, pinned: 0 }],
+    recent: [],
+    enforcement: { disabled: false },
+    ...over,
+  };
+}
+
+function stubWide() {
+  vi.stubGlobal(
+    "matchMedia",
+    (query: string) =>
+      ({
+        matches: false,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList,
+  );
+}
+
+function page() {
+  return render(
+    <TooltipProvider>
+      <MemoryRouter initialEntries={["/policies"]}>
+        <Policies
+          session={{
+            user_id: "u",
+            tenant_id: "t",
+            email: "o@example.com",
+            role: "owner",
+            may_view_evidence: true,
+          }}
+          onUnauthenticated={() => {}}
+        />
+      </MemoryRouter>
+    </TooltipProvider>,
+  );
+}
+
+beforeEach(() => {
+  stubWide();
+  vi.mocked(api.policies).mockResolvedValue(rows);
+  vi.mocked(api.bundlePending).mockResolvedValue(pending);
+  vi.mocked(api.bundles).mockResolvedValue([]);
+  vi.mocked(api.deviceGroups).mockResolvedValue([]);
+  vi.mocked(api.rolloutStatus).mockResolvedValue(rollout());
+  vi.mocked(api.policyEvidence).mockResolvedValue([]);
+  vi.mocked(api.home).mockRejectedValue(new Error("offline"));
+  vi.mocked(api.summaryRange).mockRejectedValue(new Error("offline"));
+  vi.mocked(api.exportPolicies).mockRejectedValue(new Error("offline"));
+  vi.mocked(policyApi.versions).mockResolvedValue([]);
+  vi.mocked(policyApi.setEnabled).mockResolvedValue(undefined as never);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe("Policies table parity", () => {
+  it("has the Order column and every lifecycle status with its hint", async () => {
+    page();
+    await screen.findByRole("table");
+    expect(screen.getByRole("columnheader", { name: /Order/ })).toBeTruthy();
+    expect(screen.getByText("10")).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: /Status/ })).toBeTruthy();
+    expect(await screen.findByText("Live")).toBeTruthy();
+    const changed = screen.getByText("Changed since v9");
+    expect(changed.getAttribute("title")).toMatch(/carries version 3/);
+    expect(screen.getByText("Unknown")).toBeTruthy();
+  });
+
+  it("quotes the policy's own version in the bundle on the Draft tag", async () => {
+    page();
+    const draft = await screen.findByText("Draft v4");
+    const title = draft.getAttribute("title") ?? "";
+    expect(title).toMatch(/carries version 3/);
+    expect(title).not.toMatch(/version 9/);
+  });
+
+  it("shows every row with no pager", async () => {
+    const many: Policy[] = Array.from({ length: 30 }, (_, i) => ({
+      ID: `m-${i}`,
+      TenantID: "t",
+      Name: `Policy number ${i}`,
+      Enabled: true,
+      Severity: "low",
+      EvalOrder: i,
+      CurrentVersion: 1,
+    }));
+    vi.mocked(api.policies).mockResolvedValue(many);
+    page();
+    expect(await screen.findByText("Policy number 29")).toBeTruthy();
+    expect(screen.getByText("Policy number 0")).toBeTruthy();
+    expect(screen.queryByText(/Rows per page/)).toBeNull();
+  });
+
+  it("turns a policy off in one click, with no confirm", async () => {
+    page();
+    const sw = await screen.findByRole("switch", {
+      name: "Turn off Aadhaar to removable media",
+    });
+    fireEvent.click(sw);
+    await waitFor(() =>
+      expect(policyApi.setEnabled).toHaveBeenCalledWith("p-1", false),
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // No toast either: the pre-revamp Disable gave none.
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's message when the list fails to load", async () => {
+    vi.mocked(api.policies).mockRejectedValue(new Error("database is down"));
+    page();
+    expect(await screen.findByText("database is down")).toBeTruthy();
+  });
+});
+
+describe("Policies rollout line", () => {
+  it("says a halted rollout stopped, with its reason and the others rolling", async () => {
+    const halted = {
+      id: "r1",
+      bundle_id: "b",
+      bundle_version: 7,
+      ring: 0,
+      ring_name: "pilot",
+      status: "halted" as const,
+      halt_reason: "agents unhealthy",
+      started_at: "2026-11-27T00:00:00Z",
+      ring_entered_at: "2026-11-27T00:00:00Z",
+      auto_promote: true,
+    };
+    vi.mocked(api.rolloutStatus).mockResolvedValue(
+      rollout({
+        active: halted,
+        rolling: [halted, { ...halted, id: "r2", status: "rolling" }],
+      }),
+    );
+    page();
+    const line = await screen.findByTestId("rollout-line");
+    expect(line.textContent).toMatch(/Halted/);
+    expect(line.textContent).toMatch(
+      /v7 stopped at the pilot ring: agents unhealthy \(and 1 more rolling\)/,
+    );
+  });
+
+  it("says a held rollout waits, with its reason", async () => {
+    const held = {
+      id: "r1",
+      bundle_id: "b",
+      bundle_version: 5,
+      ring: 0,
+      ring_name: "pilot",
+      status: "rolling" as const,
+      held_at: "2026-11-27T00:00:00Z",
+      held_reason: "blocks doubled",
+      started_at: "2026-11-27T00:00:00Z",
+      ring_entered_at: "2026-11-27T00:00:00Z",
+      auto_promote: true,
+    };
+    vi.mocked(api.rolloutStatus).mockResolvedValue(
+      rollout({ active: held, rolling: [held] }),
+    );
+    page();
+    const line = await screen.findByTestId("rollout-line");
+    expect(line.textContent).toMatch(/Held/);
+    expect(line.textContent).toMatch(/blocks doubled/);
+  });
+
+  it("says when nothing has been published", async () => {
+    page();
+    expect((await screen.findByTestId("rollout-line")).textContent).toMatch(
+      /Nothing has been published yet/,
+    );
+  });
+
+  it("says when the last rollout was rolled back", async () => {
+    vi.mocked(api.rolloutStatus).mockResolvedValue(
+      rollout({
+        recent: [
+          {
+            id: "r1",
+            bundle_id: "b",
+            bundle_version: 3,
+            ring: 1,
+            ring_name: "broad",
+            status: "rolled_back",
+            started_at: "2026-11-27T00:00:00Z",
+            ring_entered_at: "2026-11-27T00:00:00Z",
+            auto_promote: true,
+          },
+        ],
+      }),
+    );
+    page();
+    const line = await screen.findByTestId("rollout-line");
+    expect(line.textContent).toMatch(/Rolled back/);
+    expect(line.textContent).toMatch(/v3 was rolled back/);
+  });
+});
