@@ -580,6 +580,30 @@ export function Compliance({
  * table below. (The spec's URL-backed selection is deferred with the rest of
  * the URL state; today's in-memory selection is kept.)
  */
+/**
+ * The card's short label for each framework the server ships: the name a
+ * reader says aloud, a region code and the scope, as on the mockup. Display
+ * only; the full name and the authority stay the card's accessible name and
+ * tooltip, and head the controls card below. A framework this map does not
+ * know shows its full name and authority instead.
+ */
+const FRAMEWORK_LABEL: Record<
+  string,
+  { short: string; region: string; scope: string }
+> = {
+  dpdp: { short: "DPDP Act 2023", region: "IN", scope: "India" },
+  "rbi-csf": { short: "RBI Cyber Security", region: "IN", scope: "India · banks" },
+  "cert-in": { short: "CERT-In Directions", region: "IN", scope: "India" },
+  "sebi-cscrf": { short: "SEBI CSCRF", region: "IN", scope: "India · markets" },
+  "irdai-ics": { short: "IRDAI Cyber Security", region: "IN", scope: "India · insurance" },
+  "iso-27001": { short: "ISO/IEC 27001:2022", region: "INTL", scope: "International" },
+  "pci-dss": { short: "PCI DSS v4.0", region: "PCI", scope: "Card data" },
+  gdpr: { short: "GDPR", region: "EU", scope: "European Union" },
+  ccpa: { short: "CCPA / CPRA", region: "US", scope: "California" },
+  lgpd: { short: "LGPD", region: "BR", scope: "Brazil" },
+  hipaa: { short: "HIPAA", region: "US", scope: "United States" },
+};
+
 function FrameworkCard({
   fw,
   selected,
@@ -591,28 +615,40 @@ function FrameworkCard({
 }) {
   const pct = ringPct(fw);
   const noGaps = fw.summary.gaps === 0;
+  const label = FRAMEWORK_LABEL[fw.id];
   return (
     <button
       type="button"
       role="radio"
       aria-checked={selected}
+      aria-label={`${fw.name}, ${fw.authority}`}
+      title={`${fw.name} — ${fw.authority}`}
       onClick={onSelect}
       className={
-        "flex items-center gap-3.5 rounded-lg border bg-card p-4 text-left shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring " +
+        "flex min-h-[104px] items-center gap-3.5 rounded-xl border bg-card px-5 py-4 text-left transition-[border-color,box-shadow,transform] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring " +
         (selected
           ? "border-primary bg-[color-mix(in_srgb,var(--primary)_5%,var(--card))] shadow-[0_0_0_1px_var(--primary),0_0_0_5px_color-mix(in_srgb,var(--primary)_12%,transparent)]"
-          : "border-border hover:bg-muted/40")
+          : "border-border shadow-sm hover:-translate-y-px hover:border-ring/40")
       }
     >
       <Ring pct={pct} noGaps={noGaps} />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-semibold text-foreground">
-          {fw.name}
+        <div className="truncate text-[14.5px] font-semibold text-foreground">
+          {label ? label.short : fw.name}
         </div>
-        <div className="truncate text-[13px] text-foreground-secondary">
-          {fw.authority}
+        <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] text-foreground-secondary">
+          {label ? (
+            <>
+              <span className="shrink-0 rounded-[4px] border border-border px-1 font-mono text-[11px] leading-[16px] text-muted-foreground">
+                {label.region}
+              </span>
+              <span className="truncate">{label.scope}</span>
+            </>
+          ) : (
+            <span className="truncate">{fw.authority}</span>
+          )}
         </div>
-        <div className="mt-1">
+        <div className="mt-1.5">
           {fw.summary.total === 0 ? (
             <StatusChip
               tone="neutral"
@@ -650,6 +686,11 @@ function FrameworkCard({
 /* --- Controls card (the selected framework) ------------------------------- */
 
 type Segment = "all" | "gap" | "satisfied";
+
+/** One option of the segmented All | Gaps | Evidenced filter: solid teal
+ *  when selected, on a muted track (DESIGN-SYSTEM active state). */
+const SEGMENT_ITEM =
+  "h-7 rounded-md border-0 px-3 text-[13px] font-medium text-foreground-secondary shadow-none hover:bg-transparent hover:text-foreground data-[state=on]:bg-primary data-[state=on]:font-semibold data-[state=on]:text-primary-foreground data-[state=on]:shadow-sm";
 
 /**
  * The selected framework's controls, evidenced or not, as a data table.
@@ -804,45 +845,39 @@ function ControlsCard({
   ];
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3">
+    <section
+      aria-label={fw.name}
+      className="overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+    >
+      <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3.5">
         <div className="min-w-0 flex-1">
-          <h3 className="text-base font-semibold tracking-tight text-foreground">
+          <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
             {fw.name}
           </h3>
-          <p className="text-[13px] text-foreground-secondary">{meta}</p>
+          <p className="text-[12.5px] text-foreground-secondary">{meta}</p>
         </div>
         <ToggleGroup
           type="single"
-          variant="outline"
           size="sm"
           value={segment}
           onValueChange={(v) => setSegment((v as Segment) || "all")}
           aria-label="Filter controls"
+          className="gap-0.5 rounded-lg border border-border bg-muted p-0.5"
         >
-          <ToggleGroupItem
-            value="all"
-            className="data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-none"
-          >
+          <ToggleGroupItem value="all" className={SEGMENT_ITEM}>
             All
           </ToggleGroupItem>
-          <ToggleGroupItem
-            value="gap"
-            className="data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-none"
-          >
+          <ToggleGroupItem value="gap" className={SEGMENT_ITEM}>
             Gaps
           </ToggleGroupItem>
-          <ToggleGroupItem
-            value="satisfied"
-            className="data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-none"
-          >
+          <ToggleGroupItem value="satisfied" className={SEGMENT_ITEM}>
             Evidenced
           </ToggleGroupItem>
         </ToggleGroup>
       </div>
 
       {s.gaps === 0 && s.manual === 0 && s.unknown === 0 ? (
-        <div className="flex items-center gap-2.5 rounded-lg border border-border bg-card px-4 py-3 text-sm shadow-sm">
+        <div className="flex items-center gap-2.5 border-b border-border px-4 py-3 text-sm">
           <CircleCheck
             className="size-4 shrink-0 text-tone-success-dot"
             aria-hidden="true"
@@ -852,6 +887,11 @@ function ControlsCard({
       ) : null}
 
       <DataTable
+        // Every control is listed, as before the restyle: no paging. The
+        // table sits flush inside this card, and the footer it would draw
+        // with nothing in it is hidden.
+        className="rounded-none border-0 shadow-none [&>div:last-child:empty]:hidden"
+        paginate={false}
         columns={columns}
         data={shown}
         getRowId={(c) => `${fw.id}:${c.ref}`}
@@ -938,7 +978,7 @@ function ControlsCard({
           ) : null}
         </SheetContent>
       </Sheet>
-    </div>
+    </section>
   );
 }
 
@@ -960,13 +1000,20 @@ function ControlAction({
     if (canEdit && target)
       return (
         <InfoTooltip text={`Opens ${target.label} where this gap is closed.`}>
-          <Link to={target.to} className={buttonVariants({ size: "sm" })}>
+          <Link
+            to={target.to}
+            className={buttonVariants({
+              variant: "outline",
+              intent: "neutral",
+              size: "sm",
+            })}
+          >
             Fix
           </Link>
         </InfoTooltip>
       );
     return (
-      <span className="text-[13px] text-foreground-secondary">
+      <span className="text-[13px] whitespace-nowrap text-foreground-secondary">
         {canEdit ? "No in-console fix" : "Record outside"}
       </span>
     );
@@ -975,7 +1022,11 @@ function ControlAction({
     return (
       <button
         type="button"
-        className={buttonVariants({ variant: "ghost", size: "sm" })}
+        className={buttonVariants({
+          variant: "outline",
+          intent: "neutral",
+          size: "sm",
+        })}
         onClick={() => onView(control)}
       >
         View
@@ -983,13 +1034,11 @@ function ControlAction({
     );
   if (control.status === "manual")
     return (
-      <div className="flex items-center gap-2">
-        <span className="text-[13px] text-foreground-secondary">
-          Record outside
-        </span>
+      <div className="flex flex-col items-start gap-0.5 text-[13px] whitespace-nowrap">
+        <span className="text-foreground-secondary">Record outside</span>
         <Link
           to="/report-packs"
-          className="text-[13px] font-medium text-foreground hover:underline"
+          className="font-medium text-link hover:underline"
         >
           Report packs →
         </Link>
@@ -1068,16 +1117,24 @@ function Evidence({
   const n = control.findings.length;
   return (
     <div className="flex min-w-0 flex-col gap-1 text-[13px] text-foreground-secondary">
-      {!expanded ? <div>{control.findings[0]!.summary}</div> : null}
+      {!expanded ? (
+        <div className="text-foreground">
+          {sentence(control.findings[0]!.summary)}
+        </div>
+      ) : null}
       {control.note ? <div>{control.note}</div> : null}
       <div>
         <button
           type="button"
-          className={buttonVariants({ variant: "outline", size: "xs" })}
+          className="inline-flex items-center gap-1 rounded-sm text-[12.5px] font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           aria-expanded={expanded}
           onClick={onToggle}
         >
           {expanded ? "Hide" : `${n} check${n === 1 ? "" : "s"}`}
+          <ChevronDown
+            aria-hidden="true"
+            className={"size-3.5 transition-transform " + (expanded ? "rotate-180" : "")}
+          />
         </button>
       </div>
       {expanded ? (
@@ -1205,16 +1262,21 @@ function Remediation({
   if (loading && gaps.length === 0) return null;
 
   return (
-    <section className="rounded-lg border border-border bg-card shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
-        <h3 className="text-base font-semibold tracking-tight text-foreground">
+    <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5">
+        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
           What to fix
         </h3>
         {gaps.length > 0 ? (
           <a
-            className={buttonVariants({ variant: "outline", size: "sm" })}
+            className={buttonVariants({
+              variant: "outline",
+              intent: "export",
+              size: "sm",
+            })}
             href="/api/v1/compliance/gaps/export.csv"
           >
+            <Download aria-hidden="true" />
             Export CSV
           </a>
         ) : null}
@@ -1258,7 +1320,7 @@ function Remediation({
                   <td className="px-3 align-middle">
                     <SeverityChip level={g.severity} />
                   </td>
-                  <td className="px-3 align-middle">
+                  <td className="min-w-[260px] px-3 py-2.5 align-middle">
                     {sentence(g.summary)}
                     <div className="text-[12.5px] text-foreground-secondary">
                       Check: {humanize(g.probe_id).toLowerCase()}
@@ -1306,9 +1368,9 @@ function History({
   const [expanded, setExpanded] = useState<string | null>(null);
 
   return (
-    <section className="rounded-lg border border-border bg-card shadow-sm">
-      <div className="border-b border-border px-5 py-3.5">
-        <h3 className="text-base font-semibold tracking-tight text-foreground">
+    <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      <div className="border-b border-border px-4 py-3.5">
+        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
           Recorded history
         </h3>
         <p className="text-[13px] text-foreground-secondary">
@@ -1427,7 +1489,11 @@ function HistoryRow({
         <td className="px-3 py-2.5">
           <button
             type="button"
-            className={buttonVariants({ variant: "ghost", size: "sm" })}
+            className={buttonVariants({
+              variant: "outline",
+              intent: "neutral",
+              size: "sm",
+            })}
             aria-expanded={open}
             aria-controls={`snapshot-${date}`}
             onClick={onToggle}
@@ -1601,9 +1667,9 @@ function Retention({
   };
 
   return (
-    <section className="rounded-lg border border-border bg-card shadow-sm">
+    <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
       <div className="border-b border-border px-5 py-3.5">
-        <h3 className="text-base font-semibold tracking-tight text-foreground">
+        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
           Retention
         </h3>
         <p className="text-[13px] text-foreground-secondary">
@@ -1878,9 +1944,9 @@ function DataSubjectRequests() {
     : false;
 
   return (
-    <section className="rounded-lg border border-border bg-card shadow-sm">
+    <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
       <div className="border-b border-border px-5 py-3.5">
-        <h3 className="text-base font-semibold tracking-tight text-foreground">
+        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
           Data subject requests
         </h3>
         <p className="text-[13px] text-foreground-secondary">
@@ -2158,9 +2224,9 @@ function WorkingHoursCard({
   };
 
   return (
-    <section className="rounded-lg border border-border bg-card shadow-sm">
+    <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
       <div className="border-b border-border px-5 py-3.5">
-        <h3 className="text-base font-semibold tracking-tight text-foreground">
+        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
           Working hours
         </h3>
         <p className="text-[13px] text-foreground-secondary">
@@ -2351,9 +2417,9 @@ function PrivilegedUsersCard({
   };
 
   return (
-    <section className="rounded-lg border border-border bg-card shadow-sm">
+    <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
       <div className="border-b border-border px-5 py-3.5">
-        <h3 className="text-base font-semibold tracking-tight text-foreground">
+        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
           Privileged users
         </h3>
         <p className="text-[13px] text-foreground-secondary">

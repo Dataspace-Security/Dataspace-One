@@ -1,16 +1,34 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  BellRing,
+  Building2,
+  ChartPie,
   ChevronRight,
+  Code,
   Crown,
+  Database,
   Gavel,
+  GitPullRequest,
+  Globe,
+  Headset,
   KeyRound,
+  LifeBuoy,
+  Lock,
   LogOut,
   Mail,
+  Megaphone,
+  Network,
+  RadioTower,
+  Receipt,
   Search,
+  ShieldHalf,
+  ShieldUser,
+  Ticket,
   UserCircle,
-  Lock,
-  Building2,
+  Users,
+  VenetianMask,
+  Zap,
 } from "lucide-react";
 import { api, type SessionInfo } from "../lib/api";
 import { planName } from "../lib/billing";
@@ -27,7 +45,7 @@ import { useAsync } from "../lib/useAsync";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { EmptyState } from "../components/EmptyState";
-import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
+import { SettingsTile, type SettingsTileTone } from "../components/SettingsTile";
 import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
 import {
   Sheet,
@@ -62,7 +80,7 @@ interface TileDef {
   to?: string;
   sheet?: "domains" | "outlook" | "privacy";
   icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
-  tone?: IconTileTone;
+  tone?: SettingsTileTone;
   /** Locked tiles carry the plan that includes them. */
   lockedText?: string;
   /** A chip reflecting a live fact, only once its source has loaded. */
@@ -122,7 +140,8 @@ export function SettingsHome({
     to: string,
     title: string,
     description: string,
-    tone: IconTileTone,
+    tone: SettingsTileTone,
+    icon?: TileDef["icon"],
   ): TileDef | null => {
     const it = visible(to);
     if (!it) return null;
@@ -132,7 +151,7 @@ export function SettingsHome({
       title,
       description,
       to: st === "locked" ? undefined : it.to,
-      icon: it.icon,
+      icon: icon ?? it.icon,
       tone,
       lockedText: st === "locked" ? it.locked : undefined,
     };
@@ -160,26 +179,26 @@ export function SettingsHome({
             title: "Email domains",
             description: "Which accounts count as corporate",
             sheet: "domains" as const,
-            icon: Mail,
+            icon: Globe,
             tone: "sky" as const,
           },
-          linkTile("/billing", "Billing & plan", "Plan, invoices and payment method", "emerald"),
-          linkTile("/usage", "Usage", "Devices, events and quotas against your limits", "indigo"),
+          linkTile("/billing", "Billing & plan", "Plan, invoices and payment method", "emerald", Receipt),
+          linkTile("/usage", "Usage", "Devices, events and quotas against your limits", "violet", ChartPie),
         ].filter((t): t is TileDef => !!t),
       },
       {
         heading: "Sign-in & security",
         tiles: [
-          linkTile("/settings/sign-in", "Sign-in & SSO", "Identity provider, require SSO, two-step", "indigo"),
-          linkTile("/settings/security", "Security controls", "Tamper protection, uninstall codes, risky capabilities", "orange"),
-          linkTile("/break-glass", "Break-glass", "Time-boxed emergency access", "orange"),
+          linkTile("/settings/sign-in", "Sign-in & SSO", "Identity provider, require SSO, two-step", "indigo", KeyRound),
+          linkTile("/settings/security", "Security controls", "Tamper protection, uninstall codes, risky capabilities", "rose", ShieldHalf),
+          linkTile("/break-glass", "Break-glass", "Time-boxed emergency access", "orange", LifeBuoy),
           visible("/settings/sign-in")
             ? {
                 key: "vendor-support",
                 title: "Vendor support access",
                 description: "Off until you grant it",
                 to: "/settings/sign-in",
-                icon: KeyRound,
+                icon: Headset,
                 tone: "sky" as const,
                 chip: supportState === undefined
                   ? undefined
@@ -194,19 +213,19 @@ export function SettingsHome({
       {
         heading: "People",
         tiles: [
-          linkTile("/members", "Members", "Who can sign in and what they may do", "indigo"),
-          linkTile("/roles", "Roles", "Built-in and custom roles", "indigo"),
-          linkTile("/scim-groups", "Directory (SCIM)", "Users and groups from your directory", "emerald"),
-          linkTile("/change-approvals", "Change approvals", "A second pair of eyes on risky changes", "orange"),
+          linkTile("/members", "Members", "Who can sign in and what they may do", "indigo", Users),
+          linkTile("/roles", "Roles", "Built-in and custom roles", "violet", ShieldUser),
+          linkTile("/scim-groups", "Directory (SCIM)", "Users and groups from your directory", "emerald", Network),
+          linkTile("/change-approvals", "Change approvals", "A second pair of eyes on risky changes", "orange", GitPullRequest),
         ].filter((t): t is TileDef => !!t),
       },
       {
         heading: "Integrations",
         tiles: [
-          linkTile("/siem", "SIEM", "Splunk, Sentinel or syslog", "sky"),
-          linkTile("/ticketing", "Ticketing", "ServiceNow, Jira or a webhook", "indigo"),
-          linkTile("/playbooks", "Playbooks", "When an incident matches: notify, ticket, tag", "orange"),
-          linkTile("/notifications", "Notifications", "Email, Slack, Teams and PagerDuty", "emerald"),
+          linkTile("/siem", "SIEM", "Splunk, Sentinel or syslog", "sky", RadioTower),
+          linkTile("/ticketing", "Ticketing", "ServiceNow, Jira or a webhook", "indigo", Ticket),
+          linkTile("/playbooks", "Playbooks", "When an incident matches: notify, ticket, tag", "orange", Zap),
+          linkTile("/notifications", "Notifications", "Email, Slack, Teams and PagerDuty", "rose", BellRing),
           {
             key: "outlook-sheet",
             title: "Outlook add-in",
@@ -222,20 +241,20 @@ export function SettingsHome({
                   : { tone: "neutral", text: "Token not issued" },
             chipLoading: addinView === undefined && addin.loading,
           },
-          linkTile("/developers", "API & developers", "API keys and webhooks", "indigo"),
+          linkTile("/developers", "API & developers", "API keys and webhooks", "violet", Code),
         ].filter((t): t is TileDef => !!t),
       },
       {
         heading: "Data & privacy",
         tiles: [
-          linkTile("/settings/retention", "Data retention", "How long each kind of data is kept", "emerald"),
+          linkTile("/settings/retention", "Data retention", "How long each kind of data is kept", "emerald", Database),
           {
             key: "legal-hold",
             title: "Legal hold",
             description: "Freeze deletion during a legal matter",
             to: "/settings/retention",
             icon: Gavel,
-            tone: "orange",
+            tone: "rose",
             chip:
               holdData === undefined
                 ? undefined
@@ -249,10 +268,10 @@ export function SettingsHome({
             title: "Employee privacy",
             description: "Pseudonyms until a case is opened",
             sheet: "privacy" as const,
-            icon: KeyRound,
-            tone: "indigo",
+            icon: VenetianMask,
+            tone: "violet",
           },
-          linkTile("/settings/employee-notice", "Employee notice", "What employees are told on their device", "sky"),
+          linkTile("/settings/employee-notice", "Employee notice", "What employees are told on their device", "sky", Megaphone),
         ].filter((t): t is TileDef => !!t),
       },
     ];
@@ -368,10 +387,12 @@ export function SettingsHome({
     key: "hold",
     icon: <Gavel size={20} />,
     tileTone: hold.data ? "orange" : "indigo",
-    valueLabel: holdUnknown ? "—" : hold.data ? "On" : "Off",
-    label: hold.data
-      ? `on since ${new Date(hold.data.held_at).toLocaleDateString()}`
-      : "legal hold",
+    valueLabel: holdUnknown || hold.loading ? "—" : "Legal hold",
+    label: holdUnknown || hold.loading
+      ? "legal hold"
+      : hold.data
+        ? `on since ${new Date(hold.data.held_at).toLocaleDateString()}`
+        : "off",
     hint: holdUnknown
       ? "Couldn't load the legal hold state; Data retention shows it."
       : hold.data
@@ -386,7 +407,7 @@ export function SettingsHome({
     (hold.loading && !hold.data);
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6">
+    <div>
       <PageHeader
         title="Settings"
         description="Your workspace: who can sign in, what it connects to, and how changes are checked."
@@ -403,7 +424,7 @@ export function SettingsHome({
               placeholder="Find a setting"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="h-9 w-56 rounded-md border border-input bg-card pl-8 pr-3 text-sm text-foreground shadow-xs outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 sm:w-64"
+              className="h-8 w-56 rounded-md border border-input bg-card pl-8 pr-3 text-[13px] text-foreground shadow-xs outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 sm:w-[260px]"
             />
           </div>
         }
@@ -451,7 +472,7 @@ export function SettingsHome({
           {sheet === "domains" ? (
             <SheetShell
               tone="sky"
-              icon={<Mail size={20} />}
+              icon={<Globe size={20} />}
               title="Email domains"
               subtitle="Which accounts count as corporate, for the personal-or-corporate rules."
             >
@@ -469,7 +490,7 @@ export function SettingsHome({
           ) : sheet === "privacy" ? (
             <SheetShell
               tone="indigo"
-              icon={<KeyRound size={20} />}
+              icon={<VenetianMask size={20} />}
               title="Employee privacy"
               subtitle="How much of a person the console shows, and what a block or warn message tells the person."
             >
@@ -515,11 +536,11 @@ function SettingsGroup({
             type="button"
             aria-label={`Sign out (${signOut.email})`}
             onClick={signOut.onSignOut}
-            className="flex min-h-[84px] items-start gap-3 rounded-xl border border-border bg-card p-4 text-left shadow-sm transition-all hover:-translate-y-px hover:border-ring/40 focus-visible:outline-2 focus-visible:outline-ring"
+            className="flex min-h-[100px] items-start gap-3 rounded-xl border border-border bg-card p-5 text-left shadow-sm transition-all hover:-translate-y-px hover:border-ring/40 focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <IconTile tone="orange">
+            <SettingsTile tone="orange">
               <LogOut size={20} />
-            </IconTile>
+            </SettingsTile>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-semibold text-foreground">
                 Sign out
@@ -542,7 +563,7 @@ function SheetShell({
   subtitle,
   children,
 }: {
-  tone: IconTileTone;
+  tone: SettingsTileTone;
   icon: React.ReactNode;
   title: string;
   subtitle: string;
@@ -553,7 +574,7 @@ function SheetShell({
       <SheetHeader className="border-b border-border px-5 py-4">
         <SheetTitle>
           <div className="flex items-center gap-2">
-            <IconTile tone={tone}>{icon}</IconTile>
+            <SettingsTile tone={tone}>{icon}</SettingsTile>
             {title}
           </div>
         </SheetTitle>
@@ -574,7 +595,7 @@ function SettingTile({
   onOpenSheet: (k: "domains" | "outlook" | "privacy") => void;
 }) {
   const Icon = tile.icon;
-  const cls = `group flex min-h-[84px] items-start gap-3 rounded-xl border p-4 text-left shadow-sm transition-all focus-visible:outline-2 focus-visible:outline-ring ${
+  const cls = `group flex min-h-[100px] items-start gap-3 rounded-xl border p-5 text-left shadow-sm transition-all focus-visible:outline-2 focus-visible:outline-ring ${
     tile.lockedText
       ? "border-dashed border-border bg-muted/40 opacity-70"
       : "border-border bg-card hover:-translate-y-px hover:border-ring/40"
@@ -582,32 +603,40 @@ function SettingTile({
 
   const inner = (
     <>
-      <IconTile tone={tile.tone ?? "indigo"}>
+      <SettingsTile tone={tile.tone ?? "indigo"}>
         {tile.lockedText ? <Lock size={20} /> : <Icon size={20} />}
-      </IconTile>
+      </SettingsTile>
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span
-            className={`block truncate text-sm font-semibold ${
-              tile.lockedText ? "text-muted-foreground" : "text-foreground"
-            }`}
-          >
-            {tile.title}
-          </span>
-          {tile.chip ? (
-            <StatusChip tone={tile.chip.tone} variant="tint">
-              {tile.chip.text}
-            </StatusChip>
-          ) : tile.chipLoading ? (
-            <span
-              aria-hidden="true"
-              className="inline-block h-[18px] w-[40px] animate-pulse rounded bg-muted"
-            />
-          ) : null}
+        <span
+          className={`block text-sm font-semibold ${
+            tile.lockedText ? "text-muted-foreground" : "text-foreground"
+          }`}
+        >
+          {tile.title}
         </span>
-        <span className="block text-[13px] leading-snug text-muted-foreground">
+        <span className="mt-0.5 block text-[13px] leading-[1.5] text-muted-foreground">
           {tile.description}
         </span>
+        {tile.chip ? (
+          tile.chip.tone === "neutral" ? (
+            <span className="mt-1.5 inline-flex h-[18px] items-center rounded-[5px] border border-border bg-card px-1.5 text-[12px] font-medium text-foreground-secondary">
+              {tile.chip.text}
+            </span>
+          ) : (
+            <StatusChip
+              tone={tile.chip.tone}
+              variant="tint"
+              className="mt-1.5 h-[18px]"
+            >
+              {tile.chip.text}
+            </StatusChip>
+          )
+        ) : tile.chipLoading ? (
+          <span
+            aria-hidden="true"
+            className="mt-1.5 block h-[18px] w-[40px] animate-pulse rounded bg-muted"
+          />
+        ) : null}
         {tile.lockedText ? (
           <span className="mt-1.5 block text-[12.5px] text-muted-foreground">
             <StatusChip tone="neutral">{tile.lockedText}</StatusChip>
