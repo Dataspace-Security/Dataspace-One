@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/api", async () => {
@@ -68,5 +68,29 @@ describe("Settings home", () => {
     await screen.findByText("Legal hold");
     for (const a of screen.getAllByRole("link"))
       expect(a.getAttribute("href") ?? "").not.toContain("#legal-hold");
+  });
+
+  it("opens its sheets full width on a phone and 440px from sm up", async () => {
+    m.legalHold.mockResolvedValue(null);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise(() => {})),
+    );
+    render(
+      <MemoryRouter>
+        <SettingsHome
+          session={{ ...session, role: "owner", email: "owner@alpha.example" }}
+          nav={{}}
+          onSignOut={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Email domains/ }));
+    const sheet = await screen.findByRole("dialog");
+    const cls = sheet.className.split(/\s+/);
+    expect(cls).toContain("w-full");
+    expect(cls).toContain("sm:w-[440px]");
+    expect(cls).not.toContain("w-[440px]");
+    vi.unstubAllGlobals();
   });
 });

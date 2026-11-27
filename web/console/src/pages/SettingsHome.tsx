@@ -468,7 +468,7 @@ export function SettingsHome({
           if (!o) setSheet(undefined);
         }}
       >
-        <SheetContent className="flex w-[440px] flex-col gap-0 overflow-y-auto p-0 sm:max-w-[440px]">
+        <SheetContent className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:w-[440px] sm:max-w-[440px]">
           {sheet === "domains" ? (
             <SheetShell
               tone="sky"
