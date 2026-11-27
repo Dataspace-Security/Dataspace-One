@@ -327,6 +327,20 @@ describe("Add devices: many devices and the token list", () => {
   });
 
   it("shows the token once and a tab per management tool after Create", async () => {
+    // This server's agent list names the MSI, so Intune wraps it.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        text: async () =>
+          [
+            "aa  dssone-agent-windows-amd64.exe",
+            "bb  dssone-agent-darwin-arm64",
+            "cc  dssone-agent-linux-amd64",
+            "dd  DataspaceOneAgent-x64.msi",
+          ].join("\n"),
+      }),
+    );
     m.createEnrollmentToken!.mockResolvedValue({
       ...minted,
       label: "Finance laptops",
@@ -357,6 +371,21 @@ describe("Add devices: many devices and the token list", () => {
     const panel = screen.getByRole("tabpanel");
     expect(panel.textContent).toContain(`msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code}`);
     expect(panel.textContent).toContain("EXTENSION_UPDATE_URL also installs");
+  });
+
+  it("offers the windows.ps1 line, not a missing MSI, when the server has no MSI", async () => {
+    renderPage("admin", "/devices/add?mode=fleet");
+    fireEvent.change(await screen.findByLabelText("Label"), {
+      target: { value: "Finance laptops" },
+    });
+    await act(async () => {
+      fireEvent.submit(screen.getByRole("form", { name: "New fleet token" }));
+    });
+    await screen.findByText("Copy this now — it will not be shown again.");
+    const panel = screen.getByRole("tabpanel");
+    expect(panel.textContent).toContain("doesn't host the Windows MSI");
+    expect(panel.textContent).toContain("/install/windows.ps1");
+    expect(panel.textContent).not.toContain("DataspaceOneAgent-x64.msi");
   });
 
   it("gives each token status its chip tone, and hides single-use codes", async () => {

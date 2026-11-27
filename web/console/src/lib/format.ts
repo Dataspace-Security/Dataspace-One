@@ -347,6 +347,22 @@ export function fleetInstallCommand(token: {
 }
 
 /**
+ * The Windows install for a management tool when this server does not host the
+ * MSI: the same windows.ps1 one-liner, with DSSONE_REQUIRE_SYSTEM so a run that
+ * is not elevated fails instead of quietly installing for one user (see the
+ * script's own header). Undefined where `installCommands` is empty.
+ */
+export function fleetScriptCommand(token: {
+  enrolment_code?: string;
+  installer_url?: string;
+}): string | undefined {
+  const parts = installerParts(token);
+  if (!parts) return undefined;
+  const { code, origin } = parts;
+  return `$env:DSSONE_CODE='${code}'; $env:DSSONE_REQUIRE_SYSTEM='1'; irm ${origin}/install/windows.ps1 | iex`;
+}
+
+/**
  * For a deployment with an agent address but no hosted agent: the agent comes
  * from the release bundle, and this enrols it. Undefined otherwise.
  */
