@@ -6469,6 +6469,267 @@ table[data-compact="true"] .col-opt {
   padding-top: 1px;
 }
 
+/* The inbox (the page the bell lands on): the category tabs with their
+   unread pills sit above the header; the list groups by day; the delivery
+   card beside it names where the notices also go. DESIGN-SYSTEM §5: the
+   active tab is a solid fill, never an underline alone; unread is the
+   dot, not a row tint. */
+.notif-inbox {
+  align-items: start;
+}
+.notif-inbox > .split-aside {
+  width: 320px;
+  flex-shrink: 0;
+}
+.notif-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.notif-tabs::-webkit-scrollbar {
+  display: none;
+}
+.notif-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  position: relative;
+  white-space: nowrap;
+}
+.notif-tab:hover {
+  background: var(--accent-soft);
+}
+.notif-tab-active {
+  color: var(--primary);
+  font-weight: 650;
+}
+.notif-tab-active::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+.notif-tab-count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--neutral-soft);
+  color: var(--neutral-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: center;
+}
+.notif-tab-active .notif-tab-count {
+  background: var(--primary);
+  color: var(--accent-ink);
+}
+/* The day groups: a sub-head row, then the rows themselves. */
+.notif-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--head, var(--wash));
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-label);
+}
+.notif-day-head .muted {
+  font-weight: 400;
+}
+.notif-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto 8px;
+  gap: 12px;
+  align-items: start;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.notif-row:last-child {
+  border-bottom: 0;
+}
+.notif-row:hover {
+  background: color-mix(in srgb, var(--hover) 55%, transparent);
+}
+.notif-row-tile {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
+.notif-row-tile[data-tone="dan"] {
+  background: var(--critical-soft);
+  color: var(--critical-text);
+}
+.notif-row-tile[data-tone="warn"] {
+  background: var(--warning-soft);
+  color: var(--warning-text);
+}
+.notif-row-tile[data-tone="info"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.notif-row-tile[data-tone="ok"] {
+  background: var(--good-soft);
+  color: var(--good-text);
+}
+.notif-row-tile[data-tone="neu"] {
+  background: var(--neutral-soft);
+  color: var(--neutral-text);
+}
+.notif-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-top: 2px;
+}
+.notif-row-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.notif-row:not([data-unread="true"]) .notif-row-title {
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.notif-row-meta {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.notif-row .button,
+.notif-row a {
+  align-self: center;
+  white-space: nowrap;
+}
+.notif-row-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: transparent;
+}
+.notif-row-dot[data-unread="true"] {
+  background: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 25%, transparent);
+}
+.notif-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+/* The delivery card: one row per channel, the switch on the right. */
+.notif-delivery {
+  gap: 0;
+}
+.notif-delivery-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px 10px;
+}
+.notif-delivery-head .card-title {
+  margin: 0;
+}
+.notif-delivery-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.notif-delivery-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--neutral-soft);
+  color: var(--neutral-text);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+.notif-delivery-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.notif-delivery-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.notif-delivery-foot {
+  padding: 10px 16px;
+}
+.notif-settings-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.notif-inbox-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+@media (max-width: 1100px) {
+  .notif-inbox > .split-aside,
+  .notif-inbox {
+    width: 100%;
+  }
+  .notif-inbox > .split-aside {
+    order: 2;
+  }
+}
+@media (max-width: 639.98px) {
+  .notif-row {
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+  .notif-row .button,
+  .notif-row a {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .notif-row-dot {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+}
+
 /* --- Account state ------------------------------------------------------- */
 
 /* The account banner is the licence banner's shape with an action on the

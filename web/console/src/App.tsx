@@ -42,7 +42,7 @@ import { Classifiers } from "./pages/Classifiers";
 import { CustomDetectors } from "./pages/CustomDetectors";
 import { Inventory } from "./pages/Inventory";
 import { Fim } from "./pages/Fim";
-import { Notifications } from "./pages/Notifications";
+import { Notifications, NotificationSettings } from "./pages/Notifications";
 import { Status } from "./pages/Status";
 import { Trust } from "./pages/Trust";
 import { Billing } from "./pages/Billing";
@@ -825,6 +825,15 @@ function Shell({
                 {/* Every role: the bell in the Topbar lands here, and personal
                 preferences are each person's own. Only the sidebar entry is
                 admin-gated, through the Organization group. */}
+                <Route
+                  path="/notifications/settings"
+                  element={
+                    <NotificationSettings
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
                 <Route
                   path="/notifications"
                   element={

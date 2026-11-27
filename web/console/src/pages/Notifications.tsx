@@ -576,24 +576,21 @@ export function Notifications({
                               </span>
                             </span>
                             {n.link ? (
-                              <button
-                                type="button"
-                                className={buttonVariants({
-                                  variant: unread ? "secondary" : "ghost",
-                                  intent: "neutral",
-                                  size: "sm",
-                                })}
-                                onClick={() => markOne(n.id)}
+                              <InfoTooltip
+                                text="Opens the console page this notice points to, and marks the notice read."
                               >
-                                {actionLabel(n.kind)}
                                 <Link
                                   to={n.link}
-                                  className="notif-row-open"
-                                  onClick={(e) => e.stopPropagation()}
+                                  className={buttonVariants({
+                                    variant: unread ? "secondary" : "ghost",
+                                    intent: "neutral",
+                                    size: "sm",
+                                  })}
+                                  onClick={() => markOne(n.id)}
                                 >
-                                  {n.link}
+                                  {actionLabel(n.kind)}
                                 </Link>
-                              </button>
+                              </InfoTooltip>
                             ) : null}
                             <span
                               className="notif-row-dot"
