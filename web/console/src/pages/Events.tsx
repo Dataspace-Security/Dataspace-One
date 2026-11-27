@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Activity,
   Ban,
@@ -80,6 +80,18 @@ const WINDOWS: { label: string; short: string; hours: number }[] = [
 
 const CARD = "rounded-lg border border-border bg-card shadow-sm";
 
+/** `?range=` as other pages link it (Overview's "View report →"): one of
+ *  the windows above, or undefined for anything else. */
+const RANGE_HOURS: Readonly<Record<string, number>> = {
+  "24h": 24,
+  "7d": 24 * 7,
+  "30d": 24 * 30,
+};
+
+function windowFromRange(range: string | null): number | undefined {
+  return range ? RANGE_HOURS[range] : undefined;
+}
+
 export function Events({
   session,
   onUnauthenticated,
@@ -92,7 +104,12 @@ export function Events({
   // Separate from `filters` so that typing does not fire a request per
   // keystroke against a table that may hold a year of a bank's activity.
   const [pathDraft, setPathDraft] = useState("");
-  const [windowHours, setWindowHours] = useState(DEFAULT_WINDOW_HOURS);
+  // A link that names a window (?range=24h|7d|30d) opens on it; without
+  // one, or with a value it does not know, the page keeps its default.
+  const [params] = useSearchParams();
+  const [windowHours, setWindowHours] = useState(
+    () => windowFromRange(params.get("range")) ?? DEFAULT_WINDOW_HOURS,
+  );
   const [extraPages, setExtraPages] = useState<EventRow[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | undefined>();
