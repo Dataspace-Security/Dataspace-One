@@ -433,3 +433,47 @@ describe("Exception requests parity", () => {
     expect(screen.queryByText("Nothing has been decided yet.")).toBeNull();
   });
 });
+
+describe("Exception requests header on a phone", () => {
+  it("folds Export and the More items into one menu, with no menu inside it", async () => {
+    globalThis.ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          matches: /max-width/.test(query),
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          addListener: () => {},
+          removeListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    try {
+      render(
+        <MemoryRouter>
+          <Approvals session={session} onUnauthenticated={() => {}} />
+        </MemoryRouter>,
+      );
+      await screen.findByTestId("active-exceptions");
+      const more = screen.getAllByRole("button", { name: "More actions" });
+      expect(more).toHaveLength(1);
+      fireEvent.pointerDown(more[0]!, { button: 0, ctrlKey: false });
+      const menu = await screen.findByRole("menu");
+      expect(within(menu).queryByRole("button")).toBeNull();
+      expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+        "Export",
+        "Hide in-force exceptions",
+        "Offline exception codes",
+      ]);
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Hide in-force exceptions" }));
+      await waitFor(() => expect(screen.queryByTestId("active-exceptions")).toBeNull());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

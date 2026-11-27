@@ -25,6 +25,7 @@ export function PageHeader({
   actions,
   foldActions,
   foldActionsLabel = "More actions",
+  foldMenuItems,
   tabs,
   className,
 }: {
@@ -35,6 +36,10 @@ export function PageHeader({
   /** Secondary actions: inline at ≥ 640, in the ⋯ menu below. */
   foldActions?: React.ReactNode;
   foldActionsLabel?: string;
+  /** The ⋯ menu's own items below 640, in place of `foldActions`: for
+   *  secondary actions that include a menu of their own, so the fold is one
+   *  menu level, not a menu inside a menu. */
+  foldMenuItems?: React.ReactNode;
   /** Page tabs that sit above the header (DESIGN-SYSTEM §5, §8.1). */
   tabs?: React.ReactNode;
   className?: string;
@@ -68,9 +73,10 @@ export function PageHeader({
                   {foldActionsLabel}
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
+              {/* Kept 8 px off the screen's edge. */}
+              <DropdownMenuContent align="end" collisionPadding={8} className="w-56">
                 <DropdownMenuLabel>{foldActionsLabel}</DropdownMenuLabel>
-                {foldActions}
+                {foldMenuItems ?? foldActions}
               </DropdownMenuContent>
             </DropdownMenu>
           ) : foldable ? (
