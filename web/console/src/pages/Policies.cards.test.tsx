@@ -161,7 +161,7 @@ describe("Policies list width", () => {
         name: "Version history of Aadhaar to removable media",
       }),
     );
-    expect(await first.findByText(/No versions published yet/)).toBeTruthy();
+    expect(await first.findByText(/No versions saved yet/)).toBeTruthy();
     expect(policyApi.versions).toHaveBeenCalledWith("p-1");
   });
 });
