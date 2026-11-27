@@ -2,20 +2,33 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * Status and severity chips (theme §2): one shape, a handful of tones.
+ * Status and severity chips (DESIGN-SYSTEM §6): two shapes, never mixed.
  *
- * 20 px tall, radius 6, 12 px weight 500, an optional 6 px leading dot. The
- * tone is a soft fill with a text colour that clears 4.5:1 on it in both
- * themes; the word always carries the meaning, the colour only helps the
- * eye find it.
+ * Workflow states (Online, Investigating, Live…) are an **outline badge with
+ * a dot**: card background, a 1 px border, 600-weight text in the foreground
+ * colour, 24 px tall, and a 7 px dot in the tone's saturated colour with a
+ * soft halo. Value and severity ("High · 73", "2 missing", "KEV") are a
+ * **tinted chip**: the tone's background and text, radius 6, 22 px, no dot.
+ *
+ * The tone is a soft fill with a text colour that clears 4.5:1 on it in both
+ * themes; the word always carries the meaning, the colour only helps the eye
+ * find it.
  */
 
 export type StatusTone = "success" | "warning" | "danger" | "info" | "neutral";
 export type SeverityLevel = "critical" | "high" | "medium" | "low";
 
-/** The shape every chip shares, status or severity. */
-export const CHIP_BASE =
-  "inline-flex h-5 w-fit shrink-0 items-center gap-1.5 rounded-[6px] border-0 px-2 text-xs leading-none font-medium whitespace-nowrap [&>svg]:size-3 [&>svg]:pointer-events-none";
+/** The outline-with-dot shape: workflow states (DESIGN-SYSTEM §6). */
+export const CHIP_OUTLINE =
+  "inline-flex h-6 w-fit shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-2 text-xs leading-none font-semibold text-foreground whitespace-nowrap [&>svg]:size-3.5 [&>svg]:pointer-events-none";
+
+/** The tinted shape: values and severity, no dot (DESIGN-SYSTEM §6). */
+export const CHIP_TINT =
+  "inline-flex h-[22px] w-fit shrink-0 items-center gap-1.5 rounded-[6px] border-0 px-2 text-xs leading-none font-medium whitespace-nowrap [&>svg]:size-3 [&>svg]:pointer-events-none";
+
+/** Backwards-compatible name: the tinted shape is what the legacy callers
+ *  (badges, filter chips) draw. */
+export const CHIP_BASE = CHIP_TINT;
 
 export const STATUS_TONE_CLASS: Record<StatusTone, string> = {
   success: "bg-tone-success-bg text-tone-success-fg",
@@ -23,6 +36,15 @@ export const STATUS_TONE_CLASS: Record<StatusTone, string> = {
   danger: "bg-tone-danger-bg text-tone-danger-fg",
   info: "bg-tone-info-bg text-tone-info-fg",
   neutral: "bg-tone-neutral-bg text-tone-neutral-fg",
+};
+
+/** The dot halos: the 7 px dot's tone colour at 25 % behind it, 3 px out. */
+export const STATUS_HALO_CLASS: Record<StatusTone, string> = {
+  success: "shadow-[0_0_0_3px_color-mix(in_srgb,var(--tone-success-dot)_25%,transparent)]",
+  warning: "shadow-[0_0_0_3px_color-mix(in_srgb,var(--tone-warning-dot)_25%,transparent)]",
+  danger: "shadow-[0_0_0_3px_color-mix(in_srgb,var(--tone-danger-dot)_25%,transparent)]",
+  info: "shadow-[0_0_0_3px_color-mix(in_srgb,var(--tone-info-dot)_25%,transparent)]",
+  neutral: "shadow-[0_0_0_3px_color-mix(in_srgb,var(--tone-neutral-dot)_25%,transparent)]",
 };
 
 export const STATUS_DOT_CLASS: Record<StatusTone, string> = {
@@ -102,30 +124,50 @@ function Dot({ className }: { className: string }) {
     <span
       data-slot="chip-dot"
       aria-hidden="true"
-      className={cn("size-1.5 shrink-0 rounded-full", className)}
+      className={cn("size-[7px] shrink-0 rounded-full", className)}
     />
   );
 }
 
 export function StatusChip({
   tone,
-  dot = true,
+  dot,
+  variant = "outline",
   className,
   children,
   ...props
 }: React.ComponentProps<"span"> & {
   tone: StatusTone;
-  /** A 6 px leading dot in the tone's saturated colour. */
+  /** The 7 px leading dot. On (the default for outline), off, or forced on
+   *  for a tinted chip. */
   dot?: boolean;
+  /** `outline` (default): the workflow-state badge, card background, 1 px
+   *  border, a dot and a halo. `tint`: a value chip, tone background and
+   *  text, no dot. */
+  variant?: "outline" | "tint";
 }) {
+  const wantsDot = dot ?? variant === "outline";
   return (
     <span
       data-slot="status-chip"
       data-tone={tone}
-      className={cn(CHIP_BASE, STATUS_TONE_CLASS[tone], className)}
+      data-variant={variant}
+      className={cn(
+        variant === "tint"
+          ? cn(CHIP_TINT, STATUS_TONE_CLASS[tone])
+          : CHIP_OUTLINE,
+        className,
+      )}
       {...props}
     >
-      {dot ? <Dot className={STATUS_DOT_CLASS[tone]} /> : null}
+      {wantsDot ? (
+        <Dot
+          className={cn(
+            STATUS_DOT_CLASS[tone],
+            variant === "outline" ? STATUS_HALO_CLASS[tone] : undefined,
+          )}
+        />
+      ) : null}
       {children}
     </span>
   );
@@ -146,12 +188,14 @@ const LEVEL_LABEL: Record<SeverityLevel, string> = {
 export function SeverityChip({
   level,
   score,
-  dot = true,
+  dot = false,
   className,
   ...props
 }: Omit<React.ComponentProps<"span">, "children"> & {
   level: SeverityLevel;
   score?: number;
+  /** Off by default: a severity is a value chip, the tint carries the tone
+   *  (DESIGN-SYSTEM §6). Pass `dot` for the saturated leading dot. */
   dot?: boolean;
 }) {
   const label =
@@ -162,7 +206,7 @@ export function SeverityChip({
     <span
       data-slot="severity-chip"
       data-level={level}
-      className={cn(CHIP_BASE, SEVERITY_CLASS[level], className)}
+      className={cn(CHIP_TINT, SEVERITY_CLASS[level], className)}
       {...props}
     >
       {dot ? <Dot className={SEVERITY_DOT_CLASS[level]} /> : null}
