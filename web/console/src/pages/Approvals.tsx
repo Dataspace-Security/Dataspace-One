@@ -817,7 +817,7 @@ function PendingCard({
               {rows.length} pending
               {canDecide ? "" : " · your role can't decide requests"}
             </span>
-            <Link to="/policies?mode=warn" className="text-link hover:underline">
+            <Link to="/policies?mode=justify" className="text-link hover:underline">
               Which policies allow requests?
             </Link>
           </div>
