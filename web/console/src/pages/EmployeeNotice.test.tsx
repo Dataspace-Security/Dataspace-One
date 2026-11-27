@@ -90,8 +90,15 @@ describe("employee notice", () => {
     fireEvent.change(contact, { target: { value: "privacy" } });
     expect(screen.getByText("That is not an email address.")).toBeTruthy();
     expect(save.disabled).toBe(true);
+    expect(contact.getAttribute("aria-invalid")).toBe("true");
+    // A domain with no dot is not an address either.
+    fireEvent.change(contact, { target: { value: "a@b" } });
+    expect(screen.getByText("That is not an email address.")).toBeTruthy();
+    expect(contact.getAttribute("aria-invalid")).toBe("true");
+    expect(save.disabled).toBe(true);
 
     fireEvent.change(contact, { target: { value: " privacy@alpha.example " } });
+    expect(contact.getAttribute("aria-invalid")).toBeNull();
     fireEvent.change(screen.getByLabelText("A short paragraph of your own (optional)"), {
       target: { value: "Ask the DPO." },
     });

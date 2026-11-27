@@ -15,6 +15,7 @@ import { IconTile } from "@/components/ui/icon-tile";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusChip } from "@/components/ui/status-chip";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
+import { looksLikeEmail } from "../lib/signup";
 
 const MAX_TEXT = 1000;
 
@@ -158,7 +159,8 @@ export function EmployeeNoticeCard({
     contact.trim() !== n.contact_email ||
     text !== n.extra_text;
   const contactProblem =
-    contact.trim() && !/^[^@\s]+@[^@\s]+$/.test(contact.trim())
+    // The same check Ticketing's contact field uses: a dot in the domain.
+    contact.trim() && !looksLikeEmail(contact)
       ? "That is not an email address."
       : undefined;
 
@@ -215,8 +217,13 @@ export function EmployeeNoticeCard({
             maxLength={320}
             placeholder="privacy@bank.example"
             onChange={(e) => setContact(e.target.value)}
+            aria-invalid={contactProblem ? true : undefined}
+            aria-describedby="notice-contact-help"
           />
-          <div className="mt-1 text-[12px] text-foreground-secondary">
+          <div
+            id="notice-contact-help"
+            className="mt-1 text-[12px] text-foreground-secondary"
+          >
             {contactProblem ??
               "Left empty, the notice says to ask the IT or security team."}
           </div>
