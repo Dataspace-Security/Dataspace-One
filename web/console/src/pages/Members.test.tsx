@@ -226,6 +226,31 @@ describe("the Members page", () => {
     ).toBeTruthy();
   });
 
+  it("names the entries that are not addresses instead of dropping them", async () => {
+    view();
+    await screen.findByText("Owner One");
+    fireEvent.click(screen.getByRole("button", { name: /Invite people/ }));
+    const box = await screen.findByLabelText(/Email addresses/);
+    fireEvent.change(box, { target: { value: "not-an-email, qa1@" } });
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Not email addresses: not-an-email, qa1@. Fix or remove them to send.",
+    );
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+
+    fireEvent.change(box, { target: { value: "a@acme.in, qa1@" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/^Not an email address: qa1@\./);
+    expect(
+      (screen.getByRole("button", { name: /Send 1 invite/ }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    fireEvent.change(box, { target: { value: "a@acme.in" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      (screen.getByRole("button", { name: /Send 1 invite/ }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    expect(m.createInvitations).not.toHaveBeenCalled();
+  });
+
   it("asks for a reason inline before suspending", async () => {
     m.suspendUser.mockResolvedValue({ sessions_ended: 2 });
     view();

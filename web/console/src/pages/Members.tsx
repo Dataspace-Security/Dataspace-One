@@ -1094,6 +1094,9 @@ function InviteSheet({
   const [error, setError] = useState<string | undefined>();
 
   const emails = parseEmails(text);
+  // What was typed but is not an address; listed rather than dropped, so
+  // "not-an-email, qa1@" never quietly becomes "0 addresses".
+  const invalid = invalidEntries(text);
   const outside = outsideDomain(emails, session.email);
   const allowed = canInviteAs(session.role, role);
   const homeDomain = session.email.split("@")[1] ?? "";
@@ -1177,7 +1180,7 @@ function InviteSheet({
           className="flex flex-1 flex-col gap-5 overflow-auto px-[22px] py-5"
           onSubmit={(e) => {
             e.preventDefault();
-            if (emails.length && allowed.ok && !sending) void send();
+            if (emails.length && !invalid.length && allowed.ok && !sending) void send();
           }}
         >
           <div>
@@ -1195,11 +1198,25 @@ function InviteSheet({
               className="min-h-24 text-[13.5px]"
               value={text}
               onChange={(e) => setText(e.target.value)}
+              aria-invalid={invalid.length ? true : undefined}
+              aria-describedby={invalid.length ? "invite-emails-invalid" : undefined}
               placeholder={`name@${homeDomain || "example.com"}, name@${homeDomain || "example.com"}`}
             />
-            <span className="mt-1.5 block text-xs text-foreground-secondary">
-              Separate addresses with commas, spaces or new lines.
-            </span>
+            {invalid.length ? (
+              <span
+                id="invite-emails-invalid"
+                role="alert"
+                className="mt-1.5 block text-xs font-medium text-tone-danger-fg"
+              >
+                {invalid.length === 1 ? "Not an email address: " : "Not email addresses: "}
+                {invalid.join(", ")}. Fix or remove{" "}
+                {invalid.length === 1 ? "it" : "them"} to send.
+              </span>
+            ) : (
+              <span className="mt-1.5 block text-xs text-foreground-secondary">
+                Separate addresses with commas, spaces or new lines.
+              </span>
+            )}
           </div>
 
           <div>
@@ -1286,7 +1303,7 @@ function InviteSheet({
             <Button
               type="submit"
               form="invite-form"
-              disabled={emails.length === 0 || !allowed.ok || sending}
+              disabled={emails.length === 0 || invalid.length > 0 || !allowed.ok || sending}
               title={allowed.reason}
             >
               <Send aria-hidden="true" />
@@ -1339,4 +1356,16 @@ function downloadMembersCsv(rows: readonly MemberRow[]) {
   a.download = "members.csv";
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/** The entries of a pasted list that parseEmails would drop for not being
+ *  an address, as typed and de-duplicated. */
+export function invalidEntries(text: string): string[] {
+  const out: string[] = [];
+  for (const token of text.split(/[,;\s]+/)) {
+    const t = token.trim();
+    if (!t || parseEmails(t).length > 0 || out.includes(t)) continue;
+    out.push(t);
+  }
+  return out;
 }
