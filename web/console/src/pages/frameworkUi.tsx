@@ -20,7 +20,8 @@ export function Ring({
   stroke = 6,
   title,
 }: {
-  pct: number;
+  /** null: nothing to measure; an empty ring and a dash. */
+  pct: number | null;
   noGaps?: boolean;
   size?: number;
   stroke?: number;
@@ -29,13 +30,15 @@ export function Ring({
 }) {
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
-  const offset = circumference * (1 - pct / 100);
+  const offset = circumference * (1 - (pct ?? 0) / 100);
   const color =
-    noGaps || pct >= 70
-      ? "var(--tone-success-dot)"
-      : pct >= 40
-        ? "var(--tone-warning-dot)"
-        : "var(--tone-danger-dot)";
+    pct === null
+      ? "var(--border)"
+      : noGaps || pct >= 70
+        ? "var(--tone-success-dot)"
+        : pct >= 40
+          ? "var(--tone-warning-dot)"
+          : "var(--tone-danger-dot)";
   const circle = useRef<SVGCircleElement>(null);
   const [settled, setSettled] = useState(false);
 
@@ -94,19 +97,22 @@ export function Ring({
       </svg>
       <span
         className="absolute inset-0 flex items-center justify-center text-[12px] font-semibold tabular-nums text-foreground"
-        aria-label={`${Math.round(pct)}% of controls evidenced`}
+        aria-label={
+          pct === null ? "No controls to evidence" : `${Math.round(pct)}% of controls evidenced`
+        }
       >
-        {Math.round(pct)}%
+        {pct === null ? "—" : `${Math.round(pct)}%`}
       </span>
     </div>
   );
 }
 
-/** The ring's percentage: satisfied over total; a framework with nothing
- *  to check earns 100 rather than a blank. */
-export function ringPct(fw: ComplianceFramework): number {
+/** The ring's percentage: satisfied over total. A framework with nothing
+ *  to check has no percentage (null): its card says "No controls", and a
+ *  "100%" beside that would claim evidence there is none of. */
+export function ringPct(fw: ComplianceFramework): number | null {
   return fw.summary.total === 0
-    ? 100
+    ? null
     : Math.round((100 * fw.summary.satisfied) / fw.summary.total);
 }
 

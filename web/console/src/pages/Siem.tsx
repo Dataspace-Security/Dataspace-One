@@ -114,7 +114,11 @@ export function Siem({
   const destinations = feed.data?.destinations ?? [];
   const lagSeconds = feed.data?.lagSeconds ?? 30;
 
-  const connected = destinations.filter((d) => d.last_ok_at && !d.last_error).length;
+  // A switched-off destination sends nothing, so it is not "connected"
+  // however it last fared.
+  const connected = destinations.filter(
+    (d) => d.enabled && d.last_ok_at && !d.last_error,
+  ).length;
 
   const cells = [
     {
@@ -123,7 +127,7 @@ export function Siem({
       tileTone: "emerald" as const,
       valueLabel: `${connected} of ${destinations.length}`,
       label: "SIEM connected",
-      hint: "Destinations with a past success and no standing error, of every destination on this page.",
+      hint: "Switched-on destinations with a past success and no standing error, of every destination on this page.",
       countUp: false,
     },
     {

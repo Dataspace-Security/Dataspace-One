@@ -398,6 +398,12 @@ function destinationLine(event: EventRow): string {
   return [device, detail].filter(Boolean).join(" · ") || "—";
 }
 
+/** The same, uncut, for the line's title: the shortened detail in full. */
+function fullDestination(event: EventRow): string {
+  const { device, detail } = describeDestination(event);
+  return [device, event.destination_detail || detail].filter(Boolean).join(" · ");
+}
+
 /** The ring colour of a timeline item, from what the device did. */
 function verdictTone(verdict: string): "critical" | "warning" | "neutral" {
   if (verdict === "block" || verdict === "quarantine") return "critical";
@@ -486,7 +492,10 @@ export function IncidentTimeline({
               <UnverifiedMailbox mailbox={event.unverified_mailbox} />
               <EmployeeReportNote report={event.employee_fp_report} />
               <div className="text-xs text-muted-foreground">
-                {destinationLine(event)} ·{" "}
+                <span title={fullDestination(event) || undefined}>
+                  {destinationLine(event)}
+                </span>{" "}
+                ·{" "}
                 {describeMatches(event.matches) || "nothing specific"} ·{" "}
                 {event.verdict}
                 {event.enforced ? "" : " (monitored)"}

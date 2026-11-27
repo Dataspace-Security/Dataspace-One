@@ -85,3 +85,38 @@ describe("U15: a script run's target", () => {
     expect(RUN_LIST_LIMIT).toBe(50);
   });
 });
+
+describe("review nits", () => {
+  it("N2: Patch posture's error carries the server's message", () => {
+    expect(read("./pages/Dashboard.tsx")).toContain(
+      '<ErrorState what="patch compliance" hint={error} onRetry={onRetry} />',
+    );
+  });
+
+  it("N4: the incident timeline keeps the full destination in its title", () => {
+    expect(read("./components/IncidentWork.tsx")).toContain(
+      "<span title={fullDestination(event) || undefined}>",
+    );
+  });
+
+  it("N9: All for this target says it keeps the window and filters; Clear names the target filter", () => {
+    const src = read("./pages/Audit.tsx");
+    expect(src).not.toContain('"Shows every entry about this target."');
+    expect(src).toContain("within the time window and filters already set");
+    expect(src).toContain("Clears the action, who and target filters");
+  });
+
+  it("N12: a switched-off SIEM destination is not counted as connected", () => {
+    expect(read("./pages/Siem.tsx")).toMatch(/d\.enabled && d\.last_ok_at && !d\.last_error/);
+  });
+
+  it("N13: the Templates tooltip does not name only three of the templates", () => {
+    expect(read("./pages/Policies.tsx")).not.toContain(
+      "ready-made policy for Aadhaar, PAN or card numbers;",
+    );
+  });
+
+  it("N15: a failed snapshot read is not 'no snapshot'", () => {
+    expect(read("./pages/Compliance.tsx")).toContain("Couldn't read the daily snapshots");
+  });
+});

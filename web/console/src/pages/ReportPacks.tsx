@@ -586,7 +586,11 @@ function FrameworkCard({
             noGaps={status.summary.gaps === 0}
             size={46}
             stroke={5}
-            title={`${pct}% of this framework's controls are evidenced today`}
+            title={
+              pct === null
+                ? "This framework has no controls to evidence"
+                : `${pct}% of this framework's controls are evidenced today`
+            }
           />
         ) : null}
       </div>

@@ -1689,7 +1689,7 @@ export function Policies({
             {/* Templates folds into the ⋯ menu on a phone (policies.md §8). */}
             {!narrow && isAdmin && editing.mode === "closed" ? (
               <InfoTooltip
-                text="Start from a ready-made policy for Aadhaar, PAN or card numbers; nothing is published until you choose to."
+                text="Start from one of the ready-made policies (Aadhaar, PAN, card numbers, health records and more); nothing is published until you choose to."
               >
                 <Button intent="configure" asChild>
                   <Link to="/policy-templates">
