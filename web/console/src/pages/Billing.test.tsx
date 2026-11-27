@@ -33,7 +33,7 @@ vi.mock("../lib/api", async () => {
 });
 
 import { api, type BillingInvoice, type BillingSummary } from "../lib/api";
-import { Billing } from "./Billing";
+import { Billing, deletionCapLabel } from "./Billing";
 
 const m = api as unknown as Record<string, ReturnType<typeof vi.fn>>;
 
@@ -195,6 +195,8 @@ describe("Billing & plan", () => {
     expect(screen.getByRole("heading", { name: "Compare plans" })).toBeTruthy();
     expect(screen.getByText("Up to 25")).toBeTruthy();
     expect(screen.getByText("No device limit")).toBeTruthy();
+    expect(screen.getByText("Deletion cap")).toBeTruthy();
+    expect(screen.queryByText("No cap")).toBeNull();
     expect(screen.getAllByText("Custom pricing")).toHaveLength(2);
     expect(screen.queryByText(/₹.*\/ device/)).toBeNull();
     expect(
@@ -292,5 +294,21 @@ describe("Billing & plan", () => {
     page("admin");
     expect(await screen.findByText("1 device seat left.")).toBeTruthy();
     expect(screen.getByRole("link", { name: /^Contact us$/ })).toBeTruthy();
+  });
+});
+
+describe("deletionCapLabel", () => {
+  it("says only a capped plan deletes, and reads a plan's retention promise as a minimum", () => {
+    expect(
+      deletionCapLabel({ retention_cap_days: 30, features: ["30-day retention"] }),
+    ).toBe("30 days");
+    expect(
+      deletionCapLabel({ retention_cap_days: 0, features: ["Warn and block", "1-year retention"] }),
+    ).toBe("None — keeps at least 1 year");
+    expect(
+      deletionCapLabel({ retention_cap_days: 0, features: ["Audit export, 7-year retention"] }),
+    ).toBe("None — keeps at least 7 years");
+    expect(deletionCapLabel({ retention_cap_days: 0, features: ["Everything"] })).toBe("None");
+    expect(deletionCapLabel({ retention_cap_days: 730, features: [] })).toBe("2 years");
   });
 });

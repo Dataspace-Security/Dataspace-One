@@ -20,6 +20,7 @@ vi.mock("../lib/api", async () => {
       riskTicketThreshold: vi.fn(),
       setRiskTicketThreshold: vi.fn(),
       escalationContacts: vi.fn(),
+      setEscalationContacts: vi.fn(),
       incidents: vi.fn(async () => []),
     },
   };
@@ -112,5 +113,32 @@ describe("Ticketing", () => {
     expect(screen.getByText(/^last /)).toBeTruthy();
     // A risk-threshold breach has no assignee, and the empty text says so.
     expect(screen.getByText(/risk-threshold breach, which has no assignee/)).toBeTruthy();
+  });
+
+  it("turns Add contact on only for a full, new email address", async () => {
+    m.ticketing.mockResolvedValue({ destinations: [] });
+    m.riskTicketThreshold.mockResolvedValue({ threshold: null } as never);
+    m.escalationContacts.mockResolvedValue({ emails: ["soc@acme.in"] } as never);
+    m.setEscalationContacts.mockResolvedValue({ emails: [] } as never);
+    page("admin");
+    const input = await screen.findByLabelText("Escalation contact email");
+    const add = screen.getByRole("button", { name: "Add contact" }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: "bad" } });
+    expect(add.disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toMatch(/full email address/);
+
+    fireEvent.change(input, { target: { value: "SOC@acme.in" } });
+    expect(add.disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toMatch(/already a contact/);
+
+    fireEvent.change(input, { target: { value: "lead@acme.in" } });
+    expect(add.disabled).toBe(false);
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(add);
+    await waitFor(() =>
+      expect(m.setEscalationContacts).toHaveBeenCalledWith(["soc@acme.in", "lead@acme.in"]),
+    );
   });
 });

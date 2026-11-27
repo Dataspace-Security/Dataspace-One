@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Clock4, History, Plus, TriangleAlert, Zap } from "lucide-react";
+import { Clock4, History, Plus, Search, TriangleAlert, Zap } from "lucide-react";
 import { api, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import {
@@ -103,6 +103,7 @@ export function Playbooks({
   const [error, setError] = useState<string | undefined>();
   const [result, setResult] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState("");
 
   const names: StepNames = {
     routes: Object.fromEntries(
@@ -170,8 +171,11 @@ export function Playbooks({
 
   const remove = async (p: Playbook) => {
     setError(undefined);
+    // An earlier "… saved." must not outlive the playbook it named.
+    setResult(undefined);
     try {
       await integrationsApi.deletePlaybook(p.id);
+      setResult(`Deleted ${p.name}.`);
       playbooks.reload();
       runs.reload();
     } catch (err) {
@@ -180,6 +184,9 @@ export function Playbooks({
   };
 
   const list = playbooks.data ?? [];
+  const shown = filter.trim()
+    ? list.filter((p) => p.name.toLowerCase().includes(filter.trim().toLowerCase()))
+    : list;
   const history = runs.data ?? [];
   const on = list.filter((p) => p.enabled).length;
 
@@ -226,11 +233,35 @@ export function Playbooks({
       <PageHeader
         title={INTEGRATIONS_TITLE}
         description={INTEGRATIONS_DESCRIPTION}
-        actions={
-          isAdmin && !editing ? (
+      />
+
+      <div className="mt-4">
+        <StatBand cells={cells} loading={playbooks.loading && !playbooks.data} />
+      </div>
+
+      {/* The list's own toolbar, as the design draws it: a filter on the
+          left and the one way to start a playbook on the right. */}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="relative">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute left-[10px] top-1/2 size-[13px] -translate-y-1/2 text-foreground-secondary"
+          />
+          <input
+            type="search"
+            aria-label="Filter playbooks"
+            placeholder="Filter playbooks…"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            className="h-[34px] w-full rounded-[8px] border border-input bg-card pl-[29px] pr-2.5 text-[13px] text-foreground outline-none placeholder:text-foreground-secondary focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 sm:w-[280px]"
+          />
+        </div>
+        {isAdmin && !editing ? (
+          <span className="ml-auto">
             <InfoTooltip text="Builds a new playbook; it starts switched on, and you can switch it off before saving.">
               <Button
                 type="button"
+                size="sm"
                 onClick={() => {
                   setResult(undefined);
                   setEditing({ input: { ...EMPTY, steps: [blankStep("tag")] } });
@@ -240,12 +271,8 @@ export function Playbooks({
                 New playbook
               </Button>
             </InfoTooltip>
-          ) : undefined
-        }
-      />
-
-      <div className="mt-4">
-        <StatBand cells={cells} loading={playbooks.loading && !playbooks.data} />
+          </span>
+        ) : null}
       </div>
 
       {error ? (
@@ -301,27 +328,19 @@ export function Playbooks({
           <EmptyState
             title="No playbooks yet."
             hint="A playbook notifies, tickets, assigns or tags when an incident opens or escalates."
-            action={
-              isAdmin ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  intent="approve"
-                  onClick={() =>
-                    setEditing({ input: { ...EMPTY, steps: [blankStep("tag")] } })
-                  }
-                >
-                  <Plus aria-hidden="true" />
-                  New playbook
-                </Button>
-              ) : undefined
-            }
+          />
+        </IntCard>
+      ) : shown.length === 0 ? (
+        <IntCard className="mt-4 p-0">
+          <EmptyState
+            title={`No playbook matches “${filter.trim()}”.`}
+            hint="Clear the filter to see every playbook."
           />
         </IntCard>
       ) : (
-        <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+        <div className="mt-4 overflow-hidden rounded-lg border border-border bg-card shadow-sm">
           <div className="flex flex-col divide-y divide-border">
-            {list.map((p) => (
+            {shown.map((p) => (
               <PlaybookRow
                 key={p.id}
                 p={p}
@@ -351,7 +370,7 @@ export function Playbooks({
         </div>
       )}
 
-      <div className="mt-4 rounded-xl border border-border bg-muted/40 px-5 py-3.5">
+      <div className="mt-4 rounded-lg border border-border bg-muted/40 px-5 py-3.5">
         <p className="text-[13px] text-foreground-secondary">
           A step can notify one of your channels, open a ticket in a ServiceNow,
           Jira or webhook destination, call a webhook, assign the incident to
@@ -368,7 +387,7 @@ export function Playbooks({
       </div>
 
       <section
-        className="mt-4 overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+        className="mt-4 overflow-hidden rounded-lg border border-border bg-card shadow-sm"
         aria-label="Recent runs"
       >
         <div className="border-b border-border px-5 pt-4">

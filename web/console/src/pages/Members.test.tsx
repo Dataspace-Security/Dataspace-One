@@ -35,7 +35,7 @@ vi.mock("../lib/api", async () => {
 });
 
 import { api } from "../lib/api";
-import { Members } from "./Members";
+import { Members, membersCsv } from "./Members";
 
 type Mock = ReturnType<typeof vi.fn>;
 const m = api as unknown as {
@@ -226,6 +226,31 @@ describe("the Members page", () => {
     ).toBeTruthy();
   });
 
+  it("names the entries that are not addresses instead of dropping them", async () => {
+    view();
+    await screen.findByText("Owner One");
+    fireEvent.click(screen.getByRole("button", { name: /Invite people/ }));
+    const box = await screen.findByLabelText(/Email addresses/);
+    fireEvent.change(box, { target: { value: "not-an-email, qa1@" } });
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Not email addresses: not-an-email, qa1@. Fix or remove them to send.",
+    );
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+
+    fireEvent.change(box, { target: { value: "a@acme.in, qa1@" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/^Not an email address: qa1@\./);
+    expect(
+      (screen.getByRole("button", { name: /Send 1 invite/ }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    fireEvent.change(box, { target: { value: "a@acme.in" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      (screen.getByRole("button", { name: /Send 1 invite/ }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    expect(m.createInvitations).not.toHaveBeenCalled();
+  });
+
   it("asks for a reason inline before suspending", async () => {
     m.suspendUser.mockResolvedValue({ sessions_ended: 2 });
     view();
@@ -267,5 +292,20 @@ describe("the Members page", () => {
     view();
     expect(await screen.findByText("Couldn't load members")).toBeTruthy();
     expect(screen.getByText("database is down")).toBeTruthy();
+  });
+});
+
+describe("membersCsv", () => {
+  it("lists each row with its status, quoting and defusing what a spreadsheet would misread", () => {
+    const csv = membersCsv([
+      { kind: "member", id: "1", email: "a@x.in", display_name: "Rao, Arjun", role: "admin", auth: "sso", last_seen_at: "2026-11-01T00:00:00Z", disabled: false, expired: false, isYou: false, mayViewEvidence: false },
+      { kind: "member", id: "2", email: "b@x.in", display_name: "=SUM(A1)", role: "analyst", auth: "email_code", disabled: true, expired: false, isYou: false, mayViewEvidence: false },
+      { kind: "invited", id: "3", email: "c@x.in", role: "auditor", auth: "email_code", disabled: false, expired: true, isYou: false, mayViewEvidence: false },
+    ]);
+    const lines = csv.trimEnd().split("\r\n");
+    expect(lines[0]).toBe("Name,Email,Role,Sign-in method,Last active,Status");
+    expect(lines[1]).toBe('"Rao, Arjun",a@x.in,admin,SSO,2026-11-01T00:00:00Z,Active');
+    expect(lines[2]).toBe("'=SUM(A1),b@x.in,analyst,Email code,,Suspended");
+    expect(lines[3]).toBe(",c@x.in,auditor,Not signed in yet,,Invite expired");
   });
 });

@@ -283,25 +283,49 @@ export function Siem({
             }
           />
         </IntCard>
-      ) : destinations.length === 0 ? (
-        <IntCard className="mt-4 p-0">
-          <EmptyState
-            title="No destinations configured."
-            hint="Events stay in this console until one is added."
-          />
-        </IntCard>
       ) : (
+        // The three SIEMs the design shows, always in the same places: a
+        // configured destination of that kind takes its card, an
+        // unconfigured kind says so and offers the form. Any other
+        // destination (a webhook, a second Splunk) follows them.
         <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {destinations.map((d) => (
-            <DestinationCard
-              key={d.id}
-              d={d}
-              isAdmin={isAdmin}
-              testing={testing === d.name}
-              onTest={() => test(d.name)}
-              onDelete={() => remove(d.name)}
-            />
-          ))}
+          {PROVIDERS.flatMap((p) => {
+            const mine = destinations.filter((d) => p.kinds.includes(d.kind));
+            if (mine.length === 0)
+              return [
+                <ProviderCard
+                  key={p.kinds[0]}
+                  provider={p}
+                  isAdmin={isAdmin}
+                  onSetUp={() => {
+                    setKind(p.kinds[p.kinds.length - 1] ?? p.kinds[0]);
+                    goToForm();
+                  }}
+                />,
+              ];
+            return mine.map((d) => (
+              <DestinationCard
+                key={d.id}
+                d={d}
+                isAdmin={isAdmin}
+                testing={testing === d.name}
+                onTest={() => test(d.name)}
+                onDelete={() => remove(d.name)}
+              />
+            ));
+          })}
+          {destinations
+            .filter((d) => !PROVIDERS.some((p) => p.kinds.includes(d.kind)))
+            .map((d) => (
+              <DestinationCard
+                key={d.id}
+                d={d}
+                isAdmin={isAdmin}
+                testing={testing === d.name}
+                onTest={() => test(d.name)}
+                onDelete={() => remove(d.name)}
+              />
+            ))}
         </div>
       )}
 
@@ -446,6 +470,76 @@ export function Siem({
   );
 }
 
+/** The SIEMs the design lays out as three cards, in its order. */
+const PROVIDERS: {
+  /** The first is the card's look; the last is the form's choice. */
+  kinds: [SIEMKind, ...SIEMKind[]];
+  title: string;
+  sub: string;
+  text: string;
+}[] = [
+  {
+    kinds: ["splunk_hec"],
+    title: "Splunk HEC",
+    sub: "HTTP Event Collector",
+    text: "Sends each event as JSON to your HEC endpoint, sourcetype dataspace:dlp:event.",
+  },
+  {
+    kinds: ["sentinel"],
+    title: "Microsoft Sentinel",
+    sub: "Log Analytics",
+    text: "Sends events and incidents through the Azure Monitor Logs Ingestion API to the tables you choose.",
+  },
+  {
+    kinds: ["syslog_tcp", "syslog_tls"],
+    title: "Syslog",
+    sub: "RFC 5424, over TLS or TCP",
+    text: "For QRadar, ArcSight or any collector that accepts syslog. Messages use CEF.",
+  },
+];
+
+/** A SIEM with no destination yet: what it is, and the way to add one. */
+function ProviderCard({
+  provider,
+  isAdmin,
+  onSetUp,
+}: {
+  provider: (typeof PROVIDERS)[number];
+  isAdmin: boolean;
+  onSetUp: () => void;
+}) {
+  const look = kindLook(provider.kinds[0]);
+  return (
+    <article
+      aria-label={provider.title}
+      className="flex flex-col gap-3.5 rounded-lg border border-border bg-card p-5 shadow-sm"
+    >
+      <div className="flex items-start gap-3">
+        <ToneTile tone={look.tone}>{look.icon}</ToneTile>
+        <div className="min-w-0">
+          <strong className="block text-[15px] leading-[1.5] font-semibold">{provider.title}</strong>
+          <span className="block text-[12px] text-muted-foreground">{provider.sub}</span>
+        </div>
+      </div>
+      <p className="text-[13px] leading-[1.5] text-foreground-secondary">{provider.text}</p>
+      <div className="mt-auto flex flex-wrap items-center gap-2">
+        {isAdmin ? (
+          <InfoTooltip text={`Opens the destination form below with ${provider.title} chosen; nothing is forwarded until you save it.`}>
+            <Button type="button" size="sm" intent="neutral" onClick={onSetUp}>
+              Set up
+            </Button>
+          </InfoTooltip>
+        ) : null}
+        <span className="ml-auto">
+          <StatusChip tone="neutral" dot>
+            Not set up
+          </StatusChip>
+        </span>
+      </div>
+    </article>
+  );
+}
+
 /** The tone tile and icon for a destination kind. */
 function kindLook(kind: SIEMKind): { tone: IntegrationTone; icon: React.ReactNode } {
   switch (kind) {
@@ -480,7 +574,7 @@ function DestinationCard({
     <article
       aria-label={d.name}
       className={cn(
-        "flex flex-col gap-3.5 rounded-xl border bg-card p-5 shadow-sm",
+        "flex flex-col gap-3.5 rounded-lg border bg-card p-5 shadow-sm",
         delivering
           ? "border-[color-mix(in_srgb,var(--primary)_35%,var(--border))]"
           : d.last_error
