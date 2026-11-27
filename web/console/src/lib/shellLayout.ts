@@ -116,3 +116,22 @@ export function crumbsFor(pathname: string, tenantName?: string): string[] {
   }
   return out;
 }
+
+/**
+ * The one row that lights for `path`: the row for the page's own nav item
+ * (most specific match, so a detail page under Devices lights Devices). A
+ * page the sidebar does not list (Templates, Scripts, Data flow…) lights
+ * its section's landing row instead, so the sidebar still says where you
+ * are, as the section links did before the redesign. Never more than one.
+ */
+export function activeRowFor(
+  path: string,
+  rows: readonly { to: string }[],
+): string | undefined {
+  const section = sectionOf(path);
+  if (!section) return undefined;
+  const has = (to: string) => rows.some((r) => r.to === to);
+  const own = itemFor(section.items, path);
+  if (own && has(own.to)) return own.to;
+  return has(section.to) ? section.to : undefined;
+}

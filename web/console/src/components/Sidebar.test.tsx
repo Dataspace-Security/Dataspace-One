@@ -1,0 +1,169 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { api, type LicenseState, type WorkspaceRow } from "../lib/api";
+import { activeRowFor } from "../lib/shellLayout";
+import { Sidebar } from "./Sidebar";
+
+// Every other call fails quietly: the sidebar's counts are best effort.
+vi.stubGlobal(
+  "fetch",
+  vi.fn(() => Promise.reject(new Error("offline"))),
+);
+// No query matches: the "wide" band, the expanded column.
+vi.stubGlobal(
+  "matchMedia",
+  (query: string) =>
+    ({
+      matches: false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }) as unknown as MediaQueryList,
+);
+
+const session = {
+  user_id: "u",
+  tenant_id: "t",
+  email: "o@example.com",
+  role: "owner",
+  may_view_evidence: true,
+};
+
+function workspace(over: Partial<WorkspaceRow>): WorkspaceRow {
+  return {
+    id: "1",
+    slug: "acme",
+    name: "Acme",
+    region: "eu",
+    plan: "team",
+    role: "owner",
+    seats: { used: 1, max: 10 },
+    reporting: 1,
+    open_incidents: 0,
+    overdue_incidents: 0,
+    enforcement: "enforce",
+    current: false,
+    ...over,
+  };
+}
+
+function renderAt(path: string, license?: LicenseState) {
+  return render(
+    <TooltipProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <Sidebar
+          session={session}
+          tenantName="Acme"
+          license={license}
+          onSignOut={() => {}}
+        />
+      </MemoryRouter>
+    </TooltipProvider>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("activeRowFor", () => {
+  const rows = [
+    { to: "/" },
+    { to: "/incidents" },
+    { to: "/events" },
+    { to: "/approvals" },
+    { to: "/policies" },
+    { to: "/data-types" },
+    { to: "/devices" },
+    { to: "/compliance" },
+  ];
+
+  it("lights the row for the page's own route", () => {
+    expect(activeRowFor("/", rows)).toBe("/");
+    expect(activeRowFor("/events", rows)).toBe("/events");
+    expect(activeRowFor("/approvals", rows)).toBe("/approvals");
+    expect(activeRowFor("/data-types/fingerprints", rows)).toBe("/data-types");
+    expect(activeRowFor("/devices/abc", rows)).toBe("/devices");
+  });
+
+  it("falls back to the section's landing row for an unlisted page", () => {
+    expect(activeRowFor("/policy-templates", rows)).toBe("/policies");
+    expect(activeRowFor("/scripts", rows)).toBe("/devices");
+  });
+
+  it("lights nothing outside the sections", () => {
+    expect(activeRowFor("/my-activity", rows)).toBeUndefined();
+  });
+});
+
+describe("Sidebar", () => {
+  it("lists Home and lights exactly one row, the current page", () => {
+    renderAt("/events");
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    const home = within(nav).getByRole("link", { name: "Home" });
+    expect(home.getAttribute("href")).toBe("/");
+    const current = nav.querySelectorAll('[aria-current="page"]');
+    expect(current.length).toBe(1);
+    expect(current[0]!.textContent).toContain("All events");
+  });
+
+  it("lights Home on the home page", () => {
+    renderAt("/");
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    const current = nav.querySelectorAll('[aria-current="page"]');
+    expect(current.length).toBe(1);
+    expect(current[0]!.getAttribute("href")).toBe("/");
+  });
+
+  it("names the workspace card with its seat line", () => {
+    renderAt("/", {
+      licensed: true,
+      customer: "Acme",
+      edition: "team",
+      deployment: "d",
+      bound: true,
+      in_grace: false,
+      seats_used: 9,
+      seats_max: 10,
+      over_seats: false,
+    } as LicenseState);
+    const card = screen.getByRole("link", {
+      name: "Acme: 1 of 10 seats free",
+    });
+    expect(card.getAttribute("title")).toBe("Acme: 1 of 10 seats free");
+    expect(card.getAttribute("data-tone")).toBe("warn");
+  });
+
+  it("switcher offers Create a workspace and shows open incidents", async () => {
+    vi.spyOn(api, "workspaces").mockResolvedValue({
+      workspaces: [
+        workspace({ id: "1", slug: "acme", name: "Acme", current: true }),
+        workspace({ id: "2", slug: "beta", name: "Beta", open_incidents: 3 }),
+      ],
+    });
+    renderAt("/");
+    const button = await screen.findByRole("button", {
+      name: "Workspace Acme. Switch workspace",
+    });
+    expect(button.getAttribute("title")).toBe("Workspace Acme");
+    fireEvent.click(button);
+    const menu = screen.getByRole("dialog", { name: "Workspaces" });
+    expect(
+      within(menu).getByRole("link", { name: "Create a workspace" }),
+    ).toHaveProperty("pathname", "/signup");
+    expect(
+      within(menu).getByRole("link", { name: "Manage all workspaces" }),
+    ).toHaveProperty("pathname", "/workspaces");
+    expect(within(menu).getByTitle("3 open incidents").textContent).toBe("3");
+  });
+});
