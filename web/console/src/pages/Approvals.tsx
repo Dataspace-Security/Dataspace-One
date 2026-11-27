@@ -273,10 +273,8 @@ export function Approvals({
     )
     .filter((ms) => ms > 0)
     .sort((a, b) => a - b);
-  const medianH =
-    medianMs.length > 0
-      ? (medianMs[Math.floor(medianMs.length / 2)] ?? 0) / 3_600_000
-      : undefined;
+  const mid = medianOf(medianMs);
+  const medianH = mid === undefined ? undefined : mid / 3_600_000;
   const oldestPending = (approvals.data ?? []).reduce<
     string | undefined
   >(
@@ -967,6 +965,15 @@ function ApprovalRow({
       ) : null}
     </tr>
   );
+}
+
+/** The median of sorted numbers: the middle one, or the mean of the two
+ *  middle ones for an even count; undefined for none. */
+function medianOf(sorted: number[]): number | undefined {
+  const n = sorted.length;
+  if (n === 0) return undefined;
+  const hi = sorted[Math.floor(n / 2)]!;
+  return n % 2 === 1 ? hi : (sorted[n / 2 - 1]! + hi) / 2;
 }
 
 /* --- The decided history ------------------------------------------------- */

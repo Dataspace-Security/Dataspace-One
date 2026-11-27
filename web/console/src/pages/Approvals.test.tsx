@@ -323,4 +323,24 @@ describe("Exception requests parity", () => {
     expect(await screen.findByRole("columnheader", { name: "Asked" })).toBeTruthy();
     expect(screen.queryByRole("columnheader", { name: "Expires" })).toBeNull();
   });
+
+  it("takes the median time to decide as the mean of the two middle values for an even count", async () => {
+    const decidedAt = Date.now() - 3600_000;
+    const decidedIn = (id: string, hours: number): ApprovalRequest => ({
+      ...decidedRow(0),
+      id,
+      decided_at: new Date(decidedAt).toISOString(),
+      requested_at: new Date(decidedAt - hours * 3600_000).toISOString(),
+    });
+    vi.mocked(api.decidedApprovals).mockResolvedValue([
+      decidedIn("m-1", 1),
+      decidedIn("m-2", 2),
+    ]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("1.5 h")).toBeTruthy();
+  });
 });
