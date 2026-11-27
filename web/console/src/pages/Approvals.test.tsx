@@ -377,4 +377,21 @@ describe("Exception requests parity", () => {
       }),
     ).toBeTruthy();
   });
+
+  it("says once, for the tab, that it has no decided requests", async () => {
+    // An earlier test's open sheet is kept in the page URL; start clean.
+    window.history.replaceState(null, "", "/");
+    vi.mocked(api.decidedApprovals).mockResolvedValue([decidedRow(0)]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    await screen.findByTestId("decided-row");
+    fireEvent.click(screen.getByRole("tab", { name: /Denied/ }));
+    expect(
+      await screen.findAllByText("No denied requests in this range."),
+    ).toHaveLength(1);
+    expect(screen.queryByText("Nothing has been decided yet.")).toBeNull();
+  });
 });
