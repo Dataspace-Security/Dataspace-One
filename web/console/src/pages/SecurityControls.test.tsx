@@ -318,8 +318,69 @@ describe("Security controls", () => {
     page("admin");
     fireEvent.click(await screen.findByText("Get a code…"));
     await screen.findByRole("option", { name: "fin-lt-07" });
-    const names = screen.getAllByRole("option").map((o) => o.textContent);
+    // The devices offered (the disabled "Choose a device…" placeholder aside).
+    const names = (screen.getAllByRole("option") as HTMLOptionElement[])
+      .filter((o) => o.value !== "")
+      .map((o) => o.textContent);
     expect(names).toEqual(["fin-lt-07"]);
+  });
+});
+
+describe("the uninstall-code dialog", () => {
+  const ready = () => {
+    m.get.mockResolvedValue(
+      settings({ configured: true, tamper_protection: true, code_generation: 2 }),
+    );
+    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+  };
+
+  it("lets a single device be chosen, and reveals that one", async () => {
+    ready();
+    m.revealCode.mockResolvedValue({ code: "ONE-CODE", generation: 2, current_generation: 2, device_generation: 2 } as never);
+    page("admin");
+    fireEvent.click(await screen.findByText("Get a code…"));
+    await screen.findByRole("option", { name: "fin-lt-07" });
+    const select = screen.getByLabelText("Device") as HTMLSelectElement;
+    // Nothing is chosen until it is picked, so the pick always fires.
+    expect(select.value).toBe("");
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), { target: { value: "Reimage" } });
+    expect((screen.getByText("Show code").closest("button") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(select, { target: { value: "d-1" } });
+    fireEvent.click(screen.getByText("Show code"));
+    expect(await screen.findByText("ONE-CODE")).toBeTruthy();
+    expect(m.revealCode).toHaveBeenCalledWith("d-1", "Reimage");
+  });
+
+  it("never reveals a device the filter has hidden", async () => {
+    ready();
+    vi.mocked(api.devices).mockResolvedValueOnce([
+      { ID: "d-a", Hostname: "alpha-lt", OS: "windows", AgentVersion: "1.4.0" },
+      { ID: "d-b", Hostname: "beta-lt", OS: "windows", AgentVersion: "1.4.0" },
+    ] as never);
+    page("admin");
+    fireEvent.click(await screen.findByText("Get a code…"));
+    await screen.findByRole("option", { name: "alpha-lt" });
+    fireEvent.change(screen.getByLabelText("Device"), { target: { value: "d-a" } });
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), { target: { value: "Reimage" } });
+    // Filtering alpha out leaves the select on its placeholder, not on beta.
+    fireEvent.change(screen.getByPlaceholderText("Filter by name…"), { target: { value: "beta" } });
+    expect((screen.getByLabelText("Device") as HTMLSelectElement).value).toBe("");
+    expect((screen.getByText("Show code").closest("button") as HTMLButtonElement).disabled).toBe(true);
+    expect(m.revealCode).not.toHaveBeenCalled();
+  });
+
+  it("says a failed reveal in the dialog", async () => {
+    ready();
+    m.revealCode.mockRejectedValue(new Error("device has no code yet"));
+    page("admin");
+    fireEvent.click(await screen.findByText("Get a code…"));
+    await screen.findByRole("option", { name: "fin-lt-07" });
+    fireEvent.change(screen.getByLabelText("Device"), { target: { value: "d-1" } });
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), { target: { value: "Reimage" } });
+    fireEvent.click(screen.getByText("Show code"));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("device has no code yet");
+    expect(screen.getByRole("dialog").contains(alert)).toBe(true);
   });
 });
 

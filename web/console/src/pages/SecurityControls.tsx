@@ -435,7 +435,7 @@ function ProtectionCard({
 
       {/* Uninstall codes + rotation, one card: rotating is the single
           action that moves codes, certificates and signed settings together. */}
-      <UninstallCodes sec={sec} canChange={canChange} onError={onError} />
+      <UninstallCodes sec={sec} canChange={canChange} />
       {children}
     </Group>
   );
@@ -468,11 +468,9 @@ function Group({
 function UninstallCodes({
   sec,
   canChange,
-  onError,
 }: {
   sec: AgentSecurity;
   canChange: boolean;
-  onError: (text: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -510,7 +508,7 @@ function UninstallCodes({
           Get a code…
         </Button>
       ) : null}
-      <CodeDialog sec={sec} open={open} onOpenChange={setOpen} onError={onError} />
+      <CodeDialog sec={sec} open={open} onOpenChange={setOpen} />
     </div>
   );
 }
@@ -536,12 +534,10 @@ export function holdsUninstallCode(
 function CodeDialog({
   open,
   onOpenChange,
-  onError,
 }: {
   sec: AgentSecurity;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onError: (text: string) => void;
 }) {
   const devices = useAsync(
     () =>
@@ -556,21 +552,29 @@ function CodeDialog({
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState<RevealedCode>();
   const [copied, setCopied] = useState(false);
+  const [failure, setFailure] = useState<string>();
 
   const list = (devices.data ?? []).filter(
     (d) =>
       holdsUninstallCode(d) &&
       (d.Hostname || d.ID).toLowerCase().includes(query.trim().toLowerCase()),
   );
+  // The device the code is for is the one the select shows: a choice the
+  // filter has hidden is no choice, so the select falls back to its
+  // placeholder and Show code waits for a visible pick.
   const chosen = list.find((d) => d.ID === deviceId);
+  const selectedId = chosen ? chosen.ID : "";
 
   const reveal = async () => {
+    if (!chosen) return;
     setBusy(true);
     setCode(undefined);
+    setFailure(undefined);
     try {
-      setCode(await agentSecurityApi.revealCode(deviceId, reason.trim()));
+      setCode(await agentSecurityApi.revealCode(chosen.ID, reason.trim()));
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not show the code");
+      // Said here, in the dialog, not on the page behind it.
+      setFailure(err instanceof Error ? err.message : "Could not show the code");
     } finally {
       setBusy(false);
     }
@@ -582,6 +586,7 @@ function CodeDialog({
     setReason("");
     setDeviceId("");
     setCopied(false);
+    setFailure(undefined);
   };
 
   return (
@@ -611,10 +616,16 @@ function CodeDialog({
                 <select
                   id="code-device"
                   className="h-9 flex-1 rounded-md border border-input bg-card px-2 text-sm"
-                  value={deviceId}
+                  value={selectedId}
                   onChange={(e) => setDeviceId(e.target.value)}
                 >
-                  {list.length === 0 ? <option value="">No devices</option> : null}
+                  {list.length === 0 ? (
+                    <option value="">No devices</option>
+                  ) : (
+                    <option value="" disabled>
+                      Choose a device…
+                    </option>
+                  )}
                   {list.map((d) => (
                     <option key={d.ID} value={d.ID}>
                       {d.Hostname || d.ID}
@@ -633,6 +644,11 @@ function CodeDialog({
                 placeholder="Who is removing it, and why"
               />
             </div>
+            {failure ? (
+              <p role="alert" className="text-[13px] font-semibold text-tone-danger-fg">
+                {failure}
+              </p>
+            ) : null}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" size="sm" onClick={close}>
                 Cancel
@@ -641,7 +657,7 @@ function CodeDialog({
                 type="button"
                 size="sm"
                 intent="configure"
-                disabled={busy || !deviceId || reason.trim() === ""}
+                disabled={busy || !chosen || reason.trim() === ""}
                 onClick={() => void reveal()}
               >
                 {busy ? "Working…" : "Show code"}
