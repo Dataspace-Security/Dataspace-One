@@ -79,7 +79,7 @@ describe("DataFlow", () => {
     m.dataFlow.mockResolvedValue(edges);
     page();
     await screen.findByText("Events by path");
-    expect(screen.getByText("blocked · 20% of events on these paths")).toBeTruthy();
+    expect(screen.getByText("blocked · 20% of events")).toBeTruthy();
     expect(screen.getByText("paths tracked")).toBeTruthy();
     expect(screen.getByText("highest risk · out of 100")).toBeTruthy();
     // Both paths, with the destination ("—" when none) and the risk.

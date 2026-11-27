@@ -105,20 +105,19 @@ export const FLOW_WIDTH = 960;
 export const FLOW_MIN_WIDTH = 660;
 export const NODE_WIDTH = 12;
 
-/** Each column's x for a diagram `width` wide: room for the label names on
- *  the left and the destination names on the right. */
+/** Each column's x for a diagram `width` wide, where the mockup puts them:
+ *  the label nodes 150 px in, the channel nodes centred, the destination
+ *  nodes 150 px from the right edge -- room for the names either side. */
 export function columnX(width: number): Record<FlowColumn, number> {
-  const label = 160;
-  const destination = width - 180;
   return {
-    label,
-    channel: Math.round((label + destination) / 2),
-    destination,
+    label: 150,
+    channel: Math.round(width / 2 - NODE_WIDTH / 2),
+    destination: width - 150 - NODE_WIDTH,
   };
 }
-const NODE_GAP = 10;
+const NODE_GAP = 14;
 const PAD_TOP = 34;
-const PAD_BOTTOM = 8;
+const PAD_BOTTOM = 6;
 /** The smallest node still drawn tall enough to see. */
 const MIN_NODE = 3;
 
