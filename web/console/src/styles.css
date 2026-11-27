@@ -1069,16 +1069,23 @@ table {
   border-collapse: collapse;
   font-size: 13px;
 }
+/* Column heads (DESIGN-SYSTEM §2, the mockups' table head): sentence-case
+   sans, 12 px, 600, the secondary text colour, on the --head band. A cell
+   that is truly an identifier (an ID, a hash) sets its own mono face. */
 th {
   text-align: left;
+  font-family: var(--font);
   font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
-  font-weight: 700;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--text-secondary);
+  font-weight: 600;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
+}
+thead th {
+  background: var(--head);
 }
 td {
   padding: 11px 16px;
@@ -1930,10 +1937,8 @@ input[type="checkbox"] {
 }
 .ring-table th {
   font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 .ring-table tr:last-child td {
   border-bottom: none;
@@ -2096,8 +2101,8 @@ input[type="checkbox"] {
 }
 
 .estate-table th {
-  font-weight: 700;
-  color: var(--text-muted);
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .estate-table th.num,
@@ -7610,13 +7615,6 @@ h3 {
   width: 2px;
   border-radius: 0 2px 2px 0;
   background: var(--primary);
-}
-
-/* Tables: mono column heads, the way ids and numbers are set. */
-th {
-  font-family: var(--mono);
-  font-weight: 500;
-  letter-spacing: 0.08em;
 }
 
 /* Controls. */
