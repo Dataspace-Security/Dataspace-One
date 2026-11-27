@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
-import { changesNavCounts, onNavCountsChanged } from "./navCounts";
+import {
+  changesNavCounts,
+  changesSettingsCounts,
+  onNavCountsChanged,
+  onSettingsCountsChanged,
+} from "./navCounts";
+import { integrationsApi } from "./integrations";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -38,5 +44,32 @@ describe("the sidebar's count refresh", () => {
     await api.decideApproval("a", true, "").catch(() => {});
     off();
     expect(heard).not.toHaveBeenCalled();
+  });
+});
+
+describe("the Settings tab counts' refresh", () => {
+  it("is due after an invite, a revoke, a removal or a playbook change, not a read", () => {
+    expect(changesSettingsCounts("/api/v1/invitations", "POST")).toBe(true);
+    expect(changesSettingsCounts("/api/v1/invitations/i1", "DELETE")).toBe(true);
+    expect(changesSettingsCounts("/api/v1/users/u1", "DELETE")).toBe(true);
+    expect(changesSettingsCounts("/api/v1/playbooks", "POST")).toBe(true);
+    expect(changesSettingsCounts("/api/v1/playbooks/p1", "DELETE")).toBe(true);
+    expect(changesSettingsCounts("/api/v1/invitations", "GET")).toBe(false);
+    expect(changesSettingsCounts("/api/v1/users", undefined)).toBe(false);
+    expect(changesSettingsCounts("/api/v1/incidents/x/status", "POST")).toBe(false);
+  });
+
+  it("is announced when an invite, a revoke or a playbook delete succeeds", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({}), { status: 200 })),
+    );
+    const heard = vi.fn();
+    const off = onSettingsCountsChanged(heard);
+    await api.createInvitations(["a@b.c"], "analyst").catch(() => {});
+    await api.revokeInvitation("i1").catch(() => {});
+    await integrationsApi.deletePlaybook("p1").catch(() => {});
+    off();
+    expect(heard).toHaveBeenCalledTimes(3);
   });
 });

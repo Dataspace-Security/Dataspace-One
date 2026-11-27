@@ -24,3 +24,32 @@ export function onNavCountsChanged(listener: () => void): () => void {
   countsChanged.addEventListener("changed", listener);
   return () => countsChanged.removeEventListener("changed", listener);
 }
+
+/**
+ * The same pattern for the Settings tab counts (members, open invitations,
+ * playbooks; components/SectionTabs.tsx): a successful change to an account,
+ * an invitation or a playbook may move one, so the tabs re-read them.
+ */
+const settingsCountsChanged = new EventTarget();
+
+/** Whether a successful request to `path` with `method` can move a
+ *  Settings tab count. */
+export function changesSettingsCounts(
+  path: string,
+  method: string | undefined,
+): boolean {
+  const m = (method ?? "GET").toUpperCase();
+  if (m === "GET" || m === "HEAD") return false;
+  return /^\/api\/v1\/(users|invitations|playbooks)(\/|\?|$)/.test(path);
+}
+
+/** Call after something that may change the Settings tab counts. */
+export function announceSettingsCountsChanged(): void {
+  settingsCountsChanged.dispatchEvent(new Event("changed"));
+}
+
+/** Runs `listener` on every announcement; returns the unsubscribe. */
+export function onSettingsCountsChanged(listener: () => void): () => void {
+  settingsCountsChanged.addEventListener("changed", listener);
+  return () => settingsCountsChanged.removeEventListener("changed", listener);
+}
