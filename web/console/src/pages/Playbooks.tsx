@@ -25,7 +25,6 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton, Notice } from "../components/ui";
 import { InfoTooltip } from "../components/InfoTooltip";
-import { IntegrationsTabs } from "../components/IntegrationsTabs";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand } from "../components/StatBand";
 import { BlockSkeleton } from "../components/BlockSkeleton";
@@ -211,7 +210,6 @@ export function Playbooks({
       <PageHeader
         title="Playbooks"
         description="When an incident opens or escalates and matches, run these steps."
-        tabs={<IntegrationsTabs playbookCount={playbooks.data?.length} />}
         actions={
           isAdmin && !editing ? (
             <InfoTooltip text="Builds a new playbook; it starts switched on, and you can switch it off before saving.">

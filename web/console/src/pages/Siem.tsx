@@ -14,7 +14,6 @@ import { StatusChip } from "@/components/ui/status-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { IntegrationsTabs } from "../components/IntegrationsTabs";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand } from "../components/StatBand";
 import { BlockSkeleton } from "../components/BlockSkeleton";
@@ -199,7 +198,6 @@ export function Siem({
       <PageHeader
         title="SIEM forwarding"
         description="Send events to the console your analysts already watch."
-        tabs={<IntegrationsTabs />}
       />
       <PlanNotice feature="siem" />
 
