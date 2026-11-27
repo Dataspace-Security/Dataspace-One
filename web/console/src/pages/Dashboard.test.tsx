@@ -468,3 +468,28 @@ describe("What your fleet can block", () => {
     expect(c.textContent).toContain("2 devices are in Monitor mode and only record.");
   });
 });
+
+describe("the hero before the fleet counts are known", () => {
+  it("says it is checking, not 'waiting for your first device', while /home loads", async () => {
+    vi.mocked(api.home).mockImplementation(() => new Promise(() => {}));
+    renderOverview();
+    const h1 = await screen.findByRole("heading", { level: 1 });
+    expect(h1.textContent).not.toContain("waiting for your first device");
+    expect(h1.textContent).not.toContain("Your data is");
+    expect(screen.getByText("Checking how many devices are protected…")).toBeTruthy();
+    expect(
+      screen.getByRole("img", { name: "Devices protected: not known yet" }),
+    ).toBeTruthy();
+  });
+
+  it("says it couldn't read the counts when /home fails", async () => {
+    vi.mocked(api.home).mockRejectedValue(new Error("home unavailable"));
+    renderOverview();
+    expect(
+      await screen.findByText(/Couldn't read how many devices are protected/),
+    ).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).not.toContain(
+      "waiting for your first device",
+    );
+  });
+});
