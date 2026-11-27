@@ -9,6 +9,7 @@ import type {
   SummaryRange,
 } from "./api";
 import { gapBreakdown, type CoverageList } from "./coverage";
+import { bucketStart as chartBucketStart } from "./activityChart";
 import { displayUser, userContext } from "./people";
 
 /* --- Time range ----------------------------------------------------------- */
@@ -119,24 +120,30 @@ const MONTHS = [
   "Dec",
 ];
 
-function bucketMs(range: SummaryRange): number {
-  return range === "24h" ? 3_600_000 : 86_400_000;
-}
-
-/** When bucket `index` of a `count`-long series started, counting back from now. */
-function bucketStart(
+/** When bucket `index` of a `count`-long series starts: the chart's own
+ *  helper (lib/activityChart.ts), whose last bucket is the current one. */
+function bucketAt(
   range: SummaryRange,
   count: number,
   index: number,
   now: Date,
 ): Date {
-  return new Date(now.getTime() - (count - index) * bucketMs(range));
+  return chartBucketStart(range, index, count, now);
 }
 
 function bucketLabel(range: SummaryRange, at: Date): string {
   if (range === "24h") return `${String(at.getHours()).padStart(2, "0")}:00`;
   if (range === "7d") return WEEKDAYS[at.getDay()] ?? "";
   return `${at.getDate()} ${MONTHS[at.getMonth()] ?? ""}`;
+}
+
+/** The peak's name: the hour over a day; over a week or a month the day
+ *  as the chart shows it ("Wed 25 Nov"), or "today" for the last bucket. */
+function peakWhen(range: SummaryRange, count: number, index: number, now: Date): string {
+  const at = bucketAt(range, count, index, now);
+  if (range === "24h") return bucketLabel(range, at);
+  if (index === count - 1) return "today";
+  return `${WEEKDAYS[at.getDay()] ?? ""} ${at.getDate()} ${MONTHS[at.getMonth()] ?? ""}`;
 }
 
 /**
@@ -151,7 +158,7 @@ export function seriesTicks(
 ): string[] {
   if (count <= 0) return [];
   return [0, 0.25, 0.5, 0.75].map((f) =>
-    bucketLabel(range, bucketStart(range, count, Math.floor(count * f), now)),
+    bucketLabel(range, bucketAt(range, count, Math.floor(count * f), now)),
   );
 }
 
@@ -170,7 +177,7 @@ export function peakLabel(
     }
   });
   if (best <= 0) return "no events";
-  const when = bucketLabel(range, bucketStart(range, series.length, at, now));
+  const when = peakWhen(range, series.length, at, now);
   return `peak ${when} · ${best.toLocaleString()} ${best === 1 ? "event" : "events"}`;
 }
 
