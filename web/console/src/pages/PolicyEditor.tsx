@@ -594,6 +594,13 @@ export function PolicyEditor({
   // A new policy whose create went through but a later step did not: the
   // next Save finishes that policy instead of creating another.
   const createdId = useRef<string | undefined>(undefined);
+  // A failed save is reported at the top of the form, while the person is
+  // at the sticky footer's button: bring the message into view when it
+  // appears.
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error]);
   const save = async () => {
     if (!state.name.trim()) {
       setError("Give the policy a name.");
@@ -758,7 +765,11 @@ export function PolicyEditor({
         </p>
       </header>
 
-      {error ? <Notice>{error}</Notice> : null}
+      {error ? (
+        <div ref={errorRef} role="alert">
+          <Notice>{error}</Notice>
+        </div>
+      ) : null}
 
       {kept.length > 0 ? (
         <Notice tone="warning">
