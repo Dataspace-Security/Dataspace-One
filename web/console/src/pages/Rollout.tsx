@@ -52,6 +52,8 @@ import {
   SPEED_INFO,
   WEEKDAYS,
   windowSummary,
+  ringStage,
+  RING_STAGE_CHIP,
 } from "../lib/stages";
 import { useAsync } from "../lib/useAsync";
 import { AgentVersionCard } from "../components/AgentVersionCard";
@@ -419,7 +421,7 @@ function SectionHead({
   return (
     <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h2 className="m-0 text-base leading-normal font-semibold tracking-normal">
+        <h2 className="m-0 text-base leading-normal font-semibold">
           {title}
         </h2>
         {meta ? (
@@ -1098,7 +1100,6 @@ export function RingLadder({
   health?: RingHealth;
 }) {
   const complete = (data.recent ?? []).find((r) => r.status === "complete");
-  const reachedThrough = data.active ? data.active.ring : complete ? 4 : -1;
   const liveVersion = data.active?.bundle_version ?? complete?.bundle_version;
   const current = data.active?.ring;
   const total = data.rings.reduce((sum, r) => sum + r.devices, 0);
@@ -1118,7 +1119,8 @@ export function RingLadder({
         style={{ "--pipe-cols": cols } as CSSProperties}
       >
         {data.rings.map((ring) => {
-          const reached = ring.ring <= reachedThrough;
+          const stage = ringStage(data, ring.ring);
+          const reached = stage !== "waiting";
           const isCurrent = ring.ring === current;
           const share = total === 0 ? 0 : (ring.devices / total) * 100;
           const label = ringShareLabel(ring, total);
@@ -1157,12 +1159,8 @@ export function RingLadder({
                   {/* The mockup's three words: the ring the bundle is in
                       is being checked, rings before it have it, rings
                       after it wait. */}
-                  <StatusChip
-                    tone={
-                      isCurrent ? "warning" : reached ? "success" : "neutral"
-                    }
-                  >
-                    {isCurrent ? "Checking" : reached ? "Delivered" : "Waiting"}
+                  <StatusChip tone={RING_STAGE_CHIP[stage].tone}>
+                    {RING_STAGE_CHIP[stage].label}
                   </StatusChip>
                 </span>
               </div>
@@ -1504,7 +1502,7 @@ function ImpactTable({ impact }: { impact: RolloutImpact }) {
       </p>
     );
   const th =
-    "h-[42px] px-3 py-0 align-middle font-sans text-xs font-medium tracking-normal normal-case text-muted-foreground";
+    "h-[42px] px-3 py-0 align-middle font-sans text-xs font-medium text-muted-foreground";
   return (
     <>
       <div className="overflow-x-auto">
@@ -1589,7 +1587,7 @@ function statusTone(row: RolloutRow): StatusTone {
 function RolloutHistory({ data }: { data: RolloutStatus }) {
   const rows = data.recent ?? [];
   const th =
-    "h-[42px] px-3 py-0 text-left align-middle font-sans text-xs font-medium tracking-normal normal-case text-muted-foreground";
+    "h-[42px] px-3 py-0 text-left align-middle font-sans text-xs font-medium text-muted-foreground";
 
   return (
     <div className="flex flex-col gap-2.5">

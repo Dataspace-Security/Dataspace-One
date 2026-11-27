@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import {
   Check,
@@ -90,10 +90,14 @@ const AUTH_LABEL: Record<string, string> = {
  *  suspended. The Status facet starts on exactly that. */
 const DEFAULT_STATUS: MemberStatus[] = ["active", "invited", "expired"];
 
+/** The Invitations tab (`?tab=invited`, Settings' page tabs): the same
+ *  table opened on the open invitations, expired ones included. */
+const INVITED_STATUS: MemberStatus[] = ["invited", "expired"];
+
 /** Table headers in sentence case and the text face (the legacy sheet sets
  *  every <th> in uppercase mono; this page follows the mockup). */
 const SENTENCE_TH =
-  "[&_th]:normal-case [&_th]:font-sans [&_th]:tracking-normal [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted-foreground [&_th_button]:font-medium [&_th_button]:text-muted-foreground [&_th]:whitespace-nowrap";
+ " [&_th]:font-sans [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted-foreground [&_th_button]:font-medium [&_th_button]:text-muted-foreground [&_th]:whitespace-nowrap";
 
 /**
  * Members and roles: who can open this workspace and what each may change.
@@ -141,7 +145,17 @@ export function Members({
   const syncedBy = directorySync(keys.data?.keys ?? []);
 
   const [query, setQuery] = useState("");
-  const [statusF, setStatusF] = useState<string[]>(DEFAULT_STATUS);
+  const [params] = useSearchParams();
+  const invitedTab = params.get("tab") === "invited";
+  const tabStatus = invitedTab ? INVITED_STATUS : DEFAULT_STATUS;
+  const [statusF, setStatusF] = useState<string[]>(tabStatus);
+  // Moving between the Members and Invitations tabs keeps this page
+  // mounted (same path, new query): the Status facet follows the tab.
+  const [shownTab, setShownTab] = useState(invitedTab);
+  if (shownTab !== invitedTab) {
+    setShownTab(invitedTab);
+    setStatusF(tabStatus);
+  }
   const [roleF, setRoleF] = useState<string[]>([]);
   const [authF, setAuthF] = useState<string[]>([]);
   const [inviting, setInviting] = useState(false);
@@ -557,7 +571,7 @@ export function Members({
               setQuery("");
               setRoleF([]);
               setAuthF([]);
-              setStatusF(DEFAULT_STATUS);
+              setStatusF(tabStatus);
             }}
             renderRowCard={(row) => (
               <MemberCard

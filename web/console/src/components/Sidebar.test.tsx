@@ -192,3 +192,48 @@ describe("the collapsed rail's footer", () => {
     expect(row!.textContent?.trim()).toBe("");
   });
 });
+
+describe("the footer's Posture card", () => {
+  const home = (counts: Record<string, number>) =>
+    ({
+      devices: [],
+      counts: {
+        live: 0,
+        protected: 0,
+        enforcing: 0,
+        monitoring: 0,
+        offline: 0,
+        quarantined: 0,
+        no_policies: 0,
+        os_cannot_block: 0,
+        emergency_stop: 0,
+        uninstalled: 0,
+        ...counts,
+      },
+    }) as never;
+
+  it("counts the whole enrolled fleet, as the Overview hero does, even when none report", async () => {
+    // 14 enrolled, none reporting today, none protected: Overview says
+    // "0/14 devices protected"; the footer must not say "no data yet".
+    vi.spyOn(api, "home").mockResolvedValue(home({ live: 0, offline: 14 }));
+    renderAt("/");
+    expect(await screen.findByText("0 of 14 devices protected")).toBeTruthy();
+    expect(screen.queryByText("no data yet")).toBeNull();
+  });
+
+  it("divides protected by live plus offline", async () => {
+    vi.spyOn(api, "home").mockResolvedValue(
+      home({ live: 6, offline: 2, protected: 4 }),
+    );
+    renderAt("/");
+    expect(await screen.findByText("4 of 8 devices protected")).toBeTruthy();
+  });
+
+  it("says no data yet only when nothing is enrolled", async () => {
+    vi.spyOn(api, "home").mockResolvedValue(home({}));
+    renderAt("/");
+    await vi.waitFor(() => expect(api.home).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(await screen.findByText("no data yet")).toBeTruthy();
+  });
+});

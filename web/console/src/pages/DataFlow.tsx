@@ -38,7 +38,6 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import { CHIP_TINT, STATUS_TONE_CLASS } from "@/components/ui/status-chip";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "../components/PageHeader";
-import { BandIcon } from "./bandIcon";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { ErrorState } from "../components/ErrorState";
@@ -82,14 +81,16 @@ export function DataFlow({
   const cells: StatCell[] = [
     {
       key: "events",
-      icon: <BandIcon icon={Split} tone="teal" />,
+      icon: <Split />,
+      tileTone: "c1",
       value: totals.events,
       label: "events with labelled data",
       hint: "Every event in this window that a detector labelled, whatever the policy did with it.",
     },
     {
       key: "blocked",
-      icon: <BandIcon icon={Ban} tone="danger" />,
+      icon: <Ban />,
+      tileTone: "danger",
       value: totals.blocked,
       label: `blocked · ${
         totals.events > 0
@@ -100,16 +101,16 @@ export function DataFlow({
     },
     {
       key: "risk",
-      icon: (
-        <BandIcon icon={Gauge} tone={totals.highestRisk >= 80 ? "danger" : "warn"} />
-      ),
+      icon: <Gauge />,
+      tileTone: totals.highestRisk >= 80 ? "danger" : "warn",
       value: totals.highestRisk,
       label: "highest risk · out of 100",
       hint: "The single highest-scored event on any path in this window, not an average.",
     },
     {
       key: "paths",
-      icon: <BandIcon icon={Route} tone="ok" />,
+      icon: <Route />,
+      tileTone: "ok",
       value: totals.paths,
       label: "paths tracked",
       hint: "Distinct label, channel and destination-kind combinations with at least one event in this window.",
@@ -458,7 +459,7 @@ function PathsTable({
           <div className="overflow-x-auto">
             <table className="w-full min-w-[860px] border-collapse text-sm">
               <thead>
-                <tr className="bg-head text-left font-sans text-xs font-medium tracking-normal normal-case text-muted-foreground [&>th]:font-sans [&>th]:font-medium [&>th]:tracking-normal [&>th]:normal-case">
+                <tr className="bg-head text-left font-sans text-xs font-medium text-muted-foreground [&>th]:font-sans [&>th]:font-medium">
                   <th scope="col" className="h-[42px] w-10 px-3 pl-4">#</th>
                   <th scope="col" className="h-[42px] px-3">Path</th>
                   <th scope="col" className="h-[42px] px-3">Events</th>

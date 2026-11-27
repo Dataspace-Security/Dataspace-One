@@ -26,7 +26,6 @@ import {
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { saveText } from "../lib/reportPacks";
-import { BandIcon } from "./bandIcon";
 import { useAsync } from "../lib/useAsync";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -204,7 +203,8 @@ export function Audit({
   const cells: StatCell[] = [
     {
       key: "entries",
-      icon: <BandIcon icon={History} tone="teal" />,
+      icon: <History />,
+      tileTone: "c1",
       valueLabel: `${rows.length.toLocaleString()}${more ? "+" : ""}`,
       label: `entries loaded · ${windowLabel.toLowerCase()}`,
       hint: more
@@ -213,14 +213,16 @@ export function Audit({
     },
     {
       key: "actors",
-      icon: <BandIcon icon={Users} tone="indigo" />,
+      icon: <Users />,
+      tileTone: "c2",
       value: actors,
       label: actors === 1 ? "person or job" : "people and jobs",
       hint: "Distinct actors among the entries loaded; a scheduled job such as the retention sweep counts as one.",
     },
     {
       key: "actions",
-      icon: <BandIcon icon={Tags} tone="warn" />,
+      icon: <Tags />,
+      tileTone: "warn",
       value: actionKinds,
       label: actionKinds === 1 ? "kind of action" : "kinds of action",
       hint: "Distinct action names among the entries loaded.",
@@ -420,7 +422,8 @@ function chainCell(
   if (error) {
     return {
       key: "chain",
-      icon: <BandIcon icon={AlertTriangle} tone="danger" />,
+      icon: <AlertTriangle />,
+      tileTone: "danger",
       valueLabel: "Not checked",
       label: "the chain check failed",
       hint: `Could not verify: ${error}`,
@@ -429,7 +432,8 @@ function chainCell(
   if (!state) {
     return {
       key: "chain",
-      icon: <BandIcon icon={ShieldCheck} tone="info" />,
+      icon: <ShieldCheck />,
+      tileTone: "primary",
       valueLabel: "Checking…",
       label: "hash chain",
     };
@@ -437,7 +441,8 @@ function chainCell(
   if (!state.verified) {
     return {
       key: "chain",
-      icon: <BandIcon icon={AlertTriangle} tone="danger" />,
+      icon: <AlertTriangle />,
+      tileTone: "danger",
       valueLabel: "Broken",
       label: `after ${entries}`,
       hint: "The hash chain does not verify; see the notice below the summary.",
@@ -446,7 +451,8 @@ function chainCell(
   if (n === 0) {
     return {
       key: "chain",
-      icon: <BandIcon icon={ShieldCheck} tone="info" />,
+      icon: <ShieldCheck />,
+      tileTone: "primary",
       valueLabel: "Nothing yet",
       label: "no chain to verify",
       hint: "Nothing has been recorded yet, so there is no chain to verify.",
@@ -454,7 +460,8 @@ function chainCell(
   }
   return {
     key: "chain",
-    icon: <BandIcon icon={CircleCheck} tone="ok" />,
+    icon: <CircleCheck />,
+    tileTone: "ok",
     valueLabel: "Verified",
     label: `${entries} checked`,
     hint: `Hash chain verified — ${entries}, each one covering the hash of the one before it. The log is append-only: the application role cannot update or delete a row.`,
@@ -598,7 +605,7 @@ function Actor({ actor }: { actor?: string }) {
 }
 
 const TH =
-  "h-[42px] px-3 text-left align-middle font-sans text-xs font-medium tracking-normal normal-case text-muted-foreground";
+  "h-[42px] px-3 text-left align-middle font-sans text-xs font-medium text-muted-foreground";
 
 type ChainCheck = { verified: boolean; rows_checked: number; detail?: string };
 
@@ -705,7 +712,7 @@ function AuditTable({
               <th
                 scope="colgroup"
                 colSpan={7}
-                className="h-[34px] border-y border-border bg-head px-3 text-left font-sans text-xs font-semibold tracking-normal normal-case text-foreground-secondary"
+                className="h-[34px] border-y border-border bg-head px-3 text-left font-sans text-xs font-semibold text-foreground-secondary"
               >
                 {g.day}
               </th>

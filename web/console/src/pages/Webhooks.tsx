@@ -540,7 +540,7 @@ export function WebhooksSection({
 }
 
 const TH =
-  "h-[42px] px-3 text-left font-sans text-xs font-medium tracking-normal whitespace-nowrap text-muted-foreground normal-case";
+  "h-[42px] px-3 text-left font-sans text-xs font-medium whitespace-nowrap text-muted-foreground";
 
 const TONE: Record<Status["tone"], StatusTone> = {
   good: "success",

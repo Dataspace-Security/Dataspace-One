@@ -53,18 +53,8 @@ const TITLE = "Data retention";
 const DESCRIPTION =
   "How long each kind of data is kept, the most your plan keeps, and what this workspace has chosen.";
 
+/** The mockup's named tile colours (IconTile's flat tiles). */
 type TileTone = "sky" | "orange" | "rose" | "violet" | "indigo" | "emerald";
-
-/** The mockup's tile colours; rose and violet have no IconTile tone, so
- *  they borrow the danger and configure tints. */
-const TILE_CLASS: Record<TileTone, string> = {
-  sky: "bg-(--tile-sky-bg) text-(--tile-sky-fg)",
-  orange: "bg-(--tile-orange-bg) text-(--tile-orange-fg)",
-  indigo: "bg-(--tile-indigo-bg) text-(--tile-indigo-fg)",
-  emerald: "bg-(--tile-emerald-bg) text-(--tile-emerald-fg)",
-  rose: "bg-tone-danger-bg text-tone-danger-fg",
-  violet: "bg-intent-configure text-intent-configure-foreground",
-};
 
 /** A decorative tile per kind of data the server lists; anything else gets
  *  the generic one. The tile never carries meaning. */
@@ -510,12 +500,9 @@ function KindTile({ kind }: { kind: string }) {
   const t = KIND_TILE[kind] ?? GENERIC_TILE;
   const Icon = t.icon;
   return (
-    <span
-      aria-hidden="true"
-      className={`inline-flex size-8 shrink-0 items-center justify-center rounded-[9px] [&_svg]:size-4 ${TILE_CLASS[t.tone]}`}
-    >
+    <IconTile tone={t.tone} className="size-8 rounded-[9px] [&_svg]:size-4">
       <Icon />
-    </span>
+    </IconTile>
   );
 }
 

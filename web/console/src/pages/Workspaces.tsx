@@ -39,7 +39,7 @@ import { StatBand, type StatCell } from "../components/StatBand";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { EmptyState } from "../components/EmptyState";
 import { BlockSkeleton } from "../components/BlockSkeleton";
-import { BandIcon, type BandTone } from "./bandIcon";
+import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
 
 const CARD = "rounded-lg border border-border bg-card shadow-sm";
 
@@ -91,25 +91,29 @@ export function Workspaces({
   const cells: StatCell[] = [
     {
       key: "workspaces",
-      icon: <BandIcon icon={Building2} tone="teal" />,
+      icon: <Building2 />,
+      tileTone: "c1",
       value: t.workspaces,
       label: `workspaces · ${t.owned} as owner`,
     },
     {
       key: "incidents",
-      icon: <BandIcon icon={Siren} tone={t.overdueIncidents > 0 ? "danger" : "indigo"} />,
+      icon: <Siren />,
+      tileTone: t.overdueIncidents > 0 ? "danger" : "c2",
       value: t.openIncidents,
       label: `open incidents, all · ${t.overdueIncidents} overdue`,
     },
     {
       key: "devices",
-      icon: <BandIcon icon={MonitorSmartphone} tone="ok" />,
+      icon: <MonitorSmartphone />,
+      tileTone: "ok",
       valueLabel: t.devices.toLocaleString("en-IN"),
       label: `devices, all · ${t.notReporting} not reporting`,
     },
     {
       key: "near-cap",
-      icon: <BandIcon icon={Gauge} tone={t.nearCap > 0 ? "warn" : "indigo"} />,
+      icon: <Gauge />,
+      tileTone: t.nearCap > 0 ? "warn" : "c2",
       value: t.nearCap,
       label: "seats near cap · within 10 of the limit",
       hint: "Workspaces within 10 seats of the plan limit, or over it.",
@@ -310,37 +314,24 @@ function SharedItem({ ok, children }: { ok?: boolean; children: React.ReactNode 
 
 /** The card's 40 px mark: solid teal for the workspace you are in, a tint
  *  chosen by slug for the others (the switcher's hue, the mockup's tile). */
-const MARK_TONES: Record<1 | 2 | 3 | 4, BandTone> = { 1: "info", 2: "warn", 3: "ok", 4: "violet" };
-const MARK_COLOR: Record<BandTone, string> = {
-  ok: "var(--tone-success-dot)",
-  danger: "var(--tone-danger-dot)",
-  warn: "var(--tone-warning-dot)",
-  info: "var(--chart-1)",
-  violet: "var(--chart-5)",
-  teal: "var(--chart-1)",
-  indigo: "var(--chart-2)",
-  neutral: "var(--muted-foreground)",
-};
+const MARK_TONES: Record<1 | 2 | 3 | 4, IconTileTone> = { 1: "c1", 2: "warn", 3: "ok", 4: "c6" };
 
 function CardMark({ w }: { w: WorkspaceRow }) {
-  const color = MARK_COLOR[MARK_TONES[hueOf(w.slug)]];
+  const mark = "size-10 rounded-[11px] text-sm font-semibold";
+  if (!w.current) {
+    return (
+      <IconTile tone={MARK_TONES[hueOf(w.slug)]} className={mark}>
+        {initials(w.name)}
+      </IconTile>
+    );
+  }
   return (
     <span
       aria-hidden="true"
       className={cn(
-        "grid size-10 shrink-0 place-items-center rounded-[11px] text-sm font-semibold",
-        w.current &&
-          "bg-gradient-to-b from-primary to-primary-hover text-primary-foreground dark:from-primary-hover dark:to-primary",
+        "grid shrink-0 place-items-center bg-gradient-to-b from-primary to-primary-hover text-primary-foreground dark:from-primary-hover dark:to-primary",
+        mark,
       )}
-      style={
-        w.current
-          ? undefined
-          : {
-              color,
-              background: `color-mix(in srgb, ${color} 12%, var(--card))`,
-              boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${color} 18%, transparent)`,
-            }
-      }
     >
       {initials(w.name)}
     </span>

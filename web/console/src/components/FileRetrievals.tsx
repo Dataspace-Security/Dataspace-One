@@ -55,13 +55,19 @@ export const DOWNLOAD_HINT =
  * switched file retrieval on. The copy is size-capped, encrypted at rest and
  * deleted when it expires; downloading it also needs the evidence grant, and
  * every request and download is audited.
+ *
+ * `className` styles the panel's own outer element, so a caller that frames
+ * it as a card gets no empty card when there is nothing to show (the panel
+ * renders null then).
  */
 export function FileRetrievals({
   incidentId,
   resolved,
+  className,
 }: {
   incidentId: string;
   resolved: boolean;
+  className?: string;
 }) {
   const st = useAsync(() => itOpsApi.retrievals(incidentId), [incidentId], {
     refreshMs: 30_000,
@@ -99,7 +105,7 @@ export function FileRetrievals({
   };
 
   return (
-    <section aria-label="Original files">
+    <section aria-label="Original files" className={className}>
       <h3 className="eyebrow">Original files</h3>
       {s.can_retrieve && !resolved ? (
         <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>

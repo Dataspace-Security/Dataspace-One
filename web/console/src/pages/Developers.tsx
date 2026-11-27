@@ -534,7 +534,7 @@ function ExpiresCell({ k }: { k: APIKey }) {
 }
 
 const TH =
-  "h-[42px] px-3 text-left font-sans text-xs font-medium tracking-normal whitespace-nowrap text-muted-foreground normal-case";
+  "h-[42px] px-3 text-left font-sans text-xs font-medium whitespace-nowrap text-muted-foreground";
 
 function APIKeysTable({
   keys,

@@ -1008,7 +1008,7 @@ function linesFor(
 
 /** The data-table header cell (mockup `.dt-wrap .t th`). */
 const TH =
-  "h-[42px] border-b border-border bg-head px-3 text-left font-sans text-xs font-medium tracking-normal whitespace-nowrap text-muted-foreground normal-case";
+  "h-[42px] border-b border-border bg-head px-3 text-left font-sans text-xs font-medium whitespace-nowrap text-muted-foreground";
 /** A data-table body cell, 54 px rows. */
 const TD = "h-[54px] border-b border-border px-3 align-middle";
 
@@ -1211,7 +1211,7 @@ function ChangePlan({
       ? "bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] shadow-[inset_1px_0_0_color-mix(in_srgb,var(--primary)_40%,transparent),inset_-1px_0_0_color-mix(in_srgb,var(--primary)_40%,transparent)]"
       : "";
   const cell =
-    "border-b border-border px-4 py-[11px] text-left align-middle font-sans tracking-normal normal-case";
+    "border-b border-border px-4 py-[11px] text-left align-middle font-sans";
   const first = "w-[28%] font-medium text-foreground-secondary";
   const yes = (
     <Check
