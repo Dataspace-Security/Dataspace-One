@@ -1,9 +1,26 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import type { SessionInfo } from "../lib/api";
+import { motion } from "motion/react";
+import {
+  Activity,
+  Building2,
+  CloudUpload,
+  FolderPlus,
+  Globe,
+  Info,
+  ListPlus,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Scan,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
+import { api, type SessionInfo } from "../lib/api";
 import {
   DESTINATION_KINDS,
   SUGGESTED_GROUPS,
+  collectDestinationGroups,
   destinationsApi,
   parseDomains,
   slugFor,
@@ -11,19 +28,60 @@ import {
   type DestinationGroupInput,
   type DestinationTest,
 } from "../lib/destinations";
-import { relativeTime } from "../lib/format";
+import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
 import {
-  ConfirmButton,
-  EmptyState,
-  Loading,
-  Notice,
-  PageHead,
-} from "../components/ui";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
+import { StatusChip } from "@/components/ui/status-chip";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Notice } from "../components/ui";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
+import { EmptyState } from "../components/EmptyState";
+import { ErrorState } from "../components/ErrorState";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { InfoTooltip } from "../components/InfoTooltip";
+import {
+  FieldLabel,
+  FieldNote,
+  SELECT_CLASS,
+  SectionCard,
+  SectionHead,
+} from "./protectParts";
 
 /**
  * Destinations: named lists of websites and services ("GenAI services",
@@ -32,7 +90,78 @@ import {
  * publish, so maintaining it here keeps every rule current. The URL tester
  * answers "would my lists catch this address?" with the same host matcher
  * the endpoint runs.
+ *
+ * Laid out as the destinations mockup: one card per list with its websites
+ * in a flush table (Host · Matched by · Events · 7 d · ⋯). The server
+ * reports no per-host events (gap GB1), so that column and the "events ·
+ * 7 d" stat keep their place with a dash and say why; "Matched by" is the
+ * host match every list entry uses today. The "used by" badges read the
+ * policies' own documents (the export), the same walk the server does
+ * before it refuses a delete.
  */
+
+/** "Whose account" as the form names it. */
+const ACCOUNT_LABEL: Record<DestinationGroup["account_kind"], string> = {
+  mixed: "Either account",
+  personal: "Personal accounts",
+  corporate: "The company's accounts",
+};
+
+const ACCOUNT_TILE: Record<DestinationGroup["account_kind"], IconTileTone> = {
+  mixed: "sky",
+  personal: "orange",
+  corporate: "emerald",
+};
+
+const NO_EVENTS_HINT =
+  "The server does not report events per destination yet, so no count is shown.";
+
+/** A policy that names a list, for the badges and the confirms. */
+interface PolicyRef {
+  name: string;
+  enabled: boolean;
+}
+
+/** Which policies name each list, from the policies' own documents
+ *  (`document.match`, as the server's delete guard reads it). */
+function usageBySlug(policies: unknown[]): Record<string, PolicyRef[]> {
+  const out: Record<string, PolicyRef[]> = {};
+  for (const raw of policies) {
+    if (!raw || typeof raw !== "object") continue;
+    const p = raw as { name?: unknown; enabled?: unknown; document?: unknown };
+    if (typeof p.name !== "string") continue;
+    const match =
+      p.document && typeof p.document === "object"
+        ? (p.document as { match?: unknown }).match
+        : undefined;
+    for (const slug of collectDestinationGroups(match))
+      (out[slug] ??= []).push({ name: p.name, enabled: p.enabled === true });
+  }
+  return out;
+}
+
+function inputOf(g: DestinationGroup): DestinationGroupInput {
+  return {
+    slug: g.slug,
+    name: g.name,
+    domains: g.domains,
+    kind: g.kind ?? "",
+    account_kind: g.account_kind,
+  };
+}
+
+const NEW_LIST: DestinationGroupInput = {
+  slug: "",
+  name: "",
+  domains: [],
+  kind: "",
+  account_kind: "mixed",
+};
+
+type Confirm =
+  | { kind: "delete"; group: DestinationGroup }
+  | { kind: "remove-host"; group: DestinationGroup; host: string };
+
 export function Destinations({
   session,
   onUnauthenticated,
@@ -43,24 +172,43 @@ export function Destinations({
   const groups = useAsync(() => destinationsApi.list(), [], {
     onUnauthenticated,
   });
+  // Read-only: which policies name each list. A failure only hides the
+  // badges and that stat; it never blocks the page.
+  const exported = useAsync(() => api.exportPolicies(), [], {
+    onUnauthenticated,
+  });
   const [editing, setEditing] = useState<DestinationGroupInput | undefined>();
+  // The "Add destination" dialog, with the list it opened on.
+  const [adding, setAdding] = useState<{ slug: string } | undefined>();
+  const [confirm, setConfirm] = useState<Confirm | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [note, setNote] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const canEdit = session.role === "owner" || session.role === "admin";
+  const stagger = useStaggerContainer();
 
-  const save = async (g: DestinationGroupInput) => {
+  const usage = useMemo(
+    () =>
+      exported.data ? usageBySlug(exported.data.policies ?? []) : undefined,
+    [exported.data],
+  );
+
+  /** Saves a whole list; true when it saved. */
+  const save = async (g: DestinationGroupInput): Promise<boolean> => {
     setBusy(true);
     setError(undefined);
     try {
       await destinationsApi.put(g);
       setEditing(undefined);
+      setAdding(undefined);
       setNote(
         `Saved "${g.name}". Policies that name it pick up the change at the next publish.`,
       );
       groups.reload();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -78,144 +226,628 @@ export function Destinations({
     }
   };
 
-  if (groups.loading && !groups.data) return <Loading />;
+  const loading = groups.loading && !groups.data;
   const list = groups.data ?? [];
   const missing = SUGGESTED_GROUPS.filter(
     (s) => !list.some((g) => g.slug === s.slug),
   );
+  const hosts = list.reduce((n, g) => n + g.domains.length, 0);
+
+  let policiesUsing: number | undefined;
+  if (usage) {
+    const slugs = new Set(list.map((g) => g.slug));
+    const names = new Set<string>();
+    for (const [slug, refs] of Object.entries(usage))
+      if (slugs.has(slug)) for (const r of refs) names.add(r.name);
+    policiesUsing = names.size;
+  }
+
+  const cells: StatCell[] = [
+    {
+      key: "lists",
+      icon: <Globe aria-hidden="true" />,
+      tileTone: "sky",
+      value: list.length,
+      label: list.length === 1 ? "destination list" : "destination lists",
+    },
+    {
+      key: "hosts",
+      icon: <Globe aria-hidden="true" />,
+      tileTone: "indigo",
+      value: hosts,
+      label: hosts === 1 ? "host" : "hosts",
+      hint: "Each line of a list counts once; a *.example.com line covers every subdomain and example.com itself.",
+    },
+    policiesUsing === undefined
+      ? {
+          key: "policies",
+          icon: <ShieldCheck aria-hidden="true" />,
+          tileTone: "emerald",
+          valueLabel: "—",
+          label: "policies use them",
+          hint: "The policies could not be read, so who names these lists is not shown.",
+        }
+      : {
+          key: "policies",
+          icon: <ShieldCheck aria-hidden="true" />,
+          tileTone: "emerald",
+          value: policiesUsing,
+          label: policiesUsing === 1 ? "policy uses them" : "policies use them",
+          hint: "Policies, on or off, whose conditions name at least one of these lists.",
+        },
+    {
+      key: "events",
+      icon: <Activity aria-hidden="true" />,
+      tileTone: "orange",
+      valueLabel: "—",
+      label: "events · 7 d",
+      hint: NO_EVENTS_HINT,
+    },
+  ];
 
   return (
-    <>
-      <PageHead
-        title="Destinations"
-        subtitle="Named lists of websites and services that policies can refer to, like GenAI services or personal webmail. Change a list here and every policy that names it follows at the next publish."
-        actions={
-          canEdit && !editing ? (
-            <button
-              type="button"
-              className={buttonVariants({ variant: "default" })}
-              onClick={() =>
-                setEditing({
-                  slug: "",
-                  name: "",
-                  domains: [],
-                  kind: "",
-                  account_kind: "mixed",
-                })
-              }
-            >
-              New list
-            </button>
-          ) : null
-        }
-      />
-      {error ? <Notice>{error}</Notice> : null}
-      {note ? <Notice tone="success">{note}</Notice> : null}
-      {groups.error ? <Notice>{groups.error}</Notice> : null}
-
-      {editing ? (
-        <GroupForm
-          initial={editing}
-          isNew={!list.some((g) => g.slug === editing.slug)}
-          busy={busy}
-          onSave={save}
-          onCancel={() => setEditing(undefined)}
+    <motion.div {...stagger} className="flex flex-col gap-5">
+      <motion.div variants={StaggerChildVariants}>
+        <PageHeader
+          title="Destinations"
+          description="Named lists of websites and services that policies can refer to, like GenAI services or personal webmail. Change a list here and every policy that names it follows at the next publish."
+          actions={
+            canEdit ? (
+              <>
+                <InfoTooltip text="Opens a form for a new list of websites. It does nothing until a policy names it.">
+                  <Button
+                    intent="approve"
+                    size="sm"
+                    onClick={() => setEditing(NEW_LIST)}
+                  >
+                    <FolderPlus aria-hidden="true" />
+                    New list
+                  </Button>
+                </InfoTooltip>
+                <InfoTooltip
+                  text={
+                    list.length === 0
+                      ? "Create a list first; a website is always added to a list."
+                      : "Adds websites to a list. Policies that name the list pick them up at the next publish."
+                  }
+                >
+                  <span tabIndex={list.length === 0 ? 0 : undefined}>
+                    <Button
+                      size="sm"
+                      disabled={list.length === 0}
+                      onClick={() => setAdding({ slug: list[0]?.slug ?? "" })}
+                    >
+                      <Plus aria-hidden="true" />
+                      Add destination
+                    </Button>
+                  </span>
+                </InfoTooltip>
+              </>
+            ) : null
+          }
         />
+      </motion.div>
+
+      <motion.div variants={StaggerChildVariants}>
+        <StatBand cells={cells} loading={loading} />
+      </motion.div>
+
+      {error ? (
+        <motion.div variants={StaggerChildVariants}>
+          <Notice>{error}</Notice>
+        </motion.div>
+      ) : null}
+      {note ? (
+        <motion.div variants={StaggerChildVariants}>
+          <Notice tone="success">{note}</Notice>
+        </motion.div>
+      ) : null}
+      {groups.error && groups.data ? (
+        <motion.div variants={StaggerChildVariants}>
+          <Notice>{groups.error}</Notice>
+        </motion.div>
       ) : null}
 
-      <UrlTester />
+      <motion.div variants={StaggerChildVariants}>
+        {loading ? (
+          <div className="grid gap-4 min-[1440px]:grid-cols-2">
+            <BlockSkeleton label="Loading destinations" rows={4} size="lg" />
+            <BlockSkeleton rows={4} size="lg" />
+          </div>
+        ) : groups.error && !groups.data ? (
+          <div className="rounded-lg border border-border bg-card shadow-sm">
+            <ErrorState
+              what="destinations"
+              onRetry={groups.reload}
+              hint={groups.error}
+            />
+          </div>
+        ) : list.length === 0 ? (
+          <div className="rounded-lg border border-border bg-card shadow-sm">
+            <EmptyState
+              title="No lists yet."
+              hint={
+                <>
+                  Start from a suggestion below, or create your own with{" "}
+                  <strong>New list</strong>; then name it in a policy's "Where"
+                  step on the{" "}
+                  <Link
+                    to="/policies"
+                    className="text-link underline-offset-4 hover:underline"
+                  >
+                    Policies
+                  </Link>{" "}
+                  page.
+                </>
+              }
+              action={
+                canEdit ? (
+                  <Button
+                    intent="approve"
+                    size="sm"
+                    onClick={() => setEditing(NEW_LIST)}
+                  >
+                    <FolderPlus aria-hidden="true" />
+                    New list
+                  </Button>
+                ) : undefined
+              }
+            />
+          </div>
+        ) : (
+          <div className="grid items-stretch gap-4 min-[1440px]:grid-cols-2">
+            {list.map((g) => (
+              <GroupCard
+                key={g.slug}
+                group={g}
+                canEdit={canEdit}
+                busy={busy}
+                policies={usage ? (usage[g.slug] ?? []) : undefined}
+                onAdd={() => setAdding({ slug: g.slug })}
+                onEdit={() => setEditing(inputOf(g))}
+                onDelete={() => setConfirm({ kind: "delete", group: g })}
+                onRemoveHost={(host) =>
+                  setConfirm({ kind: "remove-host", group: g, host })
+                }
+              />
+            ))}
+          </div>
+        )}
+      </motion.div>
 
-      {list.length === 0 ? (
-        <EmptyState>
-          No lists yet. Start from a suggestion below, or create your own with{" "}
-          <strong>New list</strong>; then name it in a policy's "Where" step on
-          the <Link to="/policies">Policies</Link> page.
-        </EmptyState>
+      <motion.div
+        variants={StaggerChildVariants}
+        className="flex flex-col gap-2.5"
+      >
+        <SectionHead
+          title="Test an address"
+          description="Which of your lists would catch an address, by the same host matching devices use."
+        />
+        <UrlTester />
+      </motion.div>
+
+      {canEdit && missing.length > 0 ? (
+        <motion.div
+          variants={StaggerChildVariants}
+          className="flex flex-col gap-2.5"
+        >
+          <SectionHead
+            title="Suggested lists"
+            description="Starter lists, each one click to add. You can edit a list after adding it."
+          />
+          <div className="rounded-lg border border-border bg-card shadow-sm">
+            <ul className="m-0 list-none divide-y divide-border/60 p-0">
+              {missing.map((s) => (
+                <li
+                  key={s.slug}
+                  className="flex min-h-[54px] flex-wrap items-center justify-between gap-3 px-4 py-2.5"
+                >
+                  <span className="min-w-0 flex-1">
+                    <strong className="font-semibold text-foreground">
+                      {s.name}
+                    </strong>{" "}
+                    <span className="font-mono text-[12.5px] text-foreground-secondary">
+                      {s.domains.join(", ")}
+                    </span>
+                  </span>
+                  <Button
+                    intent="approve"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void save(s)}
+                    aria-label={`Add ${s.name}`}
+                  >
+                    <ListPlus aria-hidden="true" />
+                    Add
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </motion.div>
+      ) : null}
+
+      <Dialog
+        open={!!editing}
+        onOpenChange={(open) => {
+          if (!open) setEditing(undefined);
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+          {editing ? (
+            <GroupForm
+              key={editing.slug || "new"}
+              initial={editing}
+              isNew={!list.some((g) => g.slug === editing.slug)}
+              busy={busy}
+              onSave={(g) => void save(g)}
+              onCancel={() => setEditing(undefined)}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!adding}
+        onOpenChange={(open) => {
+          if (!open) setAdding(undefined);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          {adding ? (
+            <AddHostForm
+              groups={list}
+              initialSlug={adding.slug}
+              busy={busy}
+              onSave={(g) => void save(g)}
+              onCancel={() => setAdding(undefined)}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={!!confirm}
+        onOpenChange={(open) => {
+          if (!open) setConfirm(undefined);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirm?.kind === "remove-host"
+                ? `Remove ${confirm.host} from ${confirm.group.name}?`
+                : `Delete “${confirm?.group.name}”?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirm
+                ? confirm.kind === "delete"
+                  ? deleteText(usage?.[confirm.group.slug])
+                  : removeHostText(usage?.[confirm.group.slug])
+                : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                const c = confirm;
+                setConfirm(undefined);
+                if (!c) return;
+                if (c.kind === "delete") void remove(c.group);
+                else
+                  void save({
+                    ...inputOf(c.group),
+                    domains: c.group.domains.filter((d) => d !== c.host),
+                  });
+              }}
+            >
+              <Trash2 aria-hidden="true" />
+              {confirm?.kind === "remove-host"
+                ? "Remove"
+                : `Delete ${confirm?.group.name ?? ""}`}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </motion.div>
+  );
+}
+
+/** The delete confirm's body: what the server will do, the naming
+ *  policies included when the page could read them. */
+function deleteText(refs: PolicyRef[] | undefined): string {
+  const enabled = (refs ?? []).filter((r) => r.enabled).map((r) => r.name);
+  if (enabled.length > 0)
+    return `Enabled policies name it: ${enabled.join(", ")}. Nothing is deleted while one of them does, and you are told which.`;
+  return "Policies stop matching its websites from the next publish. If an enabled policy still names it, nothing is deleted and you are told which.";
+}
+
+function removeHostText(refs: PolicyRef[] | undefined): string {
+  if (refs === undefined)
+    return "Policies that name this list stop matching it after the next publish.";
+  if (refs.length === 0)
+    return "No policy names this list, so nothing changes on devices.";
+  if (refs.length === 1)
+    return "1 policy names this list; it stops matching this host after the next publish.";
+  return `${refs.length} policies name this list; they stop matching this host after the next publish.`;
+}
+
+/** One list: header (tile, name, account, badge, Add, ⋯), its hosts in a
+ *  flush table, and a footer. */
+function GroupCard({
+  group: g,
+  canEdit,
+  busy,
+  policies,
+  onAdd,
+  onEdit,
+  onDelete,
+  onRemoveHost,
+}: {
+  group: DestinationGroup;
+  canEdit: boolean;
+  busy: boolean;
+  /** undefined while the policies could not be read: no badge. */
+  policies: PolicyRef[] | undefined;
+  onAdd: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onRemoveHost: (host: string) => void;
+}) {
+  const kind = g.kind
+    ? (DESTINATION_KINDS.find((k) => k.value === g.kind)?.label ?? g.kind)
+    : undefined;
+  const Icon =
+    g.account_kind === "corporate"
+      ? Building2
+      : g.account_kind === "personal"
+        ? CloudUpload
+        : Globe;
+  const count = policies?.length ?? 0;
+  return (
+    <section
+      aria-label={g.name}
+      className={
+        "flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card shadow-sm " +
+        (g.account_kind === "corporate"
+          ? "border-[color-mix(in_srgb,var(--tone-success-dot)_35%,var(--border))]"
+          : "border-border")
+      }
+    >
+      <div className="flex flex-wrap items-start gap-3 p-4 md:flex-nowrap">
+        <IconTile tone={ACCOUNT_TILE[g.account_kind]}>
+          <Icon aria-hidden="true" />
+        </IconTile>
+        <div className="min-w-0 flex-1">
+          <h3 className="flex flex-wrap items-center gap-2 text-base font-semibold tracking-tight text-foreground">
+            {g.name}
+            {g.account_kind !== "mixed" ? (
+              <StatusChip
+                tone={g.account_kind === "corporate" ? "success" : "warning"}
+              >
+                {ACCOUNT_LABEL[g.account_kind]}
+              </StatusChip>
+            ) : null}
+          </h3>
+          <div className="mt-[3px] text-[12.5px] text-foreground-secondary">
+            <span className="font-mono">{g.slug}</span>
+            {kind ? <> · {kind}</> : null}
+            {g.account_kind === "mixed" ? <> · {ACCOUNT_LABEL.mixed}</> : null}
+          </div>
+        </div>
+        <div className="flex w-full flex-none items-center gap-1.5 md:ml-auto md:w-auto">
+          {policies ? (
+            <InfoTooltip
+              text={
+                count === 0
+                  ? "No policy's conditions name this list."
+                  : `Used by: ${policies
+                      .map((p) => (p.enabled ? p.name : `${p.name} (off)`))
+                      .join(", ")}.`
+              }
+            >
+              <Link
+                to="/policies"
+                className="rounded-md hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <StatusChip tone="neutral" dot={false}>
+                  <ShieldCheck aria-hidden="true" />
+                  {count === 1 ? "1 policy" : `${count} policies`}
+                </StatusChip>
+              </Link>
+            </InfoTooltip>
+          ) : null}
+          {canEdit ? (
+            <>
+              <InfoTooltip
+                text={`Adds websites to ${g.name}. Policies that name it pick them up at the next publish.`}
+              >
+                <Button
+                  intent="approve"
+                  size="sm"
+                  className="h-[30px]"
+                  disabled={busy}
+                  onClick={onAdd}
+                  aria-label={`Add a website to ${g.name}`}
+                >
+                  <Plus aria-hidden="true" />
+                  Add
+                </Button>
+              </InfoTooltip>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    disabled={busy}
+                    aria-label={`Actions for ${g.name}`}
+                    className="text-foreground-secondary"
+                  >
+                    <MoreHorizontal aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuItem onSelect={onEdit}>
+                    <Pencil aria-hidden="true" />
+                    Edit list…
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+                    <Trash2 aria-hidden="true" />
+                    Delete list…
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          ) : null}
+        </div>
+      </div>
+
+      {g.domains.length === 0 ? (
+        <p className="border-t border-border px-4 py-4 text-[13px] text-foreground-secondary">
+          No hosts. Add one so policies that name this list can match it.
+        </p>
       ) : (
-        <div className="table-wrap">
-          <table>
+        <div className="max-w-full overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <caption className="sr-only">Hosts in {g.name}</caption>
             <thead>
-              <tr>
-                <th>Name</th>
-                <th>Websites</th>
-                <th>Whose account</th>
-                <th>Updated</th>
-                {canEdit ? <th /> : null}
+              <tr className="bg-head">
+                <th
+                  scope="col"
+                  className="h-[38px] px-4 text-left text-xs font-medium tracking-normal whitespace-nowrap normal-case text-foreground-secondary"
+                >
+                  Host
+                </th>
+                <th
+                  scope="col"
+                  className="hidden h-[38px] px-4 text-left text-xs font-medium tracking-normal whitespace-nowrap normal-case text-foreground-secondary sm:table-cell"
+                >
+                  Matched by
+                </th>
+                <th
+                  scope="col"
+                  className="h-[38px] px-4 text-right text-xs font-medium tracking-normal whitespace-nowrap normal-case text-foreground-secondary"
+                >
+                  Events · 7 d
+                </th>
+                {canEdit ? (
+                  <th scope="col" className="w-11">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
-              {list.map((g) => (
-                <tr key={g.slug}>
-                  <td data-label="Name">
-                    <strong>{g.name}</strong>
-                    <div className="muted mono">{g.slug}</div>
-                  </td>
-                  <td data-label="Websites" className="cell-text">
-                    {g.domains.slice(0, 4).join(", ")}
-                    {g.domains.length > 4
-                      ? ` and ${g.domains.length - 4} more`
-                      : ""}
-                  </td>
-                  <td data-label="Whose account">{g.account_kind}</td>
-                  <td data-label="Updated" className="muted">
-                    {relativeTime(g.updated_at)}
-                  </td>
-                  {canEdit ? (
-                    <td className="row-actions">
-                      <button
-                        type="button"
-                        className={buttonVariants({ variant: "outline", size: "sm" })}
-                        onClick={() =>
-                          setEditing({
-                            slug: g.slug,
-                            name: g.name,
-                            domains: g.domains,
-                            kind: g.kind ?? "",
-                            account_kind: g.account_kind,
-                          })
+              {g.domains.map((d) => {
+                const wildcard = d.startsWith("*.");
+                return (
+                  <tr
+                    key={d}
+                    className="h-12 border-t border-border/60 transition-colors hover:bg-muted/50"
+                  >
+                    <td className="px-4">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <Globe
+                          size={17}
+                          aria-hidden="true"
+                          className="flex-none text-foreground-secondary"
+                        />
+                        <div className="min-w-0">
+                          <span className="font-mono text-[12.5px] whitespace-nowrap text-foreground">
+                            {d}
+                          </span>
+                          {wildcard ? (
+                            <span className="block text-xs text-foreground-secondary">
+                              {d.slice(2)} and every subdomain
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="hidden px-4 sm:table-cell">
+                      <InfoTooltip
+                        text={
+                          wildcard
+                            ? `Matches ${d.slice(2)} and every subdomain of it, whoever is signed in.`
+                            : "Matches this host exactly, whoever is signed in."
                         }
                       >
-                        Edit
-                      </button>
-                      <ConfirmButton
-                        label="Delete"
-                        armedLabel={`Delete ${g.name}`}
-                        danger
-                        onConfirm={() => remove(g)}
-                      />
+                        <span tabIndex={0}>
+                          <StatusChip tone="neutral" variant="tint">
+                            {wildcard ? "Domain + subdomains" : "Domain"}
+                            <Info
+                              aria-hidden="true"
+                              className="text-foreground-secondary"
+                            />
+                          </StatusChip>
+                        </span>
+                      </InfoTooltip>
                     </td>
-                  ) : null}
-                </tr>
-              ))}
+                    <td className="px-4 text-right">
+                      <InfoTooltip text={NO_EVENTS_HINT}>
+                        <span
+                          tabIndex={0}
+                          className="font-semibold text-foreground-secondary tabular-nums"
+                          aria-label="Not reported"
+                        >
+                          —
+                        </span>
+                      </InfoTooltip>
+                    </td>
+                    {canEdit ? (
+                      <td className="w-11 pr-2 text-right">
+                        <DropdownMenu>
+                          <InfoTooltip text="Edit this list, or remove this host from it.">
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                disabled={busy}
+                                aria-label={`Actions for ${d}`}
+                                className="text-foreground-secondary"
+                              >
+                                <MoreHorizontal aria-hidden="true" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                          </InfoTooltip>
+                          <DropdownMenuContent align="end" className="w-48">
+                            <DropdownMenuItem onSelect={onEdit}>
+                              <Pencil aria-hidden="true" />
+                              Edit list…
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onSelect={() => onRemoveHost(d)}
+                            >
+                              <Trash2 aria-hidden="true" />
+                              Remove…
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </td>
+                    ) : null}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       )}
 
-      {canEdit && missing.length > 0 ? (
-        <section className="card" style={{ marginTop: 20 }}>
-          <h2 className="card-title">Suggested lists</h2>
-          <ul className="settings-links">
-            {missing.map((s) => (
-              <li key={s.slug} className="onboarding-row">
-                <span className="onboarding-grow">
-                  <strong>{s.name}</strong>{" "}
-                  <span className="muted">{s.domains.join(", ")}</span>
-                </span>
-                <button
-                  type="button"
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                  disabled={busy}
-                  onClick={() => save(s)}
-                >
-                  Add
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-    </>
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 text-[12.5px] text-foreground-secondary">
+        <span>
+          {g.domains.length} {g.domains.length === 1 ? "host" : "hosts"} ·
+          events not reported yet
+        </span>
+        <span title={absoluteTime(g.updated_at)}>
+          Updated {relativeTime(g.updated_at)}
+        </span>
+      </div>
+    </section>
   );
 }
 
@@ -242,8 +874,7 @@ function GroupForm({
 
   return (
     <form
-      className="card"
-      style={{ marginBottom: 20 }}
+      className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
         onSave({
@@ -255,11 +886,14 @@ function GroupForm({
         });
       }}
     >
-      <h2 className="card-title">
-        {isNew ? "New list" : `Edit ${initial.name}`}
-      </h2>
-      <div className="field">
-        <label htmlFor="dg-name">Name</label>
+      <DialogHeader>
+        <DialogTitle>{isNew ? "New list" : `Edit ${initial.name}`}</DialogTitle>
+        <DialogDescription>
+          Policies that name this list pick up a change at the next publish.
+        </DialogDescription>
+      </DialogHeader>
+      <div>
+        <FieldLabel htmlFor="dg-name">Name</FieldLabel>
         <Input
           id="dg-name"
           value={name}
@@ -270,11 +904,11 @@ function GroupForm({
         />
       </div>
       {isNew ? (
-        <div className="field">
-          <label htmlFor="dg-slug">Name in policies</label>
+        <div>
+          <FieldLabel htmlFor="dg-slug">Name in policies</FieldLabel>
           <Input
             id="dg-slug"
-            className="input mono"
+            className="font-mono"
             value={slug}
             placeholder={slugFor(name) || "personal-webmail"}
             pattern="[a-z][a-z0-9_\-]{1,62}"
@@ -283,28 +917,28 @@ function GroupForm({
           />
         </div>
       ) : null}
-      <div className="field">
-        <label htmlFor="dg-domains">Websites</label>
+      <div>
+        <FieldLabel htmlFor="dg-domains">Websites</FieldLabel>
         <Textarea
           id="dg-domains"
-          className="mono"
+          className="font-mono"
           rows={5}
           value={domains}
           onChange={(e) => setDomains(e.target.value)}
           placeholder={"mail.google.com\n*.dropbox.com"}
         />
-        <p className="tile-note">
-          One per line. <span className="mono">*.example.com</span> covers every
-          subdomain and example.com itself. {parsed.length}{" "}
+        <FieldNote>
+          One per line. <span className="font-mono">*.example.com</span> covers
+          every subdomain and example.com itself. {parsed.length}{" "}
           {parsed.length === 1 ? "website" : "websites"}.
-        </p>
+        </FieldNote>
       </div>
-      <div className="onboarding-fields">
-        <div className="field">
-          <label htmlFor="dg-kind">Kind</label>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <FieldLabel htmlFor="dg-kind">Kind</FieldLabel>
           <select
             id="dg-kind"
-            className="input"
+            className={SELECT_CLASS}
             value={kind}
             onChange={(e) => setKind(e.target.value)}
           >
@@ -315,40 +949,122 @@ function GroupForm({
             ))}
           </select>
         </div>
-        <div className="field">
-          <label htmlFor="dg-account">Whose account</label>
-          <Select
-            value={account}
-            onValueChange={(v) => setAccount(v)}
-          >
-            <SelectTrigger id="dg-account">
+        <div>
+          <FieldLabel htmlFor="dg-account">Whose account</FieldLabel>
+          <Select value={account} onValueChange={(v) => setAccount(v)}>
+            <SelectTrigger id="dg-account" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="mixed">
-                Either
-              </SelectItem>
-              <SelectItem value="personal">
-                Personal
-              </SelectItem>
-              <SelectItem value="corporate">
-                The company's
-              </SelectItem>
+              <SelectItem value="mixed">Either</SelectItem>
+              <SelectItem value="personal">Personal</SelectItem>
+              <SelectItem value="corporate">The company's</SelectItem>
             </SelectContent>
           </Select>
         </div>
       </div>
-      <div className="filters" style={{ marginBottom: 0 }}>
-        <button
-          className={buttonVariants({ variant: "default" })}
+      <DialogFooter>
+        <Button
+          type="button"
+          variant="outline"
+          intent="neutral"
+          onClick={onCancel}
+        >
+          Cancel
+        </Button>
+        <Button
+          type="submit"
           disabled={busy || !name.trim() || parsed.length === 0}
         >
           {busy ? "Saving…" : "Save list"}
-        </button>
-        <button type="button" className={buttonVariants({ variant: "outline" })} onClick={onCancel}>
-          Cancel
-        </button>
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+/** "Add destination": hosts appended to one list, saved as the whole list
+ *  through the same PUT the list form uses. */
+function AddHostForm({
+  groups,
+  initialSlug,
+  busy,
+  onSave,
+  onCancel,
+}: {
+  groups: DestinationGroup[];
+  initialSlug: string;
+  busy: boolean;
+  onSave: (g: DestinationGroupInput) => void;
+  onCancel: () => void;
+}) {
+  const [slug, setSlug] = useState(initialSlug || groups[0]?.slug || "");
+  const [text, setText] = useState("");
+  const group = groups.find((g) => g.slug === slug);
+  const parsed = parseDomains(text);
+  const fresh = group ? parsed.filter((d) => !group.domains.includes(d)) : [];
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!group || fresh.length === 0) return;
+        onSave({ ...inputOf(group), domains: [...group.domains, ...fresh] });
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>Add destination</DialogTitle>
+        <DialogDescription>
+          Policies that name the list pick it up at the next publish.
+        </DialogDescription>
+      </DialogHeader>
+      <div>
+        <FieldLabel htmlFor="dh-hosts">Host</FieldLabel>
+        <Textarea
+          id="dh-hosts"
+          className="font-mono"
+          rows={3}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={"wetransfer.com\n*.dropbox.com"}
+        />
+        <FieldNote>
+          One per line. <span className="font-mono">*.example.com</span> covers
+          every subdomain and example.com itself.{" "}
+          {parsed.length > fresh.length
+            ? `${parsed.length - fresh.length} already in the list. `
+            : ""}
+          {fresh.length} to add.
+        </FieldNote>
       </div>
+      <div>
+        <FieldLabel htmlFor="dh-group">List</FieldLabel>
+        <select
+          id="dh-group"
+          className={SELECT_CLASS}
+          value={slug}
+          onChange={(e) => setSlug(e.target.value)}
+        >
+          {groups.map((g) => (
+            <option key={g.slug} value={g.slug}>
+              {g.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <DialogFooter>
+        <Button
+          type="button"
+          variant="outline"
+          intent="neutral"
+          onClick={onCancel}
+        >
+          Cancel
+        </Button>
+        <Button type="submit" disabled={busy || !group || fresh.length === 0}>
+          {busy ? "Saving…" : "Add"}
+        </Button>
+      </DialogFooter>
     </form>
   );
 }
@@ -370,34 +1086,46 @@ function UrlTester() {
   };
   const hits = result?.groups.filter((g) => g.matched) ?? [];
   return (
-    <form className="card" style={{ marginBottom: 20 }} onSubmit={run}>
-      <h2 className="card-title">Test an address</h2>
-      <div className="onboarding-row">
-        <Input
-          className="input onboarding-grow"
-          aria-label="Address to test"
-          placeholder="https://drive.google.com/drive/my-drive"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-        />
-        <button className={buttonVariants({ variant: "outline" })} disabled={!url.trim()}>
-          Test
-        </button>
-      </div>
-      {error ? <Notice>{error}</Notice> : null}
-      {result ? (
-        <p className="tile-note" role="status">
-          <span className="mono">{result.host}</span>{" "}
-          {hits.length === 0
-            ? "is in none of your lists."
-            : `is in ${hits
-                .map(
-                  (g) =>
-                    `${g.name}${g.by_pattern?.length ? ` (by ${g.by_pattern.join(", ")})` : ""}`,
-                )
-                .join("; ")}.`}
-        </p>
-      ) : null}
-    </form>
+    <SectionCard>
+      <form className="flex flex-col gap-3" onSubmit={run}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            className="min-w-0 flex-1 basis-64 font-mono"
+            aria-label="Address to test"
+            placeholder="https://drive.google.com/drive/my-drive"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+          <InfoTooltip text="Asks the server which lists match this address; nothing is saved.">
+            <Button
+              type="submit"
+              intent="refresh"
+              size="sm"
+              disabled={!url.trim()}
+            >
+              <Scan aria-hidden="true" />
+              Test
+            </Button>
+          </InfoTooltip>
+        </div>
+        {error ? <Notice>{error}</Notice> : null}
+        {result ? (
+          <p
+            className="rounded-md border border-border bg-muted/40 px-3 py-2 text-[13px] text-foreground"
+            role="status"
+          >
+            <span className="font-mono">{result.host}</span>{" "}
+            {hits.length === 0
+              ? "is in none of your lists."
+              : `is in ${hits
+                  .map(
+                    (g) =>
+                      `${g.name}${g.by_pattern?.length ? ` (by ${g.by_pattern.join(", ")})` : ""}`,
+                  )
+                  .join("; ")}.`}
+          </p>
+        ) : null}
+      </form>
+    </SectionCard>
   );
 }
