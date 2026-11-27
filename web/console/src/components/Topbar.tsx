@@ -17,7 +17,7 @@ import {
 } from "../lib/api";
 import { onUnreadChanged } from "../lib/notifications";
 import { shortcutHint } from "../lib/palette";
-import { crumbsFor, useShellBand } from "../lib/shellLayout";
+import { crumbsFor, useDetailName, useShellBand } from "../lib/shellLayout";
 import { useShellRail } from "../store/shellRail";
 import { useAsync } from "../lib/useAsync";
 import { unreadCount } from "../lib/status";
@@ -92,7 +92,10 @@ export function Topbar({
   const onToggle = wide ? toggle : () => setSheetOpen(true);
   const showOpenIcon = wide ? !userRail : sheetOpen;
 
-  const crumbs = crumbsFor(pathname, tenantName);
+  // On a device or incident page the last crumb is the record's own name
+  // (hostname, incident title) once the page has it.
+  const detailName = useDetailName(pathname);
+  const crumbs = crumbsFor(pathname, tenantName, detailName);
 
   return (
     <div className="topbar">

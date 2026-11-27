@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useMediaQuery } from "./useMediaQuery";
 import { itemFor, pageTitle, sectionOf } from "./nav";
 
@@ -89,7 +90,63 @@ function pageTitleName(pathname: string): string {
  * own landing page the page name stands alone, the way "Acme India ›
  * Overview" reads rather than "Acme India › Home › Overview".
  */
-export function crumbsFor(pathname: string, tenantName?: string): string[] {
+export function crumbsFor(
+  pathname: string,
+  tenantName?: string,
+  /** A detail page's own name (a device's hostname, an incident's title),
+   *  once it is known; it becomes the last crumb on a detail path. */
+  detailName?: string,
+): string[] {
+  const out = baseCrumbs(pathname, tenantName);
+  const name = detailName?.trim();
+  if (name && isDetailPath(pathname) && out.length > 0) {
+    out[out.length - 1] = name;
+  }
+  return out;
+}
+
+/** The record pages whose last crumb names the record: one device
+ *  (/devices/:id, not the static /devices/add) and one incident. */
+export function isDetailPath(pathname: string): boolean {
+  const m = /^\/(devices|incidents)\/([^/]+)\/?$/.exec(pathname);
+  if (!m) return false;
+  return !(m[1] === "devices" && m[2] === "add");
+}
+
+/**
+ * The record's name on a detail page, read from the page's own heading
+ * once the record has loaded: the page renders the hostname (Device 360)
+ * or the incident's title as its h1 only when it has the record, so this
+ * makes no request of its own and says nothing the page does not. Until
+ * then -- loading, not found, or a different page -- it is undefined and
+ * the crumb keeps its usual label.
+ */
+export function useDetailName(pathname: string): string | undefined {
+  const [name, setName] = useState<string | undefined>();
+  const detail = isDetailPath(pathname);
+  useEffect(() => {
+    setName(undefined);
+    if (!detail || typeof document === "undefined") return;
+    const root = document.getElementById("main") ?? document.body;
+    const read = () => {
+      const h1 = root.querySelector("h1");
+      const text = h1?.textContent?.trim() || undefined;
+      setName((prev) => (prev === text ? prev : text));
+    };
+    read();
+    if (typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(read);
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    return () => observer.disconnect();
+  }, [pathname, detail]);
+  return detail ? name : undefined;
+}
+
+function baseCrumbs(pathname: string, tenantName?: string): string[] {
   const out: string[] = [];
   if (tenantName) out.push(tenantName);
   const section = sectionOf(pathname);
