@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/api", async () => {
@@ -17,6 +17,7 @@ vi.mock("../lib/api", async () => {
       ),
       notificationRoutes: vi.fn(() => Promise.reject(new Error("offline"))),
       markNotificationsRead: vi.fn(),
+      setNotificationPreferences: vi.fn(),
     },
   };
 });
@@ -140,5 +141,52 @@ describe("deliveryChannels", () => {
 
   it("counts email when it is offered", () => {
     expect(deliveryChannels(prefs(true), [])).toMatchObject({ on: 1, total: 1, emailOn: true });
+  });
+});
+
+describe("the Delivery card's Email switch", () => {
+  const mixed = {
+    email: "o@example.com",
+    channels: {
+      email: { available: true },
+      push: { available: false },
+      slack_dm: { available: false },
+    },
+    preferences: [
+      { kind: "incident.new", label: "New incident", note: "", email: true, push: false, slack_dm: false, timing: "instant" },
+      { kind: "approval.new", label: "New request", note: "", email: false, push: false, slack_dm: false, timing: "instant" },
+      { kind: "incident.assigned", label: "Assigned to you", note: "", email: true, push: false, slack_dm: false, timing: "instant", locked: true },
+    ],
+  };
+
+  it("asks before it replaces email choices made kind by kind, and keeps them on Cancel", async () => {
+    vi.mocked(api.notifications).mockResolvedValue({ notifications: [], unread: 0 });
+    vi.mocked(api.notificationPreferences).mockResolvedValue(mixed as never);
+    vi.mocked(api.setNotificationPreferences).mockResolvedValue(undefined as never);
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <Notifications session={session} onUnauthenticated={() => {}} />
+        </MemoryRouter>
+      </TooltipProvider>,
+    );
+    const toggle = await screen.findByRole("switch", { name: "Email delivery" });
+    await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(toggle);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("(1 of 2 on)");
+    expect(api.setNotificationPreferences).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(api.setNotificationPreferences).not.toHaveBeenCalled();
+    fireEvent.click(toggle);
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Turn email off/ }),
+    );
+    await waitFor(() => expect(api.setNotificationPreferences).toHaveBeenCalled());
+    const sent = vi.mocked(api.setNotificationPreferences).mock.calls[0]![0] as { kind: string; email: boolean }[];
+    expect(sent.find((p) => p.kind === "incident.new")!.email).toBe(false);
+    expect(sent.find((p) => p.kind === "approval.new")!.email).toBe(false);
+    // The locked row keeps its own setting.
+    expect(sent.find((p) => p.kind === "incident.assigned")!.email).toBe(true);
   });
 });
