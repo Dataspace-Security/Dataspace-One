@@ -1010,6 +1010,10 @@ export function Policies({
     pending.reload();
     bundles.reload();
     evidence.reload();
+    // A publish starts a rollout: the rollout card and the "bundle at the
+    // pilot ring" stat read it, so they move with the publish, not on a
+    // reload of the page.
+    rollout.reload();
   };
 
   const setStage = async (policy: Policy, stage: PolicyStage) => {
