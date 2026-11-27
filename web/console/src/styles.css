@@ -5088,6 +5088,25 @@ tr[aria-selected="true"] td {
 .needs-row .muted {
   color: var(--foreground-secondary);
 }
+
+/* The avatar menu's who-am-I label (the user row that left the sidebar in
+   S1): the email over the role, the role in the readable secondary text
+   rather than the faint muted grey, as the old footer row's .muted was. */
+.avatar-menu-who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.avatar-menu-who b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.avatar-menu-who span {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--foreground-secondary);
+}
 .needs-row .badge {
   justify-self: start;
 }
