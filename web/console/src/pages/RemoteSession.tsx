@@ -1,8 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  ArrowLeft,
+  Expand,
+  Mouse,
+  ShieldCheck,
+  Timer,
+  Video,
+  VideoOff,
+} from "lucide-react";
 import { Link, useParams } from "react-router-dom";
+import { motion } from "motion/react";
 import type { SessionInfo } from "../lib/api";
 import {
   CONSENT_LABEL,
+  consentTone,
   forgetToken,
   isLive,
   keyStaysLocal,
@@ -15,16 +31,31 @@ import {
   type RemoteSession as Session,
 } from "../lib/remote";
 import { RemoteViewer } from "../lib/remoteViewer";
-import { absoluteTime } from "../lib/format";
-import { LoadError, Loading, Notice, PageHead } from "../components/ui";
-import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { absoluteTime, relativeTime } from "../lib/format";
+import { LoadError, Notice } from "../components/ui";
+import { PageHeader } from "../components/PageHeader";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
+import { IconTile } from "@/components/ui/icon-tile";
+import { cn } from "@/lib/utils";
 
 /**
  * One remote session, from the technician's side: the wait while the person
  * decides (with the minute counting down), then the screen, and -- once the
  * person allows it -- the mouse and keyboard. Ending it here, or the person
  * pressing Disconnect on their banner, ends it for both.
+ *
+ * The spec's identity header (device + consent + recording badges, the meta
+ * line, All sessions back link) sits above the canvas card, whose toolbar
+ * carries the live timer, the view/control switch and the session's own
+ * End button; below it, the aria-live status card is where the state
+ * machine's words land (the 1 s / 3 s state-keyed poll writes it). The
+ * record card keeps the same facts as before. The spec's secure-attention,
+ * clipboard and notes buttons are not in the agent's control protocol yet,
+ * so they are not offered; ending, asking for control and watching the
+ * screen are.
  */
 export function RemoteSessionPage({
   session: me,
@@ -41,10 +72,13 @@ export function RemoteSessionPage({
   const [control, setControl] = useState<"off" | "asked" | "on">("off");
   const [closedWhy, setClosedWhy] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const viewer = useRef<RemoteViewer | undefined>(undefined);
   const [hasToken, setHasToken] = useState(() => tokenFor(id) !== undefined);
+  const stagger = useStaggerContainer();
 
   // The session's state: every second while it is being decided, every few
   // once connected, not at all once it has finished.
@@ -92,6 +126,14 @@ export function RemoteSessionPage({
   useEffect(() => {
     const t = setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(t);
+  }, []);
+
+  // Fullscreen: Esc exits natively; the state is mirrored for the toolbar.
+  useEffect(() => {
+    const on = () =>
+      setFullscreen(document.fullscreenElement === stage.current);
+    document.addEventListener("fullscreenchange", on);
+    return () => document.removeEventListener("fullscreenchange", on);
   }, []);
 
   // Connect once the person has said yes.
@@ -186,7 +228,14 @@ export function RemoteSessionPage({
   };
 
   if (!sess && error) return <LoadError message={error} onRetry={load} />;
-  if (!sess) return <Loading />;
+  if (!sess)
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="text-sm text-foreground-secondary">
+          Loading the session…
+        </div>
+      </div>
+    );
 
   const mine = sess.technician_id === me.user_id;
   const live = isLive(sess.state);
@@ -196,211 +245,455 @@ export function RemoteSessionPage({
   const mayAskControl =
     sess.capabilities_requested.includes("control") && control === "off";
 
+  /* The elapsed timer, counting from the start (the spec's ticking 12:41). */
+  const elapsed = (() => {
+    if (!sess.started_at) return "00:00";
+    const s = Math.max(
+      0,
+      Math.floor(
+        (Date.parse(sess.ended_at ?? new Date().toISOString()) -
+          Date.parse(sess.started_at)) /
+          1000,
+      ),
+    );
+    return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  })();
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement === stage.current)
+      void document.exitFullscreen();
+    else void stage.current?.requestFullscreen();
+  };
+
   return (
-    <>
-      <PageHead
-        title={`Remote session · ${sess.hostname}`}
-        subtitle={`${sess.reason || sess.ticket}${sess.reason && sess.ticket ? ` · ${sess.ticket}` : ""}`}
-        actions={
-          live && (mine || me.role === "owner") ? (
-            <button
-              type="button"
-              className={buttonVariants({ variant: "outline" })}
-              onClick={end}
-              disabled={busy}
-            >
-              End session
-            </button>
-          ) : (
-            <Link className={buttonVariants({ variant: "outline" })} to="/remote">
-              All sessions
-            </Link>
-          )
-        }
-      />
-      {error ? <Notice>{error}</Notice> : null}
-
-      <section className="card" aria-live="polite">
-        <p style={{ margin: 0 }}>
-          <strong>{stateLine(sess)}</strong>
-          {left !== undefined ? ` ${left} s left.` : ""}
-        </p>
-        {connected && status ? (
-          <p className="tile-note" style={{ margin: "4px 0 0" }}>
-            {status}
-            {closedWhy ? ` (${closedWhy.replace(/_/g, " ")})` : ""}
-          </p>
-        ) : null}
-        {live && mine && !hasToken && sess.dispatched_at ? (
-          <Notice tone="warning">
-            This session's key was kept only in the tab that started it, and
-            this page was reloaded. End this session and start a new one.
-          </Notice>
-        ) : null}
-        {sess.unattended &&
-        sess.consent === "unattended" &&
-        !sess.dispatched_at &&
-        mine ? (
-          <div className="approval-actions">
-            <button
-              type="button"
-              className={buttonVariants({ variant: "default" })}
-              onClick={dispatch}
-              disabled={busy}
-            >
-              Connect now
-            </button>
-          </div>
-        ) : null}
-        {sess.unattended && sess.consent === "pending" ? (
-          <p className="tile-note">
-            Waiting in <Link to="/change-approvals">Change approvals</Link>.
-          </p>
-        ) : null}
-      </section>
-
-      {connected && hasToken ? (
-        <section className="card">
-          <div className="approval-actions" style={{ marginBottom: 8 }}>
-            {mayAskControl ? (
-              <button
-                type="button"
-                className={buttonVariants({ variant: "outline", size: "sm" })}
-                onClick={() => {
-                  viewer.current?.requestControl();
-                  setControl("asked");
-                }}
-              >
-                Ask for control
-              </button>
-            ) : null}
-            {control === "asked" ? (
-              <span className="tile-note">
-                Waiting for the person to allow control…
+    <motion.div {...stagger} className="flex flex-col gap-4">
+      <motion.div variants={StaggerChildVariants}>
+        <PageHeader
+          title={`Remote session · ${sess.hostname}`}
+          description={
+            <>
+              <span className="tabular-nums">
+                {relativeTime(sess.requested_at)} ·{" "}
               </span>
-            ) : null}
-            {controlling ? (
-              <Badge className="badge" data-tone="critical">
-                <span className="badge-dot" aria-hidden="true" />
-                you have control — click the screen to type
-              </Badge>
-            ) : (
-              <Badge className="badge" data-tone="info">
-                <span className="badge-dot" aria-hidden="true" />
-                view only
-              </Badge>
-            )}
-          </div>
-          <video
-            ref={video}
-            autoPlay
-            muted
-            playsInline
-            style={{ display: "none" }}
-          />
-          <canvas
-            ref={canvas}
-            className="remote-screen"
-            aria-label={`The screen of ${sess.hostname}`}
-            tabIndex={controlling ? 0 : -1}
-            width={1280}
-            height={720}
-            style={{
-              width: "100%",
-              height: "auto",
-              background: "#111",
-              borderRadius: 6,
-              outline: controlling ? "3px solid #dc2626" : "none",
-              cursor: controlling ? "default" : "not-allowed",
-            }}
-            onContextMenu={(e) => controlling && e.preventDefault()}
-            onPointerMove={(e) => {
-              if (!controlling) return;
-              const first = pending.current === undefined;
-              pending.current = point(e);
-              if (first)
-                requestAnimationFrame(() => {
-                  if (pending.current) send({ t: "mm", ...pending.current });
-                  pending.current = undefined;
-                });
-            }}
-            onPointerDown={(e) => {
-              if (!controlling) return;
-              e.currentTarget.focus();
-              send({ t: "md", b: e.button, ...point(e) });
-            }}
-            onPointerUp={(e) => {
-              if (controlling) send({ t: "mu", b: e.button, ...point(e) });
-            }}
-            onWheel={(e) => {
-              if (controlling) send({ t: "wh", dy: e.deltaY });
-            }}
-            onKeyDown={(e) => {
-              if (!controlling || keyStaysLocal(e)) return;
-              e.preventDefault();
-              send({ t: "kd", code: e.code, key: e.key });
-            }}
-            onKeyUp={(e) => {
-              if (!controlling || keyStaysLocal(e)) return;
-              e.preventDefault();
-              send({ t: "ku", code: e.code, key: e.key });
-            }}
-          />
-        </section>
+              {sess.reason || sess.ticket || "No reason given"}
+            </>
+          }
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              {live ? (
+                <StatusChip tone="danger">
+                  Live
+                </StatusChip>
+              ) : null}
+              <InfoTooltip
+                text={
+                  sess.consent === "accepted"
+                    ? `${sess.local_user || "The person"} accepted this session.`
+                    : "How this session was consented."
+                }
+              >
+                <span>
+                  <StatusChip
+                    tone={statusToneOf(consentTone(sess.consent))}
+                    tabIndex={0}
+                  >
+                    {CONSENT_LABEL[sess.consent]}
+                  </StatusChip>
+                </span>
+              </InfoTooltip>
+              {sess.recorded ? (
+                <InfoTooltip
+                  text="The screen was recorded; the banner told the person, and the recording is kept for 30 days."
+                >
+                  <span>
+                    <StatusChip tone="neutral" variant="tint" dot>
+                      <Video aria-hidden="true" />
+                      Recorded
+                    </StatusChip>
+                  </span>
+                </InfoTooltip>
+              ) : (
+                <InfoTooltip
+                  text="This session is not being recorded; only the activity log is kept."
+                >
+                  <span>
+                    <StatusChip tone="neutral" variant="tint">
+                      <VideoOff aria-hidden="true" />
+                      Not recorded
+                    </StatusChip>
+                  </span>
+                </InfoTooltip>
+              )}
+              {live && (mine || me.role === "owner") ? (
+                <InfoTooltip text="Disconnects now and removes the banner from the person's screen; the log is kept.">
+                  <Button
+                    variant="destructive-outline"
+                    size="sm"
+                    onClick={end}
+                    disabled={busy}
+                  >
+                    End session
+                  </Button>
+                </InfoTooltip>
+              ) : null}
+              <Link
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+                to="/remote"
+              >
+                <ArrowLeft aria-hidden="true" />
+                All sessions
+              </Link>
+            </div>
+          }
+        />
+      </motion.div>
+
+      {error ? (
+        <motion.div variants={StaggerChildVariants}>
+          <Notice>{error}</Notice>
+        </motion.div>
       ) : null}
 
-      <section className="card">
-        <h2 className="card-title">Record</h2>
-        <dl className="device-fields">
-          <div>
-            <dt>Technician</dt>
-            <dd>{sess.technician_name || sess.technician_email}</dd>
-          </div>
-          <div>
-            <dt>Asked</dt>
-            <dd>{absoluteTime(sess.requested_at)}</dd>
-          </div>
-          <div>
-            <dt>Answer</dt>
-            <dd>
-              {CONSENT_LABEL[sess.consent]}
-              {sess.local_user ? ` · ${sess.local_user}` : ""}
-            </dd>
-          </div>
-          <div>
-            <dt>Length</dt>
-            <dd>{sessionLength(sess) || "—"}</dd>
-          </div>
-          {sess.reason || sess.ticket ? (
-            <div>
-              <dt>Why</dt>
-              <dd>
-                {sess.reason || sess.ticket}
-                {sess.ticket ? (
-                  <>
-                    {" ("}
-                    <Link
-                      to="/incidents"
-                      title="Cross-reference the incident in the queue"
+      {/* The canvas: the toolbar, the screen, and the focus hint. */}
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <div
+          ref={stage}
+          className={cn(
+            "overflow-hidden rounded-lg border border-border bg-card shadow-sm",
+            fullscreen && "bg-black p-4",
+          )}
+        >
+          {connected && hasToken ? (
+            <div
+              className="flex flex-col gap-2 p-3"
+              onContextMenu={(e) => controlling && e.preventDefault()}
+            >
+              <div
+                role="toolbar"
+                aria-label="Session controls"
+                className="flex flex-wrap items-center gap-2 rounded-md bg-muted/40 px-2.5 py-2"
+              >
+                <span className="inline-flex items-center gap-1.5 text-sm">
+                  <span
+                    aria-hidden="true"
+                    className="inline-block size-2 rounded-full bg-tone-danger-dot motion-safe:animate-pulse"
+                  />
+                  Live
+                  <span className="inline-flex items-center gap-1 font-mono text-[13px] tabular-nums">
+                    <Timer aria-hidden="true" className="size-3.5 text-foreground-secondary" />
+                    {elapsed}
+                  </span>
+                </span>
+                <span aria-hidden="true" className="h-4 w-px bg-border" />
+                <div
+                  className="inline-flex items-center rounded-md bg-muted p-0.5"
+                  role="group"
+                  aria-label="Access level"
+                >
+                  <span
+                    aria-pressed={control !== "on"}
+                    className={cn(
+                      "rounded px-2 py-0.5 text-xs",
+                      control !== "on"
+                        ? "bg-card font-medium shadow-sm"
+                        : "text-foreground-secondary",
+                    )}
+                  >
+                    View only
+                  </span>
+                  <InfoTooltip
+                    text={
+                      mayAskControl
+                        ? "Asks the person to let you drive the mouse and keyboard; they can take back control at any time."
+                        : "Control is granted when the person allows it during the session."
+                    }
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={controlling}
+                      onClick={() => {
+                        if (control === "on") return;
+                        viewer.current?.requestControl();
+                        setControl("asked");
+                      }}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs",
+                        controlling
+                          ? "bg-primary font-medium text-primary-foreground"
+                          : "text-foreground-secondary",
+                      )}
                     >
-                      {sess.ticket}
-                    </Link>
-                    {")"}
-                  </>
+                      <Mouse aria-hidden="true" className="size-3.5" />
+                      Control
+                    </button>
+                  </InfoTooltip>
+                </div>
+                <span aria-hidden="true" className="h-4 w-px bg-border" />
+                {control === "asked" ? (
+                  <span className="text-[12.5px] text-foreground-secondary">
+                    Waiting for the person to allow control…
+                  </span>
                 ) : null}
+                <span className="ml-auto flex items-center gap-1.5">
+                  <InfoTooltip
+                    text="Shows the remote screen full screen; press Esc to come back."
+                  >
+                    <Button
+                      variant="outline"
+                      size="icon-xs"
+                      intent="refresh"
+                      onClick={toggleFullscreen}
+                      aria-label="Toggle full screen"
+                    >
+                      <Expand aria-hidden="true" />
+                    </Button>
+                  </InfoTooltip>
+                  {live && (mine || me.role === "owner") ? (
+                    <InfoTooltip text="Disconnects now and removes the banner from the person's screen; the log is kept.">
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        intent="danger"
+                        onClick={end}
+                        disabled={busy}
+                      >
+                        End session
+                      </Button>
+                    </InfoTooltip>
+                  ) : null}
+                </span>
+              </div>
+
+              {/* The remote screen: the JPEG frames, drawn onto the canvas.
+                  When the canvas has focus the keyboard goes to the device. */}
+              <div
+                className="relative overflow-hidden rounded-md bg-[#060a12]"
+                style={{ aspectRatio: "16 / 9" }}
+                role="img"
+                aria-label={`The screen of ${sess.hostname}`}
+              >
+                <canvas
+                  ref={canvas}
+                  width={1280}
+                  height={720}
+                  aria-label={`The screen of ${sess.hostname}`}
+                  tabIndex={controlling ? 0 : -1}
+                  className="h-full w-full"
+                  onPointerMove={(e) => {
+                    if (!controlling) return;
+                    const first = pending.current === undefined;
+                    pending.current = point(e);
+                    if (first)
+                      requestAnimationFrame(() => {
+                        if (pending.current)
+                          send({ t: "mm", ...pending.current });
+                        pending.current = undefined;
+                      });
+                  }}
+                  onPointerDown={(e) => {
+                    if (!controlling) return;
+                    e.currentTarget.focus();
+                    send({ t: "md", b: e.button, ...point(e) });
+                  }}
+                  onPointerUp={(e) => {
+                    if (controlling)
+                      send({ t: "mu", b: e.button, ...point(e) });
+                  }}
+                  onWheel={(e) => {
+                    if (controlling) send({ t: "wh", dy: e.deltaY });
+                  }}
+                  onKeyDown={(e) => {
+                    if (!controlling || keyStaysLocal(e)) return;
+                    e.preventDefault();
+                    send({ t: "kd", code: e.code, key: e.key });
+                  }}
+                  onKeyUp={(e) => {
+                    if (!controlling || keyStaysLocal(e)) return;
+                    e.preventDefault();
+                    send({ t: "ku", code: e.code, key: e.key });
+                  }}
+                />
+                {control === "asked" ? (
+                  <div className="absolute left-3 top-3">
+                    <StatusChip tone="info">Asking for control…</StatusChip>
+                  </div>
+                ) : controlling ? (
+                  <div className="absolute left-3 top-3">
+                    <StatusChip tone="danger">
+                      You have control — click the screen to type
+                    </StatusChip>
+                  </div>
+                ) : null}
+                {closedWhy ? (
+                  <div className="absolute inset-x-3 bottom-3">
+                    <StatusChip tone="warning">
+                      The connection closed: {closedWhy.replace(/_/g, " ")}
+                    </StatusChip>
+                  </div>
+                ) : null}
+              </div>
+              <video
+                ref={video}
+                autoPlay
+                muted
+                playsInline
+                style={{ display: "none" }}
+              />
+              {controlling ? (
+                <p className="text-[12.5px] text-foreground-secondary">
+                  Keyboard is sent to the device. Click outside to release
+                  it; Esc is never forwarded.
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 p-6 text-center">
+              <IconTile tone={sess.state === "ended" ? "orange" : "indigo"}>
+                {sess.state === "denied" ||
+                sess.state === "timed_out" ||
+                sess.state === "ended" ? (
+                  <ShieldCheck aria-hidden="true" />
+                ) : (
+                  <Video aria-hidden="true" />
+                )}
+              </IconTile>
+              <div>
+                <p className="m-0 text-sm font-medium text-foreground">
+                  {sess.state === "denied"
+                    ? `${sess.local_user ? `${sess.local_user} declined.` : "Declined."} Nothing was shared.`
+                    : sess.state === "timed_out"
+                      ? sess.end_reason === "device_unreachable"
+                        ? `${sess.hostname} did not respond. It may be offline.`
+                        : "No answer within a minute. That counts as no, and nothing was shared."
+                      : sess.state === "ended"
+                        ? "Session ended"
+                        : "Waiting"}
+                </p>
+                <p className="m-0 text-[13px] text-foreground-secondary">
+                  {sess.state === "ended"
+                    ? `${sess.ended_by ? `Ended by ${sess.ended_by}. ` : ""}${sessionLength(sess) ? `It ran ${sessionLength(sess)}.` : ""}`
+                    : stateLine(sess) +
+                      (left !== undefined ? ` ${left} s left.` : "")}
+                </p>
+              </div>
+              {sess.unattended &&
+              sess.consent === "unattended" &&
+              !sess.dispatched_at &&
+              mine ? (
+                <Button type="button" onClick={dispatch} disabled={busy}>
+                  Connect now
+                </Button>
+              ) : null}
+              {sess.state === "denied" || sess.state === "timed_out" ? (
+                <Link
+                  to="/remote"
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                >
+                  Back to sessions
+                </Link>
+              ) : null}
+            </div>
+          )}
+        </div>
+      </motion.div>
+
+      {/* The status card: where the state machine's words land, announced. */}
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <section
+          aria-live="polite"
+          className="rounded-lg border border-border bg-card p-4 shadow-sm"
+        >
+          <p className="m-0 text-sm font-medium text-foreground">
+            {stateLine(sess)}
+            {left !== undefined ? ` ${left} s left.` : ""}
+          </p>
+          {connected && status ? (
+            <p className="mt-1 text-[13px] text-foreground-secondary">
+              {status}
+              {closedWhy ? ` (${closedWhy.replace(/_/g, " ")})` : ""}
+            </p>
+          ) : null}
+          {live && mine && !hasToken && sess.dispatched_at ? (
+            <Notice tone="warning">
+              This session's key was kept only in the tab that started it, and
+              this page was reloaded. End this session and start a new one.
+            </Notice>
+          ) : null}
+          {sess.unattended && sess.consent === "pending" ? (
+            <p className="mt-1 text-[13px] text-foreground-secondary">
+              Waiting in{" "}
+              <Link
+                to="/change-approvals"
+                className="text-link hover:underline"
+              >
+                Change approvals
+              </Link>
+              .
+            </p>
+          ) : null}
+        </section>
+      </motion.div>
+
+      {/* The record: the same facts the history row shows, expanded. */}
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <section
+          className="rounded-lg border border-border bg-card shadow-sm"
+          aria-label="Session record"
+        >
+          <h2 className="border-b border-border px-4 py-3 text-sm font-semibold text-foreground">
+            Record
+          </h2>
+          <dl className="device-fields">
+            <div>
+              <dt>Technician</dt>
+              <dd>{sess.technician_name || sess.technician_email}</dd>
+            </div>
+            <div>
+              <dt>Asked</dt>
+              <dd>{absoluteTime(sess.requested_at)}</dd>
+            </div>
+            <div>
+              <dt>Answer</dt>
+              <dd>
+                {CONSENT_LABEL[sess.consent]}
+                {sess.local_user ? ` · ${sess.local_user}` : ""}
               </dd>
             </div>
-          ) : null}
-          <div>
-            <dt>Asked for</dt>
-            <dd>{sess.capabilities_requested.join(", ")}</dd>
-          </div>
-          <div>
-            <dt>Used</dt>
-            <dd>{sess.capabilities_used.join(", ") || "—"}</dd>
-          </div>
-        </dl>
-      </section>
-    </>
+            <div>
+              <dt>Length</dt>
+              <dd>{sessionLength(sess) || "—"}</dd>
+            </div>
+            {sess.reason || sess.ticket ? (
+              <div>
+                <dt>Why</dt>
+                <dd>
+                  {sess.reason || sess.ticket}
+                  {sess.ticket ? (
+                    <>
+                      {" ("}
+                      <Link
+                        to="/incidents"
+                        title="Cross-reference the incident in the queue"
+                      >
+                        {sess.ticket}
+                      </Link>
+                      {")"}
+                    </>
+                  ) : null}
+                </dd>
+              </div>
+            ) : null}
+            <div>
+              <dt>Asked for</dt>
+              <dd>{sess.capabilities_requested.join(", ")}</dd>
+            </div>
+            <div>
+              <dt>Used</dt>
+              <dd>{sess.capabilities_used.join(", ") || "—"}</dd>
+            </div>
+          </dl>
+        </section>
+      </motion.div>
+    </motion.div>
   );
 }
