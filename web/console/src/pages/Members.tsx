@@ -1,38 +1,55 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import {
   Check,
+  ChevronDown,
+  ChevronsUpDown,
+  Crown,
+  Info,
   KeyRound,
   Mail,
-  Minus,
+  MoreHorizontal,
+  Send,
+  UserCog,
   UserPlus,
-  UserX,
+  UserRoundCheck,
   Users,
-  ShieldCheck,
+  X,
 } from "lucide-react";
-import { ApiError, api, type SessionInfo } from "../lib/api";
+import { ApiError, api, type Invitation, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { directorySync } from "../lib/apiKeys";
-import { ConfirmReason, Notice, Segmented } from "../components/ui";
-import { RowMenu } from "../components/RowMenu";
+import { ConfirmReason, Notice } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand, type StatCell } from "../components/StatBand";
-import { BlockSkeleton } from "../components/BlockSkeleton";
-import { ErrorState } from "../components/ErrorState";
+import { DataTable, type DataTableFacet } from "../components/DataTable";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { ErrorState } from "../components/ErrorState";
 import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
 import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import {
+  ROLES,
   ROLE_MATRIX,
-  TABS,
   assignableRoles,
   canEditRole,
   canInviteAs,
-  filterRows,
   initialsOf,
   memberActions,
   outsideDomain,
@@ -42,9 +59,9 @@ import {
   tabCounts,
   toRows,
   type MemberActionId,
+  type MemberActionItem,
   type MemberRow,
   type MemberStatus,
-  type MemberTab,
 } from "../lib/members";
 
 type Message = { tone: "success" | "warning" | "error"; text: string };
@@ -56,15 +73,40 @@ const ROLE_LABEL: Record<string, string> = {
   auditor: "Auditor",
 };
 
+const STATUS_LABEL: Record<MemberStatus, string> = {
+  active: "Active",
+  invited: "Invited",
+  expired: "Invite expired",
+  suspended: "Suspended",
+};
+
+const AUTH_LABEL: Record<string, string> = {
+  sso: "SSO",
+  email_code: "Email code",
+};
+
+/** What the page opens with: the old "All" tab -- everyone but the
+ *  suspended. The Status facet starts on exactly that. */
+const DEFAULT_STATUS: MemberStatus[] = ["active", "invited", "expired"];
+
+/** Table headers in sentence case and the text face (the legacy sheet sets
+ *  every <th> in uppercase mono; this page follows the mockup). */
+const SENTENCE_TH =
+  "[&_th]:normal-case [&_th]:font-sans [&_th]:tracking-normal [&_th]:text-xs [&_th]:font-semibold [&_th]:whitespace-nowrap";
+
 /**
  * Members and roles: who can open this workspace and what each may change.
  *
  * The rules the controls follow -- who may grant owner, who may be
- * suspended, which tab a row is in -- live in lib/members.ts and are
+ * suspended, which status a row has -- live in lib/members.ts and are
  * enforced again by the server; the page only refuses to offer what the
  * server would refuse. Every destructive action takes an inline reason
  * (ConfirmReason), never a modal, and every message names what was written
  * to the audit log.
+ *
+ * The old All / Admins / Invited / Suspended tabs are the table's facets:
+ * Status opens on Active + Invited + Invite expired (the old "All", which
+ * hid the suspended), and Role → Owner + Admin is the old "Admins".
  */
 export function Members({
   session,
@@ -97,8 +139,10 @@ export function Members({
   );
   const syncedBy = directorySync(keys.data?.keys ?? []);
 
-  const [tab, setTab] = useState<MemberTab>("all");
   const [query, setQuery] = useState("");
+  const [statusF, setStatusF] = useState<string[]>(DEFAULT_STATUS);
+  const [roleF, setRoleF] = useState<string[]>([]);
+  const [authF, setAuthF] = useState<string[]>([]);
   const [inviting, setInviting] = useState(false);
   const [message, setMessage] = useState<Message | undefined>();
   const [pending, setPending] = useState<
@@ -112,8 +156,66 @@ export function Members({
     session.user_id,
   );
   const counts = tabCounts(rows);
-  const visible = filterRows(rows, tab, query);
   const actor = { id: session.user_id, role: session.role };
+  const invitationById = new Map<string, Invitation>(
+    (invitations.data ?? []).map((i) => [i.id, i]),
+  );
+
+  const q = query.trim().toLowerCase();
+  const visible = rows.filter(
+    (row) =>
+      (statusF.length === 0 || statusF.includes(statusOf(row))) &&
+      (roleF.length === 0 || roleF.includes(row.role)) &&
+      (authF.length === 0 || authF.includes(authOf(row))) &&
+      (!q ||
+        row.email.toLowerCase().includes(q) ||
+        (row.display_name ?? "").toLowerCase().includes(q)),
+  );
+
+  const countBy = (key: (r: MemberRow) => string, order: readonly string[]) => {
+    const out: Record<string, number> = {};
+    for (const k of order) out[k] = 0;
+    for (const r of rows) {
+      const k = key(r);
+      out[k] = (out[k] ?? 0) + 1;
+    }
+    return out;
+  };
+  const toggle =
+    (set: (f: (cur: string[]) => string[]) => void) => (v: string) =>
+      set((cur) =>
+        cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v],
+      );
+
+  const facets: DataTableFacet[] = [
+    {
+      id: "role",
+      label: "Role",
+      counts: countBy((r) => r.role, ROLES),
+      valueLabels: ROLE_LABEL,
+      appliedValues: roleF,
+      onToggle: toggle(setRoleF),
+      onClear: () => setRoleF([]),
+    },
+    {
+      id: "auth",
+      label: "Sign-in method",
+      counts: countBy(authOf, ["sso", "email_code", "invited"]),
+      valueLabels: { ...AUTH_LABEL, invited: "Not signed in yet" },
+      appliedValues: authF,
+      onToggle: toggle(setAuthF),
+      onClear: () => setAuthF([]),
+    },
+    {
+      id: "status",
+      label: "Status",
+      counts: countBy(statusOf, ["active", "invited", "expired", "suspended"]),
+      valueLabels: STATUS_LABEL,
+      appliedValues: statusF,
+      onToggle: toggle(setStatusF),
+      onClear: () => setStatusF([]),
+    },
+  ];
 
   const reload = () => {
     members.reload();
@@ -220,62 +322,173 @@ export function Members({
     }
   };
 
-  // The band counts what the table's own tabs count, from the same rows:
-  // no figure the API does not send. Invitations are an administrator-only
-  // read, so their cell is not offered to anyone else.
   const activeMembers = rows.filter(
     (r) => r.kind === "member" && !r.disabled,
   ).length;
+  const memberCount = rows.filter((r) => r.kind === "member").length;
+  const expiredInvites = rows.filter(
+    (r) => r.kind === "invited" && r.expired,
+  ).length;
+  const ssoOn = !!sso.data?.issuer;
+
+  // Every figure is a count of the rows on this page or a setting the page
+  // already reads; nothing the API does not send.
   const cells: StatCell[] = [
     {
-      key: "active",
+      key: "members",
       icon: <Users aria-hidden="true" />,
-      tileTone: "indigo",
-      value: activeMembers,
-      label: "active members",
-      hint: "Members who can sign in now; invitations and suspended members are not counted here.",
+      tileTone: "sky",
+      value: memberCount,
+      label: `members · ${activeMembers} active`,
+      hint: "Every account in this workspace, suspended ones included; active ones can sign in now.",
     },
     {
       key: "admins",
-      icon: <ShieldCheck aria-hidden="true" />,
-      tileTone: "emerald",
+      icon: <UserCog aria-hidden="true" />,
+      tileTone: "indigo",
       value: counts.admins,
-      label: "owners and admins",
-      hint: "Everyone with the Owner or Admin role, the same rows as the Admins tab.",
+      label: "admins incl. owners",
+      hint: "Everyone with the Owner or Admin role, invitations and suspended accounts included.",
     },
-    ...(isAdmin
-      ? [
-          {
-            key: "invited",
-            icon: <Mail aria-hidden="true" />,
-            tileTone: "sky" as const,
-            value: counts.invited,
-            label: "invitations",
-            hint: "Invitations not yet accepted, expired ones included; the row menu resends or revokes them.",
-          },
-        ]
-      : []),
+    isAdmin
+      ? {
+          key: "invited",
+          icon: <Mail aria-hidden="true" />,
+          tileTone: "indigo",
+          value: counts.invited,
+          label:
+            expiredInvites > 0
+              ? `pending invite${counts.invited === 1 ? "" : "s"} · ${expiredInvites} expired`
+              : `pending invite${counts.invited === 1 ? "" : "s"}`,
+          hint: "Invitations not yet accepted; the row menu resends or revokes them.",
+        }
+      : {
+          key: "invited",
+          icon: <Mail aria-hidden="true" />,
+          tileTone: "indigo",
+          valueLabel: "—",
+          label: "pending invites",
+          hint: "Only owners and admins can see invitations.",
+        },
+    isAdmin && sso.data
+      ? {
+          key: "sso",
+          icon: <KeyRound aria-hidden="true" />,
+          tileTone: "orange",
+          valueLabel: ssoOn ? "On" : "Off",
+          label: "SSO sign-in",
+          hint: ssoOn
+            ? "An identity provider is set up; members sign in through it. Change it in Sign-in settings."
+            : "No identity provider is set up, so every member signs in with an emailed code.",
+          to: "/settings/sign-in",
+        }
+      : {
+          key: "sso",
+          icon: <KeyRound aria-hidden="true" />,
+          tileTone: "orange",
+          valueLabel: "—",
+          label: "SSO sign-in",
+          hint: isAdmin
+            ? "The sign-in settings have not loaded."
+            : "Only owners and admins can see the sign-in settings.",
+        },
+  ];
+
+  const columns: LegacyColumnDef<MemberRow>[] = [
     {
-      key: "suspended",
-      icon: <UserX aria-hidden="true" />,
-      tileTone: "orange",
-      value: counts.suspended,
-      label: "suspended",
-      hint: "Members who cannot sign in until reinstated; their role and grants are kept.",
+      id: "member",
+      header: "Member",
+      meta: { label: "Member" },
+      accessorFn: (r) => (r.display_name || r.email).toLowerCase(),
+      cell: ({ row }) => (
+        <MemberCell
+          row={row.original}
+          invitation={invitationById.get(row.original.id)}
+        />
+      ),
+    },
+    {
+      id: "role",
+      header: "Role",
+      meta: { label: "Role" },
+      accessorFn: (r) => ROLES.indexOf(r.role as (typeof ROLES)[number]),
+      cell: ({ row }) => (
+        <RoleCell
+          row={row.original}
+          actor={actor}
+          busy={busy === row.original.id}
+          onChange={(role) => changeRole(row.original, role)}
+        />
+      ),
+    },
+    {
+      id: "auth",
+      header: "Sign-in method",
+      meta: { label: "Sign-in method" },
+      enableSorting: false,
+      cell: ({ row }) => <AuthCell row={row.original} />,
+    },
+    {
+      id: "last",
+      header: "Last active",
+      meta: { label: "Last active" },
+      accessorFn: (r) => (r.last_seen_at ? Date.parse(r.last_seen_at) : 0),
+      sortDescFirst: true,
+      cell: ({ row }) => {
+        const r = row.original;
+        return (
+          <span
+            className="text-[13px] whitespace-nowrap text-foreground-secondary tabular-nums"
+            title={r.last_seen_at ? absoluteTime(r.last_seen_at) : undefined}
+          >
+            {r.last_seen_at ? relativeTime(r.last_seen_at) : "never"}
+          </span>
+        );
+      },
+    },
+    {
+      id: "status",
+      header: "Status",
+      meta: { label: "Status" },
+      enableSorting: false,
+      cell: ({ row }) => <StatusPill status={statusOf(row.original)} />,
     },
   ];
+
+  const menuFor = (row: MemberRow) => (
+    <MemberMenu
+      row={row}
+      items={memberActions(actor, row)}
+      busy={busy === row.id}
+      onAction={(id) => act(row, id)}
+    />
+  );
+  // The ⋯ column, for administrators only (the server refuses the rest).
+  // Its trigger names the row ("Actions for …"), as the old menu did.
+  if (isAdmin)
+    columns.push({
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      enableSorting: false,
+      enableHiding: false,
+      cell: ({ row }) => (
+        <span className="row-menu flex justify-end">
+          {menuFor(row.original)}
+        </span>
+      ),
+    });
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-        title="Members"
-        description="Who can open this workspace and what each of them may change. Four built-in roles cover most teams; custom roles under Organization › Roles add permissions to them."
+        title="Members & roles"
+        description="Who can sign in to this workspace's console and what each person may do."
         actions={
           isAdmin ? (
             <InfoTooltip text="Opens the invite form; each invitation is emailed and expires after 7 days.">
               <Button
                 type="button"
-                size="sm"
+                aria-haspopup="dialog"
                 aria-expanded={inviting}
                 onClick={() => {
                   setInviting((v) => !v);
@@ -298,245 +511,116 @@ export function Members({
 
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
 
-      {inviting && isAdmin ? (
-        <InviteCard
-          session={session}
-          onClose={() => setInviting(false)}
-          onSent={(text, tone) => {
-            setInviting(false);
-            setMessage({ tone, text });
-            reload();
-          }}
-          onUnauthenticated={onUnauthenticated}
-        />
+      {members.error ? (
+        <section className="rounded-lg border border-border bg-card shadow-sm">
+          <ErrorState
+            what="members"
+            hint={members.error}
+            onRetry={members.reload}
+            retrying={members.loading}
+          />
+        </section>
+      ) : (
+        <div
+          className={cn(
+            SENTENCE_TH,
+            // 54 px rows, the mockup's 280 px search, and no empty footer
+            // strip (this table has no pager or selection to report).
+            "[&_td]:py-2 sm:[&_input[aria-label=Search]]:w-[280px] [&_[data-slot=data-table]>div:last-child:empty]:hidden",
+          )}
+        >
+          <DataTable<MemberRow>
+            columns={columns}
+            data={visible}
+            getRowId={(r) => `${r.kind}:${r.id}`}
+            paginate={false}
+            search={{
+              value: query,
+              placeholder: "Filter by name or email…",
+              onSearch: setQuery,
+            }}
+            facets={facets}
+            onReset={() => {
+              setQuery("");
+              setRoleF([]);
+              setAuthF([]);
+              setStatusF(DEFAULT_STATUS);
+            }}
+            renderRowCard={(row) => (
+              <MemberCard
+                row={row}
+                invitation={invitationById.get(row.id)}
+                actor={actor}
+                busy={busy === row.id}
+                onChange={(role) => changeRole(row, role)}
+                menu={isAdmin ? menuFor(row) : null}
+              />
+            )}
+            loading={members.loading && !members.data}
+            emptyTitle="No members match."
+          />
+        </div>
+      )}
+
+      {pending ? (
+        <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
+          <ConfirmReason
+            title={
+              pending.kind === "remove"
+                ? `Remove ${pending.row.email}?`
+                : pending.kind === "evidence"
+                  ? pending.row.mayViewEvidence
+                    ? `Remove ${pending.row.email}'s evidence access?`
+                    : `Let ${pending.row.email} read evidence?`
+                  : `Suspend ${pending.row.email}?`
+            }
+            body={
+              pending.kind === "remove"
+                ? "Their sessions end now. Their audit rows stay. They can only come back by being invited again."
+                : pending.kind === "evidence"
+                  ? pending.row.mayViewEvidence
+                    ? "They stop being able to open the masked fragments behind an event. Their other access is unchanged."
+                    : "Evidence is the masked fragments of the data that triggered an event. It is separate from their role, every read is audited, and you can withdraw it later."
+                  : "Their sessions end now and they cannot sign in until reinstated. Role and grants are kept."
+            }
+            confirmLabel={
+              pending.kind === "remove"
+                ? "Remove"
+                : pending.kind === "evidence"
+                  ? pending.row.mayViewEvidence
+                    ? "Remove access"
+                    : "Allow access"
+                  : "Suspend"
+            }
+            busy={busy === pending.row.id}
+            onCancel={() => setPending(undefined)}
+            onConfirm={(reason) =>
+              pending.kind === "remove"
+                ? remove(pending.row, reason)
+                : pending.kind === "evidence"
+                  ? changeEvidence(pending.row, reason)
+                  : suspend(pending.row, reason)
+            }
+          />
+        </section>
       ) : null}
 
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-            <Segmented
-              kind="tabs"
-              label="Members"
-              value={tab}
-              onChange={setTab}
-              options={TABS.map((t) => ({
-                value: t.value,
-                label: t.label,
-                count: counts[t.value],
-              }))}
-            />
-            <Input
-              className="h-9 w-full sm:w-[280px]"
-              type="search"
-              placeholder="Filter by name or email"
-              aria-label="Filter members"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-
-          {members.loading && !members.data ? (
-            <BlockSkeleton
-              label="Loading members"
-              rows={6}
-              className="rounded-none border-0 shadow-none"
-            />
-          ) : members.error ? (
-            <ErrorState
-              what="members"
-              hint={members.error}
-              onRetry={members.reload}
-              retrying={members.loading}
-            />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-sm">
-                <thead>
-                  <tr className="bg-head">
-                    <Th>Member</Th>
-                    <Th>Role</Th>
-                    <Th>Sign-in</Th>
-                    <Th>Last active</Th>
-                    <Th>Status</Th>
-                    <th scope="col" className="h-[42px] w-12 px-3">
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((row) => {
-                    const roleEdit = canEditRole(actor, row);
-                    const status = statusOf(row);
-                    return (
-                      <tr
-                        key={row.id}
-                        className={cn(
-                          "h-[54px] border-t border-border",
-                          status === "suspended" && "text-foreground-secondary",
-                        )}
-                      >
-                        <td className="px-3 py-2">
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <span
-                              aria-hidden="true"
-                              className={cn(
-                                "inline-flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-                                row.kind === "invited"
-                                  ? "border border-dashed border-input text-foreground-secondary"
-                                  : "bg-(--tile-indigo-bg) text-(--tile-indigo-fg)",
-                              )}
-                            >
-                              {initialsOf(row.email, row.display_name)}
-                            </span>
-                            <span className="min-w-0">
-                              <span className="flex items-center gap-1.5 font-semibold text-foreground">
-                                <span className="truncate">
-                                  {row.display_name || row.email}
-                                </span>
-                                {row.isYou ? (
-                                  <span className="rounded-[6px] bg-muted px-1.5 py-px text-[11px] font-medium text-foreground-secondary">
-                                    you
-                                  </span>
-                                ) : null}
-                              </span>
-                              {row.display_name ? (
-                                <span className="block truncate font-mono text-[12.5px] text-foreground-secondary">
-                                  {row.email}
-                                </span>
-                              ) : null}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="px-3 py-2">
-                          <select
-                            className="h-8 rounded-md border border-input bg-card px-2 text-sm text-foreground disabled:opacity-60"
-                            aria-label="Role"
-                            value={row.role}
-                            disabled={!roleEdit.ok || busy === row.id}
-                            title={roleEdit.reason}
-                            onChange={(e) => changeRole(row, e.target.value)}
-                          >
-                            {/* The current role is always an option so the
-                                select can show it, even when the actor could
-                                not assign it. */}
-                            {Array.from(
-                              new Set([
-                                row.role,
-                                ...assignableRoles(actor.role),
-                              ]),
-                            ).map((r) => (
-                              <option key={r} value={r}>
-                                {ROLE_LABEL[r] ?? r}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="px-3 py-2 text-foreground-secondary">
-                          <span className="inline-flex items-center gap-1.5">
-                            {row.auth === "sso" ? (
-                              <KeyRound
-                                className="size-3.5"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <Mail className="size-3.5" aria-hidden="true" />
-                            )}
-                            {row.auth === "sso" ? "SSO" : "Email code"}
-                          </span>
-                        </td>
-                        <td
-                          className="px-3 py-2 text-[13px] text-foreground-secondary tabular-nums"
-                          title={
-                            row.last_seen_at
-                              ? absoluteTime(row.last_seen_at)
-                              : undefined
-                          }
-                        >
-                          {row.last_seen_at
-                            ? relativeTime(row.last_seen_at)
-                            : "never"}
-                        </td>
-                        <td className="px-3 py-2">
-                          <StatusPill status={status} />
-                        </td>
-                        {isAdmin ? (
-                          <RowMenu
-                            subject={row.email}
-                            items={memberActions(actor, row)}
-                            busy={busy === row.id}
-                            onAction={(id) => act(row, id)}
-                          />
-                        ) : (
-                          <td className="row-actions" />
-                        )}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              {visible.length === 0 ? (
-                <div className="border-t border-border px-4 py-8 text-center text-sm text-foreground-secondary">
-                  No members match.
-                </div>
-              ) : null}
-            </div>
-          )}
-
-          {pending ? (
-            <div className="border-t border-border p-4">
-              <ConfirmReason
-                title={
-                  pending.kind === "remove"
-                    ? `Remove ${pending.row.email}?`
-                    : pending.kind === "evidence"
-                      ? pending.row.mayViewEvidence
-                        ? `Remove ${pending.row.email}'s evidence access?`
-                        : `Let ${pending.row.email} read evidence?`
-                      : `Suspend ${pending.row.email}?`
-                }
-                body={
-                  pending.kind === "remove"
-                    ? "Their sessions end now. Their audit rows stay. They can only come back by being invited again."
-                    : pending.kind === "evidence"
-                      ? pending.row.mayViewEvidence
-                        ? "They stop being able to open the masked fragments behind an event. Their other access is unchanged."
-                        : "Evidence is the masked fragments of the data that triggered an event. It is separate from their role, every read is audited, and you can withdraw it later."
-                      : "Their sessions end now and they cannot sign in until reinstated. Role and grants are kept."
-                }
-                confirmLabel={
-                  pending.kind === "remove"
-                    ? "Remove"
-                    : pending.kind === "evidence"
-                      ? pending.row.mayViewEvidence
-                        ? "Remove access"
-                        : "Allow access"
-                      : "Suspend"
-                }
-                busy={busy === pending.row.id}
-                onCancel={() => setPending(undefined)}
-                onConfirm={(reason) =>
-                  pending.kind === "remove"
-                    ? remove(pending.row, reason)
-                    : pending.kind === "evidence"
-                      ? changeEvidence(pending.row, reason)
-                      : suspend(pending.row, reason)
-                }
-              />
-            </div>
-          ) : null}
-        </section>
-
-        <aside className="flex min-w-0 flex-col gap-5">
-          <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
-            <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
-              What each role can do
-            </h2>
-            <table className="mt-3 w-full border-collapse text-[13px]">
+      <div className="grid items-start gap-5 lg:grid-cols-2">
+        <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+          <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+            What each role can do
+          </h2>
+          <p className="mt-1 text-[13px] text-foreground-secondary">
+            Four built-in roles cover most teams; custom roles under
+            Organization › Roles add permissions to them.
+          </p>
+          <div className={cn("mt-3 overflow-x-auto", SENTENCE_TH)}>
+            <table className="w-full border-collapse text-[13px]">
               <thead>
-                <tr className="text-xs text-foreground-secondary">
+                <tr className="bg-head">
                   <th
                     scope="col"
-                    className="py-1.5 pr-2 text-left font-semibold"
+                    className="h-9 px-3 text-left text-foreground-secondary"
                   >
                     Action
                   </th>
@@ -548,8 +632,8 @@ export function Members({
               </thead>
               <tbody>
                 {ROLE_MATRIX.map((r) => (
-                  <tr key={r.action} className="border-t border-border">
-                    <td className="py-1.5 pr-2 text-foreground">{r.action}</td>
+                  <tr key={r.action}>
+                    <td className="px-3 py-2 text-foreground">{r.action}</td>
                     <Mark on={r.owner} />
                     <Mark on={r.admin} />
                     <Mark on={r.analyst} />
@@ -558,85 +642,360 @@ export function Members({
                 ))}
               </tbody>
             </table>
-            <p className="mt-3 text-[12.5px] text-foreground-secondary">
-              Auditors see everything and can change nothing. Owners are the
-              only role that can grant or remove the owner role.
-            </p>
-          </section>
+          </div>
+          <p className="mt-3 text-[12.5px] text-foreground-secondary">
+            Auditors see everything and can change nothing. Owners are the only
+            role that can grant or remove the owner role.
+          </p>
+        </section>
 
-          {isAdmin && sso.data ? (
-            <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
-                  Sign-in
-                </h2>
-                {sso.data.issuer ? (
-                  <StatusChip tone="success">SSO on</StatusChip>
-                ) : (
-                  <StatusChip tone="neutral">Email code</StatusChip>
-                )}
-              </div>
-              <dl className="flex flex-col gap-2 text-[13px]">
-                <KV term="Identity provider">
-                  <span className="font-mono break-all">
-                    {sso.data.issuer
-                      ? sso.data.issuer.replace(/^https?:\/\//, "")
-                      : "none configured"}
-                  </span>
-                </KV>
-                <KV term="Allowed domains">
-                  {sso.data.allowed_domains.length
-                    ? sso.data.allowed_domains.join(", ")
-                    : "any"}
-                </KV>
-                <KV term="New accounts">
-                  {syncedBy.length
-                    ? "provisioned by your identity provider (SCIM)"
-                    : sso.data.issuer && sso.data.provision_users
-                      ? `created at first sign-in as ${sso.data.default_role}`
-                      : "by invitation only"}
-                </KV>
-                <KV term="Directory sync">
-                  {syncedBy.length ? (
-                    <>
-                      SCIM, key{" "}
-                      <span className="font-mono">{syncedBy.join(", ")}</span>
-                    </>
-                  ) : (
-                    "off"
-                  )}
-                </KV>
-              </dl>
-              <p className="mt-3 text-[12.5px] text-foreground-secondary">
-                {sso.data.issuer
-                  ? "Members sign in through the identity provider; an invitee with no account yet signs in with an emailed code the first time."
-                  : "Every member signs in with a one-time code emailed to their address."}
+        {isAdmin && sso.data ? (
+          <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+                Sign-in
+              </h2>
+              {sso.data.issuer ? (
+                <StatusChip tone="success">SSO on</StatusChip>
+              ) : (
+                <StatusChip tone="neutral">Email code</StatusChip>
+              )}
+            </div>
+            <dl className="flex flex-col gap-2 text-[13px]">
+              <KV term="Identity provider">
+                <span className="font-mono break-all">
+                  {sso.data.issuer
+                    ? sso.data.issuer.replace(/^https?:\/\//, "")
+                    : "none configured"}
+                </span>
+              </KV>
+              <KV term="Allowed domains">
+                {sso.data.allowed_domains.length
+                  ? sso.data.allowed_domains.join(", ")
+                  : "any"}
+              </KV>
+              <KV term="New accounts">
                 {syncedBy.length
-                  ? " Your identity provider creates and suspends accounts; a change made here to a synced person may be undone at its next sync, so make it there."
-                  : " Nothing syncs from a directory; removals here are the only removals."}
-              </p>
-              <Link
-                to="/settings/sign-in"
-                className="mt-2 inline-block text-[12.5px] font-semibold text-link hover:underline"
-              >
-                Sign-in settings →
-              </Link>
-            </section>
-          ) : null}
-        </aside>
+                  ? "provisioned by your identity provider (SCIM)"
+                  : sso.data.issuer && sso.data.provision_users
+                    ? `created at first sign-in as ${sso.data.default_role}`
+                    : "by invitation only"}
+              </KV>
+              <KV term="Directory sync">
+                {syncedBy.length ? (
+                  <>
+                    SCIM, key{" "}
+                    <span className="font-mono">{syncedBy.join(", ")}</span>
+                  </>
+                ) : (
+                  "off"
+                )}
+              </KV>
+            </dl>
+            <p className="mt-3 text-[12.5px] text-foreground-secondary">
+              {sso.data.issuer
+                ? "Members sign in through the identity provider; an invitee with no account yet signs in with an emailed code the first time."
+                : "Every member signs in with a one-time code emailed to their address."}
+              {syncedBy.length
+                ? " Your identity provider creates and suspends accounts; a change made here to a synced person may be undone at its next sync, so make it there."
+                : " Nothing syncs from a directory; removals here are the only removals."}
+            </p>
+            <Link
+              to="/settings/sign-in"
+              className="mt-2 inline-block text-[12.5px] font-semibold text-link hover:underline"
+            >
+              Sign-in settings →
+            </Link>
+          </section>
+        ) : null}
       </div>
+
+      {isAdmin ? (
+        <InviteSheet
+          open={inviting}
+          session={session}
+          onClose={() => setInviting(false)}
+          onSent={(text, tone) => {
+            setInviting(false);
+            setMessage({ tone, text });
+            reload();
+          }}
+          onUnauthenticated={onUnauthenticated}
+        />
+      ) : null}
     </div>
   );
 }
 
-function Th({ children }: { children: ReactNode }) {
+/** The Sign-in method facet's value for a row: an invitee has not signed
+ *  in yet, whatever method they will use. */
+function authOf(row: MemberRow): string {
+  return row.kind === "invited"
+    ? "invited"
+    : row.auth === "sso"
+      ? "sso"
+      : "email_code";
+}
+
+function Avatar({ row }: { row: MemberRow }) {
+  if (row.kind === "invited") {
+    return (
+      <span
+        aria-hidden="true"
+        className="inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-dashed border-input text-foreground-secondary"
+      >
+        <Mail className="size-4" />
+      </span>
+    );
+  }
   return (
-    <th
-      scope="col"
-      className="h-[42px] px-3 text-left text-xs font-semibold whitespace-nowrap text-foreground-secondary"
+    <span
+      aria-hidden="true"
+      className={cn(
+        "inline-flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+        row.disabled
+          ? "bg-muted text-foreground-secondary"
+          : "bg-[color-mix(in_srgb,var(--primary)_13%,var(--card))] text-primary",
+      )}
     >
-      {children}
-    </th>
+      {initialsOf(row.email, row.display_name)}
+    </span>
+  );
+}
+
+function MemberCell({
+  row,
+  invitation,
+}: {
+  row: MemberRow;
+  invitation?: Invitation;
+}) {
+  const dim = row.disabled;
+  return (
+    <div className="flex min-w-0 items-center gap-2.5">
+      <Avatar row={row} />
+      <span className="min-w-0">
+        <span
+          className={cn(
+            "flex items-center gap-1.5 font-semibold",
+            dim ? "text-foreground-secondary" : "text-foreground",
+          )}
+        >
+          <span className="truncate">{row.display_name || row.email}</span>
+          {row.isYou ? (
+            <span className="inline-flex h-[18px] items-center rounded-[5px] bg-muted px-1.5 text-[11px] font-medium text-foreground-secondary">
+              you
+            </span>
+          ) : null}
+        </span>
+        {row.kind === "invited" ? (
+          <span
+            className="block truncate text-[12.5px] text-foreground-secondary"
+            title={invitation ? absoluteTime(invitation.created_at) : undefined}
+          >
+            {invitation
+              ? `Invited ${relativeTime(invitation.created_at)}${invitation.invited_by_email ? ` by ${invitation.invited_by_email}` : ""}`
+              : "Invited"}
+          </span>
+        ) : row.display_name ? (
+          <span className="block truncate text-[12.5px] text-foreground-secondary">
+            {row.email}
+          </span>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
+function RoleCell({
+  row,
+  actor,
+  busy,
+  onChange,
+}: {
+  row: MemberRow;
+  actor: { id: string; role: string };
+  busy: boolean;
+  onChange: (role: string) => void;
+}) {
+  const roleEdit = canEditRole(actor, row);
+  if (!roleEdit.ok) {
+    // Not changeable by this person: a fixed pill, with the refusal as the
+    // tooltip (it was the disabled select's title).
+    const pill = (
+      <span
+        tabIndex={roleEdit.reason ? 0 : undefined}
+        aria-label={`Role: ${ROLE_LABEL[row.role] ?? row.role}`}
+        className="inline-flex h-[30px] items-center gap-1.5 rounded-lg bg-muted px-2.5 text-[13px] font-medium whitespace-nowrap text-foreground"
+      >
+        {row.role === "owner" ? (
+          <Crown
+            className="size-3.5 text-tone-warning-dot"
+            aria-hidden="true"
+          />
+        ) : null}
+        {ROLE_LABEL[row.role] ?? row.role}
+      </span>
+    );
+    return roleEdit.reason ? (
+      <InfoTooltip text={roleEdit.reason}>{pill}</InfoTooltip>
+    ) : (
+      pill
+    );
+  }
+  return (
+    <span className="relative inline-flex">
+      <select
+        className="h-[30px] appearance-none rounded-lg border border-input bg-card py-0 pr-7 pl-2.5 text-[13px] font-medium text-foreground hover:bg-muted disabled:opacity-60"
+        aria-label="Role"
+        value={row.role}
+        disabled={busy}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {/* The current role is always an option so the select can show it,
+            even when the actor could not assign it. */}
+        {Array.from(new Set([row.role, ...assignableRoles(actor.role)])).map(
+          (r) => (
+            <option key={r} value={r}>
+              {ROLE_LABEL[r] ?? r}
+            </option>
+          ),
+        )}
+      </select>
+      <ChevronDown
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-foreground-secondary"
+      />
+    </span>
+  );
+}
+
+function AuthCell({ row }: { row: MemberRow }) {
+  if (row.kind === "invited") {
+    return (
+      <span
+        className="text-[13px] whitespace-nowrap text-foreground-secondary"
+        title="An invitee signs in with an emailed code the first time."
+      >
+        Not signed in yet
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap text-foreground-secondary">
+      {row.auth === "sso" ? (
+        <KeyRound className="size-4" aria-hidden="true" />
+      ) : (
+        <Mail className="size-4" aria-hidden="true" />
+      )}
+      {row.auth === "sso" ? "SSO" : "Email code"}
+    </span>
+  );
+}
+
+/** The row's ⋯ menu: every item memberActions offers, the refused ones
+ *  disabled with their reason written under the label. */
+function MemberMenu({
+  row,
+  items,
+  busy,
+  onAction,
+}: {
+  row: MemberRow;
+  items: readonly MemberActionItem[];
+  busy: boolean;
+  onAction: (id: MemberActionId) => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Actions for ${row.email}`}
+          disabled={busy}
+          className="text-muted-foreground"
+        >
+          <MoreHorizontal aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        {items.map((item) => (
+          <MenuEntry
+            key={item.id}
+            item={item}
+            busy={busy}
+            onAction={onAction}
+          />
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function MenuEntry({
+  item,
+  busy,
+  onAction,
+}: {
+  item: MemberActionItem;
+  busy: boolean;
+  onAction: (id: MemberActionId) => void;
+}) {
+  return (
+    <>
+      {item.dividerBefore ? <DropdownMenuSeparator /> : null}
+      <DropdownMenuItem
+        disabled={item.disabled || busy}
+        variant={item.danger ? "destructive" : "default"}
+        onSelect={() => onAction(item.id)}
+        className="flex-col items-start gap-0.5"
+      >
+        <span>{item.label}</span>
+        {item.disabled && item.title ? (
+          <span className="text-[11.5px] text-foreground-secondary">
+            {item.title}
+          </span>
+        ) : null}
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+/** A row as a card, below 768: avatar, name and status; the email and the
+ *  role; the method and last activity; the row's ⋯ menu. */
+function MemberCard({
+  row,
+  invitation,
+  actor,
+  busy,
+  onChange,
+  menu,
+}: {
+  row: MemberRow;
+  invitation?: Invitation;
+  actor: { id: string; role: string };
+  busy: boolean;
+  onChange: (role: string) => void;
+  menu: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-2 py-1">
+      <div className="flex items-start justify-between gap-2">
+        <MemberCell row={row} invitation={invitation} />
+        <div className="flex items-center gap-1">
+          <StatusPill status={statusOf(row)} />
+          {menu}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 pl-[42px]">
+        <RoleCell row={row} actor={actor} busy={busy} onChange={onChange} />
+        <AuthCell row={row} />
+        <span className="text-[13px] text-foreground-secondary">
+          {row.last_seen_at ? relativeTime(row.last_seen_at) : "never"}
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -651,7 +1010,7 @@ function MatrixHead({
     <th
       scope="col"
       title={title}
-      className="w-9 py-1.5 text-center font-semibold"
+      className="h-9 w-12 px-1 text-center text-foreground-secondary"
     >
       {children}
     </th>
@@ -660,7 +1019,7 @@ function MatrixHead({
 
 function KV({ term, children }: { term: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[120px_minmax(0,1fr)] gap-2">
+    <div className="grid grid-cols-[130px_minmax(0,1fr)] gap-2">
       <dt className="text-foreground-secondary">{term}</dt>
       <dd className="m-0 min-w-0 text-foreground">{children}</dd>
     </div>
@@ -669,17 +1028,16 @@ function KV({ term, children }: { term: string; children: ReactNode }) {
 
 function Mark({ on }: { on: boolean }) {
   return (
-    <td className="py-1.5 text-center" aria-label={on ? "yes" : "no"}>
+    <td className="py-2 text-center" aria-label={on ? "yes" : "no"}>
       {on ? (
         <Check
           className="mx-auto size-4 text-tone-success-dot"
           aria-hidden="true"
         />
       ) : (
-        <Minus
-          className="mx-auto size-4 text-foreground-secondary/60"
-          aria-hidden="true"
-        />
+        <span aria-hidden="true" className="text-foreground-secondary/60">
+          —
+        </span>
       )}
     </td>
   );
@@ -694,26 +1052,24 @@ function StatusPill({ status }: { status: MemberStatus }) {
         : status === "expired"
           ? "warning"
           : "neutral";
-  const label =
-    status === "expired"
-      ? "Invite expired"
-      : status.charAt(0).toUpperCase() + status.slice(1);
-  return <StatusChip tone={tone}>{label}</StatusChip>;
+  return <StatusChip tone={tone}>{STATUS_LABEL[status]}</StatusChip>;
 }
 
 /**
- * The invite card. A pasted list -- commas, semicolons, newlines -- and one
+ * The invite sheet. A pasted list -- commas, semicolons, newlines -- and one
  * role for all of it. The send button counts what parsed, and an address
  * outside the inviting person's own domain gets a warning before anything
  * is sent: the server has no notion of an organisation domain unless SSO
  * restricts one, so the inviter's is the best proxy.
  */
-function InviteCard({
+function InviteSheet({
+  open,
   session,
   onClose,
   onSent,
   onUnauthenticated,
 }: {
+  open: boolean;
   session: SessionInfo;
   onClose: () => void;
   onSent: (text: string, tone: Message["tone"]) => void;
@@ -728,6 +1084,10 @@ function InviteCard({
   const outside = outsideDomain(emails, session.email);
   const allowed = canInviteAs(session.role, role);
   const homeDomain = session.email.split("@")[1] ?? "";
+  const can = ROLE_MATRIX.map((r) => ({
+    action: r.action,
+    on: !!(r as unknown as Record<string, boolean>)[role],
+  }));
 
   const send = async () => {
     setSending(true);
@@ -764,81 +1124,164 @@ function InviteCard({
   };
 
   return (
-    <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
-          Invite people
-        </h2>
-        <span className="text-xs text-foreground-secondary">
-          Invites expire after 7 days
-        </span>
-      </div>
-      <form
-        className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_180px_auto_auto]"
-        onSubmit={(e) => {
+    <Sheet open={open} onOpenChange={(o) => (o ? undefined : onClose())}>
+      <SheetContent
+        side="right"
+        showCloseButton={false}
+        // Start in the address box, not on the close button (whose tooltip
+        // would otherwise open on the focus it gets first).
+        onOpenAutoFocus={(e) => {
           e.preventDefault();
-          if (emails.length && allowed.ok && !sending) void send();
+          document.getElementById("invite-emails")?.focus();
         }}
+        className="inset-y-2 right-2 h-auto w-[440px] max-w-[calc(100vw-16px)] gap-0 overflow-hidden rounded-[14px] border border-border bg-card p-0 sm:max-w-[440px]"
       >
-        <label className="flex min-w-0 flex-col gap-1">
-          <span className="text-[12.5px] font-medium text-foreground-secondary">
-            Email addresses
-          </span>
-          <Textarea
-            rows={1}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={`name@${homeDomain || "example.com"}, name@${homeDomain || "example.com"}`}
-          />
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-[12.5px] font-medium text-foreground-secondary">
-            Role
-          </span>
-          <select
-            className="h-9 rounded-md border border-input bg-card px-3 text-sm text-foreground"
-            value={role}
-            onChange={(e) => setRole(e.target.value)}
-          >
-            {assignableRoles(session.role).map((r) => (
-              <option key={r} value={r}>
-                {ROLE_LABEL[r]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Button
-          type="submit"
-          disabled={emails.length === 0 || !allowed.ok || sending}
-          title={allowed.reason}
-        >
-          {sending ? "Sending…" : sendLabel(emails.length)}
-        </Button>
-        <Button
-          type="button"
-          intent="neutral"
-          variant="outline"
-          onClick={onClose}
-        >
-          Cancel
-        </Button>
-      </form>
-      {outside.length ? (
-        <div className="mt-3">
-          <Notice tone="warning">
-            {outside.length === 1
-              ? `One address is outside ${homeDomain}: ${outside[0]}.`
-              : `${outside.length} addresses are outside ${homeDomain}: ${outside.join(", ")}.`}{" "}
-            Anyone who can read that mailbox can accept the invitation and sign
-            in as {ROLE_LABEL[role] ?? role}.
-          </Notice>
+        <div className="flex items-start gap-3 border-t-[3px] border-b border-t-primary border-b-border bg-head px-[22px] pt-5 pb-[18px]">
+          <div className="min-w-0">
+            <SheetTitle className="text-lg font-semibold tracking-tight">
+              Invite people
+            </SheetTitle>
+            <SheetDescription className="mt-0.5 text-[13.5px] text-foreground-secondary">
+              Invites expire after 7 days.
+            </SheetDescription>
+          </div>
+          <InfoTooltip text="Closes the form without sending anything.">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="ml-auto"
+              aria-label="Close"
+              onClick={onClose}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </InfoTooltip>
         </div>
-      ) : null}
-      {error ? (
-        <div className="mt-3">
-          <Notice>{error}</Notice>
+
+        <form
+          id="invite-form"
+          className="flex flex-1 flex-col gap-5 overflow-auto px-[22px] py-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (emails.length && allowed.ok && !sending) void send();
+          }}
+        >
+          <div>
+            <label
+              htmlFor="invite-emails"
+              className="mb-1.5 flex justify-between text-[13px] font-medium text-foreground"
+            >
+              Email addresses
+              <span className="font-normal text-foreground-secondary">
+                {emails.length} address{emails.length === 1 ? "" : "es"}
+              </span>
+            </label>
+            <Textarea
+              id="invite-emails"
+              className="min-h-24 text-[13.5px]"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder={`name@${homeDomain || "example.com"}, name@${homeDomain || "example.com"}`}
+            />
+            <span className="mt-1.5 block text-xs text-foreground-secondary">
+              Separate addresses with commas, spaces or new lines.
+            </span>
+          </div>
+
+          <div>
+            <label
+              htmlFor="invite-role"
+              className="mb-1.5 block text-[13px] font-medium text-foreground"
+            >
+              Role
+            </label>
+            <span className="relative flex">
+              <UserRoundCheck
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-primary"
+              />
+              <select
+                id="invite-role"
+                className="h-[38px] w-full appearance-none rounded-[9px] border border-input bg-card pr-8 pl-9 text-[13.5px] font-medium text-foreground"
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+              >
+                {assignableRoles(session.role).map((r) => (
+                  <option key={r} value={r}>
+                    {ROLE_LABEL[r]}
+                  </option>
+                ))}
+              </select>
+              <ChevronsUpDown
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-foreground-secondary"
+              />
+            </span>
+            <ul
+              aria-label={`What ${ROLE_LABEL[role] ?? role} can do`}
+              className="mt-2.5 grid gap-1.5 rounded-[10px] border border-border bg-head px-3 py-2.5 text-[13px]"
+            >
+              {can.map((c) => (
+                <li
+                  key={c.action}
+                  className="flex items-center gap-2 text-foreground-secondary"
+                >
+                  {c.on ? (
+                    <Check
+                      className="size-4 shrink-0 text-tone-success-dot"
+                      aria-label="can"
+                    />
+                  ) : (
+                    <X
+                      className="size-4 shrink-0 text-foreground-secondary/70"
+                      aria-label="cannot"
+                    />
+                  )}
+                  {c.action}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {outside.length ? (
+            <Notice tone="warning">
+              {outside.length === 1
+                ? `One address is outside ${homeDomain}: ${outside[0]}.`
+                : `${outside.length} addresses are outside ${homeDomain}: ${outside.join(", ")}.`}{" "}
+              Anyone who can read that mailbox can accept the invitation and
+              sign in as {ROLE_LABEL[role] ?? role}.
+            </Notice>
+          ) : null}
+
+          <div className="flex items-start gap-2.5 rounded-[10px] bg-tone-info-bg px-3 py-2.5 text-[13px] text-tone-info-fg">
+            <Info className="mt-px size-4 shrink-0" aria-hidden="true" />
+            <span>
+              Until they sign in, they show here as <b>Invited</b>; resend or
+              revoke an invitation from its row menu.
+            </span>
+          </div>
+
+          {error ? <Notice>{error}</Notice> : null}
+        </form>
+
+        <div className="flex justify-end gap-2 border-t border-border bg-head px-[22px] py-3.5">
+          <Button type="button" intent="neutral" onClick={onClose}>
+            Cancel
+          </Button>
+          <InfoTooltip text="Emails an invitation to each address; each link stops working after 7 days.">
+            <Button
+              type="submit"
+              form="invite-form"
+              disabled={emails.length === 0 || !allowed.ok || sending}
+              title={allowed.reason}
+            >
+              <Send aria-hidden="true" />
+              {sending ? "Sending…" : sendLabel(emails.length)}
+            </Button>
+          </InfoTooltip>
         </div>
-      ) : null}
-    </section>
+      </SheetContent>
+    </Sheet>
   );
 }
