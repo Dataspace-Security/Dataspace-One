@@ -23,6 +23,7 @@ vi.mock("../lib/api", async () => {
       retention: vi.fn(() => new Promise(() => {})),
       workingHours: vi.fn(() => new Promise(() => {})),
       privilegedUsers: vi.fn(() => new Promise(() => {})),
+      dsarExport: vi.fn(),
     },
   };
 });
@@ -198,5 +199,30 @@ describe("Compliance", () => {
     // Every control is on the page: no "Rows per page" paging.
     expect(screen.getByText("Control number 14")).toBeTruthy();
     expect(screen.queryByLabelText("Rows per page")).toBeNull();
+  });
+
+  it("refuses a data subject search that is not an email, without asking the server", async () => {
+    m.compliance.mockResolvedValue({
+      frameworks: [iso],
+      totals: { total: 2, satisfied: 0, gaps: 1, manual: 0, unknown: 1 },
+    } as never);
+    render(
+      <MemoryRouter>
+        <Compliance session={{ ...session, role: "owner" }} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const box = await screen.findByLabelText("Email address to search for");
+    fireEvent.change(box, { target: { value: "not-an-email" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/Enter an email address/);
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+    expect(m.dsarExport).not.toHaveBeenCalled();
+
+    // Typing clears the message; a real address is sent.
+    m.dsarExport.mockResolvedValue(new Promise(() => {}) as never);
+    fireEvent.change(box, { target: { value: "person@bank.example" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(m.dsarExport).toHaveBeenCalledWith("person@bank.example");
   });
 });
