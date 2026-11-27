@@ -256,3 +256,29 @@ describe("Scripts run form", () => {
     });
   });
 });
+
+describe("the header's Run script", () => {
+  it("is off, with the reason, when running scripts is blocked", async () => {
+    vi.mocked(scriptsApi.library).mockResolvedValue({
+      ...library([script("s1", "Restart spooler", "change")]),
+      capability: { name: "script.run", enabled: false, wired: true },
+    });
+    page();
+    const button = await screen.findByRole("button", { name: /Run script/ });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(true));
+    expect(button.getAttribute("title")).toMatch(/Running scripts is switched off/);
+  });
+
+  it("opens a lower-tier script before a high-tier one", async () => {
+    vi.mocked(scriptsApi.library).mockResolvedValue(
+      library([
+        script("s2", "Install agent", "high"),
+        script("s1", "Restart spooler", "change"),
+      ]),
+    );
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: /Run script/ }));
+    expect(await screen.findByRole("form", { name: "Run Restart spooler" })).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "Run Install agent" })).toBeNull();
+  });
+});

@@ -500,13 +500,22 @@ export function Scripts({
             >
               <Button
                 onClick={() => {
-                  const first = libraryRows[0];
-                  if (!first) return;
+                  // The same gate as the row buttons (runBlocked), and a
+                  // lower-tier script first: the header never opens a
+                  // high-tier run by default when another is there.
+                  const first =
+                    libraryRows.find((r) => r.script.current.tier !== "high") ??
+                    libraryRows[0];
+                  if (!first || blocked) return;
                   const mode = modesFor(first.script.kind)[0];
                   if (mode) openRun(first.script, mode);
                 }}
-                disabled={libraryRows.length === 0 || !canRun}
-                title={!canRun ? "Your role can view scripts but not run them." : undefined}
+                disabled={libraryRows.length === 0 || !canRun || Boolean(blocked)}
+                title={
+                  !canRun
+                    ? "Your role can view scripts but not run them."
+                    : blocked
+                }
               >
                 <Play aria-hidden="true" />
                 Run script
