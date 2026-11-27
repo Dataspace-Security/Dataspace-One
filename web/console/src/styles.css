@@ -8816,30 +8816,6 @@ li[data-done="true"] > .get-started-n {
 /* The triage inbox (pages/Incidents.tsx, components/inbox.tsx): the "Needs a
    decision" strip, the bulk bar, tags, and the false-positive detail under
    the resolve buttons. */
-.inbox-strip {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
-  margin-bottom: 14px;
-  border: 1px solid var(--border);
-  background: var(--surface-1);
-  border-radius: var(--radius);
-  font-size: 13px;
-}
-.inbox-strip ul {
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  flex: 1;
-}
-.inbox-strip .button {
-  margin-left: auto;
-}
 .inbox-bulk {
   position: sticky;
   top: 0;
