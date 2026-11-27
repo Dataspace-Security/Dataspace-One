@@ -1,21 +1,76 @@
-import { useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { LayoutTemplate } from "lucide-react";
+import {
+  Archive,
+  Bot,
+  Camera,
+  Check,
+  ChevronDown,
+  CircleDashed,
+  Clipboard,
+  Cloud,
+  Eye,
+  FileCheck,
+  FilePen,
+  FilePlus,
+  GitBranch,
+  Globe,
+  LayoutTemplate,
+  Layers,
+  Mail,
+  Network,
+  Play,
+  PlusCircle,
+  Printer,
+  Search,
+  Sparkles,
+  Usb,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import {
   api,
   policyApi,
   type PolicyTemplate,
   type SessionInfo,
+  type SimulationResult,
   type TemplatePack,
 } from "../lib/api";
+import { channelColor } from "../lib/format";
+import {
+  CHANNEL_LABELS,
+  DESTINATION_KIND_LABELS,
+  detectorLabel,
+  emptyEditorState,
+  type EditorState,
+} from "../lib/policyForm";
 import { nextEvalOrder, templateEditorState, verdictBadge } from "../lib/templates";
 import { useAsync } from "../lib/useAsync";
-import { Loading, Notice, PageHead } from "../components/ui";
-import { Badge } from "@/components/ui/badge";
+import { Notice } from "../components/ui";
+import { cn } from "@/lib/utils";
+import { PageHeader } from "@/components/PageHeader";
+import { StatBand } from "@/components/StatBand";
+import { ErrorState } from "@/components/ErrorState";
+import { EmptyState } from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Hint } from "@/components/ui/hint";
+import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
 import {
-  PolicyEditor,
-  type EditorState,
-} from "./PolicyEditor";
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { PolicyEditor } from "./PolicyEditor";
 
 /**
  * The template gallery: a ready-made policy per common case, grouped into
@@ -28,7 +83,207 @@ import {
  * administrator reads what it would have done against the fleet's own
  * history before deciding. Nothing the gallery does reaches a device;
  * publishing is still the Policies page's act.
+ *
+ * Layout (policy-templates.md): compact header and stat band, the pack chip
+ * row (the catalogue groups by pack, not by framework, so the row says
+ * "Pack"), the toolbar (search, Data type and Channel facets, Market), the
+ * card grid, and a preview sheet. The search, chips and facets only narrow
+ * what is shown; they start empty and nothing is stored.
  */
+
+/** Every template starts here; the editor's own name for the rung. */
+const STARTS_HINT =
+  "Every template opens in the editor on the Simulate rung and switched off: it records what it would have done and blocks nothing until you change it.";
+
+const OPEN_HINT =
+  "Opens this template in the editor, in Simulate and switched off; nothing is saved until you create the policy.";
+
+const CHANNEL_ICONS: Record<string, LucideIcon> = {
+  usb: Usb,
+  print: Printer,
+  clipboard: Clipboard,
+  browser_upload: Globe,
+  email: Mail,
+  cloud_sync: Cloud,
+  network_share: Network,
+  archive: Archive,
+  screenshot: Camera,
+  ai_prompt: Sparkles,
+  ai_response: Bot,
+  fim: FileCheck,
+  file: FilePen,
+  code_push: GitBranch,
+};
+
+const channelName = (c: string) => CHANNEL_LABELS[c] ?? c;
+
+function verdictTone(verdict: string): StatusTone {
+  // Block is danger, warn is warning, record is neutral (C3): recording
+  // changes nothing for the user, so it is not coloured as an action.
+  return verdict === "block" ? "danger" : verdict === "warn" ? "warning" : "neutral";
+}
+
+function verdictTitle(tpl: PolicyTemplate): string {
+  return `Once in force, this rule will ${
+    tpl.verdict === "block" ? "stop" : tpl.verdict === "warn" ? "warn on" : "record"
+  } ${tpl.title.toLowerCase()}`;
+}
+
+/** A template read through the editor's own form reader, so the card, the
+ *  preview and the editor can never disagree about the rule. */
+interface Card {
+  tpl: PolicyTemplate;
+  pack: TemplatePack;
+  form: EditorState;
+  detectors: string[];
+}
+
+function cardOf(tpl: PolicyTemplate, pack: TemplatePack): Card {
+  const form = templateEditorState(tpl, 0);
+  return {
+    tpl,
+    pack,
+    form,
+    detectors: form.detectors.filter((d) => d.detector).map((d) => d.detector),
+  };
+}
+
+/* The decorative tile on a card: one tone per pack, by position. */
+const TILES = [
+  "bg-(--tile-indigo-bg) text-(--tile-indigo-fg)",
+  "bg-(--tile-sky-bg) text-(--tile-sky-fg)",
+  "bg-(--tile-orange-bg) text-(--tile-orange-fg)",
+  "bg-(--tile-emerald-bg) text-(--tile-emerald-fg)",
+];
+
+/** A mono pack/market tag (the mockup's `.fw`). */
+function Tag({ children, title }: { children: ReactNode; title?: string }) {
+  return (
+    <span
+      title={title}
+      className="inline-flex h-5 items-center rounded-[5px] border border-input bg-card px-1.5 font-mono text-[11px] font-medium text-foreground-secondary"
+    >
+      {children}
+    </span>
+  );
+}
+
+/** Up to four 26 px channel squares, the rest as "+N" with its title. */
+function ChannelSquares({ channels }: { channels: string[] }) {
+  if (channels.length === 0) {
+    return (
+      <span
+        className="text-xs text-foreground-secondary"
+        title="This template names no channel, so it fires on every channel."
+      >
+        Every channel
+      </span>
+    );
+  }
+  const shown = channels.slice(0, 4);
+  const rest = channels.slice(4);
+  return (
+    <span className="inline-flex items-center gap-1">
+      {shown.map((c) => {
+        const Icon = CHANNEL_ICONS[c] ?? CircleDashed;
+        return (
+          <span
+            key={c}
+            title={channelName(c)}
+            className="inline-grid size-[26px] place-items-center rounded-[7px] border border-border bg-card"
+            style={{ color: channelColor(c) }}
+          >
+            <Icon aria-hidden="true" className="size-[15px]" />
+            <span className="sr-only">{channelName(c)}</span>
+          </span>
+        );
+      })}
+      {rest.length ? (
+        <span
+          className="text-xs text-foreground-secondary"
+          title={rest.map(channelName).join(", ")}
+        >
+          +{rest.length}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** A faceted filter: dashed until applied, then solid teal (the same look
+ *  as the shared data-table facets). */
+function Facet({
+  label,
+  values,
+  applied,
+  onToggle,
+  onClear,
+}: {
+  label: string;
+  values: { id: string; label: string; count: number }[];
+  applied: string[];
+  onToggle: (id: string) => void;
+  onClear: () => void;
+}) {
+  const on = applied.length > 0;
+  const nameOf = (id: string) => values.find((v) => v.id === id)?.label ?? id;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            "inline-flex h-[34px] items-center gap-1.5 rounded-md border px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            on
+              ? "border-[color-mix(in_srgb,var(--primary)_60%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] text-link"
+              : "border-dashed border-input bg-card text-foreground-secondary hover:bg-muted/40",
+          )}
+        >
+          <PlusCircle
+            aria-hidden="true"
+            className={cn("size-3.5", on ? "text-primary" : "")}
+          />
+          <span className="font-medium">{label}</span>
+          {applied.map((v) => (
+            <span
+              key={v}
+              className="rounded-[6px] bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] px-1.5 py-0.5 text-[12px] text-foreground"
+            >
+              {nameOf(v)}
+            </span>
+          ))}
+          <ChevronDown aria-hidden="true" className="size-3" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-80 w-56 overflow-y-auto">
+        <DropdownMenuLabel>{label}</DropdownMenuLabel>
+        {values.map((v) => (
+          <DropdownMenuCheckboxItem
+            key={v.id}
+            checked={applied.includes(v.id)}
+            onCheckedChange={() => onToggle(v.id)}
+            onSelect={(e) => e.preventDefault()}
+          >
+            {v.label}
+            <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+              {v.count}
+            </span>
+          </DropdownMenuCheckboxItem>
+        ))}
+        {on ? (
+          <DropdownMenuItem onClick={onClear}>
+            <X aria-hidden="true" />
+            Clear
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+const toggleIn = (list: string[], v: string) =>
+  list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+
 export function PolicyTemplates({
   session,
   onUnauthenticated,
@@ -49,8 +304,15 @@ export function PolicyTemplates({
   });
 
   const [opened, setOpened] = useState<EditorState | undefined>();
+  const [previewId, setPreviewId] = useState<string | undefined>();
+  // Narrowing only; every one starts empty.
+  const [query, setQuery] = useState("");
+  const [packSel, setPackSel] = useState<string[]>([]);
+  const [typeSel, setTypeSel] = useState<string[]>([]);
+  const [channelSel, setChannelSel] = useState<string[]>([]);
 
   const open = (tpl: PolicyTemplate) => {
+    setPreviewId(undefined);
     setOpened(
       templateEditorState(
         tpl,
@@ -62,17 +324,129 @@ export function PolicyTemplates({
   };
 
   const isAdmin = session.role === "owner" || session.role === "admin";
-  const packs: TemplatePack[] = templates.data?.packs ?? [];
+  const packs: TemplatePack[] = useMemo(
+    () => templates.data?.packs ?? [],
+    [templates.data],
+  );
   const countries = templates.data?.countries ?? [];
   // The card count is the server's own: the gallery never recomputes a
   // number the catalogue already reports.
   const count = templates.data?.count ?? 0;
 
+  const cards = useMemo(
+    () => packs.flatMap((p) => p.templates.map((t) => cardOf(t, p))),
+    [packs],
+  );
+
+  // Facet values with how many templates name each.
+  const typeValues = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const c of cards)
+      for (const d of new Set(c.detectors)) n.set(d, (n.get(d) ?? 0) + 1);
+    return [...n.entries()]
+      .map(([id, count]) => ({ id, label: detectorLabel(id), count }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [cards]);
+  const channelValues = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const c of cards)
+      for (const ch of c.form.channels) n.set(ch, (n.get(ch) ?? 0) + 1);
+    return [...n.entries()]
+      .map(([id, count]) => ({ id, label: channelName(id), count }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [cards]);
+
+  const q = query.trim().toLowerCase();
+  const visible = cards.filter(
+    (c) =>
+      (packSel.length === 0 || packSel.includes(c.pack.id)) &&
+      (typeSel.length === 0 || c.detectors.some((d) => typeSel.includes(d))) &&
+      (channelSel.length === 0 ||
+        c.form.channels.some((ch) => channelSel.includes(ch))) &&
+      (!q ||
+        c.tpl.title.toLowerCase().includes(q) ||
+        c.tpl.sentence.toLowerCase().includes(q)),
+  );
+  const narrowed =
+    q !== "" || packSel.length + typeSel.length + channelSel.length > 0;
+  const reset = () => {
+    setQuery("");
+    setPackSel([]);
+    setTypeSel([]);
+    setChannelSel([]);
+  };
+
+  const preview = cards.find((c) => c.tpl.id === previewId);
+  const loading = templates.loading && !templates.data;
+
   return (
-    <>
-      <PageHead
+    <div className="flex min-w-0 flex-col gap-4">
+      <PageHeader
         title="Policy templates"
-        subtitle={`${count} ready-made policies, grouped by what they protect. Pick one: it opens in the editor, in Simulate, changed to fit your data. Nothing is published until you say so.`}
+        description={`${count} ready-made policies, grouped by what they protect. Pick one: it opens in the editor, in Simulate, changed to fit your data. Nothing is published until you say so.`}
+        actions={
+          isAdmin ? (
+            <Hint text="Opens an empty policy in the editor on this page, in Simulate; nothing is saved until you create it.">
+              <span className="inline-flex" tabIndex={opened ? 0 : undefined}>
+                <Button
+                  type="button"
+                  intent="neutral"
+                  onClick={() => {
+                    setPreviewId(undefined);
+                    setOpened({
+                      ...emptyEditorState(),
+                      evalOrder: nextEvalOrder(policies.data ?? []),
+                    });
+                  }}
+                  disabled={opened !== undefined}
+                >
+                  <FilePlus aria-hidden="true" />
+                  Blank policy
+                </Button>
+              </span>
+            </Hint>
+          ) : undefined
+        }
+      />
+
+      <StatBand
+        loading={loading}
+        cells={[
+          {
+            key: "templates",
+            icon: <LayoutTemplate aria-hidden="true" />,
+            tileTone: "indigo",
+            value: count,
+            label: "templates",
+            hint: "The catalogue's own count for the market shown, as the server reports it.",
+          },
+          {
+            key: "packs",
+            icon: <Layers aria-hidden="true" />,
+            tileTone: "sky",
+            value: packs.length,
+            label: packs.length === 1 ? "pack" : "packs",
+            hint: "The use-case packs the catalogue groups its templates into.",
+          },
+          {
+            key: "in-use",
+            icon: <Check aria-hidden="true" />,
+            tileTone: "emerald",
+            valueLabel: "—",
+            countUp: false,
+            label: "in use here",
+            hint: "Not counted: a policy does not record which template it started from.",
+          },
+          {
+            key: "starts",
+            icon: <Eye aria-hidden="true" />,
+            tileTone: "orange",
+            valueLabel: "Simulate",
+            countUp: false,
+            label: "how every template starts",
+            hint: STARTS_HINT,
+          },
+        ]}
       />
 
       {!isAdmin ? (
@@ -82,32 +456,152 @@ export function PolicyTemplates({
         </Notice>
       ) : null}
 
-      {countries.length > 0 ? (
-        <div className="filters" style={{ marginBottom: 16 }}>
-          <label htmlFor="tpl-country" className="eyebrow">
-            Market
-          </label>
-          <select
-            id="tpl-country"
-            className="select"
-            value={country}
-            onChange={(e) => setCountry(e.target.value)}
-            style={{ width: 180 }}
+      {/* The pack chip row (the mockup's framework row): multi-select, "All"
+          clears the others. */}
+      {packs.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="mr-0.5 text-[13px] text-foreground-secondary">
+            Pack
+          </span>
+          <div
+            role="group"
+            aria-label="Pack"
+            className="flex flex-wrap items-center gap-1.5"
           >
-            <option value="">All markets</option>
-            {countries.map((c) => (
-              <option key={c} value={c}>
-                {c.charAt(0).toUpperCase() + c.slice(1)}
-              </option>
-            ))}
-          </select>
+            {[
+              { id: "", label: "All", n: count, blurb: undefined as string | undefined },
+              ...packs.map((p) => ({
+                id: p.id,
+                label: p.label,
+                n: p.count,
+                blurb: p.blurb as string | undefined,
+              })),
+            ].map((c) => {
+              const on = c.id === "" ? packSel.length === 0 : packSel.includes(c.id);
+              return (
+                <button
+                  key={c.id || "all"}
+                  type="button"
+                  aria-pressed={on}
+                  title={c.blurb}
+                  onClick={() =>
+                    setPackSel(c.id === "" ? [] : toggleIn(packSel, c.id))
+                  }
+                  className={cn(
+                    "inline-flex h-[30px] items-center gap-1.5 rounded-full border px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                    on
+                      ? "border-primary bg-[color-mix(in_srgb,var(--primary)_12%,var(--card))] font-semibold text-link shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_12%,transparent)]"
+                      : "border-input bg-card font-medium text-foreground-secondary hover:border-primary hover:text-foreground",
+                  )}
+                >
+                  {on && c.id !== "" ? (
+                    <Check aria-hidden="true" className="size-3.5 text-primary" />
+                  ) : null}
+                  {c.label}
+                  <span
+                    className={cn(
+                      "text-[11px] font-medium tabular-nums",
+                      on ? "text-link" : "text-foreground-secondary",
+                    )}
+                  >
+                    {c.n}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       ) : null}
 
+      {/* The toolbar: search, facets, Market, Reset, the count. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative">
+          <Search
+            aria-hidden="true"
+            className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search templates…"
+            aria-label="Search templates"
+            className="h-[34px] w-56 pl-8"
+          />
+        </div>
+        {typeValues.length ? (
+          <Facet
+            label="Data type"
+            values={typeValues}
+            applied={typeSel}
+            onToggle={(v) => setTypeSel(toggleIn(typeSel, v))}
+            onClear={() => setTypeSel([])}
+          />
+        ) : null}
+        {channelValues.length ? (
+          <Facet
+            label="Channel"
+            values={channelValues}
+            applied={channelSel}
+            onToggle={(v) => setChannelSel(toggleIn(channelSel, v))}
+            onClear={() => setChannelSel([])}
+          />
+        ) : null}
+        {countries.length > 0 ? (
+          <span
+            className={cn(
+              "inline-flex h-[34px] items-center gap-1.5 rounded-md border pl-2.5 pr-1 text-[13px]",
+              country
+                ? "border-[color-mix(in_srgb,var(--primary)_60%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] text-link"
+                : "border-dashed border-input bg-card text-foreground-secondary",
+            )}
+          >
+            <label htmlFor="tpl-country" className="font-medium">
+              Market
+            </label>
+            <select
+              id="tpl-country"
+              value={country}
+              onChange={(e) => setCountry(e.target.value)}
+              className="h-7 rounded border-0 bg-transparent pr-1 text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="">All markets</option>
+              {countries.map((c) => (
+                <option key={c} value={c}>
+                  {c.charAt(0).toUpperCase() + c.slice(1)}
+                </option>
+              ))}
+            </select>
+          </span>
+        ) : null}
+        {narrowed ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-foreground-secondary"
+            onClick={reset}
+          >
+            Reset
+            <X aria-hidden="true" />
+          </Button>
+        ) : null}
+        <span className="ml-auto text-[13px] tabular-nums text-foreground-secondary">
+          {templates.data
+            ? narrowed
+              ? `${visible.length} of ${count} templates`
+              : `${count} templates`
+            : ""}
+        </span>
+      </div>
+
       {templates.error ? (
-        <Notice>{templates.error}</Notice>
+        <ErrorState
+          what="templates"
+          onRetry={templates.reload}
+          hint={templates.error}
+        />
       ) : opened ? (
-        <div>
+        <div className="flex flex-col gap-2">
           <PolicyEditor
             initial={opened}
             onSaved={() => {
@@ -116,99 +610,450 @@ export function PolicyTemplates({
             }}
             onCancel={() => setOpened(undefined)}
           />
-          <p className="tile-note">
+          <p className="m-0 text-[13px] text-foreground-secondary">
             The policy was created in Simulate. Watch it on the{" "}
-            <Link to="/policies">Policies</Link> page, then publish it when
-            its evidence looks right.
+            <Link to="/policies" className="text-link hover:underline">
+              Policies
+            </Link>{" "}
+            page, then publish it when its evidence looks right.
           </p>
         </div>
-      ) : templates.loading && !templates.data ? (
-        <Loading />
+      ) : loading ? (
+        <div
+          role="status"
+          aria-label="Loading templates"
+          className="grid gap-4 md:grid-cols-2 xl:grid-cols-3"
+        >
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div
+              key={i}
+              aria-hidden="true"
+              className="h-[230px] animate-pulse rounded-xl border border-border bg-card"
+            />
+          ))}
+        </div>
+      ) : packs.length === 0 ? (
+        <Notice tone="warning">
+          No template is written for this market yet. The whole catalogue is
+          one select away: All markets.
+        </Notice>
+      ) : visible.length === 0 ? (
+        <div className="rounded-xl border border-border bg-card shadow-sm">
+          <EmptyState
+            title="No templates match these filters."
+            action={
+              <Button type="button" intent="neutral" onClick={reset}>
+                <X aria-hidden="true" />
+                Reset
+              </Button>
+            }
+          />
+        </div>
       ) : (
-        <>
-          {packs.map((pack) => (
-            <section key={pack.id} style={{ marginBottom: 24 }}>
-              <div className="pack-head" style={{ marginBottom: 10 }}>
+        packs.map((pack, pi) => {
+          const inPack = visible.filter((c) => c.pack.id === pack.id);
+          if (inPack.length === 0) return null;
+          return (
+            <section
+              key={pack.id}
+              aria-labelledby={`tpl-pack-${pack.id}`}
+              className="flex flex-col gap-3"
+            >
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                 <h2
-                  className="card-title"
-                  style={{ margin: 0, fontSize: 16 }}
+                  id={`tpl-pack-${pack.id}`}
+                  className="m-0 flex items-center gap-2 text-[15px] font-semibold"
                 >
-                  <LayoutTemplate size={16} aria-hidden="true" />
+                  <LayoutTemplate
+                    aria-hidden="true"
+                    className="size-4 self-center text-primary"
+                  />
                   {pack.label}
-                  {pack.country ? (
-                    <Badge className="badge" data-tone="neutral" title={`Written for ${pack.country}`}>
-                      <span className="badge-dot" aria-hidden="true" />
-                      {pack.country}
-                    </Badge>
-                  ) : null}
                 </h2>
-                <p className="tile-note" style={{ margin: "4px 0 0" }}>
-                  {pack.blurb} · {pack.count} {pack.count === 1 ? "start" : "starts"}
-                </p>
+                {pack.country ? (
+                  <Tag title={`Written for ${pack.country}`}>{pack.country}</Tag>
+                ) : null}
+                <span className="text-[13px] text-foreground-secondary">
+                  {pack.blurb} · {pack.count}{" "}
+                  {pack.count === 1 ? "start" : "starts"}
+                </span>
               </div>
-              <div className="template-grid">
-                {pack.templates.map((tpl) => (
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {inPack.map((c) => (
                   <TemplateCard
-                    key={tpl.id}
-                    tpl={tpl}
-                    onOpen={() => open(tpl)}
+                    key={c.tpl.id}
+                    card={c}
+                    tile={TILES[pi % TILES.length]!}
+                    previewing={previewId === c.tpl.id}
+                    onOpen={() => open(c.tpl)}
+                    onPreview={() => setPreviewId(c.tpl.id)}
                     disabled={opened !== undefined}
                   />
                 ))}
               </div>
             </section>
-          ))}
-          {packs.length === 0 ? (
-            <Notice tone="warning">
-              No template is written for this market yet. The whole catalogue
-              is one select away: All markets.
-            </Notice>
-          ) : null}
-        </>
+          );
+        })
       )}
-    </>
+
+      {preview ? (
+        <PreviewSheet
+          card={preview}
+          onClose={() => setPreviewId(undefined)}
+          onOpen={() => open(preview.tpl)}
+        />
+      ) : null}
+    </div>
   );
 }
 
-/** One card: the sentence, the badge, and the click that opens the editor. */
+/** One card: the sentence, its channels, the verdict it is designed for,
+ *  and the click that opens the editor. */
 function TemplateCard({
-  tpl,
+  card,
+  tile,
+  previewing,
   onOpen,
+  onPreview,
   disabled,
 }: {
-  tpl: PolicyTemplate;
+  card: Card;
+  tile: string;
+  previewing: boolean;
   onOpen: () => void;
+  onPreview: () => void;
   disabled: boolean;
 }) {
-  const tone =
-    // Block is danger, warn is warning, record is neutral (C3): recording
-    // changes nothing for the user, so it is not coloured as an action.
-    tpl.verdict === "block" ? "critical" : tpl.verdict === "warn" ? "warning" : "neutral";
+  const { tpl, pack, form } = card;
   return (
-    <button
-      type="button"
-      className="card template-card"
-      onClick={onOpen}
-      disabled={disabled}
-      aria-label={`${tpl.title}: ${verdictBadge(tpl.verdict)}`}
+    <article
+      aria-current={previewing ? "true" : undefined}
+      onClick={disabled ? undefined : onOpen}
+      className={cn(
+        "flex min-w-0 flex-col gap-2.5 rounded-xl border bg-card p-[18px] shadow-sm transition-colors",
+        disabled ? "opacity-60" : "cursor-pointer hover:border-input",
+        previewing
+          ? "border-primary shadow-[0_0_0_1px_var(--primary)]"
+          : "border-border",
+      )}
     >
-      <div className="template-card-head">
-        <span className="template-card-title">{tpl.title}</span>
-        <Badge
-          className="badge"
-          data-tone={tone}
-          title={`Once in force, this rule will ${
-            tpl.verdict === "block" ? "stop" : tpl.verdict === "warn" ? "warn on" : "record"
-          } ${tpl.title.toLowerCase()}`}
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className={cn(
+            "inline-flex size-9 shrink-0 items-center justify-center rounded-[10px] [&_svg]:size-[18px]",
+            tile,
+          )}
         >
-          <span className="badge-dot" aria-hidden="true" />
-          {verdictBadge(tpl.verdict)}
-        </Badge>
+          <LayoutTemplate />
+        </span>
+        <div className="min-w-0">
+          <h3 className="m-0 text-[14.5px] font-semibold leading-snug">
+            {tpl.title}
+          </h3>
+          {previewing ? (
+            <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-link">
+              <Eye aria-hidden="true" className="size-3" />
+              Previewing
+            </span>
+          ) : null}
+        </div>
       </div>
-      <span className="template-card-sentence">{tpl.sentence}</span>
-      <span className="tile-note template-card-then">
-        Opens in the editor, in Simulate — then it is yours to change.
-      </span>
-    </button>
+      <p className="m-0 text-[13px] leading-normal text-foreground-secondary">
+        {tpl.sentence}
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <ChannelSquares channels={form.channels} />
+        <StatusChip
+          variant="tint"
+          tone={verdictTone(tpl.verdict)}
+          title={verdictTitle(tpl)}
+        >
+          {verdictBadge(tpl.verdict)}
+        </StatusChip>
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        <Tag>{pack.label}</Tag>
+        {tpl.country ? (
+          <Tag title={`Written for ${tpl.country}`}>{tpl.country}</Tag>
+        ) : null}
+      </div>
+      <div
+        className={cn(
+          "mt-auto flex flex-wrap items-center gap-2 border-t pt-3",
+          previewing
+            ? "border-[color-mix(in_srgb,var(--primary)_30%,transparent)]"
+            : "border-border",
+        )}
+      >
+        <span className="min-w-0 flex-1 text-xs leading-snug text-foreground-secondary">
+          Opens in the editor, in Simulate — then it is yours to change.
+        </span>
+        <Hint text="Shows the rules and message without creating anything.">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              onPreview();
+            }}
+            disabled={disabled}
+          >
+            Preview
+          </Button>
+        </Hint>
+        <Hint text={OPEN_HINT}>
+          <Button
+            type="button"
+            intent="neutral"
+            size="sm"
+            aria-label={`${tpl.title}: ${verdictBadge(tpl.verdict)}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen();
+            }}
+            disabled={disabled}
+          >
+            Use template
+          </Button>
+        </Hint>
+      </div>
+    </article>
+  );
+}
+
+/** The preview sheet: the rules and the message, without creating
+ *  anything, and an optional 7-day replay of the template. */
+function PreviewSheet({
+  card,
+  onClose,
+  onOpen,
+}: {
+  card: Card;
+  onClose: () => void;
+  onOpen: () => void;
+}) {
+  const { tpl, pack, form } = card;
+  const [sim, setSim] = useState<
+    { id: string; busy: boolean; result?: SimulationResult; error?: string } | undefined
+  >();
+  const mine = sim?.id === tpl.id ? sim : undefined;
+
+  const run = () => {
+    const id = tpl.id;
+    setSim({ id, busy: true });
+    policyApi
+      .simulate({
+        name: tpl.name,
+        severity: tpl.severity,
+        document: tpl.document,
+        window_days: 7,
+      })
+      .then(
+        (result) => setSim({ id, busy: false, result }),
+        (err: unknown) =>
+          setSim({
+            id,
+            busy: false,
+            error: err instanceof Error ? err.message : "Could not simulate",
+          }),
+      );
+  };
+
+  const detectors = form.detectors.filter((d) => d.detector);
+  const destinations = [
+    ...form.destinationKinds.map((k) => DESTINATION_KIND_LABELS[k] ?? k),
+    ...form.destinationGroups,
+    ...form.destinationDomains,
+  ];
+  const kv =
+    "grid grid-cols-1 gap-x-3.5 gap-y-2 text-[13.5px] sm:grid-cols-[120px_minmax(0,1fr)]";
+  const h4 =
+    "m-0 mb-2.5 text-xs font-semibold tracking-[0.02em] text-foreground-secondary";
+
+  return (
+    <Sheet
+      open
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+    >
+      <SheetContent
+        side="right"
+        showCloseButton={false}
+        className="w-full gap-0 bg-card p-0 sm:m-2 sm:h-[calc(100%-16px)] sm:w-[min(720px,calc(100vw-16px))] sm:max-w-[min(720px,calc(100vw-16px))] sm:rounded-[14px] sm:border sm:border-border"
+      >
+        <div className="flex items-start gap-3.5 border-b border-border px-5 pb-4 pt-[18px]">
+          <span
+            aria-hidden="true"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-(--tile-indigo-bg) text-(--tile-indigo-fg) [&_svg]:size-5"
+          >
+            <LayoutTemplate />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="m-0 text-xs text-foreground-secondary">
+              Template preview
+            </p>
+            <SheetTitle className="m-0 mb-1.5 mt-0.5 text-lg font-semibold leading-snug tracking-tight">
+              {tpl.title}
+            </SheetTitle>
+            <SheetDescription className="sr-only">
+              The rules and message behind this template; nothing is created.
+            </SheetDescription>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StatusChip variant="tint" tone="neutral" title={STARTS_HINT}>
+                <Eye aria-hidden="true" />
+                Starts in Simulate
+              </StatusChip>
+              <StatusChip
+                variant="tint"
+                tone={verdictTone(tpl.verdict)}
+                title={verdictTitle(tpl)}
+              >
+                {verdictBadge(tpl.verdict)}
+              </StatusChip>
+              <Tag>{pack.label}</Tag>
+              {tpl.country ? <Tag>{tpl.country}</Tag> : null}
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Close preview"
+            title="Close preview"
+            onClick={onClose}
+          >
+            <X aria-hidden="true" />
+          </Button>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
+          <section className="py-3.5">
+            <h4 className={h4}>In plain English</h4>
+            <p className="m-0 text-sm leading-relaxed text-foreground-secondary">
+              {tpl.sentence}
+            </p>
+          </section>
+          <section className="border-t border-border py-3.5">
+            <h4 className={h4}>Rules</h4>
+            <dl className={cn("m-0", kv)}>
+              <dt className="text-foreground-secondary">Data</dt>
+              <dd className="m-0 flex min-w-0 flex-wrap items-center gap-1.5">
+                {detectors.length ? (
+                  detectors.map((d) => (
+                    <StatusChip key={d.detector} variant="tint" tone="neutral">
+                      {detectorLabel(d.detector)}
+                      {d.minCount > 1 ? ` · ${d.minCount} or more` : ""}
+                    </StatusChip>
+                  ))
+                ) : (
+                  <span>
+                    {form.label
+                      ? `Files labelled ${form.label}`
+                      : "Any content the other conditions select"}
+                  </span>
+                )}
+              </dd>
+              <dt className="text-foreground-secondary">Channels</dt>
+              <dd className="m-0 min-w-0">
+                {form.channels.length
+                  ? form.channels.map(channelName).join(" · ")
+                  : "Every channel"}
+              </dd>
+              {destinations.length || form.destinationAccount ? (
+                <>
+                  <dt className="text-foreground-secondary">Destinations</dt>
+                  <dd className="m-0 min-w-0">
+                    {form.destinationAccount
+                      ? `${form.destinationAccount === "personal" ? "Personal" : "Company"} accounts`
+                      : ""}
+                    {form.destinationAccount && destinations.length ? " · " : ""}
+                    {destinations.length
+                      ? `${form.destinationMode === "allow" ? "anywhere except " : ""}${destinations.join(", ")}`
+                      : ""}
+                  </dd>
+                </>
+              ) : null}
+              <dt className="text-foreground-secondary">Severity</dt>
+              <dd className="m-0 capitalize">{tpl.severity}</dd>
+              <dt className="text-foreground-secondary">Mode</dt>
+              <dd className="m-0">
+                Simulate, switched off · designed to{" "}
+                {verdictBadge(tpl.verdict).toLowerCase()} once you move it on
+              </dd>
+            </dl>
+          </section>
+          {tpl.message ? (
+            <section className="border-t border-border py-3.5">
+              <h4 className={h4}>What the person sees once it is enforced</h4>
+              <div className="rounded-[10px] border border-border bg-muted/45 px-3.5 py-3 text-[13px] leading-normal text-foreground-secondary">
+                {tpl.message}
+              </div>
+            </section>
+          ) : null}
+          {mine ? (
+            <section className="border-t border-border py-3.5" aria-live="polite">
+              <h4 className={h4}>Last 7 days</h4>
+              {mine.busy ? (
+                <div className="flex flex-col gap-2" role="status" aria-label="Simulating">
+                  <div className="h-4 w-2/3 animate-pulse rounded bg-muted" />
+                  <div className="h-4 w-1/2 animate-pulse rounded bg-muted" />
+                </div>
+              ) : mine.error ? (
+                <Notice>{mine.error}</Notice>
+              ) : mine.result ? (
+                <div className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="text-[30px] font-semibold leading-none tracking-tight tabular-nums">
+                      {mine.result.matched.toLocaleString()}
+                    </span>
+                    <span className="text-sm text-foreground-secondary">
+                      would have matched, on {mine.result.affected_devices}{" "}
+                      {mine.result.affected_devices === 1 ? "device" : "devices"}{" "}
+                      from {mine.result.affected_users}{" "}
+                      {mine.result.affected_users === 1 ? "person" : "people"}
+                    </span>
+                  </div>
+                  <p className="m-0 text-[12.5px] text-foreground-secondary">
+                    {mine.result.newly_blocked > 0
+                      ? `${mine.result.newly_blocked.toLocaleString()} of them are permitted today and would be newly blocked once enforced. `
+                      : ""}
+                    Replayed {mine.result.evaluated.toLocaleString()} recorded{" "}
+                    {mine.result.evaluated === 1 ? "event" : "events"}
+                    {mine.result.available > mine.result.evaluated
+                      ? ` — a sample of ${mine.result.available.toLocaleString()}, so treat these as indicative`
+                      : ""}
+                    . Nothing was created or published.
+                  </p>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3.5">
+          <Hint text="Replays this template against the events your devices recorded in the last 7 days; nothing is created or published.">
+            <Button
+              type="button"
+              intent="approve"
+              onClick={run}
+              disabled={mine?.busy}
+            >
+              <Play aria-hidden="true" />
+              {mine?.busy ? "Simulating…" : "Simulate on last 7 days"}
+            </Button>
+          </Hint>
+          <span className="flex-1" />
+          <Hint text={OPEN_HINT}>
+            <Button type="button" onClick={onOpen}>
+              <FilePlus aria-hidden="true" />
+              Use template
+            </Button>
+          </Hint>
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }
