@@ -373,7 +373,7 @@ export function Notifications({
     {
       key: "unread",
       icon: <Bell size={16} />,
-      tileTone: "sky" as const,
+      tileTone: "c1" as const,
       value: feed.data ? feed.data.unread : 0,
       valueLabel: feed.data ? undefined : "—",
       label: "unread",
@@ -384,7 +384,7 @@ export function Notifications({
       ? [{
           key: "pending",
           icon: <Hourglass size={16} />,
-          tileTone: "orange" as const,
+          tileTone: "warn" as const,
           value: pending.data ? pending.data.length : 0,
           valueLabel: pending.data ? undefined : "—",
           label: "request waiting on you",
@@ -395,7 +395,7 @@ export function Notifications({
     {
       key: "sla",
       icon: <Clock size={16} />,
-      tileTone: "orange" as const,
+      tileTone: "danger" as const,
       value: sla.data ? sla.data.incidents_overdue : 0,
       valueLabel: sla.data ? undefined : "—",
       label: "incidents past SLA",
@@ -406,7 +406,7 @@ export function Notifications({
       ? {
           key: "channels",
           icon: <Send size={16} />,
-          tileTone: "emerald" as const,
+          tileTone: "ok" as const,
           valueLabel:
             prefs.data || routes.data
               ? `${channelsOn}/${channelTotal}`
@@ -418,7 +418,7 @@ export function Notifications({
       : {
           key: "channels",
           icon: <Send size={16} />,
-          tileTone: "emerald" as const,
+          tileTone: "ok" as const,
           valueLabel:
             prefs.data
               ? !emailAvailable
