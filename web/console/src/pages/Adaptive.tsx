@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, type SessionInfo } from "../lib/api";
+import { api, type PolicyStage, type SessionInfo } from "../lib/api";
 import {
   DAY_CHOICES,
   MAX_THRESHOLD,
@@ -61,6 +61,14 @@ export function Adaptive({
     onUnauthenticated,
   });
   const policies = useAsync(() => api.policies(), [], { onUnauthenticated });
+  // Each policy's stage: a watch only tightens an enforcing one. A failed
+  // read leaves every policy offered, and the server's refusal says why.
+  const evidence = useAsync(() => api.policyEvidence(), [], {
+    onUnauthenticated,
+  });
+  const stageOf = new Map<string, PolicyStage>(
+    (evidence.data ?? []).map((e) => [e.policy_id, e.stage]),
+  );
   const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
 
   const [error, setError] = useState<string | undefined>();
@@ -285,7 +293,11 @@ export function Adaptive({
               }))}
               policies={(policies.data ?? [])
                 .filter((p) => p.Enabled)
-                .map((p) => ({ id: p.ID, name: p.Name }))}
+                .map((p) => ({
+                  id: p.ID,
+                  name: p.Name,
+                  stage: stageOf.get(p.ID),
+                }))}
               onCreate={(draft) =>
                 act(async () => {
                   const r = await adaptiveApi.createWatch(draft);
@@ -423,12 +435,26 @@ function WatchEditor({
 }: {
   busy: boolean;
   groups: { id: string; name: string }[];
-  policies: { id: string; name: string }[];
+  /** `stage` absent or "enforce" may be watched; Simulate and Notify not. */
+  policies: { id: string; name: string; stage?: PolicyStage }[];
   onCreate: (draft: WatchDraft) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState<WatchDraft>(emptyDraft);
   const [touched, setTouched] = useState(false);
-  const problem = draftProblem(draft);
+  // A pick made before the stages arrived never goes to a policy still in
+  // Simulate or Notify.
+  const trialIds = new Set(
+    policies
+      .filter((p) => p.stage === "simulate" || p.stage === "notify")
+      .map((p) => p.id),
+  );
+  const sendable: WatchDraft = {
+    ...draft,
+    rules: Object.fromEntries(
+      Object.entries(draft.rules).filter(([id]) => !trialIds.has(id)),
+    ),
+  };
+  const problem = draftProblem(sendable);
 
   const setRule = (id: string, v: WatchVerdict | "") =>
     setDraft((d) => ({
@@ -443,7 +469,7 @@ function WatchEditor({
         e.preventDefault();
         setTouched(true);
         if (problem) return;
-        void onCreate(draft).then((saved) => {
+        void onCreate(sendable).then((saved) => {
           if (!saved) return;
           setDraft(emptyDraft());
           setTouched(false);
@@ -510,28 +536,50 @@ function WatchEditor({
           <div className="table-wrap">
             <table>
               <tbody>
-                {policies.map((p) => (
-                  <tr key={p.id}>
-                    <td>{p.name}</td>
-                    <td style={{ textAlign: "right" }}>
-                      <select
-                        className="select"
-                        aria-label={`While watched, ${p.name}`}
-                        value={draft.rules[p.id] ?? ""}
-                        onChange={(e) =>
-                          setRule(p.id, e.target.value as WatchVerdict | "")
-                        }
-                      >
-                        <option value="">Unchanged</option>
-                        {WATCH_VERDICTS.map((v) => (
-                          <option key={v.value} value={v.value}>
-                            {v.label}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                ))}
+                {policies.map((p) => {
+                  // The server refuses a policy still in Simulate or Notify.
+                  const trial =
+                    p.stage === "simulate" || p.stage === "notify"
+                      ? `Still in ${p.stage === "simulate" ? "Simulate" : "Notify"}: a watch only tightens enforcing policies.`
+                      : undefined;
+                  return (
+                    <tr key={p.id}>
+                      <td>
+                        {p.name}
+                        {trial ? (
+                          <div
+                            className="tile-note"
+                            id={`watch-trial-${p.id}`}
+                            style={{ margin: 0 }}
+                          >
+                            {trial}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td style={{ textAlign: "right" }}>
+                        <select
+                          className="select"
+                          aria-label={`While watched, ${p.name}`}
+                          aria-describedby={
+                            trial ? `watch-trial-${p.id}` : undefined
+                          }
+                          disabled={Boolean(trial)}
+                          value={trial ? "" : (draft.rules[p.id] ?? "")}
+                          onChange={(e) =>
+                            setRule(p.id, e.target.value as WatchVerdict | "")
+                          }
+                        >
+                          <option value="">Unchanged</option>
+                          {WATCH_VERDICTS.map((v) => (
+                            <option key={v.value} value={v.value}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
