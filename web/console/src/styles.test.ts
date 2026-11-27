@@ -176,9 +176,7 @@ describe("UI revamp parity", () => {
     expect(body).not.toMatch(/white-space:\s*nowrap/);
   });
 
-  it("shows the SIEM, Ticketing and Playbooks tabs once, not twice", () => {
-    expect(css).toMatch(
-      /\.main:has\(\[data-slot="integrations-tabs"\]\)\s*\.section-tabs\[data-section="settings"\]\s*>\s*\.section-tab-row\s*\{\s*display:\s*none;/,
-    );
+  it("shows the SIEM, Ticketing and Playbooks tabs once: the shell's settings strip, no page-level copy to hide", () => {
+    expect(css).not.toMatch(/integrations-tabs/);
   });
 });

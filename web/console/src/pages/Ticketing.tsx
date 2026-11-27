@@ -17,7 +17,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { InfoTooltip } from "../components/InfoTooltip";
-import { IntegrationsTabs } from "../components/IntegrationsTabs";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand } from "../components/StatBand";
 import { BlockSkeleton } from "../components/BlockSkeleton";
@@ -236,7 +235,6 @@ export function Ticketing({
       <PageHeader
         title="Ticketing"
         description="File an incident as a ticket in whatever tracker your team already uses."
-        tabs={<IntegrationsTabs />}
       />
       <PlanNotice feature="ticketing" />
 
