@@ -20,6 +20,7 @@ import {
 import { absoluteTime, relativeTime } from "../lib/format";
 import { canTestConnection } from "../lib/autoTicket";
 import { useAsync } from "../lib/useAsync";
+import { looksLikeEmail } from "../lib/signup";
 import { ConfirmButton, Notice, Switch } from "../components/ui";
 import { PlanNotice } from "../components/PlanNotice";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -1103,12 +1104,24 @@ function EscalationContactsCard({
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | undefined>();
 
+  // Checked as it is typed, so "Add contact" is only on for an address.
+  const typed = newEmail.trim();
+  const emailProblem =
+    typed === ""
+      ? undefined
+      : !looksLikeEmail(typed)
+        ? "Enter a full email address, like name@company.com."
+        : value.emails.some((e) => e.toLowerCase() === typed.toLowerCase())
+          ? "That address is already a contact."
+          : undefined;
+
   const addContact = async () => {
     const email = newEmail.trim();
     if (!email) {
       setSaveError("an email address is required");
       return;
     }
+    if (emailProblem) return;
     setBusy(true);
     setSaveError(undefined);
     try {
@@ -1197,17 +1210,28 @@ function EscalationContactsCard({
                 onChange={(e) => setNewEmail(e.target.value)}
                 disabled={busy}
                 aria-label="Escalation contact email"
+                aria-invalid={emailProblem ? true : undefined}
+                aria-describedby={emailProblem ? "escalation-email-problem" : undefined}
                 className="max-w-64"
               />
               <Button
                 type="button"
                 size="sm"
                 intent="approve"
-                disabled={busy || newEmail.trim() === ""}
+                disabled={busy || newEmail.trim() === "" || emailProblem !== undefined}
                 onClick={() => void addContact()}
               >
                 Add contact
               </Button>
+              {emailProblem ? (
+                <p
+                  id="escalation-email-problem"
+                  role="alert"
+                  className="basis-full text-[12.5px] font-medium text-tone-danger-fg"
+                >
+                  {emailProblem}
+                </p>
+              ) : null}
             </div>
           ) : null}
         </div>
