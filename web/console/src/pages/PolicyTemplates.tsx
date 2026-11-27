@@ -5,7 +5,6 @@ import {
   Bot,
   Camera,
   Check,
-  ChevronDown,
   CircleDashed,
   Clipboard,
   Cloud,
@@ -59,6 +58,7 @@ import { ErrorState } from "@/components/ErrorState";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ResetButton } from "./protectParts";
 import { Hint } from "@/components/ui/hint";
 import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
 import {
@@ -241,7 +241,7 @@ function Facet({
             "inline-flex h-[34px] items-center gap-1.5 rounded-md border px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring",
             on
               ? "border-[color-mix(in_srgb,var(--primary)_60%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] text-link"
-              : "border-dashed border-input bg-card text-foreground-secondary hover:bg-muted/40",
+              : "border-dashed border-input bg-card text-foreground hover:bg-muted",
           )}
         >
           <PlusCircle
@@ -249,15 +249,18 @@ function Facet({
             className={cn("size-3.5", on ? "text-primary" : "")}
           />
           <span className="font-medium">{label}</span>
-          {applied.map((v) => (
-            <span
-              key={v}
-              className="rounded-[6px] bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] px-1.5 py-0.5 text-[12px] text-foreground"
-            >
-              {nameOf(v)}
+          {on ? (
+            <span className="ml-1 inline-flex gap-1 border-l border-border pl-2">
+              {applied.map((v) => (
+                <span
+                  key={v}
+                  className="rounded-[5px] bg-selection px-1.5 text-[11.5px] font-medium text-selection-foreground"
+                >
+                  {nameOf(v)}
+                </span>
+              ))}
             </span>
-          ))}
-          <ChevronDown aria-hidden="true" className="size-3" />
+          ) : null}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="max-h-80 w-56 overflow-y-auto">
@@ -465,9 +468,7 @@ export function PolicyTemplates({
           clears the others. */}
       {packs.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-0.5 text-[13px] text-foreground-secondary">
-            Pack
-          </span>
+          <span className="mr-0.5 text-xs text-muted-foreground">Pack</span>
           <div
             role="group"
             aria-label="Pack"
@@ -506,7 +507,7 @@ export function PolicyTemplates({
                   <span
                     className={cn(
                       "text-[11px] font-medium tabular-nums",
-                      on ? "text-link" : "text-foreground-secondary",
+                      on ? "text-link" : "text-muted-foreground",
                     )}
                   >
                     {c.n}
@@ -530,7 +531,7 @@ export function PolicyTemplates({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search templates…"
             aria-label="Search templates"
-            className="h-[34px] w-56 pl-8"
+            className="h-[34px] w-[280px] max-w-full pl-8 text-[13px]"
           />
         </div>
         {typeValues.length ? (
@@ -579,18 +580,9 @@ export function PolicyTemplates({
           </span>
         ) : null}
         {narrowed ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="text-foreground-secondary"
-            onClick={reset}
-          >
-            Reset
-            <X aria-hidden="true" />
-          </Button>
+          <ResetButton onClick={reset} />
         ) : null}
-        <span className="ml-auto text-[13px] tabular-nums text-foreground-secondary">
+        <span className="ml-auto text-[13px] tabular-nums text-muted-foreground">
           {templates.data
             ? narrowed
               ? `${visible.length} of ${count} templates`
@@ -633,7 +625,7 @@ export function PolicyTemplates({
             <div
               key={i}
               aria-hidden="true"
-              className="h-[230px] animate-pulse rounded-xl border border-border bg-card"
+              className="h-[230px] animate-pulse rounded-lg border border-border bg-card"
             />
           ))}
         </div>
@@ -643,7 +635,7 @@ export function PolicyTemplates({
           one select away: All markets.
         </Notice>
       ) : visible.length === 0 ? (
-        <div className="rounded-xl border border-border bg-card shadow-sm">
+        <div className="rounded-lg border border-border bg-card shadow-sm">
           <EmptyState
             title="No templates match these filters."
             action={
@@ -735,11 +727,13 @@ function TemplateCard({
       aria-current={previewing ? "true" : undefined}
       onClick={disabled ? undefined : onOpen}
       className={cn(
-        "flex min-w-0 flex-col gap-2.5 rounded-xl border bg-card p-[18px] shadow-sm transition-colors",
+        "flex min-w-0 flex-col gap-2.5 rounded-lg border p-[18px] shadow-sm transition-colors",
         disabled ? "opacity-60" : "cursor-pointer hover:border-input",
+        // Selected as DESIGN-SYSTEM §5: a teal border, a 1 px ring with a
+        // 5 px halo, and a faint teal fill.
         previewing
-          ? "border-primary shadow-[0_0_0_1px_var(--primary)]"
-          : "border-border",
+          ? "border-primary bg-[color-mix(in_srgb,var(--primary)_5%,var(--card))] shadow-[0_0_0_1px_var(--primary),0_0_0_5px_color-mix(in_srgb,var(--primary)_12%,transparent)]"
+          : "border-border bg-card",
       )}
     >
       <div className="flex items-start gap-3">
@@ -753,7 +747,7 @@ function TemplateCard({
           <LayoutTemplate />
         </span>
         <div className="min-w-0">
-          <h3 className="m-0 text-[14.5px] font-semibold leading-snug">
+          <h3 className="m-0 text-[14.5px] leading-[1.35] font-semibold">
             {tpl.title}
           </h3>
           {previewing ? (
@@ -791,7 +785,7 @@ function TemplateCard({
             : "border-border",
         )}
       >
-        <span className="min-w-0 flex-1 text-xs leading-snug text-foreground-secondary">
+        <span className="min-w-0 flex-1 text-[12.5px] leading-normal text-muted-foreground">
           Opens in the editor, in Simulate — then it is yours to change.
         </span>
         <Hint text="Shows the rules and message without creating anything.">
@@ -799,6 +793,7 @@ function TemplateCard({
             type="button"
             variant="ghost"
             size="sm"
+            className="h-[30px] bg-[color-mix(in_srgb,var(--primary)_9%,transparent)] px-2.5 text-[13px] text-link hover:bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] hover:text-link"
             onClick={(e) => {
               e.stopPropagation();
               onPreview();
@@ -813,6 +808,7 @@ function TemplateCard({
             type="button"
             intent="neutral"
             size="sm"
+            className="h-[30px] px-2.5 text-[13px]"
             aria-label={`${tpl.title}: ${verdictBadge(tpl.verdict)}`}
             onClick={(e) => {
               e.stopPropagation();
