@@ -121,6 +121,15 @@ describe("Devices table (L3)", () => {
     }
   });
 
+  it("scrolls sideways when every column is shown, so Agent, Bundle and Enrolled stay reachable", async () => {
+    renderPage();
+    const host = await screen.findByRole("button", { name: "ACME-BLR-002" });
+    const wrap = host.closest(".table-wrap")!;
+    const cls = wrap.className.split(/\s+/);
+    expect(cls).toContain("overflow-x-auto");
+    expect(cls).not.toContain("overflow-hidden");
+  });
+
   it("puts what no extension means in a tooltip, not a second line", async () => {
     renderPage();
     const chip = await screen.findByText("no extension");
