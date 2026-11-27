@@ -119,7 +119,7 @@ export function ChangeApprovals({
       value: pendingRows.length,
       label:
         pendingRows.length > 0
-          ? `waiting${mineCount > 0 ? ` · ${mineCount} is${mineCount === 1 ? "" : " yours"}` : ""}`
+          ? `waiting${mineCount > 0 ? ` · ${mineCount} ${mineCount === 1 ? "is" : "are"} yours` : ""}`
           : "waiting",
       hint: "Changes that still need a second, different person to decide. Yours are marked.",
     },
@@ -347,7 +347,7 @@ export function ChangeApprovals({
                 </div>
               ) : all.error ? (
                 <div className="rounded-lg border border-border bg-card shadow-sm">
-                  <ErrorState what="change approvals" onRetry={all.reload} />
+                  <ErrorState what="change approvals" hint={all.error} onRetry={all.reload} />
                 </div>
               ) : pendingRows.length === 0 ? (
                 <div className="rounded-lg border border-border bg-card shadow-sm">
@@ -386,9 +386,14 @@ export function ChangeApprovals({
                   History
                 </h2>
                 <span className="text-[12.5px] text-muted-foreground">
-                  {in30d.length ? "Last 30 days shown" : "All decisions"}
+                  All decisions
                 </span>
               </div>
+              {all.error && !all.data ? (
+                <div className="rounded-lg border border-border bg-card shadow-sm">
+                  <ErrorState what="change approvals" hint={all.error} onRetry={all.reload} />
+                </div>
+              ) : (
               <DataTable
                 columns={decidedColumns}
                 data={decidedRows}
@@ -397,12 +402,12 @@ export function ChangeApprovals({
                 error={all.error ? "change approvals" : undefined}
                 onRetry={all.reload}
                 totalRows={decidedRows.length}
-                pageSizes={[10, 25, 50]}
-                defaultPageSize={10}
+                paginate={false}
                 emptyTitle="Nothing has been decided yet."
                 emptyHint="Approved and rejected changes land here once someone weighs in."
                 ariaLive="decided change approvals"
               />
+              )}
             </section>
           )}
         </div>
@@ -495,9 +500,17 @@ function PendingCard({
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {mine ? (
-            <StatusChip tone="neutral" dot>
-              Yours
-            </StatusChip>
+            <>
+              <StatusChip tone="neutral" dot>
+                Yours
+              </StatusChip>
+              <InfoTooltip text="Cancels your request; nothing changes, and the cancellation is recorded in the Audit log.">
+                <Button type="button" variant="outline" size="sm" intent="undo" onClick={onCancel}>
+                  <Undo2 aria-hidden="true" />
+                  Cancel request
+                </Button>
+              </InfoTooltip>
+            </>
           ) : actionable ? (
             <StatusChip tone="warning" dot>
               Waiting on you
@@ -539,18 +552,16 @@ function PendingCard({
                 />
               </div>
             ) : null}
-            {decidable ? (
-              mine ? (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[12.5px] text-muted-foreground">
-                    A second, different person must decide this; you can still withdraw it.
-                  </span>
-                  <Button type="button" variant="outline" size="sm" intent="undo" onClick={onCancel}>
-                    <Undo2 aria-hidden="true" />
-                    Withdraw
-                  </Button>
-                </div>
-              ) : (
+            {mine ? (
+              <p className="text-[12.5px] text-muted-foreground">
+                Your own request: a second, different person must decide it. You can
+                cancel it above.
+              </p>
+            ) : !actionable ? (
+              <p className="text-[12.5px] text-muted-foreground">
+                Only a decider who is not the requester can act.
+              </p>
+            ) : decidable ? (
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   <InfoTooltip
                     text={
@@ -589,13 +600,12 @@ function PendingCard({
                     </Button>
                   </InfoTooltip>
                 </div>
-              )
-            ) : !decidable ? (
+            ) : (
               <p className="text-[13px] text-foreground-secondary">
                 This request expired; ask {a.requested_by_email || "the requester"} to propose it
                 again.
               </p>
-            ) : null}
+            )}
           </div>
         </div>
       ) : null}
@@ -789,7 +799,7 @@ function SettingsCard({
       <section className="rounded-lg border border-border bg-card shadow-sm" aria-label="What needs approval">
         <h3 className="px-4 pt-4 text-[13px] font-semibold">What needs approval</h3>
         <div className="p-2">
-          <ErrorState what="approval settings" onRetry={settings.reload} />
+          <ErrorState what="approval settings" hint={settings.error} onRetry={settings.reload} />
         </div>
       </section>
     );
@@ -803,7 +813,8 @@ function SettingsCard({
     >
       <h3 className="text-[13px] font-semibold">What needs approval</h3>
       <p className="mt-0.5 text-[12.5px] text-muted-foreground">
-        Owners and admins can change this, and that change needs approval too.
+        Owners and admins can change this; the change applies at once, and only an
+        owner can switch a two-person approval off.
       </p>
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
       {s?.warnings["enforcement.disable"] ? (
@@ -830,14 +841,34 @@ function SettingsCard({
                       : "Applies directly; no approval."}
                 </div>
               </div>
-              <Switch
-                checked={mode === "two_person"}
-                onCheckedChange={(v) =>
-                  void setMode(action, v ? "two_person" : "direct")
-                }
-                aria-label={`${ACTION_LABEL[action]}: two-person approval`}
-                disabled={!canConfigure || (mode === "two_person" && !isOwner)}
-              />
+              {(() => {
+                const ownerOnly = canConfigure && mode === "two_person" && !isOwner;
+                const sw = (
+                  <Switch
+                    checked={mode === "two_person"}
+                    onCheckedChange={(v) =>
+                      void setMode(action, v ? "two_person" : "direct")
+                    }
+                    aria-label={`${ACTION_LABEL[action]}: two-person approval`}
+                    disabled={!canConfigure || (mode === "two_person" && !isOwner)}
+                  />
+                );
+                // A disabled switch takes no hover, so the wrapper carries
+                // the reason.
+                return ownerOnly ? (
+                  <InfoTooltip text="Only an owner can switch a two-person approval off.">
+                    <span
+                      className="inline-flex"
+                      tabIndex={0}
+                      title="Only an owner can switch a two-person approval off."
+                    >
+                      {sw}
+                    </span>
+                  </InfoTooltip>
+                ) : (
+                  sw
+                );
+              })()}
             </div>
           );
         })}
