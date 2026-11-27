@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Boxes, FolderCheck, Layers3, Package } from "lucide-react";
+import { Boxes, FolderCheck, Layers3, Package, Search } from "lucide-react";
 import { motion } from "motion/react";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import { api, type SoftwareRow } from "../lib/api";
-import { relativeTime } from "../lib/format";
+import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import {
   StaggerChildVariants,
@@ -14,8 +14,10 @@ import { PageHeader } from "../components/PageHeader";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { DataTable } from "../components/DataTable";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { ErrorState } from "../components/ErrorState";
 import { IconTile } from "@/components/ui/icon-tile";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 /**
  * Fleet visibility's first slice: what is actually installed, and on which
@@ -45,7 +47,12 @@ interface AppAgg {
   versions: { version: string; count: number }[];
   deviceCount: number;
   /** The rows under the app (the expanded row's device list). */
-  devices: { hostname: string; version: string; first_seen: string }[];
+  devices: {
+    hostname: string;
+    version: string;
+    first_seen: string;
+    last_seen: string;
+  }[];
 }
 
 /** Group the agent's per-device rows by app, memoised per fetch. */
@@ -75,6 +82,7 @@ function aggregateApps(rows: SoftwareRow[]): AppAgg[] {
       hostname: r.hostname || r.device_id,
       version,
       first_seen: r.first_seen,
+      last_seen: r.last_seen,
     });
   }
   // Most devices first: the question the page answers is "who has this".
@@ -213,6 +221,25 @@ export function Software({
         },
       },
       {
+        // Every device that has the app, on screen without opening a menu,
+        // as the pre-revamp table listed every device row.
+        id: "where",
+        meta: { label: "Installed on" },
+        header: "Installed on",
+        cell: ({ row }) => {
+          const app = row.original as AppAgg;
+          return (
+            <div
+              className="min-w-[260px] py-1"
+              role="region"
+              aria-label={`Devices with ${app.name}`}
+            >
+              <AppDevices app={app} />
+            </div>
+          );
+        },
+      },
+      {
         id: "devices",
         meta: { label: "Devices" },
         header: "Devices",
@@ -274,50 +301,56 @@ export function Software({
       </motion.div>
 
       <motion.div variants={StaggerChildVariants} className="min-w-0">
-        <DataTable
-          columns={columns}
-          data={apps}
-          getRowId={(r) => r.key}
-          search={{
-            value: query,
-            placeholder: "Filter apps or publishers…",
-            onSearch: setQuery,
-          }}
-          // The server caps the list at 500; one page of 500 keeps every
-          // row on screen, the way the page worked before.
-          pageSizes={[500]}
-          defaultPageSize={500}
-          loading={loading}
-          error={software.error ? "software" : undefined}
-          onRetry={software.reload}
-          emptyTitle={empty?.title}
-          emptyHint={empty?.hint}
-          rowActions={(app) => (
-            <div
-              className="max-h-64 overflow-auto p-3"
-              role="region"
-              aria-label={`Devices with ${app.name}`}
-            >
-              {(app as AppAgg).devices.map((d, i) => (
-                <div
-                  key={i}
-                  className="flex items-baseline gap-2 py-0.5 text-[13px]"
-                >
-                  <Link to={`/devices?q=${encodeURIComponent(d.hostname)}`}>
-                    {d.hostname}
-                  </Link>
-                  <span className="font-mono text-[12px] text-foreground-secondary">
-                    {d.version}
-                  </span>
-                  <span className="ml-auto text-[12px] text-foreground-secondary">
-                    first seen {relativeTime(d.first_seen)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-          renderRowCard={(app) => <SoftwareRowCard app={app as AppAgg} />}
-        />
+        {/* The name search sits above the table rather than in its toolbar:
+            it keeps its own accessible name, and stays usable while a load
+            error stands in for the list (the server matches names only). */}
+        <div className="mb-3 relative w-full max-w-xs">
+          <Search
+            size={14}
+            aria-hidden="true"
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={'Search by name, e.g. "chrome"'}
+            aria-label="Search installed software by name"
+            className="h-9 pl-8"
+          />
+        </div>
+        {software.error ? (
+          <div className="rounded-lg border border-border bg-card shadow-sm">
+            <ErrorState
+              what="software"
+              onRetry={software.reload}
+              hint={software.error}
+            />
+          </div>
+        ) : (
+          <DataTable
+            columns={columns}
+            data={apps}
+            getRowId={(r) => r.key}
+            viewMenu={false}
+            // Every row on screen, the way the page worked before; the
+            // server caps the list at 500.
+            paginate={false}
+            loading={loading}
+            emptyTitle={empty?.title}
+            emptyHint={empty?.hint}
+            rowActions={(app) => (
+              <div
+                className="max-h-64 overflow-auto p-3"
+                role="region"
+                aria-label={`Devices with ${app.name}`}
+              >
+                <AppDevices app={app as AppAgg} />
+              </div>
+            )}
+            renderRowCard={(app) => <SoftwareRowCard app={app as AppAgg} />}
+          />
+        )}
       </motion.div>
 
       <motion.div variants={StaggerChildVariants}>
@@ -349,6 +382,39 @@ function SoftwareRowCard({ app }: { app: AppAgg }) {
       <div className="font-mono text-xs text-foreground-secondary tabular-nums">
         {app.versions.map((v) => v.version).join(" · ")}
       </div>
+      {/* Which devices have it: every device row, as the pre-revamp table
+          listed them, so a phone answers "who has this installed" too. */}
+      <div
+        className="mt-1 border-t border-border/60 pt-1"
+        role="region"
+        aria-label={`Devices with ${app.name}`}
+      >
+        <AppDevices app={app} />
+      </div>
     </div>
+  );
+}
+
+/** The devices that carry an app: host, version, first and last seen. */
+function AppDevices({ app }: { app: AppAgg }) {
+  return (
+    <ul className="m-0 list-none p-0">
+      {app.devices.map((d, i) => (
+        <li key={i} className="py-1 text-[13px]" data-testid="software-device">
+          <Link to={`/devices?q=${encodeURIComponent(d.hostname)}`}>
+            {d.hostname}
+          </Link>
+          <div className="flex flex-wrap gap-x-2 text-[12px] text-foreground-secondary">
+            <span className="font-mono">{d.version}</span>
+            <span title={absoluteTime(d.first_seen)}>
+              first seen {relativeTime(d.first_seen)}
+            </span>
+            <span title={absoluteTime(d.last_seen)}>
+              last seen {relativeTime(d.last_seen)}
+            </span>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -212,3 +212,16 @@ describe("Quarantine in the row (D-2)", () => {
     ).toBeGreaterThan(0);
   });
 });
+
+describe("Header stat band", () => {
+  it("shows only figures this page loads: devices not seen in 60 days, no invented protected or patch counts", async () => {
+    renderPage();
+    const band = await screen.findByTestId("devices-stat-band");
+    expect(band.textContent).toContain("not seen in 60 d");
+    expect(band.textContent).not.toMatch(/protected/i);
+    expect(band.textContent).not.toMatch(/patch/i);
+    // The coverage read is still out in this test, so its cell is left out
+    // rather than shown as 0.
+    expect(band.textContent).not.toContain("coverage gaps");
+  });
+});
