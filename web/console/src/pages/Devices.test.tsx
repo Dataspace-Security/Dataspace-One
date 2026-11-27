@@ -113,10 +113,10 @@ describe("Devices table (L3)", () => {
         "macOS 14",
       ),
     ).toBeTruthy();
-    // Under 1280 px Detection and Rollout ring go; the drawer has both.
-    for (const name of ["Detection", "Rollout ring"]) {
+    // In a narrow table Detection and the ring go; the drawer has both.
+    for (const name of ["Detection", "Ring"]) {
       expect(screen.getByRole("columnheader", { name }).className).toContain(
-        "max-[1280px]:hidden",
+        "@max-[52rem]:hidden",
       );
     }
   });
