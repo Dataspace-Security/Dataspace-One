@@ -408,3 +408,33 @@ describe("Add devices: many devices and the token list", () => {
     expect(await screen.findByText("One device · Windows")).toBeTruthy();
   });
 });
+
+describe("Add devices: header stat band", () => {
+  it("counts usable tokens and says what this server serves, and reads no device list on arrival", async () => {
+    m.enrollmentTokens!.mockResolvedValue([
+      token({ id: "a", label: "A", usable: true }),
+      token({ id: "b", label: "B", usable: true, max_uses: 1 }),
+      token({ id: "c", label: "C", usable: false, revoked_at: "2026-01-01T00:00:00Z" }),
+    ]);
+    renderPage();
+    const band = await screen.findByTestId("add-devices-stat-band");
+    await waitFor(() =>
+      expect(within(band).getByText("active tokens")).toBeTruthy(),
+    );
+    await waitFor(() =>
+      expect(within(band).getByText("Windows, macOS, Linux ready")).toBeTruthy(),
+    );
+    expect(within(band).getByText("3 OS")).toBeTruthy();
+    expect(within(band).getByText("On")).toBeTruthy();
+    expect(within(band).getByText("agent downloads from this server")).toBeTruthy();
+    expect(m.devices).not.toHaveBeenCalled();
+  });
+
+  it("says Off, not a locked button, when this server serves no agent", async () => {
+    m.authMethods!.mockResolvedValue({ agent_distribution_enabled: false });
+    renderPage();
+    const band = await screen.findByTestId("add-devices-stat-band");
+    await waitFor(() => expect(within(band).getByText("Off")).toBeTruthy());
+    expect(within(band).queryByText(/OS$/)).toBeNull();
+  });
+});
