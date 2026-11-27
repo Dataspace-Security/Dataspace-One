@@ -182,3 +182,57 @@ describe("SAML and passkey sign-in", () => {
     ).toBeTruthy();
   });
 });
+
+describe("the sign-in page's brand panel and tabs", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  // The revamp's marketing panel dropped the three facts the page always
+  // led with; they are product facts (fail-open agent, EDM detectors) and
+  // stay.
+  it("keeps the channel, detector and fail-mode facts", async () => {
+    mocked.authMethods.mockResolvedValue({
+      oidc: true,
+      email_otp: true,
+      dev_token: false,
+    });
+    render(
+      <MemoryRouter>
+        <Login onSignedIn={() => {}} />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("tablist", { name: "How to sign in" });
+    for (const text of [
+      "USB · Web · AI",
+      "Aadhaar · PAN · EDM",
+      "Indian identifier set + exact match",
+      "Open by design",
+      "the agent never strands a user",
+    ]) {
+      expect(screen.getByText(text)).toBeTruthy();
+    }
+  });
+
+  it("marks the chosen method's tab selected and switches on click", async () => {
+    mocked.authMethods.mockResolvedValue({
+      oidc: true,
+      email_otp: true,
+      dev_token: true,
+    });
+    render(
+      <MemoryRouter>
+        <Login onSignedIn={() => {}} />
+      </MemoryRouter>,
+    );
+    const sso = await screen.findByRole("tab", { name: /Single sign-on/ });
+    expect(sso.getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("tab", { name: /Email code/ }));
+    expect(
+      screen.getByRole("tab", { name: /Email code/ }).getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(screen.getByLabelText("Email")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Access token/ })).toBeTruthy();
+  });
+});
