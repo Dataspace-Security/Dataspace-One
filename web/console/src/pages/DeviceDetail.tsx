@@ -1012,7 +1012,8 @@ function MoreMenu({
           </Button>
         </DropdownMenuTrigger>
       </InfoTooltip>
-      <DropdownMenuContent align="end" className="w-60">
+      {/* Kept 8 px off the screen's edge on a phone. */}
+      <DropdownMenuContent align="end" collisionPadding={8} className="w-60">
         {items.map((item) => (
           <MenuItem key={item.id} item={item} onAction={onAction} />
         ))}

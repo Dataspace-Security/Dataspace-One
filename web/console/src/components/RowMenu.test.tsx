@@ -28,7 +28,7 @@ function layout(left: number, right: number, vw: number) {
   );
 }
 
-function menu() {
+function menu(onAction: (id: string) => void = () => {}) {
   render(
     <TooltipProvider>
       <table>
@@ -40,7 +40,7 @@ function menu() {
                 { id: "query", label: "Query" },
                 { id: "retire", label: "Retire", danger: true, dividerBefore: true },
               ]}
-              onAction={() => {}}
+              onAction={onAction}
             />
           </tr>
         </tbody>
@@ -70,5 +70,57 @@ describe("RowMenu placement", () => {
   it("stays 8 px inside the screen however close to the edge the trigger is", () => {
     layout(2, 30, 390);
     expect(menu().style.left).toBe("8px");
+  });
+});
+
+describe("RowMenu layering", () => {
+  it("draws the menu at the end of the page, outside the sticky actions cell", () => {
+    layout(1350, 1382, 1440);
+    const m = menu();
+    expect(m.closest("td")).toBeNull();
+    expect(m.parentElement).toBe(document.body);
+  });
+
+  it("an item still acts when clicked, the press not counted as outside", () => {
+    layout(1350, 1382, 1440);
+    const onAction = vi.fn();
+    const m = menu(onAction);
+    const query = screen.getByRole("menuitem", { name: "Query" });
+    fireEvent.mouseDown(query);
+    expect(screen.getByRole("menu")).toBe(m);
+    fireEvent.click(query);
+    expect(onAction).toHaveBeenCalledWith("query");
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("a press elsewhere closes it", () => {
+    layout(1350, 1382, 1440);
+    menu();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("Tab hands focus back to the row's trigger as it closes", () => {
+    layout(1350, 1382, 1440);
+    menu();
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: "Query" }), {
+      key: "Tab",
+    });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Actions for ACME-BLR-002" }),
+    );
+  });
+
+  it("Escape closes it and returns to the trigger", () => {
+    layout(1350, 1382, 1440);
+    menu();
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: "Query" }), {
+      key: "Escape",
+    });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Actions for ACME-BLR-002" }),
+    );
   });
 });
