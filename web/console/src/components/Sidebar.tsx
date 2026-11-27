@@ -38,6 +38,7 @@ import { WorkspaceMark } from "../pages/Workspaces";
 import { phoneTabsFor } from "../lib/responsive";
 import {
   activeRowFor,
+  SIDEBAR_LABELS,
   columnMode,
   isSheetBand,
   useShellBand,
@@ -272,7 +273,7 @@ function homeItemFor(role: string, ctx: NavContext): GroupItem | undefined {
     .find((s) => s.id === "home");
   const it = home?.items.find((i) => i.to === "/");
   if (!it || itemState(it, ctx) === "hidden") return undefined;
-  return { to: it.to, label: it.title ?? it.label, icon: it.icon };
+  return { to: it.to, label: SIDEBAR_LABELS[it.to] ?? it.title ?? it.label, icon: it.icon };
 }
 
 function navGroupsFor(role: string, ctx: NavContext): GroupItem[][] {
@@ -286,7 +287,7 @@ function navGroupsFor(role: string, ctx: NavContext): GroupItem[][] {
       const count = COUNT_KEYS[it.to];
       byKey.set(it.to, {
         to: it.to,
-        label: it.title ?? it.label,
+        label: SIDEBAR_LABELS[it.to] ?? it.title ?? it.label,
         icon: it.icon,
         locked: state === "locked" ? it.locked : undefined,
         countKey: count?.key,

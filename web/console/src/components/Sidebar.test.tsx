@@ -108,14 +108,18 @@ describe("activeRowFor", () => {
 });
 
 describe("Sidebar", () => {
-  it("lists Home and lights exactly one row, the current page", () => {
+  it("lists Overview (Home) and lights exactly one row, the current page", () => {
     renderAt("/events");
     const nav = screen.getByRole("navigation", { name: "Sections" });
-    const home = within(nav).getByRole("link", { name: "Home" });
+    // The mockup's labels: Overview, Events, Requests.
+    const home = within(nav).getByRole("link", { name: "Overview" });
     expect(home.getAttribute("href")).toBe("/");
     const current = nav.querySelectorAll('[aria-current="page"]');
     expect(current.length).toBe(1);
-    expect(current[0]!.textContent).toContain("All events");
+    expect(current[0]!.textContent).toContain("Events");
+    expect(within(nav).getByRole("link", { name: "Requests" }).getAttribute("href")).toBe(
+      "/approvals",
+    );
   });
 
   it("lights Home on the home page", () => {
