@@ -1,4 +1,18 @@
 import { Fragment, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Activity,
+  Ban,
+  Calendar,
+  ChevronDown,
+  ChevronRight,
+  CirclePlus,
+  Info,
+  RefreshCw,
+  Search,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import {
   DESTINATION_KINDS,
   EVENT_CHANNELS,
@@ -12,6 +26,7 @@ import {
 import { AllowDeviceLink } from "../components/AllowDevice";
 import {
   absoluteTime,
+  channelColor,
   channelLabel,
   describeMatches,
   estateSummary,
@@ -23,19 +38,24 @@ import { useAsync } from "../lib/useAsync";
 import { EmployeeReportNote } from "../components/EmployeeReport";
 import { useLayout } from "../lib/useMediaQuery";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Chip,
   Destination,
-  EmptyState,
   LoadError,
-  Loading,
   Notice,
-  PageHead,
   RiskBadge,
-  ChannelTag,
 } from "../components/ui";
 import { UnverifiedMailbox } from "../components/UnverifiedMailbox";
+import { PageHeader } from "../components/PageHeader";
+import { EmptyState } from "../components/EmptyState";
+import { ErrorState } from "../components/ErrorState";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { ChannelChip } from "../components/ChannelIcon";
+import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
+import { CHIP_TINT, STATUS_TONE_CLASS, type StatusTone } from "@/components/ui/status-chip";
+import { cn } from "@/lib/utils";
 
 const PAGE = 100;
 /** The window the page opens on. It is not a filter somebody applied, so it
@@ -55,6 +75,8 @@ const WINDOWS: { label: string; short: string; hours: number }[] = [
   { label: "All time", short: "All time", hours: 0 },
 ];
 
+const CARD = "rounded-lg border border-border bg-card shadow-sm";
+
 export function Events({
   session,
   onUnauthenticated,
@@ -71,7 +93,7 @@ export function Events({
   const [extraPages, setExtraPages] = useState<EventRow[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | undefined>();
-  // On a phone the filter rail becomes two rows of chips and the risk
+  // On a phone the filter bar becomes two rows of chips and the risk
   // derivation folds behind a "Why" disclosure (see PhoneFilters below and
   // the Risk cell). Both are DOM differences, so they come from the viewport
   // rather than from CSS hiding one of two copies.
@@ -132,262 +154,521 @@ export function Events({
   const [exhausted, setExhausted] = useState(false);
   useEffect(() => setExhausted(false), [key]);
 
-  if (events.loading && !events.data) return <Loading />;
+  const header = (
+    <PageHeader
+      title="Events"
+      description={
+        <>
+          Everything agents reported. In normal operation file contents stay
+          on the endpoint — only detector counts and metadata are sent.{" "}
+          <InfoTooltip text="A file retrieval or remote session, when an administrator turns one on, is a separate, logged exception.">
+            <button
+              type="button"
+              aria-label="About file retrievals and remote sessions"
+              className="inline-flex translate-y-0.5 items-center text-muted-foreground hover:text-foreground"
+            >
+              <Info size={14} aria-hidden="true" />
+            </button>
+          </InfoTooltip>
+        </>
+      }
+      actions={
+        <InfoTooltip text="Load the newest events now. The list also refreshes every 20 seconds until you load more.">
+          <Button
+            type="button"
+            variant="outline"
+            intent="refresh"
+            onClick={events.reload}
+          >
+            <RefreshCw aria-hidden="true" />
+            Refresh
+          </Button>
+        </InfoTooltip>
+      }
+    />
+  );
+
+  if (events.loading && !events.data)
+    return (
+      <div className="flex flex-col gap-4">
+        {header}
+        <BlockSkeleton size="sm" rows={1} />
+        <BlockSkeleton label="Loading events" rows={8} />
+      </div>
+    );
   if (events.error && !events.data)
     return (
-      <>
-        <PageHead title="Events" />
-        <LoadError message={events.error} onRetry={events.reload} />
-      </>
+      <div className="flex flex-col gap-4">
+        {header}
+        <div className={CARD}>
+          <ErrorState what="events" hint={events.error} onRetry={events.reload} />
+        </div>
+      </div>
     );
 
   const rows = [...(events.data?.events ?? []), ...extraPages];
   const filtered = Object.values(filters).some(Boolean) || windowHours > 0;
   const more = !exhausted && Boolean(lastCursor(events.data, extraPages));
+  const active =
+    Object.values(filters).filter(Boolean).length +
+    (windowHours > 0 && windowHours !== DEFAULT_WINDOW_HOURS ? 1 : 0);
+  const resetAll = () => {
+    setFilters({});
+    setPathDraft("");
+    // Back to the page's own window, not to "All time": "clear" widened the
+    // search to everything while looking like a reset.
+    setWindowHours(DEFAULT_WINDOW_HOURS);
+  };
 
   return (
-    <>
+    <div className="flex flex-col gap-4">
       {events.error ? (
         <LoadError message={events.error} onRetry={events.reload} stale />
       ) : null}
-      <PageHead
-        title="Events"
-        subtitle="Everything agents reported. In normal operation file contents stay on the endpoint — only detector counts and metadata are sent; a file retrieval or remote session, when an administrator turns one on, is a separate, logged exception."
-        actions={
-          <button
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-            onClick={events.reload}
-          >
-            Refresh
-          </button>
-        }
-      />
+      {header}
 
-      <div className="rail-layout">
-        {phone ? (
-          <PhoneFilters
+      <ShownBand rows={rows} more={more} />
+
+      {phone ? (
+        <PhoneFilters
+          filters={filters}
+          onChange={setFilters}
+          windowHours={windowHours}
+          onWindowChange={setWindowHours}
+          showing={rows.length}
+          more={more}
+          active={active}
+          onReset={resetAll}
+        />
+      ) : (
+        <>
+          <Toolbar
             filters={filters}
             onChange={setFilters}
+            pathDraft={pathDraft}
             onPathChange={setPathDraft}
             windowHours={windowHours}
             onWindowChange={setWindowHours}
-            showing={rows.length}
-            more={more}
+            active={active}
+            onReset={resetAll}
+          />
+          <RemovableEstate
+            activeVID={filters.destination_vid}
+            onPickVendor={(vid) =>
+              setFilters((f) => ({
+                ...f,
+                destination_vid: f.destination_vid === vid ? undefined : vid,
+                // Vendor and kind are two ways of asking the same narrower
+                // question, and leaving a stale kind alongside a vendor is how a
+                // filter returns nothing and looks like an empty estate.
+                destination_kind: undefined,
+              }))
+            }
+          />
+        </>
+      )}
+
+      <div className={cn(CARD, "overflow-hidden rounded-[14px]")}>
+        {rows.length === 0 ? (
+          <EmptyState
+            title={
+              filtered
+                ? // "No events" and "no events matching this" are different
+                  // sentences, and telling an analyst the first when the
+                  // second is true is how they conclude nothing happened.
+                  "No events match these filters. Widen the time window or clear a filter."
+                : "No events yet. Enrol an agent and it will start reporting."
+            }
           />
         ) : (
-          <aside className="filter-rail" aria-label="Event filters">
-            <Filters
-              filters={filters}
-              onChange={setFilters}
-              pathDraft={pathDraft}
-              onPathChange={setPathDraft}
-              windowHours={windowHours}
-              onWindowChange={setWindowHours}
-              showing={rows.length}
-              more={more}
-            />
-
-            <RemovableEstate
-              activeVID={filters.destination_vid}
-              onPickVendor={(vid) =>
-                setFilters((f) => ({
-                  ...f,
-                  destination_vid: f.destination_vid === vid ? undefined : vid,
-                  // Vendor and kind are two ways of asking the same narrower
-                  // question, and leaving a stale kind alongside a vendor is how a
-                  // filter returns nothing and looks like an empty estate.
-                  destination_kind: undefined,
-                }))
-              }
-            />
-          </aside>
-        )}
-
-        <div className="rail-main">
-          {moreError ? <Notice>{moreError}</Notice> : null}
-
-          <div className="table-wrap">
-            {rows.length === 0 ? (
-              <EmptyState>
-                {filtered
-                  ? // "No events" and "no events matching this" are different
-                    // sentences, and telling an analyst the first when the second is
-                    // true is how they conclude nothing happened.
-                    "No events match these filters. Widen the time window or clear a filter."
-                  : "No events yet. Enrol an agent and it will start reporting."}
-              </EmptyState>
-            ) : (
-              <table className="table-cards events-table">
-                <thead>
-                  <tr>
-                    <th>When</th>
-                    <th>Channel</th>
-                    <th className="events-object">Object</th>
-                    <th>Destination</th>
-                    <th>Label</th>
-                    <th>Detected</th>
-                    <th>Verdict</th>
-                    <th>Risk</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((event) => (
-                    <Fragment key={event.id}>
-                      <tr
-                        className={whyRow(event, phone) ? "has-why" : undefined}
-                      >
+          <div className="overflow-x-auto">
+            <table className="table-cards events-table w-full border-collapse text-sm">
+              <thead>
+                <tr className="bg-head">
+                  <Th>When</Th>
+                  <Th>Channel</Th>
+                  <Th className="events-object">What</Th>
+                  <Th className="min-w-[150px]">Where to</Th>
+                  <Th>Label</Th>
+                  <Th>Found</Th>
+                  <Th>Outcome</Th>
+                  <Th>Risk</Th>
+                  <Th>Device</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((event) => (
+                  <Fragment key={event.id}>
+                    <EventLine
+                      event={event}
+                      phone={phone}
+                      session={session}
+                      onSelectDevice={(q) =>
+                        setFilters((f) => ({
+                          ...f,
+                          destination_vid: q.vid,
+                          destination_detail: q.detail,
+                        }))
+                      }
+                    />
+                    {whyRow(event, phone) ? (
+                      // The derivation on a line of its own, the full width
+                      // of the table. Inside the Risk cell it had the last
+                      // column's ~130px to wrap in: eight lines, and every
+                      // row as tall as five.
+                      <tr className="event-why">
                         <td
-                          data-label="When"
-                          className="muted"
-                          title={absoluteTime(event.occurred_at)}
+                          colSpan={9}
+                          className="border-b border-border/60 px-3 pt-0 pb-3"
                         >
-                          {relativeTime(event.occurred_at)}
-                        </td>
-                        <td
-                          data-label="Channel"
-                          className="muted"
-                          title={event.channel}
-                        >
-                          <ChannelTag channel={event.channel} />
-                        </td>
-                        <td data-label="Object" data-wide>
-                          <span className="path" title={event.object_path}>
-                            {shortPath(event.object_path) || "—"}
-                          </span>
-                          <UnverifiedMailbox
-                            mailbox={event.unverified_mailbox}
+                          <RiskFactors
+                            factors={event.risk_factors}
+                            lead={`Why ${event.risk_score}`}
                           />
-                        </td>
-                        <td data-label="Destination" className="muted">
-                          <Destination
-                            event={event}
-                            onSelectDevice={(q) =>
-                              setFilters((f) => ({
-                                ...f,
-                                destination_vid: q.vid,
-                                destination_detail: q.detail,
-                              }))
-                            }
-                          />
-                          <AllowDeviceLink event={event} session={session} />
-                        </td>
-                        <td data-label="Label">
-                          {event.label || "—"}
-                          {event.user_applied ? (
-                            <div
-                              className="tile-note"
-                              style={{ margin: 0 }}
-                              title="This label came from an operator's own sidecar label (dssonectl label set), not from a detector match or a dataset hit."
-                            >
-                              via label floor
-                            </div>
-                          ) : null}
-                        </td>
-                        <td data-label="Detected" data-wide className="muted">
-                          {describeMatches(event.matches) || "—"}
-                          {event.datasets && event.datasets.length > 0 ? (
-                            <div
-                              className="tile-note attention"
-                              style={{ margin: 0 }}
-                            >
-                              {exactSummary(event.datasets)}
-                            </div>
-                          ) : null}
-                          {event.fingerprints &&
-                          event.fingerprints.length > 0 ? (
-                            <div
-                              className="tile-note attention"
-                              style={{ margin: 0 }}
-                            >
-                              {fingerprintSummary(event.fingerprints)}
-                            </div>
-                          ) : null}
-                        </td>
-                        <td data-label="Verdict">
-                          {event.verdict}
-                          {event.enforced ? "" : " (monitored)"}
-                          {event.redacted || event.sanitized ? (
-                            <div
-                              className="tile-note"
-                              title={
-                                event.redacted
-                                  ? "The matched spans were masked before this content left the endpoint."
-                                  : "A macro part was stripped from this attachment before it left the endpoint."
-                              }
-                            >
-                              {event.redacted
-                                ? "content redacted"
-                                : "attachment sanitized"}
-                            </div>
-                          ) : null}
-                          <Justification event={event} />
-                          <EmployeeReportNote
-                            report={event.employee_fp_report}
-                          />
-                          <Approval event={event} />
-                        </td>
-                        <td data-label="Risk" data-wide>
-                          {event.risk_score > 0 ? (
-                            <>
-                              <RiskBadge score={event.risk_score} />
-                              {phone ? (
-                                // The derivation stays one tap away on a phone,
-                                // where inline it would double every card's
-                                // height; the score itself is never hidden.
-                                <details className="risk-why">
-                                  <summary>Why {event.risk_score}</summary>
-                                  <WhyList factors={event.risk_factors} />
-                                </details>
-                              ) : null}
-                            </>
-                          ) : (
-                            "—"
-                          )}
                         </td>
                       </tr>
-                      {whyRow(event, phone) ? (
-                        // The derivation on a line of its own, the full width
-                        // of the table. Inside the Risk cell it had the last
-                        // column's ~130px to wrap in: eight lines, and every
-                        // row as tall as five.
-                        <tr className="event-why">
-                          <td colSpan={8}>
-                            <RiskFactors
-                              factors={event.risk_factors}
-                              lead={`Why ${event.risk_score}`}
-                            />
-                          </td>
-                        </tr>
-                      ) : null}
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
-            )}
+                    ) : null}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
           </div>
-
+        )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-[13px] text-foreground-secondary">
+          <span className="tabular-nums" aria-live="polite">
+            Showing {rows.length.toLocaleString()} event
+            {rows.length === 1 ? "" : "s"}
+            {more ? " so far" : ""}
+            {active > 0
+              ? ` · ${active} filter${active === 1 ? "" : "s"} active`
+              : ""}
+          </span>
           {more ? (
-            <p className="load-more">
-              <button
-                className={buttonVariants({ variant: "outline", size: "sm" })}
+            <span className="ml-auto flex flex-wrap items-center gap-3">
+              <span className="text-xs text-muted-foreground">
+                Paged by timestamp, not by offset, so rows arriving while you
+                read cannot shuffle the page under you.
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                intent="neutral"
                 onClick={loadMore}
                 disabled={loadingMore}
               >
                 {loadingMore ? "Loading…" : `Load ${pageSize} more`}
-              </button>{" "}
-              <span className="tile-note">
-                Paged by timestamp, not by offset, so rows arriving while you
-                read cannot shuffle the page under you.
-              </span>
-            </p>
+              </Button>
+            </span>
           ) : null}
         </div>
       </div>
-    </>
+      {moreError ? <Notice>{moreError}</Notice> : null}
+    </div>
   );
 }
 
-/** lastCursor is the occurred_at of the oldest row on screen. */
+function Th({
+  className,
+  children,
+}: {
+  className?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <th
+      scope="col"
+      className={cn(
+        "h-[42px] border-b border-border px-3 py-0 text-left align-middle text-xs font-semibold whitespace-nowrap normal-case tracking-normal text-foreground-secondary",
+        className,
+      )}
+    >
+      {children}
+    </th>
+  );
+}
+
+/**
+ * What the endpoint did, as the outcome chip says it. The verdict is the
+ * policy's word and `enforced` the fact: on a device that only monitors,
+ * every verdict is a "would", never a claim that it happened. The raw
+ * verdict stays in the chip's title.
+ */
+function outcome(e: Pick<EventRow, "verdict" | "enforced">): {
+  label: string;
+  tone: StatusTone;
+} {
+  const done: Record<string, [string, string, StatusTone]> = {
+    block: ["Blocked", "Would block", "danger"],
+    quarantine: ["Quarantined", "Would quarantine", "danger"],
+    warn: ["Warned", "Would warn", "warning"],
+    justify: ["Asked a reason", "Would ask a reason", "info"],
+    approve: ["Asked for approval", "Would ask for approval", "info"],
+    encrypt: ["Encrypted", "Would encrypt", "neutral"],
+    allow: ["Allowed", "Allowed", "neutral"],
+    log: ["Logged", "Logged", "neutral"],
+  };
+  const hit = done[e.verdict];
+  if (!hit) return { label: e.verdict, tone: "neutral" };
+  return { label: e.enforced ? hit[0] : hit[1], tone: hit[2] };
+}
+
+function EventLine({
+  event,
+  phone,
+  session,
+  onSelectDevice,
+}: {
+  event: EventRow;
+  phone: boolean;
+  session?: SessionInfo;
+  onSelectDevice: (q: { vid?: string; detail?: string }) => void;
+}) {
+  const td = cn(
+    "px-3 py-2 align-top",
+    !whyRow(event, phone) && "border-b border-border/60",
+  );
+  const name = event.object_path?.split(/[\\/]/).pop() ?? "";
+  const out = outcome(event);
+  const found = describeMatches(event.matches);
+  return (
+    <tr
+      className={cn(
+        "transition-colors hover:bg-muted/60",
+        whyRow(event, phone) && "has-why",
+      )}
+    >
+      <td
+        data-label="When"
+        className={cn(td, "whitespace-nowrap text-foreground-secondary")}
+        title={absoluteTime(event.occurred_at)}
+      >
+        {relativeTime(event.occurred_at)}
+      </td>
+      <td data-label="Channel" className={td} title={event.channel}>
+        <ChannelChip channel={event.channel} />
+      </td>
+      <td data-label="What" data-wide className={cn(td, "max-w-[300px]")}>
+        {event.object_path ? (
+          <span className="block min-w-0" title={event.object_path}>
+            <b className="block truncate font-semibold text-foreground">
+              {name || shortPath(event.object_path)}
+            </b>
+            <span className="path block truncate text-xs text-muted-foreground">
+              {shortPath(event.object_path)}
+            </span>
+          </span>
+        ) : (
+          "—"
+        )}
+        <UnverifiedMailbox mailbox={event.unverified_mailbox} />
+      </td>
+      <td data-label="Where to" className={cn(td, "text-foreground-secondary")}>
+        <Destination event={event} onSelectDevice={onSelectDevice} />
+        <AllowDeviceLink event={event} session={session} />
+      </td>
+      <td data-label="Label" className={td}>
+        {event.label || "—"}
+        {event.user_applied ? (
+          <div
+            className="mt-0.5 text-xs text-muted-foreground"
+            title="This label came from an operator's own sidecar label (dssonectl label set), not from a detector match or a dataset hit."
+          >
+            via label floor
+          </div>
+        ) : null}
+      </td>
+      <td data-label="Found" data-wide className={td}>
+        {found ? (
+          <span
+            className={cn(
+              CHIP_TINT,
+              "h-auto min-h-[22px] border border-border bg-card py-0.5 whitespace-normal text-foreground",
+            )}
+          >
+            {found}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+        {event.datasets && event.datasets.length > 0 ? (
+          <div className="mt-1 text-xs font-medium text-tone-warning-fg">
+            {exactSummary(event.datasets)}
+          </div>
+        ) : null}
+        {event.fingerprints && event.fingerprints.length > 0 ? (
+          <div className="mt-1 text-xs font-medium text-tone-warning-fg">
+            {fingerprintSummary(event.fingerprints)}
+          </div>
+        ) : null}
+      </td>
+      <td data-label="Outcome" className={td}>
+        <span
+          className={cn(CHIP_TINT, STATUS_TONE_CLASS[out.tone])}
+          title={`${event.verdict}${event.enforced ? "" : " (monitored)"}`}
+        >
+          {out.label}
+        </span>
+        {event.redacted || event.sanitized ? (
+          <div
+            className="mt-1 text-xs text-muted-foreground"
+            title={
+              event.redacted
+                ? "The matched spans were masked before this content left the endpoint."
+                : "A macro part was stripped from this attachment before it left the endpoint."
+            }
+          >
+            {event.redacted ? "content redacted" : "attachment sanitized"}
+          </div>
+        ) : null}
+        <Justification event={event} />
+        <EmployeeReportNote report={event.employee_fp_report} />
+        <Approval event={event} />
+      </td>
+      <td data-label="Risk" data-wide className={td}>
+        {event.risk_score > 0 ? (
+          <>
+            <RiskBadge score={event.risk_score} />
+            {phone ? (
+              // The derivation stays one tap away on a phone, where inline
+              // it would double every card's height; the score itself is
+              // never hidden.
+              <details className="risk-why">
+                <summary>Why {event.risk_score}</summary>
+                <WhyList factors={event.risk_factors} />
+              </details>
+            ) : null}
+          </>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </td>
+      <td data-label="Device" className={td}>
+        <Link
+          to={`/devices?device=${encodeURIComponent(event.device_id)}`}
+          className="mono text-xs text-link hover:underline"
+          title={`Open device ${event.device_id}`}
+        >
+          {event.device_id.slice(0, 8)}
+        </Link>
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * The band over what is on screen: the events loaded for these filters and
+ * window, how many of them a policy blocked (or would have), how many warned
+ * or asked a reason, and their channels. Counted over the loaded rows only,
+ * and labelled so.
+ */
+function ShownBand({ rows, more }: { rows: EventRow[]; more: boolean }) {
+  const blocked = rows.filter(
+    (e) => e.verdict === "block" || e.verdict === "quarantine",
+  ).length;
+  const warned = rows.filter(
+    (e) => e.verdict === "warn" || e.verdict === "justify",
+  ).length;
+  const gaveReason = rows.filter((e) => !!e.justification).length;
+  const byChannel = new Map<string, number>();
+  for (const e of rows)
+    byChannel.set(e.channel, (byChannel.get(e.channel) ?? 0) + 1);
+  const channels = [...byChannel.entries()].sort((a, b) => b[1] - a[1]);
+  const scope = more ? "of those loaded so far" : "of those shown";
+
+  const cell = (
+    k: string,
+    icon: React.ReactNode,
+    tone: IconTileTone,
+    value: number,
+    label: string,
+    hint: string,
+  ) => (
+    <InfoTooltip key={k} text={hint}>
+      <div
+        tabIndex={0}
+        className="flex items-center gap-3 bg-card px-4 py-[22px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <IconTile tone={tone}>{icon}</IconTile>
+        <div className="min-w-0">
+          <div className="text-[22px] leading-tight font-semibold tracking-tight text-foreground tabular-nums">
+            {value.toLocaleString()}
+          </div>
+          <div className="text-[12.5px] text-foreground-secondary">{label}</div>
+        </div>
+      </div>
+    </InfoTooltip>
+  );
+
+  return (
+    <div
+      role="group"
+      aria-label="Page summary"
+      className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-sm lg:grid-cols-4"
+    >
+      {cell(
+        "shown",
+        <Activity size={18} />,
+        "sky",
+        rows.length,
+        more ? "events loaded so far" : "events shown",
+        "The events loaded for the current filters and time window. Load more fetches older ones.",
+      )}
+      {cell(
+        "blocked",
+        <Ban size={18} />,
+        "orange",
+        blocked,
+        "blocked or would block",
+        `Block and quarantine verdicts ${scope}, whether the device enforced them or only recorded them.`,
+      )}
+      {cell(
+        "warned",
+        <TriangleAlert size={18} />,
+        "orange",
+        warned,
+        `warned or asked · ${gaveReason} gave a reason`,
+        `Warn and justify verdicts ${scope}, and how many events carry a reason the person gave.`,
+      )}
+      <div className="flex flex-col justify-center gap-2 bg-card px-4 py-[22px]">
+        <div className="text-[12.5px] text-foreground-secondary">
+          by channel · {scope}
+        </div>
+        {rows.length > 0 ? (
+          <>
+            <div
+              className="flex h-2 w-full max-w-[150px] overflow-hidden rounded-full bg-muted"
+              role="img"
+              aria-label={channels
+                .map(([c, n]) => `${channelLabel(c)} ${n}`)
+                .join(", ")}
+            >
+              {channels.map(([c, n]) => (
+                <span
+                  key={c}
+                  style={{
+                    width: `${(n / rows.length) * 100}%`,
+                    background: channelColor(c),
+                  }}
+                />
+              ))}
+            </div>
+            <div className="truncate text-xs text-muted-foreground">
+              {channels
+                .slice(0, 3)
+                .map(([c, n]) => `${channelLabel(c)} ${n}`)
+                .join(" · ")}
+              {channels.length > 3 ? " · …" : ""}
+            </div>
+          </>
+        ) : (
+          <div className="text-xs text-muted-foreground">No events</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
  * What removable media is actually in this fleet.
  *
@@ -427,40 +708,60 @@ function RemovableEstate({
     ? ""
     : ` · ${estateSummary(vendors.length, Boolean(anon))}`;
 
+  const th =
+    "h-9 border-b border-border px-3 py-0 text-left text-xs font-semibold normal-case tracking-normal text-foreground-secondary";
+  const td = "border-b border-border/60 px-3 py-2";
+
   return (
-    <section className="panel estate">
+    <section className={cn(CARD, "overflow-hidden")}>
       <button
-        className="estate-toggle"
+        type="button"
+        className="estate-toggle flex w-full items-center gap-2 px-4 py-3 text-left text-[13px] font-medium text-foreground hover:bg-muted/60"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        {open ? "▾" : "▸"} Removable media in this fleet
+        <ChevronRight
+          size={14}
+          aria-hidden="true"
+          className={cn(
+            "text-muted-foreground transition-transform",
+            open && "rotate-90 text-primary",
+          )}
+        />
+        Removable media in this fleet
         {summary}
       </button>
 
       {open ? (
         estate.error ? (
-          <Notice>{estate.error}</Notice>
+          <div className="px-4 pb-3">
+            <Notice>{estate.error}</Notice>
+          </div>
         ) : (
-          <table className="estate-table">
+          <table className="estate-table w-full border-collapse border-t border-border text-[13px]">
             <thead>
-              <tr>
-                <th>Vendor</th>
-                <th className="num">Events</th>
-                <th className="num">Endpoints</th>
-                <th className="num">Models</th>
-                <th>Last seen</th>
+              <tr className="bg-head">
+                <th className={th}>Vendor</th>
+                <th className={cn(th, "text-right")}>Events</th>
+                <th className={cn(th, "text-right")}>Endpoints</th>
+                <th className={cn(th, "text-right")}>Models</th>
+                <th className={th}>Last seen</th>
               </tr>
             </thead>
             <tbody>
               {vendors.map((v) => (
                 <tr
                   key={v.vid}
-                  className={v.vid === activeVID ? "row-active" : undefined}
+                  className={
+                    v.vid === activeVID
+                      ? "row-active bg-[color-mix(in_srgb,var(--primary)_7%,var(--card))]"
+                      : undefined
+                  }
                 >
-                  <td>
+                  <td className={td}>
                     <button
-                      className="link"
+                      type="button"
+                      className="link mono text-link hover:underline"
                       title={
                         v.vid === activeVID
                           ? "Clear this vendor filter"
@@ -471,10 +772,16 @@ function RemovableEstate({
                       {v.vid}
                     </button>
                   </td>
-                  <td className="num">{v.events.toLocaleString()}</td>
-                  <td className="num">{v.endpoints}</td>
-                  <td className="num">{v.products}</td>
-                  <td title={absoluteTime(v.last_seen)}>
+                  <td className={cn(td, "text-right tabular-nums")}>
+                    {v.events.toLocaleString()}
+                  </td>
+                  <td className={cn(td, "text-right tabular-nums")}>
+                    {v.endpoints}
+                  </td>
+                  <td className={cn(td, "text-right tabular-nums")}>
+                    {v.products}
+                  </td>
+                  <td className={td} title={absoluteTime(v.last_seen)}>
                     {relativeTime(v.last_seen)}
                   </td>
                 </tr>
@@ -486,16 +793,20 @@ function RemovableEstate({
                 // describe a tidier estate than the one that exists — and a
                 // stick that reports no identity at all is the one nobody
                 // bought through procurement.
-                <tr className="estate-anon">
-                  <td>
+                <tr className="estate-anon text-foreground-secondary">
+                  <td className={td}>
                     <span title="These devices reported no vendor id at all.">
                       unidentified
                     </span>
                   </td>
-                  <td className="num">{anon.events.toLocaleString()}</td>
-                  <td className="num">{anon.endpoints}</td>
-                  <td className="num">—</td>
-                  <td title={absoluteTime(anon.last_seen)}>
+                  <td className={cn(td, "text-right tabular-nums")}>
+                    {anon.events.toLocaleString()}
+                  </td>
+                  <td className={cn(td, "text-right tabular-nums")}>
+                    {anon.endpoints}
+                  </td>
+                  <td className={cn(td, "text-right")}>—</td>
+                  <td className={td} title={absoluteTime(anon.last_seen)}>
                     {relativeTime(anon.last_seen)}
                   </td>
                 </tr>
@@ -508,6 +819,7 @@ function RemovableEstate({
   );
 }
 
+/** lastCursor is the occurred_at of the oldest row on screen. */
 function lastCursor(
   page: { events: EventRow[]; nextBefore?: string } | undefined,
   extra: EventRow[],
@@ -518,22 +830,90 @@ function lastCursor(
 }
 
 /**
- * The filter row.
- *
- * Dropdowns rather than a query language. An analyst asking "did anything leave
- * on a USB stick last Tuesday" should not have to learn a syntax, and the closed
- * sets come from the server's own allowlist so the list cannot offer a channel
- * that matches nothing.
+ * One faceted filter of the toolbar: a dashed button while unset, a solid
+ * teal one with the chosen value in a pill once set. The control itself is a
+ * native select laid over the button, so the keyboard and screen readers get
+ * a plain list.
  */
-function Filters({
+function Facet({
+  label,
+  value,
+  shown,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  /** The chosen option's words, for the pill. */
+  shown?: string;
+  onChange: (v: string) => void;
+  options: { value: string; label: string }[];
+}) {
+  const on = value !== "";
+  return (
+    <label
+      className={cn(
+        "relative inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium",
+        on
+          ? "border-solid border-[color-mix(in_srgb,var(--primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] text-foreground"
+          : "border-dashed border-input bg-card text-foreground",
+      )}
+    >
+      <CirclePlus
+        size={14}
+        aria-hidden="true"
+        className={on ? "text-primary" : "text-muted-foreground"}
+      />
+      {label}
+      {on ? (
+        <>
+          <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
+          <span className="rounded-[6px] bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] px-1.5 py-0.5 text-xs font-medium text-foreground">
+            {shown ?? value}
+          </span>
+        </>
+      ) : null}
+      <select
+        aria-label={label}
+        className="absolute inset-0 cursor-pointer opacity-0"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">Any</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+const RISK_OPTIONS = [
+  { value: "40", label: "40 — medium" },
+  { value: "60", label: "60 — high" },
+  { value: "80", label: "80 — critical" },
+];
+
+/**
+ * The toolbar: the path search, one facet per closed filter, the person,
+ * the device a row click set, Reset, and the time window on the right.
+ *
+ * Dropdowns rather than a query language. An analyst asking "did anything
+ * leave on a USB stick last Tuesday" should not have to learn a syntax, and
+ * the closed sets come from the server's own allowlist so the list cannot
+ * offer a channel that matches nothing.
+ */
+function Toolbar({
   filters,
   onChange,
   pathDraft,
   onPathChange,
   windowHours,
   onWindowChange,
-  showing,
-  more,
+  active,
+  onReset,
 }: {
   filters: EventQuery;
   onChange: (f: EventQuery) => void;
@@ -541,137 +921,106 @@ function Filters({
   onPathChange: (v: string) => void;
   windowHours: number;
   onWindowChange: (h: number) => void;
-  showing: number;
-  more: boolean;
+  active: number;
+  onReset: () => void;
 }) {
   const set = (k: keyof EventQuery, v: string) =>
     onChange({ ...filters, [k]: v === "" ? undefined : v });
-
-  const active =
-    Object.values(filters).filter(Boolean).length +
-    (windowHours > 0 && windowHours !== DEFAULT_WINDOW_HOURS ? 1 : 0);
+  const windowLabel =
+    WINDOWS.find((w) => w.hours === windowHours)?.label ?? "Last 7 days";
+  const risk = RISK_OPTIONS.find((o) => o.value === String(filters.min_risk ?? ""));
 
   return (
-    <div className="card" style={{ marginBottom: 16 }}>
-      <div className="filter-row">
-        <label>
-          <span className="tile-note">When</span>
-          <select
-            className="select"
-            value={windowHours}
-            onChange={(e) => onWindowChange(Number(e.target.value))}
-          >
-            {WINDOWS.map((w) => (
-              <option key={w.hours} value={w.hours}>
-                {w.label}
-              </option>
-            ))}
-          </select>
-        </label>
+    <div
+      className="flex flex-wrap items-center gap-2"
+      role="search"
+      aria-label="Event filters"
+    >
+      <label className="relative flex h-[34px] min-w-[220px] flex-1 items-center">
+        <Search
+          size={14}
+          aria-hidden="true"
+          className="pointer-events-none absolute left-2.5 text-muted-foreground"
+        />
+        <span className="sr-only">Path contains</span>
+        <Input
+          type="search"
+          value={pathDraft}
+          placeholder="Filter by path, e.g. customers.csv"
+          className="h-[34px] pl-8"
+          onChange={(e) => onPathChange(e.target.value)}
+        />
+      </label>
 
-        <label>
-          <span className="tile-note">Channel</span>
-          <select
-            className="select"
-            value={filters.channel ?? ""}
-            onChange={(e) => set("channel", e.target.value)}
-          >
-            <option value="">Any</option>
-            {EVENT_CHANNELS.map((c) => (
-              <option key={c} value={c}>
-                {channelLabel(c)}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        {/* "What left on removable media" is the first question an
+      <Facet
+        label="Channel"
+        value={filters.channel ?? ""}
+        shown={filters.channel ? channelLabel(filters.channel) : undefined}
+        onChange={(v) => set("channel", v)}
+        options={EVENT_CHANNELS.map((c) => ({ value: c, label: channelLabel(c) }))}
+      />
+      {/* "What left on removable media" is the first question an
           investigation asks, and until the server returned these columns the
           page could not answer it. */}
-        <label>
-          <span className="tile-note">Destination</span>
-          <select
-            className="select"
-            value={filters.destination_kind ?? ""}
-            onChange={(e) => set("destination_kind", e.target.value)}
-          >
-            <option value="">Any</option>
-            {DESTINATION_KINDS.map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-          </select>
-        </label>
+      <Facet
+        label="Destination"
+        value={filters.destination_kind ?? ""}
+        onChange={(v) => set("destination_kind", v)}
+        options={DESTINATION_KINDS.map((k) => ({ value: k, label: k }))}
+      />
+      <Facet
+        label="Verdict"
+        value={filters.verdict ?? ""}
+        onChange={(v) => set("verdict", v)}
+        options={EVENT_VERDICTS.map((v) => ({ value: v, label: v }))}
+      />
+      <Facet
+        label="Risk at least"
+        value={String(filters.min_risk ?? "")}
+        shown={risk ? `≥ ${risk.label}` : undefined}
+        onChange={(v) =>
+          onChange({ ...filters, min_risk: v ? Number(v) : undefined })
+        }
+        options={RISK_OPTIONS}
+      />
+      <label
+        className={cn(
+          "inline-flex h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium",
+          filters.actor
+            ? "border-solid border-[color-mix(in_srgb,var(--primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]"
+            : "border-dashed border-input bg-card",
+        )}
+      >
+        <CirclePlus
+          size={14}
+          aria-hidden="true"
+          className={filters.actor ? "text-primary" : "text-muted-foreground"}
+        />
+        User
+        <input
+          type="search"
+          aria-label="User"
+          value={filters.actor ?? ""}
+          placeholder="exact match"
+          className="h-6 w-28 border-0 bg-transparent px-1 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-0"
+          onChange={(e) => set("actor", e.target.value)}
+        />
+      </label>
 
-        <label>
-          <span className="tile-note">Verdict</span>
-          <select
-            className="select"
-            value={filters.verdict ?? ""}
-            onChange={(e) => set("verdict", e.target.value)}
-          >
-            <option value="">Any</option>
-            {EVENT_VERDICTS.map((v) => (
-              <option key={v} value={v}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label>
-          <span className="tile-note">Risk at least</span>
-          <select
-            className="select"
-            value={String(filters.min_risk ?? "")}
-            onChange={(e) =>
-              onChange({
-                ...filters,
-                min_risk: e.target.value ? Number(e.target.value) : undefined,
-              })
-            }
-          >
-            <option value="">Any</option>
-            <option value="40">40 — medium</option>
-            <option value="60">60 — high</option>
-            <option value="80">80 — critical</option>
-          </select>
-        </label>
-
-        <label style={{ flex: 1, minWidth: 200 }}>
-          <span className="tile-note">Path contains</span>
-          <Input
-            type="search"
-            value={pathDraft}
-            placeholder="customers.csv"
-            onChange={(e) => onPathChange(e.target.value)}
-          />
-        </label>
-
-        <label>
-          <span className="tile-note">User</span>
-          <Input
-            type="search"
-            value={filters.actor ?? ""}
-            placeholder="exact match"
-            onChange={(e) => set("actor", e.target.value)}
-          />
-        </label>
-      </div>
-
-      {/* The device filter has no control of its own — it is set by clicking a
-        row — so without this it is an active filter with nothing on screen
-        naming it. "2 filters active" and one result, and the only way to find
-        out why is to clear everything and start again. */}
+      {/* The device filter has no control of its own — it is set by clicking
+          a row — so without this it is an active filter with nothing on
+          screen naming it. "2 filters active" and one result, and the only
+          way to find out why is to clear everything and start again. */}
       {deviceFilterLabel(filters) ? (
-        <p className="tile-note" style={{ marginBottom: 4 }}>
-          Device:{" "}
-          <span className="path" style={{ display: "inline" }}>
+        <span className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] px-2.5 text-[13px] font-medium">
+          Device
+          <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
+          <span className="path rounded-[6px] bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] px-1.5 py-0.5 text-xs">
             {deviceFilterLabel(filters)}
-          </span>{" "}
+          </span>
           <button
-            className={buttonVariants({ variant: "link" })}
+            type="button"
+            className={buttonVariants({ variant: "link", size: "xs" })}
             onClick={() =>
               onChange({
                 ...filters,
@@ -682,69 +1031,74 @@ function Filters({
           >
             remove
           </button>
-        </p>
+        </span>
       ) : null}
 
-      <p className="tile-note" style={{ marginBottom: 0 }}>
-        Showing {showing.toLocaleString()} event{showing === 1 ? "" : "s"}
-        {more ? " so far" : ""}
-        {active > 0
-          ? ` · ${active} filter${active === 1 ? "" : "s"} active`
-          : ""}
-        {active > 0 ? (
-          <>
-            {" · "}
-            <button
-              className={buttonVariants({ variant: "link" })}
-              onClick={() => {
-                onChange({});
-                onPathChange("");
-                // Back to the page's own window, not to "All time": "clear"
-                // widened the search to everything while looking like a reset.
-                onWindowChange(DEFAULT_WINDOW_HOURS);
-              }}
-            >
-              clear
-            </button>
-          </>
-        ) : null}
-      </p>
+      {active > 0 ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="text-foreground-secondary"
+          onClick={onReset}
+        >
+          Reset
+          <X aria-hidden="true" />
+        </Button>
+      ) : null}
+
+      <label className="relative ml-auto inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-semibold text-foreground">
+        <Calendar size={13} aria-hidden="true" className="text-muted-foreground" />
+        {windowLabel}
+        <ChevronDown size={13} aria-hidden="true" className="text-muted-foreground" />
+        <select
+          aria-label="When"
+          className="absolute inset-0 cursor-pointer opacity-0"
+          value={windowHours}
+          onChange={(e) => onWindowChange(Number(e.target.value))}
+        >
+          {WINDOWS.map((w) => (
+            <option key={w.hours} value={w.hours}>
+              {w.label}
+            </option>
+          ))}
+        </select>
+      </label>
     </div>
   );
 }
 
 /**
- * The phone's filters: the same `filters` state as the rail above, as two
+ * The phone's filters: the same `filters` state as the toolbar above, as two
  * rows of chips that scroll sideways.
  *
  * The first row is the time window. The second is what the board offers at
  * a thumb's reach -- the block verdict, a high-risk floor, and one chip per
  * channel -- which covers the questions somebody asks from a phone ("what
  * just left on USB?") without a form of seven dropdowns. The text filters
- * (path, user) and the destination kind stay on the desktop rail; if one is
- * carried over from a wider window it still counts here and "clear" drops
- * it, so a narrowed list is never silently narrowed.
+ * (path, user) and the destination kind stay on the desktop toolbar; if one
+ * is carried over from a wider window it still counts here and "clear"
+ * drops it, so a narrowed list is never silently narrowed.
  */
 function PhoneFilters({
   filters,
   onChange,
-  onPathChange,
   windowHours,
   onWindowChange,
   showing,
   more,
+  active,
+  onReset,
 }: {
   filters: EventQuery;
   onChange: (f: EventQuery) => void;
-  onPathChange: (v: string) => void;
   windowHours: number;
   onWindowChange: (h: number) => void;
   showing: number;
   more: boolean;
+  active: number;
+  onReset: () => void;
 }) {
-  const active =
-    Object.values(filters).filter(Boolean).length +
-    (windowHours > 0 && windowHours !== DEFAULT_WINDOW_HOURS ? 1 : 0);
   const blockOnly = filters.verdict === "block";
   const highOnly = filters.min_risk === 60;
 
@@ -794,7 +1148,7 @@ function PhoneFilters({
           </Chip>
         ))}
       </div>
-      <p className="tile-note" style={{ margin: 0 }}>
+      <p className="m-0 text-xs text-foreground-secondary">
         Showing {showing.toLocaleString()} event{showing === 1 ? "" : "s"}
         {more ? " so far" : ""}
         {active > 0
@@ -804,14 +1158,9 @@ function PhoneFilters({
           <>
             {" · "}
             <button
+              type="button"
               className={buttonVariants({ variant: "link" })}
-              onClick={() => {
-                onChange({});
-                onPathChange("");
-                // Back to the page's own window, not to "All time": "clear"
-                // widened the search to everything while looking like a reset.
-                onWindowChange(DEFAULT_WINDOW_HOURS);
-              }}
+              onClick={onReset}
             >
               clear
             </button>
@@ -847,28 +1196,31 @@ function RiskFactors({
   /** Said before the arithmetic when it stands apart from its score. */
   lead?: string;
 }) {
-  const opening = lead ? <strong>{lead} · </strong> : null;
+  const opening = lead ? (
+    <span className="font-medium text-muted-foreground">{lead} · </span>
+  ) : null;
   if (!factors || factors.length === 0) {
     // Events ingested before the derivation was persisted have a score and no
     // explanation. Saying so is better than an empty space that reads as "no
     // factors contributed".
     return (
-      <div className="tile-note" style={{ margin: 0 }}>
+      <div className="text-[13px] text-foreground-secondary">
         {opening}
         derivation not recorded
       </div>
     );
   }
-  // Scores are clamped to 100, so on a bad enough event the factors legitimately
-  // sum past the number beside them. Saying so is the difference between a
-  // derivation and one that visibly does not add up — and an analyst who checks
-  // the arithmetic once and finds it wrong stops trusting the score as well.
   const sum = factors.reduce((total, f) => total + f.points, 0);
 
   return (
-    <div className="tile-note" style={{ margin: 0 }}>
+    <div className="text-[13px] text-foreground">
       {opening}
-      {factors.map((f) => `${f.reason} +${f.points}`).join(" · ")}
+      {factors.map((f, i) => (
+        <Fragment key={f.name + f.reason}>
+          {i > 0 ? " · " : ""}
+          {f.reason} <b className="font-semibold">+{f.points}</b>
+        </Fragment>
+      ))}
       {sum > 100 ? ` = ${sum}, capped at 100` : ""}
     </div>
   );
@@ -960,7 +1312,7 @@ function fingerprintSummary(
 function Justification({ event }: { event: EventRow }) {
   if (event.justification_declined) {
     return (
-      <div className="tile-note attention" style={{ margin: 0 }}>
+      <div className="mt-1 text-xs font-medium text-tone-warning-fg">
         asked for a reason — declined
       </div>
     );
@@ -968,8 +1320,7 @@ function Justification({ event }: { event: EventRow }) {
   if (!event.justification) return null;
   return (
     <div
-      className="tile-note"
-      style={{ margin: 0 }}
+      className="mt-1 max-w-[220px] truncate text-xs text-foreground-secondary"
       title={event.justification}
     >
       justified: “{event.justification}”
@@ -985,7 +1336,7 @@ function Justification({ event }: { event: EventRow }) {
 function Approval({ event }: { event: EventRow }) {
   if (!event.approved) return null;
   return (
-    <div className="tile-note" style={{ margin: 0 }}>
+    <div className="mt-1 text-xs text-foreground-secondary">
       approved by an administrator
     </div>
   );
