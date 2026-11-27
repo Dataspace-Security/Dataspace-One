@@ -290,14 +290,13 @@ export function Destinations({
       <motion.div variants={StaggerChildVariants}>
         <PageHeader
           title="Destinations"
-          description="Named lists of websites and services that policies can refer to, like GenAI services or personal webmail. Change a list here and every policy that names it follows at the next publish."
+          description="Named lists of websites and services. Policies refer to a list, so a host added here applies to every policy that names it at the next publish."
           actions={
             canEdit ? (
               <>
                 <InfoTooltip text="Opens a form for a new list of websites. It does nothing until a policy names it.">
                   <Button
                     intent="approve"
-                    size="sm"
                     onClick={() => setEditing(NEW_LIST)}
                   >
                     <FolderPlus aria-hidden="true" />
@@ -313,7 +312,6 @@ export function Destinations({
                 >
                   <span tabIndex={list.length === 0 ? 0 : undefined}>
                     <Button
-                      size="sm"
                       disabled={list.length === 0}
                       onClick={() => setAdding({ slug: list[0]?.slug ?? "" })}
                     >
@@ -610,7 +608,7 @@ function GroupCard({
     <section
       aria-label={g.name}
       className={
-        "flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card shadow-sm " +
+        "flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card text-sm shadow-sm " +
         (g.account_kind === "corporate"
           ? "border-[color-mix(in_srgb,var(--tone-success-dot)_35%,var(--border))]"
           : "border-border")
@@ -621,7 +619,7 @@ function GroupCard({
           <Icon aria-hidden="true" />
         </IconTile>
         <div className="min-w-0 flex-1">
-          <h3 className="flex flex-wrap items-center gap-2 text-base font-semibold tracking-tight text-foreground">
+          <h3 className="flex flex-wrap items-center gap-2 text-[15px] leading-normal font-semibold text-foreground">
             {g.name}
             {g.account_kind !== "mixed" ? (
               <StatusChip
@@ -631,7 +629,7 @@ function GroupCard({
               </StatusChip>
             ) : null}
           </h3>
-          <div className="mt-[3px] text-[12.5px] text-foreground-secondary">
+          <div className="mt-[3px] text-[12.5px] leading-normal text-muted-foreground">
             <span className="font-mono">{g.slug}</span>
             {kind ? <> · {kind}</> : null}
             {g.account_kind === "mixed" ? <> · {ACCOUNT_LABEL.mixed}</> : null}
@@ -650,12 +648,10 @@ function GroupCard({
             >
               <Link
                 to="/policies"
-                className="rounded-md hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                className="inline-flex h-[22px] items-center gap-1.5 rounded-[7px] border border-border px-2 text-xs font-medium whitespace-nowrap text-foreground-secondary no-underline hover:underline focus-visible:outline-2 focus-visible:outline-ring [&>svg]:size-3.5"
               >
-                <StatusChip tone="neutral" dot={false}>
-                  <ShieldCheck aria-hidden="true" />
-                  {count === 1 ? "1 policy" : `${count} policies`}
-                </StatusChip>
+                <ShieldCheck aria-hidden="true" />
+                {count === 1 ? "1 policy" : `${count} policies`}
               </Link>
             </InfoTooltip>
           ) : null}
@@ -667,7 +663,7 @@ function GroupCard({
                 <Button
                   intent="approve"
                   size="sm"
-                  className="h-[30px]"
+                  className="h-[30px] text-[13px]"
                   disabled={busy}
                   onClick={onAdd}
                   aria-label={`Add a website to ${g.name}`}
@@ -717,24 +713,24 @@ function GroupCard({
               <tr className="bg-head">
                 <th
                   scope="col"
-                  className="h-[38px] px-4 text-left text-xs font-medium tracking-normal whitespace-nowrap normal-case text-foreground-secondary"
+                  className="h-[38px] px-4 py-0 text-left text-xs font-medium tracking-normal whitespace-nowrap normal-case text-muted-foreground"
                 >
                   Host
                 </th>
                 <th
                   scope="col"
-                  className="hidden h-[38px] px-4 text-left text-xs font-medium tracking-normal whitespace-nowrap normal-case text-foreground-secondary sm:table-cell"
+                  className="hidden h-[38px] px-4 py-0 text-left text-xs font-medium tracking-normal whitespace-nowrap normal-case text-muted-foreground sm:table-cell"
                 >
                   Matched by
                 </th>
                 <th
                   scope="col"
-                  className="h-[38px] px-4 text-right text-xs font-medium tracking-normal whitespace-nowrap normal-case text-foreground-secondary"
+                  className="h-[38px] px-4 py-0 text-right text-xs font-medium tracking-normal whitespace-nowrap normal-case text-muted-foreground"
                 >
                   Events · 7 d
                 </th>
                 {canEdit ? (
-                  <th scope="col" className="w-11">
+                  <th scope="col" className="w-11 py-0">
                     <span className="sr-only">Actions</span>
                   </th>
                 ) : null}
@@ -748,7 +744,7 @@ function GroupCard({
                     key={d}
                     className="h-12 border-t border-border/60 transition-colors hover:bg-muted/50"
                   >
-                    <td className="px-4">
+                    <td className="px-4 py-0">
                       <div className="flex min-w-0 items-center gap-2.5">
                         <Globe
                           size={17}
@@ -767,7 +763,7 @@ function GroupCard({
                         </div>
                       </div>
                     </td>
-                    <td className="hidden px-4 sm:table-cell">
+                    <td className="hidden px-4 py-0 sm:table-cell">
                       <InfoTooltip
                         text={
                           wildcard
@@ -786,7 +782,7 @@ function GroupCard({
                         </span>
                       </InfoTooltip>
                     </td>
-                    <td className="px-4 text-right">
+                    <td className="px-4 py-0 text-right">
                       <InfoTooltip text={NO_EVENTS_HINT}>
                         <span
                           tabIndex={0}
@@ -798,7 +794,7 @@ function GroupCard({
                       </InfoTooltip>
                     </td>
                     {canEdit ? (
-                      <td className="w-11 pr-2 text-right">
+                      <td className="w-11 py-0 pr-2 text-right">
                         <DropdownMenu>
                           <InfoTooltip text="Edit this list, or remove this host from it.">
                             <DropdownMenuTrigger asChild>
@@ -807,7 +803,7 @@ function GroupCard({
                                 size="icon-sm"
                                 disabled={busy}
                                 aria-label={`Actions for ${d}`}
-                                className="text-foreground-secondary"
+                                className="h-[30px] w-[31px] text-muted-foreground"
                               >
                                 <MoreHorizontal aria-hidden="true" />
                               </Button>
@@ -838,7 +834,7 @@ function GroupCard({
         </div>
       )}
 
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 text-[12.5px] text-foreground-secondary">
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2.5 text-[13px] leading-normal text-muted-foreground">
         <span>
           {g.domains.length} {g.domains.length === 1 ? "host" : "hosts"} ·
           events not reported yet
