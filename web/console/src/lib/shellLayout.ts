@@ -176,6 +176,16 @@ export const STANDALONE_ROWS: readonly string[] = [
   "/notifications",
 ];
 
+/**
+ * The bell's Notifications page and the pages under it. The nav model files
+ * them under Settings (Notification settings is reachable from there), but
+ * the page stands alone -- the bell opens it and its crumb is
+ * "Notifications" -- so no sidebar row lights for it.
+ */
+export function isBellPage(pathname: string): boolean {
+  return pathname === "/notifications" || pathname.startsWith("/notifications/");
+}
+
 /** Pages under a listed page that the nav model does not name itself. */
 const CHILD_TITLES: Readonly<Record<string, string>> = {
   "/notifications/settings": "Notification settings",
