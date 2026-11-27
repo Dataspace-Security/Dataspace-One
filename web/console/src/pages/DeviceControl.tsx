@@ -117,7 +117,12 @@ import {
   SELECT_CLASS,
   SectionHead,
   SegmentFilter,
+  TableCard,
+  TD,
+  TH,
+  TR,
   ToolbarSearch,
+  ResetButton,
 } from "./protectParts";
 
 /**
@@ -583,7 +588,7 @@ export function DeviceControl({
             <div role="rowgroup">
               <div
                 role="row"
-                className="hidden grid-cols-[36px_minmax(0,1fr)_170px_120px_100px_32px] items-center gap-3.5 bg-head px-4 py-2.5 text-xs font-medium text-foreground-secondary lg:grid"
+                className="hidden grid-cols-[36px_minmax(0,1fr)_170px_120px_100px_32px] items-center gap-3.5 bg-head px-4 py-2.5 text-xs font-medium text-muted-foreground lg:grid"
               >
                 <span role="columnheader" aria-label="Order" />
                 <span role="columnheader">Rule</span>
@@ -651,6 +656,7 @@ export function DeviceControl({
                   <Button
                     intent="approve"
                     size="sm"
+                    className="h-[30px] px-2.5 text-[13px]"
                     onClick={() =>
                       setEditing({
                         mode: "new",
@@ -1083,36 +1089,42 @@ function AllowedDevices({
       .some((v) => String(v).toLowerCase().includes(q));
   });
   const soonCount = entries.filter((r) => expiresSoon(r, now)).length;
-  const th =
-    "h-[42px] px-3 text-left align-middle text-xs font-semibold tracking-normal whitespace-nowrap normal-case text-foreground-secondary";
+  const th = TH;
   return (
-    <div className="flex flex-col rounded-lg border border-border bg-card shadow-sm">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-        <ToolbarSearch
-          value={query}
-          onChange={onQuery}
-          placeholder="Filter by name, serial or group…"
-          label="Filter allowed devices"
-        />
-        <FacetToggle
-          label="Expiry"
-          value="Within 30 d"
-          on={soon}
-          onToggle={() => onSoon(!soon)}
-          hint="Shows only the entries whose end date falls within 30 days."
-        />
-        <Button
-          intent="neutral"
-          size="sm"
-          onClick={() => {
-            onQuery("");
-            onSoon(false);
-          }}
-          disabled={!query && !soon}
-        >
-          Reset
-        </Button>
-      </div>
+    <TableCard
+      toolbar={
+        <>
+          <ToolbarSearch
+            value={query}
+            onChange={onQuery}
+            placeholder="Filter by name, serial or group…"
+            label="Filter allowed devices"
+          />
+          <FacetToggle
+            label="Expiry"
+            value="Within 30 d"
+            on={soon}
+            onToggle={() => onSoon(!soon)}
+            hint="Shows only the entries whose end date falls within 30 days."
+          />
+          <ResetButton
+            onClick={() => {
+              onQuery("");
+              onSoon(false);
+            }}
+            disabled={!query && !soon}
+          />
+        </>
+      }
+      footer={
+        <span>
+          {entries.length}{" "}
+          {entries.length === 1 ? "allowed device" : "allowed devices"}
+          {" · "}
+          {soonCount} {soonCount === 1 ? "expires" : "expire"} within 30 days
+        </span>
+      }
+    >
       {entries.length === 0 ? (
         <EmptyState
           title="Nothing on the allow-list."
@@ -1145,7 +1157,7 @@ function AllowedDevices({
                   Expires
                 </th>
                 {isAdmin ? (
-                  <th scope="col" className="w-11">
+                  <th scope="col" className={`${TH} w-[52px]`}>
                     <span className="sr-only">Actions</span>
                   </th>
                 ) : null}
@@ -1156,11 +1168,8 @@ function AllowedDevices({
                 const m = r.rule.match;
                 const expired = isExpired(r.rule, now);
                 return (
-                  <tr
-                    key={r.policy_id}
-                    className="h-[54px] border-b border-border/60 transition-colors last:border-0 hover:bg-muted/60"
-                  >
-                    <td className="px-3 align-middle">
+                  <tr key={r.policy_id} className={TR}>
+                    <td className={TD}>
                       <div className="flex min-w-0 items-center gap-2.5">
                         <IconTile tone="sky" size="sm">
                           <Usb aria-hidden="true" />
@@ -1169,14 +1178,16 @@ function AllowedDevices({
                           <span className="block font-semibold text-foreground">
                             {r.name}
                           </span>
-                          <span className="block text-[12.5px] text-foreground-secondary">
+                          <span className="block text-xs text-muted-foreground">
                             {describeMatch(r.rule)}
                             {r.enabled ? "" : " · switched off"}
                           </span>
                         </div>
                       </div>
                     </td>
-                    <td className="hidden px-3 align-middle font-mono text-xs text-foreground-secondary md:table-cell">
+                    <td
+                      className={`${TD} hidden font-mono text-xs text-foreground-secondary md:table-cell`}
+                    >
                       {m.kind === "serial" ? (
                         m.serial
                       ) : (
@@ -1187,20 +1198,20 @@ function AllowedDevices({
                         </InfoTooltip>
                       )}
                     </td>
-                    <td className="px-3 align-middle text-[13px]">
-                      {describeScope(r.rule, groupName)}
-                    </td>
-                    <td className="px-3 align-middle">
+                    <td className={TD}>{describeScope(r.rule, groupName)}</td>
+                    <td className={TD}>
                       <StatusChip tone="info" variant="tint">
                         {ACTION_LABELS[r.rule.action]}
                       </StatusChip>
                     </td>
-                    <td className="px-3 align-middle">
+                    <td className={TD}>
                       <StageBadge stage={r.stage} />
                     </td>
-                    <td className="px-3 align-middle text-[13px]">
+                    <td className={`${TD} whitespace-nowrap`}>
                       {!r.rule.expires_at ? (
-                        <span className="text-foreground-secondary">Never</span>
+                        <span className="text-xs text-muted-foreground">
+                          Never
+                        </span>
                       ) : (
                         <span className="flex flex-wrap items-center gap-1.5">
                           <span
@@ -1221,7 +1232,7 @@ function AllowedDevices({
                       )}
                     </td>
                     {isAdmin ? (
-                      <td className="w-11 px-1 align-middle">
+                      <td className={`${TD} w-[52px]`}>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button
@@ -1229,7 +1240,7 @@ function AllowedDevices({
                               size="icon-sm"
                               disabled={busy}
                               aria-label={`Actions for ${r.name} on the allow-list`}
-                              className="text-foreground-secondary"
+                              className="h-[30px] w-[31px] text-foreground-secondary"
                             >
                               <MoreHorizontal aria-hidden="true" />
                             </Button>
@@ -1258,13 +1269,7 @@ function AllowedDevices({
           </table>
         </div>
       )}
-      <div className="border-t border-border px-3 py-2.5 text-[13px] text-foreground-secondary">
-        {entries.length}{" "}
-        {entries.length === 1 ? "allowed device" : "allowed devices"}
-        {" · "}
-        {soonCount} {soonCount === 1 ? "expires" : "expire"} within 30 days
-      </div>
-    </div>
+    </TableCard>
   );
 }
 
