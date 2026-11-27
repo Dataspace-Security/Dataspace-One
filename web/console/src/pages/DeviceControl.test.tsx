@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
@@ -17,7 +19,12 @@ vi.mock("../lib/api", async () => {
     // deviceControlApi.rules and .reorder go through request.
     request: vi.fn(),
     api: { deviceGroups: vi.fn(), setPolicyStage: vi.fn() },
-    policyApi: { create: vi.fn(), setEnabled: vi.fn(), update: vi.fn() },
+    policyApi: {
+      create: vi.fn(),
+      setEnabled: vi.fn(),
+      update: vi.fn(),
+      remove: vi.fn(),
+    },
   };
 });
 
@@ -183,5 +190,148 @@ describe("Allow this USB device, opened from an event", () => {
         /in Enforce\. Takes effect after the next publish\./,
       ),
     ).toBeTruthy();
+  });
+});
+
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
+const allowStick = {
+  policy_id: "allow-1",
+  name: "Allow Sanjay's stick",
+  enabled: true,
+  stage: "simulate",
+  eval_order: 900,
+  version: 1,
+  rule: {
+    match: { kind: "serial", serial: "S-123" },
+    action: "allow",
+    expires_at: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(),
+  },
+  updated_at: "",
+};
+
+describe("the rules list", () => {
+  beforeEach(() => {
+    m.request.mockImplementation((path: string) =>
+      path === "/api/v1/device-control/rules"
+        ? Promise.resolve({ rules: [allowStick, blockAll] })
+        : Promise.resolve({ policy_ids: [] }),
+    );
+  });
+
+  async function openMenu(name: string) {
+    await act(async () => {
+      fireEvent.pointerDown(
+        screen.getAllByRole("button", { name: `Actions for ${name}` })[0]!,
+        { button: 0 },
+      );
+    });
+  }
+
+  it("lists Allow rules for one device on the allow-list, with the expiry", async () => {
+    render(
+      <MemoryRouter>
+        <DeviceControl session={session} />
+      </MemoryRouter>,
+    );
+    const table = await screen.findByRole("table", { name: "Allowed devices" });
+    expect(within(table).getByText("Allow Sanjay's stick")).toBeTruthy();
+    expect(within(table).getByText("S-123")).toBeTruthy();
+    expect(within(table).getByText("Soon")).toBeTruthy();
+    expect(within(table).queryByText("Block all USB storage")).toBeNull();
+  });
+
+  it("changes a rule's stage from its menu, with no extra confirm", async () => {
+    render(
+      <MemoryRouter>
+        <DeviceControl session={session} />
+      </MemoryRouter>,
+    );
+    await screen.findAllByText("Block all USB storage");
+    await openMenu("Block all USB storage");
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Switch to Notify" }),
+    );
+    await waitFor(() =>
+      expect(m.setPolicyStage).toHaveBeenCalledWith(
+        "block-1",
+        "notify",
+        "device control",
+      ),
+    );
+    expect(
+      await screen.findByText(
+        "Stage changed. It reaches devices at the next publish.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("moves a rule up through the reorder call", async () => {
+    render(
+      <MemoryRouter>
+        <DeviceControl session={session} />
+      </MemoryRouter>,
+    );
+    await screen.findAllByText("Block all USB storage");
+    await openMenu("Block all USB storage");
+    expect(
+      (
+        await screen.findByRole("menuitem", {
+          name: "Move Block all USB storage down",
+        })
+      ).getAttribute("aria-disabled"),
+    ).toBe("true");
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Move Block all USB storage up" }),
+    );
+    await waitFor(() =>
+      expect(m.request).toHaveBeenCalledWith("/api/v1/device-control/order", {
+        method: "POST",
+        body: JSON.stringify({ policy_ids: ["block-1", "allow-1"] }),
+      }),
+    );
+  });
+
+  it("deletes a rule only after the confirm", async () => {
+    const remove = policyApi.remove as unknown as ReturnType<typeof vi.fn>;
+    remove.mockResolvedValue({});
+    render(
+      <MemoryRouter>
+        <DeviceControl session={session} />
+      </MemoryRouter>,
+    );
+    await screen.findAllByText("Block all USB storage");
+    await openMenu("Block all USB storage");
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Delete/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /Delete rule/ }),
+    );
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("block-1"));
+    expect(
+      await screen.findByText(
+        'Deleted "Block all USB storage". Devices keep it until the next publish.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it("shows no rule actions to a read-only role", async () => {
+    render(
+      <MemoryRouter>
+        <DeviceControl session={{ ...session, role: "analyst" }} />
+      </MemoryRouter>,
+    );
+    await screen.findAllByText("Block all USB storage");
+    expect(
+      screen.queryByRole("button", {
+        name: "Actions for Block all USB storage",
+      }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /New rule/ })).toBeNull();
   });
 });
