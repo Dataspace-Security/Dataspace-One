@@ -1016,12 +1016,9 @@ export function Policies({
   const setEnabled = async (policy: Policy, enabled: boolean) => {
     setError(undefined);
     try {
+      // No toast: as before the revamp, the row's own switch and Status
+      // column are the feedback.
       await policyApi.setEnabled(policy.ID, enabled);
-      toast(
-        enabled
-          ? `“${policy.Name}” added to the next bundle.`
-          : `“${policy.Name}” removed from the next bundle.`,
-      );
       changed();
     } catch (err) {
       setError(

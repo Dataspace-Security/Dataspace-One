@@ -38,6 +38,7 @@ vi.mock("../lib/api", async () => {
     },
   };
 });
+vi.mock("sonner", () => ({ toast: vi.fn() }));
 vi.mock("./PolicyPublish", () => ({
   ImpactPreview: () => null,
   PendingBar: () => null,
@@ -69,6 +70,7 @@ import {
   type Policy,
   type RolloutStatus,
 } from "../lib/api";
+import { toast } from "sonner";
 import { Policies } from "./Policies";
 
 const rows: Policy[] = [
@@ -226,6 +228,8 @@ describe("Policies table parity", () => {
       expect(policyApi.setEnabled).toHaveBeenCalledWith("p-1", false),
     );
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    // No toast either: the pre-revamp Disable gave none.
+    expect(toast).not.toHaveBeenCalled();
   });
 
   it("shows the server's message when the list fails to load", async () => {
