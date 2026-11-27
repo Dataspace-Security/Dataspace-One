@@ -475,6 +475,10 @@ function SSOCard({
     setPreset(id);
     const found = PRESETS.find((p) => p.id === id);
     if (found?.issuer) setIssuer(found.issuer);
+    // A preset with no issuer (generic OIDC) clears the one the previous
+    // preset filled in; an issuer the owner typed themselves stays.
+    else if (PRESETS.some((p) => p.issuer && p.issuer === issuer.trim()))
+      setIssuer("");
   };
 
   const activePreset = PRESETS.find((p) => p.id === preset) ?? PRESETS[3];
