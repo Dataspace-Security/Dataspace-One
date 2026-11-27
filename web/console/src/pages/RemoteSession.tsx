@@ -433,7 +433,10 @@ export function RemoteSessionPage({
           className={cn(
             connected && hasToken
               ? "min-w-0"
-              : "overflow-hidden rounded-lg border border-border bg-card shadow-sm",
+              : live
+                ? // remote-session.html's screen frame, waiting for the screen.
+                  "overflow-hidden rounded-xl border border-[#1e293b] bg-[#060a12] shadow-sm [&_.text-foreground]:text-[#f1f5f9] [&_.text-foreground-secondary]:text-[#94a3b8]"
+                : "overflow-hidden rounded-xl border border-border bg-card shadow-sm",
             fullscreen && "bg-black p-4",
           )}
         >
@@ -632,7 +635,12 @@ export function RemoteSessionPage({
               ) : null}
             </div>
           ) : (
-            <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 p-6 text-center">
+            <div
+              className={cn(
+                "flex min-h-[200px] flex-col items-center justify-center gap-3 p-6 text-center",
+                live && "aspect-video",
+              )}
+            >
               <IconTile tone={sess.state === "ended" ? "orange" : "indigo"}>
                 {sess.state === "denied" ||
                 sess.state === "timed_out" ||
@@ -683,51 +691,10 @@ export function RemoteSessionPage({
       </motion.div>
 
       <div className="flex min-w-0 flex-col gap-5">
-      {/* The status card: where the state machine's words land, announced. */}
-      <motion.div variants={StaggerChildVariants} className="min-w-0">
-        <section
-          aria-live="polite"
-          className="rounded-lg border border-border bg-card px-5 py-4 shadow-sm"
-        >
-          <h2 className="m-0 mb-2 flex items-center gap-2 text-[15px] font-semibold text-foreground">
-            <Activity size={16} aria-hidden="true" className="text-link" />
-            Status
-          </h2>
-          <p className="m-0 text-sm text-foreground">
-            {stateLine(sess)}
-            {left !== undefined ? ` ${left} s left.` : ""}
-          </p>
-          {connected && status ? (
-            <p className="mt-1 text-[13px] text-foreground-secondary">
-              {status}
-              {closedWhy ? ` (${closedWhy.replace(/_/g, " ")})` : ""}
-            </p>
-          ) : null}
-          {live && mine && !hasToken && sess.dispatched_at ? (
-            <Notice tone="warning">
-              This session's key was kept only in the tab that started it, and
-              this page was reloaded. End this session and start a new one.
-            </Notice>
-          ) : null}
-          {sess.unattended && sess.consent === "pending" ? (
-            <p className="mt-1 text-[13px] text-foreground-secondary">
-              Waiting in{" "}
-              <Link
-                to="/change-approvals"
-                className="text-link hover:underline"
-              >
-                Change approvals
-              </Link>
-              .
-            </p>
-          ) : null}
-        </section>
-      </motion.div>
-
       {/* The record: the same facts the history row shows, expanded. */}
       <motion.div variants={StaggerChildVariants} className="min-w-0">
         <section
-          className="rounded-lg border border-border bg-card px-5 py-4 shadow-sm"
+          className="rounded-xl border border-border bg-card px-5 py-4 shadow-sm"
           aria-label="Session record"
         >
           <h2 className="m-0 mb-3 flex items-center gap-2 text-[15px] font-semibold text-foreground">
@@ -793,6 +760,49 @@ export function RemoteSessionPage({
           </dl>
         </section>
       </motion.div>
+
+      {/* The status card, below the mockup's Session card: where the state
+          machine's words land, announced. */}
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <section
+          aria-live="polite"
+          className="rounded-xl border border-border bg-card px-5 py-4 shadow-sm"
+        >
+          <h2 className="m-0 mb-2 flex items-center gap-2 text-[15px] font-semibold text-foreground">
+            <Activity size={16} aria-hidden="true" className="text-link" />
+            Status
+          </h2>
+          <p className="m-0 text-sm text-foreground">
+            {stateLine(sess)}
+            {left !== undefined ? ` ${left} s left.` : ""}
+          </p>
+          {connected && status ? (
+            <p className="mt-1 text-[13px] text-foreground-secondary">
+              {status}
+              {closedWhy ? ` (${closedWhy.replace(/_/g, " ")})` : ""}
+            </p>
+          ) : null}
+          {live && mine && !hasToken && sess.dispatched_at ? (
+            <Notice tone="warning">
+              This session's key was kept only in the tab that started it, and
+              this page was reloaded. End this session and start a new one.
+            </Notice>
+          ) : null}
+          {sess.unattended && sess.consent === "pending" ? (
+            <p className="mt-1 text-[13px] text-foreground-secondary">
+              Waiting in{" "}
+              <Link
+                to="/change-approvals"
+                className="text-link hover:underline"
+              >
+                Change approvals
+              </Link>
+              .
+            </p>
+          ) : null}
+        </section>
+      </motion.div>
+
       </div>
       </div>
     </motion.div>
