@@ -56,7 +56,12 @@ import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { KpiRow, type KpiCell } from "../components/KpiRow";
-import { EmergencyStopMenu } from "../components/EmergencyStop";
+import {
+  EmergencyStop,
+  EmergencyStopMenu,
+  useEmergencyStop,
+  type EmergencyStopControl,
+} from "../components/EmergencyStop";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { cn } from "../lib/utils";
 
@@ -210,6 +215,12 @@ export function Dashboard({
   const decided = useAsync(() => api.decidedApprovals(), [], {
     refreshMs: POLL_MS,
     onUnauthenticated,
+  });
+  // The emergency stop's state, read once and shared by the always-visible
+  // card and the hero's ⋯ menu.
+  const stopControl = useEmergencyStop({
+    onUnauthenticated,
+    onChanged: rollout.reload,
   });
   const holdsPatcher = !!useContext(PlanContext).account?.products?.patcher;
   const patches = useAsync(
@@ -394,11 +405,17 @@ export function Dashboard({
         overdue={s.incidents_overdue}
         policiesEnabled={s.policies_enabled}
         isAdmin={isAdmin}
-        onUnauthenticated={onUnauthenticated}
         onRefresh={refresh}
-        onChanged={rollout.reload}
+        stopControl={stopControl}
         updatedAt={updatedAt}
         stop={stop}
+      />
+
+      <EmergencyStop
+        isAdmin={isAdmin}
+        onUnauthenticated={onUnauthenticated}
+        onChanged={rollout.reload}
+        control={stopControl}
       />
 
       {showsChecklist(onboarding.data) ? (
@@ -478,9 +495,8 @@ function Hero(props: {
   overdue: number;
   policiesEnabled: number;
   isAdmin: boolean;
-  onUnauthenticated: () => void;
   onRefresh: () => void;
-  onChanged: () => void;
+  stopControl: EmergencyStopControl;
   updatedAt?: number;
   stop?: ReturnType<typeof emergencyStop>;
 }) {
@@ -493,9 +509,8 @@ function Hero(props: {
     activeRollout,
     overdue,
     isAdmin,
-    onUnauthenticated,
     onRefresh,
-    onChanged,
+    stopControl,
     updatedAt,
     stop,
   } = props;
@@ -524,7 +539,6 @@ function Hero(props: {
 
   return (
     <section
-      id="emergency"
       aria-label="Overview hero"
       className="ovc-hero card"
     >
@@ -575,8 +589,7 @@ function Hero(props: {
           ) : null}
           <EmergencyStopMenu
             isAdmin={isAdmin}
-            onUnauthenticated={onUnauthenticated}
-            onChanged={onChanged}
+            control={stopControl}
             onRefresh={onRefresh}
             updatedAt={updatedAt}
           />
