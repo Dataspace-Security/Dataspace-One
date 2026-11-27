@@ -305,6 +305,27 @@ describe("the Members page", () => {
     ).toBeTruthy();
   });
 
+  it("Tab out of a row menu closes it and moves on, not stuck on its first item", async () => {
+    view();
+    await screen.findByText("Owner One");
+    const trigger = screen.getByRole("button", { name: "Actions for ana@acme.in" });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    const first = (await screen.findAllByRole("menuitem"))[0]!;
+    await waitFor(() => expect(document.activeElement).toBe(first));
+    fireEvent.keyDown(first, { key: "Tab" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => {
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).not.toBe(trigger);
+      // Focus went forward in the page, past the trigger.
+      expect(
+        trigger.compareDocumentPosition(document.activeElement!) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+  });
+
   it("shows the server's message when the list fails to load", async () => {
     m.members.mockRejectedValue(new Error("database is down"));
     view();
