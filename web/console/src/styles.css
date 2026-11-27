@@ -8456,6 +8456,14 @@ td.cell-text {
   font-size: 12px;
   font-weight: 600;
 }
+/* The SIEM, Ticketing and Playbooks pages carry their own tab strip in the
+   page header (IntegrationsTabs); the shell's settings strip keeps only its
+   "All settings" link there, so the three tabs show once, not twice. */
+.main:has([data-slot="integrations-tabs"])
+  .section-tabs[data-section="settings"]
+  > .section-tab-row {
+  display: none;
+}
 .section-back {
   display: inline-flex;
   align-items: center;
