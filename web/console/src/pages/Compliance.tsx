@@ -484,7 +484,7 @@ export function Compliance({
       {note ? <Notice tone="success">{note}</Notice> : null}
 
       <motion.div variants={StaggerChildVariants}>
-        <StatBand cells={cells} className="lg:grid-cols-5" />
+        <StatBand cells={cells} />
       </motion.div>
 
       <motion.div variants={StaggerChildVariants} className="min-w-0">

@@ -492,7 +492,7 @@ function PoliciesRolloutCard({
 
           {/* Ring strip: one tile per ring the server reports. */}
           <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <div className="flex flex-col gap-2 2xl:flex-row 2xl:items-stretch">
+            <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
               {st.rings.map((ring) => {
                 const empty = ring.devices === 0;
                 const reached =
@@ -537,7 +537,7 @@ function PoliciesRolloutCard({
                   <div
                     key={ring.ring}
                     className={
-                      "min-w-[190px] flex-1 rounded-lg border p-3 " +
+                      "min-w-0 rounded-lg border p-3 " +
                       (empty
                         ? "border-border text-foreground-secondary"
                         : current

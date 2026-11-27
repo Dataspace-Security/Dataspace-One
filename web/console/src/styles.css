@@ -8146,6 +8146,10 @@ td.cell-text {
   gap: 4px;
   justify-items: start;
 }
+/* the stage select keeps its label readable when the table is wide */
+.stage-stack select {
+  min-width: 112px;
+}
 .input-compact {
   padding: 3px 8px;
   font-size: 12px;
