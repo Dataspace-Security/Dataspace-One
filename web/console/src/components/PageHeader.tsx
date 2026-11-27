@@ -48,7 +48,7 @@ export function PageHeader({
             {title}
           </h1>
           {description ? (
-            <p className="mt-1 max-w-2xl text-sm text-foreground-secondary">
+            <p className="mt-1 max-w-[900px] text-sm text-foreground-secondary">
               {description}
             </p>
           ) : null}

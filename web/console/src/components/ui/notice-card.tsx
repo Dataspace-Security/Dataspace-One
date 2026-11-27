@@ -26,7 +26,7 @@ export function NoticeCard({
       data-slot="notice-card"
       role="note"
       className={cn(
-        "flex items-start gap-3 rounded-xl border border-tone-warning-dot/40 bg-card px-4 py-3.5 text-card-foreground",
+        "flex items-start gap-3 rounded-lg border border-tone-warning-dot/40 bg-card px-4 py-3.5 text-card-foreground",
         className,
       )}
       {...props}
