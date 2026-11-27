@@ -91,11 +91,11 @@ export function SectionCard({
           <div className="flex min-w-0 items-start gap-3">
             {icon}
             <div className="min-w-0">
-              <Heading className="text-base font-semibold tracking-tight text-foreground">
+              <Heading className="text-[15px] leading-normal font-semibold tracking-[-0.01em] text-foreground">
                 {title}
               </Heading>
               {description ? (
-                <div className="mt-0.5 text-[12.5px] text-foreground-secondary">
+                <div className="mt-0.5 text-[12.5px] leading-normal text-muted-foreground">
                   {description}
                 </div>
               ) : null}
@@ -116,7 +116,7 @@ export function SectionCard({
         {children}
       </div>
       {footer ? (
-        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 text-[12.5px] text-foreground-secondary">
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2.5 text-[13px] text-muted-foreground">
           {footer}
         </div>
       ) : null}

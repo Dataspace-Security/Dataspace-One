@@ -32,6 +32,9 @@ import {
   TableCard,
   ToolbarSearch,
   ResetButton,
+  TD,
+  TH,
+  TR,
 } from "./protectParts";
 
 /**
@@ -201,7 +204,7 @@ export function Classifiers({
               <InfoTooltip text="Opens Your patterns, where an admin can try a custom detector on sample text before saving it.">
                 <Link
                   to="/data-types/detectors"
-                  className={buttonVariants({ intent: "approve", size: "sm" })}
+                  className={buttonVariants({ intent: "approve" })}
                 >
                   <FlaskConical aria-hidden="true" />
                   Test a sample
@@ -210,7 +213,7 @@ export function Classifiers({
               <InfoTooltip text="Opens Your patterns, where an admin defines a custom detector from keywords or a pattern. It reaches devices at the next publish.">
                 <Link
                   to="/data-types/detectors"
-                  className={buttonVariants({ size: "sm" })}
+                  className={buttonVariants()}
                 >
                   <Plus aria-hidden="true" />
                   New detector
@@ -422,7 +425,7 @@ export function Classifiers({
                       <th scope="col" className={TH}>
                         Used by
                       </th>
-                      <th scope="col" className="w-24">
+                      <th scope="col" className={`${TH} w-24`}>
                         <span className="sr-only">Manage</span>
                       </th>
                     </tr>
@@ -434,13 +437,14 @@ export function Classifiers({
                       const tile = KIND_TILE[c.kind];
                       const Icon = tile.icon;
                       return (
-                        <tr
-                          key={`${c.kind}-${c.id}`}
-                          className="h-[54px] border-b border-border/60 transition-colors last:border-0 hover:bg-muted/60"
-                        >
-                          <td className="px-3 py-2 align-middle">
+                        <tr key={`${c.kind}-${c.id}`} className={TR}>
+                          <td className={TD}>
                             <div className="flex min-w-0 items-center gap-3">
-                              <IconTile tone={tile.tone} size="sm">
+                              <IconTile
+                                tone={tile.tone}
+                                size="sm"
+                                className="size-8 rounded-[9px]"
+                              >
                                 <Icon aria-hidden="true" />
                               </IconTile>
                               <div className="min-w-0">
@@ -453,17 +457,19 @@ export function Classifiers({
                                   ) : null}
                                 </span>
                                 {c.summary ? (
-                                  <span className="block max-w-[360px] text-[12.5px] leading-snug text-foreground-secondary">
+                                  <span className="block max-w-[360px] text-[12.5px] leading-[1.35] text-muted-foreground">
                                     {c.summary}
                                   </span>
                                 ) : null}
                               </div>
                             </div>
                           </td>
-                          <td className="px-3 align-middle text-[13px] whitespace-nowrap text-foreground-secondary">
+                          <td
+                            className={`${TD} text-[13px] whitespace-nowrap text-foreground-secondary`}
+                          >
                             {info.label}
                           </td>
-                          <td className="px-3 align-middle">
+                          <td className={TD}>
                             <InfoTooltip text={st.title}>
                               <span tabIndex={0} className="inline-flex">
                                 <StatusChip tone={statusToneOf(st.tone)}>
@@ -472,7 +478,7 @@ export function Classifiers({
                               </span>
                             </InfoTooltip>
                           </td>
-                          <td className="px-3 text-right align-middle">
+                          <td className={`${TD} text-right`}>
                             <InfoTooltip text={NO_MATCHES_HINT}>
                               <span
                                 tabIndex={0}
@@ -483,7 +489,7 @@ export function Classifiers({
                               </span>
                             </InfoTooltip>
                           </td>
-                          <td className="px-3 align-middle text-[13px]">
+                          <td className={TD}>
                             {c.used_by.length === 0 ? (
                               <span className="text-foreground-secondary">
                                 no policy
@@ -509,7 +515,7 @@ export function Classifiers({
                               </span>
                             )}
                           </td>
-                          <td className="px-3 text-right align-middle">
+                          <td className={`${TD} text-right`}>
                             {info.manage ? (
                               <Link
                                 className={buttonVariants({
@@ -561,7 +567,7 @@ export function Classifiers({
             </p>
             <Link
               to="/data-types/detectors"
-              className={buttonVariants({ intent: "approve", size: "sm" })}
+              className={buttonVariants({ intent: "approve" })}
             >
               <FileText aria-hidden="true" />
               Open Your patterns
@@ -572,6 +578,3 @@ export function Classifiers({
     </motion.div>
   );
 }
-
-const TH =
-  "h-[42px] px-3 text-left align-middle text-xs font-semibold tracking-normal whitespace-nowrap normal-case text-foreground-secondary";

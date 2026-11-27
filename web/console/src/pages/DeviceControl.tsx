@@ -461,7 +461,6 @@ export function DeviceControl({
               <InfoTooltip text="Downloads the rules on this page, in the order they are checked, as a CSV file.">
                 <Button
                   intent="export"
-                  size="sm"
                   disabled={list.length === 0}
                   onClick={() =>
                     download(
@@ -477,7 +476,6 @@ export function DeviceControl({
               {isAdmin ? (
                 <InfoTooltip text="Opens the form for a new rule. Nothing changes on devices until the next publish.">
                   <Button
-                    size="sm"
                     onClick={() =>
                       setEditing({ mode: "new", form: emptyForm() })
                     }
