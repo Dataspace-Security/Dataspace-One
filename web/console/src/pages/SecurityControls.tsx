@@ -516,6 +516,18 @@ function UninstallCodes({
 }
 
 /**
+ * A device that holds an uninstall code: an agent still in the fleet. A
+ * retired device has given its code up, and the Outlook add-in's mailbox
+ * entry (OS "m365", agent "outlook-addin", from the server's mail check) is not an
+ * agent at all, so neither is offered.
+ */
+export function holdsUninstallCode(
+  d: Pick<Device, "RetiredAt" | "OS" | "AgentVersion">,
+): boolean {
+  return !d.RetiredAt && d.OS !== "m365" && d.AgentVersion !== "outlook-addin";
+}
+
+/**
  * A device's uninstall code: pick a device, give the reason that is written
  * to the Audit log, and the code is shown. The code itself is never stored
  * client-side or logged. It is the same each time it is shown until agent
@@ -545,8 +557,10 @@ function CodeDialog({
   const [code, setCode] = useState<RevealedCode>();
   const [copied, setCopied] = useState(false);
 
-  const list = (devices.data ?? []).filter((d) =>
-    (d.Hostname || d.ID).toLowerCase().includes(query.trim().toLowerCase()),
+  const list = (devices.data ?? []).filter(
+    (d) =>
+      holdsUninstallCode(d) &&
+      (d.Hostname || d.ID).toLowerCase().includes(query.trim().toLowerCase()),
   );
   const chosen = list.find((d) => d.ID === deviceId);
 
