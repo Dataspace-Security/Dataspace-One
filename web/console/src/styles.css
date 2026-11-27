@@ -134,7 +134,9 @@
 body {
   margin: 0;
   font-family: var(--font);
-  background: var(--page);
+  /* The inset shell's canvas: the sidebar colour (index.css --shell-canvas),
+     not --page; the content panel paints its own --background + page glow. */
+  background: var(--shell-canvas);
   color: var(--text-primary);
   font-size: 13.5px;
   line-height: 1.5;
@@ -156,32 +158,227 @@ h3 {
   letter-spacing: -0.02em;
 }
 
-/* --- Layout ------------------------------------------------------------- */
+/* --- Layout -------------------------------------------------------------
+ * The inset shell (S1): the canvas is the sidebar colour (--shell-canvas);
+ * the content sits in a bordered panel that scrolls internally, and the
+ * sidebar is a strip on the canvas, not a bordered column.
+ */
 
 .shell {
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   min-height: 100vh;
 }
 
+.main-col {
+  /* The panel: a bordered card on the canvas, left flush against the
+     sidebar, scrolling its own content (the top bar stays put via sticky).
+     8 px top and bottom margins, so the height is the viewport minus 16. */
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: calc(100vh - 16px);
+  margin: 8px 8px 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  background-color: var(--background);
+  background-image: var(--shell-glow);
+  background-attachment: local;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--input) transparent;
+}
+.main-col::-webkit-scrollbar {
+  width: 10px;
+}
+.main-col::-webkit-scrollbar-thumb {
+  border-radius: 6px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+  background-color: var(--input);
+}
+.main-col::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* The sidebar sits on the canvas: no border of its own. The expanded width
+   is the 248 px the design calls for; the rail is 72 px. */
 .sidebar {
-  background: var(--rail);
-  border-right: 1px solid var(--border);
-  padding: 20px 12px;
+  position: relative;
+  z-index: 1;
+  width: 248px;
+  flex: none;
+  margin: 8px 0;
+  height: calc(100vh - 16px);
   display: flex;
   flex-direction: column;
   gap: 2px;
-  /* Stays put while the page scrolls. Without this the grid row stretches to
-     the content and the navigation — and the sign-out button — scroll off the
-     top of any page longer than the viewport. `align-self: start` is what makes
-     sticky work at all here: a stretched grid item has nowhere to stick. */
-  position: sticky;
-  top: 0;
-  align-self: start;
-  height: 100vh;
+  padding: 14px 12px;
   overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--input) transparent;
 }
 
+/* --- The top bar: sticky inside the panel ------------------------------
+ * 56 px, the panel's own --background at 72 % with a 10 px blur, a 1 px
+ * hairline along the bottom (DESIGN-SYSTEM §7). The toggle is at the far
+ * left, then the crumb strip, the spacer, search, the environment pill, the
+ * bell and the avatar. */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+  padding: 0 20px;
+  background-color: color-mix(in srgb, var(--background) 72%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+}
+.topbar-spacer {
+  flex: 1;
+}
+
+/* The toggle and the bell: 32 px squares with a light teal fill and a small
+   radius, the two quiet icon buttons of the bar. */
+.topbar-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 0;
+  border-radius: 8px;
+  background: var(--selection);
+  color: var(--foreground);
+  cursor: pointer;
+}
+.topbar-toggle:hover {
+  background: var(--accent);
+}
+.topbar-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+/* The 1 px divider after the toggle. */
+.topbar-divider {
+  width: 1px;
+  height: 24px;
+  flex: none;
+  background: var(--border);
+}
+
+/* Breadcrumbs: the tenant, the section, the page. The last crumb is the page
+   title in --foreground; the rest are quiet. The chevron is 12 px. */
+.topbar-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.topbar-crumb {
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar-crumb[aria-current="page"] {
+  color: var(--foreground);
+  font-weight: 700;
+}
+.topbar-crumb-sep {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+/* The environment pill: a bordered pill with a 6 px dot. Green when the
+   deployment is licensed, amber on a trial. */
+.env-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-1);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.env-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+.env-pill[data-env="production"] .env-pill-dot {
+  background: var(--status-good);
+}
+.env-pill[data-env="trial"] .env-pill-dot {
+  background: var(--status-warning);
+}
+
+/* The avatar: 34 px circle, a 2 px ring in --background around a 1 px
+   --border edge, the online dot in the corner. */
+.topbar-avatar {
+  position: relative;
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 50%;
+  /* The 2 px ring in --background between the initials circle and the
+     1 px outer --border. */
+  padding: 2px;
+  border: 1px solid var(--border);
+  background: var(--background);
+  cursor: pointer;
+}
+.topbar-avatar:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.topbar-avatar .avatar {
+  width: 30px;
+  height: 30px;
+  font-size: 11px;
+}
+.topbar-avatar-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--status-good);
+  border: 2px solid var(--border);
+}
+
+/* The main content, inside the panel. */
+.main {
+  padding: 24px 28px 48px;
+  min-width: 0;
+}
+
+/* The panel is a single scrolling context, so the top bar sticks inside it
+   instead of the document. */
+.topbar {
+  flex: none;
+}
+
+/* Brand header: the mark, "DSS ONE" and the quiet "Data security" sub-label.
+   The tenant email lived here before; the tenant now names the workspace
+   card below. */
 .brand {
   display: flex;
   align-items: center;
@@ -200,221 +397,381 @@ h3 {
   color: var(--accent-ink);
 }
 .brand-text {
-  font-family: var(--display);
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  font-size: 15px;
-  line-height: 1.15;
-  min-width: 0;
-}
-.brand-text span {
-  display: block;
-  font-family: var(--mono);
-  font-weight: 400;
-  font-size: 12px;
-  letter-spacing: 0;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nav-group {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  margin-top: 12px;
-  padding: 0 10px 4px;
-  border: 0;
-  background: transparent;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
-  cursor: pointer;
-  text-align: left;
-}
-.nav-group:hover {
-  color: var(--text-secondary);
-}
-.nav-group svg {
-  transition: transform 0.15s ease;
-}
-.nav-group[aria-expanded="false"] svg {
-  transform: rotate(-90deg);
-}
-.nav-group-items {
-  display: contents;
-}
-
-.nav-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-}
-.nav-link svg {
-  flex: none;
-  color: var(--text-muted);
-}
-.nav-link:hover {
-  background: var(--hover);
-  text-decoration: none;
-  color: var(--text-primary);
-}
-.nav-link[aria-current="page"] {
-  background: var(--muted);
-  color: var(--text-primary);
-  font-weight: 600;
-}
-.nav-link[aria-current="page"] svg {
-  color: var(--link);
-}
-
-.sidebar-footer {
-  margin-top: auto;
-  padding: 12px 6px 0;
-  border-top: 1px solid var(--border);
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.sidebar-footer-user {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
-  min-width: 0;
-  padding: 4px;
-  margin-left: -4px;
-  border-radius: var(--radius-sm);
-  text-decoration: none;
-  color: inherit;
-}
-.sidebar-footer-user:hover,
-.sidebar-footer-user[aria-current="page"] {
-  background: var(--hover);
-  text-decoration: none;
-}
-
-.sidebar-footer-who {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  line-height: 1.2;
+}
+.brand-text strong {
+  font-family: var(--display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-size: 15px;
+}
+.brand-text span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* The workspace card: one bordered row, the tenant's mark and name, its
+   licence line, the chevron. The same card that opens the switcher when
+   there is more than one workspace. */
+.ws-switcher {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  margin: 0 2px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+a.ws-switcher {
+  text-decoration: none;
+  color: inherit;
+}
+.ws-switcher:hover {
+  background: var(--muted);
+  text-decoration: none;
+}
+.ws-switcher .ws-avatar {
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
+}
+.ws-switcher-text {
+  flex: 1;
+  min-width: 0;
   line-height: 1.25;
 }
-.sidebar-footer-who strong {
-  font-size: 12.5px;
+.ws-switcher-name {
+  display: block;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sidebar-footer-who .muted {
-  text-transform: capitalize;
+.ws-switcher-meta {
+  display: block;
   font-size: 12px;
-  /* The role line sits on --hover (= --muted) for the current page and on
-     hover: --muted-foreground there is 4.34:1, below AA. */
-  color: var(--foreground-secondary);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-switcher-chevron {
+  flex: none;
+  color: var(--text-muted);
 }
 
-.avatar {
+/* The nav: four labelled groups. A label is 11 px uppercase with a hairline
+   underneath; the items under it are 44px rows, 20px icons. */
+.nav-group-label {
+  display: block;
+  margin: 14px 6px 6px;
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-foreground);
+}
+.nav-group-label::after {
+  content: "";
+  display: block;
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.nav-item svg {
+  flex: none;
+  color: var(--muted-foreground);
+}
+.nav-item:hover {
+  background: var(--accent);
+  color: var(--text-primary);
+}
+.nav-item .nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The active item: the sidebar-accent fill, a 1.5px teal inset ring, the
+   accent text and a 3px vertical bar inside the left edge (DESIGN-SYSTEM §7).
+   Expanded and collapsed items look the same except the bar and label. */
+.nav-item[aria-current="page"] {
+  background: var(--sidebar-accent);
+  color: var(--sidebar-accent-foreground);
+  font-weight: 650;
+  box-shadow: inset 0 0 0 1.5px var(--sidebar-active-ring);
+}
+.nav-item[aria-current="page"] svg {
+  color: var(--sidebar-primary);
+}
+.nav-item[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--sidebar-primary);
+}
+/* A locked item: greyed, with the plan that includes it, not a link. */
+.nav-item.nav-locked {
+  color: var(--text-muted);
+  cursor: default;
+  opacity: 0.7;
+}
+.nav-locked-note {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* The live counts: 8–11px tinted pills (danger red for open incidents,
+   amber for pending requests and missing patches, neutral for live
+   devices). A failed fetch just hides the pill. */
+.nav-count {
+  flex: none;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  background: var(--neutral-soft);
+  color: var(--neutral-text);
+}
+.nav-count[data-tone="danger"] {
+  background: var(--critical-soft);
+  color: var(--critical-text);
+}
+.nav-count[data-tone="warn"] {
+  background: var(--warning-soft);
+  color: var(--warning-text);
+}
+
+/* The 72 px icon rail: the collapsed sidebar. Items centre on 44px targets
+   with 20px icons; the labels, counts-as-pill, group labels and the
+   workspace card's text are gone, and a count becomes an 8px dot in the
+   corner of its icon. The user's expanded choice is stored, just not shown
+   in this band. */
+.sidebar.rail {
+  width: 72px;
+  align-items: center;
+  padding: 14px 14px 12px;
+  gap: 6px;
+}
+.sidebar.rail .brand {
+  padding: 0 0 8px;
+}
+.sidebar.rail .brand-text {
+  display: none;
+}
+.sidebar.rail .brand-mark {
+  width: 34px;
+  height: 34px;
+}
+.sidebar.rail .ws-switcher {
+  padding: 4px;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  justify-content: center;
+}
+.sidebar.rail .ws-switcher:hover {
+  background: transparent;
+}
+.sidebar.rail .ws-switcher-text,
+.sidebar.rail .ws-switcher-chevron {
+  display: none;
+}
+.sidebar.rail .ws-avatar {
+  width: 40px;
+  height: 40px;
+}
+/* Group labels become plain separators; items drop their labels. */
+.sidebar.rail .nav-group-label {
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 0;
+  font-weight: 400;
+  color: transparent;
+  overflow: hidden;
+}
+.sidebar.rail .nav-group-label::after {
+  margin-top: 0;
+  border-top: 0;
+}
+.sidebar.rail .nav-group-label::before {
+  content: "";
+  display: block;
+  width: 28px;
+  margin: 0 auto;
+  border-top: 1px solid var(--border);
+}
+.sidebar.rail .nav-item {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 10px;
+}
+.sidebar.rail .nav-item .nav-label,
+.sidebar.rail .nav-locked-note {
+  display: none;
+}
+/* The count pill becomes an 8px dot in the top-right of the icon. */
+.sidebar.rail .nav-item {
+  position: relative;
+}
+.sidebar.rail .nav-count {
+  position: absolute;
+  top: 5px;
+  right: 8px;
+  min-width: 0;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 0;
+  line-height: 0;
+  background: var(--tone-neutral-dot);
+}
+.sidebar.rail .nav-count[data-tone="danger"] {
+  background: var(--tone-danger-dot);
+}
+.sidebar.rail .nav-count[data-tone="warn"] {
+  background: var(--tone-warning-dot);
+}
+
+/* The footer: the Posture mini-card, then the quiet links. The person's
+   row is gone from the sidebar -- the avatar is in the top bar now. */
+.sidebar-footer {
+  margin-top: auto;
+  padding: 12px 2px 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* The posture card: a 40px ring (protected ÷ live, from the home counts)
+   and one honest line of copy. "Posture: no data yet" when home() has
+   nothing. Its own class (not .posture-card: that is the Home page's
+   per-channel cards). */
+.sidebar-posture {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  margin: 0 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  text-decoration: none;
+  color: inherit;
+}
+.sidebar-posture:hover {
+  background: var(--hover);
+  text-decoration: none;
+}
+.sidebar-posture:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.posture-ring {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+.posture-ring svg {
+  transform: rotate(-90deg);
+}
+.posture-ring circle {
+  fill: none;
+}
+.posture-ring .posture-ring-bg {
+  stroke: var(--muted);
+  stroke-width: 4;
+}
+.posture-ring .posture-ring-fg {
+  stroke: var(--primary);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.posture-ring b {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  flex: none;
-  border-radius: 50%;
-  font-size: 12px;
+  font-family: var(--mono);
+  font-size: 11px;
   font-weight: 700;
-  /* Neutral secondary text on the muted surface: the initials were 4.34:1
-     on --avatar at 12px, flagged on every page in both themes. */
-  color: var(--foreground-secondary);
-  background: var(--muted);
+  color: var(--text-primary);
+}
+.posture-text {
+  min-width: 0;
+  line-height: 1.3;
+}
+.posture-text b {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.posture-text span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar.rail .sidebar-posture {
+  justify-content: center;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  margin: 0;
+}
+.sidebar.rail .sidebar-posture:hover {
+  background: transparent;
+}
+.sidebar.rail .posture-text {
+  display: none;
 }
 
+/* The footer's quiet rows: the version (What changed) and the Status link. */
 .sidebar-footer-row {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-}
-
-.main-col {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.topbar {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 56px;
-  padding: 0 32px;
-  background: var(--page);
-  border-bottom: 1px solid var(--border);
-}
-.topbar-spacer {
-  flex: 1;
-}
-
-/* Where you are, on every page. Amber within ten seats of the licence cap,
-   so a fleet about to stop enrolling is seen before the banner on one page
-   says so. */
-.workspace-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 10px 0 8px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.workspace-chip-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  background: var(--accent-soft);
-  color: var(--link);
-}
-.workspace-chip-meta {
-  font-family: var(--mono);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-muted);
-}
-.workspace-chip[data-tone="warn"] {
-  border-color: var(--warn-border);
-}
-.workspace-chip[data-tone="warn"] .workspace-chip-meta {
-  color: var(--warn-text);
-}
-
-.main {
-  padding: 28px 32px 64px;
-  max-width: 1440px;
-  min-width: 0;
 }
 
 .page-head {
@@ -5851,14 +6208,85 @@ table[data-compact="true"] .col-opt {
 
 /* --- Small screens: phone and tablet ---------------------------------------
  *
- * Two breakpoints, the same two numbers lib/responsive.ts holds: below 900px
- * is a phone, 900px to 1180px is a tablet. The components read those queries
- * to decide what to render (the tab bar, the rail, the More sheet, the
- * phone's chip filters); this section only restyles what is already in the
- * page. Tables marked `.table-cards` become card lists on a phone, each cell
- * captioned by its `data-label` so no column heading is lost with the header
- * row, and cells marked `data-wide` take the full card width.
+ * The shell's own three bands, the same numbers lib/shellLayout.ts holds:
+ * below 768px is a phone (full-bleed panel, bottom tab bar, navigation in
+ * the Sheet), 768px to 1023px is a tablet (inset panel, 6px margin,
+ * navigation in the Sheet), 1024px to 1279px is a laptop (the persistent
+ * column is the 72px icon rail, forced), and 1280px and up is the desktop
+ * the rest of the console was designed for. The components read those
+ * queries to decide what to render; this section restyles what is already
+ * in the page. Tables marked `.table-cards` become card lists on a phone,
+ * each cell captioned by its `data-label` so no column heading is lost with
+ * the header row, and cells marked `data-wide` take the full card width.
  */
+
+/* Phone: the panel is full-bleed, no inset and no radius, so a 390px
+   screen spends every pixel on content. The navigation is the off-canvas
+   Sheet (shadcn), with the fixed bottom tab bar as the quick hop. */
+@media (max-width: 767.98px) {
+  .main-col {
+    height: 100vh;
+    margin: 0;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+  .topbar {
+    height: 52px;
+    padding: 0 16px;
+    gap: 8px;
+  }
+  /* The crumb strip and the environment pill do not fit 390px: the page
+     title is the last crumb, and the pill's fact is in the avatar menu. */
+  .topbar-crumbs .topbar-crumb:not([aria-current="page"]),
+  .topbar-crumb-sep,
+  .env-pill {
+    display: none;
+  }
+  .topbar-search {
+    width: auto;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .topbar-search input {
+    width: 100%;
+  }
+  .topbar-search .kbd {
+    display: none;
+  }
+  /* Room at the bottom for the fixed tab bar, plus the home indicator. */
+  .main {
+    padding: 14px 16px calc(88px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Tablet: the inset panel tightens to a 6px margin; the navigation is the
+   Sheet. */
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .main-col,
+  .sidebar {
+    margin-top: 6px;
+    margin-bottom: 6px;
+    height: calc(100vh - 12px);
+  }
+  .topbar {
+    padding: 0 16px;
+  }
+}
+
+/* Laptop: the persistent column is the 72px rail, forced; the toggle opens
+   the Sheet instead. The search field shrinks to fit. */
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  .topbar {
+    padding: 0 24px;
+  }
+  .topbar-search {
+    width: 220px;
+  }
+  .main {
+    padding: 22px 24px 56px;
+  }
+}
 
 /* Hooks the pages hang their phone styles on. Desktop values here, phone
    overrides below, so no page needs an inline width to look right wide. */

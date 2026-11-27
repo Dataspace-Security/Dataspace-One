@@ -9,6 +9,7 @@ import {
 import {
   ApiError,
   api,
+  type LicenseState,
   type OnboardingState,
   type SessionInfo,
 } from "./lib/api";
@@ -259,6 +260,23 @@ function Shell({
     };
   }, []);
 
+  // The deployment's licence, from the Shell's one call: the sidebar's
+  // workspace card reads the seat line off it, and the top bar's pill says
+  // which state it runs in. Best effort, like the tenant name.
+  const [license, setLicense] = useState<LicenseState | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .license()
+      .then((s) => {
+        if (!cancelled) setLicense(s);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // The command palette: closed, or open with the text that opened it.
   // ⌘K / Ctrl+K toggles it from anywhere; the top bar's box opens it with
   // whatever was typed there. Mounted only while open (see the component).
@@ -306,12 +324,15 @@ function Shell({
         tenantName={tenantName}
         onboarding={onboarding}
         products={account.state?.products}
+        license={license}
+        onSignOut={signOut}
       />
 
       <div className="main-col">
         <Topbar
           session={session}
           tenantName={tenantName}
+          license={license}
           onSignOut={signOut}
           onSearch={openPalette}
         />
