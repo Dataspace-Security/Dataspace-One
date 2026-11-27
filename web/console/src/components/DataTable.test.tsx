@@ -8,6 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import * as React from "react";
 import { MemoryRouter } from "react-router-dom";
 import {
   DataTable,
@@ -224,5 +225,70 @@ describe("onSortedData", () => {
     await waitFor(() => expect(seen.at(-1)).toEqual(["r1", "r2", "r3"]));
     fireEvent.click(within(riskHeader(container)!).getByRole("button"));
     await waitFor(() => expect(seen.at(-1)).toEqual(["r3", "r2", "r1"]));
+  });
+});
+
+describe("DataTable facets", () => {
+  function Faceted({ onClear }: { onClear?: () => void }) {
+    const [applied, setApplied] = React.useState<string[]>(["usb"]);
+    return (
+      <MemoryRouter>
+        <DataTable
+          columns={cols}
+          data={DATA}
+          getRowId={(r) => r.id}
+          facets={[
+            {
+              id: "channel",
+              label: "Channel",
+              counts: { usb: 12, email: 4, print: 1 },
+              valueLabels: { usb: "USB", email: "Email", print: "Print" },
+              appliedValues: applied,
+              onToggle: (v) =>
+                setApplied((a) =>
+                  a.includes(v) ? a.filter((x) => x !== v) : [...a, v],
+                ),
+              onClear: () => {
+                onClear?.();
+                setApplied([]);
+              },
+            },
+          ]}
+        />
+      </MemoryRouter>
+    );
+  }
+
+  it("the chip's × is not inside the menu button, and clears without opening the menu", async () => {
+    const onClear = vi.fn();
+    render(<Faceted onClear={onClear} />);
+    const x = screen.getByRole("button", { name: "Clear Channel filter" });
+    // Valid HTML: no button inside another button.
+    expect(document.querySelector("button button")).toBeNull();
+    fireEvent.pointerDown(x, { button: 0, ctrlKey: false });
+    fireEvent.click(x);
+    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).toBeNull();
+    await waitFor(() =>
+      expect(document.querySelector('[data-facet="channel"]')?.getAttribute("data-applied")).toBeNull(),
+    );
+    expect(screen.queryByRole("button", { name: "Clear Channel filter" })).toBeNull();
+    // Focus lands on the facet's own button, not the page.
+    expect(document.activeElement?.textContent).toContain("Channel");
+    expect(document.activeElement?.tagName).toBe("BUTTON");
+  });
+
+  it("stays open while several values are picked", async () => {
+    render(<Faceted />);
+    const trigger = document.querySelector('[data-facet="channel"] button')!;
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    const menu = await screen.findByRole("menu");
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Email/ }));
+    expect(screen.getByRole("menu")).toBe(menu);
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Print/ }));
+    expect(screen.getByRole("menu")).toBe(menu);
+    const chip = document.querySelector('[data-facet="channel"]')!;
+    expect(chip.textContent).toContain("Email");
+    expect(chip.textContent).toContain("Print");
   });
 });
