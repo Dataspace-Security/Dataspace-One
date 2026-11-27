@@ -26,6 +26,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/policy"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
+	"github.com/dataspace-security/dssone/internal/server/maintenance"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/risk"
@@ -456,7 +457,9 @@ func seedBundle(ctx context.Context, db *store.DB, tenantID, author uuid.UUID) (
 
 // seedDevices enrols a dozen Windows machines across three offices. Ten have
 // checked in within the hour on the current bundle; two have been silent for
-// three days and are quarantined, so the Devices page shows that state too.
+// longer than the product's quarantine window (maintenance.StaleAfter, 60
+// days) and are quarantined by the same rule and reason the nightly sweep
+// uses, so the Devices page shows that state truthfully ("Not seen in 60 d").
 func seedDevices(ctx context.Context, db *store.DB, tenantID uuid.UUID, bundleVersion int64) ([]store.Device, error) {
 	offices := []string{"MUM", "BLR", "DEL"}
 	now := time.Now()
@@ -479,7 +482,7 @@ func seedDevices(ctx context.Context, db *store.DB, tenantID uuid.UUID, bundleVe
 		seen := now.Add(-time.Duration(2+i*5) * time.Minute)
 		stale := i >= 10
 		if stale {
-			seen = now.Add(-72 * time.Hour)
+			seen = now.Add(-maintenance.StaleAfter - 24*time.Hour)
 		}
 		health := store.DeviceHealth{
 			RSSBytes: 48 << 20, CPUPercent: 0.4, ExtensionOK: i%4 != 3,
@@ -492,7 +495,7 @@ func seedDevices(ctx context.Context, db *store.DB, tenantID uuid.UUID, bundleVe
 		d.BundleVersion = bundleVersion
 		out = append(out, d)
 	}
-	if _, err := db.QuarantineStaleDevicesReturning(ctx, now.Add(-48*time.Hour), "no heartbeat for 48h"); err != nil {
+	if _, err := db.QuarantineStaleDevicesReturning(ctx, now.Add(-maintenance.StaleAfter), maintenance.QuarantineReason); err != nil {
 		return nil, fmt.Errorf("quarantine stale devices: %w", err)
 	}
 	return out, nil
