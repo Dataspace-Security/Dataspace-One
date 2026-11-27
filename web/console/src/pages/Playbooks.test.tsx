@@ -108,4 +108,34 @@ describe("Playbooks", () => {
     expect(await screen.findByText("Deleted Tag and ticket.")).toBeTruthy();
     expect(screen.queryByText(/saved\./)).toBeNull();
   });
+
+  it("holds a playbook's switch while its save is in flight", async () => {
+    const pb: Playbook = {
+      id: "pb-1",
+      name: "Tag and ticket",
+      enabled: true,
+      triggers: ["opened"],
+      policy_ids: [],
+      channels: [],
+      steps: [],
+      created_at: "2026-11-01T00:00:00Z",
+      updated_at: "2026-11-01T00:00:00Z",
+    };
+    m.playbooks.mockResolvedValue([pb]);
+    m.playbookRuns.mockResolvedValue([]);
+    let finish: (v: Playbook) => void = () => {};
+    m.updatePlaybook.mockImplementation(() => new Promise((r) => (finish = r)));
+    render(
+      <MemoryRouter>
+        <Playbooks session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const sw = await screen.findByRole("switch", { name: "Tag and ticket on or off" });
+    fireEvent.click(sw);
+    await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(sw);
+    expect(m.updatePlaybook).toHaveBeenCalledTimes(1);
+    finish(pb);
+    await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(false));
+  });
 });

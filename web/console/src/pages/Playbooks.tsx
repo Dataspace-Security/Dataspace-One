@@ -346,6 +346,7 @@ export function Playbooks({
                 p={p}
                 names={names}
                 isAdmin={isAdmin}
+                busy={busy}
                 lastRun={history.find((r) => r.playbook_id === p.id)}
                 onEdit={() =>
                   setEditing({
@@ -512,6 +513,7 @@ function PlaybookRow({
   p,
   names,
   isAdmin,
+  busy,
   lastRun,
   onEdit,
   onToggle,
@@ -520,6 +522,8 @@ function PlaybookRow({
   p: Playbook;
   names: StepNames;
   isAdmin: boolean;
+  /** A save is in flight: the switch waits for it (no second write). */
+  busy: boolean;
   /** This playbook's newest recorded run, if any. */
   lastRun?: PlaybookRun;
   onEdit: () => void;
@@ -607,6 +611,7 @@ function PlaybookRow({
               <Switch
                 checked={p.enabled}
                 onCheckedChange={onToggle}
+                disabled={busy}
                 aria-label={`${p.name} on or off`}
               />
             </InfoTooltip>
