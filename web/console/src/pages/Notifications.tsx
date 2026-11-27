@@ -36,7 +36,7 @@ import {
   unreadLabel,
   type Channel,
 } from "../lib/notifications";
-import { relativeTime } from "../lib/format";
+import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -177,24 +177,64 @@ function actionLabel(kind: string): string {
   return "Open";
 }
 
-/** "Thu 26 Nov" / "13:05" -- the day groups and the 24 h clock, in the
- *  viewer's locale; the server's own "now" is not in the feed, so the
- *  grouping is the local day. */
+/** How many notices the inbox asks for: the newest, as before the redesign. */
+const FEED_LIMIT = 30;
+
+/** "Thu 26 Nov" -- a day group's date, in the viewer's locale, with the
+ *  year when it is not this year. The server's own "now" is not in the
+ *  feed, so the grouping is the local day. */
 function dayLabel(ms: number): string {
-  return new Date(ms).toLocaleDateString(undefined, {
+  const d = new Date(ms);
+  return d.toLocaleDateString(undefined, {
     weekday: "short",
     day: "numeric",
     month: "short",
+    ...(d.getFullYear() === new Date().getFullYear()
+      ? {}
+      : { year: "numeric" as const }),
   });
 }
-function hourMinute(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
+
+/**
+ * The inbox's day groups, newest first: Today, Yesterday (with its date),
+ * then one group per older day, named by its date. Every notice fetched is
+ * placed; none is dropped for its age.
+ */
+export function dayGroups<T extends { created_at: string }>(
+  rows: readonly T[],
+  now: Date = new Date(),
+): { label: string; date?: string; rows: T[] }[] {
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const groups: { key: string; label: string; date?: string; rows: T[] }[] = [];
+  for (const n of rows) {
+    const at = new Date(n.created_at);
+    let key: string;
+    let label: string;
+    let date: string | undefined;
+    if (Number.isNaN(at.getTime())) {
+      key = "unknown";
+      label = "Undated";
+    } else if (at >= today) {
+      key = "today";
+      label = "Today";
+    } else if (at >= yesterday) {
+      key = "yesterday";
+      label = "Yesterday";
+      date = dayLabel(yesterday.getTime());
+    } else {
+      const day = new Date(at);
+      day.setHours(0, 0, 0, 0);
+      key = `d${day.getTime()}`;
+      label = dayLabel(day.getTime());
+    }
+    const g = groups.find((x) => x.key === key);
+    if (g) g.rows.push(n);
+    else groups.push({ key, label, date, rows: [n] });
+  }
+  return groups.map(({ label, date, rows }) => ({ label, date, rows }));
 }
 
 export function Notifications({
@@ -225,7 +265,7 @@ export function Notifications({
   // The feed the bell counts: re-asked each minute while the tab is
   // visible (useAsync's poll is visibility-guarded), so the list and the
   // badge beside it never sit more than a minute apart.
-  const feed = useAsync(() => api.notifications({ limit: 30 }), [], {
+  const feed = useAsync(() => api.notifications({ limit: FEED_LIMIT }), [], {
     refreshMs: 60_000,
     onUnauthenticated,
   });
@@ -287,54 +327,24 @@ export function Notifications({
     [isAdmin],
   );
 
-  // What is shown: the tab's kinds, the seven-day window (the feed has no
-  // server-side "since" yet, so this is a client filter -- and the footer
-  // says exactly that), and the Unread/All choice.
-  const weekAgo = Date.now() - 7 * 86_400_000;
+  // What is shown: everything fetched (the newest FEED_LIMIT, as before the
+  // redesign), narrowed only by the tab's kinds and the Unread/All choice.
+  const fetched = feed.data?.notifications ?? [];
+  const atLimit = fetched.length >= FEED_LIMIT;
   const inTab = (kind: string) =>
     tab === "all" || categoryOf(kind) === tab;
-  const visible = (feed.data?.notifications ?? []).filter(
-    (n) =>
-      inTab(n.kind) &&
-      new Date(n.created_at).getTime() >= weekAgo &&
-      (show === "all" || !n.read_at),
+  const visible = fetched.filter(
+    (n) => inTab(n.kind) && (show === "all" || !n.read_at),
   );
-  // Tab counts are over the same visible set, so the pills never claim a
+  // Tab counts are over the same fetched set, so the pills never claim a
   // notice the page does not also show.
   const unreadInTab = (id: string) =>
-    (feed.data?.notifications ?? []).filter(
-      (n) =>
-        !n.read_at &&
-        new Date(n.created_at).getTime() >= weekAgo &&
-        (id === "all" || categoryOf(n.kind) === id),
+    fetched.filter(
+      (n) => !n.read_at && (id === "all" || categoryOf(n.kind) === id),
     ).length;
 
-  // Day groups: Today / Yesterday / Earlier, newest first within a day.
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const yesterday = today.getTime() - 86_400_000;
-  const groups: { label: string; date?: string; rows: typeof visible }[] = [];
-  {
-    const byDay = new Map<string, typeof visible>();
-    for (const n of visible) {
-      const at = new Date(n.created_at).getTime();
-      const key =
-        at >= today.getTime()
-          ? "today"
-          : at >= yesterday
-            ? "yesterday"
-            : "earlier";
-      const list = byDay.get(key) ?? [];
-      list.push(n);
-      byDay.set(key, list);
-    }
-    if (byDay.has("today"))
-      groups.push({ label: "Today", rows: byDay.get("today")! });
-    if (byDay.has("yesterday"))
-      groups.push({ label: "Yesterday", date: dayLabel(yesterday), rows: byDay.get("yesterday")! });
-    if (byDay.has("earlier"))
-      groups.push({ label: "Earlier", rows: byDay.get("earlier")! });
-  }
+  // Day groups, newest first within a day (the feed's own order).
+  const groups = dayGroups(visible);
 
   // Delivery channels on: the personal email channel (any unlocked kind
   // switched on) plus the workspace routes the admin set up, over the rows
@@ -417,7 +427,7 @@ export function Notifications({
       ? "You're all caught up."
       : tab === "all"
         ? "Nothing yet. Incidents, approvals and fleet notices land here as they happen."
-        : `No ${TABS.find((t) => t.id === tab)?.label.toLowerCase()} notifications in the last 7 days.`;
+        : `No ${TABS.find((t) => t.id === tab)?.label.toLowerCase()} notifications${atLimit ? ` among your ${FEED_LIMIT} most recent` : " yet"}.`;
 
   return (
     <>
@@ -518,6 +528,7 @@ export function Notifications({
             ) : feed.error ? (
               <ErrorState
                 what="notifications"
+                hint={feed.error}
                 onRetry={() => feed.reload()}
               />
             ) : visible.length === 0 ? (
@@ -572,7 +583,12 @@ export function Notifications({
                                 {TABS.find((t) => t.id === categoryOf(n.kind))
                                   ?.label ?? "Notice"}
                                 {n.body ? ` · ${n.body}` : ""} ·{" "}
-                                {hourMinute(n.created_at)}
+                                <time
+                                  dateTime={n.created_at}
+                                  title={absoluteTime(n.created_at)}
+                                >
+                                  {relativeTime(n.created_at)}
+                                </time>
                               </span>
                             </span>
                             {n.link ? (
@@ -610,7 +626,9 @@ export function Notifications({
                     {visible.length === 1 ? "" : "s"} ·{" "}
                     {feed.data ? unreadLabel(feed.data.unread) : ""}
                   </span>
-                  <span>Showing the last 7 days</span>
+                  {atLimit ? (
+                    <span>Your {FEED_LIMIT} most recent notices</span>
+                  ) : null}
                 </div>
               </>
             )}
