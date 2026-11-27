@@ -480,7 +480,7 @@ function DestinationCard({
     <article
       aria-label={d.name}
       className={cn(
-        "flex flex-col gap-3.5 rounded-xl border bg-card p-5 shadow-sm",
+        "flex flex-col gap-3.5 rounded-lg border bg-card p-5 shadow-sm",
         delivering
           ? "border-[color-mix(in_srgb,var(--primary)_35%,var(--border))]"
           : d.last_error

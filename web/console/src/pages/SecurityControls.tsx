@@ -439,7 +439,7 @@ function Group({
         <h2 className="text-[13px] font-semibold text-foreground-secondary">{label}</h2>
         {action}
       </div>
-      <div className="rounded-xl border border-border bg-card shadow-sm">{children}</div>
+      <div className="rounded-lg border border-border bg-card shadow-sm">{children}</div>
     </section>
   );
 }
@@ -994,7 +994,7 @@ function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void })
 
   return (
     <section
-      className="h-fit rounded-xl border border-border bg-card p-5 shadow-sm"
+      className="h-fit rounded-lg border border-border bg-card p-5 shadow-sm"
       aria-label="Recent changes"
     >
       <h2 className="text-sm font-semibold text-foreground">
