@@ -120,6 +120,13 @@ const view = (role = "owner") =>
     </MemoryRouter>,
   );
 
+/** Opens a row's ⋯ menu (Radix opens on pointer down). */
+const openMenu = (email: string) =>
+  fireEvent.pointerDown(
+    screen.getByRole("button", { name: `Actions for ${email}` }),
+    { button: 0, ctrlKey: false },
+  );
+
 beforeEach(() => {
   m.members.mockResolvedValue(members);
   m.invitations.mockResolvedValue(invitations);
@@ -142,30 +149,43 @@ describe("the Members page", () => {
     expect(await screen.findByText("Owner One")).toBeTruthy();
     expect(screen.getByText("second@acme.in")).toBeTruthy();
     expect(screen.getByText("new@acme.in")).toBeTruthy();
-    // Two owners: the server allows it and the page shows both.
+    // Two owners: the server allows it and the page shows both. The
+    // signed-in owner cannot change their own role, so theirs is a fixed
+    // pill; the other owner's is a select another owner may change.
+    expect(screen.getByLabelText("Role: Owner")).toBeTruthy();
     const selects = screen.getAllByLabelText("Role") as HTMLSelectElement[];
-    expect(selects.filter((s) => s.value === "owner")).toHaveLength(2);
+    expect(selects.filter((s) => s.value === "owner")).toHaveLength(1);
     expect(screen.getByText("SSO")).toBeTruthy();
     expect(screen.getAllByText("Email code").length).toBeGreaterThan(0);
     expect(screen.queryByText(/password/i)).toBeNull();
     // The built-in role names, as the console has always shown them.
-    expect(within(selects[2]!).getByRole("option", { name: "Analyst" })).toBeTruthy();
-    expect(within(selects[2]!).getByRole("option", { name: "Auditor" })).toBeTruthy();
-    expect(within(selects[2]!).getByRole("option", { name: "Admin" })).toBeTruthy();
+    const analyst = selects.find((s) => s.value === "analyst")!;
+    expect(within(analyst).getByRole("option", { name: "Analyst" })).toBeTruthy();
+    expect(within(analyst).getByRole("option", { name: "Auditor" })).toBeTruthy();
+    expect(within(analyst).getByRole("option", { name: "Admin" })).toBeTruthy();
+    expect(within(analyst).getByRole("option", { name: "Owner" })).toBeTruthy();
   });
 
-  it("counts the band from the same rows as the tabs", async () => {
+  it("counts the band from the rows it loaded, and says SSO is off", async () => {
     view();
     await screen.findByText("Owner One");
     const band = screen.getByRole("group", { name: "Page summary" });
-    // 3 active members (owner, second owner, analyst), 2 owners/admins,
-    // 1 invitation, 1 suspended.
+    // 4 accounts, 3 of them active; 2 owners/admins; 1 invitation; no IdP.
     await waitFor(() => {
-      expect(within(band).getByLabelText("active members").textContent).toBe("3");
-      expect(within(band).getByLabelText("owners and admins").textContent).toBe("2");
-      expect(within(band).getByLabelText("invitations").textContent).toBe("1");
-      expect(within(band).getByLabelText("suspended").textContent).toBe("1");
+      expect(within(band).getByLabelText("members · 3 active").textContent).toBe("4");
+      expect(within(band).getByLabelText("admins incl. owners").textContent).toBe("2");
+      expect(within(band).getByLabelText("pending invite").textContent).toBe("1");
+      expect(within(band).getByLabelText("SSO sign-in").textContent).toBe("Off");
     });
+  });
+
+  it("opens on everyone but the suspended, as the old All tab did", async () => {
+    view();
+    await screen.findByText("Owner One");
+    expect(screen.queryByText("gone@acme.in")).toBeNull();
+    // Clearing the Status filter brings the suspended back.
+    fireEvent.click(screen.getByRole("button", { name: "Clear Status filter" }));
+    expect(await screen.findByText("gone@acme.in")).toBeTruthy();
   });
 
   it("gives an analyst the list without admin reads or controls", async () => {
@@ -178,7 +198,8 @@ describe("the Members page", () => {
     expect(m.oidcConfig).not.toHaveBeenCalled();
     expect(m.apiKeys).not.toHaveBeenCalled();
     const band = screen.getByRole("group", { name: "Page summary" });
-    expect(within(band).queryByLabelText("invitations")).toBeNull();
+    // Invitations are an admin read: the cell says so rather than "0".
+    expect(within(band).getByLabelText("pending invites").textContent).toBe("—");
   });
 
   it("sends invitations from the invite form", async () => {
@@ -190,9 +211,10 @@ describe("the Members page", () => {
     view();
     await screen.findByText("Owner One");
     fireEvent.click(screen.getByRole("button", { name: /Invite people/ }));
-    const box = screen.getByPlaceholderText(/name@acme\.in/);
+    const box = await screen.findByLabelText(/Email addresses/);
     fireEvent.change(box, { target: { value: "a@acme.in, b@acme.in" } });
-    fireEvent.submit(box.closest("form")!);
+    expect(screen.getByText("2 addresses")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Send 2 invites" }));
     await waitFor(() =>
       expect(m.createInvitations).toHaveBeenCalledWith(
         ["a@acme.in", "b@acme.in"],
@@ -208,8 +230,8 @@ describe("the Members page", () => {
     m.suspendUser.mockResolvedValue({ sessions_ended: 2 });
     view();
     await screen.findByText("Owner One");
-    fireEvent.click(screen.getByRole("button", { name: "Actions for ana@acme.in" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Suspend…" }));
+    openMenu("ana@acme.in");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Suspend…" }));
     expect(screen.getByText("Suspend ana@acme.in?")).toBeTruthy();
     const confirm = screen.getByRole("button", { name: "Suspend" });
     expect((confirm as HTMLButtonElement).disabled).toBe(true);
@@ -231,8 +253,8 @@ describe("the Members page", () => {
     m.revokeUserSessions.mockResolvedValue({ sessions_ended: 1 });
     view();
     await screen.findByText("Owner One");
-    fireEvent.click(screen.getByRole("button", { name: "Actions for ana@acme.in" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "End all sessions" }));
+    openMenu("ana@acme.in");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "End all sessions" }));
     expect(
       await screen.findByText(
         "Ended 1 session for ana@acme.in. Written to the audit log.",
