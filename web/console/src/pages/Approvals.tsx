@@ -1372,6 +1372,32 @@ function RequestSheet({
                   sent to the roles that decide.
                 </span>
               </div>
+              {!pending && request.decided_at ? (
+                <div className="rq-history" data-testid="sheet-decision">
+                  <span
+                    className="rq-history-when mono"
+                    title={absoluteTime(request.decided_at)}
+                  >
+                    {relativeTime(request.decided_at)}
+                  </span>
+                  <span>
+                    {request.status === "approved" ? "Approved" : "Denied"}
+                    {request.decided_by_email
+                      ? ` by ${request.decided_by_email}`
+                      : ""}
+                    {request.note ? (
+                      <>
+                        {": "}
+                        <span className="text-foreground">
+                          &ldquo;{request.note}&rdquo;
+                        </span>
+                      </>
+                    ) : (
+                      ", with no note"
+                    )}
+                  </span>
+                </div>
+              ) : null}
             </div>
 
             <div className="rq-sheet-foot">
