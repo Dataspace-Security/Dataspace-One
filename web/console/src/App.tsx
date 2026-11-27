@@ -86,6 +86,7 @@ import { Topbar } from "./components/Topbar";
 import { CommandPalette } from "./components/CommandPalette";
 import { isPaletteShortcut } from "./lib/palette";
 import { IdentityGuard } from "./components/IdentityGuard";
+import { classifySessionError, reconnectingText } from "./lib/sessionCheck";
 
 type SessionState =
   | { status: "loading" }
@@ -99,18 +100,37 @@ export function App() {
   // Ask the server who we are rather than trusting anything stored locally.
   // The cookie is httpOnly, so this is the only way to know, and it means a
   // session revoked from another device is noticed on the next page load.
+  // Only a 401 signs out: a rate limit, a server error or a network blip
+  // keeps the state and asks again (lib/sessionCheck.ts), with a small
+  // "Reconnecting…" notice meanwhile.
+  const [reconnecting, setReconnecting] = useState<string | undefined>();
   useEffect(() => {
     let cancelled = false;
-    api
-      .session()
-      .then((info) => {
-        if (!cancelled) setSession({ status: "in", info });
-      })
-      .catch(() => {
-        if (!cancelled) setSession({ status: "out" });
-      });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = (attempt: number) => {
+      api
+        .session()
+        .then((info) => {
+          if (cancelled) return;
+          setReconnecting(undefined);
+          setSession({ status: "in", info });
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          const f = classifySessionError(err, attempt);
+          if (f.kind === "out") {
+            setReconnecting(undefined);
+            setSession({ status: "out" });
+            return;
+          }
+          setReconnecting(reconnectingText(f));
+          timer = setTimeout(() => check(attempt + 1), f.delayMs);
+        });
+    };
+    check(0);
     return () => {
       cancelled = true;
+      if (timer) clearTimeout(timer);
     };
   }, []);
 
@@ -147,7 +167,16 @@ export function App() {
   }
 
   if (session.status === "loading") {
-    return <div className="empty">Loading…</div>;
+    return (
+      <div className="empty">
+        Loading…
+        {reconnecting ? (
+          <p role="status" aria-live="polite" className="session-reconnecting">
+            {reconnecting}
+          </p>
+        ) : null}
+      </div>
+    );
   }
 
   if (session.status === "out") {

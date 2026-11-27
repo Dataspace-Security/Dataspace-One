@@ -103,7 +103,7 @@ describe("PageHead", () => {
 });
 
 describe("Segmented", () => {
-  it("wraps inside the page width whatever the number of options", () => {
+  it("stays inside the page width whatever the number of options: one row that scrolls, never two", () => {
     render(
       <Segmented
         label="Status"
@@ -116,7 +116,8 @@ describe("Segmented", () => {
       />,
     );
     const track = screen.getByRole("group", { name: "Status" });
-    expect(track.className).toContain("flex-wrap");
+    expect(track.className).toContain("flex-nowrap");
+    expect(track.className).toContain("overflow-x-auto");
     expect(track.className).toContain("max-w-full");
   });
 });
@@ -141,5 +142,38 @@ describe("Segmented, selected", () => {
     expect(on.className).toContain("text-primary-foreground");
     expect(off.className).not.toContain("from-primary");
     expect(off.className).toContain("hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]");
+  });
+});
+
+describe("Top-bar account menu", () => {
+  it("opens What changed from the menu, and the panel outlives the menu", async () => {
+    viewport([]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        const body = url.includes("/me/releases/seen")
+          ? { last_seen_release: "2026.11.0" }
+          : url.includes("/releases")
+            ? {
+                current: "2026.11.1",
+                releases: [
+                  { version: "2026.11.1", date: "2026-11-27", title: "Rail footer", items: [] },
+                ],
+              }
+            : null;
+        return body
+          ? Promise.resolve(new Response(JSON.stringify(body), { status: 200 }))
+          : Promise.reject(new Error("offline"));
+      }),
+    );
+    renderTopbar();
+    const trigger = screen.getByRole("button", { name: "Account menu" });
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    const item = await screen.findByRole("menuitem", { name: /What changed/ });
+    await vi.waitFor(() => expect(item.getAttribute("data-disabled")).toBeNull());
+    fireEvent.click(item);
+    // The menu closes; the release-notes panel is open.
+    expect(await screen.findByRole("dialog", { name: /What changed|Release/i })).toBeTruthy();
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 });

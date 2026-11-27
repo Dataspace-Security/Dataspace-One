@@ -134,7 +134,12 @@ export const SERIES_LABELS: Readonly<Record<SeriesKey, string>> = {
   total: "Events",
 };
 
-function bucketStart(range: Range, index: number, count: number, now: Date): Date {
+/**
+ * When bucket `index` of a `count`-long series starts. The last bucket is the
+ * current one (this hour, today), the one the chart labels "now" / "Today";
+ * the Overview's peak line reads the same helper so the two never disagree.
+ */
+export function bucketStart(range: Range, index: number, count: number, now: Date): Date {
   const d = new Date(now);
   if (range === "24h") {
     // Rolling window of hour buckets ending at the current hour.

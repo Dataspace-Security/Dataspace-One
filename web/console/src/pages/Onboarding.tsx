@@ -147,7 +147,7 @@ export function Onboarding({
       className="mb-5"
       title="Welcome to DSS ONE"
       description={`${wordNumber(
-        STEPS.length + 1,
+        STEPS.length,
       )} steps to protect ${tenantName ?? "your workspace"}'s data. Nothing is blocked until you decide it should be.`}
       actions={
         state.data?.complete || allDone ? (
@@ -572,8 +572,9 @@ function InstallStep({
           <div className="onboarding-row">
             <span className="onboarding-dot" aria-hidden="true" />
             <span className="onboarding-grow">
-              <strong>{stepDetail(state, "install_agent")}</strong> The agent
-              is running and reporting.
+              <strong>{stepDetail(state, "install_agent")}</strong> That
+              counts every device that has ever checked in; Overview&rsquo;s
+              reporting figure counts the ones seen today.
             </span>
             <Button type="button" size="sm" intent="approve" onClick={next}>
               <Play aria-hidden="true" />

@@ -10,7 +10,14 @@ import {
   Activity,
   Check,
   ChevronsUpDown,
+  ClipboardList,
+  Fingerprint,
+  LayoutDashboard,
+  Package,
+  Usb,
+  UserSearch,
   LogOut,
+  Megaphone,
   Plus,
   Settings as SettingsIcon,
   ShieldCheck,
@@ -37,6 +44,7 @@ import { WorkspaceMark } from "../pages/Workspaces";
 import { phoneTabsFor } from "../lib/responsive";
 import {
   activeRowFor,
+  SIDEBAR_LABELS,
   columnMode,
   isSheetBand,
   useShellBand,
@@ -44,6 +52,7 @@ import {
 import { useShellRail } from "../store/shellRail";
 import { useAsync } from "../lib/useAsync";
 import { unreadCount } from "../lib/status";
+import { onNavCountsChanged } from "../lib/navCounts";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/badge";
@@ -154,7 +163,7 @@ function NavBody({
   const current = useLocation().pathname;
   const counts = useNavCounts(session, ctx);
   const posture = usePosture();
-  const ws = workspaceSummary(session, license ?? null, tenantName);
+  const ws = withMeta(workspaceSummary(session, license ?? null, tenantName), license);
 
   return (
     <nav
@@ -185,7 +194,7 @@ function NavBody({
       <div className="sidebar-footer">
         <PostureCard posture={posture} rail={rail} />
         <SettingsRow current={current} rail={rail} />
-        <VersionRow />
+        <VersionRow rail={rail} />
       </div>
     </nav>
   );
@@ -232,6 +241,22 @@ const GROUP_OF: Record<string, string> = {
 
 const GROUP_LABELS = ["Investigate", "Protect", "Fleet", "Govern"] as const;
 
+/** The row order inside each group, as the mockup lists them (Device
+ *  control before Data types). */
+const ROW_ORDER = Object.keys(GROUP_OF);
+
+/** The mockup's icon for each row, where the nav model's icon differs
+ *  (the model's icons stay for the section tabs and the palette). */
+const ROW_ICONS: Record<string, LucideIcon> = {
+  "/": LayoutDashboard,
+  "/approvals": UserSearch,
+  "/policies": ShieldCheck,
+  "/device-control": Usb,
+  "/data-types": Fingerprint,
+  "/patches/needed": Package,
+  "/compliance": ClipboardList,
+};
+
 /** Which live section a group's items are read from (the rows'
  *  data-section, which the section colours key on). */
 const SECTION_BY_GROUP: Record<(typeof GROUP_LABELS)[number], string> = {
@@ -270,7 +295,11 @@ function homeItemFor(role: string, ctx: NavContext): GroupItem | undefined {
     .find((s) => s.id === "home");
   const it = home?.items.find((i) => i.to === "/");
   if (!it || itemState(it, ctx) === "hidden") return undefined;
-  return { to: it.to, label: it.title ?? it.label, icon: it.icon };
+  return {
+    to: it.to,
+    label: SIDEBAR_LABELS[it.to] ?? it.title ?? it.label,
+    icon: ROW_ICONS[it.to] ?? it.icon,
+  };
 }
 
 function navGroupsFor(role: string, ctx: NavContext): GroupItem[][] {
@@ -284,8 +313,8 @@ function navGroupsFor(role: string, ctx: NavContext): GroupItem[][] {
       const count = COUNT_KEYS[it.to];
       byKey.set(it.to, {
         to: it.to,
-        label: it.title ?? it.label,
-        icon: it.icon,
+        label: SIDEBAR_LABELS[it.to] ?? it.title ?? it.label,
+        icon: ROW_ICONS[it.to] ?? it.icon,
         locked: state === "locked" ? it.locked : undefined,
         countKey: count?.key,
         countTone: count?.tone,
@@ -297,7 +326,7 @@ function navGroupsFor(role: string, ctx: NavContext): GroupItem[][] {
     for (const [to, item] of byKey) {
       if (GROUP_OF[to] === label) items.push(item);
     }
-    return items;
+    return items.sort((a, b) => ROW_ORDER.indexOf(a.to) - ROW_ORDER.indexOf(b.to));
   }).filter((g) => g.length > 0);
 }
 
@@ -327,36 +356,61 @@ function useNavCounts(
   const patcher =
     ctx.products !== undefined && ctx.products.patcher?.core === true;
 
+  // Fetched on mount, again on every page change, and at once whenever an
+  // incident or an exception request changes (lib/navCounts.ts), so the
+  // badges follow a decision or a triage without a reload.
+  const location = useLocation();
+  const [tick, setTick] = useState(0);
+  useEffect(() => onNavCountsChanged(() => setTick((t) => t + 1)), []);
+
+  const apply = useCallback(
+    (patch: Partial<Record<NonNullable<GroupItem["countKey"]>, number | undefined>>) =>
+      setCounts((c) => ({ ...c, ...patch })),
+    [],
+  );
+
+  // The counts a decision or a triage moves: on every page change and on
+  // every announcement.
   useEffect(() => {
     let cancelled = false;
-    const apply = (patch: Partial<Record<NonNullable<GroupItem["countKey"]>, number | undefined>>) => {
-      if (cancelled) return;
-      setCounts((c) => ({ ...c, ...patch }));
+    const set = (patch: Parameters<typeof apply>[0]) => {
+      if (!cancelled) apply(patch);
     };
     api
       .summary()
-      .then((s) => apply({ incidents: s.incidents_open }))
-      .catch(() => {});
-    api
-      .home()
-      .then((h) => apply({ devices: h.counts.live }))
+      .then((s) => set({ incidents: s.incidents_open }))
       .catch(() => {});
     if (canDecide) {
       api
         .approvals()
         .then((rows) =>
-          apply({ requests: rows.filter((r) => r.status === "pending").length }),
+          set({ requests: rows.filter((r) => r.status === "pending").length }),
         )
         .catch(() => {});
     }
+    return () => {
+      cancelled = true;
+    };
+  }, [apply, canDecide, location.pathname, tick]);
+
+  // The fleet counts, once per page.
+  useEffect(() => {
+    let cancelled = false;
+    const set = (patch: Parameters<typeof apply>[0]) => {
+      if (!cancelled) apply(patch);
+    };
+    api
+      .home()
+      .then((h) => set({ devices: h.counts.live }))
+      .catch(() => {});
     if (patcher) {
-      api.patchNeeded().then((p) => apply({ patches: p.total_needed })).catch(() => {});
+      api.patchNeeded().then((p) => set({ patches: p.total_needed })).catch(() => {});
     }
     return () => {
       cancelled = true;
     };
     // products changes as the entitlement set loads; the gate is the dep.
-  }, [canDecide, patcher]);
+  }, [apply, patcher, location.pathname]);
 
   return counts;
 }
@@ -522,6 +576,25 @@ function NavRow({
   );
 }
 
+/** The workspace mark's two letters: the first letters of the first two
+ *  words ("Acme India" → "AI"), or the first two letters of one word. */
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return (words[0]![0]! + words[1]![0]!).toUpperCase();
+  return (words[0] ?? "").slice(0, 2).toUpperCase();
+}
+
+/** The card's second line: the licence's edition and seats, or, once the
+ *  licence has loaded and there is none, "Unlicensed" (the top bar's pill
+ *  says the same). */
+function withMeta(
+  ws: ReturnType<typeof workspaceSummary>,
+  license: LicenseState | null | undefined,
+): ReturnType<typeof workspaceSummary> {
+  if (ws.meta || !license || license.licensed) return ws;
+  return { ...ws, meta: "Unlicensed" };
+}
+
 /**
  * The workspace card: the tenant's name and licence line. One workspace, it
  * is a plain link to the page that lists it; more than one, it opens the
@@ -605,7 +678,7 @@ function WorkspaceSwitcher({
         />
       ) : (
         <span className="ws-avatar" data-hue={1} aria-hidden="true">
-          {ws.name.slice(0, 2).toUpperCase()}
+          {initials(ws.name)}
         </span>
       )}
       {!rail ? (
@@ -746,9 +819,12 @@ function SettingsRow({ current, rail }: { current: string; rail: boolean }) {
 
 /**
  * The footer's version link ("What changed") and the Status link, as before
- * S1; the person's row is gone -- the avatar is in the top bar now.
+ * S1; the person's row is gone -- the avatar is in the top bar now. In the
+ * 72 px rail both become centred 44 px icon items like the rows above them,
+ * each with a dark tooltip on the right: the version and any unread count
+ * move into the What changed tooltip, and an unread release shows as a dot.
  */
-function VersionRow() {
+function VersionRow({ rail = false }: { rail?: boolean }) {
   const releases = useAsync(() => api.releases(), []);
   const seen = useAsync(() => api.releasesSeen(), []);
   // The server's marker, overridden locally once "Mark all read" succeeds
@@ -769,6 +845,83 @@ function VersionRow() {
     await api.markReleasesSeen(current);
     setLastSeen(current);
   };
+
+  const whatChanged =
+    unread > 0
+      ? `What changed — ${unread} unread`
+      : "What changed in this release";
+  const notes =
+    open && releases.data ? (
+      <ReleaseNotes
+        releases={entries}
+        lastSeen={lastSeen ?? ""}
+        onMarkRead={markRead}
+        onClose={close}
+      />
+    ) : null;
+
+  if (rail) {
+    return (
+      <div className="sidebar-footer-row sidebar-version-row" data-rail="true">
+        <ul className="nav-group-items">
+          <li>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  className="nav-item sidebar-rail-item"
+                  onClick={() => setOpen(true)}
+                  disabled={!releases.data}
+                  aria-haspopup="dialog"
+                  aria-expanded={open}
+                  aria-label={
+                    unread > 0
+                      ? `What changed, ${unread} unread`
+                      : "What changed in this release"
+                  }
+                >
+                  <Megaphone size={20} strokeWidth={2} aria-hidden="true" />
+                  {unread > 0 ? (
+                    <span
+                      className="nav-count"
+                      data-tone="neutral"
+                      data-unread="true"
+                      role="img"
+                      aria-label={`${unread} unread release notes`}
+                    />
+                  ) : null}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                <span className="rail-tip-line">
+                  {current ? `${whatChanged} · ${current}` : whatChanged}
+                </span>
+              </TooltipContent>
+            </Tooltip>
+          </li>
+          <li>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Link
+                  className="nav-item sidebar-rail-item"
+                  to="/status"
+                  aria-label="Status"
+                >
+                  <Activity size={20} strokeWidth={2} aria-hidden="true" />
+                </Link>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                <span className="rail-tip-line">
+                  Platform status — public, no sign-in needed
+                </span>
+              </TooltipContent>
+            </Tooltip>
+          </li>
+        </ul>
+        {notes}
+      </div>
+    );
+  }
 
   return (
     <div className="sidebar-footer-row sidebar-version-row">
@@ -802,11 +955,7 @@ function VersionRow() {
             </Badge>
           </button>
         </TooltipTrigger>
-        <TooltipContent>
-          {unread > 0
-            ? `What changed — ${unread} unread`
-            : "What changed in this release"}
-        </TooltipContent>
+        <TooltipContent>{whatChanged}</TooltipContent>
       </Tooltip>
       <Link
         className="sidebar-footer-link"
@@ -816,14 +965,7 @@ function VersionRow() {
         <Activity size={12} strokeWidth={2.25} aria-hidden="true" />
         Status
       </Link>
-      {open && releases.data ? (
-        <ReleaseNotes
-          releases={entries}
-          lastSeen={lastSeen ?? ""}
-          onMarkRead={markRead}
-          onClose={close}
-        />
-      ) : null}
+      {notes}
     </div>
   );
 }
@@ -911,7 +1053,7 @@ function NavSheet({
   const current = useLocation().pathname;
   const counts = useNavCounts(session, ctx);
   const posture = usePosture();
-  const ws = workspaceSummary(session, license ?? null, tenantName);
+  const ws = withMeta(workspaceSummary(session, license ?? null, tenantName), license);
 
   const signOut = () => {
     onOpenChange(false);

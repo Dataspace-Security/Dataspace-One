@@ -13,7 +13,8 @@ import {
   type StepUpChallenge,
 } from "../lib/stepUp";
 import { passkeyErrorMessage, webauthnSupported } from "../lib/webauthn";
-import { Notice, Sheet } from "./ui";
+import { Notice } from "./ui";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { CodeInput } from "./TwoStep";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -134,12 +135,20 @@ function StepUpDialog({
     }
   };
 
+  // A Radix sheet, portalled to the end of <body>: the prompt is asked for
+  // from inside other dialogs (Security controls' Get a code, a policy
+  // delete), so it has to open above them and take their focus trap over;
+  // the older in-place sheet opened beneath their overlay.
   return (
-    <Sheet
-      label="Confirm a high-risk action"
-      panelClassName="triage-aside identity-dialog sm:max-w-[460px] sm:w-[460px]"
-      onClose={cancel}
-    >
+    <Sheet open onOpenChange={(open) => (open ? undefined : cancel())}>
+      <SheetContent
+        side="right"
+        showCloseButton={false}
+        aria-label="Confirm a high-risk action"
+        aria-describedby={undefined}
+        data-slot="step-up-prompt"
+        className="triage-aside identity-dialog w-full gap-0 overflow-y-auto bg-card p-4 text-card-foreground sm:w-[460px] sm:max-w-[460px]"
+      >
       <div className="triage-aside-head">
         <div className="triage-aside-topline">
           <span>
@@ -154,9 +163,9 @@ function StepUpDialog({
             <X size={14} strokeWidth={2.25} aria-hidden="true" />
           </Button>
         </div>
-        <h2 className="platform-sheet-title" style={{ margin: 0 }}>
+        <SheetTitle className="platform-sheet-title" style={{ margin: 0 }}>
           Confirm it&rsquo;s you
-        </h2>
+        </SheetTitle>
       </div>
 
       {!fresh && !challenge.enrolled ? (
@@ -230,6 +239,7 @@ function StepUpDialog({
           </div>
         </form>
       )}
+      </SheetContent>
     </Sheet>
   );
 }

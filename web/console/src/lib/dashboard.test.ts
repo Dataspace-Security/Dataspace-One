@@ -68,29 +68,33 @@ describe("series", () => {
   });
 
   it("labels hours over a day and days over a week or month", () => {
-    // 24 hourly buckets ending now (14:20): the first started 24 h ago.
+    // 24 hourly buckets ending with the current hour (14:00, it is 14:20),
+    // as the chart draws them: the first is 15:00 yesterday.
     expect(seriesTicks("24h", 24, NOW)).toEqual([
-      "14:00",
-      "20:00",
-      "02:00",
-      "08:00",
+      "15:00",
+      "21:00",
+      "03:00",
+      "09:00",
     ]);
-    // 30 Sep 2026 is a Wednesday; the week started on Wednesday.
-    expect(seriesTicks("7d", 7, NOW)).toEqual(["Wed", "Thu", "Sat", "Mon"]);
+    // 30 Sep 2026 is a Wednesday and the last bucket is today, so the week
+    // started on Thursday.
+    expect(seriesTicks("7d", 7, NOW)).toEqual(["Thu", "Fri", "Sun", "Tue"]);
     expect(seriesTicks("30d", 30, NOW)).toEqual([
-      "31 Aug",
-      "7 Sep",
-      "15 Sep",
-      "22 Sep",
+      "1 Sep",
+      "8 Sep",
+      "16 Sep",
+      "23 Sep",
     ]);
     expect(seriesTicks("24h", 0, NOW)).toEqual([]);
   });
 
   it("names the peak bucket", () => {
     const series = new Array(24).fill(0);
-    series[19] = 212; // 5 buckets before now: started 5 h ago, at 09:00
-    expect(peakLabel(series, "24h", NOW)).toBe("peak 09:00 · 212 events");
-    expect(peakLabel([0, 0, 1], "7d", NOW)).toBe("peak Tue · 1 event");
+    series[19] = 212; // 4 buckets before the current hour (14:00): 10:00
+    expect(peakLabel(series, "24h", NOW)).toBe("peak 10:00 · 212 events");
+    // The last bucket is today, as the chart labels it.
+    expect(peakLabel([0, 0, 1], "7d", NOW)).toBe("peak today · 1 event");
+    expect(peakLabel([0, 31, 2], "7d", NOW)).toBe("peak Tue 29 Sep · 31 events");
     expect(peakLabel([0, 0, 0], "24h", NOW)).toBe("no events");
     expect(peakLabel([], "24h", NOW)).toBe("no events");
   });
@@ -287,5 +291,17 @@ describe("needsYou", () => {
       now: NOW,
     });
     expect(rows).toEqual([]);
+  });
+});
+
+describe("the peak line and the chart agree", () => {
+  it("names the same day the chart labels for the tallest bar", async () => {
+    const { makeBucketsFromTotals } = await import("./activityChart");
+    const now = new Date(2026, 10, 27, 15, 0); // Fri 27 Nov 2026
+    const totals = [3, 5, 9, 12, 31, 7, 4];
+    const { buckets } = makeBucketsFromTotals({ range: "7d", totals, now });
+    const tallest = buckets[4]!;
+    expect(tallest.label.join(" ")).toBe("Wed 25 Nov");
+    expect(peakLabel(totals, "7d", now)).toBe("peak Wed 25 Nov · 31 events");
   });
 });

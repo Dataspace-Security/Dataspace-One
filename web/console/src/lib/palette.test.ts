@@ -286,3 +286,19 @@ describe("withoutRecordLink", () => {
     expect(withoutRecordLink("")).toBe("");
   });
 });
+
+describe("page names", () => {
+  it("finds Incidents by what the sidebar calls it, and by Cases", () => {
+    const hit = pageItems("owner", "incid");
+    expect(hit[0]!.to).toBe("/incidents");
+    expect(hit[0]!.title).toBe("Incidents");
+    expect(pageItems("owner", "cases")[0]!.to).toBe("/incidents");
+  });
+
+  it("finds the renamed sidebar rows by their sidebar labels and their old names", () => {
+    expect(pageItems("owner", "requests")[0]!.to).toBe("/approvals");
+    expect(pageItems("owner", "exception")[0]!.to).toBe("/approvals");
+    expect(pageItems("owner", "overview")[0]!.to).toBe("/");
+    expect(pageItems("owner", "events")[0]!.to).toBe("/events");
+  });
+});

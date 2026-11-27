@@ -227,10 +227,14 @@ export function SeverityBadge({ severity }: { severity: string }) {
   return <SeverityChip level={tone} />;
 }
 
+// The mockup's workflow dots: New is neutral (slate), Investigating info
+// (blue), Waiting on someone warning (amber), Resolved ok (green).
 const INCIDENT_STATUS_TONE: Record<string, StatusTone> = {
   resolved: "success",
-  investigating: "warning",
-  new: "info",
+  investigating: "info",
+  new: "neutral",
+  waiting: "warning",
+  waiting_on_person: "warning",
 };
 
 export function StatusBadge({ status }: { status: string }) {
@@ -425,8 +429,10 @@ export function Switch({
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
         className={cn(
-          "relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full border border-transparent bg-muted-foreground transition-colors checked:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
-          "after:absolute after:top-0.5 after:left-0.5 after:size-3.5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform checked:after:translate-x-4",
+          // The design's switch (components/ui/switch.tsx): 34 × 20, a
+          // 16 px card-coloured knob 2 px in, teal on, --input off.
+          "relative h-5 w-[34px] shrink-0 cursor-pointer appearance-none rounded-full bg-input shadow-[inset_0_0_0_1px_var(--muted-foreground)] transition-colors checked:bg-primary checked:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
+          "after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-card after:shadow-[0_1px_2px_color-mix(in_srgb,var(--foreground)_25%,transparent)] after:transition-transform checked:after:translate-x-[14px] dark:checked:after:bg-primary-foreground",
         )}
       />
       <span className="text-sm">{label}</span>
@@ -559,7 +565,9 @@ export function Segmented<T extends string>({
 }) {
   return (
     <div
-      className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-md border border-border bg-muted p-[3px]"
+      // One row that scrolls sideways when it does not fit, never wrapping
+      // into a second row (RESPONSIVE.md); the segments keep their width.
+      className="inline-flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-md border border-border bg-muted p-[3px] [scrollbar-width:none] [&>*]:shrink-0 [&::-webkit-scrollbar]:hidden"
       role={kind === "tabs" ? "tablist" : "group"}
       aria-label={label}
     >
@@ -580,7 +588,7 @@ export function Segmented<T extends string>({
             // primary gradient, its foreground text); the rest take a 10 %
             // teal tint on hover.
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-[6px] px-3 py-1 text-[13px] leading-[19.5px] transition-colors",
+              "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 py-1 text-[13px] leading-[19.5px] transition-colors",
               on
                 ? "bg-gradient-to-b from-primary to-primary-hover font-semibold text-primary-foreground shadow-[0_1px_3px_color-mix(in_srgb,var(--primary)_40%,transparent)] dark:from-primary-hover dark:to-primary"
                 : "bg-transparent font-medium text-foreground-secondary hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] hover:text-foreground",
