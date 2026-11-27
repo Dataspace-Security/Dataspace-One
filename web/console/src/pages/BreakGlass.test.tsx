@@ -144,4 +144,30 @@ describe("Break-glass", () => {
     expect(screen.queryByText(/sam ·/)).toBeNull();
     expect(screen.queryByText(/ana ·/)).toBeNull();
   });
+
+  it("names who ended a grant early, not their account id", async () => {
+    const past = new Date(Date.now() - 3600_000).toISOString();
+    m.breakGlass.mockResolvedValue([
+      {
+        id: "g-1",
+        user_id: "u-x",
+        user_email: "ana@acme.in",
+        reason: "Engine restart",
+        requested_at: past,
+        expires_at: past,
+        revoked_at: past,
+        revoked_by: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        end_reason: "revoked",
+      },
+    ] as never);
+    m.members.mockResolvedValue([
+      { id: "7c9e6679-7425-40de-944b-e07fc1f90ae7", email: "olga@acme.in", role: "owner", disabled: false },
+    ] as never);
+    const { container } = page("owner");
+    const chip = await screen.findByText("Ended early");
+    await waitFor(() =>
+      expect(chip.closest("[title]")?.getAttribute("title")).toBe("ended early, by olga"),
+    );
+    expect(container.innerHTML).not.toContain("7c9e6679");
+  });
 });
