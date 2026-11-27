@@ -186,3 +186,37 @@ describe("Top-bar account menu", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 });
+
+describe("the licence pill", () => {
+  function withLicense(license: { licensed: boolean } | null) {
+    viewport([]);
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <Topbar
+            session={{
+              user_id: "u",
+              tenant_id: "t",
+              email: "o@example.com",
+              role: "owner",
+              may_view_evidence: true,
+            }}
+            license={license as never}
+            onSignOut={() => {}}
+            onSearch={() => {}}
+          />
+        </MemoryRouter>
+      </TooltipProvider>,
+    );
+  }
+
+  it("says Licensed on a licensed deployment", () => {
+    withLicense({ licensed: true });
+    expect(screen.getByText("Licensed")).toBeTruthy();
+  });
+
+  it("says nothing on an unlicensed deployment, as the licence banner does", () => {
+    withLicense({ licensed: false });
+    expect(screen.queryByText(/licensed/i)).toBeNull();
+  });
+});

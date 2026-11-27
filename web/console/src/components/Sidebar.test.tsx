@@ -305,3 +305,10 @@ describe("the bell's Notifications page", () => {
     ).toBe("page");
   });
 });
+
+describe("the workspace card on an unlicensed deployment", () => {
+  it("adds no 'Unlicensed' line, as the licence banner says nothing there", () => {
+    renderAt("/", { licensed: false } as LicenseState);
+    expect(screen.queryByText(/unlicensed/i)).toBeNull();
+  });
+});
