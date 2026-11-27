@@ -180,6 +180,45 @@ describe("Audit log", () => {
   });
 });
 
+describe("Audit log on a phone", () => {
+  it("opens an entry from the phone list to its chain, Copy JSON and All for this target", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          // Every phone query matches: the list below 768 px.
+          matches: /max-width/.test(query),
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          addListener: () => {},
+          removeListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    m.auditLog.mockResolvedValue({ entries: [entry(2), entry(1)], nextBefore: undefined });
+    m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 2 });
+    page();
+    expect(await screen.findByRole("list", { name: "Audit entries" })).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    const show = screen.getByRole("button", { name: "Show entry #2" });
+    expect(show.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Links to #1")).toBeNull();
+    fireEvent.click(show);
+    expect(
+      screen.getByRole("button", { name: "Hide entry #2" }).getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(screen.getByText("Links to #1")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Copy JSON/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "All for this target" }));
+    await waitFor(() => {
+      const q = m.auditLog.mock.calls.at(-1)![0]!;
+      expect(q.target_type).toBe("policy");
+      expect(q.target_id).toBe("p-2");
+    });
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("auditCsv", () => {
   it("writes one row per entry with its hash, quoting what needs it", () => {
     const csv = auditCsv([
