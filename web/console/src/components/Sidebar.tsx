@@ -842,7 +842,17 @@ function VersionRow({ rail = false }: { rail?: boolean }) {
     if (seen.data) setLastSeen(seen.data.last_seen_release);
   }, [seen.data]);
   const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
+  // Closing the notes hands focus back to the rail's button (useModalFocus);
+  // that programmatic focus must not pop its tooltip open over the page. The
+  // label is still the button's aria-label, and the next hover or keyboard
+  // focus shows the tooltip as usual.
+  const suppressTipUntil = useRef(0);
+  const [tipOpen, setTipOpen] = useState(false);
+  const close = useCallback(() => {
+    suppressTipUntil.current = Date.now() + 500;
+    setTipOpen(false);
+    setOpen(false);
+  }, []);
 
   const entries = releases.data?.releases ?? [];
   const current = releases.data?.current ?? "";
@@ -873,7 +883,13 @@ function VersionRow({ rail = false }: { rail?: boolean }) {
       <div className="sidebar-footer-row sidebar-version-row" data-rail="true">
         <ul className="nav-group-items">
           <li>
-            <Tooltip>
+            <Tooltip
+              open={tipOpen}
+              onOpenChange={(next) => {
+                if (next && Date.now() < suppressTipUntil.current) return;
+                setTipOpen(next);
+              }}
+            >
               <TooltipTrigger asChild>
                 <button
                   type="button"
