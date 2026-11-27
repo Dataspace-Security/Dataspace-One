@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -209,5 +210,19 @@ describe("DataTable footer text", () => {
     const view = screen.getByRole("button", { name: /View/ });
     expect(view.className).toContain("bg-intent-neutral");
     expect(view.className).not.toContain("bg-intent-export");
+  });
+});
+
+describe("onSortedData", () => {
+  it("tells the caller the rows in the order the table shows them", async () => {
+    const seen: string[][] = [];
+    const { container } = table({ onSortedData: (rows) => seen.push(rows.map((r) => r.id)) });
+    expect(seen.at(-1)).toEqual(["r1", "r2", "r3"]);
+    // Risk, descending (the first click): 78, 41, 12, then reversed.
+    fireEvent.click(within(riskHeader(container)!).getByRole("button"));
+    expect(riskHeader(container)?.getAttribute("aria-sort")).toBe("descending");
+    await waitFor(() => expect(seen.at(-1)).toEqual(["r1", "r2", "r3"]));
+    fireEvent.click(within(riskHeader(container)!).getByRole("button"));
+    await waitFor(() => expect(seen.at(-1)).toEqual(["r3", "r2", "r1"]));
   });
 });

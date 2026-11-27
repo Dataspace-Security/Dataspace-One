@@ -125,6 +125,9 @@ export interface DataTableProps<T extends object> {
   onSelected?: (ids: string[]) => void;
   /** Change it to clear the selection (after a bulk action has run). */
   selectionResetKey?: unknown;
+  /** The rows in the order the table shows them (its sort applied), for a
+   *  caller's export that should match the screen. */
+  onSortedData?: (rows: T[]) => void;
   /** "N of M row(s) selected" — M is the total, not the page. */
   totalRows?: number;
   /** The ⋯ row menu's items, per row; quiet until the row is hovered. */
@@ -175,6 +178,7 @@ export function DataTable<T extends object>({
   selectable = false,
   onSelected,
   selectionResetKey,
+  onSortedData,
   totalRows,
   rowActions,
   getRowLink,
@@ -286,6 +290,18 @@ export function DataTable<T extends object>({
     if (selectable) onSelected?.(selectedIds);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedIds.length]);
+  // The sorted rows, told to a caller that exports what the table shows --
+  // only when their order or membership changed, so a caller that stores
+  // them (and re-renders with a fresh data array) does not loop.
+  const sortedKey = React.useRef<string | undefined>(undefined);
+  React.useEffect(() => {
+    if (!onSortedData) return;
+    const rows = table.getSortedRowModel().rows;
+    const key = rows.map((r) => r.id).join("\u0000");
+    if (key === sortedKey.current) return;
+    sortedKey.current = key;
+    onSortedData(rows.map((r) => r.original as unknown as T));
+  });
   // The caller clears the selection by changing the key (not on mount).
   const firstReset = React.useRef(true);
   React.useEffect(() => {

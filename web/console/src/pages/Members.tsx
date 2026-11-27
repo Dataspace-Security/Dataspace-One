@@ -146,6 +146,8 @@ export function Members({
   const syncedBy = directorySync(keys.data?.keys ?? []);
 
   const [query, setQuery] = useState("");
+  // The table's own order (its sort), so the export matches the screen.
+  const [sortedRows, setSortedRows] = useState<MemberRow[] | undefined>();
   const [params] = useSearchParams();
   const invitedTab = params.get("tab") === "invited";
   const tabStatus = invitedTab ? INVITED_STATUS : DEFAULT_STATUS;
@@ -506,7 +508,7 @@ export function Members({
               type="button"
               intent="export"
               disabled={visible.length === 0}
-              onClick={() => downloadMembersCsv(visible)}
+              onClick={() => downloadMembersCsv(sortedRows ?? visible)}
             >
               <Download aria-hidden="true" />
               Export
@@ -560,6 +562,7 @@ export function Members({
           <DataTable<MemberRow>
             columns={columns}
             data={visible}
+            onSortedData={setSortedRows}
             getRowId={(r) => `${r.kind}:${r.id}`}
             totalRows={visible.length}
             search={{
