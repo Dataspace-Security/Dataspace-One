@@ -163,4 +163,23 @@ describe("Remote session: unknown or unreachable", () => {
       vi.useRealTimers();
     }
   });
+
+  it("keeps polling through a rate limit and a refusal, backing off", async () => {
+    for (const status of [429, 403]) {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        vi.mocked(remoteApi.get).mockReset();
+        vi.mocked(remoteApi.get).mockRejectedValue(new ApiError(status, "not now"));
+        page();
+        await vi.waitFor(() => expect(remoteApi.get).toHaveBeenCalledTimes(1));
+        await vi.advanceTimersByTimeAsync(2200);
+        expect(remoteApi.get, String(status)).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(4200);
+        expect(remoteApi.get, String(status)).toHaveBeenCalledTimes(3);
+      } finally {
+        vi.useRealTimers();
+        cleanup();
+      }
+    }
+  });
 });

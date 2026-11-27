@@ -110,6 +110,8 @@ export function RemoteSessionPage({
         (err as { isUnauthenticated: boolean }).isUnauthenticated
       ) {
         onUnauthenticated();
+        failure.current = "refused";
+        return undefined;
       }
       const status = err instanceof ApiError ? err.status : undefined;
       if (status === 404 || status === 400) {
@@ -118,13 +120,12 @@ export function RemoteSessionPage({
         failure.current = "refused";
         return undefined;
       }
-      // A network failure or a server error may pass; anything else won't.
-      if (status === undefined || status >= 500) {
-        failure.current = "transient";
-        failures.current += 1;
-      } else {
-        failure.current = "refused";
-      }
+      // Anything else may pass -- a rate limit (429), a refusal that a
+      // role or step-up change can lift (403), a server error, a dropped
+      // connection -- and a live session's state, countdown and end must
+      // not freeze on it: keep asking, backing off.
+      failure.current = "transient";
+      failures.current += 1;
       setError(
         err instanceof Error ? err.message : "Could not load the session",
       );
