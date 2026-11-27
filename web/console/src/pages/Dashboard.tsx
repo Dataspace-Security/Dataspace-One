@@ -1,41 +1,52 @@
 import { useContext, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  Activity,
+  Ban,
   BarChart2,
   BarChart3,
   ChartArea,
   ChartLine,
+  CloudOff,
+  Laptop,
+  ShieldAlert,
   ShieldCheck,
-  Timer,
+  TimerOff,
   UserRoundSearch,
 } from "lucide-react";
 import {
   api,
   type EnforcementCapability,
   type PatchNeeded,
+  type RangedSummary,
   type SessionInfo,
   type SummaryRange,
 } from "../lib/api";
 import { type PatchCompliance } from "../lib/patchLive";
 import { emergencyStop, fleetMode } from "../lib/protection";
-import { coverageApi } from "../lib/coverage";
+import { coverageApi, gappedIds } from "../lib/coverage";
 import { patchLiveApi } from "../lib/patchLive";
 import { PlanContext } from "../components/PlanNotice";
 import {
   checklist,
   fleetFigures,
   outdatedCount,
+  posture,
   showsChecklist,
+  type PostureCard,
 } from "../lib/home";
 import {
   RANGES,
+  blockTileLabel,
   needsYou,
   rangeLabel,
+  updatedLabel,
 } from "../lib/dashboard";
 import {
   firstName,
   greeting,
+  heroLede,
+  newIncidents,
+  openCount,
   openIncidentStats,
   protectionPhrase,
 } from "../lib/overview";
@@ -49,12 +60,14 @@ import {
 } from "../components/charts/ActivityChart";
 import { useAsync } from "../lib/useAsync";
 import { UserName } from "../components/UserName";
-import { StatusChip } from "@/components/ui/status-chip";
+import { ChannelTag, RiskBadge } from "../components/ui";
+import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { BlockSkeleton } from "../components/BlockSkeleton";
+import { PageHeader } from "../components/PageHeader";
 import { KpiRow, type KpiCell } from "../components/KpiRow";
 import {
   EmergencyStop,
@@ -62,7 +75,7 @@ import {
   useEmergencyStop,
   type EmergencyStopControl,
 } from "../components/EmergencyStop";
-import { absoluteTime, relativeTime } from "../lib/format";
+import { absoluteTime, pluralize, relativeTime } from "../lib/format";
 import { cn } from "../lib/utils";
 
 const POLL_MS = 30_000;
@@ -108,22 +121,24 @@ function readChartType(): ActivityChartType {
   }
 }
 
+
 /**
  * Overview (/): "how protected are we, what changed this window, and what
  * needs me now", with every block linking on to the page where the work
  * happens.
  *
- * Every figure on the page reads one source: the KPI row, the chart and
- * the Events stat band all come off the same `summaryRange` call, and the
- * Open incidents card off the same `incidents` load the queue uses, so the
- * 218 / 41 / 6 / 4 figures agree across screens (docs/screens/_index-A.md).
+ * Everything the pre-revamp Home showed is here, in the revamp's blocks:
+ * the emergency-stop card, the set-up checklist, the four posture cards,
+ * the stat tiles (new / blocked / overdue / reporting / quarantined), the
+ * open incidents by risk band, the Protection card and the newest new
+ * incidents. The figures come off the server's summary for the chosen
+ * window, so they agree with the Incidents and Devices pages.
  *
  * Gaps, honestly: the G2 posture score is not the ring's value (the ring
  * is the protected share of the live fleet, no invented score, no grade
  * pill), the G1 per-channel split is not the chart's (single teal series
- * plus the module's hint, no fake split), G3 has no MTTR figure (the KPI
- * cell is "Resolved this week"), and the G4 people and G5 destination
- * widgets are absent until their data lands.
+ * plus the module's hint, no fake split), and the G4 people and G5
+ * destination widgets are absent until their data lands.
  */
 export function Dashboard({
   session,
@@ -133,17 +148,18 @@ export function Dashboard({
   onUnauthenticated: () => void;
 }) {
   // The window lives in the URL (?range=24h|7d|30d) so "View report" can
-  // carry it on to /events and a reloaded tab shows the same numbers.
+  // carry it on to /events and a reloaded tab shows the same numbers. The
+  // default is the last 24 hours, as it always was.
   const [params, setParams] = useSearchParams();
   const range: SummaryRange =
-    params.get("range") === "24h"
-      ? "24h"
+    params.get("range") === "7d"
+      ? "7d"
       : params.get("range") === "30d"
         ? "30d"
-        : "7d";
+        : "24h";
   const setRange = (r: SummaryRange) => {
     const next = new URLSearchParams(params);
-    if (r === "7d") next.delete("range");
+    if (r === "24h") next.delete("range");
     else next.set("range", r);
     setParams(next, { replace: true });
   };
@@ -160,18 +176,30 @@ export function Dashboard({
     }
   };
 
+  // A dashboard is the page people leave open, so it refreshes itself --
+  // but only while the tab is visible (see useAsync).
   const summary = useAsync(() => api.summaryRange(range), [range], {
     refreshMs: POLL_MS,
     onUnauthenticated,
   });
+  // Every status, not just "new": an incident somebody picked up and then
+  // left is still open and can still be past its SLA, and the "Overdue" row
+  // has to be able to name it. The newest-incidents table takes the new
+  // ones out of the same answer.
   const incidents = useAsync(() => api.incidents(), [], {
     refreshMs: POLL_MS,
     onUnauthenticated,
   });
+  // Whether anything in the fleet can block at all. While every device is
+  // in monitor mode a "blocked" count is a count of verdicts nobody
+  // enforced, and the tile says so rather than imply data was stopped.
   const enforcement = useAsync(() => api.enforcementCapability(), [], {
     refreshMs: POLL_MS,
     onUnauthenticated,
   });
+  // The feeds behind "Needs you". Each is a page's own list, read here only
+  // to say whether that page wants a decision; one failing to load drops
+  // its row rather than the card.
   const rollout = useAsync(() => api.rolloutStatus(), [], {
     refreshMs: POLL_MS,
     onUnauthenticated,
@@ -184,23 +212,34 @@ export function Dashboard({
     refreshMs: POLL_MS,
     onUnauthenticated,
   });
+  // Home's own feeds: the checklist, the posture cards and the rest of
+  // "Needs you". Each one a role may not read simply drops its card or row.
+  const isAdmin = session.role === "owner" || session.role === "admin";
   const onboarding = useAsync(
-    () =>
-      session.role === "owner" || session.role === "admin"
-        ? api.onboarding()
-        : Promise.resolve(undefined),
-    [],
+    () => (isAdmin ? api.onboarding() : Promise.resolve(undefined)),
+    [isAdmin],
     { refreshMs: POLL_MS, onUnauthenticated },
   );
   const devices = useAsync(() => api.devices(), [], {
     refreshMs: POLL_MS,
     onUnauthenticated,
   });
+  // The fleet's protection picture, computed once on the server so the
+  // posture card says "Protected" the same way the Devices page does.
   const home = useAsync(() => api.home(), [], {
     refreshMs: POLL_MS,
     onUnauthenticated,
   });
+  // Coverage gaps: a "Needs you" row, and devices with a gap do not count
+  // as protected on the posture card.
   const coverage = useAsync(() => coverageApi.coverageGaps(), [], {
+    refreshMs: POLL_MS,
+    onUnauthenticated,
+  });
+  // The "Policies enforcing" posture card: which policies are on, and the
+  // evidence of which of them the fleet is actually enforcing.
+  const policies = useAsync(() => api.policies(), [], { onUnauthenticated });
+  const evidence = useAsync(() => api.policyEvidence(), [], {
     refreshMs: POLL_MS,
     onUnauthenticated,
   });
@@ -235,12 +274,15 @@ export function Dashboard({
     { onUnauthenticated },
   );
 
-  // When the numbers on screen were last fetched; the stamp in the hero's
-  // ⋯ menu owns its own clock (EmergencyStopMenu).
+  // When the numbers on screen were last fetched. The stamp that counts up
+  // from it owns its own clock (UpdatedStamp), so the tick re-renders one
+  // span and not the page.
   const [updatedAt, setUpdatedAt] = useState<number | undefined>();
   useEffect(() => {
     if (summary.data) setUpdatedAt(Date.now());
   }, [summary.data]);
+  // "Now" for the overdue and trend arithmetic: once per render is enough,
+  // and a render happens on every poll.
   const now = Date.now();
 
   const refresh = () => {
@@ -254,6 +296,7 @@ export function Dashboard({
     devices.reload();
     home.reload();
     coverage.reload();
+    evidence.reload();
     exceptions.reload();
     changes.reload();
     decided.reload();
@@ -266,37 +309,44 @@ export function Dashboard({
     return (
       <div role="status" aria-label="Loading the overview">
         <div className="ovc-hero" aria-hidden="true" />
-        <KpiRow state="loading" cells={KPI_SLOTS} />
+        <KpiRow state="loading" cells={KPI_SLOTS} className={KPI_GRID} />
         <BlockSkeleton size="lg" label="Loading the overview" />
       </div>
     );
   }
   if (summary.error && !s) {
-    return <ErrorState what="the overview" onRetry={refresh} />;
+    return (
+      <>
+        <PageHeader title="Overview" />
+        <ErrorState what="the overview" hint={summary.error} onRetry={refresh} />
+      </>
+    );
   }
   if (!s) return null;
 
   const monitorOnly =
     enforcement.data !== undefined && enforcement.data.in_enforce === 0;
+  // One denominator for the hero, the reporting tile and the posture card:
+  // the enrolled fleet from GET /home, uninstalled devices left out. Until
+  // it loads, the older summary figures.
   const fleet = home.data ? fleetFigures(home.data.counts) : undefined;
+  const enrolled = fleet ? fleet.fleet : s.devices;
+  const reporting = fleet ? fleet.reporting : s.devices_seen_today;
+  const staleFleet = enrolled > 0 && reporting < enrolled;
   const protectedCount = fleet?.protected ?? 0;
   const fleetCount = fleet?.fleet ?? 0;
 
-  const openStats = openIncidentStats(
-    incidents.data ?? [],
-    session.user_id,
-    now,
-  );
+  const openStats = incidents.data
+    ? openIncidentStats(incidents.data, session.user_id, now)
+    : undefined;
+  const top = newIncidents(incidents.data);
   const stop = emergencyStop(rollout.data?.enforcement);
   const mode = fleetMode(enforcement.data);
-  const isAdmin = session.role === "owner" || session.role === "admin";
 
   const needs = needsYou({
-    summary: {
-      ...s,
-      devices: fleet ? fleet.fleet : s.devices,
-      devices_seen_today: fleet ? fleet.reporting : s.devices_seen_today,
-    },
+    // The same figures as the tile, so "Not reporting" counts what the
+    // tile's denominator leaves unreported.
+    summary: { ...s, devices: enrolled, devices_seen_today: reporting },
     incidents: incidents.data,
     tokens: tokens.data,
     rollout: rollout.data?.active,
@@ -311,10 +361,25 @@ export function Dashboard({
     coverage: coverage.data,
     now: new Date(now),
   });
+  const cards = posture({
+    summary: s,
+    devices: devices.data,
+    gapped: coverage.data ? gappedIds(coverage.data) : undefined,
+    // The server's protected figure (live counts a device it has heard from
+    // in the day; an empty fleet is still a fact, so pass it through).
+    protected: fleet,
+    evidence: evidence.data,
+    enabledPolicyIds: policies.data
+      ? new Set(policies.data.filter((p) => p.Enabled).map((p) => p.ID))
+      : undefined,
+    enforcement: enforcement.data,
+    incidents: incidents.data,
+    patches: patches.data,
+    now: new Date(now),
+  });
 
   // The chart's data: the server's per-bucket totals, one series until G1
-  // carries a channel split. The KPI's number and the Events band's tile
-  // read `s.events_day` of this same call.
+  // carries a channel split.
   const chartData = makeBucketsFromTotals({
     range: range as ActivityRange,
     totals: s.events_series,
@@ -329,56 +394,15 @@ export function Dashboard({
       a.decided_at && now - new Date(a.decided_at).getTime() <= 7 * 86_400_000,
   ).length;
 
-  const kpi: KpiCell[] = [
-    {
-      key: "events",
-      icon: <Activity aria-hidden="true" />,
-      label: "Sensitive events",
-      value: s.events_day,
-      // The G1 delta chip (vs the previous period) arrives with the
-      // per-channel series; until then the cell shows the window's own
-      // figure and the sparkline of the same series — no invented
-      // comparison.
-      foot: `in the ${rangeLabel(range).replace(/^last /, "")}`,
-      spark: s.events_series.length >= 2 ? s.events_series.slice(-7) : undefined,
-    },
-    {
-      key: "devices",
-      icon: <ShieldCheck aria-hidden="true" />,
-      label: "Devices protected",
-      value: protectedCount,
-      unit: fleet ? ` / ${fleet.fleet}` : undefined,
-      foot:
-        fleet && fleetCount > 0
-          ? `${fleet.reporting} reporting today` +
-            (fleet.offline > 0 ? ` · ${fleet.offline} silent` : "")
-          : "waiting for the fleet's next check-in",
-      // GA5: no daily "devices protected" series exists, so no sparkline.
-    },
-    {
-      key: "resolved",
-      icon: <Timer aria-hidden="true" />,
-      // G3: no MTTR figure yet. The honest cell is what closed, when —
-      // not a made-up average.
-      label: "Resolved this week",
-      value: s.incidents_resolved_week,
-      foot: "closed incidents, last 7 days",
-    },
-    {
-      key: "exceptions",
-      icon: <UserRoundSearch aria-hidden="true" />,
-      label: "Exception requests",
-      value: exceptions.data ? pendingExceptions : undefined,
-      unit: exceptions.data ? "pending" : undefined,
-      foot:
-        decided.data === undefined
-          ? undefined
-          : decidedThisWeek > 0
-            ? `${decidedThisWeek} decided this week`
-            : "none decided yet",
-      // GA5: no daily pending-requests series, so no sparkline.
-    },
-  ];
+  const kpi = statCells(s, {
+    monitorOnly,
+    reporting,
+    enrolled,
+    staleFleet,
+    fleetFromHome: !!fleet,
+    exceptions: exceptions.data ? pendingExceptions : undefined,
+    decidedThisWeek: decided.data ? decidedThisWeek : undefined,
+  });
 
   return (
     <>
@@ -398,12 +422,15 @@ export function Dashboard({
         session={session}
         protectedCount={protectedCount}
         fleetCount={fleetCount}
-        monitorOnly={monitorOnly}
-        mode={mode}
-        wouldBlock={s.events_block_day}
-        activeRollout={rollout.data?.active}
+        lede={heroLede({
+          monitorOnly,
+          monitoring: enforcement.data?.monitoring,
+          activeRollout: rollout.data?.active,
+          blocked: s.events_block_day,
+          range: s.range,
+        })}
+        subtitle={`${enrolled} ${pluralize(enrolled, "device")} enrolled · policy bundle v${s.bundle_version}`}
         overdue={s.incidents_overdue}
-        policiesEnabled={s.policies_enabled}
         isAdmin={isAdmin}
         onRefresh={refresh}
         stopControl={stopControl}
@@ -422,10 +449,9 @@ export function Dashboard({
         <GetStarted state={onboarding.data!} />
       ) : null}
 
-      <KpiRow
-        cells={kpi}
-        state={exceptions.data === undefined ? "loading" : undefined}
-      />
+      {cards.length > 0 ? <PostureRow cards={cards} /> : null}
+
+      <KpiRow cells={kpi} className={KPI_GRID} />
 
       <div className="ovc-grid ovc-r1">
         <SensitiveActivityCard
@@ -438,20 +464,25 @@ export function Dashboard({
           loading={summary.loading && !!summary.data}
         />
 
-        <OpenIncidentsCard
-          stats={openStats}
-          loading={incidents.loading && !incidents.data}
-          error={incidents.error}
-          onRetry={incidents.reload}
-        />
+        <OpenIncidentsCard summary={s} stats={openStats} />
       </div>
 
       <div className="ovc-grid ovc-r2">
         <NeedsAttentionCard needs={needs} />
-        {/* People with the most risk (G4) and Where data tried to go
-            (G5) have no server source yet: the cards are hidden, not
-            faked. */}
+        <ProtectionCard
+          summary={s}
+          mode={mode}
+          stop={stop}
+          stopEngaged={!!rollout.data?.enforcement.disabled}
+        />
       </div>
+
+      <NewestIncidents
+        top={top}
+        loading={incidents.loading && !incidents.data}
+        error={incidents.error}
+        onRetry={incidents.reload}
+      />
 
       <div className="ovc-grid ovc-r3">
         {holdsPatcher ? (
@@ -474,13 +505,104 @@ export function Dashboard({
   );
 }
 
-/** The four KPI slots, so the loading skeleton has the same shape. */
+/** Six stat cells: three rows of two, two of three on a laptop, one row on
+ *  a wide screen. */
+const KPI_GRID = "sm:grid-cols-3 lg:grid-cols-3 2xl:grid-cols-6";
+
+/** The stat cells, the slots kept for the loading skeleton's shape. */
 export const KPI_SLOTS: KpiCell[] = [
-  { key: "events", icon: null, label: "Sensitive events" },
-  { key: "devices", icon: null, label: "Devices protected" },
-  { key: "resolved", icon: null, label: "Resolved this week" },
+  { key: "new", icon: null, label: "New incidents" },
+  { key: "blocked", icon: null, label: "Blocked today" },
+  { key: "overdue", icon: null, label: "Overdue" },
+  { key: "reporting", icon: null, label: "Devices reporting" },
+  { key: "quarantined", icon: null, label: "Quarantined" },
   { key: "exceptions", icon: null, label: "Exception requests" },
 ];
+
+/**
+ * The pre-revamp Home's five stat tiles, every figure and note as it was,
+ * in the revamp's KPI row; plus the revamp's pending exception requests.
+ */
+export function statCells(
+  s: RangedSummary,
+  f: {
+    monitorOnly: boolean;
+    reporting: number;
+    enrolled: number;
+    staleFleet: boolean;
+    /** The reporting figure is the server's /home count (within a day). */
+    fleetFromHome: boolean;
+    exceptions?: number;
+    decidedThisWeek?: number;
+  },
+): KpiCell[] {
+  return [
+    {
+      key: "new",
+      icon: <ShieldAlert aria-hidden="true" />,
+      label: "New incidents",
+      value: s.incidents_open,
+      foot:
+        `${s.incidents_opened} opened ${rangeLabel(s.range)}` +
+        (s.incidents_investigating > 0
+          ? ` · ${s.incidents_investigating} under investigation`
+          : ""),
+    },
+    {
+      key: "blocked",
+      icon: <Ban aria-hidden="true" />,
+      label: blockTileLabel(s.range, f.monitorOnly),
+      value: s.events_block_day,
+      foot:
+        `of ${s.events_day.toLocaleString()} ${pluralize(s.events_day, "event")}` +
+        (f.monitorOnly ? " · fleet is monitoring" : ""),
+    },
+    {
+      key: "overdue",
+      icon: <TimerOff aria-hidden="true" />,
+      label: "Overdue",
+      value: s.incidents_overdue,
+      foot: s.incidents_overdue > 0 ? "past SLA, still open" : "none",
+      attention: s.incidents_overdue > 0,
+    },
+    {
+      key: "reporting",
+      icon: <Laptop aria-hidden="true" />,
+      label: "Devices reporting",
+      valueLabel: `${f.reporting}/${f.enrolled}`,
+      foot: f.staleFleet
+        ? "some have not checked in"
+        : f.fleetFromHome
+          ? "all checked in within a day"
+          : "all checked in today",
+      attention: f.staleFleet,
+    },
+    {
+      key: "quarantined",
+      icon: <CloudOff aria-hidden="true" />,
+      label: "Quarantined",
+      value: s.devices_quarantined,
+      foot: s.devices_quarantined > 0 ? "no contact for 60 days" : "none",
+      attention: s.devices_quarantined > 0,
+    },
+    {
+      key: "exceptions",
+      icon: <UserRoundSearch aria-hidden="true" />,
+      label: "Exception requests",
+      // Unknown until the queue loads (or for a role that cannot read it):
+      // a dash, never a made-up zero.
+      ...(f.exceptions === undefined
+        ? { valueLabel: "—" }
+        : { value: f.exceptions, unit: "pending" }),
+      foot:
+        f.decidedThisWeek === undefined
+          ? undefined
+          : f.decidedThisWeek > 0
+            ? `${f.decidedThisWeek} decided this week`
+            : "none decided yet",
+    },
+  ];
+}
 
 /* --- The hero: the only page with one (index-home §4.1) ---------------- */
 
@@ -488,12 +610,9 @@ function Hero(props: {
   session: SessionInfo;
   protectedCount: number;
   fleetCount: number;
-  monitorOnly: boolean;
-  mode?: ReturnType<typeof fleetMode>;
-  wouldBlock: number;
-  activeRollout?: { bundle_version: number; ring_name: string };
+  lede: string[];
+  subtitle: string;
   overdue: number;
-  policiesEnabled: number;
   isAdmin: boolean;
   onRefresh: () => void;
   stopControl: EmergencyStopControl;
@@ -504,9 +623,8 @@ function Hero(props: {
     session,
     protectedCount,
     fleetCount,
-    mode,
-    wouldBlock,
-    activeRollout,
+    lede,
+    subtitle,
     overdue,
     isAdmin,
     onRefresh,
@@ -519,29 +637,8 @@ function Hero(props: {
   const sharePct =
     fleetCount > 0 ? Math.round((protectedCount / fleetCount) * 100) : 0;
 
-  // Each clause is conditional on a real fact, in the spec's order: the
-  // mode clause from the fleet's own capability counts, the bundle clause
-  // only while a rollout is active, the would-block clause only when > 0.
-  // The G2 "lifts your score" clause is out (no score exists).
-  const lede: string[] = [];
-  if (mode?.label === "Monitoring" && fleetCount > 0)
-    lede.push(
-      `all ${fleetCount} reporting device${fleetCount === 1 ? "" : "s"} are in Monitor mode, so nothing is blocked yet`,
-    );
-  if (activeRollout)
-    lede.push(
-      `bundle v${activeRollout.bundle_version} is at the ${activeRollout.ring_name} ring`,
-    );
-  if (wouldBlock > 0)
-    lede.push(
-      `${wouldBlock} transfer${wouldBlock === 1 ? "" : "s"} would have been stopped in this window`,
-    );
-
   return (
-    <section
-      aria-label="Overview hero"
-      className="ovc-hero card"
-    >
+    <section aria-label="Overview hero" className="ovc-hero card">
       <div className="ovc-hero-grid">
         <PostureGauge
           value={protectedCount}
@@ -549,13 +646,23 @@ function Hero(props: {
           percent={sharePct}
         />
         <div style={{ minWidth: 0 }}>
-          <h2 className="ovc-headline">
+          {/* The page's h1: the hero headline is the Overview's title. */}
+          <h1 className="ovc-headline">
             {greeting(new Date().getHours())}, {who}. Your data is{" "}
-            <em className="grad-text">{phrase}</em>.
-          </h2>
+            <em className="grad-text" style={GRADIENT_TEXT}>
+              {phrase}
+            </em>
+            .
+          </h1>
           {lede.length > 0 ? (
-            <p className="ovc-lede">{lede.join("; ")}. </p>
+            <p className="ovc-lede">{lede.join("; ")}.</p>
           ) : null}
+          <p
+            className="muted"
+            style={{ margin: "8px 0 0", fontSize: 12.5 }}
+          >
+            {subtitle} · <UpdatedStamp updatedAt={updatedAt} pollMs={POLL_MS} />
+          </p>
           {stop && stop.tone === "critical" ? (
             <p
               role="status"
@@ -570,13 +677,11 @@ function Hero(props: {
           ) : null}
         </div>
         <div className="ovc-hero-acts">
-          {isAdmin ? (
-            <Hint text="Opens Policies sorted by what would have been blocked this week; nothing changes until you publish.">
-              <Link to="/policies" className={buttonVariants({ intent: "neutral" })}>
-                <ShieldCheck size={15} aria-hidden="true" /> Review policies
-              </Link>
-            </Hint>
-          ) : null}
+          <Hint text="Opens the policy list; nothing changes until you publish.">
+            <Link to="/policies" className={buttonVariants({ intent: "neutral" })}>
+              <ShieldCheck size={15} aria-hidden="true" /> Review policies
+            </Link>
+          </Hint>
           {isAdmin && overdue > 0 ? (
             <Hint text="Opens the incident queue filtered to cases past their SLA.">
               <Link
@@ -596,6 +701,42 @@ function Hero(props: {
         </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * The headline's accent words as gradient text. Set inline because the
+ * dark theme's stylesheet rule re-declares the `background` shorthand,
+ * which resets `background-clip` to the border box and paints the words as
+ * a solid block; the longhands here win over that and keep the clip.
+ */
+const GRADIENT_TEXT: React.CSSProperties = {
+  WebkitBackgroundClip: "text",
+  backgroundClip: "text",
+  WebkitTextFillColor: "transparent",
+  color: "transparent",
+};
+
+/**
+ * "Updated 12 s ago · polls every 30 s": counts up between polls on a clock
+ * of its own, so the tick re-renders this span and nothing else.
+ */
+function UpdatedStamp({
+  updatedAt,
+  pollMs,
+}: {
+  updatedAt: number | undefined;
+  pollMs: number;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <span className="page-stamp" aria-live="off">
+      {updatedLabel(updatedAt, now, pollMs)}
+    </span>
   );
 }
 
@@ -773,54 +914,54 @@ function s_len<T>(a: T[]): number {
   return a.length;
 }
 
-/* --- Open incidents (index-home §4.4; C9 + the newest list) ------------ */
 
-const SEV_COLORS: Record<string, string> = {
+/* --- Open incidents, by risk (index-home §4.4 + the old risk bar) ------- */
+
+const BAND_COLORS = {
   critical: "var(--band-critical)",
   high: "var(--band-high)",
   medium: "var(--band-medium)",
   low: "var(--band-low)",
-};
+} as const;
 
+const BANDS = [
+  ["critical", "Critical"],
+  ["high", "High"],
+  ["medium", "Medium"],
+  ["low", "Low"],
+] as const;
+
+/**
+ * The open count, overdue and the split by risk band are the server's
+ * summary (every open incident, not the first page of the list); the
+ * unassigned / yours / oldest figures read the incident list.
+ */
 function OpenIncidentsCard({
+  summary: s,
   stats,
-  loading,
-  error,
-  onRetry,
 }: {
-  stats: ReturnType<typeof openIncidentStats>;
-  loading: boolean;
-  error?: string;
-  onRetry: () => void;
+  summary: RangedSummary;
+  stats?: ReturnType<typeof openIncidentStats>;
 }) {
-  if (loading)
-    return (
-      <div className="card" aria-busy="true">
-        <h2 className="card-title">Open incidents</h2>
-        <BlockSkeleton rows={4} />
-      </div>
-    );
-  if (error && !stats.newest.length)
-    return (
-      <div className="card">
-        <h2 className="card-title">Open incidents</h2>
-        <ErrorState what="open incidents" onRetry={onRetry} />
-      </div>
-    );
-  const total = Math.max(1, stats.open);
+  const open = openCount(s);
+  const bands = s.risk_bands;
+  const banded = BANDS.reduce((n, [key]) => n + (bands[key] ?? 0), 0);
+  const total = Math.max(1, banded);
   const seg = (n: number) => `${(n / total) * 100}%`;
+  const fig = (v: number | string | null | undefined) =>
+    stats === undefined ? "—" : (v ?? "—");
   return (
-    <div className="card" style={{ minHeight: 420 }}>
+    <div className="card">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
         <h2 className="card-title">Open incidents</h2>
         <Link to="/incidents" className="ovc-link">
           View queue
         </Link>
       </div>
-      {stats.open === 0 ? (
+      {open === 0 ? (
         <EmptyState
           title="No open incidents."
-          hint="Policies in Monitor mode create incidents when they match."
+          hint="Policies create incidents when they match; check that a bundle is published."
         />
       ) : (
         <>
@@ -831,72 +972,67 @@ function OpenIncidentsCard({
                 fontVariantNumeric: "tabular-nums", lineHeight: 1,
               }}
             >
-              {stats.open}
+              {open}
             </span>
             <span className="muted" style={{ fontSize: 13 }}>
               open ·{" "}
-              {stats.overdue > 0 ? (
+              {s.incidents_overdue > 0 ? (
                 <b style={{ fontWeight: 600, color: "var(--tone-danger-fg)" }}>
-                  {stats.overdue} overdue
+                  {s.incidents_overdue} overdue
                 </b>
               ) : (
                 "none overdue"
               )}
             </span>
           </div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: "var(--fg2)", marginBottom: 8 }}>
+            Open incidents by risk
+          </div>
           <div
             role="img"
-            aria-label={`Severity split of the open incidents: ${stats.severity.critical} critical, ${stats.severity.high} high, ${stats.severity.medium} medium, ${stats.severity.low} low`}
+            aria-label={BANDS.map(([key, label]) => `${label} ${bands[key] ?? 0}`).join(", ")}
             style={{
               display: "flex", height: 10, borderRadius: 5, overflow: "hidden",
-              margin: "0 0 8px", background: "var(--muted)",
+              margin: "0 0 8px", background: "var(--muted)", gap: 1,
             }}
           >
-            {(
-              [
-                ["critical", stats.severity.critical],
-                ["high", stats.severity.high],
-                ["medium", stats.severity.medium],
-                ["low", stats.severity.low],
-              ] as const
-            )
-              .filter(([, n]) => n > 0)
-              .map(([key, n]) => (
-                <i key={key} style={{ width: seg(n), background: SEV_COLORS[key] }} />
-              ))}
+            {BANDS.filter(([key]) => (bands[key] ?? 0) > 0).map(([key, label]) => (
+              <i
+                key={key}
+                data-band={key}
+                title={`${label}: ${bands[key]}`}
+                style={{ width: seg(bands[key] ?? 0), background: BAND_COLORS[key] }}
+              />
+            ))}
           </div>
           <div>
-            {(
-              [
-                ["critical", "Critical", stats.severity.critical],
-                ["high", "High", stats.severity.high],
-                ["medium", "Medium", stats.severity.medium],
-                ["low", "Low", stats.severity.low],
-              ] as const
-            ).map(([key, label, n]) => (
-              <div
-                key={key}
-                style={{
-                  display: "grid", gridTemplateColumns: "12px 1fr auto",
-                  gap: 10, alignItems: "center", padding: "7px 0",
-                  borderTop: "1px solid var(--bd)", fontSize: 13.5,
-                }}
-              >
-                <i
-                  style={{ width: 10, height: 10, borderRadius: 3, background: SEV_COLORS[key], display: "block" }}
-                  aria-hidden="true"
-                />
-                <span>{label}</span>
-                <b
+            {BANDS.map(([key, label]) => {
+              const n = bands[key] ?? 0;
+              return (
+                <div
+                  key={key}
                   style={{
-                    fontWeight: 600, fontVariantNumeric: "tabular-nums",
-                    color: n > 0 ? "var(--fg)" : "var(--fg3)",
+                    display: "grid", gridTemplateColumns: "12px 1fr auto",
+                    gap: 10, alignItems: "center", padding: "7px 0",
+                    borderTop: "1px solid var(--bd)", fontSize: 13.5,
                   }}
                 >
-                  {n}
-                </b>
-              </div>
-            ))}
+                  <i
+                    style={{ width: 10, height: 10, borderRadius: 3, background: BAND_COLORS[key], display: "block" }}
+                    aria-hidden="true"
+                  />
+                  <span>{label}</span>
+                  <b
+                    style={{
+                      fontWeight: 600, fontVariantNumeric: "tabular-nums",
+                      color: n > 0 ? "var(--fg)" : "var(--fg3)",
+                    }}
+                  >
+                    {n}
+                  </b>
+                </div>
+              );
+            })}
           </div>
           <div
             style={{
@@ -906,64 +1042,101 @@ function OpenIncidentsCard({
           >
             <div>
               <div className="muted" style={{ fontSize: 12 }}>Unassigned</div>
-              <b style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{stats.unassigned}</b>
+              <b style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{fig(stats?.unassigned)}</b>
             </div>
             <div>
               <div className="muted" style={{ fontSize: 12 }}>Assigned to you</div>
-              <b style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{stats.assignedToYou}</b>
+              <b style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{fig(stats?.assignedToYou)}</b>
             </div>
             <div>
               <div className="muted" style={{ fontSize: 12 }}>Oldest open</div>
-              <b style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{stats.oldest ?? "—"}</b>
+              <b style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{fig(stats?.oldest)}</b>
             </div>
-          </div>
-          <div style={{ marginTop: 18 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: "var(--fg2)", marginBottom: 8 }}>
-              Newest
-            </div>
-            {stats.newest.map((i) => {
-              const sev = i.severity.toLowerCase() in SEV_COLORS ? i.severity.toLowerCase() : "low";
-              const overdueBadge = i.sla_due_at && new Date(i.sla_due_at).getTime() < Date.now();
-              return (
-                <Link
-                  key={i.id}
-                  to={`/incidents/${i.id}`}
-                  className="ovc-nw-row"
-                >
-                  <span
-                    style={{ width: 4, alignSelf: "stretch", borderRadius: 2, background: SEV_COLORS[sev] }}
-                    aria-hidden="true"
-                  />
-                  <span style={{ minWidth: 0, flex: 1 }}>
-                    <b style={{
-                      display: "block", fontSize: 13, fontWeight: 600,
-                      whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-                    }}>
-                      {i.policy_name
-                        ? `${i.policy_name} · ${i.event_count} event${i.event_count === 1 ? "" : "s"}`
-                        : `${i.event_count} event${i.event_count === 1 ? "" : "s"} on ${i.channel ?? "a channel"}`}
-                    </b>
-                    <span className="muted" style={{ display: "block", fontSize: 12, marginTop: 2 }}>
-                      <UserName user={i.user_ref} pseudonymous={i.user_pseudonymous} max={28} /> ·{" "}
-                      {relativeTime(i.first_seen)}
-                    </span>
-                  </span>
-                  {overdueBadge ? (
-                    <StatusChip tone="danger" title={`Past its SLA: it was due ${absoluteTime(i.sla_due_at!)}`}>
-                      Overdue
-                    </StatusChip>
-                  ) : (
-                    <StatusChip tone={i.status === "investigating" ? "info" : i.status === "waiting" ? "warning" : "neutral"}>
-                      {i.status === "waiting"
-                        ? "Waiting on someone"
-                        : i.status.charAt(0).toUpperCase() + i.status.slice(1)}
-                    </StatusChip>
-                  )}
-                </Link>
-              );
-            })}
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+/* --- Newest open incidents (the pre-revamp Home's table) ---------------- */
+
+function NewestIncidents({
+  top,
+  loading,
+  error,
+  onRetry,
+}: {
+  top: ReturnType<typeof newIncidents>;
+  loading: boolean;
+  error?: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="card" style={{ padding: 0, marginTop: 20 }}>
+      <div className="ovc-sec-h" style={{ padding: "16px 18px 12px" }}>
+        <h2 className="card-title" style={{ margin: 0 }}>
+          Newest open incidents
+        </h2>
+        {top.length > 0 ? (
+          <Link to="/incidents" className="ovc-link">
+            All incidents →
+          </Link>
+        ) : null}
+      </div>
+      {loading ? (
+        <div style={{ padding: "0 18px 16px" }}>
+          <BlockSkeleton rows={4} />
+        </div>
+      ) : error && top.length === 0 ? (
+        <ErrorState what="incidents" hint={error} onRetry={onRetry} />
+      ) : top.length === 0 ? (
+        <EmptyState
+          title="Nothing open."
+          hint="Either the fleet is quiet or nothing is being detected — check that a bundle is published."
+        />
+      ) : (
+        <table className="table-cards">
+          <thead>
+            <tr>
+              <th>Risk</th>
+              <th>User</th>
+              <th>Channel</th>
+              <th className="num">Events</th>
+              <th>Last seen</th>
+            </tr>
+          </thead>
+          <tbody>
+            {top.map((incident) => (
+              <tr key={incident.id}>
+                <td data-label="Risk">
+                  <RiskBadge score={incident.risk_score} />
+                </td>
+                <td data-label="User">
+                  <UserName
+                    className="path"
+                    user={incident.user_ref}
+                    pseudonymous={incident.user_pseudonymous}
+                    max={28}
+                  />
+                </td>
+                <td data-label="Channel" className="muted">
+                  <ChannelTag channel={incident.channel} />
+                </td>
+                <td data-label="Events" className="num">
+                  {incident.event_count}
+                </td>
+                <td
+                  data-label="Last seen"
+                  className="muted"
+                  title={absoluteTime(incident.last_seen)}
+                >
+                  {relativeTime(incident.last_seen)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </div>
   );
@@ -983,26 +1156,22 @@ function NeedsAttentionCard({
         <span className="muted" style={{ fontSize: 12 }}>
           {needs.length === 0
             ? "nothing waiting on a decision"
-            : `${needs.length} ${needs.length === 1 ? "item" : "items"} · worst first`}
+            : `${needs.length} ${pluralize(needs.length, "item")} · worst first`}
         </span>
       </div>
       {needs.length === 0 ? (
         <EmptyState title="Nothing is waiting on you." />
       ) : (
         needs.map((n) => (
-          <Link key={n.key} to={n.href} className="ovc-att">
-            <span
-              style={{
-                width: 10, height: 10, borderRadius: "50%",
-                background:
-                  n.tone === "critical"
-                    ? "var(--tone-danger-dot)"
-                    : n.tone === "info"
-                      ? "var(--primary)"
-                      : "var(--tone-warning-dot)",
-              }}
-              aria-hidden="true"
-            />
+          <Link
+            key={n.key}
+            to={n.href}
+            className="ovc-att"
+            style={{ gridTemplateColumns: "auto minmax(0, 1fr) auto" }}
+          >
+            {/* The row's state in words ("Overdue", "Failing", "Held"…),
+                not a colour alone. */}
+            <StatusChip tone={statusToneOf(n.tone)}>{n.label}</StatusChip>
             <span style={{ minWidth: 0 }}>
               <strong style={{ fontSize: 13.5, fontWeight: 600, display: "block" }}>
                 {n.title}
@@ -1011,10 +1180,115 @@ function NeedsAttentionCard({
                 {n.sub}
               </span>
             </span>
-            <span className="ovc-att-link">{n.action}</span>
+            <span className="ovc-att-link">{n.action} →</span>
           </Link>
         ))
       )}
+    </div>
+  );
+}
+
+/* --- Protection (the pre-revamp Home's card) ---------------------------- */
+
+/** The Protection card's two less obvious rows (lib/protection.ts fleetMode
+ *  counts live devices by their set mode; the stop is its own card). */
+export const FLEET_MODE_HINT =
+  "What the devices checking in are set to do: Enforcing when at least one is set to enforce and Monitoring when every one only records, while the Devices page shows which actually block.";
+export const EMERGENCY_STOP_ROW_HINT =
+  "The workspace-wide switch on the Emergency stop card near the top of this page: while it is engaged no agent blocks anything, and every agent keeps reporting.";
+
+function ProtectionCard({
+  summary: s,
+  mode,
+  stop,
+  stopEngaged,
+}: {
+  summary: RangedSummary;
+  mode?: ReturnType<typeof fleetMode>;
+  stop?: ReturnType<typeof emergencyStop>;
+  stopEngaged: boolean;
+}) {
+  return (
+    <div className="card">
+      <h2 className="card-title">Protection</h2>
+      <dl style={{ margin: "10px 0 0", display: "grid", gap: 0 }}>
+        <Row label="Enabled policies" value={String(s.policies_enabled)} />
+        <Row
+          label="Distributed bundle"
+          value={s.bundle_version > 0 ? `v${s.bundle_version}` : "none published"}
+        />
+        <Row
+          label="Resolved this week"
+          value={String(s.incidents_resolved_week)}
+        />
+        {mode ? (
+          <Row label="Fleet mode" value={mode.label} hint={FLEET_MODE_HINT} />
+        ) : null}
+        {stop ? (
+          <Row
+            label="Emergency stop"
+            value={stop.label}
+            attention={stopEngaged}
+            hint={EMERGENCY_STOP_ROW_HINT}
+          />
+        ) : null}
+      </dl>
+      {s.policies_enabled === 0 ? (
+        <p className="tile-note" style={{ marginTop: 14 }}>
+          No policies are enabled, so agents are reporting but nothing is
+          being evaluated. <Link to="/policies">Review &amp; publish</Link>.
+        </p>
+      ) : (
+        <p style={{ margin: "14px 0 0", fontSize: 12.5, fontWeight: 600 }}>
+          <Link to="/policies" className="ovc-link">
+            Review policies →
+          </Link>
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Row({
+  label,
+  value,
+  attention,
+  hint,
+}: {
+  label: string;
+  value: string;
+  attention?: boolean;
+  /** A one-sentence tooltip on the label, on hover and focus. */
+  hint?: string;
+}) {
+  return (
+    <div
+      style={{
+        display: "flex", justifyContent: "space-between", gap: 12,
+        padding: "8px 0", borderTop: "1px solid var(--bd)", fontSize: 13.5,
+      }}
+    >
+      <dt style={{ color: "var(--fg2)" }}>
+        {hint ? (
+          <Hint text={hint}>
+            <span tabIndex={0} className="cursor-help">
+              {label}
+            </span>
+          </Hint>
+        ) : (
+          label
+        )}
+      </dt>
+      <dd
+        style={{
+          margin: 0,
+          fontWeight: 600,
+          fontVariantNumeric: "tabular-nums",
+          color: attention ? "var(--tone-danger-fg)" : undefined,
+        }}
+      >
+        {value}
+      </dd>
     </div>
   );
 }
@@ -1203,6 +1477,48 @@ function WhatFleetCanBlock({
   );
 }
 
+
+/* --- Posture cards (the pre-revamp Home's four) ------------------------- */
+
+/** Four numbers that say how protected the workspace is, each a link to the
+ *  list behind it. */
+function PostureRow({ cards }: { cards: PostureCard[] }) {
+  return (
+    <div className="posture-row" style={{ marginTop: 20 }}>
+      {cards.map((c) => (
+        <Link
+          key={c.id}
+          to={c.href}
+          className="card posture-card"
+          data-tone={c.tone}
+          style={{ margin: 0 }}
+        >
+          <span className="posture-label">{c.label}</span>
+          <span className="posture-value">{c.value}</span>
+          {c.percent !== undefined ? (
+            <span
+              className="posture-meter"
+              role="img"
+              aria-label={`${c.percent}%`}
+            >
+              <span style={{ width: `${c.percent}%` }} />
+            </span>
+          ) : null}
+          {c.hint ? (
+            <Hint text={c.hint}>
+              <span className="posture-sub" tabIndex={0}>
+                {c.sub}
+              </span>
+            </Hint>
+          ) : (
+            <span className="posture-sub">{c.sub}</span>
+          )}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
 /* --- First-run checklist (kept from the pre-revamp page) -------------- */
 
 function GetStarted({
@@ -1232,6 +1548,16 @@ function GetStarted({
         >
           Open the guided set-up
         </Link>
+      </div>
+      <div
+        className="get-started-bar"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={steps.length}
+        aria-valuenow={done}
+        aria-label="Set-up progress"
+      >
+        <span style={{ width: `${(done / steps.length) * 100}%` }} />
       </div>
       <ol
         style={{
