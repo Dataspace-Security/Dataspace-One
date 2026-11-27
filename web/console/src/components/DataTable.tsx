@@ -702,7 +702,7 @@ function RowMenu<T>({
             variant="ghost"
             size="icon-sm"
             aria-label="Row actions"
-            className="text-muted-foreground"
+            className="row-menu-trigger"
           >
             <MoreHorizontal size={16} aria-hidden="true" />
           </Button>
