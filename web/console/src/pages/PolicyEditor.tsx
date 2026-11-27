@@ -2,11 +2,35 @@ import { Link } from "react-router-dom";
 import {
   Fragment,
   useEffect,
+  useId,
   useState,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { Eye, PencilLine, Plus, SlidersHorizontal, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Ban,
+  ChevronRight,
+  Eye,
+  FileCode2,
+  FileText,
+  FlaskConical,
+  Fingerprint,
+  Hand,
+  MessageSquareText,
+  MessageSquareWarning,
+  NotebookPen,
+  PencilLine,
+  Play,
+  Plus,
+  RefreshCw,
+  Route,
+  SlidersHorizontal,
+  Users,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import {
   api,
   DESTINATION_KINDS,
@@ -18,9 +42,9 @@ import { absoluteTime, relativeTime, shortPath } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { destinationsApi } from "../lib/destinations";
 import { filterChipClass, Notice, Segmented } from "../components/ui";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { cn } from "@/lib/utils";
 import { Hint } from "@/components/ui/hint";
 import {
@@ -28,7 +52,6 @@ import {
   CHANNEL_LABELS,
   DESTINATION_KIND_LABELS,
   DETECTORS,
-  EDITOR_STEPS,
   LABELS,
   MAX_REASONS,
   POLICY_CHANNELS,
@@ -47,7 +70,6 @@ import {
   toggle,
   type DetectorRow,
   type EditorState,
-  type EditorStep,
   detectorLabel,
   withVerdict,
 } from "../lib/policyForm";
@@ -172,6 +194,108 @@ function sameOperations(a: readonly string[], b: readonly string[]): boolean {
   return as.every((v, i) => v === bs[i]);
 }
 
+/* --- Shared look (DESIGN-SYSTEM §3: cards 12 px, inner pieces 10 px) ------ */
+
+const CARD =
+  "min-w-0 rounded-xl border border-border bg-card p-5 shadow-sm";
+const LABEL = "text-[13px] font-medium text-foreground";
+const NOTE = "m-0 text-[12.5px] leading-normal text-foreground-secondary";
+const ATTENTION =
+  "m-0 text-[12.5px] leading-normal font-medium text-tone-warning-fg";
+const FIELD = "flex min-w-0 flex-col gap-1.5";
+const GRID = "grid gap-4 sm:grid-cols-2 xl:grid-cols-3";
+const SELECT =
+  "h-9 w-full min-w-0 rounded-md border border-input bg-card px-2.5 text-sm text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring";
+const CHECK = "mt-0.5 size-4 shrink-0 accent-primary";
+const CHIP_ROW = "m-0 flex list-none flex-wrap gap-1.5 p-0";
+
+/**
+ * A folded section ("Exact match", "All verdicts"…): a 10 px bordered
+ * block with a rotating chevron, open on its own when the loaded rule uses
+ * it. `open`/`onToggle` are optional; without them it is uncontrolled.
+ */
+function MoreDetails({
+  summary,
+  open,
+  onToggle,
+  children,
+  className,
+}: {
+  summary: ReactNode;
+  open?: boolean;
+  onToggle?: (open: boolean) => void;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <details
+      className={cn(
+        "group rounded-[10px] border border-border bg-card",
+        className,
+      )}
+      open={open}
+      onToggle={
+        onToggle ? (e) => onToggle(e.currentTarget.open) : undefined
+      }
+    >
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-[10px] px-3.5 py-2.5 text-[13px] font-semibold text-foreground hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 shrink-0 text-foreground-secondary transition-transform group-open:rotate-90"
+        />
+        {summary}
+      </summary>
+      <div className="flex flex-col gap-3 border-t border-border px-3.5 py-3">
+        {children}
+      </div>
+    </details>
+  );
+}
+
+/** One step card: eyebrow, title and one-line sub (policy-editor.md §4.3),
+ *  a fieldset so the controls stay grouped under their legend. */
+function StepCard({
+  eyebrow,
+  title,
+  sub,
+  aside,
+  children,
+}: {
+  eyebrow?: string;
+  title: string;
+  sub?: ReactNode;
+  aside?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className={CARD}>
+      <fieldset className="m-0 min-w-0 border-0 p-0">
+        <legend className="float-left mb-4 w-full p-0">
+          <span className="flex flex-wrap items-start justify-between gap-3">
+            <span className="min-w-0">
+              {eyebrow ? (
+                <span className="block text-[11.5px] font-semibold uppercase tracking-[0.02em] text-link">
+                  {eyebrow}
+                </span>
+              ) : null}
+              <span className="block text-[15px] font-semibold text-foreground">
+                {title}
+              </span>
+              {sub ? (
+                <span className="mt-0.5 block text-[13px] font-normal text-foreground-secondary">
+                  {sub}
+                </span>
+              ) : null}
+            </span>
+            {aside}
+          </span>
+        </legend>
+        <div className="clear-both flex flex-col gap-4">{children}</div>
+      </fieldset>
+    </div>
+  );
+}
+
 /**
  * A list of free-text entries -- hostnames, user names, USB vendor ids --
  * entered one or several at a time (comma, semicolon or newline separated)
@@ -208,20 +332,25 @@ function ListInput({
   };
 
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
+    <div className={FIELD}>
+      <label htmlFor={id} className={LABEL}>
+        {label}
+      </label>
       {values.length > 0 ? (
-        <ul className="chips list-chips" aria-label={label}>
+        <ul className={CHIP_ROW} aria-label={label}>
           {values.map((v) => (
-            <li key={v} className="chip" style={{ cursor: "default" }}>
-              {v}
+            <li
+              key={v}
+              className="inline-flex h-[26px] max-w-full items-center gap-1 rounded-[7px] border border-border bg-card pl-2.5 pr-1 text-[12.5px] text-foreground"
+            >
+              <span className="truncate">{v}</span>
               <button
                 type="button"
-                className="chip-remove"
+                className="grid size-5 shrink-0 place-items-center rounded text-foreground-secondary hover:bg-muted hover:text-foreground"
                 aria-label={`Remove ${v}`}
                 onClick={() => onChange(values.filter((x) => x !== v))}
               >
-                <X size={12} strokeWidth={2.5} />
+                <X className="size-3" strokeWidth={2.5} aria-hidden="true" />
               </button>
             </li>
           ))}
@@ -235,7 +364,7 @@ function ListInput({
         onKeyDown={onKey}
         onBlur={commit}
       />
-      {hint ? <p className="tile-note">{hint}</p> : null}
+      {hint ? <p className={NOTE}>{hint}</p> : null}
     </div>
   );
 }
@@ -248,18 +377,134 @@ type SetField = <K extends keyof EditorState>(
 type Edit = (fn: (s: EditorState) => EditorState) => void;
 
 /**
- * The policy editor, in three steps:
+ * The editor's five steps on screen (policy-editor.md §4.2). The form's own
+ * three (lib/policyForm EDITOR_STEPS: what, where, then) keep tagging the
+ * problems; "Who it applies to" is the people/devices half of "where", and
+ * "Review & save" holds the name, severity, order and the Enabled switch.
+ */
+const UI_STEPS = ["what", "where", "then", "who", "review"] as const;
+type UiStep = (typeof UI_STEPS)[number];
+
+const UI_STEP_LABELS: Record<UiStep, string> = {
+  what: "What data",
+  where: "Where it goes",
+  then: STEP_LABELS.then,
+  who: "Who it applies to",
+  review: "Review & save",
+};
+
+/** The look of each rung's card: a lucide icon on a soft tile. */
+const RUNG_LOOK: Record<Rung, { icon: LucideIcon; tile: string }> = {
+  log: { icon: Eye, tile: "bg-(--tile-sky-bg) text-(--tile-sky-fg)" },
+  simulate: {
+    icon: FlaskConical,
+    tile: "bg-(--tile-indigo-bg) text-(--tile-indigo-fg)",
+  },
+  warn: {
+    icon: MessageSquareWarning,
+    tile: "bg-(--tile-orange-bg) text-(--tile-orange-fg)",
+  },
+  justify: {
+    icon: MessageSquareText,
+    tile: "bg-(--tile-orange-bg) text-(--tile-orange-fg)",
+  },
+  block: { icon: Ban, tile: "bg-tone-danger-bg text-tone-danger-fg" },
+};
+
+const plural = (n: number, one: string, many: string) =>
+  `${n} ${n === 1 ? one : many}`;
+
+/** "Aadhaar and PAN · label RESTRICTED", read from the form state. */
+function whatSummary(
+  state: EditorState,
+  customs: readonly { id: string; name: string }[],
+): string {
+  const parts: string[] = [];
+  const names = state.detectors
+    .filter((r) => r.detector)
+    .map(
+      (r) =>
+        customs.find((c) => c.id === r.detector)?.name ??
+        detectorLabel(r.detector),
+    );
+  if (names.length)
+    parts.push(names.join(state.detectorMode === "any" ? " or " : " and "));
+  if (state.label) parts.push(`label ${state.label}`);
+  if (state.dataset) parts.push(`dataset ${state.dataset}`);
+  if (state.fingerprint) parts.push(`fingerprint ${state.fingerprint}`);
+  if (state.sourceDomains.length)
+    parts.push(
+      `downloaded from ${plural(state.sourceDomains.length, "site", "sites")}`,
+    );
+  return parts.length ? parts.join(" · ") : "Any content";
+}
+
+/** "Browser upload, Cloud sync · personal accounts". */
+function whereSummary(state: EditorState): string {
+  const parts = [
+    state.channels.length
+      ? state.channels.map((c) => CHANNEL_LABELS[c] ?? c).join(", ")
+      : "Every channel",
+  ];
+  if (state.operations.length)
+    parts.push(plural(state.operations.length, "operation", "operations"));
+  if (state.destinationAccount)
+    parts.push(
+      state.destinationAccount === "personal"
+        ? "personal accounts"
+        : "company accounts",
+    );
+  const dest =
+    state.destinationKinds.length +
+    state.destinationDomains.length +
+    state.destinationGroups.length +
+    state.usbVids.length +
+    state.usbPids.length +
+    state.serials.length;
+  if (dest)
+    parts.push(
+      `${state.destinationMode === "allow" ? "except" : "only"} ${plural(dest, "destination entry", "destination entries")}`,
+    );
+  return parts.join(" · ");
+}
+
+/** "2 users · Windows" -- or everyone the bundle reaches. */
+function whoSummary(state: EditorState): string {
+  const parts: string[] = [];
+  if (state.users.length) parts.push(plural(state.users.length, "user", "users"));
+  if (state.deviceIds.length)
+    parts.push(plural(state.deviceIds.length, "device", "devices"));
+  if (state.deviceOS.length) parts.push(state.deviceOS.join(", "));
+  if (state.processes.length)
+    parts.push(plural(state.processes.length, "application", "applications"));
+  return parts.length
+    ? parts.join(" · ")
+    : "Everyone on the devices it is published to";
+}
+
+/** The rung, and the verdict a trial is a trial of. */
+function thenSummary(rung: Rung, verdict: string): string {
+  const label = RUNG_INFO[rung].label;
+  return rung === "simulate" &&
+    (TRIAL_VERDICTS as readonly string[]).includes(verdict)
+    ? `${label} · trial of ${RUNG_INFO[verdict as Rung].label}`
+    : label;
+}
+
+/**
+ * The policy editor, in five steps on screen:
  *
- * 1. **What** -- the data: detectors, a classification label, exact matches.
- * 2. **Where & who** -- channels and operations, destinations, and the
- *    people, devices and applications it applies to.
+ * 1. **What data** -- detectors, a classification label, exact matches.
+ * 2. **Where it goes** -- channels and operations, destinations.
  * 3. **What happens** -- the mode ladder (Log → Simulate → Warn → Justify →
  *    Block), what the employee sees, justification reasons, evidence, and
  *    what this would have done over the last week.
+ * 4. **Who it applies to** -- people, devices, systems and applications.
+ * 5. **Review & save** -- name, severity, evaluation order, Enabled.
  *
  * Every control the single-page editor had is still here, in the step it
  * belongs to; the generated rule (the JSON the server stores) stays beside
- * the form. Steps are free to move between -- the header marks the ones
+ * the form. Steps are free to move between -- the stepper marks the ones
  * with something to fix -- and Save is never more than one click away.
  *
  * A new policy starts in Simulate. `initial` is any EditorState: an empty
@@ -287,7 +532,7 @@ export function PolicyEditor({
     : "simulate";
   const [state, setState] = useState<EditorState>(initial);
   const [stage, setStage] = useState<PolicyStage>(initialStage);
-  const [step, setStep] = useState<EditorStep>("what");
+  const [step, setStep] = useState<UiStep>("what");
   const [simulation, setSimulation] = useState<SimulationResult | undefined>();
   // Any edit makes the last simulation stale. It stays on screen, marked, so
   // the numbers can still be read against what changed; the board's own
@@ -295,6 +540,7 @@ export function PolicyEditor({
   const [simStale, setSimStale] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState<"simulate" | "save" | undefined>();
+  const headingId = useId();
 
   const edit: Edit = (fn) => {
     setState(fn);
@@ -319,6 +565,7 @@ export function PolicyEditor({
 
   const mode: Mode = { verdict: state.verdict, stage };
   const startMode: Mode = { verdict: initial.verdict, stage: initialStage };
+  const rung = rungOf(state.verdict, stage);
 
   const simulate = async () => {
     if (problems.length) {
@@ -346,7 +593,8 @@ export function PolicyEditor({
   const save = async () => {
     if (!state.name.trim()) {
       setError("Give the policy a name.");
-      setStep("what");
+      // The name lives on the last step now.
+      setStep("review");
       return;
     }
     if (problems.length) {
@@ -394,12 +642,104 @@ export function PolicyEditor({
     }
   };
 
-  const stepIndex = EDITOR_STEPS.indexOf(step);
-  const countOn = (s: EditorStep) => tagged.filter((p) => p.step === s).length;
+  const stepIndex = UI_STEPS.indexOf(step);
+  // The form tags problems on its three steps; "who" and "review" carry none
+  // of their own (a "where" problem is a channel or destination one).
+  const countOn = (s: UiStep) => tagged.filter((p) => p.step === s).length;
+  const changed = policyId
+    ? canonical(toInput(state)) !== canonical(toInput(initial)) ||
+      stage !== initialStage
+    : undefined;
+  const summaries: Record<UiStep, string> = {
+    what: whatSummary(state, customs.data ?? []),
+    where: whereSummary(state),
+    then: thenSummary(rung, state.verdict),
+    who: whoSummary(state),
+    review: state.enabled
+      ? "Enabled · in the next bundle"
+      : "Not enabled · left out of bundles",
+  };
+
+  const stepContent =
+    step === "what" ? (
+      <WhatStep
+        state={state}
+        set={set}
+        edit={edit}
+        customs={customs.data ?? []}
+      />
+    ) : step === "where" ? (
+      <WhereStep
+        state={state}
+        set={set}
+        lists={destinationLists.data ?? []}
+      />
+    ) : step === "then" ? (
+      <ThenStep
+        state={state}
+        set={set}
+        mode={mode}
+        startMode={startMode}
+        existing={Boolean(policyId)}
+        problemsFree={problems.length === 0}
+        setVerdict={(v) => edit((s) => withVerdict(s, v))}
+        onMode={(m) => {
+          edit((s) => ({
+            ...withVerdict(s, m.verdict),
+            // Picking Justify for the first time offers the usual
+            // reasons; the author unticks what does not apply.
+            reasons:
+              m.verdict === "justify" &&
+              s.verdict !== "justify" &&
+              s.reasons.length === 0
+                ? [...SUGGESTED_REASONS]
+                : s.reasons,
+          }));
+          setStage(m.stage);
+        }}
+        document={document}
+      />
+    ) : step === "who" ? (
+      <WhoStep state={state} set={set} />
+    ) : (
+      <ReviewStep state={state} set={set} mode={mode} />
+    );
 
   return (
-    <div className="card" style={{ marginBottom: 20 }}>
-      <h2 className="card-title">{policyId ? "Edit policy" : "New policy"}</h2>
+    <section
+      aria-labelledby={headingId}
+      className="mb-5 flex min-w-0 flex-col gap-4"
+    >
+      {/* Detail header (policy-editor.md §4.1): title, status, meta. */}
+      <header className="flex min-w-0 flex-col gap-1">
+        <p className="m-0 text-[13px] text-foreground-secondary">
+          {policyId ? "Edit policy" : "New policy"}
+        </p>
+        <h2
+          id={headingId}
+          className="m-0 flex min-w-0 flex-wrap items-center gap-2.5 text-[24px] font-semibold tracking-tight text-foreground"
+        >
+          <span className="min-w-0 break-words">
+            {state.name.trim() ||
+              (policyId ? "Untitled policy" : "New policy")}
+          </span>
+          {policyId ? (
+            <StatusChip tone={changed ? "info" : "neutral"}>
+              {changed ? "Unsaved changes" : "Saved"}
+            </StatusChip>
+          ) : (
+            <StatusChip tone="neutral">Not saved yet</StatusChip>
+          )}
+          <StatusChip variant="tint" tone="neutral">
+            {RUNG_INFO[rung].label}
+          </StatusChip>
+        </h2>
+        <p className="m-0 text-sm text-foreground-secondary">
+          {policyId
+            ? "Saving a changed rule writes a new version of it. Nothing reaches a device until a bundle is published."
+            : "Nothing is saved until you create the policy, and nothing reaches a device until a bundle is published."}
+        </p>
+      </header>
 
       {error ? <Notice>{error}</Notice> : null}
 
@@ -419,119 +759,91 @@ export function PolicyEditor({
         </Notice>
       ) : null}
 
-      <div className="editor-layout">
-        <div className="editor-main">
-          <div className="editor-grid">
-            <div className="field">
-              <label htmlFor="pname">Name</label>
-              <Input
-                id="pname"
-                value={state.name}
-                onChange={(e) => set("name", e.target.value)}
-                placeholder="Block Aadhaar to removable media"
-              />
-            </div>
+      {/* The stepper card: free to move between, problems marked. */}
+      <div
+        role="tablist"
+        aria-label="Policy editor steps"
+        className="grid grid-cols-5 overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+      >
+        {UI_STEPS.map((s, i) => {
+          const on = s === step;
+          const n = countOn(s);
+          return (
+            <button
+              key={s}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              aria-label={`${i + 1}. ${UI_STEP_LABELS[s]}${n > 0 ? `, ${n} to fix` : ""}`}
+              onClick={() => setStep(s)}
+              className={cn(
+                "relative flex min-w-0 items-center justify-center gap-2.5 px-2 py-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring min-[1440px]:items-start min-[1440px]:justify-start min-[1440px]:px-4 min-[1440px]:py-3.5 lg:justify-start lg:px-3",
+                i > 0 && "border-l border-border",
+                on
+                  ? "bg-[color-mix(in_srgb,var(--primary)_10%,var(--card))] after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:bg-primary"
+                  : "hover:bg-muted/45",
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "relative grid size-[26px] shrink-0 place-items-center rounded-full text-xs font-semibold tabular-nums",
+                  on
+                    ? "border-2 border-primary bg-card text-link"
+                    : "border border-input bg-card text-foreground-secondary",
+                )}
+              >
+                {i + 1}
+                {n > 0 ? (
+                  <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-tone-danger-dot ring-2 ring-card" />
+                ) : null}
+              </span>
+              <span aria-hidden="true" className="hidden min-w-0 lg:block">
+                <span
+                  className={cn(
+                    "block truncate text-[13.5px] font-semibold",
+                    on ? "text-link" : "text-foreground",
+                  )}
+                >
+                  {UI_STEP_LABELS[s]}
+                </span>
+                <span
+                  className={cn(
+                    "hidden truncate text-xs min-[1440px]:block",
+                    n > 0 ? "text-tone-danger-fg" : "text-foreground-secondary",
+                  )}
+                >
+                  {n > 0 ? `${n} to fix` : summaries[s]}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {/* Below 1024 the stepper is numbers only; the current step's name
+          is said once here instead. */}
+      <p className="m-0 -mt-2 text-[13px] font-semibold text-link lg:hidden">
+        Step {stepIndex + 1} of {UI_STEPS.length}: {UI_STEP_LABELS[step]}
+      </p>
 
-            <div className="field">
-              <label id="pseverity-label">Severity</label>
-              <Segmented
-                label="Severity"
-                value={state.severity}
-                onChange={(v) => set("severity", v)}
-                options={[
-                  { value: "low", label: "Low" },
-                  { value: "medium", label: "Medium" },
-                  { value: "high", label: "High" },
-                  { value: "critical", label: "Critical" },
-                ]}
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="porder">Evaluation order</label>
-              <Input
-                id="porder"
-                type="number"
-                min={1}
-                value={state.evalOrder}
-                onChange={(e) => set("evalOrder", Number(e.target.value))}
-              />
-            </div>
-          </div>
-
-          <p className="tile-note" style={{ marginTop: -6, marginBottom: 16 }}>
-            When several policies match, the strictest verdict wins; order only
-            breaks a tie. An allow rule cannot override a stricter one; use an
-            exception on that policy instead.
-          </p>
-
-          <div className="editor-steps">
-            <Segmented
-              kind="tabs"
-              label="Policy editor steps"
-              value={step}
-              onChange={setStep}
-              options={EDITOR_STEPS.map((s, i) => ({
-                value: s,
-                label: `${i + 1}. ${STEP_LABELS[s]}`,
-                count: countOn(s) > 0 ? countOn(s) : undefined,
-              }))}
-            />
-          </div>
-
-          {step === "what" ? (
-            <WhatStep
-              state={state}
-              set={set}
-              edit={edit}
-              customs={customs.data ?? []}
-            />
-          ) : step === "where" ? (
-            <WhereStep
-              state={state}
-              set={set}
-              lists={destinationLists.data ?? []}
-            />
-          ) : (
-            <ThenStep
-              state={state}
-              set={set}
-              mode={mode}
-              startMode={startMode}
-              existing={Boolean(policyId)}
-              problemsFree={problems.length === 0}
-              setVerdict={(v) => edit((s) => withVerdict(s, v))}
-              onMode={(m) => {
-                edit((s) => ({
-                  ...withVerdict(s, m.verdict),
-                  // Picking Justify for the first time offers the usual
-                  // reasons; the author unticks what does not apply.
-                  reasons:
-                    m.verdict === "justify" &&
-                    s.verdict !== "justify" &&
-                    s.reasons.length === 0
-                      ? [...SUGGESTED_REASONS]
-                      : s.reasons,
-                }));
-                setStage(m.stage);
-              }}
-              document={document}
-            />
-          )}
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px] min-[1440px]:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="flex min-w-0 flex-col gap-4">
+          {stepContent}
 
           {problems.length > 0 ? (
             <Notice tone="warning">
-              <ul className="problem-list">
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
                 {tagged.map((p) => (
                   <li key={p.message}>
                     {p.step !== step ? (
-                      <button
+                      <Button
                         type="button"
-                        className={buttonVariants({ variant: "link" })}
+                        variant="link"
+                        className="h-auto p-0 text-[13px]"
                         onClick={() => setStep(p.step)}
                       >
-                        {STEP_LABELS[p.step]}:
-                      </button>
+                        {UI_STEP_LABELS[p.step]}:
+                      </Button>
                     ) : null}{" "}
                     {p.message}
                   </li>
@@ -539,92 +851,186 @@ export function PolicyEditor({
               </ul>
             </Notice>
           ) : null}
-
-          <div className="filters" style={{ marginTop: 16, marginBottom: 0 }}>
-            {stepIndex > 0 ? (
-              <button
-                type="button"
-                className={buttonVariants({ variant: "outline" })}
-                onClick={() => setStep(EDITOR_STEPS[stepIndex - 1]!)}
-                disabled={busy !== undefined}
-              >
-                Back
-              </button>
-            ) : null}
-            {stepIndex < EDITOR_STEPS.length - 1 ? (
-              <button
-                type="button"
-                className={buttonVariants({ variant: "outline" })}
-                onClick={() => setStep(EDITOR_STEPS[stepIndex + 1]!)}
-                disabled={busy !== undefined}
-              >
-                Next: {STEP_LABELS[EDITOR_STEPS[stepIndex + 1]!]}
-              </button>
-            ) : null}
-            <button
-              className={buttonVariants({ variant: "default" })}
-              onClick={save}
-              disabled={busy !== undefined}
-            >
-              {busy === "save"
-                ? "Saving…"
-                : policyId
-                  ? "Save changes"
-                  : `Create policy in ${RUNG_INFO[rungOf(state.verdict, stage)].label}`}
-            </button>
-            <button
-              className={buttonVariants({ variant: "outline" })}
-              onClick={onCancel}
-              disabled={busy !== undefined}
-            >
-              Cancel
-            </button>
-          </div>
         </div>
 
-        <div className="editor-side">
-          <div className="editor-panel">
-            <div className="field-head">
-              <h3 className="card-title" style={{ margin: 0 }}>
+        <aside
+          aria-label="Policy summary and simulation"
+          className="flex min-w-0 flex-col gap-4"
+        >
+          <section className={CARD} aria-labelledby={`${headingId}-sum`}>
+            <h3
+              id={`${headingId}-sum`}
+              className="m-0 flex items-center gap-2 text-[15px] font-semibold"
+            >
+              <FileText aria-hidden="true" className="size-4 text-primary" />
+              Policy summary
+            </h3>
+            <dl className="m-0 mt-3 border-t border-border">
+              {(
+                [
+                  ["what", Fingerprint, "What data"],
+                  ["where", Route, "Where"],
+                  ["then", Hand, "What happens"],
+                  ["who", Users, "Who"],
+                  ["review", NotebookPen, "Bundle"],
+                ] as const
+              ).map(([s, Icon, label]) => (
+                <div
+                  key={s}
+                  className="grid grid-cols-[22px_92px_minmax(0,1fr)] items-baseline gap-2 border-b border-border py-2 text-[13px]"
+                >
+                  <Icon
+                    aria-hidden="true"
+                    className={cn(
+                      "relative top-0.5 size-[15px]",
+                      s === step ? "text-primary" : "text-foreground-secondary",
+                    )}
+                  />
+                  <dt className="text-foreground-secondary">{label}</dt>
+                  <dd
+                    className={cn(
+                      "m-0 min-w-0 break-words",
+                      s === step
+                        ? "font-medium text-foreground"
+                        : "text-foreground-secondary",
+                    )}
+                  >
+                    {summaries[s]}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+
+          <section className={CARD} aria-labelledby={`${headingId}-sim`}>
+            <div className="flex items-center gap-2">
+              <h3
+                id={`${headingId}-sim`}
+                className="m-0 flex-1 text-[15px] font-semibold"
+              >
                 Simulate against recent events
               </h3>
-              <button
-                className={buttonVariants({ variant: "outline", size: "sm" })}
+              <Button
+                type="button"
+                size="sm"
+                intent={simulation ? "refresh" : "approve"}
                 onClick={simulate}
                 disabled={busy !== undefined}
               >
+                {simulation ? (
+                  <RefreshCw aria-hidden="true" />
+                ) : (
+                  <Play aria-hidden="true" />
+                )}
                 {busy === "simulate"
                   ? "Simulating…"
                   : simulation
                     ? "Re-run"
                     : "Run"}
-              </button>
+              </Button>
             </div>
-            {!simulation ? (
-              <p className="tile-note">
-                Replays the stored events through this candidate before you
-                publish it. Nothing changes on any endpoint.
-              </p>
-            ) : null}
-            {simulation && simStale ? (
-              <Notice tone="warning">
-                The rule changed since the last run. Re-run to see the effect.
-              </Notice>
-            ) : null}
-            {simulation ? <SimulationReport result={simulation} /> : null}
-          </div>
+            <div className="mt-3 flex flex-col gap-3">
+              {!simulation ? (
+                <p className={NOTE}>
+                  Replays the stored events through this candidate before you
+                  publish it. Nothing changes on any endpoint.
+                </p>
+              ) : null}
+              {simulation && simStale ? (
+                <Notice tone="warning">
+                  The rule changed since the last run. Re-run to see the
+                  effect.
+                </Notice>
+              ) : null}
+              {simulation ? <SimulationReport result={simulation} /> : null}
+            </div>
+          </section>
 
-          <details className="rule-json editor-panel" open>
-            <summary>Generated rule (advanced)</summary>
-            <pre>{JSON.stringify(document, null, 2)}</pre>
-            <p className="tile-note">
-              The document the server stores. To edit it as JSON, export the
-              policies from the Policies page, change the file and import it.
-            </p>
+          <details
+            className={cn(CARD, "group p-0")}
+            open
+          >
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-5 py-4 text-[15px] font-semibold hover:bg-muted/30 [&::-webkit-details-marker]:hidden">
+              <FileCode2 aria-hidden="true" className="size-4 text-primary" />
+              <span className="flex-1">Generated rule (advanced)</span>
+              <ChevronRight
+                aria-hidden="true"
+                className="size-4 text-foreground-secondary transition-transform group-open:rotate-90"
+              />
+            </summary>
+            <div className="flex flex-col gap-2 border-t border-border px-5 pb-5 pt-3">
+              <pre className="m-0 max-h-[420px] overflow-auto rounded-[10px] border border-border bg-muted/40 p-3 font-mono text-xs leading-relaxed text-foreground">
+                {JSON.stringify(document, null, 2)}
+              </pre>
+              <p className={NOTE}>
+                The document the server stores. To edit it as JSON, export the
+                policies from the Policies page, change the file and import it.
+              </p>
+            </div>
           </details>
-        </div>
+        </aside>
       </div>
-    </div>
+
+      {/* The footer bar (policy-editor.md §4.5), pinned to the bottom of the
+          panel while the editor is on screen. */}
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-[color-mix(in_srgb,var(--background)_90%,transparent)] px-4 py-3 shadow-sm backdrop-blur-md">
+        <span className="mr-auto inline-flex min-w-0 items-center gap-1.5 text-[13px] text-foreground-secondary">
+          {changed ? (
+            <span
+              aria-hidden="true"
+              className="size-2 shrink-0 rounded-full bg-tone-warning-dot"
+            />
+          ) : null}
+          {policyId
+            ? changed
+              ? "Unsaved changes"
+              : "No changes yet"
+            : "Not saved yet"}
+          <span aria-hidden="true">·</span>
+          <span>
+            Step {stepIndex + 1} of {UI_STEPS.length}
+          </span>
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={onCancel}
+          disabled={busy !== undefined}
+        >
+          Cancel
+        </Button>
+        {stepIndex > 0 ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="text-foreground-secondary"
+            onClick={() => setStep(UI_STEPS[stepIndex - 1]!)}
+            disabled={busy !== undefined}
+          >
+            <ArrowLeft aria-hidden="true" />
+            Back
+          </Button>
+        ) : null}
+        {stepIndex < UI_STEPS.length - 1 ? (
+          <Button
+            type="button"
+            intent="neutral"
+            onClick={() => setStep(UI_STEPS[stepIndex + 1]!)}
+            disabled={busy !== undefined}
+          >
+            Next: {UI_STEP_LABELS[UI_STEPS[stepIndex + 1]!]}
+            <ArrowRight aria-hidden="true" />
+          </Button>
+        ) : null}
+        <Button type="button" onClick={save} disabled={busy !== undefined}>
+          {busy === "save"
+            ? "Saving…"
+            : policyId
+              ? "Save changes"
+              : `Create policy in ${RUNG_INFO[rungOf(state.verdict, stage)].label}`}
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -634,7 +1040,7 @@ const STAGE_RANK: Record<PolicyStage, number> = {
   enforce: 2,
 };
 
-/* --- Step 1: What ----------------------------------------------------------- */
+/* --- Step 1: What data ------------------------------------------------------ */
 
 function WhatStep({
   state,
@@ -660,15 +1066,14 @@ function WhatStep({
   };
 
   return (
-    <fieldset className="fieldset">
-      <legend>What data — all of these hold</legend>
-      <p className="tile-note" style={{ marginTop: 0 }}>
-        Leave this step empty to match on where the data goes alone.
-      </p>
-
-      <div className="field">
-        <div className="field-head">
-          <label>Detectors</label>
+    <StepCard
+      eyebrow="Step 1 of 5"
+      title="What data — all of these hold"
+      sub="Leave this step empty to match on where the data goes alone."
+    >
+      <div className={FIELD}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className={LABEL}>Detectors</label>
           {state.detectors.length >= 2 ? (
             <Segmented
               label="Detector match mode"
@@ -684,16 +1089,18 @@ function WhatStep({
 
         {state.detectors.map((row, i) => (
           <div
-            className="detector-row"
             key={i}
             role="group"
             aria-label={`Detector ${i + 1}`}
+            className="grid items-end gap-3 rounded-[10px] border border-border bg-muted/30 p-3 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
           >
-            <div className="field">
-              <label htmlFor={`pdetector-${i}`}>Detector</label>
+            <div className={FIELD}>
+              <label htmlFor={`pdetector-${i}`} className={LABEL}>
+                Detector
+              </label>
               <select
                 id={`pdetector-${i}`}
-                className="select"
+                className={SELECT}
                 value={row.detector}
                 onChange={(e) => setDetector(i, { detector: e.target.value })}
               >
@@ -715,8 +1122,10 @@ function WhatStep({
                 ) : null}
               </select>
             </div>
-            <div className="field">
-              <label htmlFor={`pcount-${i}`}>Minimum matches</label>
+            <div className={FIELD}>
+              <label htmlFor={`pcount-${i}`} className={LABEL}>
+                Minimum matches
+              </label>
               <Input
                 id={`pcount-${i}`}
                 type="number"
@@ -727,8 +1136,10 @@ function WhatStep({
                 }
               />
             </div>
-            <div className="field">
-              <label htmlFor={`pconf-${i}`}>Minimum confidence</label>
+            <div className={FIELD}>
+              <label htmlFor={`pconf-${i}`} className={LABEL}>
+                Minimum confidence
+              </label>
               <Input
                 id={`pconf-${i}`}
                 type="number"
@@ -745,9 +1156,11 @@ function WhatStep({
                 }
               />
             </div>
-            <button
+            <Button
               type="button"
-              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "detector-remove")}
+              variant="outline"
+              size="icon"
+              intent="danger"
               aria-label={`Remove detector ${i + 1}`}
               onClick={() =>
                 set(
@@ -756,24 +1169,25 @@ function WhatStep({
                 )
               }
             >
-              <X size={13} strokeWidth={2} />
-            </button>
+              <X aria-hidden="true" />
+            </Button>
           </div>
         ))}
 
         <div>
-          <button
+          <Button
             type="button"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
+            size="sm"
+            intent="approve"
             onClick={() =>
               set("detectors", [...state.detectors, emptyDetectorRow()])
             }
           >
-            <Plus size={13} strokeWidth={2} />
+            <Plus aria-hidden="true" />
             Add detector
-          </button>
+          </Button>
         </div>
-        <p className="tile-note">
+        <p className={NOTE}>
           {state.detectors.length === 0
             ? "No detector: matches whatever the other conditions select, regardless of content."
             : state.detectors.length === 1
@@ -784,12 +1198,14 @@ function WhatStep({
         </p>
       </div>
 
-      <div className="editor-grid">
-        <div className="field">
-          <label htmlFor="plabel">Classification label</label>
+      <div className={GRID}>
+        <div className={FIELD}>
+          <label htmlFor="plabel" className={LABEL}>
+            Classification label
+          </label>
           <select
             id="plabel"
-            className="select"
+            className={SELECT}
             value={state.label}
             onChange={(e) => set("label", e.target.value)}
           >
@@ -806,20 +1222,26 @@ function WhatStep({
         </div>
       </div>
 
-      <details
-        className="editor-more"
+      <MoreDetails
         open={showExact}
-        onToggle={(e) => setShowExact(e.currentTarget.open)}
+        onToggle={setShowExact}
+        summary={
+          <>
+            Exact match
+            {state.dataset || state.fingerprint ? (
+              <span className="font-normal text-foreground-secondary">
+                {" "}
+                · in use
+              </span>
+            ) : null}
+          </>
+        }
       >
-        <summary>
-          Exact match
-          {state.dataset || state.fingerprint ? (
-            <span className="muted"> · in use</span>
-          ) : null}
-        </summary>
-        <div className="editor-grid">
-          <div className="field">
-            <label htmlFor="pdataset">Dataset</label>
+        <div className={GRID}>
+          <div className={FIELD}>
+            <label htmlFor="pdataset" className={LABEL}>
+              Dataset
+            </label>
             <Input
               id="pdataset"
               value={state.dataset}
@@ -827,8 +1249,10 @@ function WhatStep({
               onChange={(e) => set("dataset", e.target.value)}
             />
           </div>
-          <div className="field">
-            <label htmlFor="pminrecords">Minimum records</label>
+          <div className={FIELD}>
+            <label htmlFor="pminrecords" className={LABEL}>
+              Minimum records
+            </label>
             <Input
               id="pminrecords"
               type="number"
@@ -838,8 +1262,10 @@ function WhatStep({
               onChange={(e) => set("minRecords", Number(e.target.value))}
             />
           </div>
-          <div className="field">
-            <label htmlFor="pminfields">Fields per record</label>
+          <div className={FIELD}>
+            <label htmlFor="pminfields" className={LABEL}>
+              Fields per record
+            </label>
             <Input
               id="pminfields"
               type="number"
@@ -850,14 +1276,16 @@ function WhatStep({
             />
           </div>
         </div>
-        <p className="tile-note">
+        <p className={NOTE}>
           Matches when at least this many of the named dataset's records appear
           (0 means 1), each needing this many indexed values on one line (0
           means 2).
         </p>
-        <div className="editor-grid">
-          <div className="field">
-            <label htmlFor="pfingerprint">Document fingerprint</label>
+        <div className={GRID}>
+          <div className={FIELD}>
+            <label htmlFor="pfingerprint" className={LABEL}>
+              Document fingerprint
+            </label>
             <Input
               id="pfingerprint"
               value={state.fingerprint}
@@ -865,8 +1293,10 @@ function WhatStep({
               onChange={(e) => set("fingerprint", e.target.value)}
             />
           </div>
-          <div className="field">
-            <label htmlFor="pminsim">Minimum similarity</label>
+          <div className={FIELD}>
+            <label htmlFor="pminsim" className={LABEL}>
+              Minimum similarity
+            </label>
             <Input
               id="pminsim"
               type="number"
@@ -879,11 +1309,11 @@ function WhatStep({
             />
           </div>
         </div>
-        <p className="tile-note">
+        <p className={NOTE}>
           The fraction of the reference document that must be present (0 means
           0.5). A name the bundle does not carry matches nothing.
         </p>
-      </details>
+      </MoreDetails>
       <ListInput
         id="psource"
         label="Only files downloaded from (optional)"
@@ -892,11 +1322,11 @@ function WhatStep({
         placeholder="crm.example.com, *.sharepoint.com"
         hint="Matched against where Windows and macOS record a file was downloaded from. Linux records no source, so there this never matches."
       />
-    </fieldset>
+    </StepCard>
   );
 }
 
-/* --- Step 2: Where & who ---------------------------------------------------- */
+/* --- Step 2: Where it goes -------------------------------------------------- */
 
 function WhereStep({
   state,
@@ -913,25 +1343,17 @@ function WhereStep({
       !sameOperations(state.operations, READ_OPERATIONS) &&
       !sameOperations(state.operations, WRITE_OPERATIONS),
   );
-  const [showWho, setShowWho] = useState(
-    state.users.length +
-      state.deviceIds.length +
-      state.deviceOS.length +
-      state.processes.length >
-      0,
-  );
 
   return (
     <>
-      <fieldset className="fieldset">
-        <legend>Where it goes</legend>
-        <p className="tile-note" style={{ marginTop: 0 }}>
-          Leave a group empty to match everything.
-        </p>
-
-        <div className="field">
-          <label>Channels</label>
-          <div className="chips">
+      <StepCard
+        eyebrow="Step 2 of 5"
+        title="Where it goes"
+        sub="Leave a group empty to match everything."
+      >
+        <div className={FIELD}>
+          <label className={LABEL}>Channels</label>
+          <div className="flex flex-wrap gap-1.5">
             {POLICY_CHANNELS.map((channel) => (
               <button
                 key={channel}
@@ -945,15 +1367,19 @@ function WhereStep({
               </button>
             ))}
           </div>
-          <p className="tile-note">
+          <p className={NOTE}>
             What each channel can do on Windows, macOS and Linux is shown on the
-            last step, for the verdict you pick.
+            What happens step, for the verdict you pick.
           </p>
         </div>
 
-        <div className="field">
-          <label>Operations</label>
-          <div className="chips" role="group" aria-label="Operation preset">
+        <div className={FIELD}>
+          <label className={LABEL}>Operations</label>
+          <div
+            className="flex flex-wrap gap-1.5"
+            role="group"
+            aria-label="Operation preset"
+          >
             <button
               type="button"
               className={filterChipClass}
@@ -974,7 +1400,7 @@ function WhereStep({
                 setShowCustomOperations(false);
               }}
             >
-              <Eye size={13} strokeWidth={2} />
+              <Eye aria-hidden="true" />
               Reads only
             </button>
             <button
@@ -986,7 +1412,7 @@ function WhereStep({
                 setShowCustomOperations(false);
               }}
             >
-              <PencilLine size={13} strokeWidth={2} />
+              <PencilLine aria-hidden="true" />
               Writes only
             </button>
             <button
@@ -995,15 +1421,14 @@ function WhereStep({
               aria-pressed={showCustomOperations}
               onClick={() => setShowCustomOperations((v) => !v)}
             >
-              <SlidersHorizontal size={13} strokeWidth={2} />
+              <SlidersHorizontal aria-hidden="true" />
               Custom&hellip;
             </button>
           </div>
 
           {showCustomOperations ? (
             <div
-              className="chips"
-              style={{ marginTop: 8 }}
+              className="flex flex-wrap gap-1.5 rounded-[10px] border border-border bg-muted/30 p-2.5"
               role="group"
               aria-label="Custom operations"
             >
@@ -1023,7 +1448,7 @@ function WhereStep({
             </div>
           ) : null}
 
-          <p className="tile-note">
+          <p className={NOTE}>
             {state.operations.length === 0
               ? "Matches every operation on the selected channel(s) — read, write, print, and so on. A read-only device policy needs “Reads only” named explicitly here, and a matching “Writes only” rule for what to do about the rest."
               : `Matches only: ${state.operations
@@ -1031,12 +1456,11 @@ function WhereStep({
                   .join(", ")}.`}
           </p>
         </div>
-      </fieldset>
+      </StepCard>
 
-      <fieldset className="fieldset">
-        <legend>Destination</legend>
-        <div className="field">
-          <span className="field-heading">Whose account</span>
+      <StepCard title="Destination">
+        <div className={FIELD}>
+          <span className={LABEL}>Whose account</span>
           <Segmented
             label="Whose account"
             value={state.destinationAccount}
@@ -1047,14 +1471,14 @@ function WhereStep({
               { value: "corporate", label: "Company account" },
             ]}
           />
-          <p className="tile-note">
+          <p className={NOTE}>
             Read by the browser extension from the signed-in account on Gmail,
             Google Drive, OneDrive and SharePoint (Outlook for work only
             sometimes). Where it cannot tell, the rule does not match. Company
             domains are set under Settings.
           </p>
         </div>
-        <div className="field">
+        <div className={FIELD}>
           <Segmented
             label="Destination mode"
             value={state.destinationMode}
@@ -1064,16 +1488,16 @@ function WhereStep({
               { value: "allow", label: "Any destination except these" },
             ]}
           />
-          <p className="tile-note">
+          <p className={NOTE}>
             {state.destinationMode === "deny"
               ? "A denylist: the rule fires when the data is going to one of these."
               : "An allowlist: the rule fires when the data is going anywhere but these trusted destinations."}{" "}
             Leave everything below empty to not consider the destination.
           </p>
         </div>
-        <div className="field">
-          <label>Kinds</label>
-          <div className="chips">
+        <div className={FIELD}>
+          <label className={LABEL}>Kinds</label>
+          <div className="flex flex-wrap gap-1.5">
             {DESTINATION_KINDS.map((kind) => (
               <button
                 key={kind}
@@ -1090,16 +1514,19 @@ function WhereStep({
             ))}
           </div>
         </div>
-        <div className="field">
-          <label>Destination lists</label>
+        <div className={FIELD}>
+          <label className={LABEL}>Destination lists</label>
           {lists.length === 0 && state.destinationGroups.length === 0 ? (
-            <p className="tile-note">
+            <p className={NOTE}>
               No lists yet. Lists like "GenAI services" or "Personal webmail"
-              are kept on <Link to="/destinations">Destinations</Link> and stay
-              current in every policy that names them.
+              are kept on{" "}
+              <Link to="/destinations" className="text-link hover:underline">
+                Destinations
+              </Link>{" "}
+              and stay current in every policy that names them.
             </p>
           ) : (
-            <div className="chips">
+            <div className="flex flex-wrap gap-1.5">
               {[
                 ...lists.map((l) => ({
                   slug: l.slug,
@@ -1135,7 +1562,7 @@ function WhereStep({
             </div>
           )}
         </div>
-        <div className="editor-grid">
+        <div className="grid gap-4 sm:grid-cols-2">
           <ListInput
             id="pdomains"
             label="Hostnames"
@@ -1166,61 +1593,142 @@ function WhereStep({
             placeholder="4C530001230512114352"
           />
         </div>
-      </fieldset>
+      </StepCard>
+    </>
+  );
+}
 
-      <details
-        className="editor-more fieldset-more"
-        open={showWho}
-        onToggle={(e) => setShowWho(e.currentTarget.open)}
+/* --- Step 4: Who it applies to --------------------------------------------- */
+
+function WhoStep({ state, set }: { state: EditorState; set: SetField }) {
+  return (
+    <StepCard
+      eyebrow="Step 4 of 5"
+      title="Who and which devices"
+      sub={
+        <>
+          Leave these empty to apply to everyone. To apply a policy to one
+          device group, publish it to that group from Publish &amp; rollout; a
+          policy reaches only the groups its bundle is published to.
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <ListInput
+          id="pusers"
+          label="Users"
+          values={state.users}
+          onChange={(v) => set("users", v)}
+          placeholder="priya.n@acme.in"
+          hint="Groups and departments need a directory integration that is not built; the server refuses them."
+        />
+        <ListInput
+          id="pdeviceids"
+          label="Device ids"
+          values={state.deviceIds}
+          onChange={(v) => set("deviceIds", v)}
+        />
+        <ListInput
+          id="pdeviceos"
+          label="Device OS"
+          values={state.deviceOS}
+          onChange={(v) => set("deviceOS", v)}
+          placeholder="windows, darwin, linux"
+          hint="Spelled as the agent reports it: windows, darwin, linux."
+        />
+        <ListInput
+          id="pprocesses"
+          label="Applications"
+          values={state.processes}
+          onChange={(v) => set("processes", v)}
+          placeholder="winword.exe, chrome.exe"
+          hint="Executable names. Publisher and signature checks are not built; the server refuses them."
+        />
+      </div>
+    </StepCard>
+  );
+}
+
+/* --- Step 5: Review & save ------------------------------------------------- */
+
+function ReviewStep({
+  state,
+  set,
+  mode,
+}: {
+  state: EditorState;
+  set: SetField;
+  mode: Mode;
+}) {
+  const blocking = state.verdict === "block" || state.verdict === "quarantine";
+  return (
+    <>
+      <StepCard
+        eyebrow="Step 5 of 5"
+        title="Name and order"
+        sub="When several policies match, the strictest verdict wins; order only breaks a tie. An allow rule cannot override a stricter one; use an exception on that policy instead."
       >
-        <summary>
-          Who and which devices
-          {state.users.length +
-            state.deviceIds.length +
-            state.deviceOS.length +
-            state.processes.length >
-          0 ? (
-            <span className="muted"> · in use</span>
-          ) : null}
-        </summary>
-        <p className="tile-note">
-          To apply a policy to one device group, publish it to that group from
-          Publish &amp; rollout; a policy reaches only the groups its bundle is
-          published to.
-        </p>
-        <div className="editor-grid">
-          <ListInput
-            id="pusers"
-            label="Users"
-            values={state.users}
-            onChange={(v) => set("users", v)}
-            placeholder="priya.n@acme.in"
-            hint="Groups and departments need a directory integration that is not built; the server refuses them."
-          />
-          <ListInput
-            id="pdeviceids"
-            label="Device ids"
-            values={state.deviceIds}
-            onChange={(v) => set("deviceIds", v)}
-          />
-          <ListInput
-            id="pdeviceos"
-            label="Device OS"
-            values={state.deviceOS}
-            onChange={(v) => set("deviceOS", v)}
-            placeholder="windows, darwin, linux"
-            hint="Spelled as the agent reports it: windows, darwin, linux."
-          />
-          <ListInput
-            id="pprocesses"
-            label="Applications"
-            values={state.processes}
-            onChange={(v) => set("processes", v)}
-            placeholder="winword.exe, chrome.exe"
-            hint="Executable names. Publisher and signature checks are not built; the server refuses them."
+        <div className={FIELD}>
+          <label htmlFor="pname" className={LABEL}>
+            Name
+          </label>
+          <Input
+            id="pname"
+            value={state.name}
+            onChange={(e) => set("name", e.target.value)}
+            placeholder="Block Aadhaar to removable media"
           />
         </div>
-      </details>
+        <div className="grid gap-4 sm:grid-cols-[auto_minmax(0,10rem)]">
+          <div className={FIELD}>
+            <label id="pseverity-label" className={LABEL}>
+              Severity
+            </label>
+            <Segmented
+              label="Severity"
+              value={state.severity}
+              onChange={(v) => set("severity", v)}
+              options={[
+                { value: "low", label: "Low" },
+                { value: "medium", label: "Medium" },
+                { value: "high", label: "High" },
+                { value: "critical", label: "Critical" },
+              ]}
+            />
+          </div>
+          <div className={FIELD}>
+            <label htmlFor="porder" className={LABEL}>
+              Evaluation order
+            </label>
+            <Input
+              id="porder"
+              type="number"
+              min={1}
+              value={state.evalOrder}
+              onChange={(e) => set("evalOrder", Number(e.target.value))}
+            />
+          </div>
+        </div>
+      </StepCard>
+
+      <StepCard title="Bundle">
+        <label className="flex items-start gap-2.5 text-sm">
+          <input
+            type="checkbox"
+            className={CHECK}
+            checked={state.enabled}
+            onChange={(e) => set("enabled", e.target.checked)}
+          />
+          <span>Enabled — included in the next published bundle</span>
+        </label>
+
+        {blocking && state.enabled && mode.stage === "enforce" ? (
+          <Notice tone="warning">
+            Block or quarantine on an enabled policy will stop people working
+            once it is published. Simulate it first.
+          </Notice>
+        ) : null}
+      </StepCard>
     </>
   );
 }
@@ -1255,34 +1763,87 @@ function ThenStep({
   const approveAllowed = modifierAllowed(state, APPROVE_SAFE_CHANNELS);
   const change = modeChangeSentence(startMode, mode, existing);
   const notify = notifyNote(mode);
-  const blocking = state.verdict === "block" || state.verdict === "quarantine";
+  const ids = useId();
 
   return (
     <>
-      <fieldset className="fieldset">
-        <legend>What happens</legend>
-
-        <div className="field">
-          <label id="pladder-label">Mode</label>
-          <Segmented
-            label="Mode"
-            value={rung}
-            onChange={(r: Rung) => onMode(modeFor(r, mode))}
-            options={LADDER.map((r) => ({
-              value: r,
-              label: RUNG_INFO[r].label,
-              hint: RUNG_HINT[r],
-            }))}
-          />
-          <p className="ladder-employee">
-            <strong>For the employee:</strong> {RUNG_INFO[rung].employee}
-          </p>
-          <p className="tile-note" style={{ marginTop: 0 }}>
-            {RUNG_INFO[rung].admin}
-          </p>
+      <StepCard
+        eyebrow="Step 3 of 5"
+        title="When it matches"
+        sub="Pick what happens to the person at the keyboard. The last 7 days of this draft are counted below the options."
+      >
+        <div className={FIELD}>
+          <label id="pladder-label" className={LABEL}>
+            Mode
+          </label>
+          {/* The ladder as cards (policy-editor.md §4.3): every rung the
+              console has, a toggle each, the selected one teal. */}
+          <div
+            role="group"
+            aria-label="Mode"
+            className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+          >
+            {LADDER.map((r) => {
+              const on = r === rung;
+              const look = RUNG_LOOK[r];
+              const Icon = look.icon;
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  aria-pressed={on}
+                  aria-label={RUNG_INFO[r].label}
+                  aria-describedby={`${ids}-${r}`}
+                  onClick={() => onMode(modeFor(r, mode))}
+                  className={cn(
+                    "relative flex min-w-0 flex-col items-start gap-2 rounded-xl border p-3.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                    on
+                      ? "border-primary bg-[color-mix(in_srgb,var(--primary)_5%,var(--card))] shadow-[0_0_0_1px_var(--primary)]"
+                      : "border-border bg-card hover:border-input",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "absolute right-3.5 top-3.5 size-[18px] rounded-full bg-card",
+                      on
+                        ? "border-[5px] border-primary"
+                        : "border-[1.5px] border-input",
+                    )}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "inline-flex size-9 items-center justify-center rounded-[10px] [&_svg]:size-[18px]",
+                      look.tile,
+                    )}
+                  >
+                    <Icon />
+                  </span>
+                  <span className="text-sm font-semibold text-foreground">
+                    {RUNG_INFO[r].label}
+                  </span>
+                  <span
+                    id={`${ids}-${r}`}
+                    className="text-[12.5px] leading-normal text-foreground-secondary"
+                  >
+                    {RUNG_HINT[r]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-1 rounded-[10px] bg-muted/45 px-3 py-2.5 text-[13px] leading-normal">
+            <p className="m-0">
+              <strong>For the employee:</strong> {RUNG_INFO[rung].employee}
+            </p>
+            <p className={cn(NOTE, "mt-1")}>{RUNG_INFO[rung].admin}</p>
+          </div>
           {rung === "simulate" ? (
-            <div className="field" style={{ marginTop: 8 }}>
-              <label id="ptrial-label">Trial of</label>
+            <div className={cn(FIELD, "mt-1")}>
+              <label id="ptrial-label" className={LABEL}>
+                Trial of
+              </label>
               <Segmented
                 label="Trial of"
                 value={
@@ -1296,14 +1857,14 @@ function ThenStep({
                   label: RUNG_INFO[v].label,
                 }))}
               />
-              <p className="tile-note">
+              <p className={NOTE}>
                 The verdict this rule is meant to have. It is recorded as “would
                 have” until you move the rule up to it.
               </p>
             </div>
           ) : null}
-          {notify ? <p className="tile-note attention">{notify}</p> : null}
-          {change ? <p className="tile-note">{change}</p> : null}
+          {notify ? <p className={ATTENTION}>{notify}</p> : null}
+          {change ? <p className={NOTE}>{change}</p> : null}
         </div>
 
         <WeekImpactLine
@@ -1314,20 +1875,20 @@ function ThenStep({
           ready={problemsFree}
         />
 
-        <EnforcementNotes
-          channels={state.channels}
-          verdict={state.verdict}
-          trial={rung === "simulate"}
-        />
-
-        <details className="editor-more">
-          <summary>
-            All verdicts
-            {!["log", "warn", "justify", "block"].includes(state.verdict) ? (
-              <span className="muted"> · {state.verdict}</span>
-            ) : null}
-          </summary>
-          <p className="tile-note">
+        <MoreDetails
+          summary={
+            <>
+              All verdicts
+              {!["log", "warn", "justify", "block"].includes(state.verdict) ? (
+                <span className="font-normal text-foreground-secondary">
+                  {" "}
+                  · {state.verdict}
+                </span>
+              ) : null}
+            </>
+          }
+        >
+          <p className={NOTE}>
             The ladder covers the common verdicts. Allow, Approve and Quarantine
             are here; the rung above follows whichever you pick.
           </p>
@@ -1337,74 +1898,145 @@ function ThenStep({
             onChange={setVerdict}
             options={POLICY_VERDICTS}
           />
-        </details>
+        </MoreDetails>
         {state.verdict === "approve" && !approveAllowed ? (
-          <p className="tile-note attention">
+          <p className={ATTENTION}>
             Approve only holds an operation on the Browser upload and AI prompt
             channels. Scope the channels to those.
           </p>
         ) : null}
         {state.verdict === "encrypt" ? (
-          <p className="tile-note">
+          <p className={NOTE}>
             Encrypt is in the schema and validated, but the endpoint has no
             encryption subsystem yet; it is recorded and not applied.
           </p>
         ) : null}
-      </fieldset>
+      </StepCard>
 
-      <fieldset className="fieldset">
-        <legend>What the employee sees</legend>
-        <div className="field">
-          <label htmlFor="pmessage">Message shown to the user</label>
-          <Input
-            id="pmessage"
-            value={state.message}
-            onChange={(e) => set("message", e.target.value)}
-            placeholder="Aadhaar data cannot be copied to removable media."
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="pinstead">What to do instead</label>
-          <Input
-            id="pinstead"
-            value={state.instead}
-            maxLength={300}
-            onChange={(e) => set("instead", e.target.value)}
-            placeholder="Use the approved file share."
-          />
-          <p className="tile-note">
-            Shown beside the reason, with a button to ask for an exception.
-          </p>
-        </div>
-        {state.channels.length === 0 || state.channels.includes("ai_prompt") ? (
-          <div className="field">
-            <label htmlFor="paitool">Approved AI tool (optional)</label>
-            <Input
-              id="paitool"
-              type="url"
-              value={state.approvedAITool}
-              onChange={(e) => set("approvedAITool", e.target.value)}
-              placeholder="https://ai.company.com"
-            />
-            <p className="tile-note">
-              When an AI prompt is stopped or redacted, the person is offered
-              "Use this instead".
-            </p>
+      <div className={CARD}>
+        <EnforcementNotes
+          channels={state.channels}
+          verdict={state.verdict}
+          trial={rung === "simulate"}
+        />
+      </div>
+
+      <StepCard
+        title="What the employee sees"
+        sub="Shown on the device when the policy matches, where the endpoint can show it. Keep it short and say what to do instead."
+      >
+        <div className="grid gap-5 min-[1440px]:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-4">
+            <div className={FIELD}>
+              <label htmlFor="pmessage" className={LABEL}>
+                Message shown to the user
+              </label>
+              <Input
+                id="pmessage"
+                value={state.message}
+                onChange={(e) => set("message", e.target.value)}
+                placeholder="Aadhaar data cannot be copied to removable media."
+              />
+            </div>
+            <div className={FIELD}>
+              <label htmlFor="pinstead" className={LABEL}>
+                What to do instead
+              </label>
+              <Input
+                id="pinstead"
+                value={state.instead}
+                maxLength={300}
+                onChange={(e) => set("instead", e.target.value)}
+                placeholder="Use the approved file share."
+              />
+              <p className={NOTE}>
+                Shown beside the reason, with a button to ask for an exception.
+              </p>
+            </div>
+            {state.channels.length === 0 ||
+            state.channels.includes("ai_prompt") ? (
+              <div className={FIELD}>
+                <label htmlFor="paitool" className={LABEL}>
+                  Approved AI tool (optional)
+                </label>
+                <Input
+                  id="paitool"
+                  type="url"
+                  value={state.approvedAITool}
+                  onChange={(e) => set("approvedAITool", e.target.value)}
+                  placeholder="https://ai.company.com"
+                />
+                <p className={NOTE}>
+                  When an AI prompt is stopped or redacted, the person is
+                  offered "Use this instead".
+                </p>
+              </div>
+            ) : null}
+
+            {state.verdict === "justify" ? (
+              <ReasonsPicker
+                reasons={state.reasons}
+                onChange={(r) => set("reasons", r)}
+              />
+            ) : null}
           </div>
-        ) : null}
 
-        {state.verdict === "justify" ? (
-          <ReasonsPicker
-            reasons={state.reasons}
-            onChange={(r) => set("reasons", r)}
-          />
-        ) : null}
+          {/* What the person reads, from the fields on the left. Each channel
+              draws its own window, so this is the wording, not the frame. */}
+          <div className="min-w-0 rounded-xl border border-dashed border-input bg-muted/50 p-3.5">
+            <p className="m-0 mb-2.5 text-xs text-foreground-secondary">
+              The wording the person reads
+            </p>
+            <div
+              aria-label="Preview of the message"
+              className="overflow-hidden rounded-[10px] border border-border bg-card shadow-[0_8px_24px_rgba(0,0,0,0.10)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.4)]"
+            >
+              <div className="flex items-center gap-2 border-b border-border px-3 py-2 text-xs text-foreground-secondary">
+                <MessageSquareWarning
+                  aria-hidden="true"
+                  className="size-3.5 text-tone-warning-dot"
+                />
+                DSS ONE
+              </div>
+              <div className="flex flex-col gap-2 px-3.5 py-3 text-[13px] leading-normal">
+                <p className="m-0 font-medium text-foreground">
+                  {state.message.trim() || (
+                    <span className="font-normal italic text-foreground-secondary">
+                      No message written yet.
+                    </span>
+                  )}
+                </p>
+                {state.instead.trim() ? (
+                  <p className="m-0 text-foreground-secondary">
+                    {state.instead}
+                  </p>
+                ) : null}
+                {state.verdict === "justify" && state.reasons.length > 0 ? (
+                  <ul className="m-0 flex list-none flex-col gap-1 p-0 text-foreground-secondary">
+                    {state.reasons.map((r) => (
+                      <li key={r} className="flex items-center gap-2">
+                        <span
+                          aria-hidden="true"
+                          className="size-3 rounded-full border border-input"
+                        />
+                        {r}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </div>
+      </StepCard>
 
-        <div className="editor-grid">
+      <StepCard title="Also">
+        <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
           <Hint text={NOTIFY_USER_HINT}>
-            <label className="checkbox">
+            <label className="flex items-start gap-2.5 text-sm">
               <input
                 type="checkbox"
+                className={CHECK}
                 checked={state.notifyUser}
                 onChange={(e) => set("notifyUser", e.target.checked)}
               />
@@ -1412,9 +2044,10 @@ function ThenStep({
             </label>
           </Hint>
           <Hint text={CREATE_INCIDENT_HINT}>
-            <label className="checkbox">
+            <label className="flex items-start gap-2.5 text-sm">
               <input
                 type="checkbox"
+                className={CHECK}
                 checked={state.createIncident}
                 onChange={(e) => {
                   set("createIncident", e.target.checked);
@@ -1426,41 +2059,47 @@ function ThenStep({
           </Hint>
         </div>
 
-        <label className="checkbox">
+        <label className="flex items-start gap-2.5 text-sm">
           <input
             type="checkbox"
+            className={CHECK}
             checked={state.redactContent}
             disabled={!state.redactContent && !redactAllowed}
             onChange={(e) => set("redactContent", e.target.checked)}
           />
-          Redact matched content and let the rest through
+          <span>
+            Redact matched content and let the rest through
+            <span className="mt-0.5 block text-[12.5px] leading-normal text-foreground-secondary">
+              {redactAllowed
+                ? "Masks the matched spans before the prompt or paste leaves the endpoint. Composes with the verdict rather than replacing it."
+                : "Only available when the channels are scoped to AI prompt and Browser upload: those are the only channels with the machinery to answer with different content than was sent. On every other channel it would be evaluated and do nothing, so the server refuses it."}
+            </span>
+          </span>
         </label>
-        <p className="tile-note" style={{ marginTop: -8 }}>
-          {redactAllowed
-            ? "Masks the matched spans before the prompt or paste leaves the endpoint. Composes with the verdict rather than replacing it."
-            : "Only available when the channels are scoped to AI prompt and Browser upload: those are the only channels with the machinery to answer with different content than was sent. On every other channel it would be evaluated and do nothing, so the server refuses it."}
-        </p>
 
-        <label className="checkbox">
+        <label className="flex items-start gap-2.5 text-sm">
           <input
             type="checkbox"
+            className={CHECK}
             checked={state.sanitizeAttachment}
             disabled={!state.sanitizeAttachment && !sanitizeAllowed}
             onChange={(e) => set("sanitizeAttachment", e.target.checked)}
           />
-          Sanitise attachments (strip macros) and let the disarmed copy through
+          <span>
+            Sanitise attachments (strip macros) and let the disarmed copy
+            through
+            <span className="mt-0.5 block text-[12.5px] leading-normal text-foreground-secondary">
+              {sanitizeAllowed
+                ? "Removes embedded macros from an OOXML upload. Cannot be combined with redaction on one rule."
+                : "Only available when the channels are scoped to Browser upload: a file already on disk has nowhere synchronous to send a disarmed copy back to, so the server refuses it elsewhere."}
+            </span>
+          </span>
         </label>
-        <p className="tile-note" style={{ marginTop: -8 }}>
-          {sanitizeAllowed
-            ? "Removes embedded macros from an OOXML upload. Cannot be combined with redaction on one rule."
-            : "Only available when the channels are scoped to Browser upload: a file already on disk has nowhere synchronous to send a disarmed copy back to, so the server refuses it elsewhere."}
-        </p>
-      </fieldset>
 
-      <fieldset className="fieldset">
-        <legend>Evidence</legend>
-        <div className="field">
-          <label id="pevidence-label">Evidence kept with the incident</label>
+        <div className={cn(FIELD, "border-t border-border pt-4")}>
+          <label id="pevidence-label" className={LABEL}>
+            Evidence kept with the incident
+          </label>
           <Segmented
             label="Evidence capture"
             value={state.captureEvidence === "redacted" ? "redacted" : "none"}
@@ -1470,28 +2109,12 @@ function ThenStep({
               { value: "redacted", label: "Redacted" },
             ]}
           />
-          <p className="tile-note">
+          <p className={NOTE}>
             Redacted keeps masked values only. Full capture is not available: it
             would store regulated identifiers in plaintext.
           </p>
         </div>
-
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={state.enabled}
-            onChange={(e) => set("enabled", e.target.checked)}
-          />
-          Enabled — included in the next published bundle
-        </label>
-
-        {blocking && state.enabled && mode.stage === "enforce" ? (
-          <Notice tone="warning">
-            Block or quarantine on an enabled policy will stop people working
-            once it is published. Simulate it first.
-          </Notice>
-        ) : null}
-      </fieldset>
+      </StepCard>
     </>
   );
 }
@@ -1511,9 +2134,13 @@ function ReasonsPicker({
     (r) => !(SUGGESTED_REASONS as readonly string[]).includes(r),
   );
   return (
-    <div className="field">
-      <label>Reasons the employee can choose from</label>
-      <div className="chips" role="group" aria-label="Suggested reasons">
+    <div className={FIELD}>
+      <label className={LABEL}>Reasons the employee can choose from</label>
+      <div
+        className="flex flex-wrap gap-1.5"
+        role="group"
+        aria-label="Suggested reasons"
+      >
         {SUGGESTED_REASONS.map((r) => (
           <button
             key={r}
@@ -1609,9 +2236,12 @@ function WeekImpactLine({
     text = impactSentence(weekImpact(answer.result), rung);
   }
   return (
-    <p className="week-impact" aria-live="polite">
-      {text}
-    </p>
+    <div className="flex items-start gap-2 rounded-[10px] border border-[color-mix(in_srgb,var(--primary)_22%,transparent)] bg-[color-mix(in_srgb,var(--primary)_7%,var(--card))] px-3 py-2.5 text-[13px] text-link">
+      <Play aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+      <p className="m-0" aria-live="polite">
+        {text}
+      </p>
+    </div>
   );
 }
 
@@ -1632,37 +2262,45 @@ function EnforcementNotes({
   const notes = enforcementNotes(channels, verdict, CHANNEL_LABELS);
   const summary = enforcementSummary(notes);
   const table = (
-    <div className="table-wrap">
-      <table>
+    <div className="overflow-x-auto rounded-[10px] border border-border">
+      <table className="w-full border-collapse text-[13px]">
         <caption className="sr-only">
           What this verdict does per channel and operating system
         </caption>
         <thead>
-          <tr>
-            <th scope="col">Channel</th>
+          <tr className="bg-muted/50 text-left text-xs text-foreground-secondary">
+            <th scope="col" className="px-3 py-2 font-medium">
+              Channel
+            </th>
             {OSES.map((os) => (
-              <th key={os} scope="col">
+              <th key={os} scope="col" className="px-3 py-2 font-medium">
                 {OS_LABELS[os]}
               </th>
             ))}
-            <th scope="col">How</th>
+            <th scope="col" className="px-3 py-2 font-medium">
+              How
+            </th>
           </tr>
         </thead>
         <tbody>
           {notes.map((n) => (
-            <tr key={n.channel}>
-              <th scope="row">{n.label}</th>
+            <tr key={n.channel} className="border-t border-border align-top">
+              <th scope="row" className="px-3 py-2 text-left font-medium">
+                {n.label}
+              </th>
               {OSES.map((os) => (
-                <td key={os}>
-                  <Badge
-                    className="badge"
-                    data-tone={outcomeTone(n.outcomes[os])}
+                <td key={os} className="px-3 py-2">
+                  <StatusChip
+                    variant="tint"
+                    tone={statusToneOf(outcomeTone(n.outcomes[os]))}
                   >
                     {outcomeLabel(n.outcomes[os], verdict)}
-                  </Badge>
+                  </StatusChip>
                 </td>
               ))}
-              <td className="muted">{n.note}</td>
+              <td className="min-w-[12rem] px-3 py-2 text-foreground-secondary">
+                {n.note}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -1670,9 +2308,11 @@ function EnforcementNotes({
     </div>
   );
   return (
-    <div className="field enforcement-notes">
-      <label>Where this is enforced</label>
-      <p className="tile-note" style={{ marginTop: 0 }}>
+    <div className={FIELD}>
+      <span className="text-[15px] font-semibold text-foreground">
+        Where this is enforced
+      </span>
+      <p className={NOTE}>
         {trial
           ? "In Simulate nothing is shown or stopped anywhere. Once enforced: "
           : ""}
@@ -1682,12 +2322,11 @@ function EnforcementNotes({
         {summary}
       </p>
       {channels.length === 0 || channels.length > 4 ? (
-        <details className="editor-more">
-          <summary>Per channel and system</summary>
+        <MoreDetails summary="Per channel and system" className="mt-1">
           {table}
-        </details>
+        </MoreDetails>
       ) : (
-        table
+        <div className="mt-1">{table}</div>
       )}
     </div>
   );
@@ -1704,8 +2343,14 @@ function SimulationReport({ result }: { result: SimulationResult }) {
   const samples = result.samples ?? [];
 
   return (
-    <div className="simulation">
-      <p className="tile-note">
+    <div className="flex flex-col gap-3">
+      <div className="flex items-baseline gap-2">
+        <span className="text-[30px] font-semibold leading-none tracking-tight tabular-nums">
+          {result.matched.toLocaleString()}
+        </span>
+        <span className="text-sm text-foreground-secondary">Would match</span>
+      </div>
+      <p className={NOTE}>
         Replayed {result.evaluated.toLocaleString()} event
         {result.evaluated === 1 ? "" : "s"} recorded since{" "}
         <span title={absoluteTime(result.since)}>
@@ -1716,30 +2361,33 @@ function SimulationReport({ result }: { result: SimulationResult }) {
           : "."}
       </p>
 
-      <div className="tile-row" style={{ marginTop: 12 }}>
-        <div className="tile">
-          <div className="tile-label">Would match</div>
-          <div className="tile-value">{result.matched.toLocaleString()}</div>
-        </div>
-        <div className="tile">
-          <div className="tile-label">Newly blocked</div>
-          <div className="tile-value">
+      <div className="grid grid-cols-2 gap-2">
+        <div className="rounded-[10px] border border-border px-3 py-2.5">
+          <div className="text-xs text-foreground-secondary">Newly blocked</div>
+          <div className="text-xl font-semibold tabular-nums">
             {result.newly_blocked.toLocaleString()}
           </div>
           <div
-            className={
-              result.newly_blocked > 0 ? "tile-note attention" : "tile-note"
-            }
+            className={cn(
+              "text-xs",
+              result.newly_blocked > 0
+                ? "font-medium text-tone-warning-fg"
+                : "text-foreground-secondary",
+            )}
           >
             {result.newly_blocked > 0
               ? "operations that are permitted today"
               : "nothing new would be stopped"}
           </div>
         </div>
-        <div className="tile">
-          <div className="tile-label">People affected</div>
-          <div className="tile-value">{result.affected_users}</div>
-          <div className="tile-note">
+        <div className="rounded-[10px] border border-border px-3 py-2.5">
+          <div className="text-xs text-foreground-secondary">
+            People affected
+          </div>
+          <div className="text-xl font-semibold tabular-nums">
+            {result.affected_users}
+          </div>
+          <div className="text-xs text-foreground-secondary">
             on {result.affected_devices}{" "}
             {result.affected_devices === 1 ? "device" : "devices"}
           </div>
@@ -1754,35 +2402,42 @@ function SimulationReport({ result }: { result: SimulationResult }) {
       ) : null}
 
       {samples.length > 0 ? (
-        <div className="table-wrap">
-          <table>
+        <div className="overflow-x-auto rounded-[10px] border border-border">
+          <table className="w-full border-collapse text-xs">
             <thead>
-              <tr>
-                <th>When</th>
-                <th>User</th>
-                <th>Channel</th>
-                <th>Object</th>
-                <th>Recorded</th>
-                <th>Would be</th>
+              <tr className="bg-muted/50 text-left text-foreground-secondary">
+                <th className="px-2 py-1.5 font-medium">When</th>
+                <th className="px-2 py-1.5 font-medium">User</th>
+                <th className="px-2 py-1.5 font-medium">Channel</th>
+                <th className="px-2 py-1.5 font-medium">Object</th>
+                <th className="px-2 py-1.5 font-medium">Recorded</th>
+                <th className="px-2 py-1.5 font-medium">Would be</th>
               </tr>
             </thead>
             <tbody>
               {samples.map((s) => (
-                <tr key={s.event_id}>
-                  <td className="muted" title={absoluteTime(s.occurred_at)}>
+                <tr key={s.event_id} className="border-t border-border">
+                  <td
+                    className="whitespace-nowrap px-2 py-1.5 text-foreground-secondary"
+                    title={absoluteTime(s.occurred_at)}
+                  >
                     {relativeTime(s.occurred_at)}
                   </td>
-                  <td>
-                    <span className="path">{shortPath(s.user, 24)}</span>
+                  <td className="px-2 py-1.5">
+                    <span className="font-mono">{shortPath(s.user, 24)}</span>
                   </td>
-                  <td className="muted">{s.channel}</td>
-                  <td>
-                    <span className="path" title={s.object_path}>
+                  <td className="px-2 py-1.5 text-foreground-secondary">
+                    {s.channel}
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <span className="font-mono" title={s.object_path}>
                       {shortPath(s.object_path, 36) || "—"}
                     </span>
                   </td>
-                  <td className="muted">{s.actual}</td>
-                  <td>
+                  <td className="px-2 py-1.5 text-foreground-secondary">
+                    {s.actual}
+                  </td>
+                  <td className="px-2 py-1.5">
                     <strong>{s.simulated}</strong>
                   </td>
                 </tr>
