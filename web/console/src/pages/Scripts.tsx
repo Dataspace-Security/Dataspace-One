@@ -1464,6 +1464,14 @@ function RunForm({
                 Loading devices…
               </div>
             ) : null}
+            {devices.data && visible.length === 0 && filter.trim() ? (
+              <div
+                role="status"
+                className="px-1 py-0.5 text-[13px] text-foreground-secondary"
+              >
+                No devices match “{filter.trim()}”.
+              </div>
+            ) : null}
             {visible.map((d) => (
               <label
                 key={d.ID}
