@@ -36,7 +36,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { StatusChip } from "@/components/ui/status-chip";
+import { IconTile } from "@/components/ui/icon-tile";
+import { Hourglass } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 
 function message(err: unknown, fallback: string): string {
@@ -64,30 +65,43 @@ export function NeedsDecisionStrip({ session }: { session: SessionInfo }) {
   const rows = pending.data ?? [];
   if (rows.length === 0) return null;
   const shown = rows.slice(0, 3);
+  // The mockup's "1 decision is waiting on you" banner card: an orange
+  // hourglass tile, the count as the title, the waiting requests beneath
+  // (each a link to Exception requests, where they are decided), and the
+  // one button to the queue.
   return (
-    <section className="inbox-strip" aria-label="Needs a decision">
-      <StatusChip
-        tone="warning"
-        title="Exception and approval requests waiting for someone to decide them."
-      >
-        Needs a decision · {rows.length}
-      </StatusChip>
-      <ul>
-        {shown.map((r) => (
-          <li key={r.id}>
-            <Link to="/approvals">
-              <strong>{kindLabel(r)}</strong> ·{" "}
-              {r.policy_name ? `${r.policy_name} · ` : ""}
-              {channelLabel(r.channel)}
-              {r.duration ? ` · for ${durationWords(r.duration)}` : ""}
-            </Link>{" "}
-            <span className="muted" title={absoluteTime(r.requested_at)}>
-              {relativeTime(r.requested_at)}
-            </span>
-          </li>
-        ))}
-      </ul>
-      <Button asChild variant="outline" size="sm">
+    <section
+      className="mb-4 flex flex-wrap items-center gap-3.5 rounded-lg border border-border bg-card p-5 shadow-sm"
+      aria-label="Needs a decision"
+      title="Exception and approval requests waiting for someone to decide them."
+    >
+      <IconTile tone="orange">
+        <Hourglass aria-hidden="true" />
+      </IconTile>
+      <div className="min-w-0 flex-1">
+        <div className="font-semibold text-foreground">
+          {rows.length === 1
+            ? "1 decision is waiting on you"
+            : `${rows.length} decisions are waiting on you`}
+        </div>
+        <ul className="m-0 list-none p-0 text-[13px] text-foreground-secondary">
+          {shown.map((r) => (
+            <li key={r.id} className="truncate">
+              <Link to="/approvals" className="text-foreground-secondary hover:text-foreground hover:underline">
+                <strong className="font-medium text-foreground">{kindLabel(r)}</strong> ·{" "}
+                {r.policy_name ? `${r.policy_name} · ` : ""}
+                {channelLabel(r.channel)}
+                {r.duration ? ` · for ${durationWords(r.duration)}` : ""}
+              </Link>
+              {" · "}
+              <span title={absoluteTime(r.requested_at)}>
+                {relativeTime(r.requested_at)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <Button asChild intent="neutral" variant="secondary">
         <Link to="/approvals">
           {rows.length > shown.length
             ? `All ${rows.length} requests`
