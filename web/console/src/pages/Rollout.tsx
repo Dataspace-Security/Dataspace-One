@@ -573,7 +573,9 @@ function statCells(data: RolloutStatus, rolling: RollingRollout[]): StatCell[] {
       : "Shown while one rollout is moving and its ring has been checked.",
   };
 
-  const notYet = single
+  // Ring counts are fleet-wide, so the figure is only this rollout's own
+  // for a tenant-wide bundle; a scoped one shows the fleet total instead.
+  const notYet = single && !single.device_group_id
     ? data.rings
         .filter((r) => r.ring > single.ring)
         .reduce((sum, r) => sum + r.devices, 0)
