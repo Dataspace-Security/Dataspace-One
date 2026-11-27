@@ -32,6 +32,8 @@ import { rolloutSummary } from "../lib/rolloutSummary";
 import {
   evidenceLine,
   nextStage,
+  RING_STAGE_CHIP,
+  ringStage,
   rolloutState,
   STAGE_INFO,
   STAGES,
@@ -542,27 +544,11 @@ function PoliciesRolloutCard({
                       (st.recent?.find((r) => r.status === "complete")?.ring ??
                         -1)) ||
                     totalDevices === 0);
-                let label =
-                  "Waiting" as "Waiting" | "Checking" | "Delivered" | "Skipped";
-                let tone: "neutral" | "warning" | "success" = "neutral";
-                if (!active) {
-                  if (empty) label = "Skipped";
-                  else if (lastComplete && ring.ring <= lastComplete.ring) {
-                    label = "Delivered";
-                    tone = "success";
-                  }
-                } else if (ring.ring < active.ring) {
-                  label = "Delivered";
-                  tone = "success";
-                } else if (ring.ring === active.ring) {
-                  if (assessing?.soaked && assessing.promote) {
-                    label = "Delivered";
-                    tone = "success";
-                  } else {
-                    label = "Checking";
-                    tone = "warning";
-                  }
-                }
+                // The rollout page's words for the same data: the ring the
+                // bundle is in is checked, rings before it have it, rings
+                // after it wait -- an empty ring included (it is passed
+                // through, not skipped).
+                const { label, tone } = RING_STAGE_CHIP[ringStage(st, ring.ring)];
                 const current = active ? ring.ring === active.ring : false;
                 const meterWidth = !active
                   ? reached
@@ -605,19 +591,13 @@ function PoliciesRolloutCard({
                       >
                         {ring.name}
                       </span>
-                      {empty ? (
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          skipped
-                        </span>
-                      ) : (
-                        <StatusChip
-                          variant="outline"
-                          tone={tone}
-                          className="shrink-0"
-                        >
-                          {label}
-                        </StatusChip>
-                      )}
+                      <StatusChip
+                        variant="outline"
+                        tone={tone}
+                        className="shrink-0"
+                      >
+                        {label}
+                      </StatusChip>
                     </div>
                     <div className="mt-1 truncate text-xs text-foreground-secondary tabular-nums">
                       {ring.devices}{" "}
