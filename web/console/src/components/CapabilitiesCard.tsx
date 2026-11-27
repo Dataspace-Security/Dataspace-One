@@ -23,7 +23,7 @@ import { LoadError, Loading, Switch } from "./ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { SettingsTile, type SettingsTileTone } from "./SettingsTile";
+import { ToneTile, type ToneTileTone } from "./SettingsTile";
 import { buttonVariants } from "@/components/ui/button";
 
 /**
@@ -97,12 +97,12 @@ export function CapabilitiesCard({
 }
 
 /** Each capability's decorative tile (the mockup's risky-capability rows). */
-const CAP_TILE: Record<string, { tone: SettingsTileTone; icon: ReactNode }> = {
-  "script.run": { tone: "rose", icon: <SquareTerminal /> },
-  file_retrieval: { tone: "orange", icon: <FileDown /> },
-  remote_connect: { tone: "sky", icon: <MonitorSmartphone /> },
+const CAP_TILE: Record<string, { tone: ToneTileTone; icon: ReactNode }> = {
+  "script.run": { tone: "danger", icon: <SquareTerminal /> },
+  file_retrieval: { tone: "warn", icon: <FileDown /> },
+  remote_connect: { tone: "primary", icon: <MonitorSmartphone /> },
   device_isolation: { tone: "violet", icon: <Unplug /> },
-  fim: { tone: "emerald", icon: <FileSearch /> },
+  fim: { tone: "indigo", icon: <FileSearch /> },
 };
 
 function CapabilityRow({
@@ -145,13 +145,13 @@ function CapabilityRow({
   };
 
   return (
-    <li className="flex items-start gap-4 border-t border-border px-5 py-4 first:border-t-0">
-      <SettingsTile tone={CAP_TILE[cap.name]?.tone ?? "indigo"}>
+    <li className="flex items-center gap-4 border-t border-border px-5 py-4 first:border-t-0">
+      <ToneTile tone={CAP_TILE[cap.name]?.tone ?? "indigo"}>
         {CAP_TILE[cap.name]?.icon ?? <SquareTerminal />}
-      </SettingsTile>
+      </ToneTile>
       <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold text-foreground">{cap.label}</h3>
+        <h3 className="text-sm leading-[21px] font-semibold text-foreground">{cap.label}</h3>
         {canChange && hasOptions(cap.name) && !editing ? (
           <button
             type="button"
@@ -162,7 +162,7 @@ function CapabilityRow({
           </button>
         ) : null}
       </div>
-      <p className="mt-1 text-[13px] leading-[1.55] text-foreground-secondary">
+      <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
         {cap.description}
       </p>
       <p className="mt-1 text-[12.5px] text-muted-foreground">

@@ -4,6 +4,7 @@ import {
   Copy,
   GitPullRequest,
   History,
+  ChevronRight,
   KeyRound,
   Pause,
   RefreshCw,
@@ -52,7 +53,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { SettingsTile } from "../components/SettingsTile";
+import { ToneTile } from "../components/SettingsTile";
 
 /**
  * Security controls: whether agents resist being removed, the switch that
@@ -169,9 +170,21 @@ export function SecurityControls({
         : "The newest agent version the pilot ring is offered; updates roll through the rings on Publish & rollout.",
       countUp: false,
     },
-    // The "until certificates rotate" figure is the GC5 gap (no certificate
-    // expiry or schedule exists), so the band carries three real facts, not a
-    // fourth invented one.
+    // The mockup's "until certificates rotate" has no source (GC5: no
+    // certificate expiry or schedule exists). Certificates rotate with every
+    // agent secret, so the fourth cell is when that last happened -- a fact
+    // the page already shows under Uninstall codes.
+    {
+      key: "rotated",
+      icon: <KeyRound aria-hidden="true" />,
+      tileTone: s.secrets_rotated_at ? "sky" : "orange",
+      valueLabel: s.secrets_rotated_at
+        ? `${Math.max(0, Math.floor((Date.now() - new Date(s.secrets_rotated_at).getTime()) / 86_400_000))} d`
+        : "Never",
+      label: s.secrets_rotated_at ? "since agent secrets rotated" : "agent secrets rotated",
+      hint: "Rotating every agent secret replaces uninstall codes, device certificates and signed settings together; the Audit log records each rotation.",
+      countUp: false,
+    },
   ];
 
   return (
@@ -190,7 +203,7 @@ export function SecurityControls({
       />
 
       <div className="mt-4">
-        <StatBand cells={cells} className="lg:grid-cols-3" />
+        <StatBand cells={cells} />
       </div>
 
       {s.approval_mode === "two_person" ? (
@@ -325,18 +338,18 @@ function ProtectionCard({
   return (
     <Group label="Agent protection">
       {/* Tamper protection */}
-      <div className="flex items-start gap-4 px-5 py-[18px]">
-        <SettingsTile tone="emerald">
+      <div className="flex items-center gap-4 px-5 py-4">
+        <ToneTile tone="ok">
           <ShieldCheck aria-hidden="true" />
-        </SettingsTile>
+        </ToneTile>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-semibold">Tamper protection</h3>
+            <h3 className="text-sm leading-[21px] font-semibold">Tamper protection</h3>
             <StatusChip tone={sec.tamper_protection ? "success" : "neutral"} dot>
               {sec.tamper_protection ? "On for every device" : "Off"}
             </StatusChip>
           </div>
-          <p className="mt-1 max-w-[640px] text-[13px] leading-[1.55] text-foreground-secondary">
+          <p className="mt-0.5 max-w-[640px] text-[13px] leading-[1.5] text-foreground-secondary">
             Makes removing the agent need that device's uninstall code, and reports
             attempts on it. What it does and does not stop differs by platform, below.
           </p>
@@ -370,6 +383,13 @@ function ProtectionCard({
               </div>
             </div>
           ) : null}
+          {/* The per-platform detail folds away so the row reads as the
+              others do; it is one click from the description. */}
+          <details className="group/os mt-1.5">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[12.5px] font-medium text-link [&::-webkit-details-marker]:hidden">
+              <ChevronRight aria-hidden="true" className="size-3.5 transition-transform group-open/os:rotate-90" />
+              What it does on Windows, macOS and Linux
+            </summary>
           <p className="mt-2.5 text-[12.5px] text-muted-foreground">
             No kernel component: this makes removing the agent a deliberate,
             reported act, not an impossible one.
@@ -395,6 +415,7 @@ function ProtectionCard({
             , under Show uninstall code. The Windows service hardening has not yet
             been run on a real fleet; try it on the pilot ring first.
           </p>
+          </details>
         </div>
         <div className="shrink-0">
           <Switch
@@ -439,7 +460,7 @@ function Group({
         <h2 className="text-[13px] font-semibold text-foreground-secondary">{label}</h2>
         {action}
       </div>
-      <div className="rounded-xl border border-border bg-card shadow-sm">{children}</div>
+      <div className="rounded-lg border border-border bg-card shadow-sm">{children}</div>
     </section>
   );
 }
@@ -455,13 +476,15 @@ function UninstallCodes({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex flex-wrap items-start gap-4 border-t border-border px-5 py-[18px] md:flex-nowrap">
-      <SettingsTile tone="indigo">
+    <div className="flex flex-wrap items-center gap-4 border-t border-border px-5 py-4 md:flex-nowrap">
+      <ToneTile tone="indigo">
         <KeyRound aria-hidden="true" />
-      </SettingsTile>
-      <div className="min-w-0 flex-1">
+      </ToneTile>
+      {/* A floor on the text's width, so on a phone the button wraps under
+          it instead of squeezing it into a narrow column. */}
+      <div className="min-w-[min(100%,220px)] flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-semibold">Uninstall codes</h3>
+          <h3 className="text-sm leading-[21px] font-semibold">Uninstall codes</h3>
           {sec.secrets_rotated_at ? (
             <span className="text-[12.5px] text-muted-foreground">
               Last rotated{" "}
@@ -474,7 +497,7 @@ function UninstallCodes({
             <span className="text-[12.5px] text-muted-foreground">Never rotated</span>
           )}
         </div>
-        <p className="mt-1 max-w-[640px] text-[13px] leading-[1.55] text-foreground-secondary">
+        <p className="mt-0.5 max-w-[640px] text-[13px] leading-[1.5] text-foreground-secondary">
           Needed to remove the agent while tamper protection is on. Each device has its
           own code; it stays the same, and can be shown again, until agent secrets are
           rotated. Every time a code is shown it is recorded in the Audit log with the
@@ -706,13 +729,13 @@ function RotateCard({
       className="border-t border-border"
       aria-label="Rotate all agent secrets"
     >
-      <div className="flex flex-wrap items-start gap-4 px-5 py-[18px] md:flex-nowrap">
-        <SettingsTile tone="orange">
+      <div className="flex flex-wrap items-center gap-4 px-5 py-4 md:flex-nowrap">
+        <ToneTile tone="warn">
           <RefreshCw aria-hidden="true" />
-        </SettingsTile>
-        <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold">Rotate all agent secrets</h3>
-          <p className="mt-1 max-w-[640px] text-[13px] leading-[1.55] text-foreground-secondary">
+        </ToneTile>
+        <div className="min-w-[min(100%,220px)] flex-1">
+          <h3 className="text-sm leading-[21px] font-semibold">Rotate all agent secrets</h3>
+          <p className="mt-0.5 max-w-[640px] text-[13px] leading-[1.5] text-foreground-secondary">
             After a suspected compromise of the console, a leaked code, or an administrator
             leaving: new uninstall codes, new device certificates and new signed settings
             for every device.
@@ -737,7 +760,9 @@ function RotateCard({
             </ul>
           ) : null}
         </div>
-        <div className="shrink-0">
+        {/* The confirm takes its own full-width line on a narrow screen
+            rather than running past the card's edge. */}
+        <div className={asking && isOwner ? "w-full md:w-auto md:shrink-0" : "shrink-0"}>
           {!isOwner ? (
             <p className="text-[13px] text-foreground-secondary">
               Only the workspace owner can rotate.
@@ -757,7 +782,7 @@ function RotateCard({
             </Button>
           ) : (
             <form
-              className="w-[min(100%,380px)] rounded-lg border border-tone-danger-dot/40 bg-tone-danger-bg p-3"
+              className="w-full rounded-lg border border-tone-danger-dot/40 bg-tone-danger-bg p-3 md:w-[380px]"
               aria-label="Confirm rotation"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -872,13 +897,13 @@ function AgentUpdates({
         </Link>
       }
     >
-      <div className="flex items-start gap-4 px-5 py-[18px]">
-      <SettingsTile tone="sky">
+      <div className="flex items-start gap-4 px-5 py-4">
+      <ToneTile tone="primary">
         <RefreshCw aria-hidden="true" />
-      </SettingsTile>
+      </ToneTile>
       <div className="min-w-0 flex-1">
-        <h3 className="text-sm font-semibold">Self-update by ring</h3>
-        <p className="mt-1 text-[13px] leading-[1.55] text-foreground-secondary">
+        <h3 className="text-sm leading-[21px] font-semibold">Self-update by ring</h3>
+        <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
           New agent versions reach the pilot ring first, then each ring in turn, the same
           way a policy rollout walks the rings.
         </p>
@@ -994,16 +1019,16 @@ function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void })
 
   return (
     <section
-      className="h-fit rounded-xl border border-border bg-card p-5 shadow-sm"
+      className="h-fit rounded-lg border border-border bg-card p-5 shadow-sm"
       aria-label="Recent changes"
     >
-      <h2 className="text-sm font-semibold text-foreground">
+      <h2 className="text-[15px] leading-[1.5] font-semibold text-foreground">
         Recent changes
-        <span className="mt-1 block text-[13px] font-normal text-foreground-secondary">
-          From the Audit log; every change here is recorded.
-        </span>
       </h2>
-      <div className="mt-4">
+      <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
+        From the Audit log; every change here is recorded.
+      </p>
+      <div className="mt-3">
         {recent.loading && !recent.data ? (
           <BlockSkeleton rows={4} size="sm" />
         ) : recent.error ? (
@@ -1117,10 +1142,10 @@ function TamperReports({
           <BlockSkeleton rows={3} />
         </div>
       ) : (
-        <div className="flex items-start gap-4 px-5 py-[18px]">
-        <SettingsTile tone="rose">
+        <div className="flex items-start gap-4 px-5 py-4">
+        <ToneTile tone="danger">
           <ShieldAlert aria-hidden="true" />
-        </SettingsTile>
+        </ToneTile>
         <div className="min-w-0 flex-1">
           <p className="pt-2 text-[13px] text-foreground-secondary">
             {data.devices_tampered === 0 && data.open_reports === 0

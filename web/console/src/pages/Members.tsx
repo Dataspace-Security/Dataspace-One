@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronsUpDown,
   Crown,
+  Download,
   Info,
   KeyRound,
   Mail,
@@ -92,7 +93,7 @@ const DEFAULT_STATUS: MemberStatus[] = ["active", "invited", "expired"];
 /** Table headers in sentence case and the text face (the legacy sheet sets
  *  every <th> in uppercase mono; this page follows the mockup). */
 const SENTENCE_TH =
-  "[&_th]:normal-case [&_th]:font-sans [&_th]:tracking-normal [&_th]:text-xs [&_th]:font-semibold [&_th]:whitespace-nowrap";
+  "[&_th]:normal-case [&_th]:font-sans [&_th]:tracking-normal [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted-foreground [&_th_button]:font-medium [&_th_button]:text-muted-foreground [&_th]:whitespace-nowrap";
 
 /**
  * Members and roles: who can open this workspace and what each may change.
@@ -484,7 +485,19 @@ export function Members({
         title="Members & roles"
         description="Who can sign in to this workspace's console and what each person may do."
         actions={
-          isAdmin ? (
+          <>
+          <InfoTooltip text="Downloads the people listed below as CSV: name, email, role, sign-in method, last activity and status.">
+            <Button
+              type="button"
+              intent="export"
+              disabled={visible.length === 0}
+              onClick={() => downloadMembersCsv(visible)}
+            >
+              <Download aria-hidden="true" />
+              Export
+            </Button>
+          </InfoTooltip>
+          {isAdmin ? (
             <InfoTooltip text="Opens the invite form; each invitation is emailed and expires after 7 days.">
               <Button
                 type="button"
@@ -499,7 +512,8 @@ export function Members({
                 Invite people
               </Button>
             </InfoTooltip>
-          ) : null
+          ) : null}
+          </>
         }
       />
 
@@ -524,16 +538,15 @@ export function Members({
         <div
           className={cn(
             SENTENCE_TH,
-            // 54 px rows, the mockup's 280 px search, and no empty footer
-            // strip (this table has no pager or selection to report).
-            "[&_td]:py-2 sm:[&_input[aria-label=Search]]:w-[280px] [&_[data-slot=data-table]>div:last-child:empty]:hidden",
+            // 54 px rows and the mockup's 280 px search.
+            "[&_td]:py-2 sm:[&_input[aria-label=Search]]:w-[280px]",
           )}
         >
           <DataTable<MemberRow>
             columns={columns}
             data={visible}
             getRowId={(r) => `${r.kind}:${r.id}`}
-            paginate={false}
+            totalRows={visible.length}
             search={{
               value: query,
               placeholder: "Filter by name or email…",
@@ -1081,6 +1094,9 @@ function InviteSheet({
   const [error, setError] = useState<string | undefined>();
 
   const emails = parseEmails(text);
+  // What was typed but is not an address; listed rather than dropped, so
+  // "not-an-email, qa1@" never quietly becomes "0 addresses".
+  const invalid = invalidEntries(text);
   const outside = outsideDomain(emails, session.email);
   const allowed = canInviteAs(session.role, role);
   const homeDomain = session.email.split("@")[1] ?? "";
@@ -1164,7 +1180,7 @@ function InviteSheet({
           className="flex flex-1 flex-col gap-5 overflow-auto px-[22px] py-5"
           onSubmit={(e) => {
             e.preventDefault();
-            if (emails.length && allowed.ok && !sending) void send();
+            if (emails.length && !invalid.length && allowed.ok && !sending) void send();
           }}
         >
           <div>
@@ -1182,11 +1198,25 @@ function InviteSheet({
               className="min-h-24 text-[13.5px]"
               value={text}
               onChange={(e) => setText(e.target.value)}
+              aria-invalid={invalid.length ? true : undefined}
+              aria-describedby={invalid.length ? "invite-emails-invalid" : undefined}
               placeholder={`name@${homeDomain || "example.com"}, name@${homeDomain || "example.com"}`}
             />
-            <span className="mt-1.5 block text-xs text-foreground-secondary">
-              Separate addresses with commas, spaces or new lines.
-            </span>
+            {invalid.length ? (
+              <span
+                id="invite-emails-invalid"
+                role="alert"
+                className="mt-1.5 block text-xs font-medium text-tone-danger-fg"
+              >
+                {invalid.length === 1 ? "Not an email address: " : "Not email addresses: "}
+                {invalid.join(", ")}. Fix or remove{" "}
+                {invalid.length === 1 ? "it" : "them"} to send.
+              </span>
+            ) : (
+              <span className="mt-1.5 block text-xs text-foreground-secondary">
+                Separate addresses with commas, spaces or new lines.
+              </span>
+            )}
           </div>
 
           <div>
@@ -1273,7 +1303,7 @@ function InviteSheet({
             <Button
               type="submit"
               form="invite-form"
-              disabled={emails.length === 0 || !allowed.ok || sending}
+              disabled={emails.length === 0 || invalid.length > 0 || !allowed.ok || sending}
               title={allowed.reason}
             >
               <Send aria-hidden="true" />
@@ -1284,4 +1314,58 @@ function InviteSheet({
       </SheetContent>
     </Sheet>
   );
+}
+
+/** One CSV cell: quoted when it holds a comma, quote or line break, and
+ *  never read as a formula by a spreadsheet. */
+function csvCell(v: string): string {
+  const safe = /^[=+\-@]/.test(v) ? `'${v}` : v;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/** The rows on screen as CSV, built in the browser from data already
+ *  loaded; nothing new is fetched. */
+export function membersCsv(rows: readonly MemberRow[]): string {
+  const head = ["Name", "Email", "Role", "Sign-in method", "Last active", "Status"];
+  const lines = rows.map((r) =>
+    [
+      r.display_name ?? "",
+      r.email,
+      r.role,
+      r.kind === "invited" ? "Not signed in yet" : r.auth === "sso" ? "SSO" : "Email code",
+      r.last_seen_at ?? "",
+      r.kind === "invited"
+        ? r.expired
+          ? "Invite expired"
+          : "Invited"
+        : r.disabled
+          ? "Suspended"
+          : "Active",
+    ]
+      .map(csvCell)
+      .join(","),
+  );
+  return [head.join(","), ...lines].join("\r\n") + "\r\n";
+}
+
+function downloadMembersCsv(rows: readonly MemberRow[]) {
+  const blob = new Blob([membersCsv(rows)], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "members.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** The entries of a pasted list that parseEmails would drop for not being
+ *  an address, as typed and de-duplicated. */
+export function invalidEntries(text: string): string[] {
+  const out: string[] = [];
+  for (const token of text.split(/[,;\s]+/)) {
+    const t = token.trim();
+    if (!t || parseEmails(t).length > 0 || out.includes(t)) continue;
+    out.push(t);
+  }
+  return out;
 }

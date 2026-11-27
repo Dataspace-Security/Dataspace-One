@@ -45,13 +45,6 @@ import { InfoTooltip } from "../components/InfoTooltip";
 import { Notice } from "../components/ui";
 import { cn } from "@/lib/utils";
 
-type Tab = "pending" | "decided";
-
-const TABS: readonly { value: Tab; label: string }[] = [
-  { value: "pending", label: "Pending" },
-  { value: "decided", label: "Decided" },
-];
-
 /**
  * Two-person change approval: a tenant can require a second, different
  * person to confirm four sensitive actions -- turning enforcement off,
@@ -75,7 +68,6 @@ export function ChangeApprovals({
   session: SessionInfo;
   onUnauthenticated: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>("pending");
   const [error, setError] = useState<string | undefined>();
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [openId, setOpenId] = useState<string>();
@@ -263,44 +255,6 @@ export function ChangeApprovals({
     },
   ];
 
-  // Pending and Decided are two views of one fetch; the switch sits in the
-  // list's own heading row, as the mockup heads its lists.
-  const tabStrip = (
-    <div
-      className="inline-flex rounded-lg border border-border bg-muted p-0.5"
-      role="tablist"
-      aria-label="Filter by status"
-    >
-      {TABS.map((t) => (
-        <button
-          key={t.value}
-          type="button"
-          role="tab"
-          aria-selected={tab === t.value}
-          onClick={() => setTab(t.value)}
-          className={cn(
-            "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold",
-            tab === t.value
-              ? "bg-primary text-primary-foreground shadow-sm"
-              : "text-foreground-secondary hover:text-foreground",
-          )}
-        >
-          {t.label}
-          <span
-            className={cn(
-              "rounded-full px-1.5 py-0.5 text-[10.5px] tabular-nums",
-              tab === t.value
-                ? "bg-primary-foreground/15 text-primary-foreground"
-                : "bg-muted text-foreground-secondary",
-            )}
-          >
-            {t.value === "pending" ? pendingRows.length : decidedRows.length}
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-
   return (
     <>
       <PageHeader
@@ -328,16 +282,12 @@ export function ChangeApprovals({
 
       <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 flex flex-col gap-6">
-          {tab === "pending" ? (
-            <section aria-label="Waiting for approval">
-              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-3">
-                  <h2 className="text-[13px] font-semibold text-foreground-secondary">
-                    Waiting for approval
-                  </h2>
-                  {tabStrip}
-                </div>
-                <span className="text-[12.5px] text-muted-foreground">
+          <section aria-label="Waiting for approval">
+              <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2.5">
+                <h2 className="text-[13px] font-semibold text-foreground-secondary">
+                  Waiting for approval
+                </h2>
+                <span className="text-[12px] text-muted-foreground">
                   Requests expire after 24 h
                 </span>
               </div>
@@ -352,18 +302,18 @@ export function ChangeApprovals({
                   ))}
                 </div>
               ) : all.error ? (
-                <div className="rounded-xl border border-border bg-card shadow-sm">
+                <div className="rounded-lg border border-border bg-card shadow-sm">
                   <ErrorState what="change approvals" hint={all.error} onRetry={all.reload} />
                 </div>
               ) : pendingRows.length === 0 ? (
-                <div className="rounded-xl border border-border bg-card shadow-sm">
+                <div className="rounded-lg border border-border bg-card shadow-sm">
                   <EmptyState
                     title="Nothing is waiting on a second person."
                     hint="Changes that need a second person show up here."
                   />
                 </div>
               ) : (
-                <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+                <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
                   <div className="flex flex-col divide-y divide-border">
                     {pendingRows.map((a) => (
                       <PendingCard
@@ -384,24 +334,22 @@ export function ChangeApprovals({
                   </div>
                 </div>
               )}
-            </section>
-          ) : (
-            <section aria-label="History">
-              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-3">
-                  <h2 className="text-[13px] font-semibold text-foreground-secondary">
-                    History
-                  </h2>
-                  {tabStrip}
-                </div>
-                <span className="text-[12.5px] text-muted-foreground">
+          </section>
+          <section aria-label="History">
+              <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2.5">
+                <h2 className="text-[13px] font-semibold text-foreground-secondary">
+                  History
+                </h2>
+                <span className="text-[12px] text-muted-foreground">
                   All decisions
                 </span>
               </div>
+              {/* One fetch feeds both lists; when it fails, the queue above
+                  already shows the error and its retry. */}
               {all.error && !all.data ? (
-                <div className="rounded-xl border border-border bg-card shadow-sm">
-                  <ErrorState what="change approvals" hint={all.error} onRetry={all.reload} />
-                </div>
+                <p className="rounded-lg border border-border bg-card px-4 py-6 text-center text-[13px] text-foreground-secondary shadow-sm">
+                  The history loads with the queue above.
+                </p>
               ) : (
               <DataTable
                 columns={decidedColumns}
@@ -411,14 +359,13 @@ export function ChangeApprovals({
                 error={all.error ? "change approvals" : undefined}
                 onRetry={all.reload}
                 totalRows={decidedRows.length}
-                paginate={false}
+                viewMenu={false}
                 emptyTitle="Nothing has been decided yet."
                 emptyHint="Approved and rejected changes land here once someone weighs in."
                 ariaLive="decided change approvals"
               />
               )}
-            </section>
-          )}
+          </section>
         </div>
 
         <aside className="flex h-fit flex-col gap-4">
@@ -703,15 +650,15 @@ function DiffBox({
 function RulesCard() {
   return (
     <section
-      className="rounded-xl border border-border bg-card px-5 pt-5 pb-1 shadow-sm"
+      className="rounded-lg border border-border bg-card p-5 shadow-sm"
       aria-label="Rules"
     >
-      <h3 className="text-[15px] font-semibold text-foreground">Rules</h3>
-      <dl className="mt-3 flex flex-col divide-y divide-border text-[13px]">
-        <div className="flex items-start gap-3 py-3.5">
+      <h3 className="text-[15px] leading-[1.5] font-semibold text-foreground">Rules</h3>
+      <dl className="mt-0.5 flex flex-col divide-y divide-border border-t border-border text-[13px] [&>div:last-child]:pb-0">
+        <div className="flex items-start gap-3 py-3">
           <div className="min-w-0 flex-1">
-            <dt className="text-sm font-semibold">Expire unanswered requests after</dt>
-            <dd className="ms-0 mt-0.5 text-[12.5px] text-muted-foreground">
+            <dt className="text-[13.5px] leading-[1.5] font-semibold">Expire unanswered requests after</dt>
+            <dd className="ms-0 text-[12px] leading-[1.5] text-muted-foreground">
               A request nobody decides in that time lapses and the requester can propose it
               again.
             </dd>
@@ -730,10 +677,10 @@ function RulesCard() {
             </InfoTooltip>
           </dd>
         </div>
-        <div className="flex items-start gap-3 py-3.5">
+        <div className="flex items-start gap-3 py-3">
           <div className="min-w-0 flex-1">
-            <dt className="text-sm font-semibold">Emergency access</dt>
-            <dd className="ms-0 mt-0.5 text-[12.5px] text-muted-foreground">
+            <dt className="text-[13.5px] leading-[1.5] font-semibold">Emergency access</dt>
+            <dd className="ms-0 text-[12px] leading-[1.5] text-muted-foreground">
               An analyst&apos;s break-glass elevation can wait for a second person when the
               owner turns the two-person rule on; every change made with it is still
               recorded.
@@ -811,7 +758,7 @@ function SettingsCard({
 
   if (settings.loading && !settings.data)
     return (
-      <section className="rounded-xl border border-border bg-card p-5 shadow-sm" aria-label="What needs approval">
+      <section className="rounded-lg border border-border bg-card p-5 shadow-sm" aria-label="What needs approval">
         <h3 className="text-[15px] font-semibold">What needs approval</h3>
         <div className="mt-3 flex flex-col gap-2.5" aria-hidden="true">
           {CHANGE_ACTIONS.map((a) => (
@@ -822,7 +769,7 @@ function SettingsCard({
     );
   if (settings.error && !settings.data)
     return (
-      <section className="rounded-xl border border-border bg-card shadow-sm" aria-label="What needs approval">
+      <section className="rounded-lg border border-border bg-card shadow-sm" aria-label="What needs approval">
         <h3 className="px-5 pt-5 text-[15px] font-semibold">What needs approval</h3>
         <div className="p-2">
           <ErrorState what="approval settings" hint={settings.error} onRetry={settings.reload} />
@@ -834,12 +781,12 @@ function SettingsCard({
 
   return (
     <section
-      className="rounded-xl border border-border bg-card shadow-sm"
+      className="rounded-lg border border-border bg-card shadow-sm"
       aria-label="What needs approval"
     >
-      <div className="px-5 pt-5 pb-3.5">
-      <h3 className="text-[15px] font-semibold">What needs approval</h3>
-      <p className="mt-1 text-[13px] leading-[1.5] text-foreground-secondary">
+      <div className="px-5 pt-[18px] pb-1.5">
+      <h3 className="text-[15px] leading-[1.5] font-semibold">What needs approval</h3>
+      <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
         Owners and admins can change this; the change applies at once, and only an
         owner can switch a two-person approval off.
       </p>
@@ -855,10 +802,10 @@ function SettingsCard({
           const mode = s?.settings[action] ?? "direct";
           const warning = s?.warnings[action];
           return (
-            <div key={action} className="flex items-center gap-3 px-5 py-3.5">
+            <div key={action} className="flex items-center gap-3 px-5 py-3">
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold">{ACTION_LABEL[action]}</div>
-                <div className="mt-0.5 text-[12.5px] text-muted-foreground">
+                <div className="text-[13.5px] leading-[1.5] font-semibold">{ACTION_LABEL[action]}</div>
+                <div className="text-[12px] leading-[1.5] text-muted-foreground">
                   {mode === "two_person"
                     ? (warning ??
                       (action === "bundle.publish"
@@ -901,7 +848,7 @@ function SettingsCard({
           );
         })}
       </div>
-      <p className="border-t border-border px-5 py-3.5 text-[12.5px] text-muted-foreground">
+      <p className="border-t border-border px-5 py-3 text-[12px] text-muted-foreground">
         Always need a second person: high-tier scripts, unattended remote sessions
         {", and break-glass when the owner requires it."}
       </p>

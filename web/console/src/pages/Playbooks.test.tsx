@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/integrations", async () => {
@@ -13,11 +13,13 @@ vi.mock("../lib/integrations", async () => {
       ...actual.integrationsApi,
       playbooks: vi.fn(async () => []),
       playbookRuns: vi.fn(),
+      updatePlaybook: vi.fn(),
+      deletePlaybook: vi.fn(),
     },
   };
 });
 
-import { integrationsApi, type PlaybookRun } from "../lib/integrations";
+import { integrationsApi, type Playbook, type PlaybookRun } from "../lib/integrations";
 import { relativeTime } from "../lib/format";
 import { Playbooks } from "./Playbooks";
 
@@ -74,5 +76,36 @@ describe("Playbooks", () => {
     expect(
       await screen.findByText("the database is not reachable"),
     ).toBeTruthy();
+  });
+
+  it("replaces an earlier saved notice with what the delete did", async () => {
+    const pb: Playbook = {
+      id: "pb-1",
+      name: "Tag and ticket",
+      enabled: true,
+      triggers: ["opened"],
+      policy_ids: [],
+      channels: [],
+      steps: [],
+      created_at: "2026-11-01T00:00:00Z",
+      updated_at: "2026-11-01T00:00:00Z",
+    };
+    m.playbooks.mockResolvedValue([pb]);
+    m.playbookRuns.mockResolvedValue([]);
+    m.updatePlaybook.mockResolvedValue(pb);
+    m.deletePlaybook.mockResolvedValue(undefined as never);
+    render(
+      <MemoryRouter>
+        <Playbooks session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    // Saving an edit leaves a notice behind.
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save playbook" }));
+    expect(await screen.findByText("Tag and ticket saved.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+    expect(await screen.findByText("Deleted Tag and ticket.")).toBeTruthy();
+    expect(screen.queryByText(/saved\./)).toBeNull();
   });
 });
