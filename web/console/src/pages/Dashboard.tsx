@@ -893,7 +893,9 @@ function SensitiveActivityCard({
             {peak === "no events" ? null : <> · {peak}</>}
           </p>
         </div>
-        <div className="ml-auto flex flex-none flex-wrap items-center justify-end gap-2">
+        {/* May shrink and wrap: on a phone the range control drops under
+            the chart types instead of being clipped by the card. */}
+        <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
           <div
             role="tablist"
             aria-label="Chart type"

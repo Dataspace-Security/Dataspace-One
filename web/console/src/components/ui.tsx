@@ -559,7 +559,9 @@ export function Segmented<T extends string>({
 }) {
   return (
     <div
-      className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-md border border-border bg-muted p-[3px]"
+      // One row that scrolls sideways when it does not fit, never wrapping
+      // into a second row (RESPONSIVE.md); the segments keep their width.
+      className="inline-flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-md border border-border bg-muted p-[3px] [scrollbar-width:none] [&>*]:shrink-0 [&::-webkit-scrollbar]:hidden"
       role={kind === "tabs" ? "tablist" : "group"}
       aria-label={label}
     >
@@ -580,7 +582,7 @@ export function Segmented<T extends string>({
             // primary gradient, its foreground text); the rest take a 10 %
             // teal tint on hover.
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-[6px] px-3 py-1 text-[13px] leading-[19.5px] transition-colors",
+              "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 py-1 text-[13px] leading-[19.5px] transition-colors",
               on
                 ? "bg-gradient-to-b from-primary to-primary-hover font-semibold text-primary-foreground shadow-[0_1px_3px_color-mix(in_srgb,var(--primary)_40%,transparent)] dark:from-primary-hover dark:to-primary"
                 : "bg-transparent font-medium text-foreground-secondary hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] hover:text-foreground",

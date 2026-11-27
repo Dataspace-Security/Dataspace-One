@@ -83,13 +83,21 @@ export function StatBand({
   className?: string;
 }) {
   const snap = useMediaQuery("(max-width: 639.98px)");
+  // The phone's scroll row starts at its first cell: cells that mount one at
+  // a time must not leave the row snapped to the last (proximity snapping,
+  // and back to the start whenever the cell count changes).
+  const rowRef = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (snap && rowRef.current) rowRef.current.scrollLeft = 0;
+  }, [snap, cells.length]);
   return (
     <div
+      ref={rowRef}
       data-slot="stat-band"
       className={cn(
         "rounded-lg border border-border bg-card shadow-sm",
         snap
-          ? "flex snap-x snap-mandatory gap-3 overflow-x-auto p-3"
+          ? "flex snap-x snap-proximity scroll-px-3 gap-3 overflow-x-auto p-3"
           : cn("grid gap-px bg-border", gridCols(cells.length)),
         className,
       )}

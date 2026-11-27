@@ -42,8 +42,9 @@ import { ReleaseNotes } from "./ReleaseNotes";
 /** The bar's quiet icon buttons (bell, theme): 34 px, a light teal fill,
  *  a teal hairline and a teal icon, as the mockups draw them
  *  (DESIGN-SYSTEM §7); the toggle matches through .topbar-toggle. */
+// 34 px squares; 40 px under 1024, where they are touch targets.
 const ICON_BUTTON =
-  "size-[34px] rounded-md border border-(--iconbtn-border) bg-(--iconbtn) text-(--iconbtn-foreground) hover:bg-[color-mix(in_srgb,var(--primary)_16%,transparent)] hover:text-(--iconbtn-foreground)";
+  "size-[34px] max-lg:size-10 rounded-md border border-(--iconbtn-border) bg-(--iconbtn) text-(--iconbtn-foreground) hover:bg-[color-mix(in_srgb,var(--primary)_16%,transparent)] hover:text-(--iconbtn-foreground)";
 
 /** Below this the search box would shrink to "Sear…": it becomes an icon. */
 export const SEARCH_ICON_QUERY = "(max-width: 639.98px)";
@@ -229,7 +230,7 @@ function AvatarMenu({
         >
           <Avatar
             email={session.email}
-            className="size-[34px] bg-tone-info-bg text-xs font-semibold text-tone-info-fg"
+            className="size-[34px] max-lg:size-10 bg-tone-info-bg text-xs font-semibold text-tone-info-fg"
           />
           <span className="topbar-avatar-dot" aria-hidden="true" />
         </button>

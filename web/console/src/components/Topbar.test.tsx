@@ -103,7 +103,7 @@ describe("PageHead", () => {
 });
 
 describe("Segmented", () => {
-  it("wraps inside the page width whatever the number of options", () => {
+  it("stays inside the page width whatever the number of options: one row that scrolls, never two", () => {
     render(
       <Segmented
         label="Status"
@@ -116,7 +116,8 @@ describe("Segmented", () => {
       />,
     );
     const track = screen.getByRole("group", { name: "Status" });
-    expect(track.className).toContain("flex-wrap");
+    expect(track.className).toContain("flex-nowrap");
+    expect(track.className).toContain("overflow-x-auto");
     expect(track.className).toContain("max-w-full");
   });
 });
