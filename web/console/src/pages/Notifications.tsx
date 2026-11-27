@@ -771,8 +771,19 @@ function DeliveryCard({
   const [msg, setMsg] = useState<Message | undefined>();
   const [confirm, setConfirm] = useState<NotificationRoute | undefined>();
   const [busy, setBusy] = useState<string | undefined>();
+  // The email switch writes every unlocked kind; when the kinds were set
+  // one by one (some on, some off), it asks first and says what it replaces.
+  const [emailConfirm, setEmailConfirm] = useState<boolean | undefined>();
 
   const { emailOn, emailAvailable } = deliveryChannels(prefs.data, undefined);
+  const unlocked = (prefs.data?.preferences ?? []).filter((p) => !p.locked);
+  const emailKindsOn = unlocked.filter((p) => p.email).length;
+  const mixedEmail = emailKindsOn > 0 && emailKindsOn < unlocked.length;
+
+  const askEmail = (on: boolean) => {
+    if (mixedEmail) setEmailConfirm(on);
+    else void setEmail(on);
+  };
 
   const setEmail = async (on: boolean) => {
     if (!prefs.data) return;
@@ -854,7 +865,7 @@ function DeliveryCard({
         <RouteSwitch
           checked={emailOn}
           disabled={!prefs.data || !emailAvailable || busy === "email"}
-          onCheckedChange={(on) => void setEmail(on as boolean)}
+          onCheckedChange={(on) => askEmail(on as boolean)}
           aria-label="Email delivery"
           aria-disabled={!prefs.data || !emailAvailable}
         />
@@ -917,6 +928,36 @@ function DeliveryCard({
           Notification settings <span aria-hidden="true">→</span>
         </Link>
       </div>
+
+      {emailConfirm !== undefined ? (
+        <AlertDialog open onOpenChange={(open) => !open && setEmailConfirm(undefined)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                Turn email {emailConfirm ? "on" : "off"} for every kind?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                You chose email kind by kind under Your preferences ({emailKindsOn} of{" "}
+                {unlocked.length} on). This sets every one of them to{" "}
+                {emailConfirm ? "on" : "off"} and replaces those choices; incidents
+                assigned to you keep their own setting.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  const on = emailConfirm;
+                  setEmailConfirm(undefined);
+                  void setEmail(on);
+                }}
+              >
+                Turn email {emailConfirm ? "on" : "off"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
 
       {confirm ? (
         <AlertDialog open onOpenChange={(open) => !open && setConfirm(undefined)}>
