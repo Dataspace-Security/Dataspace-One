@@ -77,7 +77,7 @@ describe("All workspaces", () => {
     expect(other.textContent).toContain("3 · 1 overdue");
     expect(other.textContent).toContain("Emergency stop");
     expect(other.textContent).toContain("Auditor");
-    expect(other.textContent).toContain("14/20");
+    expect(other.textContent).toContain("14 of 20");
     expect(screen.getAllByRole("img", { name: "14/20 seats used" }).length).toBe(2);
     expect(screen.getByRole("link", { name: "Current" }).getAttribute("href")).toBe("/");
     expect(
@@ -103,7 +103,7 @@ describe("All workspaces", () => {
     m.switchWorkspace.mockRejectedValue(new Error("not verified"));
     page();
     await screen.findByRole("article", { name: "Acme Singapore" });
-    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    fireEvent.click(screen.getByRole("button", { name: "Switch" }));
     await waitFor(() => expect(m.switchWorkspace).toHaveBeenCalledWith("acme-sg"));
     expect(await screen.findByText("not verified")).toBeTruthy();
   });
