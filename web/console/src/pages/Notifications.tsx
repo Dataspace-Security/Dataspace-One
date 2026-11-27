@@ -1,14 +1,27 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
+  ArrowLeft,
+  BarChart3,
   Bell,
   Check,
   Clock,
+  FileDiff,
   Hourglass,
+  KeyRound,
+  Laptop,
   Mail,
+  MonitorSmartphone,
+  OctagonX,
+  PackageX,
+  PlugZap,
   Plus,
   Send,
   Settings,
+  ShieldAlert,
+  ShieldX,
+  Unplug,
+  UserRound,
 } from "lucide-react";
 import {
   api,
@@ -432,6 +445,7 @@ export function Notifications({
   return (
     <>
       <PageHeader
+        className="mb-5"
         title="Notifications"
         description="What changed across your workspace, and what needs you. Newest first."
         actions={
@@ -518,11 +532,11 @@ export function Notifications({
         loading={!feed.data && !pending.data && !sla.data}
       />
 
-      <div className="split-layout notif-inbox">
-        <div className="split-main">
-          <div className="card card-flush">
+      <div className="mt-5 grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0">
+          <div className="card card-flush !m-0 overflow-hidden !p-0">
             {feed.loading && !feed.data ? (
-              <div className="notif-pad">
+              <div className="p-5">
                 <BlockSkeleton label="Loading notifications" rows={6} />
               </div>
             ) : feed.error ? (
@@ -549,39 +563,61 @@ export function Notifications({
               </LegacyEmpty>
             ) : (
               <>
-                {groups.map((g) => (
+                {groups.map((g, gi) => (
                   <section key={g.label} aria-label={g.label}>
-                    <div className="notif-day-head">
+                    <div
+                      className={cn(
+                        "notif-day-head !m-0 flex items-center justify-between border-b border-border bg-head !px-5 !py-2.5 text-[12.5px] font-semibold text-foreground",
+                        gi > 0 && "border-t",
+                      )}
+                    >
                       <span>{g.label}</span>
-                      {g.date ? <span className="muted">{g.date}</span> : null}
+                      {g.date ? (
+                        <span className="font-normal text-muted-foreground">
+                          {g.date}
+                        </span>
+                      ) : null}
                     </div>
-                    <ul>
+                    <ul className="m-0 list-none p-0">
                       {g.rows.map((n) => {
                         const tone = rowTone(n.kind);
                         const unread = !n.read_at;
+                        const cat = categoryOf(n.kind);
                         return (
                           <li
                             key={n.id}
-                            className={cn("notif-row", unread && "notif-row-unread")}
+                            className={cn(
+                              "notif-row !m-0 grid grid-cols-[36px_minmax(0,1fr)_auto_10px] items-center gap-3.5 border-b border-border !px-5 !py-3.5 last:border-b-0",
+                              unread && "notif-row-unread",
+                            )}
                             data-unread={unread ? "true" : undefined}
                           >
                             <span
-                              className="notif-row-tile"
+                              className={cn(
+                                "notif-row-tile grid size-9 place-items-center rounded-[10px] border [&_svg]:size-4",
+                                TILE_TONE[tone],
+                              )}
                               data-tone={tone}
                               aria-hidden="true"
                             >
-                              <Bell size={15} />
+                              {rowIcon(n.kind)}
                             </span>
-                            <span className="notif-row-body">
+                            <span className="notif-row-body min-w-0">
                               <span
-                                className="notif-row-title"
+                                className={cn(
+                                  "notif-row-title block text-sm leading-snug",
+                                  unread ? "font-semibold" : "font-medium",
+                                )}
                                 title={n.title}
                               >
                                 {n.title}
                               </span>
-                              <span className="muted notif-row-meta">
-                                {TABS.find((t) => t.id === categoryOf(n.kind))
-                                  ?.label ?? "Notice"}
+                              <span className="muted notif-row-meta mt-1 block text-[12.5px] text-muted-foreground">
+                                <span className="mr-0.5 inline-flex translate-y-[2px] [&_svg]:size-3.5">
+                                  {CATEGORY_ICON[cat ?? ""] ?? null}
+                                </span>{" "}
+                                {TABS.find((t) => t.id === cat)?.label ??
+                                  "Notice"}
                                 {n.body ? ` · ${n.body}` : ""} ·{" "}
                                 <time
                                   dateTime={n.created_at}
@@ -607,9 +643,16 @@ export function Notifications({
                                   {actionLabel(n.kind)}
                                 </Link>
                               </InfoTooltip>
-                            ) : null}
+                            ) : (
+                              <span />
+                            )}
                             <span
-                              className="notif-row-dot"
+                              className={cn(
+                                "notif-row-dot size-2 justify-self-center rounded-full",
+                                unread
+                                  ? "bg-primary shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_18%,transparent)]"
+                                  : "bg-transparent",
+                              )}
                               role={unread ? "img" : undefined}
                               aria-label={unread ? "Unread" : "Read"}
                               data-unread={unread ? "true" : undefined}
@@ -620,7 +663,7 @@ export function Notifications({
                     </ul>
                   </section>
                 ))}
-                <div className="notif-foot">
+                <div className="notif-foot !m-0 flex items-center justify-between border-t border-border !px-3 !py-3 text-[13px] text-muted-foreground">
                   <span>
                     {visible.length} notification
                     {visible.length === 1 ? "" : "s"} ·{" "}
@@ -635,7 +678,7 @@ export function Notifications({
           </div>
         </div>
 
-        <div className="split-aside">
+        <div className="min-w-0">
           <DeliveryCard
             prefs={prefs}
             routesState={routes}
@@ -646,6 +689,47 @@ export function Notifications({
     </>
   );
 }
+
+/** One Delivery row: icon tile, name and destination, the switch. */
+const DELIVERY_ROW =
+  "notif-delivery-row !m-0 grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 border-t border-border !px-5 !py-3 first-of-type:border-t-0";
+const DELIVERY_ICON =
+  "notif-delivery-icon grid size-8 place-items-center rounded-lg border border-border bg-muted text-foreground-secondary [&_svg]:size-[15px]";
+
+/** The row tile's tint, by the row's tone (rowTone). */
+const TILE_TONE: Record<ReturnType<typeof rowTone>, string> = {
+  dan: "border-tone-danger-dot/25 bg-tone-danger-bg text-tone-danger-fg",
+  warn: "border-tone-warning-dot/25 bg-tone-warning-bg text-tone-warning-fg",
+  info: "border-tone-info-dot/25 bg-tone-info-bg text-tone-info-fg",
+  neu: "border-border bg-muted text-foreground-secondary",
+  ok: "border-tone-success-dot/25 bg-tone-success-bg text-tone-success-fg",
+};
+
+/** The row tile's icon: what the notice is about, from its kind. */
+function rowIcon(kind: string): React.ReactNode {
+  if (kind === "incident.overdue") return <Clock />;
+  if (kind.startsWith("incident.")) return <ShieldAlert />;
+  if (kind === "approval.requested" || kind === "breakglass.requested")
+    return <Hourglass />;
+  if (kind === "device.coverage_gap") return <PlugZap />;
+  if (kind === "device.isolated") return <Unplug />;
+  if (kind === "agent.tamper") return <ShieldX />;
+  if (kind === "rollout.halted") return <PackageX />;
+  if (kind === "fim.changes") return <FileDiff />;
+  if (kind === "remote.unattended") return <MonitorSmartphone />;
+  if (kind === "enforcement.disabled") return <OctagonX />;
+  if (kind === "weekly.summary") return <BarChart3 />;
+  if (kind.startsWith("breakglass.")) return <KeyRound />;
+  return <Bell />;
+}
+
+/** The small icon before the category in a row's meta line. */
+const CATEGORY_ICON: Record<string, React.ReactNode> = {
+  incidents: <ShieldAlert aria-hidden="true" />,
+  requests: <UserRound aria-hidden="true" />,
+  fleet: <Laptop aria-hidden="true" />,
+  system: <Settings aria-hidden="true" />,
+};
 
 /**
  * Where the notices also go. The email row is personal -- switching it
@@ -724,24 +808,24 @@ function DeliveryCard({
   );
 
   return (
-    <div className="card card-flush notif-delivery">
-      <div className="notif-delivery-head">
-        <h2 className="card-title">Delivery</h2>
-        <span className="muted notif-small">
+    <div className="card card-flush notif-delivery !m-0 overflow-hidden !p-0">
+      <div className="notif-delivery-head !m-0 flex flex-col gap-1 !px-5 !pt-5 !pb-2">
+        <h2 className="card-title !m-0 text-[15px] font-semibold">Delivery</h2>
+        <span className="muted notif-small text-[13px] text-foreground-secondary">
           Where notifications go besides this page.
         </span>
       </div>
 
-      {msg ? <div className="notif-pad"><Notice tone={msg.tone}>{msg.text}</Notice></div> : null}
+      {msg ? <div className="px-5 pb-2"><Notice tone={msg.tone}>{msg.text}</Notice></div> : null}
 
       {/* The personal email row: available from the server's own flag. */}
-      <div className="notif-delivery-row">
-        <span className="notif-delivery-icon" aria-hidden="true">
+      <div className={DELIVERY_ROW}>
+        <span className={DELIVERY_ICON} aria-hidden="true">
           <Mail size={15} />
         </span>
-        <span className="notif-delivery-body">
-          <span className="notif-delivery-name">Email</span>
-          <span className="muted notif-small">
+        <span className="notif-delivery-body min-w-0">
+          <span className="notif-delivery-name block text-sm font-semibold">Email</span>
+          <span className="muted notif-small block truncate text-xs text-muted-foreground">
             {prefs.data?.email ?? "…"}
           </span>
         </span>
@@ -768,15 +852,15 @@ function DeliveryCard({
                 ["incident.high", "incident.critical"].includes(e),
               );
             return (
-              <div key={kind} className="notif-delivery-row">
-                <span className="notif-delivery-icon" aria-hidden="true">
+              <div key={kind} className={DELIVERY_ROW}>
+                <span className={DELIVERY_ICON} aria-hidden="true">
                   {ROUTE_ICONS[kind]}
                 </span>
-                <span className="notif-delivery-body">
-                  <span className="notif-delivery-name">
+                <span className="notif-delivery-body min-w-0">
+                  <span className="notif-delivery-name block text-sm font-semibold">
                     {ROUTE_KIND_LABELS[kind]}
                   </span>
-                  <span className="muted notif-small">
+                  <span className="muted notif-small block truncate text-xs text-muted-foreground">
                     {r ? r.destination : "Not connected"}
                     {highPlus ? " · High+ incidents only" : ""}
                   </span>
@@ -802,10 +886,10 @@ function DeliveryCard({
         )
       ) : null}
 
-      <div className="notif-delivery-foot">
+      <div className="notif-delivery-foot !m-0 border-t border-border !px-5 !py-3.5">
         <Link
           to="/notifications/settings"
-          className="linklike notif-settings-link"
+          className="notif-settings-link inline-flex items-center gap-1.5 text-[13px] font-medium text-link no-underline hover:underline"
         >
           <Settings size={13} aria-hidden="true" />
           Notification settings <span aria-hidden="true">→</span>
@@ -906,12 +990,16 @@ export function NotificationSettings({
         subtitle="What reaches you, where, and how often. Personal preferences apply to your account only. Workspace routing is for owners and admins and reaches everyone on a channel."
         actions={
           <>
-            <Link to="/notifications" className="linklike">
-              ← Notifications
+            <Link
+              to="/notifications"
+              className={buttonVariants({ variant: "ghost" })}
+            >
+              <ArrowLeft aria-hidden="true" />
+              Notifications
             </Link>
             <button
               type="button"
-              className={buttonVariants({ variant: "outline" })}
+              className={buttonVariants({ intent: "share" })}
               onClick={sendTest}
               disabled={testing}
             >
@@ -924,14 +1012,27 @@ export function NotificationSettings({
 
       {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
 
-      <div className="split-layout notif-layout">
-        <div className="split-main notif-column">
-          <div className="card notif-inbox-card">
-            <span className="notif-eyebrow">Your inbox</span>
-            <span className="notif-small muted">
-              What changed and what needs you, grouped by day.
+      <div className="mt-5 grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="flex min-w-0 flex-col gap-5 [&>.card]:!m-0">
+          <div className="card notif-inbox-card !flex-row !items-center gap-3.5 !px-5 !py-4">
+            <span
+              aria-hidden="true"
+              className="grid size-9 flex-none place-items-center rounded-[10px] border border-tone-info-dot/25 bg-tone-info-bg text-tone-info-fg [&_svg]:size-4"
+            >
+              <Bell />
             </span>
-            <Link to="/notifications" className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <span className="min-w-0 flex-1">
+              <span className="notif-eyebrow block text-sm font-semibold tracking-normal text-foreground normal-case">
+                Your inbox
+              </span>
+              <span className="notif-small muted block text-[12.5px] text-muted-foreground">
+                What changed and what needs you, grouped by day.
+              </span>
+            </span>
+            <Link
+              to="/notifications"
+              className={buttonVariants({ intent: "neutral", size: "sm" })}
+            >
               Open the inbox
             </Link>
           </div>
@@ -958,7 +1059,7 @@ export function NotificationSettings({
           ) : null}
         </div>
 
-        <div className="split-aside notif-column">
+        <div className="flex min-w-0 flex-col gap-5 [&>.card]:!m-0">
           {isAdmin ? (
             <RoutesCard
               labels={Object.fromEntries(
@@ -973,9 +1074,11 @@ export function NotificationSettings({
             />
           ) : null}
 
-          <div className="card notif-contains">
-            <span className="notif-eyebrow">What a notification contains</span>
-            <ul>
+          <div className="card notif-contains !px-5 !py-5">
+            <h2 className="notif-eyebrow !m-0 !mb-2 text-[15px] font-semibold tracking-normal text-foreground normal-case">
+              What a notification contains
+            </h2>
+            <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5 text-[13px] text-foreground-secondary">
               <li>
                 Who, which device, which channel, the risk band and a link into
                 the console.
@@ -1055,13 +1158,13 @@ function PreferencesCard({
   };
 
   return (
-    <div className="card card-flush notif-prefs">
-      <div className="notif-card-head">
-        <h2 className="card-title">Your preferences</h2>
-        <span className="muted notif-small">{data.email}</span>
+    <div className="card card-flush notif-prefs overflow-hidden !p-0">
+      <div className="notif-card-head !m-0 flex items-center justify-between gap-3 !px-5 !pt-5 !pb-3">
+        <h2 className="card-title !m-0 text-[15px] font-semibold">Your preferences</h2>
+        <span className="muted notif-small text-xs text-muted-foreground">{data.email}</span>
       </div>
-      <div className="table-wrap notif-table-wrap">
-        <table>
+      <div className="table-wrap notif-table-wrap !m-0 !rounded-none !border-x-0 !border-b-0">
+        <table className="[&_td]:py-2.5 [&_td:first-child]:pl-5 [&_th]:h-10 [&_th]:bg-head [&_th]:font-sans [&_th]:text-[12.5px] [&_th]:font-medium [&_th]:tracking-normal [&_th]:normal-case [&_th]:text-foreground-secondary [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5">
           <thead>
             <tr>
               <th>Event</th>
@@ -1175,9 +1278,9 @@ function QuietHoursCard({
     : [draft.timezone, ...TIMEZONES];
 
   return (
-    <div className="card notif-quiet">
-      <div className="notif-card-head notif-card-head-plain">
-        <h2 className="card-title">Quiet hours</h2>
+    <div className="card notif-quiet !px-5 !py-5">
+      <div className="notif-card-head notif-card-head-plain !m-0 !mb-3 flex items-center justify-between gap-3 !p-0">
+        <h2 className="card-title !m-0 text-[15px] font-semibold">Quiet hours</h2>
         <Switch
           checked={draft.enabled}
           disabled={busy}
@@ -1266,8 +1369,8 @@ function QuietHoursCard({
 
 function ReachCard({ data }: { data: NotificationPreferences }) {
   return (
-    <div className="card notif-reach">
-      <h2 className="card-title">Where to reach you</h2>
+    <div className="card notif-reach !px-5 !py-5">
+      <h2 className="card-title !m-0 text-[15px] font-semibold !mb-3">Where to reach you</h2>
       <dl className="notif-kv">
         <dt>Email</dt>
         <dd>{data.channels.email.detail ?? data.email}</dd>
@@ -1342,9 +1445,9 @@ function RoutesCard({
   };
 
   return (
-    <div className="card card-flush notif-routes">
-      <div className="notif-card-head">
-        <h2 className="card-title">Workspace routing</h2>
+    <div className="card card-flush notif-routes overflow-hidden !p-0">
+      <div className="notif-card-head !m-0 flex items-center justify-between gap-3 !px-5 !pt-5 !pb-3 border-b border-border">
+        <h2 className="card-title !m-0 text-[15px] font-semibold">Workspace routing</h2>
         <Badge className="badge" data-tone="neutral">
           owners and admins
         </Badge>
@@ -1357,10 +1460,12 @@ function RoutesCard({
           <Notice>{feed.error}</Notice>
         </div>
       ) : routes.length === 0 ? (
-        <LegacyEmpty>
-          No routes yet. A route reaches a channel the whole team reads,
-          whatever anyone's personal settings say.
-        </LegacyEmpty>
+        <div className="px-5 pt-4">
+          <LegacyEmpty>
+            No routes yet. A route reaches a channel the whole team reads,
+            whatever anyone's personal settings say.
+          </LegacyEmpty>
+        </div>
       ) : (
         routes.map((r) => {
           const status = routeStatus(r);
@@ -1446,7 +1551,7 @@ function RoutesCard({
         })
       )}
 
-      <div className="notif-pad">
+      <div className="notif-pad !px-5 !py-4">
         {adding ? (
           <AddRouteForm
             kinds={kinds}
