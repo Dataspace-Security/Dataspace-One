@@ -42,16 +42,19 @@ function gridCols(n: number): string {
   if (n <= 1) return "grid-cols-1";
   if (n === 2) return "grid-cols-2";
   if (n === 3) return "grid-cols-3";
+  if (n === 5) return "grid-cols-2 lg:grid-cols-5";
   return "grid-cols-2 lg:grid-cols-4";
 }
 
 /**
  * The last cell of a band of more than four stretches over what would
  * otherwise be empty, filled slots on its row (2 columns below 1024, 4
- * from 1024).
+ * from 1024; a band of exactly five is one row of five from 1024).
  */
 export function lastCellSpan(n: number): string {
   if (n <= 4) return "";
+  // Five sit on one row from 1024; below it the fifth takes the whole row.
+  if (n === 5) return "col-span-2";
   const two = n % 2 === 1 ? "col-span-2" : "";
   const rest = n % 4;
   const four =
