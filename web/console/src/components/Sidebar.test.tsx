@@ -193,6 +193,45 @@ describe("the collapsed rail's footer", () => {
   });
 });
 
+describe("the rail's What changed tooltip", () => {
+  afterEach(() => useShellRail.getState().setRail(false));
+
+  it("stays closed when closing the notes hands focus back, and opens on a later focus", async () => {
+    // Radix measures an open tooltip; jsdom has no ResizeObserver.
+    globalThis.ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    useShellRail.getState().setRail(true);
+    vi.spyOn(api, "releases").mockResolvedValue({
+      current: "2026.11.1",
+      releases: [{ version: "2026.11.1", date: "2026-11-27", items: [] }],
+    } as never);
+    vi.spyOn(api, "releasesSeen").mockResolvedValue({
+      last_seen_release: "2026.11.1",
+    } as never);
+    const { container } = renderAt("/");
+    const row = container.querySelector(".sidebar-version-row") as HTMLElement;
+    const button = within(row).getByRole("button", { name: /What changed/ });
+    await vi.waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    button.focus();
+    fireEvent.click(button);
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Focus came back to the button without opening its tooltip.
+    fireEvent.focus(button);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    // A later keyboard focus still shows the label.
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 2000);
+    fireEvent.blur(button);
+    fireEvent.focus(button);
+    expect((await screen.findAllByText(/What changed in this release/)).length).toBeGreaterThan(0);
+  });
+});
+
 describe("the footer's Posture card", () => {
   const home = (counts: Record<string, number>) =>
     ({
