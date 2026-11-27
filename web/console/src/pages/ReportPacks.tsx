@@ -40,7 +40,7 @@ import { cn } from "@/lib/utils";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { BandIcon, type BandTone } from "./bandIcon";
+import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
 import { FRAMEWORK_LABEL, Ring, ringPct } from "./frameworkUi";
 import {
   CHIP_TINT,
@@ -64,8 +64,9 @@ const ROW =
 const CARD = "rounded-lg border border-border bg-card shadow-sm";
 const SELECT =
   "h-9 rounded-md border border-input bg-card px-2.5 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
-/** The pack cards' tile colours, in the mockup's order. */
-const TILE_TONES: BandTone[] = ["ok", "warn", "indigo", "violet"];
+/** The pack cards' tile colours, in the mockup's order (its named
+ *  `.tile ti-*` tiles: emerald, orange, indigo, violet). */
+const TILE_TONES: IconTileTone[] = ["emerald", "orange", "indigo", "violet"];
 
 /**
  * Reports › Report packs: the document a regulator is handed.
@@ -277,20 +278,20 @@ function statCells(
   return [
     {
       key: "frameworks",
-      icon: <BandIcon icon={Files} tone="teal" />,
+      icon: <IconTile tone="c1"><Files /></IconTile>,
       value: frameworks.length,
       label: frameworks.length === 1 ? "framework you can generate" : "frameworks you can generate",
     },
     {
       key: "schedules",
-      icon: <BandIcon icon={CalendarClock} tone="indigo" />,
+      icon: <IconTile tone="c2"><CalendarClock /></IconTile>,
       value: enabled.length,
       label: enabled.length === 1 ? "schedule running" : "schedules running",
       hint: "Enabled schedules; a paused one is not counted.",
     },
     {
       key: "next",
-      icon: <BandIcon icon={Send} tone="ok" />,
+      icon: <IconTile tone="ok"><Send /></IconTile>,
       valueLabel: next
         ? new Date(next).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
         : "—",
@@ -299,7 +300,7 @@ function statCells(
     },
     {
       key: "recent",
-      icon: <BandIcon icon={History} tone="neutral" />,
+      icon: <IconTile tone="slate"><History /></IconTile>,
       valueLabel: `${recent}${capped ? "+" : ""}`,
       label: "generated in 90 days",
     },
@@ -528,7 +529,7 @@ function FrameworkCard({
 }: {
   framework: Framework;
   status?: ComplianceFramework;
-  tone: BandTone;
+  tone: IconTileTone;
   chosen: boolean;
   onToggle: (on: boolean) => void;
   last?: ReportPack;
@@ -552,7 +553,9 @@ function FrameworkCard({
       )}
     >
       <div className="flex items-start gap-3">
-        <BandIcon icon={FileBadge} tone={tone} />
+        <IconTile tone={tone}>
+          <FileBadge />
+        </IconTile>
         <div className="min-w-0 flex-1">
           <h3
             className="text-[15px] font-semibold tracking-tight text-foreground"
