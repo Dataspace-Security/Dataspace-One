@@ -9,6 +9,7 @@ import {
   Info,
   LifeBuoy,
   ShieldCheck,
+  Timer,
 } from "lucide-react";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import { api, type BreakGlassGrant, type SessionInfo } from "../lib/api";
@@ -229,6 +230,21 @@ export function BreakGlass({
     label: "sessions this year",
     hint: "Every start and end is a break_glass row in the Audit log.",
   });
+  // The longest choice the form offers: two hours, or the workspace's
+  // shorter limit.
+  const longest = durationChoices[durationChoices.length - 1]?.minutes;
+  if (longest != null) {
+    cells.push({
+      key: "longest",
+      icon: <Timer aria-hidden="true" />,
+      tileTone: "sky",
+      valueLabel:
+        longest % 60 === 0 ? `${longest / 60} h` : `${longest} min`,
+      label: "longest session",
+      hint: "A session ends on its own after at most this long and can't be extended; the workspace can set a shorter limit.",
+      countUp: false,
+    });
+  }
 
   const ended = (grants.data ?? []).filter((g) => !grantState(g).live);
 
@@ -338,17 +354,8 @@ export function BreakGlass({
       />
 
       <div className="mt-4">
-        <StatBand cells={cells} className="lg:grid-cols-3" />
+        <StatBand cells={cells} />
       </div>
-
-      <p className="mt-4 text-[13px] text-foreground-secondary">
-        {isOwner
-          ? "Every grant in the workspace. You may end any of them; the holder may end their own."
-          : isAuditor
-            ? "Every grant in the workspace, read-only: the auditor's view of it."
-            : "Your own grants."}
-        {grants.data && live.length === 0 ? " No one is elevated right now." : ""}
-      </p>
 
       {live.map((g) => (
         <LiveBanner
@@ -394,7 +401,7 @@ export function BreakGlass({
           ) : (
             <div className="mt-4 flex flex-col gap-4">
               {isOwner || session.role === "admin" ? (
-                <div className="flex items-start gap-2.5 rounded-lg bg-[color-mix(in_srgb,var(--primary)_9%,transparent)] px-3.5 py-3 text-[13px] text-foreground-secondary">
+                <div className="flex items-start gap-2.5 rounded-lg bg-[color-mix(in_srgb,var(--primary)_9%,transparent)] px-3.5 py-3 text-[13px] text-link">
                   <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-link" />
                   <span>
                   You already hold these permissions; break-glass is for analysts.
@@ -428,7 +435,7 @@ export function BreakGlass({
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <span className="text-sm font-medium">For</span>
+                <span className="text-[13px] font-medium">Duration</span>
                 <div
                   className="inline-flex w-fit rounded-lg border border-border bg-muted p-0.5"
                   role="tablist"
@@ -458,7 +465,7 @@ export function BreakGlass({
               </div>
 
               <div className="flex flex-col gap-1">
-                <span className="text-sm font-medium">Notified straight away</span>
+                <span className="text-[13px] font-medium">Notified straight away</span>
                 {owners.data && owners.data.length > 0 ? (
                   <div className="flex flex-wrap items-center gap-2">
                     {owners.data
@@ -572,15 +579,17 @@ export function BreakGlass({
         />
       ) : null}
 
-      <section className="mt-7" aria-label="History">
+      <section className="mt-6" aria-label="History">
         <div className="mb-2.5 flex items-baseline justify-between gap-2">
           <h2 className="text-[13px] font-semibold text-foreground-secondary">
             History
           </h2>
-          <span className="text-[12.5px] text-muted-foreground">
-            {ended.length} session{ended.length === 1 ? "" : "s"}
-            {ended.length > 10 ? " · the newest 10 shown" : ""} · every one is in
-            the Audit log
+          <span className="text-[12px] text-muted-foreground">
+            {isOwner
+              ? "Every grant in the workspace. You may end any of them; the holder may end their own."
+              : isAuditor
+                ? "Every grant in the workspace, read-only: the auditor's view of it."
+                : "Your own grants."}
           </span>
         </div>
         {/* The table brings its own card; the other states get one here. */}
@@ -614,6 +623,12 @@ export function BreakGlass({
           />
         )}
         </div>
+        <p className="px-1 pt-3 text-[13px] text-muted-foreground">
+          {ended.length} session{ended.length === 1 ? "" : "s"}
+          {ended.length > 10 ? " · the newest 10 shown" : ""} · every one is in
+          the Audit log.
+          {grants.data && live.length === 0 ? " No one is elevated right now." : ""}
+        </p>
       </section>
     </>
   );
@@ -808,13 +823,16 @@ function SessionRow({
   text: string;
 }) {
   return (
-    <li className="flex items-start gap-3 py-3.5 last:pb-0">
-      <IconTile tone={tone === "orange" ? "orange" : tone === "emerald" ? "emerald" : tone === "sky" ? "sky" : "indigo"}>
+    <li className="flex items-start gap-3 py-3 first:pt-1">
+      <IconTile
+        className="size-8 rounded-[9px] [&_svg]:size-[17px]"
+        tone={tone === "orange" ? "orange" : tone === "emerald" ? "emerald" : tone === "sky" ? "sky" : "indigo"}
+      >
         {icon}
       </IconTile>
       <div className="min-w-0">
-        <div className="text-sm font-semibold">{title}</div>
-        <div className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">{text}</div>
+        <div className="text-[13.5px] leading-[1.5] font-semibold">{title}</div>
+        <div className="text-[13px] leading-[1.5] text-foreground-secondary">{text}</div>
       </div>
     </li>
   );
