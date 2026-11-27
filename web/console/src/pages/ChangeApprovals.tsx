@@ -29,7 +29,7 @@ import {
   statusLabel,
   statusTone,
 } from "../lib/changeApprovals";
-import { policyApi, type SimulationResult } from "../lib/api";
+import { ApiError, policyApi, type SimulationResult } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -406,10 +406,17 @@ function PendingCard({
   const decidable = isDecidable(a);
   const [busy, setBusy] = useState(false);
 
-  const impact = useAsync(
+  // The last-week simulation needs permission to publish policies; a
+  // decider without it is told that, not that the deployment lacks it.
+  const impact = useAsync<ImpactRead | undefined>(
     () =>
       open && a.action === "bundle.publish"
-        ? policyApi.simulateBundle().catch(() => undefined)
+        ? policyApi.simulateBundle().then(
+            (result): ImpactRead => ({ result }),
+            (err): ImpactRead => ({
+              refused: err instanceof ApiError && err.status === 403,
+            }),
+          )
         : Promise.resolve(undefined),
     [open, a.id],
   );
@@ -569,16 +576,20 @@ function PendingCard({
   );
 }
 
+/** The last-week simulation for a publish: its result, or why there is none. */
+type ImpactRead = { result?: SimulationResult; refused?: boolean };
+
 /** The diff of what would change, with the last-week impact for publishes. */
 function DiffBox({
   a,
-  impact,
+  impact: read,
   loading,
 }: {
   a: ChangeApproval;
-  impact?: SimulationResult;
+  impact?: ImpactRead;
   loading: boolean;
 }) {
+  const impact = read?.result;
   const p = (a.params ?? {}) as Record<string, unknown>;
   const lines: Array<{ sign?: "+" | "−"; field: string; value: string }> = [];
   if (a.action === "bundle.publish" && "draft" in p) {
@@ -588,7 +599,9 @@ function DiffBox({
     lines.push({ field: "Publish", value: `${speed} rollout of ${n} policies to ${scope}` });
     if (typeof p.source_version === "number") lines.push({ field: "From", value: `v${p.source_version}` });
     if (typeof p.target_version === "number") lines.push({ field: "To", value: `v${p.target_version}` });
-    lines.push({ sign: "+", field: "Action", value: String(p.action ?? "Monitor") });
+    // The request carries the scope, speed, note and policy count -- no
+    // action -- so nothing else is claimed here.
+    if (typeof p.note === "string" && p.note.trim()) lines.push({ field: "Note", value: p.note });
   } else {
     for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== null) {
       lines.push({ field: humanize(k), value: String(v) });
@@ -637,7 +650,9 @@ function DiffBox({
           </p>
         ) : (
           <p className="border-t border-border px-3 py-2 text-[12.5px] text-muted-foreground">
-            The last-week impact is not available on this deployment.
+            {read?.refused
+              ? "The last-week impact needs permission to publish policies, which your role does not have."
+              : "The last-week impact could not be worked out just now."}
           </p>
         )
       ) : null}

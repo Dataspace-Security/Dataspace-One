@@ -23,10 +23,11 @@ vi.mock("../lib/api", async () => {
       changeDeny: vi.fn(),
       changeSetSetting: vi.fn(),
     },
+    policyApi: { ...actual.policyApi, simulateBundle: vi.fn() },
   };
 });
 
-import { api, type ChangeApproval } from "../lib/api";
+import { ApiError, api, policyApi, type ChangeApproval } from "../lib/api";
 import { ChangeApprovals } from "./ChangeApprovals";
 
 const m = vi.mocked(api);
@@ -145,5 +146,39 @@ describe("Change approvals", () => {
     expect(
       await screen.findByText("the database is not reachable"),
     ).toBeTruthy();
+  });
+});
+
+describe("a publish request's detail", () => {
+  const publish = row({
+    action: "bundle.publish",
+    params: { draft: "abc", speed: "cautious", policies: 4, note: "Q4 rules" },
+  });
+
+  it("shows only what the request carries: no made-up action line", async () => {
+    m.changeApprovals.mockResolvedValue([publish]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    vi.mocked(policyApi.simulateBundle).mockResolvedValue({
+      evaluated: 10, available: 10, since: ago, matched: 3,
+      by_verdict: {}, newly_blocked: 0, affected_users: 1, affected_devices: 1, samples: [],
+    } as never);
+    page("admin");
+    fireEvent.click(await screen.findByText("Review"));
+    expect(await screen.findByText("cautious rollout of 4 policies to all devices")).toBeTruthy();
+    expect(screen.getByText("Q4 rules")).toBeTruthy();
+    expect(screen.queryByText("Action")).toBeNull();
+    expect(screen.queryByText("Monitor")).toBeNull();
+  });
+
+  it("tells a decider without publish permission why there is no impact", async () => {
+    m.changeApprovals.mockResolvedValue([publish]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    vi.mocked(policyApi.simulateBundle).mockRejectedValue(new ApiError(403, "forbidden"));
+    page("analyst");
+    fireEvent.click(await screen.findByText("Review"));
+    expect(
+      await screen.findByText(/needs permission to publish policies, which your role does not have/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/not available on this deployment/)).toBeNull();
   });
 });
