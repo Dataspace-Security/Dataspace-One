@@ -2285,7 +2285,7 @@ function EnforcementNotes({
         <tbody>
           {notes.map((n) => (
             <tr key={n.channel} className="border-t border-border align-top">
-              <th scope="row" className="px-3 py-2 text-left font-medium">
+              <th scope="row" className="px-3 py-2 text-left font-sans text-[13px] font-medium normal-case tracking-normal text-foreground">
                 {n.label}
               </th>
               {OSES.map((os) => (
