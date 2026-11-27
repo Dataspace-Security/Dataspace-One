@@ -227,10 +227,14 @@ export function SeverityBadge({ severity }: { severity: string }) {
   return <SeverityChip level={tone} />;
 }
 
+// The mockup's workflow dots: New is neutral (slate), Investigating info
+// (blue), Waiting on someone warning (amber), Resolved ok (green).
 const INCIDENT_STATUS_TONE: Record<string, StatusTone> = {
   resolved: "success",
-  investigating: "warning",
-  new: "info",
+  investigating: "info",
+  new: "neutral",
+  waiting: "warning",
+  waiting_on_person: "warning",
 };
 
 export function StatusBadge({ status }: { status: string }) {
