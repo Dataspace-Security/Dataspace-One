@@ -283,6 +283,34 @@ describe("Patches tabs", () => {
     expect(screen.getByText("7-Zip 24.08")).toBeTruthy();
   });
 
+  it("shows KB, vendor, classification, version and up to four CVEs at every width", async () => {
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance,
+      updates: [
+        {
+          ...update("p1", "Cumulative Update for Windows 11", "needed"),
+          kb: "KB5044284",
+          version: "26100.2314",
+          cves: ["CVE-2026-1", "CVE-2026-2", "CVE-2026-3", "CVE-2026-4", "CVE-2026-5"],
+        },
+      ],
+      groups: [],
+      classifications: [],
+      kev_import: null,
+    });
+    renderAt("/patches/needed");
+    const pkg = (await screen.findByText("Cumulative Update for Windows 11")).closest("td")!;
+    expect(pkg.textContent).toContain("KB5044284 · Contoso · ");
+    expect(pkg.textContent).toContain("26100.2314");
+    // The package cell carries the CVEs below 1440 (no CVEs column there).
+    const cves = pkg.querySelector('[data-slot="package-cves"]')!;
+    expect(cves.textContent).toBe("CVE-2026-1, CVE-2026-2, CVE-2026-3, CVE-2026-4 +1");
+    expect(cves.className).toContain("min-[1440px]:hidden");
+    // From 1440 the CVEs column shows the same four.
+    const col = pkg.closest("tr")!.querySelector('td[data-label="CVEs"]')!;
+    expect(col.textContent).toBe("CVE-2026-1, CVE-2026-2, CVE-2026-3, CVE-2026-4 +1");
+  });
+
   it("says — and 'No catalogue yet' while nothing is approved", async () => {
     renderAt("/patches/needed");
     const tile = await screen.findByText("Patch compliance");

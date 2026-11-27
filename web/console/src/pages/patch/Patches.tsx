@@ -574,15 +574,28 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                           <div className="text-sm leading-[21px] font-semibold 2xl:whitespace-nowrap">
                             {r.title}
                           </div>
-                          <div
-                            className="font-mono text-xs leading-[18px] text-muted-foreground"
-                            title={[r.vendor, classificationLabel(r.classification)]
+                          {/* KB, vendor, classification and version, visible
+                              at every width as before. */}
+                          <div className="text-xs leading-[18px] text-muted-foreground">
+                            {[
+                              r.kb,
+                              r.vendor,
+                              classificationLabel(r.classification),
+                              r.version,
+                            ]
                               .filter(Boolean)
                               .join(" · ")}
-                          >
-                            {[r.kb, r.version].filter(Boolean).join(" · ") ||
-                              r.vendor}
                           </div>
+                          {/* Below 1440 there is no CVEs column: the IDs (up
+                              to four) sit here instead, phone cards included. */}
+                          {r.cves.length > 0 ? (
+                            <div
+                              className="font-mono text-xs leading-[18px] text-muted-foreground min-[1440px]:hidden"
+                              data-slot="package-cves"
+                            >
+                              {cveLine(r.cves)}
+                            </div>
+                          ) : null}
                         </div>
                       </div>
                     </td>
@@ -601,15 +614,10 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                     <td data-label="CVEs" className="max-[1439.98px]:hidden">
                       {r.cves.length > 0 ? (
                         <span
-                          className="font-mono text-xs whitespace-nowrap"
+                          className="font-mono text-xs"
                           title={r.cves.join(", ")}
                         >
-                          {r.cves[0]}
-                          {r.cves.length > 1 ? (
-                            <span className="ml-1 font-sans text-muted-foreground">
-                              +{r.cves.length - 1} more
-                            </span>
-                          ) : null}
+                          {cveLine(r.cves)}
                         </span>
                       ) : (
                         <span className="text-muted-foreground">—</span>
@@ -737,6 +745,13 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
 
 /** A filter select drawn as a data-table facet: dashed until it narrows the
  *  list, then a solid teal border on a teal tint (DESIGN-SYSTEM §5). */
+/** Up to four CVE IDs and how many more, as the list always showed them. */
+function cveLine(cves: readonly string[]): string {
+  return (
+    cves.slice(0, 4).join(", ") + (cves.length > 4 ? ` +${cves.length - 4}` : "")
+  );
+}
+
 function facetClass(applied: boolean): string {
   return cn(
     "h-[34px] max-w-full cursor-pointer rounded-lg border bg-card px-2.5 text-[13px] font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
