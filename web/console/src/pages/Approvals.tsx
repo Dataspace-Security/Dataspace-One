@@ -770,7 +770,7 @@ function PendingCard({
             }
             hint={
               canDecide
-                ? "People can ask for an exception when a policy in Warn mode stops them."
+                ? "People can ask for an exception in the browser when a policy blocks them, warns them, redacts what they send or asks them for a reason."
                 : "The decided history is below."
             }
           />
@@ -817,7 +817,10 @@ function PendingCard({
               {rows.length} pending
               {canDecide ? "" : " · your role can't decide requests"}
             </span>
-            <Link to="/policies?mode=justify" className="text-link hover:underline">
+            {/* The rungs whose answers carry the browser's exception offer
+                (agent browser exceptions.go): Block, Warn and Justify,
+                approve included. */}
+            <Link to={REQUEST_POLICIES_HREF} className="text-link hover:underline">
               Which policies allow requests?
             </Link>
           </div>
@@ -1202,6 +1205,10 @@ function DecidedCard({
   );
 }
 
+/** Policies whose answers let someone ask: Block, Warn and Justify (an
+ *  approve verdict sits on the Justify rung, lib/modeLadder rungOf). */
+export const REQUEST_POLICIES_HREF = "/policies?mode=block,warn,justify";
+
 /**
  * What Approve does, for the tooltip: the time box the approver chose and
  * whether it is kept to the destination asked about ("Only to"), or, for the
@@ -1395,8 +1402,11 @@ function RequestSheet({
                   {relativeTime(request.requested_at)}
                 </span>
                 <span>
-                  {request.actor_user ?? "A device"} asked for an exception;
-                  sent to the roles that decide.
+                  {request.actor_user ?? "A device"}{" "}
+                  {isException(request)
+                    ? "asked for an exception"
+                    : "asked for approval to go ahead"}
+                  ; sent to the roles that decide.
                 </span>
               </div>
               {!pending && request.decided_at ? (
@@ -1457,22 +1467,27 @@ function RequestSheet({
                     <span className="muted rq-recorded">
                       Recorded in the audit log
                     </span>
-                    <button
-                      type="button"
-                      className={buttonVariants({
-                        variant: "secondary",
-                        size: "sm",
-                      })}
-                      title={approveTitle(request, duration, grant.narrow ?? true)}
-                      onClick={() =>
-                        onDecide(true, {
-                          duration,
-                          narrow: grant.narrow ?? true,
-                        })
-                      }
-                    >
-                      Approve for {durationWords(duration)}
-                    </button>
+                    {/* A time box only means something for an exception; an
+                        approve-verdict request is let through once, so it
+                        gets the one Approve. */}
+                    {exception ? (
+                      <button
+                        type="button"
+                        className={buttonVariants({
+                          variant: "secondary",
+                          size: "sm",
+                        })}
+                        title={approveTitle(request, duration, grant.narrow ?? true)}
+                        onClick={() =>
+                          onDecide(true, {
+                            duration,
+                            narrow: grant.narrow ?? true,
+                          })
+                        }
+                      >
+                        Approve for {durationWords(duration)}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className={buttonVariants({ variant: "default", size: "sm" })}
