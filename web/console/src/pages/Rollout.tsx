@@ -24,9 +24,11 @@ import {
   Users,
   Zap,
   type LucideIcon,
+  ArrowRight,
 } from "lucide-react";
 import {
   api,
+  type BundleSummary,
   type DeviceGroup,
   type RingHealth,
   type RollingRollout,
@@ -88,7 +90,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ConfirmReason, Notice } from "../components/ui";
+import { ConfirmReason, Loading, Notice } from "../components/ui";
+import { ChangeList } from "./PolicyPublish";
 import { cn } from "@/lib/utils";
 
 /** The card look shared by every block on this page (DESIGN-SYSTEM §3). */
@@ -349,6 +352,9 @@ export function Rollout({
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
+          {single ? (
+            <WhatChanged row={single} onUnauthenticated={onUnauthenticated} />
+          ) : null}
           {rolling.map((row) => (
             <GateCard
               key={`g-${row.id}`}
@@ -413,9 +419,11 @@ function SectionHead({
   return (
     <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h2 className="m-0 text-base font-semibold tracking-tight">{title}</h2>
+        <h2 className="m-0 text-base leading-normal font-semibold tracking-normal">
+          {title}
+        </h2>
         {meta ? (
-          <p className="m-0 mt-1 flex flex-wrap items-center text-[13px] text-foreground-secondary">
+          <p className="m-0 mt-0.5 flex flex-wrap items-center text-[12.5px] text-muted-foreground">
             <span>{meta}</span>
           </p>
         ) : null}
@@ -1146,8 +1154,15 @@ export function RingLadder({
                   </span>
                 ) : null}
                 <span className="ml-auto">
-                  <StatusChip tone={reached ? "success" : "neutral"}>
-                    {reached ? "delivered" : "waiting"}
+                  {/* The mockup's three words: the ring the bundle is in
+                      is being checked, rings before it have it, rings
+                      after it wait. */}
+                  <StatusChip
+                    tone={
+                      isCurrent ? "warning" : reached ? "success" : "neutral"
+                    }
+                  >
+                    {isCurrent ? "Checking" : reached ? "Delivered" : "Waiting"}
                   </StatusChip>
                 </span>
               </div>
@@ -1489,7 +1504,7 @@ function ImpactTable({ impact }: { impact: RolloutImpact }) {
       </p>
     );
   const th =
-    "h-[42px] px-4 align-middle font-sans text-xs font-semibold tracking-normal normal-case text-foreground-secondary";
+    "h-[42px] px-3 py-0 align-middle font-sans text-xs font-medium tracking-normal normal-case text-muted-foreground";
   return (
     <>
       <div className="overflow-x-auto">
@@ -1574,10 +1589,10 @@ function statusTone(row: RolloutRow): StatusTone {
 function RolloutHistory({ data }: { data: RolloutStatus }) {
   const rows = data.recent ?? [];
   const th =
-    "h-[42px] px-4 text-left align-middle font-sans text-xs font-semibold tracking-normal normal-case text-foreground-secondary";
+    "h-[42px] px-3 py-0 text-left align-middle font-sans text-xs font-medium tracking-normal normal-case text-muted-foreground";
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2.5">
       <SectionHead
         title="Rollout history"
         meta="Recent rollouts, one row each, with how far each one got."
@@ -1608,15 +1623,15 @@ function RolloutHistory({ data }: { data: RolloutStatus }) {
                 {rows.map((row) => (
                   <tr
                     key={row.id}
-                    className="h-[54px] border-b border-border/60 last:border-0 hover:bg-muted/60"
+                    className="h-[54px] border-b border-border last:border-0 hover:bg-muted"
                   >
                     <td
-                      className="px-4 align-middle whitespace-nowrap text-foreground-secondary tabular-nums"
+                      className="px-3 py-0 align-middle whitespace-nowrap text-foreground-secondary tabular-nums"
                       title={absoluteTime(row.started_at)}
                     >
                       {relativeTime(row.started_at)}
                     </td>
-                    <td className="px-4 py-2 align-middle">
+                    <td className="px-3 py-1.5 align-middle">
                       <div className="font-medium tabular-nums">
                         v{row.bundle_version}
                       </div>
@@ -1624,14 +1639,14 @@ function RolloutHistory({ data }: { data: RolloutStatus }) {
                         {row.halt_reason ?? "—"}
                       </div>
                     </td>
-                    <td className="px-4 align-middle">
+                    <td className="px-3 py-0 align-middle">
                       <StatusChip tone="info" variant="tint">
                         {row.status === "complete"
                           ? "every ring"
                           : row.ring_name}
                       </StatusChip>
                     </td>
-                    <td className="px-4 align-middle">
+                    <td className="px-3 py-0 align-middle">
                       <StatusChip
                         tone={statusTone(row)}
                         title={
@@ -1650,6 +1665,140 @@ function RolloutHistory({ data }: { data: RolloutStatus }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/* --- What changed ---------------------------------------------------------- */
+
+/** The bundle this one replaced in the same scope: the newest earlier
+ *  version published to the same device group (or to every device). */
+export function previousInScope(
+  bundles: readonly BundleSummary[],
+  version: number,
+  groupId?: string,
+): number | undefined {
+  let best: number | undefined;
+  for (const b of bundles) {
+    if ((b.device_group_id ?? "") !== (groupId ?? "")) continue;
+    if (b.version >= version) continue;
+    if (best === undefined || b.version > best) best = b.version;
+  }
+  return best;
+}
+
+const CHANGE_WORDS: Record<string, string> = {
+  added: "added",
+  enabled: "turned on",
+  changed: "changed",
+  disabled: "turned off",
+  deleted: "deleted",
+  removed: "removed",
+};
+
+/**
+ * What the rolling bundle changes (the mockup's "What changed"): the
+ * bundle compare between it and the one it replaced in its scope, with
+ * the counts in the header and a link to the full compare on Policies.
+ */
+function WhatChanged({
+  row,
+  onUnauthenticated,
+}: {
+  row: RollingRollout;
+  onUnauthenticated: () => void;
+}) {
+  const bundles = useAsync(() => api.bundles(), [], { onUnauthenticated });
+  const from = bundles.data
+    ? previousInScope(bundles.data, row.bundle_version, row.device_group_id)
+    : undefined;
+  const to = row.bundle_version;
+  const diff = useAsync(
+    () =>
+      from !== undefined
+        ? api.compareBundles(from, to)
+        : Promise.resolve(undefined),
+    [from, to],
+    { onUnauthenticated },
+  );
+  const changes = diff.data?.changes ?? [];
+  const counts = Object.entries(
+    changes.reduce<Record<string, number>>((acc, c) => {
+      acc[c.change] = (acc[c.change] ?? 0) + 1;
+      return acc;
+    }, {}),
+  )
+    .map(([k, n]) => `${n} ${CHANGE_WORDS[k] ?? k}`)
+    .join(" · ");
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <SectionHead
+        title="What changed"
+        meta={
+          from !== undefined
+            ? `What v${to} changes from v${from}.`
+            : `What v${to} carries.`
+        }
+      />
+      <section
+        aria-label={`What changed in v${to}`}
+        className={cn(CARD, "overflow-hidden")}
+      >
+        <div className="flex flex-wrap items-center gap-2.5 border-b border-border px-4 py-3.5">
+          {from !== undefined ? (
+            <>
+              <span className="rounded-md border border-border bg-card px-1.5 font-mono text-xs">
+                v{from}
+              </span>
+              <ArrowRight
+                size={14}
+                aria-hidden="true"
+                className="text-muted-foreground"
+              />
+            </>
+          ) : null}
+          <span className="rounded-md border border-border bg-card px-1.5 font-mono text-xs">
+            v{to}
+          </span>
+          {counts ? (
+            <span className="ml-auto text-xs text-muted-foreground">
+              {counts}
+            </span>
+          ) : null}
+        </div>
+        <div className="p-3">
+          {bundles.loading && !bundles.data ? (
+            <Loading />
+          ) : bundles.error ? (
+            <Notice>{bundles.error}</Notice>
+          ) : from === undefined ? (
+            <p className="m-0 text-[13px] text-foreground-secondary">
+              v{to} is the first bundle in its scope, so there is nothing
+              earlier to compare it with.
+            </p>
+          ) : diff.error ? (
+            <Notice>{diff.error}</Notice>
+          ) : !diff.data ? (
+            <Loading />
+          ) : !diff.data.contents_recorded ? (
+            <p className="m-0 text-[13px] text-foreground-secondary">
+              The contents of one of these versions were not recorded, so they
+              cannot be compared.
+            </p>
+          ) : (
+            <ChangeList
+              changes={changes}
+              empty={`v${from} and v${to} carry the same policies and classifiers.`}
+            />
+          )}
+        </div>
+        <div className="flex items-center justify-end border-t border-border px-4 py-2.5 text-[13px]">
+          <Link to="/policies#versions" className="text-link hover:underline">
+            Full compare on Policies →
+          </Link>
+        </div>
+      </section>
     </div>
   );
 }
