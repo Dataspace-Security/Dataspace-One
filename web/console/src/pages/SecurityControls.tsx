@@ -1,6 +1,16 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import type { SessionInfo } from "../lib/api";
+import {
+  Copy,
+  GitPullRequest,
+  History,
+  KeyRound,
+  Pause,
+  RefreshCw,
+  ShieldCheck,
+  Terminal,
+} from "lucide-react";
+import { api, type Device, type SessionInfo } from "../lib/api";
 import {
   agentSecurityApi,
   OS_PROTECTION,
@@ -11,36 +21,51 @@ import {
   tamperKindLabel,
   tamperKindTone,
   type AgentSecurity,
+  type RevealedCode,
   type TamperSummary,
 } from "../lib/agentSecurity";
+import { agentUpdateApi } from "../lib/agentUpdate";
 import { gatedReasonProblem, isPendingChange } from "../lib/changeApprovals";
-import { absoluteTime, relativeTime } from "../lib/format";
+import { itOpsApi } from "../lib/itOps";
+import { humanize, absoluteTime, relativeTime } from "../lib/format";
 import { useAsync, type AsyncState } from "../lib/useAsync";
-import {
-  EmptyState,
-  Loading,
-  LoadError,
-  Notice,
-  PageHead,
-  Switch,
-} from "../components/ui";
+import { Loading, Notice, Switch } from "../components/ui";
+import { EmptyState } from "../components/EmptyState";
 import { SignInSecurityCard } from "../components/SignInSecurity";
 import { CapabilitiesCard } from "../components/CapabilitiesCard";
 import { RemoteConnectSettings } from "../components/RemoteConnectSettings";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { ErrorState } from "../components/ErrorState";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 
 /**
  * Security controls: whether agents resist being removed, the switch that
- * rotates every agent secret, and what devices have reported about attempts
- * on them (docs/TAMPER_PROTECTION.md).
+ * rotates every agent secret, what devices have reported about attempts on
+ * them, and where new agent versions sit on the rings (docs/TAMPER_PROTECTION.md).
  *
- * Tamper protection starts off and is one workspace-wide switch; each change
- * names what it will do to every device and asks once. Rotation is the
- * owner's alone and, where the workspace says so, waits for a second person.
- * Administrators and auditors read the page; the server enforces every rule
- * again.
+ * Tamper protection is one workspace-wide switch; each change names what it
+ * will do to every device and asks once. Rotation is the owner's alone and,
+ * where the workspace says so, waits for a second person. Administrators and
+ * auditors read the page; the server enforces every rule again.
+ *
+ * The "until certificates rotate" figure, a per-certificate rotation and a
+ * server-certificate card are the GC5 gap: no such data exists, so the page
+ * shows only the one real control (rotate every agent secret, with its
+ * progress) and does not invent the others.
  */
 export function SecurityControls({
   session,
@@ -57,6 +82,21 @@ export function SecurityControls({
     refreshMs: 30_000,
     onUnauthenticated,
   });
+  // The two facts the stat band adds beyond the page itself: which command
+  // capability is on, and where the newest agent version sits on the rings.
+  const caps = useAsync(() => itOpsApi.capabilities().catch(() => undefined), [], {
+    onUnauthenticated,
+  });
+  const updates = useAsync(() =>
+    agentUpdateApi.status().catch(() => undefined),
+    [],
+    { refreshMs: 30_000, onUnauthenticated },
+  );
+  const pending = useAsync(() =>
+    api.changeApprovals("pending").catch(() => undefined),
+    [],
+    { refreshMs: 30_000, onUnauthenticated },
+  );
   const [message, setMessage] = useState<
     { tone: "success" | "error" | "warning" | "info"; text: string } | undefined
   >();
@@ -71,8 +111,8 @@ export function SecurityControls({
   if (sec.error && !sec.data)
     return (
       <>
-        <PageHead title="Security controls" />
-        <LoadError message={sec.error} onRetry={sec.reload} />
+        <PageHeader title="Security controls" />
+        <ErrorState what="security controls" onRetry={sec.reload} />
       </>
     );
   const s = sec.data;
@@ -81,75 +121,169 @@ export function SecurityControls({
   const say = (tone: "success" | "error" | "warning" | "info", text: string) =>
     setMessage({ tone, text });
 
+  // The banner's count: pending requests for what this page proposes.
+  const waiting = (pending.data ?? []).filter(
+    (a) =>
+      a.action === "agent.secrets.rotate" || a.action === "enforcement.disable",
+  ).length;
+
+  const scriptCap = caps.data?.capabilities.find((c) => c.name === "script.run");
+  const pilotVersion =
+    updates.data?.active && updates.data.active.ring === 0
+      ? updates.data.active.version
+      : updates.data?.rings[0]?.target || "—";
+
+  const cells: StatCell[] = [
+    {
+      key: "tamper",
+      icon: <ShieldCheck aria-hidden="true" />,
+      tileTone: s.tamper_protection ? "emerald" : "orange",
+      valueLabel: s.tamper_protection ? "On" : "Off",
+      label: "tamper protection",
+      hint: s.tamper_protection
+        ? "On: removing the agent takes a code, and each code is recorded in the Audit log."
+        : "Off: any local admin can stop or uninstall the agent, and no code is asked for.",
+      countUp: false,
+    },
+    {
+      key: "scripts",
+      icon: <Terminal aria-hidden="true" />,
+      tileTone: scriptCap?.enabled ? "emerald" : "orange",
+      valueLabel:
+        caps.data === undefined ? "—" : scriptCap ? (scriptCap.enabled ? "On" : "Off") : "—",
+      label: "run scripts",
+      hint: "The capability that lets an admin run commands on a device with system rights; every session is recorded in the Audit log.",
+      countUp: false,
+    },
+    {
+      key: "pilot",
+      icon: <RefreshCw aria-hidden="true" />,
+      tileTone: "sky",
+      valueLabel: pilotVersion,
+      label: "agent on pilot ring",
+      hint: updates.data?.active
+        ? `Agent update ${updates.data.active.version} is ${updates.data.active.status} at the ${updates.data.active.ring_name} ring.`
+        : "The newest agent version the pilot ring is offered; updates roll through the rings on Publish & rollout.",
+      countUp: false,
+    },
+    // The "until certificates rotate" figure is the GC5 gap (no certificate
+    // expiry or schedule exists), so the band carries three real facts, not a
+    // fourth invented one.
+  ];
+
   return (
     <>
-      <PageHead
+      <PageHeader
         title="Security controls"
-        subtitle="Whether agents resist being removed, every agent secret rotated at once, what devices report about attempts on them, and how people sign in."
+        description="Keep the agent running on every device, and limit what admins can do to those devices."
+        actions={
+          <InfoTooltip text="Opens the Audit log filtered to tamper-protection changes on this page.">
+            <Link to="/audit?action=agent.tamper_protection" className={buttonVariants({ intent: "export", size: "sm" })}>
+              <History aria-hidden="true" />
+              Audit log
+            </Link>
+          </InfoTooltip>
+        }
       />
-      {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
+
+      {s.approval_mode === "two_person" ? (
+        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border border-tone-warning-dot/40 bg-tone-warning-bg px-4 py-3">
+          <GitPullRequest aria-hidden="true" className="size-5 shrink-0 text-tone-warning-fg" />
+          <div className="min-w-0 flex-1 text-sm">
+            <div className="font-medium">
+              Changes on this page need a second approver.
+            </div>
+            <div className="text-foreground-secondary">
+              You can propose one here; it takes effect only after another owner or admin
+              approves it in Change approvals.
+            </div>
+          </div>
+          <Link
+            to="/change-approvals"
+            className={buttonVariants({ size: "sm" })}
+          >
+            Change approvals{waiting > 0 ? ` · ${waiting} waiting` : ""}
+          </Link>
+        </div>
+      ) : null}
+
+      <div className="mt-4">
+        <StatBand cells={cells} className="lg:grid-cols-3" />
+      </div>
+
+      {message ? (
+        <div className="mt-4">
+          <Notice tone={message.tone}>{message.text}</Notice>
+        </div>
+      ) : null}
       {!s.available ? (
-        <Notice tone="info">
-          This deployment has no key encryption key configured, so tamper
-          protection, uninstall codes and rotation are not available here.
-        </Notice>
+        <div className="mt-4">
+          <Notice tone="info">
+            This deployment has no key encryption key configured, so tamper
+            protection, uninstall codes and rotation are not available here.
+          </Notice>
+        </div>
       ) : null}
 
-      <div className="grid-2">
-        <TamperProtectionCard
-          sec={s}
-          canChange={canChange}
-          onChanged={(next) => {
-            sec.reload();
-            say(
-              "success",
-              next.tamper_protection
-                ? "Tamper protection is on. Each device asks for its own code from its next heartbeat."
-                : "Tamper protection is off. Each device stops asking for a code at its next heartbeat.",
-            );
-          }}
-          onError={(text) => say("error", text)}
-        />
-        <RotateCard
-          sec={s}
-          isOwner={isOwner}
-          onDone={(text, tone) => {
-            sec.reload();
-            say(tone, text);
-          }}
-          onError={(text) => say("error", text)}
-        />
+      <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 flex flex-col gap-5">
+          <ProtectionCard
+            sec={s}
+            canChange={canChange}
+            onChanged={(next) => {
+              sec.reload();
+              say(
+                "success",
+                next.tamper_protection
+                  ? "Tamper protection is on. Each device asks for its own code from its next heartbeat."
+                  : "Tamper protection is off. Each device stops asking for a code at its next heartbeat.",
+              );
+            }}
+            onError={(text) => say("error", text)}
+          />
+
+          <CapabilitiesCard
+            onUnauthenticated={onUnauthenticated}
+            onChanged={() => setCapsVersion((v) => v + 1)}
+          />
+
+          {/* Directly under the capabilities: its switch stays disabled until
+              the Remote connect capability above is on, so the two are read
+              together. */}
+          <RemoteConnectSettings session={session} capsVersion={capsVersion} />
+
+          <AgentUpdates updates={updates} canHold={canChange} />
+
+          <RotateCard
+            sec={s}
+            isOwner={isOwner}
+            onDone={(text, tone) => {
+              sec.reload();
+              say(tone, text);
+            }}
+            onError={(text) => say("error", text)}
+          />
+
+          <TamperReports
+            summary={summary}
+            canAcknowledge={canChange}
+            onError={(text) => say("error", text)}
+          />
+
+          {canChange ? (
+            <SignInSecurityCard onUnauthenticated={onUnauthenticated} isOwner={isOwner} />
+          ) : null}
+        </div>
+
+        <RecentChanges onUnauthenticated={onUnauthenticated} />
       </div>
-
-      <CapabilitiesCard
-        onUnauthenticated={onUnauthenticated}
-        onChanged={() => setCapsVersion((v) => v + 1)}
-      />
-
-      {/* Directly under the capabilities: its switch stays disabled until
-          the Remote connect capability above is on, so the two are read
-          together. */}
-      <div style={{ marginTop: 16 }}>
-        <RemoteConnectSettings session={session} capsVersion={capsVersion} />
-      </div>
-
-      <TamperReports
-        summary={summary}
-        canAcknowledge={canChange}
-        onError={(text) => say("error", text)}
-      />
-
-      {canChange ? (
-        <SignInSecurityCard
-          onUnauthenticated={onUnauthenticated}
-          isOwner={isOwner}
-        />
-      ) : null}
     </>
   );
 }
 
-function TamperProtectionCard({
+/* --- Agent protection ------------------------------------------------------ */
+
+function ProtectionCard({
   sec,
   canChange,
   onChanged,
@@ -182,73 +316,295 @@ function TamperProtectionCard({
   };
 
   return (
-    <section className="card">
-      <h2 className="card-title">Tamper protection</h2>
-      <Switch
-        checked={sec.tamper_protection}
-        onChange={(v) => setAsking(v)}
-        label={sec.tamper_protection ? "On for every device" : "Off"}
-        disabled={!canChange || !sec.available || busy || asking !== undefined}
-        title={
-          !canChange
-            ? "Changing it needs the kill-switch permission (owners and admins)."
-            : undefined
-        }
-      />
-      {confirm ? (
-        <div
-          className="notice notice-warning confirm-inline"
-          role="group"
-          aria-label="Confirm tamper protection"
-        >
-          <strong>{confirm.title}</strong>
-          <span>{confirm.body}</span>
-          <div className="confirm-inline-row">
-            <button
-              type="button"
-              className={
-                asking
-                  ? buttonVariants({ variant: "default", size: "sm" })
-                  : buttonVariants({ variant: "destructive", size: "sm" })
-              }
-              disabled={busy}
-              onClick={() => void apply(asking!)}
-            >
-              {busy ? "Working…" : confirm.confirm}
-            </button>
-            <button
-              type="button"
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-              disabled={busy}
-              onClick={() => setAsking(undefined)}
-            >
-              Cancel
-            </button>
+    <section
+      className="rounded-lg border border-border bg-card shadow-sm"
+      aria-label="Agent protection"
+    >
+      <h2 className="border-b border-border px-5 py-3 text-[13px] font-semibold text-foreground-secondary">
+        Agent protection
+      </h2>
+
+      {/* Tamper protection */}
+      <div className="flex flex-wrap items-start gap-4 px-5 py-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-semibold">Tamper protection</h3>
+            <StatusChip tone={sec.tamper_protection ? "success" : "neutral"} dot>
+              {sec.tamper_protection ? "On for every device" : "Off"}
+            </StatusChip>
           </div>
+          <p className="mt-1 max-w-prose text-[13px] text-foreground-secondary">
+            Stops anyone on the device, local admins included, from stopping, changing or
+            uninstalling the agent. Each device's code is on its page in{" "}
+            <Link to="/devices" className="text-link underline-offset-2 hover:underline">
+              Devices
+            </Link>
+            , under Show uninstall code.
+          </p>
+          {confirm ? (
+            <div
+              className="mt-3 rounded-lg border border-tone-warning-dot/40 bg-tone-warning-bg p-3"
+              role="group"
+              aria-label="Confirm tamper protection"
+            >
+              <strong className="block text-sm">{confirm.title}</strong>
+              <span className="block text-[13px] text-foreground-secondary">{confirm.body}</span>
+              <div className="mt-2 flex gap-2">
+                <Button
+                  type="button"
+                  variant={asking ? "default" : "destructive"}
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void apply(asking!)}
+                >
+                  {busy ? "Working…" : confirm.confirm}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setAsking(undefined)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          <dl className="mt-3 grid gap-x-6 gap-y-1 text-[13px] sm:grid-cols-[80px_1fr]">
+            {OS_PROTECTION.map((p) => (
+              <div key={p.os} className="sm:contents">
+                <dt className="font-medium text-foreground-secondary sm:mt-0.5">{p.os}</dt>
+                <dd className="text-foreground-secondary">
+                  {p.does} <span className="text-muted-foreground">{p.doesNot}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
         </div>
-      ) : null}
-      <p className="tile-note">
-        No kernel component: this makes removing the agent a deliberate,
-        reported act, not an impossible one.
-      </p>
-      <dl className="device-fields" aria-label="What it does on each platform">
-        {OS_PROTECTION.map((p) => (
-          <div className="full" key={p.os}>
-            <dt>{p.os}</dt>
-            <dd className="wrap">
-              {p.does} <span className="muted">{p.doesNot}</span>
-            </dd>
-          </div>
-        ))}
-      </dl>
-      <p className="tile-note">
-        Each device's code is on its page in <Link to="/devices">Devices</Link>,
-        under Show uninstall code. The Windows service hardening has not yet
-        been run on a real fleet; try it on the pilot ring first.
-      </p>
+        <div className="shrink-0">
+          <Switch
+            checked={sec.tamper_protection}
+            onChange={(v) => setAsking(v)}
+            label=""
+            name="tamper-protection"
+            disabled={!canChange || !sec.available || busy || asking !== undefined}
+            title={
+              !canChange
+                ? "Changing it needs the kill-switch permission (owners and admins)."
+                : undefined
+            }
+          />
+        </div>
+      </div>
+
+      {/* Uninstall codes + rotation, one card: rotating is the single
+          action that moves codes, certificates and signed settings together. */}
+      <UninstallCodes sec={sec} canChange={canChange} onError={onError} />
     </section>
   );
 }
+
+function UninstallCodes({
+  sec,
+  canChange,
+  onError,
+}: {
+  sec: AgentSecurity;
+  canChange: boolean;
+  onError: (text: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-wrap items-start gap-4 border-t border-border px-5 py-4">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-semibold">Uninstall codes</h3>
+          {sec.secrets_rotated_at ? (
+            <span className="text-[12.5px] text-muted-foreground">
+              Last rotated{" "}
+              <span title={absoluteTime(sec.secrets_rotated_at)}>
+                {relativeTime(sec.secrets_rotated_at)}
+              </span>
+              {rotationComplete(sec.progress) ? " · every active device has caught up" : ""}
+            </span>
+          ) : (
+            <span className="text-[12.5px] text-muted-foreground">Never rotated</span>
+          )}
+        </div>
+        <p className="mt-1 max-w-prose text-[13px] text-foreground-secondary">
+          Needed to remove the agent while tamper protection is on. Each code works once,
+          on one device, and its use is recorded in the Audit log. Certificates rotate
+          together with every agent secret.
+        </p>
+        {canChange && sec.available ? (
+          <Button type="button" size="sm" intent="configure" className="mt-2.5" onClick={() => setOpen(true)}>
+            <KeyRound aria-hidden="true" />
+            Get a code…
+          </Button>
+        ) : null}
+      </div>
+      <CodeDialog sec={sec} open={open} onOpenChange={setOpen} onError={onError} />
+    </div>
+  );
+}
+
+/**
+ * The single-use uninstall code: pick a device, give the reason that is
+ * written to the Audit log, and the code is shown once. It is never stored
+ * client-side or logged, and rotating agent secrets replaces it.
+ */
+function CodeDialog({
+  open,
+  onOpenChange,
+  onError,
+}: {
+  sec: AgentSecurity;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onError: (text: string) => void;
+}) {
+  const devices = useAsync(
+    () =>
+      open
+        ? api.devices().catch(() => [] as Device[])
+        : Promise.resolve([] as Device[]),
+    [open],
+  );
+  const [deviceId, setDeviceId] = useState("");
+  const [query, setQuery] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState<RevealedCode>();
+  const [copied, setCopied] = useState(false);
+
+  const list = (devices.data ?? []).filter((d) =>
+    (d.Hostname || d.ID).toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const chosen = list.find((d) => d.ID === deviceId);
+
+  const reveal = async () => {
+    setBusy(true);
+    setCode(undefined);
+    try {
+      setCode(await agentSecurityApi.revealCode(deviceId, reason.trim()));
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not show the code");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const close = () => {
+    onOpenChange(false);
+    setCode(undefined);
+    setReason("");
+    setDeviceId("");
+    setCopied(false);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())}>
+      <DialogContent className="sm:max-w-[480px]">
+        <DialogHeader>
+          <DialogTitle>Get an uninstall code</DialogTitle>
+          <DialogDescription>
+            The code removes the agent from one device and works once. It is written to
+            the Audit log with your reason, and rotating agent secrets replaces it.
+          </DialogDescription>
+        </DialogHeader>
+
+        {!code ? (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="code-device">Device</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="code-device-search"
+                  placeholder="Filter by name…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  className="w-40"
+                />
+                <select
+                  id="code-device"
+                  className="h-9 flex-1 rounded-md border border-input bg-card px-2 text-sm"
+                  value={deviceId}
+                  onChange={(e) => setDeviceId(e.target.value)}
+                >
+                  {list.length === 0 ? <option value="">No devices</option> : null}
+                  {list.map((d) => (
+                    <option key={d.ID} value={d.ID}>
+                      {d.Hostname || d.ID}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="code-reason">Reason (required, up to 500 characters)</Label>
+              <Input
+                id="code-reason"
+                value={reason}
+                maxLength={500}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Who is removing it, and why"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={close}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                intent="configure"
+                disabled={busy || !deviceId || reason.trim() === ""}
+                onClick={() => void reveal()}
+              >
+                {busy ? "Working…" : "Show code"}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <p className="text-[13px] text-foreground-secondary">
+              This code works once, on {chosen ? (chosen.Hostname || chosen.ID) : "the device"}
+              , and is recorded in the Audit log. It is not shown again.
+            </p>
+            <div className="flex items-center gap-2 rounded-md border border-border bg-muted px-3 py-2.5">
+              <span className="min-w-0 flex-1 select-all font-mono text-sm break-all">
+                {code.code}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                intent="share"
+                onClick={() => {
+                  void navigator.clipboard
+                    .writeText(code.code)
+                    .then(() => setCopied(true))
+                    .catch(() => {});
+                }}
+              >
+                <Copy aria-hidden="true" />
+                {copied ? "Copied" : "Copy"}
+              </Button>
+            </div>
+            <div className="flex justify-end">
+              <Button type="button" size="sm" onClick={close}>
+                Done
+              </Button>
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* --- Rotate every agent secret -------------------------------------------- */
 
 function RotateCard({
   sec,
@@ -295,122 +651,374 @@ function RotateCard({
   };
 
   return (
-    <section className="card">
-      <h2 className="card-title">Rotate all agent secrets</h2>
-      <p className="tile-note" style={{ marginTop: -6 }}>
-        After a suspected compromise of the console, a leaked code, or an
-        administrator leaving: new uninstall codes, new device certificates and
-        new signed settings for every device.
-        {gated ? " This workspace requires a second person to approve it." : ""}
-      </p>
-      <p className="tile-note">
-        {sec.secrets_rotated_at ? (
-          <>
-            Last rotated{" "}
-            <span title={absoluteTime(sec.secrets_rotated_at)}>
-              {relativeTime(sec.secrets_rotated_at)}
-            </span>
-            {rotationComplete(sec.progress)
-              ? "; every active device has caught up."
-              : "."}
-          </>
-        ) : (
-          "Never rotated."
-        )}
-      </p>
-      {rows.length > 0 ? (
-        <table
-          className="ring-table table-cards"
-          aria-label="Rotation progress"
-        >
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.label}>
-                <td data-label="Measure" data-wide>
-                  {r.label}
-                </td>
-                <td data-label="Progress">
-                  <span className="ring-track" aria-hidden="true">
+    <section
+      className="rounded-lg border border-border bg-card shadow-sm"
+      aria-label="Rotate all agent secrets"
+    >
+      <h2 className="border-b border-border px-5 py-3 text-[13px] font-semibold text-foreground-secondary">
+        Rotate all agent secrets
+      </h2>
+      <div className="flex flex-wrap items-start gap-4 px-5 py-4">
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] text-foreground-secondary">
+            After a suspected compromise of the console, a leaked code, or an administrator
+            leaving: new uninstall codes, new device certificates and new signed settings
+            for every device.
+            {gated ? " This workspace requires a second person to approve it." : ""}
+          </p>
+          {rows.length > 0 ? (
+            <ul className="mt-3 flex flex-col gap-1.5" aria-label="Rotation progress">
+              {rows.map((r) => (
+                <li key={r.label} className="flex items-center gap-3 text-[13px]">
+                  <span className="w-28 shrink-0 text-foreground-secondary">{r.label}</span>
+                  <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
                     <span
-                      className="ring-fill"
-                      style={{
-                        width: `${Math.max(r.percent, r.percent > 0 ? 2 : 0)}%`,
-                      }}
+                      className="block h-full rounded-full bg-primary"
+                      style={{ width: `${Math.max(r.percent, r.percent > 0 ? 2 : 0)}%` }}
                     />
                   </span>
-                  <span className="muted">
-                    {" "}
+                  <span className="w-12 text-right font-mono text-xs tabular-nums text-foreground-secondary">
                     {r.done}/{r.total}
                   </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : null}
-
-      {!isOwner ? (
-        <p className="tile-note">Only the workspace owner can rotate.</p>
-      ) : !asking ? (
-        // Danger outline on the page; the filled red is kept for the
-        // confirm's own button below (theme §4).
-        <Button
-          type="button"
-          variant="destructive-outline"
-          disabled={!sec.available || busy}
-          onClick={() => setAsking(true)}
-        >
-          Rotate all agent secrets
-        </Button>
-      ) : (
-        <form
-          className="notice notice-error confirm-inline"
-          aria-label="Confirm rotation"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!problem && !busy) void rotate();
-          }}
-        >
-          <strong>Rotate every agent secret?</strong>
-          <span>{rotateConfirm(sec)}</span>
-          <div className="confirm-inline-row">
-            <Input
-              type="text"
-              aria-label={gated ? "Reason (required)" : "Reason (optional)"}
-              placeholder={
-                gated
-                  ? "Why: the approver reads this, and so does the audit log"
-                  : "Why (optional): written to the audit log"
-              }
-              maxLength={500}
-              autoFocus
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-            <button
-              type="submit"
-              className={buttonVariants({ variant: "destructive", size: "sm" })}
-              disabled={busy || !!problem}
-            >
-              {busy ? "Working…" : gated ? "Ask for approval" : "Rotate now"}
-            </button>
-            <button
-              type="button"
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-              disabled={busy}
-              onClick={() => setAsking(false)}
-            >
-              Cancel
-            </button>
-          </div>
-          {problem && reason ? (
-            <span className="attention">{problem}</span>
+                </li>
+              ))}
+            </ul>
           ) : null}
-        </form>
-      )}
+        </div>
+        <div className="shrink-0">
+          {!isOwner ? (
+            <p className="text-[13px] text-foreground-secondary">
+              Only the workspace owner can rotate.
+            </p>
+          ) : !asking ? (
+            // Danger outline on the page; the filled red is kept for the
+            // confirm's own button below (theme §4).
+            <Button
+              type="button"
+              variant="destructive-outline"
+              disabled={!sec.available || busy}
+              onClick={() => setAsking(true)}
+            >
+              <RefreshCw aria-hidden="true" />
+              Rotate all agent secrets
+            </Button>
+          ) : (
+            <form
+              className="w-[min(100%,380px)] rounded-lg border border-tone-danger-dot/40 bg-tone-danger-bg p-3"
+              aria-label="Confirm rotation"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!problem && !busy) void rotate();
+              }}
+            >
+              <strong className="block text-sm">Rotate every agent secret?</strong>
+              <span className="mt-0.5 block text-[13px] text-foreground-secondary">{rotateConfirm(sec)}</span>
+              <Input
+                className="mt-2"
+                type="text"
+                aria-label={gated ? "Reason (required)" : "Reason (optional)"}
+                placeholder={
+                  gated
+                    ? "Why: the approver reads this, and so does the audit log"
+                    : "Why (optional): written to the audit log"
+                }
+                maxLength={500}
+                autoFocus
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+              <div className="mt-2 flex gap-2">
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  size="sm"
+                  disabled={busy || !!problem}
+                >
+                  {busy ? "Working…" : gated ? "Ask for approval" : "Rotate now"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setAsking(false)}
+                >
+                  Cancel
+                </Button>
+              </div>
+              {problem && reason ? (
+                <span className="mt-1.5 block text-[12.5px] font-medium text-tone-danger-fg">{problem}</span>
+              ) : null}
+            </form>
+          )}
+        </div>
+      </div>
     </section>
   );
 }
+
+/* --- Where new agent versions sit on the rings ---------------------------- */
+
+function AgentUpdates({
+  updates,
+  canHold,
+}: {
+  updates: AsyncState<Awaited<ReturnType<typeof agentUpdateApi.status>> | undefined>;
+  canHold: boolean;
+}) {
+  const [holding, setHolding] = useState(false);
+  const [haltReason, setHaltReason] = useState("");
+  const [haltError, setHaltError] = useState<string>();
+  const [haltedNotice, setHaltedNotice] = useState<string>();
+  const s = updates.data;
+  const active = s?.active;
+
+  if (updates.error)
+    return (
+      <section
+        className="rounded-lg border border-border bg-card shadow-sm"
+        aria-label="Agent updates"
+      >
+        <h2 className="border-b border-border px-5 py-3 text-[13px] font-semibold text-foreground-secondary">
+          Agent updates
+        </h2>
+        <ErrorState what="agent updates" onRetry={updates.reload} />
+      </section>
+    );
+  if (!s)
+    return (
+      <section
+        className="rounded-lg border border-border bg-card shadow-sm"
+        aria-label="Agent updates"
+      >
+        <h2 className="border-b border-border px-5 py-3 text-[13px] font-semibold text-foreground-secondary">
+          Agent updates
+        </h2>
+        <BlockSkeleton rows={2} />
+      </section>
+    );
+
+  const rolling = active && active.status === "rolling";
+  const halted = active && active.status === "halted";
+
+  const hold = async () => {
+    setHolding(true);
+    setHaltError(undefined);
+    setHaltedNotice(undefined);
+    try {
+      await agentUpdateApi.halt(active!.id, haltReason.trim());
+      setHaltedNotice(
+        `Update ${active!.version} is halted. Rings it already reached keep it; manage the stop on Publish & rollout.`,
+      );
+      setHaltReason("");
+      updates.reload();
+    } catch (err) {
+      setHaltError(err instanceof Error ? err.message : "Could not hold the update");
+    } finally {
+      setHolding(false);
+    }
+  };
+
+  return (
+    <section
+      className="rounded-lg border border-border bg-card shadow-sm"
+      aria-label="Agent updates"
+    >
+      <h2 className="flex items-center justify-between gap-2 border-b border-border px-5 py-3 text-[13px] font-semibold text-foreground-secondary">
+        Agent updates
+        <Link
+          to="/rollout"
+          className="text-[12.5px] font-medium text-link underline-offset-2 hover:underline"
+        >
+          Manage on Publish &amp; rollout →
+        </Link>
+      </h2>
+      <div className="px-5 py-4">
+        <p className="text-[13px] text-foreground-secondary">
+          New agent versions reach the pilot ring first, then each ring in turn, the same
+          way a policy rollout walks the rings.
+        </p>
+
+        {active?.status === "superseded" || (!active && !rolling && !halted) ? (
+          !active || active.status === "superseded" ? (
+            <p className="mt-3 text-[13px] text-muted-foreground">
+              No agent update is running. New versions are started on Publish &amp; rollout.
+            </p>
+          ) : null
+        ) : null}
+
+        <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          {s.rings.map((r) => {
+            const isAt = active && active.ring === r.ring && (rolling || halted);
+            const onTarget = r.versions.find((v) => v.version === r.target)?.devices ?? 0;
+            return (
+              <div
+                key={r.ring}
+                className={cn(
+                  "rounded-[10px] border p-3",
+                  isAt
+                    ? "border-ring bg-primary/5 ring-1 ring-ring"
+                    : "border-border bg-background",
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className={cn("text-[13px] font-semibold", isAt ? "text-link" : "text-foreground")}>
+                    {r.name}
+                  </span>
+                  {r.target ? (
+                    <StatusChip tone={isAt ? "success" : "neutral"} dot={false} variant="outline">
+                      {r.target}
+                    </StatusChip>
+                  ) : null}
+                </div>
+                <div className="mt-1 text-[12.5px] text-foreground-secondary tabular-nums">
+                  {r.devices} device{r.devices === 1 ? "" : "s"}
+                  {r.target ? ` · ${onTarget} on ${r.target}` : " · no update offered"}
+                </div>
+                {isAt && halted ? (
+                  <div className="mt-1 text-[12px] text-tone-danger-fg">
+                    Halted{active!.halt_reason ? `: ${active!.halt_reason}` : ""}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+
+        {rolling ? (
+          canHold ? (
+            <div className="mt-3.5 flex flex-wrap items-end gap-2">
+              <div className="flex min-w-40 flex-1 flex-col gap-1.5">
+                <Label htmlFor="halt-reason" className="text-[12px] text-muted-foreground">
+                  Reason for holding (optional)
+                </Label>
+                <Input
+                  id="halt-reason"
+                  value={haltReason}
+                  maxLength={200}
+                  onChange={(e) => setHaltReason(e.target.value)}
+                  placeholder="Why the rollout should stop here"
+                />
+              </div>
+              <Button type="button" size="sm" intent="undo" disabled={holding} onClick={() => void hold()}>
+                <Pause aria-hidden="true" />
+                {holding ? "Holding…" : "Hold this update"}
+              </Button>
+            </div>
+          ) : (
+            <p className="mt-3 text-[13px] text-muted-foreground">
+              Only an owner or admin can hold the update; the owner can also do it on Publish
+              &amp; rollout.
+            </p>
+          )
+        ) : null}
+        {haltError ? (
+          <p className="mt-2 text-[13px] font-medium text-tone-danger-fg">{haltError}</p>
+        ) : null}
+        {haltedNotice ? (
+          <p className="mt-2 text-[13px] text-foreground-secondary">{haltedNotice}</p>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+/* --- What this page has recently done, from the Audit log ------------------ */
+
+const RECENT_ACTIONS = [
+  "agent.tamper_protection",
+  "agent.secrets.rotate",
+  "device.uninstall_code.reveal",
+  "device.tamper.acknowledge",
+] as const;
+
+function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void }) {
+  const recent = useAsync(
+    () =>
+      Promise.all(
+        RECENT_ACTIONS.map((a) => api.auditLog({ action: a, limit: 4 })),
+      ).then((results) =>
+        results
+          .flatMap((r) => r.entries)
+          .sort((x, y) => y.occurred_at.localeCompare(x.occurred_at))
+          .slice(0, 6),
+      ),
+    [],
+    { refreshMs: 60_000, onUnauthenticated },
+  );
+
+  return (
+    <section
+      className="h-fit rounded-lg border border-border bg-card shadow-sm"
+      aria-label="Recent changes"
+    >
+      <h2 className="border-b border-border px-5 py-3 text-[13px] font-semibold text-foreground-secondary">
+        Recent changes
+        <span className="mt-0.5 block text-[12px] font-normal text-muted-foreground">
+          From the Audit log; every change here is recorded.
+        </span>
+      </h2>
+      <div className="px-5 py-4">
+        {recent.loading && !recent.data ? (
+          <BlockSkeleton rows={4} size="sm" />
+        ) : recent.error ? (
+          <div className="flex items-center justify-between gap-3 text-[13px] text-muted-foreground">
+            Couldn't load recent changes
+            <Button type="button" size="sm" intent="refresh" onClick={recent.reload}>
+              <RefreshCw aria-hidden="true" />
+              Retry
+            </Button>
+          </div>
+        ) : (recent.data ?? []).length === 0 ? (
+          <p className="text-[13px] text-muted-foreground">
+            Nothing on this page has been changed yet.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {recent.data!.map((e) => (
+              <li key={`${e.seq}`} className="text-[13px]">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-medium">
+                    {e.actor ? humanize(e.actor) : "The scheduled sweep"}
+                  </span>
+                  <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">
+                    {relativeTime(e.occurred_at)}
+                  </span>
+                </div>
+                <div className="text-foreground-secondary">
+                  {actionLine(e.action)}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Link
+          to="/audit"
+          className="mt-3.5 inline-block text-[13px] font-medium text-link underline-offset-2 hover:underline"
+        >
+          Open Audit log →
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+function actionLine(action: string): string {
+  switch (action) {
+    case "agent.tamper_protection":
+      return "changed tamper protection for the whole workspace";
+    case "agent.secrets.rotate":
+      return "rotated every agent secret (codes, certificates, signed settings)";
+    case "device.uninstall_code.reveal":
+      return "asked for a one-time uninstall code";
+    case "device.tamper.acknowledge":
+      return "marked tamper reports as dealt with";
+    default:
+      return humanize(action);
+  }
+}
+
+/* --- Tamper reports -------------------------------------------------------- */
 
 function TamperReports({
   summary,
@@ -437,82 +1045,76 @@ function TamperReports({
   };
 
   return (
-    <section className="card" style={{ marginTop: 16 }}>
-      <h2 className="card-title">Tamper reports</h2>
+    <section
+      className="rounded-lg border border-border bg-card shadow-sm"
+      aria-label="Tamper reports"
+    >
+      <h2 className="border-b border-border px-5 py-3 text-[13px] font-semibold text-foreground-secondary">
+        Tamper reports
+      </h2>
       {summary.error && !data ? (
-        <LoadError message={summary.error} onRetry={summary.reload} />
+        <div className="p-5">
+          <ErrorState what="tamper reports" onRetry={summary.reload} />
+        </div>
       ) : !data ? (
-        <Loading />
+        <div className="p-5">
+          <BlockSkeleton rows={3} />
+        </div>
       ) : (
-        <>
-          <p className="tile-note" style={{ marginTop: -6 }}>
+        <div className="px-5 py-4">
+          <p className="text-[13px] text-foreground-secondary">
             {data.devices_tampered === 0 && data.open_reports === 0
               ? "Nothing open: no device reports tampering."
               : `${data.devices_tampered} device${data.devices_tampered === 1 ? "" : "s"} reporting tampering now · ${data.open_reports} open report${data.open_reports === 1 ? "" : "s"}.`}
           </p>
           {data.recent.length === 0 ? (
-            <EmptyState>No open reports.</EmptyState>
+            <EmptyState title="No open reports." className="border-0" />
           ) : (
-            <table className="table-cards">
-              <thead>
-                <tr>
-                  <th>Device</th>
-                  <th>What happened</th>
-                  <th>When</th>
-                  {canAcknowledge ? <th /> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {data.recent.map((r) => (
-                  <tr key={r.id}>
-                    <td data-label="Device" data-wide>
-                      {r.hostname || r.device_id.slice(0, 8)}
-                    </td>
-                    <td data-label="What happened">
-                      <Badge
-                        className="badge"
-                        data-tone={tamperKindTone(r.kind)}
-                      >
-                        <span className="badge-dot" aria-hidden="true" />
-                        {tamperKindLabel(r.kind)}
-                      </Badge>
-                      {r.detail ? (
-                        <span className="muted"> {r.detail}</span>
-                      ) : null}
-                    </td>
-                    <td data-label="When" title={absoluteTime(r.occurred_at)}>
-                      {relativeTime(r.occurred_at)}
-                    </td>
-                    {canAcknowledge ? (
-                      <td>
-                        <button
-                          type="button"
-                          className={buttonVariants({ variant: "outline", size: "sm" })}
-                          disabled={busy}
-                          onClick={() => void acknowledge(r.device_id)}
-                        >
-                          Dealt with
-                        </button>
-                      </td>
-                    ) : null}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <ul className="mt-3 flex flex-col divide-y divide-border">
+              {data.recent.map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
+                  <span className="min-w-0 flex-1 text-[13px] font-medium">
+                    {r.hostname || r.device_id.slice(0, 8)}
+                  </span>
+                  <StatusChip tone={statusToneOf(tamperKindTone(r.kind))} dot>
+                    {tamperKindLabel(r.kind)}
+                  </StatusChip>
+                  <span className="text-[12.5px] text-muted-foreground tabular-nums" title={absoluteTime(r.occurred_at)}>
+                    {relativeTime(r.occurred_at)}
+                  </span>
+                  {r.detail ? (
+                    <span className="text-[12.5px] text-muted-foreground">{r.detail}</span>
+                  ) : null}
+                  {canAcknowledge ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void acknowledge(r.device_id)}
+                    >
+                      Dealt with
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
           )}
           {canAcknowledge && data.open_reports > 0 ? (
-            <p className="tile-note">
-              <button
+            <div className="mt-3">
+              <Button
                 type="button"
-                className={buttonVariants({ variant: "outline", size: "sm" })}
+                variant="outline"
+                size="sm"
+                intent="approve"
                 disabled={busy}
                 onClick={() => void acknowledge()}
               >
                 Mark every open report as dealt with
-              </button>
-            </p>
+              </Button>
+            </div>
           ) : null}
-        </>
+        </div>
       )}
     </section>
   );
