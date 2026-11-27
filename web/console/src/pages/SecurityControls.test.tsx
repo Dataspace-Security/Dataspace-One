@@ -39,7 +39,8 @@ vi.mock("../lib/api", async () => {
 });
 
 import { agentSecurityApi, type AgentSecurity } from "../lib/agentSecurity";
-import { SecurityControls } from "./SecurityControls";
+import { api } from "../lib/api";
+import { holdsUninstallCode, SecurityControls } from "./SecurityControls";
 
 const m = vi.mocked(agentSecurityApi);
 
@@ -292,5 +293,43 @@ describe("Security controls", () => {
     expect(await screen.findByText("ABCD-EFGH")).toBeTruthy();
     expect(screen.getByText(/still expects its previous code/)).toBeTruthy();
     expect(m.revealCode).toHaveBeenCalledWith("d-1", "Reimaging the laptop");
+  });
+
+  it("offers only agents still in the fleet in the code's device picker", async () => {
+    m.get.mockResolvedValue(
+      settings({ configured: true, tamper_protection: true, code_generation: 2 }),
+    );
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
+    vi.mocked(api.devices).mockResolvedValueOnce([
+      { ID: "d-1", Hostname: "fin-lt-07", OS: "windows", AgentVersion: "1.4.0" },
+      {
+        ID: "d-2",
+        Hostname: "old-lt-01",
+        OS: "windows",
+        AgentVersion: "1.3.0",
+        RetiredAt: "2026-11-01T00:00:00Z",
+      },
+      { ID: "d-3", Hostname: "Outlook add-in", OS: "m365", AgentVersion: "outlook-addin" },
+    ] as never);
+    page("admin");
+    fireEvent.click(await screen.findByText("Get a code…"));
+    await screen.findByRole("option", { name: "fin-lt-07" });
+    const names = screen.getAllByRole("option").map((o) => o.textContent);
+    expect(names).toEqual(["fin-lt-07"]);
+  });
+});
+
+describe("holdsUninstallCode", () => {
+  it("is an agent still in the fleet: not retired, not the Outlook add-in", () => {
+    expect(holdsUninstallCode({ OS: "windows", AgentVersion: "1.4.0" })).toBe(true);
+    expect(holdsUninstallCode({ OS: "linux", AgentVersion: "0.0.0-dev" })).toBe(true);
+    expect(
+      holdsUninstallCode({ OS: "windows", AgentVersion: "1.4.0", RetiredAt: "2026-11-01T00:00:00Z" }),
+    ).toBe(false);
+    expect(holdsUninstallCode({ OS: "m365", AgentVersion: "outlook-addin" })).toBe(false);
   });
 });
