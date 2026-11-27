@@ -124,6 +124,33 @@ describe("the events page", () => {
     expect(q.since).toBeTruthy();
   });
 
+  it("opens on the window a link names (?range=), and on 7 days without one", async () => {
+    vi.mocked(api.events).mockResolvedValue({ events: [] } as never);
+    const sinceHoursAgo = () => {
+      const q = vi.mocked(api.events).mock.calls[0]![0]!;
+      return Math.round((Date.now() - Date.parse(q.since!)) / 3_600_000);
+    };
+    for (const [range, hours] of [
+      ["24h", 24],
+      ["7d", 24 * 7],
+      ["30d", 24 * 30],
+      [undefined, 24 * 7],
+      ["bogus", 24 * 7],
+    ] as const) {
+      render(
+        <MemoryRouter
+          initialEntries={[range ? `/events?range=${range}` : "/events"]}
+        >
+          <Events session={session} onUnauthenticated={() => {}} />
+        </MemoryRouter>,
+      );
+      await waitFor(() => expect(api.events).toHaveBeenCalled());
+      expect(sinceHoursAgo()).toBe(hours);
+      cleanup();
+      vi.mocked(api.events).mockClear();
+    }
+  });
+
   it("filters by facet and resets back to the page's own window", async () => {
     vi.mocked(api.events).mockResolvedValue({ events: [row({})] } as never);
     renderEvents();
