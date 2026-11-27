@@ -30,6 +30,7 @@ import { humanize, relativeTime, sentence } from "../lib/format";
 import { gatedReasonProblem, isPendingChange } from "../lib/changeApprovals";
 import { useAsync } from "../lib/useAsync";
 import { saveText } from "../lib/reportPacks";
+import { looksLikeEmail } from "../lib/signup";
 import {
   erasureKeptSummary,
   LEGAL_HOLD_ERASURE,
@@ -1811,9 +1812,18 @@ function DataSubjectRequests() {
   const [eraseError, setEraseError] = useState<string | undefined>();
   const [erasure, setErasure] = useState<SubjectErasure | undefined>();
 
+  // Checked here before anything is sent: a search is itself an audited
+  // act, and one for "not-an-email" only records a mistake. The server's own
+  // refusal still shows as before for anything this lets through.
+  const [invalid, setInvalid] = useState(false);
   const search = async () => {
     const trimmed = identifier.trim();
     if (!trimmed) return;
+    if (!looksLikeEmail(trimmed)) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
     setLoading(true);
     setError(undefined);
     setResult(undefined);
@@ -1913,10 +1923,15 @@ function DataSubjectRequests() {
             type="email"
             placeholder="employee@bank.example"
             value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
+            onChange={(e) => {
+              setIdentifier(e.target.value);
+              setInvalid(false);
+            }}
             onKeyDown={(e) => e.key === "Enter" && search()}
             className="w-72"
             aria-label="Email address to search for"
+            aria-invalid={invalid || undefined}
+            aria-describedby={invalid ? "dsar-email-problem" : undefined}
           />
           <Button
             variant="outline"
@@ -1927,6 +1942,11 @@ function DataSubjectRequests() {
             {loading ? "Searching…" : "Search"}
           </Button>
         </div>
+        {invalid ? (
+          <p id="dsar-email-problem" role="alert" className="-mt-2 text-[13px] text-destructive-text">
+            Enter an email address, such as name@company.com.
+          </p>
+        ) : null}
 
         {error ? <Notice>{error}</Notice> : null}
 
