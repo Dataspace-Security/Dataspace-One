@@ -44,6 +44,7 @@ import { WorkspaceMark } from "../pages/Workspaces";
 import { phoneTabsFor } from "../lib/responsive";
 import {
   activeRowFor,
+  isBellPage,
   SIDEBAR_LABELS,
   columnMode,
   isSheetBand,
@@ -811,7 +812,7 @@ function WorkspaceSwitcher({
  * -- no group row lights there, so it is still the only lit row.
  */
 function SettingsRow({ current, rail }: { current: string; rail: boolean }) {
-  const active = sectionOf(current)?.id === "settings";
+  const active = sectionOf(current)?.id === "settings" && !isBellPage(current);
   return (
     <ul className="nav-group-items">
       <NavRow
@@ -1140,7 +1141,9 @@ function PhoneTabs({
   session: SessionInfo;
   nav: NavContext;
 }) {
-  const current = sectionOf(useLocation().pathname)?.id;
+  const pathname = useLocation().pathname;
+  // The bell's page lights no tab, as it lights no sidebar row.
+  const current = isBellPage(pathname) ? undefined : sectionOf(pathname)?.id;
   return (
     <nav className="phone-tabs" aria-label="Sections">
       {phoneTabsFor(session.role, nav).map((tab) => (

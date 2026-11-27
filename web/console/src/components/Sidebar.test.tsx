@@ -290,3 +290,18 @@ describe("the Incidents badge", () => {
     );
   });
 });
+
+describe("the bell's Notifications page", () => {
+  it("lights no sidebar row, Settings included", () => {
+    for (const path of ["/notifications", "/notifications/settings"]) {
+      const { container } = renderAt(path);
+      expect(container.querySelector('.nav-item[aria-current="page"]')).toBeNull();
+      cleanup();
+    }
+    // A real settings page still lights Settings.
+    renderAt("/members");
+    expect(
+      screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current"),
+    ).toBe("page");
+  });
+});
