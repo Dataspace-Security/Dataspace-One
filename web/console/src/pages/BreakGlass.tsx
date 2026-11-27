@@ -254,6 +254,10 @@ export function BreakGlass({
 
   const ended = (grants.data ?? []).filter((g) => !grantState(g).live);
 
+  // Who ended a grant early: their name from the member list the page
+  // already reads, never the raw account id.
+  const enderName = (id: string | undefined) => memberName(owners.data, id);
+
   const endedColumns: LegacyColumnDef<BreakGlassGrant>[] = [
     {
       id: "started",
@@ -315,7 +319,7 @@ export function BreakGlass({
             dot
             title={
               endedEarly && row.original.revoked_by
-                ? `ended early, by ${row.original.revoked_by}`
+                ? `ended early, by ${enderName(row.original.revoked_by)}`
                 : st.label === "expired"
                   ? "ended when the time ran out; the sweep recorded it"
                   : undefined
@@ -624,7 +628,9 @@ export function BreakGlass({
             data={ended.slice(0, 10)}
             getRowId={(r) => r.id}
             paginate={false}
-            renderRowCard={(row) => <EndedCardRow g={row} />}
+            renderRowCard={(row) => (
+              <EndedCardRow g={row} ender={enderName(row.revoked_by)} />
+            )}
           />
         )}
         </div>
@@ -841,7 +847,18 @@ function SessionRow({
 }
 
 /** The phone view of a history row. */
-function EndedCardRow({ g }: { g: BreakGlassGrant }) {
+/** A member's name for a sentence: display name, else the email's local
+ *  part, else "someone" (an id that is no longer, or never was, listed). */
+function memberName(
+  members: readonly { id: string; email: string; display_name?: string }[] | undefined,
+  id: string | undefined,
+): string {
+  const m = id ? members?.find((x) => x.id === id) : undefined;
+  if (!m) return "someone";
+  return m.display_name || m.email.split("@")[0] || m.email;
+}
+
+function EndedCardRow({ g, ender }: { g: BreakGlassGrant; ender: string }) {
   const st = grantState(g);
   return (
     <div className="flex flex-col gap-1">
@@ -858,7 +875,7 @@ function EndedCardRow({ g }: { g: BreakGlassGrant }) {
         {shortText(g.reason, 90)}
       </div>
       <div className="text-[12px] text-foreground-secondary tabular-nums">
-        {lengthLine(g)} · {st.label === "revoked" ? `by ${g.revoked_by ?? "an owner"}` : "the sweep ended it"}
+        {lengthLine(g)} · {st.label === "revoked" ? `by ${g.revoked_by ? ender : "an owner"}` : "the sweep ended it"}
       </div>
       <div className="flex justify-end">
         <Link
