@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { MoreHorizontal } from "lucide-react";
 import { nextMenuIndex } from "../lib/deviceActions";
 import { Button } from "@/components/ui/button";
@@ -40,7 +41,9 @@ export interface RowMenuItem<Id extends string = string> {
  * when it opens: the table scrolls sideways inside its card, and a menu
  * positioned inside that scroll box would be clipped on the last rows. It
  * opens upward from a trigger near the bottom of the window, so it never
- * hangs below the viewport.
+ * hangs below the viewport. It is drawn at the end of the page (a portal),
+ * not inside the sticky actions cell, so the rows below (their own sticky
+ * cells, or the next phone card) never paint over it.
  */
 export function RowMenu<Id extends string>({
   subject,
@@ -122,7 +125,12 @@ export function RowMenu<Id extends string>({
     if (!open) return;
     enabledItems()[0]?.focus({ preventScroll: true });
     const onPointer = (e: MouseEvent) => {
-      if (cell.current && !cell.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        cell.current &&
+        !cell.current.contains(target) &&
+        !menu.current?.contains(target)
+      ) {
         setOpen(false);
       }
     };
@@ -146,7 +154,10 @@ export function RowMenu<Id extends string>({
       return;
     }
     if (e.key === "Tab") {
-      close(false);
+      // Back on the trigger before the browser moves focus, so Tab goes on
+      // from the row (not from the end of the page, where the menu is drawn).
+      trigger.current?.focus({ preventScroll: true });
+      setOpen(false);
       return;
     }
     const buttons = enabledItems();
@@ -164,7 +175,9 @@ export function RowMenu<Id extends string>({
           muted icon with no border, taking a light teal fill on its own
           hover, while its row is hovered, and while its menu is open
           (index.css .row-menu-trigger). */}
-      <Button variant="ghost" size="icon-sm"
+      <Button
+        variant="ghost"
+        size="icon-sm"
         className="row-menu-trigger"
         ref={trigger}
         type="button"
@@ -183,48 +196,51 @@ export function RowMenu<Id extends string>({
       >
         <MoreHorizontal size={16} strokeWidth={2} aria-hidden="true" />
       </Button>
-      {open ? (
-        <div
-          ref={menu}
-          className="menu"
-          role="menu"
-          aria-label={label}
-          style={place}
-          onKeyDown={onKeyDown}
-        >
-          {items.map((item) => {
-            const button = (
-              <button
-                type="button"
-                role="menuitem"
-                data-danger={item.danger ? "true" : undefined}
-                // A disabled item takes no focus or pointer events, so its
-                // reason stays the native title; the rest get the tooltip.
-                title={item.disabled ? item.title : undefined}
-                disabled={item.disabled}
-                onClick={() => {
-                  close(true);
-                  onAction(item.id);
-                }}
-              >
-                {item.label}
-              </button>
-            );
-            return (
-              <Fragment key={item.id}>
-                {item.dividerBefore ? <hr /> : null}
-                {item.title && !item.disabled ? (
-                  <Hint text={item.title} side="left">
-                    {button}
-                  </Hint>
-                ) : (
-                  button
-                )}
-              </Fragment>
-            );
-          })}
-        </div>
-      ) : null}
+      {open
+        ? createPortal(
+            <div
+              ref={menu}
+              className="menu"
+              role="menu"
+              aria-label={label}
+              style={place}
+              onKeyDown={onKeyDown}
+            >
+              {items.map((item) => {
+                const button = (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-danger={item.danger ? "true" : undefined}
+                    // A disabled item takes no focus or pointer events, so its
+                    // reason stays the native title; the rest get the tooltip.
+                    title={item.disabled ? item.title : undefined}
+                    disabled={item.disabled}
+                    onClick={() => {
+                      close(true);
+                      onAction(item.id);
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                );
+                return (
+                  <Fragment key={item.id}>
+                    {item.dividerBefore ? <hr /> : null}
+                    {item.title && !item.disabled ? (
+                      <Hint text={item.title} side="left">
+                        {button}
+                      </Hint>
+                    ) : (
+                      button
+                    )}
+                  </Fragment>
+                );
+              })}
+            </div>,
+            document.body,
+          )
+        : null}
     </td>
   );
 }

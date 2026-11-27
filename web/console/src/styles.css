@@ -5200,10 +5200,11 @@ table[data-compact="true"] .col-opt {
 /* The menu that hangs off a row's ⋯ button (components/RowMenu.tsx). Fixed
    to the viewport and placed from the trigger's rectangle when it opens: the
    table scrolls sideways inside its card, and a menu positioned inside that
-   scroll box would be clipped on the last rows. */
+   scroll box would be clipped on the last rows. It is portalled to the end
+   of <body>, above the table's sticky cells, at the level Radix menus use. */
 .menu {
   position: fixed;
-  z-index: 20;
+  z-index: 50;
   min-width: 210px;
   padding: 6px;
   margin: 0;
