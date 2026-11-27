@@ -65,33 +65,6 @@ export const DESTINATION_KINDS: readonly { value: string; label: string }[] = [
   { value: "internal", label: "Internal" },
 ];
 
-/**
- * Domains as typed in a textarea: one per line or comma separated, trimmed,
- * lower-cased, with any scheme or path a person pasted stripped off, and
- * duplicates dropped in order.
- */
-export function parseDomains(text: string): string[] {
-  const out: string[] = [];
-  for (const raw of text.split(/[\s,]+/)) {
-    let d = raw.trim().toLowerCase();
-    if (!d) continue;
-    d = d.replace(/^[a-z]+:\/\//, "").replace(/[/?#].*$/, "");
-    d = d.replace(/:\d+$/, "").replace(/\.$/, "");
-    if (d && !out.includes(d)) out.push(d);
-  }
-  return out;
-}
-
-/** A slug from a display name: "Personal webmail" -> "personal-webmail". */
-export function slugFor(name: string): string {
-  const s = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 63);
-  return /^[a-z]/.test(s) ? s : s ? `g-${s}`.slice(0, 63) : "";
-}
-
 /** Starter groups an empty workspace is offered, each one click to add. */
 export const SUGGESTED_GROUPS: readonly DestinationGroupInput[] = [
   {
@@ -141,3 +114,58 @@ export const SUGGESTED_GROUPS: readonly DestinationGroupInput[] = [
     account_kind: "mixed",
   },
 ];
+
+/**
+ * Every destination group a policy document names, walked through the
+ * condition tree (all / any / not / destination.groups). The destinations
+ * page's "used by" badges and its delete warnings read the policies' own
+ * documents, so a badge never invents a policy it has not seen.
+ */
+export function collectDestinationGroups(document: unknown): string[] {
+  const out = new Set<string>();
+  const walk = (cond: unknown): void => {
+    if (!cond || typeof cond !== "object" || Array.isArray(cond)) return;
+    const c = cond as Record<string, unknown>;
+    const dest = c.destination;
+    if (
+      dest &&
+      typeof dest === "object" &&
+      !Array.isArray(dest) &&
+      Array.isArray((dest as Record<string, unknown>).groups)
+    )
+      for (const g of (dest as { groups: unknown[] }).groups)
+        if (typeof g === "string") out.add(g);
+    for (const key of ["all", "any"])
+      for (const child of Array.isArray(c[key]) ? c[key] : []) walk(child);
+    if (c.not !== undefined) walk(c.not);
+  };
+  walk(document);
+  return [...out];
+}
+
+/**
+ * Domains as typed in a textarea: one per line or comma separated, trimmed,
+ * lower-cased, with any scheme or path a person pasted stripped off, and
+ * duplicates dropped in order.
+ */
+export function parseDomains(text: string): string[] {
+  const out: string[] = [];
+  for (const raw of text.split(/[\s,]+/)) {
+    let d = raw.trim().toLowerCase();
+    if (!d) continue;
+    d = d.replace(/^[a-z]+:\/\//, "").replace(/[/?#].*$/, "");
+    d = d.replace(/:\d+$/, "").replace(/\.$/, "");
+    if (d && !out.includes(d)) out.push(d);
+  }
+  return out;
+}
+
+/** A slug from a display name: "Personal webmail" -> "personal-webmail". */
+export function slugFor(name: string): string {
+  const s = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 63);
+  return /^[a-z]/.test(s) ? s : s ? `g-${s}`.slice(0, 63) : "";
+}

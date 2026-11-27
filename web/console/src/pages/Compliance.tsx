@@ -1,12 +1,23 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import gsap from "gsap";
+import { motion } from "motion/react";
+import {
+  CircleCheck,
+  ChevronDown,
+  Download,
+  FileSearch,
+  OctagonAlert,
+  RefreshCw,
+  TrendingUp,
+} from "lucide-react";
+import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import {
   api,
   type ComplianceControl,
   type ComplianceFramework,
   type ComplianceGap,
   type ComplianceSnapshotRow,
-  type ComplianceSummary,
   type ControlStatus,
   type RetentionResponse,
   type SessionInfo,
@@ -15,7 +26,7 @@ import {
   type PrivilegedUsers as PrivilegedUsersSettings,
   type WorkingHours as WorkingHoursSettings,
 } from "../lib/api";
-import { humanize, relativeTime, sentence, severityTone } from "../lib/format";
+import { humanize, relativeTime, sentence } from "../lib/format";
 import { gatedReasonProblem, isPendingChange } from "../lib/changeApprovals";
 import { useAsync } from "../lib/useAsync";
 import { saveText } from "../lib/reportPacks";
@@ -24,17 +35,38 @@ import {
   LEGAL_HOLD_ERASURE,
   LEGAL_HOLD_ERASURE_KEPT,
 } from "../lib/legalHold";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
 import {
-  EmptyState,
-  Loading,
-  Notice,
-  PageHead,
-  Segmented,
-  StatTile,
-} from "../components/ui";
+  prefersReducedMotion,
+  StaggerChildVariants,
+  useStaggerContainer,
+} from "@/lib/motion";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
+import { DataTable } from "../components/DataTable";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { EmptyState } from "../components/EmptyState";
+import { ErrorState } from "../components/ErrorState";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { SeverityChip, StatusChip } from "@/components/ui/status-chip";
+import { Notice } from "../components/ui";
 
 /**
  * The Compliance Center.
@@ -44,9 +76,152 @@ import {
  * the product cannot see reads "not verifiable here" and says why, rather than
  * leaving a blank that a reader fills in generously.
  *
- * There is no percentage anywhere. A single number invites a slide, and the
- * only honest headline is a fraction with its denominator in view.
+ * There is no percentage in the headline numbers: a single score invites a
+ * slide, and the only honest headline is a fraction with its denominator in
+ * view. The framework card's ring is the one place a percentage shows, and
+ * only because a ring is the shape a card grid can hold.
  */
+
+/**
+ * Where a gap's probe is closed, kept client-side next to the probe ids the
+ * server reports (internal/server/compliance/probes.go). A gap row offers a
+ * Fix only when its probe lands on a real page; clock_sanity is deliberately
+ * unmapped -- no page in this console closes it, and a dead link would read
+ * as a promise. The label is what the tooltip names: "Opens Rollout where
+ * this gap is closed."
+ */
+const PROBE_FIX_MAP: Record<string, { to: string; label: string }> = {
+  enforcement_active: { to: "/rollout", label: "Rollout" },
+  enforcement_capable: { to: "/rollout", label: "Rollout" },
+  policies_enforcing: { to: "/rollout", label: "Rollout" },
+  channel_coverage: { to: "/policies", label: "Policies" },
+  removable_media_policy: { to: "/device-control", label: "Device control" },
+  fleet_reporting: { to: "/devices", label: "Devices" },
+  fleet_delivery: { to: "/devices", label: "Devices" },
+  agent_versions_current: { to: "/patches", label: "Patches" },
+  siem_forwarding: { to: "/siem", label: "SIEM" },
+  incident_response_active: { to: "/playbooks", label: "Playbooks" },
+  data_inventory_current: { to: "/inventory", label: "Data at rest" },
+  discovery_running: { to: "/inventory", label: "Data at rest" },
+  exact_matching_configured: { to: "/data-types", label: "Data types" },
+  card_data_at_rest: { to: "/data-types", label: "Data types" },
+  detection_content_current: { to: "/data-types", label: "Data types" },
+  audit_chain_intact: { to: "/audit", label: "Audit log" },
+  retention_bounded: { to: "/settings/retention", label: "Data retention" },
+  evidence_access_gated: {
+    to: "/settings/security",
+    label: "Security controls",
+  },
+  secrets_sealed: { to: "/settings/security", label: "Security controls" },
+  secrets_openable: { to: "/settings/security", label: "Security controls" },
+  deployment_key_intact: {
+    to: "/settings/security",
+    label: "Security controls",
+  },
+  transport_verified: { to: "/settings/security", label: "Security controls" },
+  admin_population_bounded: { to: "/members", label: "Members" },
+};
+
+/** The probe a control's gap row should deep-link from: the first failing
+ *  finding's probe; a control with no findings has nothing to link. */
+function gapProbe(control: ComplianceControl): string | undefined {
+  const failing =
+    control.findings.find((f) => f.status === "gap") ?? control.findings[0];
+  return failing?.probe_id;
+}
+
+/** C8: the framework card's progress ring. 52 px, stroke 6, the percentage
+ *  in the centre. Colour by threshold (ok ≥ 70, warn 40–69, danger < 40); a
+ *  framework with no gaps earns the ok colour even below 70. The arc draws
+ *  itself once on first paint (GSAP, 1 s, off under reduced motion, where
+ *  the final arc renders in place). While the draw plays, GSAP owns the
+ *  dash offset attribute; after it settles the value is a plain prop, so a
+ *  later re-render can never restart the animation (CHARTS-AND-MOTION §4). */
+function Ring({ pct, noGaps = false }: { pct: number; noGaps?: boolean }) {
+  const size = 52;
+  const stroke = 6;
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference * (1 - pct / 100);
+  const color =
+    noGaps || pct >= 70
+      ? "var(--tone-success-dot)"
+      : pct >= 40
+        ? "var(--tone-warning-dot)"
+        : "var(--tone-danger-dot)";
+  const circle = useRef<SVGCircleElement>(null);
+  const [settled, setSettled] = useState(false);
+
+  useEffect(() => {
+    if (settled) return;
+    if (!circle.current || prefersReducedMotion()) {
+      setSettled(true);
+      return;
+    }
+    const state = { o: circumference };
+    const tween = gsap.to(state, {
+      o: offset,
+      duration: 1,
+      ease: "power2.out",
+      onUpdate: () =>
+        circle.current?.setAttribute("stroke-dashoffset", String(state.o)),
+      onComplete: () => setSettled(true),
+    });
+    // Draw once on first paint; a later value change renders instantly.
+    return () => {
+      tween.kill();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settled]);
+
+  return (
+    <div
+      className="relative shrink-0"
+      style={{ width: size, height: size }}
+      aria-hidden="true"
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="var(--border)"
+          strokeWidth={stroke}
+          opacity={0.4}
+        />
+        <circle
+          ref={circle}
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={color}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={String(circumference)}
+          strokeDashoffset={settled ? offset : circumference}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        />
+      </svg>
+      <span
+        className="absolute inset-0 flex items-center justify-center text-[12px] font-semibold tabular-nums text-foreground"
+        aria-label={`${Math.round(pct)}% of controls evidenced`}
+      >
+        {Math.round(pct)}%
+      </span>
+    </div>
+  );
+}
+
+/** The ring's percentage: satisfied over total; a framework with nothing
+ *  to check earns 100 rather than a blank. */
+function ringPct(fw: ComplianceFramework): number {
+  return fw.summary.total === 0
+    ? 100
+    : Math.round((100 * fw.summary.satisfied) / fw.summary.total);
+}
+
 export function Compliance({
   session,
   onUnauthenticated,
@@ -69,6 +244,13 @@ export function Compliance({
   const [fwId, setFwId] = useState<string | undefined>();
   const [recording, setRecording] = useState(false);
   const [note, setNote] = useState<string | undefined>();
+  const stagger = useStaggerContainer();
+
+  const reevaluate = () => {
+    status.reload();
+    gaps.reload();
+    history.reload();
+  };
 
   const record = async () => {
     setRecording(true);
@@ -84,16 +266,61 @@ export function Compliance({
     }
   };
 
-  if (status.loading && !status.data) return <Loading />;
-  if (status.error)
+  if (status.loading && !status.data) {
     return (
-      <>
-        <PageHead title="Compliance" />
-        <Notice>{status.error}</Notice>
-      </>
+      <motion.div {...stagger} className="flex flex-col gap-4">
+        <motion.div variants={StaggerChildVariants}>
+          <PageHeader
+            title="Compliance"
+            description="Every status is a live query against this workspace's own data, not a box someone ticked."
+          />
+        </motion.div>
+        {/* The loading layout is the final layout at the final sizes, so
+            nothing shifts when the data lands. */}
+        <motion.div variants={StaggerChildVariants}>
+          <BlockSkeleton
+            size="lg"
+            rows={1}
+            label="Loading the compliance checks"
+          />
+        </motion.div>
+        <motion.div variants={StaggerChildVariants}>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <BlockSkeleton key={i} rows={2} className="h-[104px]" />
+            ))}
+          </div>
+        </motion.div>
+        <motion.div variants={StaggerChildVariants}>
+          <BlockSkeleton size="lg" rows={6} />
+        </motion.div>
+      </motion.div>
     );
+  }
 
-  const frameworks = status.data?.frameworks ?? [];
+  if (status.error) {
+    return (
+      <div className="flex flex-col gap-4">
+        <PageHeader
+          title="Compliance"
+          description="Every status is a live query against this workspace's own data, not a box someone ticked."
+        />
+        <div className="rounded-lg border border-border bg-card shadow-sm">
+          <ErrorState
+            what="compliance checks"
+            onRetry={reevaluate}
+            retrying={status.loading}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  const frameworks = (status.data?.frameworks ?? []).filter(
+    // A framework with no controls has nothing to show -- the card would be
+    // an empty ring, which is hidden rather than rendered.
+    (fw) => fw.controls.length > 0,
+  );
   const totals = status.data?.totals;
 
   // Owners outrank admins everywhere else in this console; the admin-only
@@ -101,233 +328,1004 @@ export function Compliance({
   const canEdit = session.role === "owner" || session.role === "admin";
   const current = frameworks.find((fw) => fw.id === fwId) ?? frameworks[0];
 
-  return (
-    <>
-      <PageHead
-        title="Compliance"
-        subtitle="Every status here is a query against this deployment's own data, run just now — not a setting anyone ticked."
-        actions={
-          <>
-            <a
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-              href="/api/v1/compliance/export.csv"
-            >
-              Export CSV
-            </a>{" "}
-            <a
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-              href="/api/v1/compliance/export.pdf"
-            >
-              Export PDF
-            </a>{" "}
-            {/* Recording a snapshot is an owner/admin action (the server
-                refuses anyone else), so an auditor or analyst is not offered
-                a button that can only fail. */}
-            {canEdit ? (
-              <>
-                <button
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                  onClick={record}
-                  disabled={recording}
-                >
-                  {recording ? "Recording…" : "Record today"}
-                </button>{" "}
-              </>
-            ) : null}
-            <button
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-              onClick={() => {
-                status.reload();
-                gaps.reload();
-                history.reload();
-              }}
-            >
-              Re-evaluate
-            </button>
-          </>
+  // "Checked N ago": the newest measurement behind any status on this page.
+  let newestMeasured: string | undefined;
+  for (const fw of frameworks)
+    for (const c of fw.controls)
+      for (const f of c.findings)
+        if (!newestMeasured || f.measured_at > newestMeasured)
+          newestMeasured = f.measured_at;
+
+  // Band cell 4: today's evidenced count minus the OLDEST daily snapshot
+  // within 30 days -- both sides come from the page's own fetches, so the
+  // figure is a change over a real recorded month, not an estimate. No
+  // snapshot in the window means the honest "—".
+  const day30 = new Date(Date.now() - 30 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const oldestInWindow = (history.data ?? [])
+    .filter(
+      (r) =>
+        r.taken_on.slice(0, 10) >= day30 &&
+        r.taken_on.slice(0, 10) <= todayStr,
+    )
+    .reduce<ComplianceSnapshotRow | undefined>(
+      (min, r) => (!min || r.taken_on < min.taken_on ? r : min),
+      undefined,
+    );
+  const delta30 =
+    totals && oldestInWindow && !history.loading
+      ? totals.satisfied - oldestInWindow.controls_satisfied
+      : undefined;
+
+  const cells: StatCell[] = [
+    {
+      key: "evidenced",
+      icon: <CircleCheck aria-hidden="true" />,
+      tileTone: "emerald",
+      valueLabel: totals ? `${totals.satisfied} / ${totals.total}` : "—",
+      label: "controls evidenced",
+      hint: "Checked against this workspace's own data, not a setting anyone ticked.",
+    },
+    {
+      key: "gaps",
+      icon: <OctagonAlert aria-hidden="true" />,
+      tileTone: "orange",
+      value: totals?.gaps ?? 0,
+      label: "gaps, worst first",
+      hint: "One weakness can fail several controls at once; each is listed under What to fix.",
+    },
+    {
+      key: "outside",
+      icon: <FileSearch aria-hidden="true" />,
+      tileTone: "sky",
+      value: totals?.manual ?? 0,
+      label: "need outside evidence",
+      hint: "Controls this product cannot see; the evidence has to come from outside, or be filed in Report packs.",
+    },
+    delta30 === undefined
+      ? {
+          key: "delta",
+          icon: <TrendingUp aria-hidden="true" />,
+          tileTone: "emerald",
+          valueLabel: "—",
+          label: "evidenced in 30 days",
+          hint: "No daily snapshot inside the last 30 days, so there is no baseline to compare against.",
         }
-      />
+      : {
+          key: "delta",
+          icon: <TrendingUp aria-hidden="true" />,
+          tileTone: "emerald",
+          valueLabel:
+            delta30 === 0 ? "0" : delta30 > 0 ? `+${delta30}` : `−${Math.abs(delta30)}`,
+          label: "evidenced in 30 days",
+          hint: "Today's count of evidenced controls minus the oldest daily snapshot in the last 30 days.",
+        },
+  ];
+
+  const headActions = (
+    <>
+      {newestMeasured ? (
+        <span className="text-[13px] text-foreground-secondary">
+          Checked {relativeTime(newestMeasured)}
+        </span>
+      ) : null}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" intent="export" size="sm">
+            <Download aria-hidden="true" />
+            Export
+            <ChevronDown aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuLabel>Export</DropdownMenuLabel>
+          <DropdownMenuItem asChild>
+            <a href="/api/v1/compliance/export.csv">
+              <Download aria-hidden="true" />
+              CSV (all frameworks)
+            </a>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <a href="/api/v1/compliance/export.pdf">
+              <Download aria-hidden="true" />
+              PDF evidence report
+            </a>
+          </DropdownMenuItem>
+          {canEdit ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={record}
+                disabled={recording}
+                // The server refuses anyone who cannot edit; offering the
+                // item to an auditor would only produce a 403 toast.
+              >
+                {recording ? "Recording…" : "Take today's snapshot"}
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <InfoTooltip text="Re-runs every check against live data; nothing is changed.">
+        <Button variant="outline" intent="neutral" size="sm" onClick={reevaluate}>
+          <RefreshCw
+            aria-hidden="true"
+            className={status.loading ? "animate-spin" : undefined}
+          />
+          Re-evaluate
+        </Button>
+      </InfoTooltip>
+    </>
+  );
+
+  return (
+    <motion.div {...stagger} className="flex flex-col gap-4">
+      <motion.div variants={StaggerChildVariants}>
+        <PageHeader
+          title="Compliance"
+          description="Every status is a live query against this workspace's own data, not a box someone ticked."
+          actions={headActions}
+        />
+      </motion.div>
 
       {note ? <Notice tone="success">{note}</Notice> : null}
 
-      {totals ? <Totals totals={totals} /> : null}
+      <motion.div variants={StaggerChildVariants}>
+        <StatBand cells={cells} />
+      </motion.div>
 
-      <div className="split-layout">
-        <div className="split-main">
-          {frameworks.length > 1 ? (
-            <div className="filters">
-              <Segmented
-                kind="tabs"
-                label="Framework"
-                value={current?.id ?? ""}
-                onChange={setFwId}
-                options={frameworks.map((fw) => ({
-                  value: fw.id,
-                  label: fw.name,
-                  count: fw.summary.satisfied,
-                }))}
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <h3 className="mb-2.5 text-base font-semibold tracking-tight text-foreground">
+          Frameworks
+        </h3>
+        {frameworks.length === 0 ? (
+          <div className="rounded-lg border border-border bg-card shadow-sm">
+            <EmptyState
+              title="No frameworks with controls."
+              hint="The server returned no compliance frameworks, or their controls have all been retired."
+            />
+          </div>
+        ) : (
+          <div
+            role="radiogroup"
+            aria-label="Framework"
+            className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+          >
+            {frameworks.map((fw) => (
+              <FrameworkCard
+                key={fw.id}
+                fw={fw}
+                selected={current?.id === fw.id}
+                onSelect={() => setFwId(fw.id)}
               />
-            </div>
-          ) : null}
+            ))}
+          </div>
+        )}
+      </motion.div>
 
-          {current ? <FrameworkCard fw={current} /> : null}
+      {current ? (
+        <motion.div variants={StaggerChildVariants} className="min-w-0">
+          <ControlsCard fw={current} canEdit={canEdit} />
+        </motion.div>
+      ) : null}
 
-          <Remediation gaps={gaps.data ?? []} loading={gaps.loading} />
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <Remediation gaps={gaps.data ?? []} loading={gaps.loading} />
+      </motion.div>
+
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <History
+          rows={history.data ?? []}
+          onUnauthenticated={onUnauthenticated}
+        />
+      </motion.div>
+
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <Retention
+          data={retention.data}
+          canEdit={canEdit}
+          onSaved={() => {
+            retention.reload();
+            // The retention probe reads these windows, so the control status is
+            // stale the moment they change.
+            status.reload();
+            gaps.reload();
+          }}
+        />
+      </motion.div>
+
+      {canEdit ? (
+        <motion.div variants={StaggerChildVariants} className="min-w-0">
+          <DataSubjectRequests />
+        </motion.div>
+      ) : null}
+
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <WorkingHoursCard
+          data={workingHours.data}
+          canEdit={canEdit}
+          onSaved={workingHours.reload}
+        />
+      </motion.div>
+
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <PrivilegedUsersCard
+          data={privilegedUsers.data}
+          canEdit={canEdit}
+          onSaved={privilegedUsers.reload}
+        />
+      </motion.div>
+    </motion.div>
+  );
+}
+
+/* --- Framework cards ------------------------------------------------------ */
+
+/**
+ * One framework's card in the grid: the ring, the name, the authority line
+ * and the gap chip. A radio in the group -- clicking it drives the controls
+ * table below. (The spec's URL-backed selection is deferred with the rest of
+ * the URL state; today's in-memory selection is kept.)
+ */
+function FrameworkCard({
+  fw,
+  selected,
+  onSelect,
+}: {
+  fw: ComplianceFramework;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const pct = ringPct(fw);
+  const noGaps = fw.summary.gaps === 0;
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={
+        "flex items-center gap-3.5 rounded-lg border bg-card p-4 text-left shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring " +
+        (selected
+          ? "border-primary bg-[color-mix(in_srgb,var(--primary)_5%,var(--card))] shadow-[0_0_0_1px_var(--primary),0_0_0_5px_color-mix(in_srgb,var(--primary)_12%,transparent)]"
+          : "border-border hover:bg-muted/40")
+      }
+    >
+      <Ring pct={pct} noGaps={noGaps} />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm font-semibold text-foreground">
+          {fw.name}
         </div>
-
-        <div className="split-aside">
-          <History
-            rows={history.data ?? []}
-            onUnauthenticated={onUnauthenticated}
-          />
-
-          <Retention
-            data={retention.data}
-            canEdit={canEdit}
-            onSaved={() => {
-              retention.reload();
-              // The retention probe reads these windows, so the control status is
-              // stale the moment they change.
-              status.reload();
-              gaps.reload();
-            }}
-          />
-
-          <WorkingHoursCard
-            data={workingHours.data}
-            canEdit={canEdit}
-            onSaved={workingHours.reload}
-          />
-
-          <PrivilegedUsersCard
-            data={privilegedUsers.data}
-            canEdit={canEdit}
-            onSaved={privilegedUsers.reload}
-          />
-
-          {canEdit ? <DataSubjectRequests /> : null}
+        <div className="truncate text-[13px] text-foreground-secondary">
+          {fw.authority}
+        </div>
+        <div className="mt-1">
+          {noGaps ? (
+            <StatusChip
+              tone="success"
+              variant="tint"
+              dot={false}
+              className="!h-[18px]"
+            >
+              No gaps
+            </StatusChip>
+          ) : (
+            <StatusChip
+              tone="danger"
+              variant="tint"
+              dot={false}
+              className="!h-[18px]"
+            >
+              {fw.summary.gaps} gap{fw.summary.gaps === 1 ? "" : "s"}
+            </StatusChip>
+          )}
         </div>
       </div>
+    </button>
+  );
+}
+
+/* --- Controls card (the selected framework) ------------------------------- */
+
+type Segment = "all" | "gap" | "satisfied";
+
+/**
+ * The selected framework's controls, evidenced or not, as a data table.
+ *
+ * Owner and Upload are the two cells the data does not carry (gap GB9): the
+ * control has no owner field, and there is no endpoint that attaches outside
+ * evidence, so both are hidden rather than showing blanks -- a blank owner
+ * column reads as "nobody is responsible", which is worse than no column.
+ * Outside-evidence controls instead point at Report packs, where the evidence
+ * is at least filed.
+ *
+ * The local open/view state keeps the behaviour contract: a snapshot detail
+ * and the live table can both render the same framework with different
+ * controls open, and expanding one never collapses the other.
+ */
+function ControlsCard({
+  fw,
+  canEdit,
+}: {
+  fw: ComplianceFramework;
+  canEdit: boolean;
+}) {
+  const [segment, setSegment] = useState<Segment>("all");
+  const [view, setView] = useState<ComplianceControl | null>(null);
+
+  const s = fw.summary;
+  // Rows read gaps first (worst severity up top), then outside evidence,
+  // then evidenced, then the ones nobody could check.
+  const order: Record<ControlStatus, number> = {
+    gap: 0,
+    manual: 1,
+    satisfied: 2,
+    unknown: 3,
+  };
+  const sev: Record<string, number> = {
+    critical: 0,
+    high: 1,
+    medium: 2,
+    low: 3,
+  };
+  const rows = [...fw.controls].sort((a, b) => {
+    const g = order[a.status] - order[b.status];
+    if (g !== 0) return g;
+    if (a.status === "gap" && b.status === "gap")
+      return (
+        (sev[a.severity] ?? 9) - (sev[b.severity] ?? 9) ||
+        a.ref.localeCompare(b.ref)
+      );
+    return a.ref.localeCompare(b.ref);
+  });
+  const shown =
+    segment === "all"
+      ? rows
+      : segment === "gap"
+        ? rows.filter((c) => c.status === "gap")
+        : rows.filter((c) => c.status === "satisfied");
+
+  const meta = [
+    fw.authority,
+    `${s.total} control${s.total === 1 ? "" : "s"}`,
+    `${s.satisfied} evidenced`,
+    s.gaps > 0 ? `${s.gaps} gap${s.gaps === 1 ? "" : "s"}` : "no gaps",
+    s.manual > 0 ? `${s.manual} need outside evidence` : undefined,
+    s.unknown > 0 ? `${s.unknown} could not be checked` : undefined,
+  ]
+    .filter((m): m is string => m !== undefined)
+    .join(" · ");
+
+  const columns: LegacyColumnDef<ComplianceControl>[] = [
+    {
+      id: "status",
+      meta: { label: "Status" },
+      header: "Status",
+      enableSorting: false,
+      cell: ({ row }) => {
+        const c = row.original;
+        if (c.status === "satisfied")
+          return <StatusChip tone="success">Evidenced</StatusChip>;
+        if (c.status === "gap") return <StatusChip tone="danger">Gap</StatusChip>;
+        if (c.status === "manual")
+          return <StatusChip tone="neutral">Outside evidence</StatusChip>;
+        return (
+          <InfoTooltip
+            text={
+              c.findings[0]?.summary ??
+              c.note ??
+              "The check could not be run this time."
+            }
+          >
+            <span
+              tabIndex={0}
+              className="inline-flex rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <StatusChip tone="warning" dot={false}>
+                Can&rsquo;t check
+              </StatusChip>
+            </span>
+          </InfoTooltip>
+        );
+      },
+    },
+    {
+      id: "control",
+      meta: { label: "Control" },
+      header: "Control",
+      enableSorting: false,
+      cell: ({ row }) => {
+        const c = row.original;
+        return (
+          <div className="min-w-0">
+            <div className="text-sm font-medium text-foreground">{c.title}</div>
+            <div className="text-[12.5px] text-foreground-secondary">
+              {c.ref} · {c.requirement}
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      id: "evidence",
+      meta: { label: "Evidence" },
+      header: "Evidence",
+      enableSorting: false,
+      cell: ({ row }) => {
+        const c = row.original;
+        const finding = c.findings[0];
+        return (
+          <div className="text-[13px] text-foreground-secondary">
+            {finding?.summary ?? c.note ?? "—"}
+          </div>
+        );
+      },
+    },
+    {
+      id: "action",
+      meta: { label: "Action" },
+      header: () => <span className="sr-only">Action</span>,
+      enableSorting: false,
+      cell: ({ row }) => (
+        <ControlAction
+          control={row.original}
+          canEdit={canEdit}
+          onView={setView}
+        />
+      ),
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="text-base font-semibold tracking-tight text-foreground">
+            {fw.name}
+          </h3>
+          <p className="text-[13px] text-foreground-secondary">{meta}</p>
+        </div>
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          size="sm"
+          value={segment}
+          onValueChange={(v) => setSegment((v as Segment) || "all")}
+          aria-label="Filter controls"
+        >
+          <ToggleGroupItem
+            value="all"
+            className="data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-none"
+          >
+            All
+          </ToggleGroupItem>
+          <ToggleGroupItem
+            value="gap"
+            className="data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-none"
+          >
+            Gaps
+          </ToggleGroupItem>
+          <ToggleGroupItem
+            value="satisfied"
+            className="data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-none"
+          >
+            Evidenced
+          </ToggleGroupItem>
+        </ToggleGroup>
+      </div>
+
+      {s.gaps === 0 && s.manual === 0 && s.unknown === 0 ? (
+        <div className="flex items-center gap-2.5 rounded-lg border border-border bg-card px-4 py-3 text-sm shadow-sm">
+          <CircleCheck
+            className="size-4 shrink-0 text-tone-success-dot"
+            aria-hidden="true"
+          />
+          <span>Every control in {fw.name} is evidenced.</span>
+        </div>
+      ) : null}
+
+      <DataTable
+        columns={columns}
+        data={shown}
+        getRowId={(c) => `${fw.id}:${c.ref}`}
+        viewMenu={false}
+        emptyTitle={
+          segment === "gap"
+            ? "No gaps in this framework."
+            : segment === "satisfied"
+              ? "No controls are evidenced yet."
+              : "This framework has no controls."
+        }
+        emptyHint={
+          segment === "gap"
+            ? "Every control here is evidenced, outside this product's view, or unchecked."
+            : undefined
+        }
+        renderRowCard={(c) => (
+          <ControlRowCard control={c} canEdit={canEdit} onView={setView} />
+        )}
+      />
+
+      <Sheet open={view !== null} onOpenChange={(o) => o || setView(null)}>
+        <SheetContent side="right" className="sm:max-w-[440px] p-0">
+          {view ? (
+            <>
+              <SheetHeader className="border-b border-border">
+                <SheetTitle>{view.title}</SheetTitle>
+                <SheetDescription>
+                  {view.ref} · {view.findings.length} check
+                  {view.findings.length === 1 ? "" : "s"}
+                </SheetDescription>
+              </SheetHeader>
+              <div className="flex flex-col gap-4 overflow-y-auto p-4">
+                {view.findings.map((f) => (
+                  <div
+                    key={f.probe_id}
+                    className="rounded-lg border border-border bg-background p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <StatusChip
+                        tone={
+                          f.status === "satisfied"
+                            ? "success"
+                            : f.status === "gap"
+                              ? "danger"
+                              : "neutral"
+                        }
+                        variant="tint"
+                        dot={false}
+                      >
+                        {f.status === "satisfied" ? "evidenced" : f.status}
+                      </StatusChip>
+                      <span className="font-mono text-[12px] text-foreground-secondary">
+                        {f.probe_id}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-sm text-foreground">{f.summary}</p>
+                    {f.detail ? (
+                      <pre className="mt-2 overflow-x-auto rounded-md bg-muted p-2 font-mono text-[12px] text-foreground-secondary">
+                        {JSON.stringify(f.detail, null, 2)}
+                      </pre>
+                    ) : null}
+                    <p className="mt-1.5 text-[12.5px] text-foreground-secondary">
+                      measured {relativeTime(f.measured_at)}
+                    </p>
+                  </div>
+                ))}
+                {view.findings.length === 0 ? (
+                  <p className="text-sm text-foreground-secondary">
+                    {view.note || "This product cannot evidence this control."}
+                  </p>
+                ) : null}
+              </div>
+            </>
+          ) : null}
+        </SheetContent>
+      </Sheet>
+    </div>
+  );
+}
+
+/** The control row's action cell: the one thing that moves this control.
+ *  Gap → Fix (or the honest "no in-console fix"); evidenced → View;
+ *  outside evidence → record it in Report packs; unchecked → nothing. */
+function ControlAction({
+  control,
+  canEdit,
+  onView,
+}: {
+  control: ComplianceControl;
+  canEdit: boolean;
+  onView: (c: ComplianceControl) => void;
+}) {
+  const probe = gapProbe(control);
+  const target = probe ? PROBE_FIX_MAP[probe] : undefined;
+  if (control.status === "gap") {
+    if (canEdit && target)
+      return (
+        <InfoTooltip text={`Opens ${target.label} where this gap is closed.`}>
+          <Link to={target.to} className={buttonVariants({ size: "sm" })}>
+            Fix
+          </Link>
+        </InfoTooltip>
+      );
+    return (
+      <span className="text-[13px] text-foreground-secondary">
+        {canEdit ? "No in-console fix" : "Record outside"}
+      </span>
+    );
+  }
+  if (control.status === "satisfied")
+    return (
+      <button
+        type="button"
+        className={buttonVariants({ variant: "ghost", size: "sm" })}
+        onClick={() => onView(control)}
+      >
+        View
+      </button>
+    );
+  if (control.status === "manual")
+    return (
+      <div className="flex items-center gap-2">
+        <span className="text-[13px] text-foreground-secondary">
+          Record outside
+        </span>
+        <Link
+          to="/report-packs"
+          className="text-[13px] font-medium text-foreground hover:underline"
+        >
+          Report packs →
+        </Link>
+      </div>
+    );
+  return null;
+}
+
+/** The phone card row: the status badge on its own line, then control, then
+ *  evidence as the muted third line (the spec's build rule -- evidence is
+ *  demoted, not dropped). */
+function ControlRowCard({
+  control: c,
+  canEdit,
+  onView,
+}: {
+  control: ComplianceControl;
+  canEdit: boolean;
+  onView: (c: ComplianceControl) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5 py-1">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0 truncate text-sm font-medium text-foreground">
+          {c.title}
+        </div>
+        {c.status === "satisfied" ? (
+          <button
+            type="button"
+            className={buttonVariants({ variant: "ghost", size: "sm" })}
+            onClick={() => onView(c)}
+          >
+            View
+          </button>
+        ) : null}
+      </div>
+      <div className="text-[12.5px] text-foreground-secondary">
+        {c.ref} · {c.requirement}
+      </div>
+      {c.findings[0] ? (
+        <div className="text-[13px] text-foreground-secondary">
+          {c.findings[0].summary}
+        </div>
+      ) : c.note ? (
+        <div className="text-[13px] text-foreground-secondary">{c.note}</div>
+      ) : null}
+      <ControlAction control={c} canEdit={canEdit} onView={onView} />
+    </div>
+  );
+}
+
+/* --- What to fix ----------------------------------------------------------- */
+
+/**
+ * The remediation list, grouped by the thing that needs fixing.
+ *
+ * One weakness fails controls under several frameworks at once. Listing it
+ * per control would read as several problems and hide that one afternoon's
+ * work clears all of them -- so the row is the fix, and the controls are
+ * what it buys.
+ */
+function Remediation({
+  gaps,
+  loading,
+}: {
+  gaps: ComplianceGap[];
+  loading: boolean;
+}) {
+  if (loading && gaps.length === 0) return null;
+
+  return (
+    <section className="rounded-lg border border-border bg-card shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
+        <h3 className="text-base font-semibold tracking-tight text-foreground">
+          What to fix
+        </h3>
+        {gaps.length > 0 ? (
+          <a
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+            href="/api/v1/compliance/gaps/export.csv"
+          >
+            Export CSV
+          </a>
+        ) : null}
+      </div>
+      {gaps.length === 0 ? (
+        <EmptyState
+          title="Nothing is failing."
+          hint="Controls marked “not verifiable here” still need evidence from outside this product."
+        />
+      ) : (
+        <div className="max-w-full overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="bg-head">
+                <th
+                  scope="col"
+                  className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary"
+                >
+                  Severity
+                </th>
+                <th
+                  scope="col"
+                  className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary"
+                >
+                  Finding
+                </th>
+                <th
+                  scope="col"
+                  className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary"
+                >
+                  Unblocks
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {gaps.map((g) => (
+                <tr
+                  key={g.probe_id}
+                  className="h-[54px] border-b border-border/60 last:border-0"
+                >
+                  <td className="px-3 align-middle">
+                    <SeverityChip level={g.severity} />
+                  </td>
+                  <td className="px-3 align-middle">
+                    {sentence(g.summary)}
+                    <div className="text-[12.5px] text-foreground-secondary">
+                      Check: {humanize(g.probe_id).toLowerCase()}
+                    </div>
+                  </td>
+                  <td className="px-3 align-middle">
+                    {g.controls.length} control
+                    {g.controls.length === 1 ? "" : "s"}
+                    <div className="text-[12.5px] text-foreground-secondary">
+                      {g.controls
+                        .map((c) => `${c.framework} ${c.ref}`)
+                        .join(" · ")}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/* --- Recorded history ------------------------------------------------------ */
+
+/**
+ * The point-in-time archive.
+ *
+ * The page above answers "how are we doing now". The question a regulator
+ * actually asks is "how were you doing on 12 March", and that cannot be
+ * recomputed: by April the events have rolled off and the devices have been
+ * rebuilt. Each row is a stored evaluation, filed once a day and never
+ * edited. Shown as a list rather than a chart on purpose: a line going up is
+ * a picture somebody puts on a slide; a dated row with a count beside it is
+ * a record somebody can be asked to produce.
+ */
+function History({
+  rows,
+  onUnauthenticated,
+}: {
+  rows: ComplianceSnapshotRow[];
+  onUnauthenticated: () => void;
+}) {
+  const [expanded, setExpanded] = useState<string | null>(null);
+
+  return (
+    <section className="rounded-lg border border-border bg-card shadow-sm">
+      <div className="border-b border-border px-5 py-3.5">
+        <h3 className="text-base font-semibold tracking-tight text-foreground">
+          Recorded history
+        </h3>
+        <p className="text-[13px] text-foreground-secondary">
+          One evaluation stored per day, append-only. This is what answers
+          "how were you doing on the 12th" — a question the live page
+          cannot, because the evidence behind it has its own retention.
+        </p>
+      </div>
+      {rows.length === 0 ? (
+        <EmptyState
+          title="Nothing recorded yet."
+          hint="One snapshot is filed automatically each day; “Take today's snapshot” in the Export menu files one now."
+        />
+      ) : (
+        <div className="max-w-full overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="bg-head">
+                <th
+                  scope="col"
+                  className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary"
+                >
+                  Date
+                </th>
+                <th
+                  scope="col"
+                  className="h-[42px] px-3 text-right text-xs font-semibold text-foreground-secondary"
+                >
+                  Evidenced
+                </th>
+                <th
+                  scope="col"
+                  className="h-[42px] px-3 text-right text-xs font-semibold text-foreground-secondary"
+                >
+                  Gaps
+                </th>
+                <th
+                  scope="col"
+                  className="h-[42px] px-3 text-right text-xs font-semibold text-foreground-secondary"
+                >
+                  Not verifiable
+                </th>
+                <th
+                  scope="col"
+                  className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary"
+                >
+                  Recorded
+                </th>
+                <th
+                  scope="col"
+                  className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary"
+                >
+                  <span className="sr-only">Detail</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((s) => {
+                const date = s.taken_on.slice(0, 10);
+                const open = expanded === date;
+                return (
+                  <HistoryRow
+                    key={s.id}
+                    row={s}
+                    date={date}
+                    open={open}
+                    onToggle={() => setExpanded(open ? null : date)}
+                    onUnauthenticated={onUnauthenticated}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function HistoryRow({
+  row: s,
+  date,
+  open,
+  onToggle,
+  onUnauthenticated,
+}: {
+  row: ComplianceSnapshotRow;
+  date: string;
+  open: boolean;
+  onToggle: () => void;
+  onUnauthenticated: () => void;
+}) {
+  return (
+    <>
+      <tr
+        className={
+          "border-b border-border/60 transition-colors last:border-0 " +
+          (open
+            ? "bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))] shadow-[inset_3px_0_0_0_var(--primary)]"
+            : "hover:bg-muted/40")
+        }
+      >
+        <td className="px-3 py-2.5 font-medium tabular-nums">{date}</td>
+        <td className="px-3 py-2.5 text-right tabular-nums">
+          {s.controls_satisfied} / {s.controls_total}
+        </td>
+        <td className="px-3 py-2.5 text-right tabular-nums">
+          {s.controls_gaps}
+        </td>
+        <td className="px-3 py-2.5 text-right tabular-nums">
+          {s.controls_manual}
+        </td>
+        <td className="px-3 py-2.5 text-foreground-secondary">
+          {s.created_by ? "by hand" : "scheduled"}
+        </td>
+        <td className="px-3 py-2.5">
+          <button
+            type="button"
+            className={buttonVariants({ variant: "ghost", size: "sm" })}
+            aria-expanded={open}
+            aria-controls={`snapshot-${date}`}
+            onClick={onToggle}
+          >
+            {open ? "Hide" : "View"}
+          </button>
+        </td>
+      </tr>
+      {open ? (
+        <tr id={`snapshot-${date}`}>
+          <td
+            colSpan={6}
+            className="bg-[color-mix(in_srgb,var(--primary)_4%,var(--card))] px-5 py-3 shadow-[inset_3px_0_0_0_var(--primary)]"
+          >
+            <SnapshotDetail date={date} onUnauthenticated={onUnauthenticated} />
+          </td>
+        </tr>
+      ) : null}
     </>
   );
 }
 
 /**
- * One framework's controls, evidenced or not.
- *
- * Its own local `open` state -- not shared across cards the way an earlier
- * version of this page had it -- so expanding one control's evidence in one
- * framework's card never collapses whatever was open in another's, and the
- * same component works unmodified inside a historical snapshot, where two
- * copies of the same framework (live and archived) can legitimately be on
- * screen with different controls expanded in each.
+ * What this date's evaluation actually found, loaded only when the row is
+ * opened -- fetching all ninety days' full documents up front for a list
+ * that only ever shows their aggregate counts would be ninety framework
+ * evaluations nobody asked to see yet.
  */
-function FrameworkCard({ fw }: { fw: ComplianceFramework }) {
-  const [open, setOpen] = useState<string | null>(null);
+function SnapshotDetail({
+  date,
+  onUnauthenticated,
+}: {
+  date: string;
+  onUnauthenticated: () => void;
+}) {
+  const detail = useAsync(() => api.complianceSnapshot(date), [date], {
+    onUnauthenticated,
+  });
 
+  if (detail.loading && !detail.data)
+    return (
+      <div className="py-2 text-[13px] text-foreground-secondary">Loading…</div>
+    );
+  if (detail.error)
+    return (
+      <div className="py-2 text-[13px] text-foreground">{detail.error}</div>
+    );
+
+  const frameworks = detail.data?.document.frameworks ?? [];
   return (
-    <div className="card" style={{ marginBottom: 20 }}>
-      <h2 className="card-title">{fw.name}</h2>
-      <p className="tile-note" style={{ marginTop: -6 }}>
-        {fw.authority} · {fw.summary.satisfied} of {fw.summary.total} controls
-        evidenced
-        {fw.summary.manual > 0
-          ? ` · ${fw.summary.manual} not verifiable here`
-          : ""}
-        {fw.summary.gaps > 0 ? ` · ${fw.summary.gaps} gaps` : ""}
-      </p>
-
-      <div className="max-w-full overflow-x-auto">
-        <table>
-          <thead>
-            <tr>
-              <th>Reference</th>
-              <th>Control</th>
-              <th>Status</th>
-              <th>Evidence</th>
-            </tr>
-          </thead>
-          <tbody>
-            {fw.controls.map((c) => {
-              const key = `${fw.id}:${c.ref}`;
-              return (
-                <tr key={key}>
-                  <td className="path">{c.ref}</td>
-                  <td>
-                    {c.title}
-                    <div className="tile-note" style={{ margin: 0 }}>
-                      {c.requirement}
-                    </div>
-                  </td>
-                  <td>
-                    <StatusBadge status={c.status} />
-                  </td>
-                  <td>
-                    <Evidence
-                      control={c}
-                      expanded={open === key}
-                      onToggle={() => setOpen(open === key ? null : key)}
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+    <div className="flex flex-col gap-3">
+      {frameworks.map((fw) => (
+        <div key={fw.id} className="rounded-lg border border-border bg-card p-4">
+          <div className="text-sm font-semibold text-foreground">{fw.name}</div>
+          <div className="text-[13px] text-foreground-secondary">
+            {fw.summary.satisfied} of {fw.summary.total} controls evidenced
+            {fw.summary.gaps > 0 ? ` · ${fw.summary.gaps} gaps` : ""}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
 
-/**
- * The headline, as a fraction rather than a score.
- *
- * "Evidenced" and "not verifiable here" are kept apart on purpose. Adding them
- * together would produce a bigger, friendlier number that means nothing: the
- * second group is precisely the set of controls this product has no opinion on.
- */
-function Totals({ totals }: { totals: ComplianceSummary }) {
-  return (
-    <div className="tile-row">
-      <StatTile
-        label="Evidenced"
-        value={`${totals.satisfied} / ${totals.total}`}
-        note="checked against live data"
-      />
-      <StatTile
-        label="Gaps"
-        value={totals.gaps}
-        note={
-          totals.gaps === 0 ? "nothing failing" : "listed below, worst first"
-        }
-        attention={totals.gaps > 0}
-      />
-      <StatTile
-        label="Not verifiable here"
-        value={totals.manual}
-        note="needs evidence from outside this product"
-      />
-      <StatTile
-        label="Could not check"
-        value={totals.unknown}
-        note={
-          totals.unknown === 0 ? "every check ran" : "a probe failed to run"
-        }
-        attention={totals.unknown > 0}
-      />
-    </div>
-  );
-}
+/* --- Retention ------------------------------------------------------------- */
 
 /**
- * How long this product keeps the tenant's data, and the controls for changing
- * it.
+ * How long this product keeps the tenant's data, and the controls for
+ * changing it.
  *
- * On the compliance page rather than a settings page, because "what does your
- * vendor hold and for how long" is a question an auditor asks in the same
- * sitting as the rest of this. It is also the one page where a reader is
- * primed to notice what is missing, which is why the classes the sweep does
- * *not* touch are listed beside the ones it does rather than left to a doc.
+ * On the compliance page rather than a settings page, because "what does
+ * your vendor hold and for how long" is a question an auditor asks in the
+ * same sitting as the rest of this. It is also the one page where a reader
+ * is primed to notice what is missing, which is why the classes the sweep
+ * does *not* touch are listed beside the ones it does rather than left to a
+ * doc.
  */
 function Retention({
   data,
@@ -355,8 +1353,8 @@ function Retention({
   const gated = gate.data?.settings["retention.change"] === "two_person";
 
   // Reset the form whenever the server's answer changes, so a save that the
-  // server adjusted -- the evidence window clamped to a shortened event window
-  // -- shows what was actually stored rather than what was typed.
+  // server adjusted -- the evidence window clamped to a shortened event
+  // window -- shows what was actually stored rather than what was typed.
   useEffect(() => {
     if (!data) return;
     setDraft({
@@ -397,8 +1395,8 @@ function Retention({
     setSaving(true);
     setNote(undefined);
     try {
-      // Only what changed. Sending all three would overwrite a window somebody
-      // else altered between this page loading and this click.
+      // Only what changed. Sending all three would overwrite a window
+      // somebody else altered between this page loading and this click.
       const body: Record<string, number> & { reason?: string } = {};
       for (const f of changed) body[f.key] = Number(draft[f.key]);
       if (gated) body.reason = reason.trim();
@@ -427,117 +1425,162 @@ function Retention({
   };
 
   return (
-    <div className="card" style={{ marginBottom: 20 }}>
-      <h2 className="card-title">Retention</h2>
-      <p className="tile-note" style={{ marginTop: -6 }}>
-        {data.retention.is_default
-          ? "These are the shipped defaults; nothing has been configured for this tenant."
-          : `Configured ${data.retention.updated_at ? relativeTime(data.retention.updated_at) : "for this tenant"}` +
-            `${data.retention.updated_by_email ? ` by ${data.retention.updated_by_email}` : ""}.`}{" "}
-        Deletion runs every six hours, in batches, and each pass that deletes
-        anything is written to the audit log. Every kind of data and its plan
-        limit: <Link to="/settings/retention">Settings › Data retention</Link>.
-      </p>
-      {capNote(data) ? <Notice tone="warning">{capNote(data)}</Notice> : null}
-
-      <div className="max-w-full overflow-x-auto">
-        <table>
-          <thead>
-            <tr>
-              <th>Class</th>
-              <th>Kept for</th>
-              <th>What it covers</th>
-            </tr>
-          </thead>
-          <tbody>
-            {fields.map((f) => (
-              <tr key={f.key}>
-                <td>{f.label}</td>
-                <td>
-                  {canEdit ? (
-                    <>
-                      <Input
-                        type="number"
-                        min={f.min}
-                        max={data.limits.max_days}
-                        value={draft[f.key] ?? ""}
-                        onChange={(e) =>
-                          setDraft({ ...draft, [f.key]: e.target.value })
-                        }
-                        style={{ width: 90 }}
-                        aria-label={`${f.label} retention in days`}
-                      />{" "}
-                      days
-                      <div className="tile-note" style={{ margin: 0 }}>
-                        no less than {f.min}
-                      </div>
-                    </>
-                  ) : (
-                    `${data.retention[f.key]} days`
-                  )}
-                </td>
-                <td className="tile-note">{f.note}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {canEdit && gated ? (
-        <div className="field">
-          <label htmlFor="retention-reason">
-            Reason for the change (a second person approves it)
-          </label>
-          <Input
-            id="retention-reason"
-            value={reason}
-            maxLength={500}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder="Why these windows are changing"
-          />
-          {changed.length > 0 && gatedReasonProblem(reason) ? (
-            <div className="tile-note" style={{ margin: "4px 0 0" }}>
-              {gatedReasonProblem(reason)}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {canEdit ? (
-        <p>
-          <button
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-            onClick={save}
-            disabled={
-              saving ||
-              changed.length === 0 ||
-              (gated && gatedReasonProblem(reason) !== undefined)
-            }
+    <section className="rounded-lg border border-border bg-card shadow-sm">
+      <div className="border-b border-border px-5 py-3.5">
+        <h3 className="text-base font-semibold tracking-tight text-foreground">
+          Retention
+        </h3>
+        <p className="text-[13px] text-foreground-secondary">
+          {data.retention.is_default
+            ? "These are the shipped defaults; nothing has been configured for this tenant."
+            : `Configured ${data.retention.updated_at ? relativeTime(data.retention.updated_at) : "for this tenant"}` +
+              `${data.retention.updated_by_email ? ` by ${data.retention.updated_by_email}` : ""}.`}{" "}
+          Deletion runs every six hours, in batches, and each pass that
+          deletes anything is written to the audit log. Every kind of data
+          and its plan limit:{" "}
+          <Link
+            to="/settings/retention"
+            className="font-medium text-foreground hover:underline"
           >
-            {saving ? "Saving…" : gated ? "Send for approval" : "Save"}
-          </button>{" "}
-          <span className="tile-note">
-            Shortening a window deletes data on the next sweep and cannot be
-            undone.
-          </span>
+            Settings › Data retention
+          </Link>
+          .
         </p>
-      ) : null}
+      </div>
+      <div className="flex flex-col gap-4 p-5">
+        {capNote(data) ? (
+          <Notice tone="warning">{capNote(data)}</Notice>
+        ) : null}
 
-      {note ? (
-        <Notice
-          tone={/^(Saved|Sent for approval)/.test(note) ? "success" : undefined}
-        >
-          {note}
-        </Notice>
-      ) : null}
+        <div className="max-w-full overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="bg-head">
+                <th
+                  scope="col"
+                  className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary"
+                >
+                  Class
+                </th>
+                <th
+                  scope="col"
+                  className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary"
+                >
+                  Kept for
+                </th>
+                <th
+                  scope="col"
+                  className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary"
+                >
+                  What it covers
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {fields.map((f) => (
+                <tr
+                  key={f.key}
+                  className="h-[54px] border-b border-border/60 last:border-0"
+                >
+                  <td className="px-3 align-middle">{f.label}</td>
+                  <td className="px-3 align-middle">
+                    {canEdit ? (
+                      <div className="flex items-center gap-2">
+                        <Input
+                          type="number"
+                          min={f.min}
+                          max={data.limits.max_days}
+                          value={draft[f.key] ?? ""}
+                          onChange={(e) =>
+                            setDraft({ ...draft, [f.key]: e.target.value })
+                          }
+                          className="w-24"
+                          aria-label={`${f.label} retention in days`}
+                        />
+                        <span className="text-[13px] text-foreground-secondary">
+                          days · no less than {f.min}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="tabular-nums">
+                        {data.retention[f.key]} days
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 align-middle text-foreground-secondary">
+                    {f.note}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
-      <p className="tile-note">
-        <strong>Not covered by this sweep.</strong>{" "}
-        {data.not_swept.map((n) => `${n.class} — ${n.reason}`).join("; ")}.
-      </p>
-    </div>
+        {canEdit && gated ? (
+          <div>
+            <label
+              htmlFor="retention-reason"
+              className="mb-1.5 block text-[13px] font-medium text-foreground"
+            >
+              Reason for the change (a second person approves it)
+            </label>
+            <Input
+              id="retention-reason"
+              value={reason}
+              maxLength={500}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Why these windows are changing"
+            />
+            {changed.length > 0 && gatedReasonProblem(reason) ? (
+              <p className="mt-1 text-[12.5px] text-foreground-secondary">
+                {gatedReasonProblem(reason)}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {canEdit ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="outline"
+              intent="neutral"
+              size="sm"
+              onClick={save}
+              disabled={
+                saving ||
+                changed.length === 0 ||
+                (gated && gatedReasonProblem(reason) !== undefined)
+              }
+            >
+              {saving ? "Saving…" : gated ? "Send for approval" : "Save"}
+            </Button>
+            <span className="text-[13px] text-foreground-secondary">
+              Shortening a window deletes data on the next sweep and cannot be
+              undone.
+            </span>
+          </div>
+        ) : null}
+
+        {note ? (
+          <Notice
+            tone={/^(Saved|Sent for approval)/.test(note) ? "success" : undefined}
+          >
+            {note}
+          </Notice>
+        ) : null}
+
+        <p className="text-[13px] text-foreground-secondary">
+          <strong className="font-medium text-foreground">
+            Not covered by this sweep.
+          </strong>{" "}
+          {data.not_swept.map((n) => `${n.class} — ${n.reason}`).join("; ")}.
+        </p>
+      </div>
+    </section>
   );
 }
+
+/* --- Data subject requests ------------------------------------------------- */
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -553,8 +1596,8 @@ const clockToMinutes = (clock: string) => {
  * A data-subject access request: find and download everything this
  * tenant's database holds about one person, by email, and -- the harder
  * half -- erase it. Admin-only on the server for both actions, so this
- * card only renders for an admin in the first place rather than showing a
- * form that would just 403.
+ * card only renders for someone who can edit in the first place rather than
+ * showing a form that would just 403.
  */
 function DataSubjectRequests() {
   const [identifier, setIdentifier] = useState("");
@@ -659,203 +1702,215 @@ function DataSubjectRequests() {
     : false;
 
   return (
-    <div className="card" style={{ marginBottom: 20 }}>
-      <h2 className="card-title">Data subject requests</h2>
-      <p className="tile-note" style={{ marginTop: -6 }}>
-        Find everything this tenant's database holds about one person, by email
-        — for an access, portability, or erasure request. Every search and every
-        erasure is itself recorded in the audit log.
-      </p>
+    <section className="rounded-lg border border-border bg-card shadow-sm">
+      <div className="border-b border-border px-5 py-3.5">
+        <h3 className="text-base font-semibold tracking-tight text-foreground">
+          Data subject requests
+        </h3>
+        <p className="text-[13px] text-foreground-secondary">
+          Find everything this tenant's database holds about one person, by
+          email — for an access, portability, or erasure request. Every
+          search and every erasure is itself recorded in the audit log.
+        </p>
+      </div>
+      <div className="flex flex-col gap-4 p-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="email"
+            placeholder="employee@bank.example"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && search()}
+            className="w-72"
+            aria-label="Email address to search for"
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={search}
+            disabled={loading || !identifier.trim()}
+          >
+            {loading ? "Searching…" : "Search"}
+          </Button>
+        </div>
 
-      <p
-        style={{
-          display: "flex",
-          gap: 8,
-          alignItems: "center",
-          flexWrap: "wrap",
-        }}
-      >
-        <Input
-          type="email"
-          placeholder="employee@bank.example"
-          value={identifier}
-          onChange={(e) => setIdentifier(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && search()}
-          style={{ minWidth: 280 }}
-          aria-label="Email address to search for"
-        />
-        <button
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-          onClick={search}
-          disabled={loading || !identifier.trim()}
-        >
-          {loading ? "Searching…" : "Search"}
-        </button>
-      </p>
+        {error ? <Notice>{error}</Notice> : null}
 
-      {error ? <Notice>{error}</Notice> : null}
+        {erasure?.erased.withheld ? (
+          <Notice tone="warning">
+            {LEGAL_HOLD_ERASURE_KEPT}{" "}
+            {erasureKeptSummary(erasure.erased.withheld)} The request is
+            recorded beside the audit log.
+          </Notice>
+        ) : erasure ? (
+          <Notice tone="success">
+            Erased {erasure.identifier}: {erasure.erased.events} event(s),{" "}
+            {erasure.erased.incidents} incident(s),{" "}
+            {erasure.erased.incident_notes} note(s),{" "}
+            {erasure.erased.approval_requests} approval request(s)
+            {erasure.erased.exception_grants !== undefined
+              ? `, ${erasure.erased.exception_grants} exception grant(s)`
+              : ""}
+            {erasure.erased.false_positive_reports !== undefined
+              ? `, ${erasure.erased.false_positive_reports} false-positive comment(s)`
+              : ""}
+            {erasure.erased.adaptive_escalations !== undefined
+              ? `, ${erasure.erased.adaptive_escalations} stricter-on-repeat block(s)`
+              : ""}
+            {erasure.erased.tamper_reports !== undefined
+              ? `, ${erasure.erased.tamper_reports} tamper report(s)`
+              : ""}
+            . The audit log is not rewritten: the erasure is recorded beside
+            it, so its hash chain still verifies.
+          </Notice>
+        ) : null}
 
-      {erasure?.erased.withheld ? (
-        <Notice tone="warning">
-          {LEGAL_HOLD_ERASURE_KEPT}{" "}
-          {erasureKeptSummary(erasure.erased.withheld)} The request is recorded
-          beside the audit log.
-        </Notice>
-      ) : erasure ? (
-        <Notice tone="success">
-          Erased {erasure.identifier}: {erasure.erased.events} event(s),{" "}
-          {erasure.erased.incidents} incident(s),{" "}
-          {erasure.erased.incident_notes} note(s),{" "}
-          {erasure.erased.approval_requests} approval request(s)
-          {erasure.erased.exception_grants !== undefined
-            ? `, ${erasure.erased.exception_grants} exception grant(s)`
-            : ""}
-          {erasure.erased.false_positive_reports !== undefined
-            ? `, ${erasure.erased.false_positive_reports} false-positive comment(s)`
-            : ""}
-          {erasure.erased.adaptive_escalations !== undefined
-            ? `, ${erasure.erased.adaptive_escalations} stricter-on-repeat block(s)`
-            : ""}
-          {erasure.erased.tamper_reports !== undefined
-            ? `, ${erasure.erased.tamper_reports} tamper report(s)`
-            : ""}
-          . The audit log is not rewritten: the erasure is recorded beside it,
-          so its hash chain still verifies.
-        </Notice>
-      ) : null}
-
-      {result ? (
-        <>
-          <p className="tile-note">{result.coverage_note}</p>
-          {result.truncated && result.truncated.length > 0 ? (
-            <Notice>
-              This export may be incomplete: {result.truncated.join(", ")} hit
-              the page cap and were cut off.
-            </Notice>
-          ) : null}
-
-          <div className="max-w-full overflow-x-auto">
-            <table>
-              <tbody>
-                <tr>
-                  <td>Console account</td>
-                  <td>
-                    {result.account
-                      ? `${result.account.email} (${result.account.role}${result.account.disabled ? ", disabled" : ""})`
-                      : "none — not a console user"}
-                  </td>
-                </tr>
-                {counts.map(([label, n, cut]) => (
-                  <tr key={label}>
-                    <td>{label}</td>
-                    <td className="num">
-                      {n}
-                      {cut ? " (cut off at the page cap)" : ""}
-                    </td>
-                  </tr>
-                ))}
-                {result.erasures && result.erasures.length > 0 ? (
-                  <tr>
-                    <td>Earlier erasures</td>
-                    <td>
-                      {result.erasures
-                        .map((e) =>
-                          e.withheld
-                            ? `${relativeTime(e.erased_at)} (${erasureKeptSummary(e.withheld)})`
-                            : relativeTime(e.erased_at),
-                        )
-                        .join(", ")}
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-
-          <p style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={download}>
-              Download JSON
-            </button>
-            {result.summary ? (
-              <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={downloadSummary}>
-                Download summary
-              </button>
-            ) : null}
-            {!eraseConfirming ? (
-              <button
-                className={buttonVariants({ variant: "destructive", size: "sm" })}
-                onClick={() => setEraseConfirming(true)}
-                disabled={nothingLeftToErase}
-                title={
-                  nothingLeftToErase
-                    ? "Nothing found to erase"
-                    : "Redact this person's identifier out of events, incidents, incident notes, and approval requests"
-                }
-              >
-                Erase this person's data…
-              </button>
-            ) : null}
-          </p>
-
-          {eraseConfirming ? (
-            <div
-              className="card"
-              style={{
-                marginTop: 4,
-                background: "var(--wash)",
-                borderColor: "var(--status-critical)",
-              }}
-            >
-              <Notice tone="error">
-                This redacts <strong>{result.identifier}</strong> out of{" "}
-                {result.events.length} event(s), {result.incidents.length}{" "}
-                incident(s), {result.incident_notes.length} incident note(s),
-                and {result.approval_requests.length} approval request(s) in
-                this tenant. It cannot be undone. The audit log itself is never
-                touched — see the coverage note above. {LEGAL_HOLD_ERASURE}
+        {result ? (
+          <>
+            <p className="text-[13px] text-foreground-secondary">
+              {result.coverage_note}
+            </p>
+            {result.truncated && result.truncated.length > 0 ? (
+              <Notice>
+                This export may be incomplete: {result.truncated.join(", ")}{" "}
+                hit the page cap and were cut off.
               </Notice>
-              <div className="field" style={{ marginTop: 8 }}>
-                <label htmlFor="erase-confirm">
-                  Type <strong>{result.identifier}</strong> to confirm
-                </label>
-                <Input
-                  id="erase-confirm"
-                  value={eraseConfirmText}
-                  onChange={(e) => setEraseConfirmText(e.target.value)}
-                  autoComplete="off"
-                  placeholder={result.identifier}
-                />
-              </div>
-              {eraseError ? <Notice>{eraseError}</Notice> : null}
-              <p style={{ display: "flex", gap: 8, marginBottom: 0 }}>
-                <button
-                  className={buttonVariants({ variant: "destructive", size: "sm" })}
-                  onClick={confirmErase}
-                  disabled={
-                    erasing || eraseConfirmText.trim() !== result.identifier
+            ) : null}
+
+            <div className="max-w-full overflow-x-auto">
+              <table className="w-full border-collapse text-sm">
+                <tbody>
+                  <tr className="border-b border-border/60">
+                    <td className="px-3 py-2.5 text-foreground-secondary">
+                      Console account
+                    </td>
+                    <td className="px-3 py-2.5">
+                      {result.account
+                        ? `${result.account.email} (${result.account.role}${result.account.disabled ? ", disabled" : ""})`
+                        : "none — not a console user"}
+                    </td>
+                  </tr>
+                  {counts.map(([label, n, cut]) => (
+                    <tr
+                      key={label}
+                      className="border-b border-border/60 last:border-0"
+                    >
+                      <td className="px-3 py-2 text-foreground-secondary">
+                        {label}
+                      </td>
+                      <td className="px-3 py-2 tabular-nums">
+                        {n}
+                        {cut ? " (cut off at the page cap)" : ""}
+                      </td>
+                    </tr>
+                  ))}
+                  {result.erasures && result.erasures.length > 0 ? (
+                    <tr>
+                      <td className="px-3 py-2 text-foreground-secondary">
+                        Earlier erasures
+                      </td>
+                      <td className="px-3 py-2">
+                        {result.erasures
+                          .map((e) =>
+                            e.withheld
+                              ? `${relativeTime(e.erased_at)} (${erasureKeptSummary(e.withheld)})`
+                              : relativeTime(e.erased_at),
+                          )
+                          .join(", ")}
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={download}>
+                Download JSON
+              </Button>
+              {result.summary ? (
+                <Button variant="outline" size="sm" onClick={downloadSummary}>
+                  Download summary
+                </Button>
+              ) : null}
+              {!eraseConfirming ? (
+                <Button
+                  variant="destructive-outline"
+                  size="sm"
+                  onClick={() => setEraseConfirming(true)}
+                  disabled={nothingLeftToErase}
+                  title={
+                    nothingLeftToErase
+                      ? "Nothing found to erase"
+                      : "Redact this person's identifier out of events, incidents, incident notes, and approval requests"
                   }
                 >
-                  {erasing ? "Erasing…" : "Erase, permanently"}
-                </button>
-                <button
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                  onClick={() => {
-                    setEraseConfirming(false);
-                    setEraseConfirmText("");
-                    setEraseError(undefined);
-                  }}
-                  disabled={erasing}
-                >
-                  Cancel
-                </button>
-              </p>
+                  Erase this person&rsquo;s data…
+                </Button>
+              ) : null}
             </div>
-          ) : null}
-        </>
-      ) : null}
-    </div>
+
+            {eraseConfirming ? (
+              <div className="rounded-lg border border-tone-danger-dot/40 bg-tone-danger-bg p-4">
+                <Notice tone="error">
+                  This redacts <strong>{result.identifier}</strong> out of{" "}
+                  {result.events.length} event(s), {result.incidents.length}{" "}
+                  incident(s), {result.incident_notes.length} incident
+                  note(s), and {result.approval_requests.length} approval
+                  request(s) in this tenant. It cannot be undone. The audit
+                  log itself is never touched — see the coverage note above.{" "}
+                  {LEGAL_HOLD_ERASURE}
+                </Notice>
+                <div className="mt-2">
+                  <label
+                    htmlFor="erase-confirm"
+                    className="mb-1.5 block text-[13px] font-medium text-foreground"
+                  >
+                    Type <strong>{result.identifier}</strong> to confirm
+                  </label>
+                  <Input
+                    id="erase-confirm"
+                    value={eraseConfirmText}
+                    onChange={(e) => setEraseConfirmText(e.target.value)}
+                    autoComplete="off"
+                    placeholder={result.identifier}
+                  />
+                </div>
+                {eraseError ? <Notice>{eraseError}</Notice> : null}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={confirmErase}
+                    disabled={
+                      erasing || eraseConfirmText.trim() !== result.identifier
+                    }
+                  >
+                    {erasing ? "Erasing…" : "Erase, permanently"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setEraseConfirming(false);
+                      setEraseConfirmText("");
+                      setEraseError(undefined);
+                    }}
+                    disabled={erasing}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    </section>
   );
 }
+
+/* --- Working hours --------------------------------------------------------- */
 
 /**
  * What the risk scorer's off-hours factor is evaluated against
@@ -927,109 +1982,130 @@ function WorkingHoursCard({
   };
 
   return (
-    <div className="card" style={{ marginBottom: 20 }}>
-      <h2 className="card-title">Working hours</h2>
-      <p className="tile-note" style={{ marginTop: -6 }}>
-        Risk scoring weighs a restricted action outside this window more heavily
-        than the same action during it — a copy to a USB stick at 03:00 on a
-        Sunday is not the same event as the identical one at 11:00 on a Tuesday.
-        Every tenant starts on the shipped default (09:00–19:00, Monday–Friday,
-        India time) until this is changed.
-      </p>
-
-      {canEdit ? (
-        <>
-          <div className="inline-form">
-            <div className="field" style={{ margin: 0 }}>
-              <label htmlFor="wh-start">Start</label>
-              <Input
-                id="wh-start"
-                type="time"
-                value={draft.start}
-                onChange={(e) => setDraft({ ...draft, start: e.target.value })}
-              />
-            </div>
-            <div className="field" style={{ margin: 0 }}>
-              <label htmlFor="wh-end">End</label>
-              <Input
-                id="wh-end"
-                type="time"
-                value={draft.end}
-                onChange={(e) => setDraft({ ...draft, end: e.target.value })}
-              />
-            </div>
-            <div className="field" style={{ margin: 0 }}>
-              <label htmlFor="wh-tz">Timezone</label>
-              <Input
-                id="wh-tz"
-                placeholder="Asia/Kolkata"
-                value={draft.timezone}
-                onChange={(e) =>
-                  setDraft({ ...draft, timezone: e.target.value })
-                }
-                style={{ width: 160 }}
-              />
-            </div>
-          </div>
-
-          <div style={{ marginTop: 10 }}>
-            {WEEKDAYS.map((label, bit) => {
-              const on = (draft.days & (1 << bit)) !== 0;
-              return (
-                <label
-                  key={label}
-                  style={{
-                    marginRight: 14,
-                    fontSize: "0.9em",
-                    userSelect: "none",
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={on}
-                    onChange={() => toggleDay(bit)}
-                    style={{ marginRight: 4 }}
-                  />
-                  {label}
-                </label>
-              );
-            })}
-          </div>
-
-          <p style={{ marginBottom: 0 }}>
-            <button
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-              onClick={save}
-              // A week with no day ticked is refused by the server: it would
-              // score every event as off-hours.
-              disabled={saving || !changed || draft.days === 0}
-              title={
-                draft.days === 0 ? "Choose at least one working day" : undefined
-              }
-              style={{ marginTop: 12 }}
-            >
-              {saving ? "Saving…" : "Save"}
-            </button>
-          </p>
-        </>
-      ) : (
-        <p className="tile-note">
-          {minutesToClock(data.start_minute)}–{minutesToClock(data.end_minute)},{" "}
-          {WEEKDAYS.filter((_, bit) => data.days & (1 << bit)).join("/")},{" "}
-          {data.timezone}. Changing this requires an admin role.
+    <section className="rounded-lg border border-border bg-card shadow-sm">
+      <div className="border-b border-border px-5 py-3.5">
+        <h3 className="text-base font-semibold tracking-tight text-foreground">
+          Working hours
+        </h3>
+        <p className="text-[13px] text-foreground-secondary">
+          Risk scoring weighs a restricted action outside this window more
+          heavily than the same action during it — a copy to a USB stick at
+          03:00 on a Sunday is not the same event as the identical one at
+          11:00 on a Tuesday. Every tenant starts on the shipped default
+          (09:00–19:00, Monday–Friday, India time) until this is changed.
         </p>
-      )}
+      </div>
+      <div className="flex flex-col gap-4 p-5">
+        {canEdit ? (
+          <>
+            <div className="flex flex-wrap items-end gap-4">
+              <div>
+                <label
+                  htmlFor="wh-start"
+                  className="mb-1.5 block text-[13px] font-medium text-foreground"
+                >
+                  Start
+                </label>
+                <Input
+                  id="wh-start"
+                  type="time"
+                  value={draft.start}
+                  onChange={(e) => setDraft({ ...draft, start: e.target.value })}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="wh-end"
+                  className="mb-1.5 block text-[13px] font-medium text-foreground"
+                >
+                  End
+                </label>
+                <Input
+                  id="wh-end"
+                  type="time"
+                  value={draft.end}
+                  onChange={(e) => setDraft({ ...draft, end: e.target.value })}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="wh-tz"
+                  className="mb-1.5 block text-[13px] font-medium text-foreground"
+                >
+                  Timezone
+                </label>
+                <Input
+                  id="wh-tz"
+                  placeholder="Asia/Kolkata"
+                  value={draft.timezone}
+                  onChange={(e) =>
+                    setDraft({ ...draft, timezone: e.target.value })
+                  }
+                  className="w-40"
+                />
+              </div>
+            </div>
 
-      {note ? (
-        <Notice
-          tone={/^(Saved|Sent for approval)/.test(note) ? "success" : undefined}
-        >
-          {note}
-        </Notice>
-      ) : null}
-    </div>
+            <div className="flex flex-wrap gap-3">
+              {WEEKDAYS.map((label, bit) => {
+                const on = (draft.days & (1 << bit)) !== 0;
+                return (
+                  <label
+                    key={label}
+                    className="flex cursor-default items-center gap-1.5 text-[13px] text-foreground select-none"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() => toggleDay(bit)}
+                    />
+                    {label}
+                  </label>
+                );
+              })}
+            </div>
+
+            <div>
+              <Button
+                variant="outline"
+                intent="neutral"
+                size="sm"
+                onClick={save}
+                // A week with no day ticked is refused by the server: it
+                // would score every event as off-hours.
+                disabled={saving || !changed || draft.days === 0}
+                title={
+                  draft.days === 0
+                    ? "Choose at least one working day"
+                    : undefined
+                }
+              >
+                {saving ? "Saving…" : "Save"}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <p className="text-[13px] text-foreground-secondary">
+            {minutesToClock(data.start_minute)}–
+            {minutesToClock(data.end_minute)},{" "}
+            {WEEKDAYS.filter((_, bit) => data.days & (1 << bit)).join("/")},{" "}
+            {data.timezone}. Changing this requires an admin role.
+          </p>
+        )}
+
+        {note ? (
+          <Notice
+            tone={/^(Saved|Sent for approval)/.test(note) ? "success" : undefined}
+          >
+            {note}
+          </Notice>
+        ) : null}
+      </div>
+    </section>
   );
 }
+
+/* --- Privileged users ------------------------------------------------------ */
 
 /**
  * What the risk scorer's privileged-actor factor is evaluated against
@@ -1054,8 +2130,8 @@ function PrivilegedUsersCard({
   const [note, setNote] = useState<string | undefined>();
 
   // Reset the form whenever the server's answer changes, the same reason
-  // WorkingHoursCard's form does: show what is actually stored, not what
-  // was typed.
+  // WorkingHoursCard's form does: show what is actually stored, not what was
+  // typed.
   useEffect(() => {
     if (!data) return;
     setDraft(data.identifiers);
@@ -1099,408 +2175,123 @@ function PrivilegedUsersCard({
   };
 
   return (
-    <div className="card" style={{ marginBottom: 20 }}>
-      <h2 className="card-title">Privileged users</h2>
-      <p className="tile-note" style={{ marginTop: -6 }}>
-        Risk scoring adds points when the actor on an event matches one of these
-        identifiers — an executive, an administrator, anyone whose ordinary
-        access already carries more risk if misused. Enter the exact form an
-        endpoint reports (check an event's actor on the{" "}
-        <Link to="/events">Events</Link> page) — an email address, an OS
-        username, and a domain-qualified name count as different identifiers,
-        not variations of one.
-      </p>
-
-      {canEdit ? (
-        <>
-          <div className="inline-form">
-            <div className="field" style={{ margin: 0, flex: 1 }}>
-              <label htmlFor="pu-entry">Add an identifier</label>
-              <Input
-                id="pu-entry"
-                placeholder="jane.doe@bank.example"
-                value={entry}
-                onChange={(e) => setEntry(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addEntry();
-                  }
-                }}
-              />
-            </div>
-            <button
-              type="button"
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-              onClick={addEntry}
-              disabled={!entry.trim()}
-              style={{ alignSelf: "flex-end" }}
-            >
-              Add
-            </button>
-          </div>
-
-          {draft.length > 0 ? (
-            <ul
-              className="chips"
-              style={{ listStyle: "none", margin: "10px 0 0", padding: 0 }}
-            >
-              {draft.map((id) => (
-                <li key={id} className="chip" style={{ cursor: "default" }}>
-                  {id}
-                  <button
-                    type="button"
-                    className="chip-remove"
-                    aria-label={`Remove ${id}`}
-                    onClick={() => removeEntry(id)}
-                  >
-                    ×
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="tile-note" style={{ marginTop: 10 }}>
-              No privileged users configured. Every event scores as an ordinary
-              actor.
-            </p>
-          )}
-
-          <p style={{ marginBottom: 0 }}>
-            <button
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-              onClick={save}
-              disabled={saving || !changed}
-              style={{ marginTop: 12 }}
-            >
-              {saving ? "Saving…" : "Save"}
-            </button>
-          </p>
-        </>
-      ) : (
-        <p className="tile-note">
-          {data.identifiers.length === 0
-            ? "No privileged users configured."
-            : `${data.identifiers.length} identifier${data.identifiers.length === 1 ? "" : "s"} configured.`}{" "}
-          Changing this requires an admin role.
+    <section className="rounded-lg border border-border bg-card shadow-sm">
+      <div className="border-b border-border px-5 py-3.5">
+        <h3 className="text-base font-semibold tracking-tight text-foreground">
+          Privileged users
+        </h3>
+        <p className="text-[13px] text-foreground-secondary">
+          Risk scoring adds points when the actor on an event matches one of
+          these identifiers — an executive, an administrator, anyone whose
+          ordinary access already carries more risk if misused. Enter the
+          exact form an endpoint reports (check an event&rsquo;s actor on the{" "}
+          <Link to="/events" className="font-medium text-foreground hover:underline">
+            Events
+          </Link>{" "}
+          page) — an email address, an OS username, and a domain-qualified
+          name count as different identifiers, not variations of one.
         </p>
-      )}
+      </div>
+      <div className="flex flex-col gap-4 p-5">
+        {canEdit ? (
+          <>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-60 flex-1">
+                <label
+                  htmlFor="pu-entry"
+                  className="mb-1.5 block text-[13px] font-medium text-foreground"
+                >
+                  Add an identifier
+                </label>
+                <Input
+                  id="pu-entry"
+                  placeholder="jane.doe@bank.example"
+                  value={entry}
+                  onChange={(e) => setEntry(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addEntry();
+                    }
+                  }}
+                />
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={addEntry}
+                disabled={!entry.trim()}
+              >
+                Add
+              </Button>
+            </div>
 
-      {note ? (
-        <Notice
-          tone={/^(Saved|Sent for approval)/.test(note) ? "success" : undefined}
-        >
-          {note}
-        </Notice>
-      ) : null}
-    </div>
-  );
-}
+            {draft.length > 0 ? (
+              <ul className="flex flex-wrap gap-2">
+                {draft.map((id) => (
+                  <li
+                    key={id}
+                    className="flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-[13px]"
+                  >
+                    {id}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${id}`}
+                      onClick={() => removeEntry(id)}
+                      className="text-foreground-secondary hover:text-foreground"
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-[13px] text-foreground-secondary">
+                No privileged users configured. Every event scores as an
+                ordinary actor.
+              </p>
+            )}
 
-/**
- * The remediation list, grouped by the thing that needs fixing.
- *
- * One weakness fails controls under several frameworks at once. Listing it per
- * control would read as several problems and hide that one afternoon's work
- * clears all of them — so the row is the fix, and the controls are what it buys.
- */
-function Remediation({
-  gaps,
-  loading,
-}: {
-  gaps: ComplianceGap[];
-  loading: boolean;
-}) {
-  if (loading && gaps.length === 0) return null;
+            <div>
+              <Button
+                variant="outline"
+                intent="neutral"
+                size="sm"
+                onClick={save}
+                disabled={saving || !changed}
+              >
+                {saving ? "Saving…" : "Save"}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <p className="text-[13px] text-foreground-secondary">
+            {data.identifiers.length === 0
+              ? "No privileged users configured."
+              : `${data.identifiers.length} identifier${data.identifiers.length === 1 ? "" : "s"} configured.`}{" "}
+            Changing this requires an admin role.
+          </p>
+        )}
 
-  return (
-    <div className="card" style={{ marginBottom: 20 }}>
-      <div className="flow-chart-head">
-        <h2 className="card-title">What to fix</h2>
-        {gaps.length > 0 ? (
-          <a
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-            href="/api/v1/compliance/gaps/export.csv"
+        {note ? (
+          <Notice
+            tone={/^(Saved|Sent for approval)/.test(note) ? "success" : undefined}
           >
-            Export CSV
-          </a>
+            {note}
+          </Notice>
         ) : null}
       </div>
-      {gaps.length === 0 ? (
-        <EmptyState>
-          Nothing is failing. Controls marked "not verifiable here" still need
-          evidence from outside this product.
-        </EmptyState>
-      ) : (
-        <div className="max-w-full overflow-x-auto">
-          <table>
-            <thead>
-              <tr>
-                <th>Severity</th>
-                <th>Finding</th>
-                <th>Unblocks</th>
-              </tr>
-            </thead>
-            <tbody>
-              {gaps.map((g) => (
-                <tr key={g.probe_id}>
-                  <td>
-                    <Badge className="badge" data-tone={severityTone(g.severity)}>
-                      <span className="badge-dot" aria-hidden="true" />
-                      {g.severity}
-                    </Badge>
-                  </td>
-                  <td>
-                    {sentence(g.summary)}
-                    <div className="tile-note" style={{ margin: 0 }}>
-                      Check: {humanize(g.probe_id).toLowerCase()}
-                    </div>
-                  </td>
-                  <td>
-                    {g.controls.length} control
-                    {g.controls.length === 1 ? "" : "s"}
-                    <div className="tile-note" style={{ margin: 0 }}>
-                      {g.controls
-                        .map((c) => `${c.framework} ${c.ref}`)
-                        .join(" · ")}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
+    </section>
   );
 }
+
+/* --- capNote --------------------------------------------------------------- */
 
 /**
- * Evidence for one control.
- *
- * Shown for passing controls as well as failing ones. Answering "why do you
- * believe this" only for the failures would make the green rows the ones nobody
- * could check, which is the wrong way round for a page an auditor reads.
- */
-function Evidence({
-  control,
-  expanded,
-  onToggle,
-}: {
-  control: ComplianceControl;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
-  if (control.findings.length === 0) {
-    return (
-      <div className="tile-note" style={{ margin: 0 }}>
-        {control.note || "This product cannot evidence this control."}
-      </div>
-    );
-  }
-
-  return (
-    <>
-      <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={onToggle}>
-        {expanded
-          ? "Hide"
-          : `${control.findings.length} check${control.findings.length === 1 ? "" : "s"}`}
-      </button>
-      {control.note ? (
-        <div className="tile-note" style={{ margin: 0 }}>
-          {control.note}
-        </div>
-      ) : null}
-      {expanded
-        ? control.findings.map((f) => (
-            <div
-              className="tile-note"
-              style={{ marginTop: 6, marginBottom: 0 }}
-              key={f.probe_id}
-            >
-              <strong>{f.probe_id}</strong> — {f.summary}
-              <br />
-              <span className="muted">
-                measured {relativeTime(f.measured_at)}
-              </span>
-            </div>
-          ))
-        : null}
-    </>
-  );
-}
-
-function StatusBadge({ status }: { status: ControlStatus }) {
-  const label: Record<ControlStatus, string> = {
-    satisfied: "evidenced",
-    gap: "gap",
-    manual: "not verifiable here",
-    unknown: "could not check",
-  };
-  const tone: Record<ControlStatus, string> = {
-    satisfied: "good",
-    gap: "critical",
-    manual: "neutral",
-    unknown: "warning",
-  };
-  return (
-    <Badge className="badge" data-tone={tone[status]}>
-      <span className="badge-dot" aria-hidden="true" />
-      {label[status]}
-    </Badge>
-  );
-}
-
-/**
- * The point-in-time archive.
- *
- * The page above answers "how are we doing now". The question a regulator
- * actually asks is "how were you doing on 12 March", and that cannot be
- * recomputed: by April the events have rolled off and the devices have been
- * rebuilt. Each row is a stored evaluation, filed once a day and never edited.
- *
- * Shown as a list rather than a chart on purpose. A line going up is a picture
- * somebody puts on a slide; a dated row with a count beside it is a record
- * somebody can be asked to produce.
- */
-function History({
-  rows,
-  onUnauthenticated,
-}: {
-  rows: ComplianceSnapshotRow[];
-  onUnauthenticated: () => void;
-}) {
-  const [expanded, setExpanded] = useState<string | null>(null);
-
-  if (rows.length === 0) {
-    return (
-      <div className="card" style={{ marginBottom: 20 }}>
-        <h2 className="card-title">Recorded history</h2>
-        <EmptyState>
-          Nothing recorded yet. One snapshot is filed automatically each day;
-          "Record today" files one now.
-        </EmptyState>
-      </div>
-    );
-  }
-
-  return (
-    <div className="card" style={{ marginBottom: 20 }}>
-      <h2 className="card-title">Recorded history</h2>
-      <p className="tile-note" style={{ marginTop: -6 }}>
-        One evaluation stored per day, append-only. This is what answers "how
-        were you doing on the 12th" — a question the live page cannot, because
-        the evidence behind it has its own retention.
-      </p>
-      <div className="max-w-full overflow-x-auto">
-        <table>
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th className="num">Evidenced</th>
-              <th className="num">Gaps</th>
-              <th className="num">Not verifiable</th>
-              <th>Recorded</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((s) => {
-              const date = s.taken_on.slice(0, 10);
-              return (
-                <SnapshotRow
-                  key={s.id}
-                  row={s}
-                  date={date}
-                  expanded={expanded === date}
-                  onToggle={() => setExpanded(expanded === date ? null : date)}
-                  onUnauthenticated={onUnauthenticated}
-                />
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-function SnapshotRow({
-  row: s,
-  date,
-  expanded,
-  onToggle,
-  onUnauthenticated,
-}: {
-  row: ComplianceSnapshotRow;
-  date: string;
-  expanded: boolean;
-  onToggle: () => void;
-  onUnauthenticated: () => void;
-}) {
-  return (
-    <>
-      <tr>
-        <td className="path">{date}</td>
-        <td className="num">
-          {s.controls_satisfied} / {s.controls_total}
-        </td>
-        <td className="num">{s.controls_gaps}</td>
-        <td className="num">{s.controls_manual}</td>
-        <td className="muted">{s.created_by ? "by hand" : "scheduled"}</td>
-        <td>
-          <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={onToggle}>
-            {expanded ? "Hide" : "View"}
-          </button>
-        </td>
-      </tr>
-      {expanded ? (
-        <tr>
-          <td colSpan={6} style={{ background: "var(--wash)" }}>
-            <SnapshotDetail date={date} onUnauthenticated={onUnauthenticated} />
-          </td>
-        </tr>
-      ) : null}
-    </>
-  );
-}
-
-/**
- * What this date's evaluation actually found, loaded only when the row is
- * opened -- fetching all ninety days' full documents up front for a list
- * that only ever shows their aggregate counts would be ninety framework
- * evaluations nobody asked to see yet.
- */
-function SnapshotDetail({
-  date,
-  onUnauthenticated,
-}: {
-  date: string;
-  onUnauthenticated: () => void;
-}) {
-  const detail = useAsync(() => api.complianceSnapshot(date), [date], {
-    onUnauthenticated,
-  });
-
-  if (detail.loading && !detail.data)
-    return <div className="empty">Loading…</div>;
-  if (detail.error) return <Notice>{detail.error}</Notice>;
-
-  const frameworks = detail.data?.document.frameworks ?? [];
-  return (
-    <div style={{ padding: "10px 0" }}>
-      {frameworks.map((fw) => (
-        <FrameworkCard key={fw.id} fw={fw} />
-      ))}
-    </div>
-  );
-}
-
-/**
- * Said when an events, evidence or log-lake window is set longer than the plan
- * keeps: the sweep deletes those at the plan's cap, so the longer number is a
- * setting that takes no effect. Incident history is never cut by a plan, so
- * its window is not part of the comparison.
+ * Said when an events, evidence or log-lake window is set longer than the
+ * plan keeps: the sweep deletes those at the plan's cap, so the longer
+ * number is a setting that takes no effect. Incident history is never cut by
+ * a plan, so its window is not part of the comparison.
  */
 export function capNote(data: {
   retention: {

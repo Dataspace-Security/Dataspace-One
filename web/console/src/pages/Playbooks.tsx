@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
+import { Bolt, Plus } from "lucide-react";
 import { api, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import {
@@ -16,17 +18,19 @@ import {
   type StepType,
 } from "../lib/integrations";
 import { useAsync } from "../lib/useAsync";
-import { Badge } from "@/components/ui/badge";
+import { StatusChip } from "@/components/ui/status-chip";
+import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
-import {
-  ConfirmButton,
-  EmptyState,
-  Loading,
-  Notice,
-  PageHead,
-  Switch,
-} from "../components/ui";
+import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
+import { ConfirmButton, Notice } from "../components/ui";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { IntegrationsTabs } from "../components/IntegrationsTabs";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand } from "../components/StatBand";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { EmptyState } from "../components/EmptyState";
+import { cn } from "@/lib/utils";
 
 /**
  * Response playbooks: when an incident opens or escalates and matches,
@@ -94,17 +98,12 @@ export function Playbooks({
 
   const names: StepNames = {
     routes: Object.fromEntries(
-      (routes.data?.routes ?? []).map((r) => [
-        r.id,
-        `${r.kind} (${r.destination})`,
-      ]),
+      (routes.data?.routes ?? []).map((r) => [r.id, `${r.kind} (${r.destination})`]),
     ),
     endpoints: Object.fromEntries(
       (hooks.data?.endpoints ?? []).map((e) => [e.id, e.url]),
     ),
-    members: Object.fromEntries(
-      (members.data ?? []).map((m) => [m.id, m.email]),
-    ),
+    members: Object.fromEntries((members.data ?? []).map((m) => [m.id, m.email])),
   };
 
   const save = async () => {
@@ -134,6 +133,28 @@ export function Playbooks({
     }
   };
 
+  const toggle = async (p: Playbook, enabled: boolean) => {
+    setError(undefined);
+    setBusy(true);
+    try {
+      await integrationsApi.updatePlaybook(p.id, {
+        name: p.name,
+        enabled,
+        triggers: p.triggers,
+        min_severity: p.min_severity,
+        min_risk: p.min_risk,
+        policy_ids: p.policy_ids,
+        channels: p.channels,
+        steps: p.steps,
+      });
+      playbooks.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const remove = async (p: Playbook) => {
     setError(undefined);
     try {
@@ -147,18 +168,77 @@ export function Playbooks({
 
   const list = playbooks.data ?? [];
   const history = runs.data ?? [];
+  const on = list.filter((p) => p.enabled).length;
+
+  const cells = [
+    {
+      key: "playbooks",
+      icon: <Bolt aria-hidden="true" />,
+      tileTone: "orange" as const,
+      valueLabel: `${on} of ${list.length}`,
+      label: "playbooks on",
+      hint: "Playbooks that will run when an incident matches; the rest are off but kept.",
+      countUp: false,
+    },
+    {
+      key: "runs",
+      icon: <Bolt aria-hidden="true" />,
+      tileTone: "indigo" as const,
+      value: history.length,
+      label: "runs recorded",
+      hint: "Every run is recorded with each step's outcome; a playbook runs once per incident per trigger.",
+    },
+    {
+      key: "recent",
+      icon: <Bolt aria-hidden="true" />,
+      tileTone: "sky" as const,
+      valueLabel: history.length
+        ? relativeTime(history[history.length - 1]!.started_at)
+        : "—",
+      label: "last run",
+      hint: "The newest recorded run across every playbook on this page.",
+      countUp: false,
+    },
+  ];
 
   return (
     <>
-      <PageHead
+      <PageHeader
         title="Playbooks"
-        subtitle="When an incident opens or escalates and matches, run these steps."
+        description="When an incident opens or escalates and matches, run these steps."
+        tabs={<IntegrationsTabs playbookCount={playbooks.data?.length} />}
+        actions={
+          isAdmin && !editing ? (
+            <InfoTooltip text="Builds a new playbook; it stays off until you turn it on.">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setResult(undefined);
+                  setEditing({ input: { ...EMPTY, steps: [blankStep("tag")] } });
+                }}
+              >
+                <Plus aria-hidden="true" />
+                New playbook
+              </Button>
+            </InfoTooltip>
+          ) : undefined
+        }
       />
-      {error ? <Notice>{error}</Notice> : null}
-      {result ? <Notice tone="success">{result}</Notice> : null}
 
-      <div className="card" style={{ marginBottom: 20 }}>
-        <p className="tile-note" style={{ marginTop: 0 }}>
+      <div className="mt-4">
+        <StatBand
+          cells={cells}
+          className="lg:grid-cols-3"
+          loading={playbooks.loading && !playbooks.data}
+        />
+      </div>
+
+      {error ? <div className="mt-4"><Notice>{error}</Notice></div> : null}
+      {result ? <div className="mt-4"><Notice tone="success">{result}</Notice></div> : null}
+
+      <div className="mt-5 rounded-lg border border-border bg-card p-4 shadow-sm">
+        <p className="text-[13px] text-foreground-secondary">
           A step can notify one of your channels, open a ticket in a ServiceNow,
           Jira or webhook destination, call a webhook, assign the incident to
           someone (only if nobody owns it yet), or tag it. Notices and tickets
@@ -166,183 +246,259 @@ export function Playbooks({
           — and name the user as your pseudonym setting shows them. Playbooks do
           not act on devices.
         </p>
-        {isAdmin && !editing ? (
-          <button
-            className={buttonVariants({ variant: "default" })}
-            onClick={() => {
-              setResult(undefined);
-              setEditing({ input: { ...EMPTY, steps: [blankStep("tag")] } });
-            }}
-          >
-            New playbook
-          </button>
-        ) : null}
         {!isAdmin ? (
-          <p className="tile-note attention">
+          <p className="mt-2 text-[13px] font-medium text-tone-danger-fg">
             Changing playbooks requires an admin role.
           </p>
         ) : null}
       </div>
 
       {editing ? (
-        <PlaybookForm
-          value={editing.input}
-          onChange={(input) => setEditing({ ...editing, input })}
-          onSave={() => void save()}
-          onCancel={() => setEditing(undefined)}
-          busy={busy}
-          options={{
-            routes: routes.data?.routes ?? [],
-            endpoints: hooks.data?.endpoints ?? [],
-            destinations: dests.data?.destinations ?? [],
-            members: (members.data ?? []).filter(
-              (m) => !m.disabled && m.role !== "auditor",
-            ),
-          }}
-        />
+        <div className="mt-5">
+          <PlaybookForm
+            value={editing.input}
+            onChange={(input) => setEditing({ ...editing, input })}
+            onSave={() => void save()}
+            onCancel={() => setEditing(undefined)}
+            busy={busy}
+            options={{
+              routes: routes.data?.routes ?? [],
+              endpoints: hooks.data?.endpoints ?? [],
+              destinations: dests.data?.destinations ?? [],
+              members: (members.data ?? []).filter(
+                (m) => !m.disabled && m.role !== "auditor",
+              ),
+            }}
+          />
+        </div>
       ) : null}
 
       {playbooks.loading && !playbooks.data ? (
-        <Loading />
+        <div className="mt-5"><BlockSkeleton rows={3} label="Loading playbooks" /></div>
       ) : playbooks.error ? (
-        <Notice>{playbooks.error}</Notice>
+        <div className="mt-5 rounded-lg border border-border bg-card shadow-sm">
+          <EmptyState
+            title="Couldn't load playbooks."
+            hint={playbooks.error}
+            action={
+              <Button type="button" intent="refresh" size="sm" onClick={playbooks.reload}>
+                Retry
+              </Button>
+            }
+          />
+        </div>
       ) : list.length === 0 ? (
-        <EmptyState>No playbooks yet.</EmptyState>
+        <div className="mt-5 rounded-lg border border-border bg-card shadow-sm">
+          <EmptyState
+            title="No playbooks yet."
+            hint="A playbook notifies, tickets, assigns or tags when an incident opens or escalates."
+            action={
+              isAdmin ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  intent="approve"
+                  onClick={() =>
+                    setEditing({ input: { ...EMPTY, steps: [blankStep("tag")] } })
+                  }
+                >
+                  <Plus aria-hidden="true" />
+                  New playbook
+                </Button>
+              ) : undefined
+            }
+          />
+        </div>
       ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Playbook</th>
-                <th>When</th>
-                <th>Steps</th>
-                {isAdmin ? <th /> : null}
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((p) => (
-                <tr key={p.id}>
-                  <td>
-                    <strong>{p.name}</strong>
-                    {p.enabled ? null : (
-                      <div className="tile-note" style={{ margin: 0 }}>
-                        off
-                      </div>
-                    )}
-                  </td>
-                  <td className="muted">{describeConditions(p)}</td>
-                  <td>
-                    <ol style={{ margin: 0, paddingLeft: 18 }}>
-                      {p.steps.map((s, i) => (
-                        <li key={i}>{describeStep(s, names)}</li>
-                      ))}
-                    </ol>
-                  </td>
-                  {isAdmin ? (
-                    <td style={{ whiteSpace: "nowrap" }}>
-                      <button
-                        className={buttonVariants({ variant: "outline", size: "sm" })}
-                        onClick={() =>
-                          setEditing({
-                            id: p.id,
-                            input: {
-                              name: p.name,
-                              enabled: p.enabled,
-                              triggers: p.triggers,
-                              min_severity: p.min_severity,
-                              min_risk: p.min_risk,
-                              policy_ids: p.policy_ids,
-                              channels: p.channels,
-                              steps: p.steps,
-                            },
-                          })
-                        }
-                      >
-                        Edit
-                      </button>{" "}
-                      <ConfirmButton
-                        className={buttonVariants({ variant: "destructive", size: "sm" })}
-                        label="Delete"
-                        onConfirm={() => void remove(p)}
-                      />
-                    </td>
-                  ) : null}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="mt-5 overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+          <div className="flex flex-col divide-y divide-border">
+            {list.map((p) => (
+              <PlaybookRow
+                key={p.id}
+                p={p}
+                names={names}
+                isAdmin={isAdmin}
+                onEdit={() =>
+                  setEditing({
+                    id: p.id,
+                    input: {
+                      name: p.name,
+                      enabled: p.enabled,
+                      triggers: p.triggers,
+                      min_severity: p.min_severity,
+                      min_risk: p.min_risk,
+                      policy_ids: p.policy_ids,
+                      channels: p.channels,
+                      steps: p.steps,
+                    },
+                  })
+                }
+                onToggle={(enabled) => void toggle(p, enabled)}
+                onDelete={() => void remove(p)}
+              />
+            ))}
+          </div>
         </div>
       )}
 
-      <h2 className="card-title" style={{ marginTop: 24 }}>
-        Recent runs
-      </h2>
-      {runs.loading && !runs.data ? (
-        <Loading />
-      ) : history.length === 0 ? (
-        <EmptyState>No playbook has run yet.</EmptyState>
-      ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Playbook</th>
-                <th>Incident</th>
-                <th>Outcome</th>
-              </tr>
-            </thead>
-            <tbody>
-              {history.map((r) => (
-                <tr key={r.id}>
-                  <td title={absoluteTime(r.started_at)}>
-                    {relativeTime(r.started_at)}
-                  </td>
-                  <td>
-                    {r.playbook_name}
-                    <div className="tile-note" style={{ margin: 0 }}>
-                      on {r.trigger === "opened" ? "open" : "escalation"}
-                    </div>
-                  </td>
-                  <td>
-                    <a
-                      className="mono"
-                      href={`/incidents?id=${encodeURIComponent(r.incident_id)}`}
-                    >
-                      {r.incident_id.slice(0, 8)}
-                    </a>
-                  </td>
-                  <td>
-                    <Badge
-                      className="badge"
-                      data-tone={
-                        r.status === "ok"
-                          ? "good"
-                          : r.status === "partial"
-                            ? "warning"
-                            : r.status === "failed"
-                              ? "critical"
-                              : undefined
-                      }
-                    >
-                      {r.status}
-                    </Badge>
-                    <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
-                      {(r.results ?? []).map((s, i) => (
-                        <li key={i} className={s.ok ? "muted" : "attention"}>
-                          {STEP_LABELS[s.type as StepType] ?? s.type}:{" "}
-                          {s.detail}
-                        </li>
-                      ))}
-                    </ul>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <section
+        className="mt-5 rounded-lg border border-border bg-card shadow-sm"
+        aria-label="Recent runs"
+      >
+        <div className="border-b border-border px-5 py-3">
+          <h2 className="text-[13px] font-semibold text-foreground-secondary">Recent runs</h2>
         </div>
-      )}
+        {runs.loading && !runs.data ? (
+          <div className="p-5"><BlockSkeleton rows={3} /></div>
+        ) : history.length === 0 ? (
+          <EmptyState title="No playbook has run yet." hint="Runs appear here the moment a playbook fires." />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <thead className="border-b border-border bg-muted/40 text-left text-[12.5px] text-foreground-secondary">
+                <tr>
+                  <th className="px-4 py-2.5 font-medium">When</th>
+                  <th className="px-4 py-2.5 font-medium">Playbook</th>
+                  <th className="px-4 py-2.5 font-medium">Incident</th>
+                  <th className="px-4 py-2.5 font-medium">Outcome</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {history.map((r) => (
+                  <tr key={r.id}>
+                    <td className="px-4 py-3 text-[13px] text-foreground-secondary tabular-nums" title={absoluteTime(r.started_at)}>
+                      {relativeTime(r.started_at)}
+                    </td>
+                    <td className="px-4 py-3">
+                      {r.playbook_name}
+                      <div className="text-[12px] text-muted-foreground">
+                        on {r.trigger === "opened" ? "open" : "escalation"}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Link
+                        to={`/incidents?id=${encodeURIComponent(r.incident_id)}`}
+                        className="font-mono text-[12.5px] text-link underline-offset-2 hover:underline"
+                      >
+                        {r.incident_id.slice(0, 8)}
+                      </Link>
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusChip
+                        tone={
+                          r.status === "ok"
+                            ? "success"
+                            : r.status === "partial"
+                              ? "warning"
+                              : r.status === "failed"
+                                ? "danger"
+                                : "neutral"
+                        }
+                        dot
+                      >
+                        {r.status === "running"
+                          ? "Running"
+                          : r.status === "ok"
+                            ? "Succeeded"
+                            : r.status === "partial"
+                              ? "Partly"
+                              : "Failed"}
+                      </StatusChip>
+                      {(r.results ?? []).length > 0 ? (
+                        <ul className="mt-1.5 flex list-disc flex-col gap-0.5 pl-4">
+                          {(r.results ?? []).map((s, i) => (
+                            <li
+                              key={i}
+                              className={cn(
+                                "text-[12px]",
+                                s.ok ? "text-muted-foreground" : "text-tone-danger-fg",
+                              )}
+                            >
+                              {STEP_LABELS[s.type as StepType] ?? s.type}: {s.detail}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </>
+  );
+}
+
+/* --- One playbook, as a row: its when, its steps, and its switch ----------- */
+
+function PlaybookRow({
+  p,
+  names,
+  isAdmin,
+  onEdit,
+  onToggle,
+  onDelete,
+}: {
+  p: Playbook;
+  names: StepNames;
+  isAdmin: boolean;
+  onEdit: () => void;
+  onToggle: (enabled: boolean) => void;
+  onDelete: () => void;
+}) {
+  const problem = p.steps.map(stepProblem).find(Boolean);
+  const stepChips = p.steps.map((s) => STEP_LABELS[s.type as StepType] ?? s.type);
+  return (
+    <div className={cn("flex flex-wrap items-start gap-3 px-5 py-4", !p.enabled && "opacity-70")}>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold">{p.name}</span>
+          <StatusChip tone={p.enabled ? "success" : "neutral"} dot>
+            {p.enabled ? "On" : "Off"}
+          </StatusChip>
+          {problem ? <StatusChip tone="warning" dot>Can't run</StatusChip> : null}
+        </div>
+        <p className="mt-0.5 text-[13px] text-foreground-secondary">
+          {describeConditions(p)} → {p.steps.map((s) => describeStep(s, names)).join(", ")}
+        </p>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {stepChips.map((c, i) => (
+            <StatusChip key={`${c}-${i}`} tone="neutral" variant="tint">
+              {c}
+            </StatusChip>
+          ))}
+        </div>
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        {isAdmin ? (
+          <>
+            <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
+              Edit
+            </Button>
+            <ConfirmButton label="Delete" danger onConfirm={onDelete} />
+            <InfoTooltip
+              text={
+                p.enabled
+                  ? "Turning this off stops the playbook; past runs and tickets stay as they are."
+                  : problem
+                    ? "Fix the step it flags, then turn it on; until then it can't run."
+                    : "Turns this playbook on; past runs and tickets stay as they are."
+              }
+            >
+              <Switch
+                checked={p.enabled}
+                onCheckedChange={onToggle}
+                aria-label={`${p.name} on or off`}
+              />
+            </InfoTooltip>
+          </>
+        ) : (
+          <Switch checked={p.enabled} disabled aria-label={`${p.name} on or off`} />
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -368,14 +524,11 @@ function PlaybookForm({
   busy: boolean;
   options: Options;
 }) {
-  const set = (patch: Partial<PlaybookInput>) =>
-    onChange({ ...value, ...patch });
+  const set = (patch: Partial<PlaybookInput>) => onChange({ ...value, ...patch });
   const toggleTrigger = (t: PlaybookTrigger) => {
     const has = value.triggers.includes(t);
     set({
-      triggers: has
-        ? value.triggers.filter((x) => x !== t)
-        : [...value.triggers, t],
+      triggers: has ? value.triggers.filter((x) => x !== t) : [...value.triggers, t],
     });
   };
   const toggleChannel = (c: string) => {
@@ -388,10 +541,10 @@ function PlaybookForm({
     set({ steps: value.steps.map((x, j) => (j === i ? s : x)) });
 
   return (
-    <div className="card" style={{ marginBottom: 20 }}>
-      <div className="inline-form">
-        <div className="field" style={{ margin: 0, flex: 1 }}>
-          <label htmlFor="pb-name">Name</label>
+    <div className="rounded-lg border border-border bg-card p-5 shadow-sm">
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="flex min-w-52 flex-1 flex-col gap-1.5">
+          <Label htmlFor="pb-name">Name</Label>
           <Input
             id="pb-name"
             value={value.name}
@@ -399,29 +552,34 @@ function PlaybookForm({
             onChange={(e) => set({ name: e.target.value })}
           />
         </div>
-        <Switch
-          checked={value.enabled}
-          onChange={(enabled) => set({ enabled })}
-          label="On"
-        />
+        <div className="flex items-center gap-2">
+          <Switch checked={value.enabled} onCheckedChange={(enabled) => set({ enabled })} aria-label="Playbook enabled" />
+          <span className="text-[13px] text-foreground-secondary">On</span>
+        </div>
       </div>
 
-      <div className="inline-form" style={{ marginTop: 12 }}>
-        <Switch
-          checked={value.triggers.includes("opened")}
-          onChange={() => toggleTrigger("opened")}
-          label="When an incident opens"
-        />
-        <Switch
-          checked={value.triggers.includes("escalated")}
-          onChange={() => toggleTrigger("escalated")}
-          label="When it escalates"
-        />
-        <div className="field" style={{ margin: 0 }}>
-          <label htmlFor="pb-sev">Severity at least</label>
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex items-center gap-2">
+          <Switch
+            checked={value.triggers.includes("opened")}
+            onCheckedChange={() => toggleTrigger("opened")}
+            aria-label="When an incident opens"
+          />
+          <span className="text-[13px]">When an incident opens</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <Switch
+            checked={value.triggers.includes("escalated")}
+            onCheckedChange={() => toggleTrigger("escalated")}
+            aria-label="When it escalates"
+          />
+          <span className="text-[13px]">When it escalates</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Label htmlFor="pb-sev">Severity at least</Label>
           <select
             id="pb-sev"
-            className="input"
+            className="h-8 rounded-md border border-input bg-card px-2 text-[13px]"
             value={value.min_severity ?? ""}
             onChange={(e) => set({ min_severity: e.target.value || undefined })}
           >
@@ -432,38 +590,39 @@ function PlaybookForm({
             <option value="critical">Critical</option>
           </select>
         </div>
-        <div className="field" style={{ margin: 0 }}>
-          <label htmlFor="pb-risk">Risk at least</label>
+        <div className="flex items-center gap-1.5">
+          <Label htmlFor="pb-risk">Risk at least</Label>
           <Input
             id="pb-risk"
             type="number"
             min={0}
             max={100}
-            style={{ width: 90 }}
+            className="h-8 w-20"
             value={value.min_risk ?? ""}
             onChange={(e) =>
               set({
-                min_risk:
-                  e.target.value === "" ? undefined : Number(e.target.value),
+                min_risk: e.target.value === "" ? undefined : Number(e.target.value),
               })
             }
           />
         </div>
       </div>
 
-      <div className="filters" style={{ marginTop: 12 }}>
-        <span className="tile-note" style={{ margin: 0 }}>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <span className="text-[12.5px] text-muted-foreground">
           Channels (none chosen means any):
         </span>
         {CHANNELS.map((c) => (
           <button
             key={c}
             type="button"
-            className={
+            aria-pressed={(value.channels ?? []).includes(c)}
+            className={cn(
+              "rounded-full border px-2.5 py-0.5 text-[12px]",
               (value.channels ?? []).includes(c)
-                ? buttonVariants({ variant: "default", size: "sm" })
-                : buttonVariants({ variant: "outline", size: "sm" })
-            }
+                ? "border-ring bg-primary/10 font-semibold text-foreground"
+                : "border-border text-foreground-secondary hover:bg-muted",
+            )}
             onClick={() => toggleChannel(c)}
           >
             {c}
@@ -471,18 +630,16 @@ function PlaybookForm({
         ))}
       </div>
 
-      <h3 style={{ marginBottom: 6 }}>Steps</h3>
-      <ol style={{ paddingLeft: 18 }}>
+      <h3 className="mt-4 text-[13px] font-semibold text-foreground-secondary">Steps</h3>
+      <ol className="mt-2 flex flex-col gap-2">
         {value.steps.map((s, i) => (
-          <li key={i} style={{ marginBottom: 8 }}>
-            <div className="inline-form">
+          <li key={i} className="rounded-md border border-border p-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <select
-                className="input"
+                className="h-8 rounded-md border border-input bg-card px-2 text-[13px]"
                 aria-label={`Step ${i + 1} type`}
                 value={s.type}
-                onChange={(e) =>
-                  setStep(i, blankStep(e.target.value as StepType))
-                }
+                onChange={(e) => setStep(i, blankStep(e.target.value as StepType))}
               >
                 {(Object.keys(STEP_LABELS) as StepType[]).map((t) => (
                   <option key={t} value={t}>
@@ -490,49 +647,50 @@ function PlaybookForm({
                   </option>
                 ))}
               </select>
-              <StepTarget
-                step={s}
-                options={options}
-                onChange={(next) => setStep(i, next)}
-              />
-              <button
+              <StepTarget step={s} options={options} onChange={(next) => setStep(i, next)} />
+              <Button
                 type="button"
-                className={buttonVariants({ variant: "outline", size: "sm" })}
+                variant="ghost"
+                size="sm"
+                intent="danger"
                 disabled={value.steps.length <= 1}
-                onClick={() =>
-                  set({ steps: value.steps.filter((_, j) => j !== i) })
-                }
+                onClick={() => set({ steps: value.steps.filter((_, j) => j !== i) })}
               >
                 Remove
-              </button>
+              </Button>
             </div>
             {stepProblem(s) ? (
-              <div className="tile-note attention">{stepProblem(s)}</div>
+              <div className="mt-1.5 text-[12.5px] font-medium text-tone-danger-fg">
+                {stepProblem(s)}
+              </div>
             ) : null}
           </li>
         ))}
       </ol>
-      <div className="inline-form">
-        <button
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button
           type="button"
-          className={buttonVariants({ variant: "outline" })}
+          variant="outline"
+          size="sm"
+          intent="approve"
           disabled={value.steps.length >= 10}
           onClick={() => set({ steps: [...value.steps, blankStep("notify")] })}
         >
           Add step
-        </button>
+        </Button>
         <span style={{ flex: 1 }} />
-        <button type="button" className={buttonVariants({ variant: "outline" })} onClick={onCancel}>
+        <Button type="button" variant="outline" size="sm" onClick={onCancel}>
           Cancel
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className={buttonVariants({ variant: "default" })}
+          size="sm"
+          intent="approve"
           disabled={busy || value.triggers.length === 0}
           onClick={onSave}
         >
           {busy ? "Saving…" : "Save playbook"}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -554,11 +712,10 @@ function StepTarget({
     set: (v: string) => void,
   ) => (
     <select
-      className="input"
+      className="h-8 min-w-0 flex-1 rounded-md border border-input bg-card px-2 text-[13px]"
       aria-label={label}
       value={value}
       onChange={(e) => set(e.target.value)}
-      style={{ flex: 1 }}
     >
       <option value="">{label}…</option>
       {items.map((i) => (
@@ -611,7 +768,7 @@ function StepTarget({
           value={step.tag}
           maxLength={40}
           onChange={(e) => onChange({ type: "tag", tag: e.target.value })}
-          style={{ flex: 1 }}
+          className="min-w-0 flex-1"
         />
       );
   }
