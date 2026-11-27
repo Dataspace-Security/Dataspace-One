@@ -367,7 +367,7 @@ export function BreakGlass({
 
       <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <section
-          className="rounded-xl border border-border bg-card p-5 shadow-sm"
+          className="rounded-lg border border-border bg-card p-5 shadow-sm"
           aria-label="Start emergency access"
         >
           <h2 className="text-[15px] font-semibold">Start emergency access</h2>
@@ -525,7 +525,7 @@ export function BreakGlass({
         </section>
 
         <section
-          className="h-fit rounded-xl border border-border bg-card p-5 shadow-sm"
+          className="h-fit rounded-lg border border-border bg-card p-5 shadow-sm"
           aria-label="What happens in a session"
         >
           <h2 className="text-[15px] font-semibold">What happens in a session</h2>
@@ -588,7 +588,7 @@ export function BreakGlass({
           className={
             grants.data && !grants.error && ended.length > 0
               ? undefined
-              : "overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+              : "overflow-hidden rounded-lg border border-border bg-card shadow-sm"
           }
         >
         {grants.loading && !grants.data ? (

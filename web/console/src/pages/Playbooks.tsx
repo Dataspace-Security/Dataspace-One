@@ -319,7 +319,7 @@ export function Playbooks({
           />
         </IntCard>
       ) : (
-        <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+        <div className="mt-4 overflow-hidden rounded-lg border border-border bg-card shadow-sm">
           <div className="flex flex-col divide-y divide-border">
             {list.map((p) => (
               <PlaybookRow
@@ -351,7 +351,7 @@ export function Playbooks({
         </div>
       )}
 
-      <div className="mt-4 rounded-xl border border-border bg-muted/40 px-5 py-3.5">
+      <div className="mt-4 rounded-lg border border-border bg-muted/40 px-5 py-3.5">
         <p className="text-[13px] text-foreground-secondary">
           A step can notify one of your channels, open a ticket in a ServiceNow,
           Jira or webhook destination, call a webhook, assign the incident to
@@ -368,7 +368,7 @@ export function Playbooks({
       </div>
 
       <section
-        className="mt-4 overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+        className="mt-4 overflow-hidden rounded-lg border border-border bg-card shadow-sm"
         aria-label="Recent runs"
       >
         <div className="border-b border-border px-5 pt-4">
