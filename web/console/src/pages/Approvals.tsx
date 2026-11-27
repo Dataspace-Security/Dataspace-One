@@ -432,6 +432,30 @@ export function Approvals({
             </DropdownMenu>
           </>
         }
+        // Below 640 the header folds these into its one ⋯ menu: the same
+        // three actions as items, with no second "More" menu inside it.
+        foldMenuItems={
+          <>
+            <DropdownMenuItem
+              onSelect={exportCsv}
+              title="Download the decided requests shown below as CSV."
+            >
+              <Download aria-hidden="true" />
+              Export
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setActiveShown(!activeShown)}>
+              {activeShown ? "Hide" : "Show"} in-force exceptions
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link
+                to="/devices"
+                title="Offline exception codes are generated per device, from the Devices drawer."
+              >
+                Offline exception codes
+              </Link>
+            </DropdownMenuItem>
+          </>
+        }
       />
 
       {error ? <Notice>{error}</Notice> : null}
