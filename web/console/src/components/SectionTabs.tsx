@@ -8,6 +8,7 @@ import {
   type NavContext,
   type NavItem,
 } from "../lib/nav";
+import { isDetailPath } from "../lib/shellLayout";
 
 /**
  * The tabs across the top of every page: the pages of the section you are
@@ -34,6 +35,9 @@ export function SectionTabs({
 }) {
   const section = sectionOf(path);
   if (!section) return null;
+  // A record's own page (one incident, one device, one remote session) has
+  // no tab strip in the design; the page keeps its back link.
+  if (isDetailPath(path) || /^\/remote\/[^/]+\/?$/.test(path)) return null;
   const mine = groupsFor(role).find((s) => s.id === section.id);
   if (!mine) return null;
 
@@ -145,7 +149,6 @@ function TabRow({
               to={it.to}
               aria-current={here ? "page" : undefined}
             >
-              <it.icon size={14} strokeWidth={2} aria-hidden="true" />
               {it.label}
             </Link>
           </li>
