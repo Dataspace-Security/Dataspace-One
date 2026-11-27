@@ -54,7 +54,7 @@ function gridCols(n: number): string {
 export function lastCellSpan(n: number): string {
   if (n <= 4) return "";
   // Five sit on one row from 1024; below it the fifth takes the whole row.
-  if (n === 5) return "col-span-2";
+  if (n === 5) return "col-span-2 lg:col-span-1";
   const two = n % 2 === 1 ? "col-span-2" : "";
   const rest = n % 4;
   const four =
