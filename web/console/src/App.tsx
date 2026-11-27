@@ -31,6 +31,7 @@ import { RemoteSessions } from "./pages/RemoteSessions";
 import { Enrollment } from "./pages/Enrollment";
 import { Events } from "./pages/Events";
 import { Incidents } from "./pages/Incidents";
+import { IncidentDetail } from "./pages/IncidentDetail";
 import { MyActivity } from "./pages/MyActivity";
 import { Approvals } from "./pages/Approvals";
 import { Login } from "./pages/Login";
@@ -384,6 +385,17 @@ function Shell({
                   path="/incidents"
                   element={
                     <Incidents
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                {/* One incident on its own page; /incidents?id= still opens
+                    the queue's panel. */}
+                <Route
+                  path="/incidents/:id"
+                  element={
+                    <IncidentDetail
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
