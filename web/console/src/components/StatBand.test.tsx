@@ -127,7 +127,7 @@ describe("StatBand sizing", () => {
   it("stretches the last of more than four stats over the empty slots", () => {
     expect(lastCellSpan(3)).toBe("");
     expect(lastCellSpan(4)).toBe("");
-    expect(lastCellSpan(5)).toBe("col-span-2");
+    expect(lastCellSpan(5)).toBe("col-span-2 lg:col-span-1");
     expect(lastCellSpan(6)).toBe("lg:col-span-3");
     expect(lastCellSpan(7)).toBe("col-span-2 lg:col-span-2");
     expect(lastCellSpan(8)).toBe("lg:col-span-1");
