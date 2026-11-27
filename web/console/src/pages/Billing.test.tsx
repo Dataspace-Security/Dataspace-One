@@ -161,12 +161,15 @@ describe("Billing & plan", () => {
     expect(screen.getByText("INV-2026-0000")).toBeTruthy();
     expect(screen.queryByText(/Rows per page/)).toBeNull();
     expect(screen.getByText(/The ledger is not readable on this deployment/)).toBeTruthy();
-    expect(screen.getByText(/not readable/, { selector: "div" })).toBeTruthy();
+    expect(screen.getByText("not readable")).toBeTruthy();
+    // The mockup's next-invoice slot stays, and says the figure isn't sent.
+    expect(screen.getByText("next invoice · not available yet")).toBeTruthy();
     expect(screen.getByText("Billed in INR · amounts exclude GST")).toBeTruthy();
-    // PDFs are not generated yet: the button stays, disabled, with the reason.
-    const pdf = screen.getAllByRole("button", { name: "PDF" })[0]!;
-    expect((pdf as HTMLButtonElement).disabled).toBe(true);
+    // PDFs are not generated yet: the slot stays, with the reason, and
+    // offers no download.
+    const pdf = screen.getAllByText("No PDF yet")[0]!;
     expect(pdf.getAttribute("title")).toBe("PDF not generated yet");
+    expect(screen.queryByRole("link", { name: /PDF/ })).toBeNull();
     expect(
       screen.getByRole("link", { name: /Export CSV/ }).getAttribute("href"),
     ).toBe("/api/v1/billing/invoices.csv");
@@ -175,7 +178,7 @@ describe("Billing & plan", () => {
   it("shows the card only as its last four digits and expiry", async () => {
     page();
     expect(await screen.findByText("•••• 4242")).toBeTruthy();
-    expect(screen.getByText(/expires 08\/28/)).toBeTruthy();
+    expect(screen.getByText(/expires 08\/28/i)).toBeTruthy();
   });
 
   it("shows the server's message when the first load fails", async () => {
@@ -188,6 +191,12 @@ describe("Billing & plan", () => {
     page("owner");
     fireEvent.click(await screen.findByRole("button", { name: "Plans" }));
     expect(screen.getByRole("button", { name: "Current plan" })).toBeTruthy();
+    // The plans compare from their own fields, with no list price.
+    expect(screen.getByRole("heading", { name: "Compare plans" })).toBeTruthy();
+    expect(screen.getByText("Up to 25")).toBeTruthy();
+    expect(screen.getByText("No device limit")).toBeTruthy();
+    expect(screen.getAllByText("Custom pricing")).toHaveLength(2);
+    expect(screen.queryByText(/₹.*\/ device/)).toBeNull();
     expect(
       screen.getByRole("link", { name: /Contact us$/ }).getAttribute("href"),
     ).toMatch(/^mailto:/);
@@ -271,9 +280,9 @@ describe("Billing & plan", () => {
     expect(screen.queryByRole("button", { name: "Plans" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Update card" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Save details" })).toBeNull();
-    expect(
-      (screen.getByLabelText("Legal name") as HTMLInputElement).disabled,
-    ).toBe(true);
+    // The details read as text, not as fields an auditor could change.
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByText("Acme India Pvt Ltd")).toBeTruthy();
   });
 
   it("warns near the seat cap with a contact link for admins", async () => {

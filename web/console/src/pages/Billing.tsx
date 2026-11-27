@@ -1,14 +1,27 @@
-import { Fragment, useEffect, useState, type FormEvent } from "react";
 import {
-  CalendarClock,
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { Link } from "react-router-dom";
+import {
+  Braces,
+  CalendarDays,
   Check,
   CreditCard,
+  Crown,
   Database,
   Download,
-  FileText,
-  Globe,
+  FileSearch,
+  Info,
+  Landmark,
+  LayoutGrid,
   Laptop,
-  Mail,
+  MessageSquare,
+  Minus,
   Receipt,
 } from "lucide-react";
 import { motion } from "motion/react";
@@ -18,6 +31,7 @@ import {
   type BillingInvoiceLine,
   type BillingLedgerPage,
   type BillingSummary,
+  type PlanFeature,
   type RetentionResponse,
   type SessionInfo,
 } from "../lib/api";
@@ -39,11 +53,11 @@ import {
   shortDate,
   usedPercent,
 } from "../lib/billing";
+import { PLAN_FEATURE_NAMES } from "../lib/plan";
 import { useAsync } from "../lib/useAsync";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   StatusChip,
@@ -72,9 +86,12 @@ const CONTACT_HREF =
  * collection, a real one where one is wired in -- and the page says who it
  * is and whether a card can be stored on file where that answer matters.
  *
- * No list prices by design: every plan other than the current one is a
- * "contact us" link, and the card on file is only ever its last four
- * digits and expiry, as the API returns them.
+ * The layout is the Billing & usage mockup's. Where the mockup shows a
+ * figure the server does not send (the next invoice, a GST split, evidence
+ * storage, API call counts, list prices), the slot stays and says so
+ * instead of showing a number; there are no list prices by design, so every
+ * plan other than the current one is a "contact us" link. The card on file
+ * is only ever its last four digits and expiry, as the API returns them.
  */
 
 type Tone = "success" | "warning" | "error";
@@ -94,30 +111,55 @@ const TITLE = "Billing & plan";
 const DESCRIPTION =
   "What this workspace pays for, how much of it is in use, and every invoice so far. Owners change it; admins add seats; auditors can read.";
 
-/** The card every block on the page sits in (DESIGN-SYSTEM §3). */
-const CARD = "rounded-lg border border-border bg-card shadow-sm";
+/** A mockup card: 12 px radius, 20 px padding, the soft card shadow. */
+const CARD = "rounded-lg border border-border bg-card p-5 shadow-sm";
 
-function SectionTitle({
-  icon,
-  children,
+/** The h3 + sub pair at the top of a card (mockup `.sec-t`). */
+function CardHead({
+  title,
+  sub,
+  aside,
+  id,
 }: {
-  icon?: React.ReactNode;
-  children: React.ReactNode;
+  title: ReactNode;
+  sub?: ReactNode;
+  aside?: ReactNode;
+  id?: string;
 }) {
   return (
-    <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-foreground [&_svg]:size-4 [&_svg]:text-foreground-secondary">
-      {icon}
-      {children}
-    </h2>
+    <div className="mb-4 flex flex-wrap items-start gap-x-3 gap-y-2">
+      <div className="min-w-[min(100%,220px)] flex-1">
+        <h3
+          id={id}
+          className="text-[15px] font-semibold tracking-tight text-foreground"
+        >
+          {title}
+        </h3>
+        {sub ? (
+          <p className="mt-0.5 text-[13px] text-foreground-secondary">{sub}</p>
+        ) : null}
+      </div>
+      {aside ? <div className="shrink-0">{aside}</div> : null}
+    </div>
   );
 }
 
-function GstLine() {
+/** A muted line with a leading icon (mockup `.note`). */
+function CardNote({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
-    <span className="text-[12.5px] text-foreground-secondary">
-      Billed in INR · amounts exclude GST
-    </span>
+    <div className="mt-3.5 flex items-start gap-2 text-[12.5px] leading-[1.45] text-foreground-secondary [&>svg]:mt-px [&>svg]:size-[15px] [&>svg]:shrink-0 [&>svg]:text-muted-foreground">
+      {icon}
+      <div className="min-w-0">{children}</div>
+    </div>
   );
+}
+
+/** Whole days from now until `iso`, never negative. */
+function daysUntil(iso: string | null, now = new Date()): number {
+  if (!iso) return 0;
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return 0;
+  return Math.max(0, Math.ceil((t - now.getTime()) / 86_400_000));
 }
 
 export function Billing({
@@ -130,14 +172,15 @@ export function Billing({
   const isOwner = session.role === "owner";
   const isAdmin = isOwner || session.role === "admin";
   const stagger = useStaggerContainer();
+  const plansRef = useRef<HTMLElement>(null);
 
   const state = useAsync<Loaded>(
     async () => {
       const [billing, invoices, retention, ledger] = await Promise.all([
         api.billing(),
         api.billingInvoices(),
-        // Retention is one of the four tiles. Its endpoint is open to every
-        // role, but a failure there must not take the whole page down.
+        // Retention is one of the usage meters. Its endpoint is open to
+        // every role, but a failure there must not take the page down.
         api.retention().catch(() => undefined),
         // The ledger page (provider, dunning, line items) fails the same
         // way: a refused read shows the rest of the page, not a blank one.
@@ -153,6 +196,12 @@ export function Billing({
   const [changing, setChanging] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  // The plans open at the foot of the page, where the mockup puts them;
+  // opening them brings them into view.
+  useEffect(() => {
+    if (changing) plansRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [changing]);
 
   const run = async (
     action: () => Promise<unknown>,
@@ -177,9 +226,9 @@ export function Billing({
   if (state.loading && !state.data)
     return (
       <div className="flex flex-col gap-5">
-        <PageHeader title={TITLE} description={DESCRIPTION} actions={<GstLine />} />
+        <PageHeader title={TITLE} description={DESCRIPTION} />
         <StatBand
-          cells={["seats", "retention", "region", "period"].map((key) => ({
+          cells={["plan", "seats", "period", "invoice"].map((key) => ({
             key,
             icon: null,
             label: "",
@@ -193,7 +242,7 @@ export function Billing({
     return (
       <div className="flex flex-col gap-5">
         <PageHeader title={TITLE} description={DESCRIPTION} />
-        <div className={CARD}>
+        <div className="rounded-lg border border-border bg-card shadow-sm">
           <ErrorState
             what="billing"
             hint={state.error}
@@ -206,81 +255,160 @@ export function Billing({
   if (!state.data) return null;
 
   const { billing: b, invoices, retention, ledger } = state.data;
-  const current = b.plans.find((p) => p.key === b.plan);
-  const pct = usedPercent(b.seats.used, b.seats.limit);
   const cycleLabel = b.cycle === "yearly" ? "billed yearly" : "billed monthly";
   const hasPeriod = !!b.period_ends_at && b.plan !== "cancelled";
-  const region = regionLabel(b.region);
-  // A trial keeps what the plan it is a trial of keeps.
-  const effective = b.plans.find(
-    (p) => p.key === (b.plan === "trial" ? (b.trial_of ?? "team") : b.plan),
-  );
-  const retentionShown = retention
-    ? retentionTile(
-        retention.retention.event_days,
-        retention.retention.is_default,
-        effective?.retention_cap_days ?? 0,
-        effective?.name,
-      )
-    : undefined;
+  const daysLeft = daysUntil(b.period_ends_at);
 
-  const seatsNote =
-    current && current.max_devices > 0
-      ? `plan allows ${current.max_devices}`
-      : current
-        ? "unlimited devices on this plan"
-        : `${b.seats.left} left`;
-  const periodNote = hasPeriod
-    ? b.pending_plan
-      ? `then ${planName(b.pending_plan, b.plans)}`
-      : b.cycle
-    : b.plan === "trial"
-      ? "no paid period yet"
-      : "no period";
+  const planLine =
+    b.plan === "trial"
+      ? b.trial_ends_at
+        ? `trial · ${renewalLine(b).replace(/\.$/, "").replace(/^Trial /, "")}`
+        : "trial · no paid period yet"
+      : b.plan === "cancelled"
+        ? "subscription ended"
+        : `custom pricing · ${cycleLabel}`;
 
-  // The four tiles the plan card always carried, as the stat band: every
-  // number is the server's own (seats, the retention read, region, period).
+  const periodLabelText = !hasPeriod
+    ? b.plan === "trial"
+      ? "period · no paid period yet"
+      : "period · no period"
+    : b.cancel_at_period_end
+      ? `ends · ${daysLeft} days left`
+      : b.pending_plan && b.pending_plan !== b.plan
+        ? `period ends · then ${planName(b.pending_plan, b.plans)}`
+        : `renews · ${daysLeft} days left`;
+
   const cells: StatCell[] = [
+    {
+      key: "plan",
+      icon: <Crown aria-hidden="true" />,
+      tileTone: "indigo",
+      valueLabel: currentPlanTitle(b.plan, b.trial_of, b.plans),
+      label: planLine,
+    },
     {
       key: "seats",
       icon: <Laptop aria-hidden="true" />,
-      tileTone: b.seats.near_cap ? "orange" : "indigo",
+      tileTone: b.seats.near_cap ? "orange" : "sky",
       valueLabel: `${b.seats.used}/${b.seats.limit}`,
-      label: `Device seats · ${seatsNote}`,
-    },
-    {
-      key: "retention",
-      icon: <Database aria-hidden="true" />,
-      tileTone: "sky",
-      valueLabel: retentionShown?.value ?? "—",
-      label: `Retention · ${retentionShown?.note ?? "not readable"}`,
-    },
-    {
-      key: "region",
-      icon: <Globe aria-hidden="true" />,
-      tileTone: "emerald",
-      valueLabel: region.name,
-      label: `Region · ${region.note}`,
+      label: "device seats in use",
     },
     {
       key: "period",
-      icon: <CalendarClock aria-hidden="true" />,
-      tileTone: "indigo",
+      icon: <CalendarDays aria-hidden="true" />,
+      tileTone: "emerald",
       valueLabel: hasPeriod ? shortDate(b.period_ends_at) : "—",
-      label: `${b.cancel_at_period_end ? "Ends" : "Period ends"} · ${periodNote}`,
+      label: periodLabelText,
+    },
+    {
+      key: "invoice",
+      icon: <Receipt aria-hidden="true" />,
+      tileTone: "orange",
+      valueLabel: "—",
+      label: "next invoice · not available yet",
+      hint: "The server does not send the next invoice's amount or date yet; issued invoices are listed below.",
     },
   ];
 
   return (
     <motion.div {...stagger} className="flex flex-col gap-5">
       <motion.div variants={StaggerChildVariants} className="flex flex-col gap-5">
-        <PageHeader title={TITLE} description={DESCRIPTION} actions={<GstLine />} />
+        <PageHeader
+          title={TITLE}
+          description={DESCRIPTION}
+          actions={
+            isAdmin ? (
+              <>
+                {isOwner ? (
+                  <Button
+                    type="button"
+                    intent="neutral"
+                    onClick={() => {
+                      setChanging((c) => !c);
+                      setCancelling(false);
+                    }}
+                    aria-expanded={changing}
+                  >
+                    <LayoutGrid aria-hidden="true" />
+                    Plans
+                  </Button>
+                ) : null}
+                <a
+                  className={buttonVariants({ intent: "share" })}
+                  href={CONTACT_HREF}
+                >
+                  <MessageSquare aria-hidden="true" />
+                  Contact us about seats
+                </a>
+                {isOwner && hasPeriod && !b.cancel_at_period_end ? (
+                  <InfoTooltip text="Asks for a reason first; the subscription stays active until the period ends.">
+                    <Button
+                      type="button"
+                      intent="danger"
+                      onClick={() => {
+                        setCancelling((c) => !c);
+                        setChanging(false);
+                      }}
+                      aria-expanded={cancelling}
+                    >
+                      Cancel subscription…
+                    </Button>
+                  </InfoTooltip>
+                ) : null}
+                {isOwner && b.cancel_at_period_end ? (
+                  <Button
+                    type="button"
+                    intent="approve"
+                    disabled={busy}
+                    onClick={() =>
+                      run(
+                        () => api.keepSubscription(),
+                        () => ({
+                          text: "Kept. The subscription renews as before.",
+                          tone: "success",
+                        }),
+                      )
+                    }
+                  >
+                    <Check aria-hidden="true" />
+                    Keep subscription
+                  </Button>
+                ) : null}
+              </>
+            ) : undefined
+          }
+        />
         <StatBand cells={cells} />
       </motion.div>
 
       {note ? (
         <motion.div variants={StaggerChildVariants}>
           <Notice tone={note.tone}>{note.text}</Notice>
+        </motion.div>
+      ) : null}
+
+      {cancelling && isOwner ? (
+        <motion.div variants={StaggerChildVariants}>
+          <ConfirmReason
+            title="Cancel at period end?"
+            body={`The subscription stays active until ${shortDate(b.period_ends_at)} and is marked cancelled then. Owners are emailed. You can undo this until the period ends.`}
+            confirmLabel="Cancel at period end"
+            busy={busy}
+            onCancel={() => setCancelling(false)}
+            onConfirm={(reason) =>
+              run(
+                () => api.cancelSubscription(reason),
+                (r) => {
+                  setCancelling(false);
+                  const notified = (r as { notified: string }).notified;
+                  return {
+                    text: `Subscription ends at period end (${notified}). You can undo until then.`,
+                    tone: "error",
+                  };
+                },
+              )
+            }
+          />
         </motion.div>
       ) : null}
 
@@ -300,7 +428,6 @@ export function Billing({
                   className={buttonVariants({ intent: "share", size: "sm" })}
                   href={CONTACT_HREF}
                 >
-                  <Mail aria-hidden="true" />
                   Contact us
                 </a>
               ) : null}
@@ -311,168 +438,24 @@ export function Billing({
 
       <motion.div
         variants={StaggerChildVariants}
-        className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
+        className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
       >
-        <div className="flex min-w-0 flex-col gap-5">
-          <section className={cn(CARD, "p-5")} aria-label="Current plan">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold tracking-wide text-foreground-secondary uppercase">
-                  Current plan
-                </p>
-                <div className="mt-1 text-[22px] font-semibold tracking-tight text-foreground">
-                  {currentPlanTitle(b.plan, b.trial_of, b.plans)}{" "}
-                  {hasPeriod ? (
-                    <span className="text-base font-normal text-foreground-secondary">
-                      · {cycleLabel}
-                    </span>
-                  ) : null}
-                </div>
-                <div className="mt-0.5 text-[13px] text-foreground-secondary">
-                  {renewalLine(b)}
-                </div>
-              </div>
-              <div className="flex flex-col items-start sm:items-end">
-                <span className="text-[22px] font-semibold tracking-tight text-foreground">
-                  Custom
-                </span>
-                <span className="text-[13px] text-foreground-secondary">
-                  Pricing is agreed with Dataspace ·{" "}
-                  <a className="text-link hover:underline" href={CONTACT_HREF}>
-                    contact us
-                  </a>
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-5">
-              <div className="mb-2 flex items-center justify-between text-sm">
-                <span>
-                  <strong className="tabular-nums">{b.seats.used}</strong> of{" "}
-                  <span className="tabular-nums">{b.seats.limit}</span> device
-                  seats in use
-                </span>
-                <span className="text-foreground-secondary tabular-nums">
-                  {pct}%
-                </span>
-              </div>
-              <div
-                className="h-1.5 overflow-hidden rounded-full bg-muted"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={b.seats.limit}
-                aria-valuenow={b.seats.used}
-                aria-label="Device seats in use"
-              >
-                <span
-                  className={cn(
-                    "block h-full rounded-full",
-                    b.seats.near_cap ? "bg-tone-warning-dot" : "bg-primary",
-                  )}
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-            </div>
-
-            {isAdmin ? (
-              <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-4">
-                {isOwner ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => {
-                      setChanging((c) => !c);
-                      setCancelling(false);
-                    }}
-                    aria-expanded={changing}
-                  >
-                    Plans
-                  </Button>
-                ) : null}
-                <a
-                  className={buttonVariants({ intent: "share", size: "sm" })}
-                  href={CONTACT_HREF}
-                >
-                  <Mail aria-hidden="true" />
-                  Contact us about seats
-                </a>
-                <span className="flex-1" />
-                {isOwner && hasPeriod && !b.cancel_at_period_end ? (
-                  <InfoTooltip text="Asks for a reason first; the subscription stays active until the period ends.">
-                    <Button
-                      type="button"
-                      size="sm"
-                      intent="danger"
-                      onClick={() => {
-                        setCancelling((c) => !c);
-                        setChanging(false);
-                      }}
-                      aria-expanded={cancelling}
-                    >
-                      Cancel subscription…
-                    </Button>
-                  </InfoTooltip>
-                ) : null}
-                {isOwner && b.cancel_at_period_end ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    intent="approve"
-                    disabled={busy}
-                    onClick={() =>
-                      run(
-                        () => api.keepSubscription(),
-                        () => ({
-                          text: "Kept. The subscription renews as before.",
-                          tone: "success",
-                        }),
-                      )
-                    }
-                  >
-                    <Check aria-hidden="true" />
-                    Keep subscription
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-
-            {cancelling && isOwner ? (
-              <div className="mt-4">
-                <ConfirmReason
-                  title="Cancel at period end?"
-                  body={`The subscription stays active until ${shortDate(b.period_ends_at)} and is marked cancelled then. Owners are emailed. You can undo this until the period ends.`}
-                  confirmLabel="Cancel at period end"
-                  busy={busy}
-                  onCancel={() => setCancelling(false)}
-                  onConfirm={(reason) =>
-                    run(
-                      () => api.cancelSubscription(reason),
-                      (r) => {
-                        setCancelling(false);
-                        const notified = (r as { notified: string }).notified;
-                        return {
-                          text: `Subscription ends at period end (${notified}). You can undo until then.`,
-                          tone: "error",
-                        };
-                      },
-                    )
-                  }
-                />
-              </div>
-            ) : null}
-          </section>
-
-          {changing && isOwner ? <ChangePlan billing={b} /> : null}
-
-          <Invoices invoices={invoices} ledger={ledger} />
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-4">
+          <UsageCard billing={b} retention={retention} />
           <ProviderLedger ledger={ledger} />
-          <PaymentMethod billing={b} canEdit={isAdmin} busy={busy} run={run} />
-          <DetailsForm billing={b} canEdit={isAdmin} busy={busy} run={run} />
         </div>
+        <PaymentMethod billing={b} canEdit={isAdmin} busy={busy} run={run} />
       </motion.div>
+
+      <motion.div variants={StaggerChildVariants}>
+        <Invoices invoices={invoices} ledger={ledger} />
+      </motion.div>
+
+      {changing && isOwner ? (
+        <motion.div variants={StaggerChildVariants}>
+          <ChangePlan billing={b} sectionRef={plansRef} />
+        </motion.div>
+      ) : null}
     </motion.div>
   );
 }
@@ -482,309 +465,194 @@ type Runner = (
   success: (result: unknown) => Note | undefined,
 ) => Promise<void>;
 
-/**
- * The plans, with no price on them. Pricing is agreed with each customer, so
- * the way to a different plan is a conversation rather than a button that
- * invoices at a list price: every plan other than the current one is a link to
- * contact us.
- */
-function ChangePlan({ billing: b }: { billing: BillingSummary }) {
-  return (
-    <section className={cn(CARD, "p-5")} aria-label="Plans">
-      <SectionTitle>Plans</SectionTitle>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-        {b.plans.map((plan) => {
-          const isCurrent = plan.key === b.plan;
-          return (
-            <div
-              key={plan.key}
-              data-current={isCurrent ? "true" : undefined}
-              className={cn(
-                "flex flex-col gap-3 rounded-[10px] border p-4",
-                isCurrent
-                  ? "border-primary bg-[color-mix(in_srgb,var(--primary)_5%,var(--card))] shadow-[0_0_0_1px_var(--primary),0_0_0_5px_color-mix(in_srgb,var(--primary)_12%,transparent)]"
-                  : "border-border",
-              )}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={cn(
-                    "font-semibold",
-                    isCurrent ? "text-link" : "text-foreground",
-                  )}
-                >
-                  {plan.name}
-                </span>
-                {isCurrent ? <StatusChip tone="info">Current</StatusChip> : null}
-              </div>
-              <div className="text-[13px] text-foreground-secondary">
-                Custom pricing
-              </div>
-              <ul className="flex flex-1 list-disc flex-col gap-1 pl-5 text-[13px] text-foreground">
-                {plan.features.map((f) => (
-                  <li key={f}>{f}</li>
-                ))}
-              </ul>
-              {isCurrent ? (
-                <Button type="button" size="sm" intent="neutral" disabled>
-                  Current plan
-                </Button>
-              ) : (
-                <a
-                  className={buttonVariants({ intent: "share", size: "sm" })}
-                  href={CONTACT_HREF}
-                >
-                  <Mail aria-hidden="true" />
-                  Contact us
-                </a>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <p className="mt-3 text-[12.5px] text-foreground-secondary">
-        Pricing depends on your devices and what you use, so we agree it with
-        you. Write to us to change plan or seats.
-      </p>
-    </section>
-  );
-}
+/* --- Usage ---------------------------------------------------------------- */
 
-/** Invoice status as a workflow chip; the tones are the page's old ones
- *  (paid good, open warning, refunded the amber "serious" step). */
-function invoiceTone(status: BillingInvoice["status"]): StatusTone {
-  switch (status) {
-    case "paid":
-      return "success";
-    case "open":
-    case "refunded":
-      return "warning";
-    default:
-      return "neutral";
-  }
-}
-
-/** The line items the ledger page carries for each of its newest invoices,
- *  keyed by the ledger's invoice id -- the "why that number" detail beside
- *  the total. */
-function linesFor(
-  ledger: BillingLedgerPage | undefined,
-  id: string,
-): BillingInvoiceLine[] {
-  return ledger?.invoices.find((inv) => inv.id === id)?.lines ?? [];
-}
-
-const TH =
-  "h-[42px] px-3 text-left text-xs font-semibold whitespace-nowrap text-foreground-secondary";
-
-function Invoices({
-  invoices,
-  ledger,
+/** One meter of the usage card (mockup `.u`). `pct` null draws no fill. */
+function UsageMeter({
+  icon,
+  label,
+  value,
+  of,
+  pct,
+  fill = "bg-primary",
+  capLeft,
+  capRight,
+  bar,
 }: {
-  invoices: BillingInvoice[];
-  ledger?: BillingLedgerPage;
+  icon: ReactNode;
+  label: string;
+  value: ReactNode;
+  of: ReactNode;
+  pct: number | null;
+  fill?: string;
+  capLeft: ReactNode;
+  capRight?: ReactNode;
+  /** Extra attributes for the meter track (the seats bar is a progressbar). */
+  bar?: React.HTMLAttributes<HTMLDivElement> & Record<string, unknown>;
 }) {
   return (
-    <section className={cn(CARD, "overflow-hidden")} aria-label="Invoices">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-        <SectionTitle icon={<Receipt aria-hidden="true" />}>Invoices</SectionTitle>
-        {invoices.length > 0 ? (
-          <InfoTooltip text="Downloads every invoice as a CSV file; the export is written to the audit log.">
-            <a
-              className={buttonVariants({ intent: "export", size: "sm" })}
-              href={BILLING_INVOICES_CSV}
-            >
-              <Download aria-hidden="true" />
-              Export CSV
-            </a>
-          </InfoTooltip>
+    <div className="min-w-0">
+      <div className="flex items-center gap-2 text-[13px] font-medium text-foreground-secondary [&>svg]:size-4 [&>svg]:text-muted-foreground">
+        {icon}
+        {label}
+      </div>
+      <div className="mt-1.5 mb-2 flex items-baseline gap-1.5">
+        <b className="text-[22px] font-semibold tracking-tight text-foreground tabular-nums">
+          {value}
+        </b>
+        <span className="text-[13px] text-muted-foreground tabular-nums">
+          {of}
+        </span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-[4px] bg-muted" {...bar}>
+        {pct !== null ? (
+          <span
+            className={cn("block h-full", fill)}
+            style={{ width: `${pct}%` }}
+          />
         ) : null}
       </div>
-      {invoices.length === 0 ? (
-        <div className="border-t border-border">
-          <EmptyState title="No invoices yet. The first is issued when the workspace moves off the trial." />
-        </div>
-      ) : (
-        <div className="overflow-x-auto border-t border-border">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="bg-head">
-                <th scope="col" className={TH}>Invoice</th>
-                <th scope="col" className={TH}>Period</th>
-                <th scope="col" className={TH}>Seats</th>
-                <th scope="col" className={cn(TH, "text-right")}>Amount</th>
-                <th scope="col" className={TH}>Status</th>
-                <th scope="col" className={TH}>Reference</th>
-                <th scope="col" className={TH}>
-                  <span className="sr-only">PDF</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {invoices.map((inv) => {
-                const lines = linesFor(ledger, inv.id);
-                return (
-                  <Fragment key={inv.id}>
-                    <tr className="border-t border-border">
-                      <td className="h-[54px] px-3 font-mono text-[13px] whitespace-nowrap">
-                        {inv.number}
-                      </td>
-                      <td className="px-3 whitespace-nowrap text-foreground-secondary">
-                        {periodLabel(
-                          inv.period_start,
-                          inv.status === "trial"
-                            ? "trial"
-                            : periodMonths(inv.period_start, inv.period_end) >=
-                                12
-                              ? "yearly"
-                              : "monthly",
-                        )}
-                      </td>
-                      <td className="px-3 tabular-nums">{inv.seats}</td>
-                      <td className="px-3 text-right font-mono text-[13px] whitespace-nowrap tabular-nums">
-                        {formatINR(inv.amount_paise, { decimals: true })}
-                      </td>
-                      <td className="px-3">
-                        <StatusChip tone={invoiceTone(inv.status)}>
-                          {inv.status.charAt(0).toUpperCase() +
-                            inv.status.slice(1)}
-                        </StatusChip>
-                      </td>
-                      <td className="px-3 font-mono text-[13px] text-foreground-secondary">
-                        {inv.reference || "—"}
-                      </td>
-                      <td className="px-3 text-right">
-                        {inv.pdf_url ? (
-                          <a
-                            className={buttonVariants({
-                              intent: "export",
-                              size: "sm",
-                            })}
-                            href={inv.pdf_url}
-                          >
-                            <FileText aria-hidden="true" />
-                            PDF
-                          </a>
-                        ) : (
-                          <Button
-                            type="button"
-                            intent="export"
-                            size="sm"
-                            disabled
-                            title="PDF not generated yet"
-                          >
-                            <FileText aria-hidden="true" />
-                            PDF
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                    {lines.length > 0 ? (
-                      <tr>
-                        <td colSpan={7} className="px-3 pb-3">
-                          <details className="group rounded-[10px] border border-border bg-head px-3 py-2 text-[13px]">
-                            <summary className="cursor-pointer font-medium text-foreground">
-                              {lines.length} line
-                              {lines.length === 1 ? " item" : " items"}
-                            </summary>
-                            <ul className="mt-2 flex flex-col gap-1.5">
-                              {lines.map((l) => (
-                                <li
-                                  key={`${l.product}-${l.feature}`}
-                                  className="grid gap-x-4 sm:grid-cols-[minmax(0,1fr)_auto_auto]"
-                                >
-                                  <span className="font-mono text-foreground-secondary">
-                                    {l.product} · {l.feature}
-                                  </span>
-                                  <span className="font-mono text-foreground-secondary tabular-nums">
-                                    {l.endpoints}{" "}
-                                    {l.endpoints === 1
-                                      ? "endpoint"
-                                      : "endpoints"}{" "}
-                                    ×{" "}
-                                    {formatINR(l.unit_paise, {
-                                      decimals: true,
-                                    })}
-                                  </span>
-                                  <span className="font-mono tabular-nums sm:text-right">
-                                    {formatINR(l.amount_paise, {
-                                      decimals: true,
-                                    })}
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                          </details>
-                        </td>
-                      </tr>
-                    ) : null}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+      <div className="mt-1.5 flex justify-between gap-3 text-xs text-muted-foreground">
+        <span>{capLeft}</span>
+        {capRight ? <span className="text-right">{capRight}</span> : null}
+      </div>
+    </div>
   );
 }
 
-/**
- * The provider side of the ledger: who collects, and the dunning state the
- * machine answers with beside the record the last provider event wrote.
- * Reads GET /api/v1/billing/summary; when the read fails the card says the
- * ledger is not readable rather than showing numbers the server did not send.
- */
-function ProviderLedger({ ledger }: { ledger?: BillingLedgerPage }) {
-  if (!ledger) {
-    return (
-      <section className={cn(CARD, "p-5")} aria-label="Provider & dunning">
-        <SectionTitle>Provider &amp; dunning</SectionTitle>
-        <p className="mt-2 text-[13px] text-foreground-secondary">
-          The ledger is not readable on this deployment, so who collects and the
-          dunning clock are not shown.
-        </p>
-      </section>
-    );
-  }
-  const d = ledger.dunning;
-  const prov = providerCopy(ledger.provider);
+function UsageCard({
+  billing: b,
+  retention,
+}: {
+  billing: BillingSummary;
+  retention?: RetentionResponse;
+}) {
+  const current = b.plans.find((p) => p.key === b.plan);
+  const pct = usedPercent(b.seats.used, b.seats.limit);
+  const seatsNote =
+    current && current.max_devices > 0
+      ? `plan allows ${current.max_devices}`
+      : current
+        ? "unlimited devices on this plan"
+        : undefined;
+  // A trial keeps what the plan it is a trial of keeps.
+  const effective = b.plans.find(
+    (p) => p.key === (b.plan === "trial" ? (b.trial_of ?? "team") : b.plan),
+  );
+  const cap = effective?.retention_cap_days ?? 0;
+  const shown = retention
+    ? retentionTile(
+        retention.retention.event_days,
+        retention.retention.is_default,
+        cap,
+        effective?.name,
+      )
+    : undefined;
+  const keptDays = retention
+    ? cap > 0
+      ? Math.min(retention.retention.event_days, cap)
+      : retention.retention.event_days
+    : 0;
+  const region = regionLabel(b.region);
+  const renewal = renewalLine(b);
 
   return (
-    <section className={cn(CARD, "p-5")} aria-label="Provider & dunning">
-      <div className="flex items-center justify-between gap-3">
-        <SectionTitle>Provider &amp; dunning</SectionTitle>
-        <StatusChip tone={statusToneOf(dunningTone(d.state))}>
-          {DUNNING_STATE_LABELS[d.state]}
-        </StatusChip>
+    <section className={CARD} aria-labelledby="billing-usage-h">
+      <CardHead
+        id="billing-usage-h"
+        title="Usage"
+        sub={
+          <>
+            {renewal ? `${renewal.replace(/\.$/, "")} · ` : ""}Region{" "}
+            {region.name} ({region.note})
+          </>
+        }
+        aside={
+          <span className="text-[12.5px] text-foreground-secondary">
+            Pricing is agreed with Dataspace ·{" "}
+            <a className="text-link hover:underline" href={CONTACT_HREF}>
+              contact us
+            </a>
+          </span>
+        }
+      />
+      <div className="grid gap-x-7 gap-y-[18px] md:grid-cols-2">
+        <UsageMeter
+          icon={<Laptop aria-hidden="true" />}
+          label="Devices"
+          value={b.seats.used}
+          of={`of ${b.seats.limit}`}
+          pct={pct}
+          fill={b.seats.near_cap ? "bg-tone-warning-dot" : "bg-primary"}
+          capLeft={`${pct}% used`}
+          capRight={
+            seatsNote
+              ? `${b.seats.left} seats free · ${seatsNote}`
+              : `${b.seats.left} seats free`
+          }
+          bar={{
+            role: "progressbar",
+            "aria-valuemin": 0,
+            "aria-valuemax": b.seats.limit,
+            "aria-valuenow": b.seats.used,
+            "aria-label": "Device seats in use",
+          }}
+        />
+        <UsageMeter
+          icon={<Database aria-hidden="true" />}
+          label="Events kept"
+          value={shown?.value ?? "—"}
+          of={
+            !retention
+              ? "not readable"
+              : !effective
+                ? ""
+                : cap > 0
+                ? `of ${cap} days on this plan`
+                : "no plan cap"
+          }
+          pct={retention && cap > 0 ? Math.round((100 * keptDays) / cap) : null}
+          capLeft={shown?.note ?? "the retention setting could not be read"}
+          capRight={
+            <Link className="text-link hover:underline" to="/settings/retention">
+              Data retention
+            </Link>
+          }
+        />
+        <UsageMeter
+          icon={<FileSearch aria-hidden="true" />}
+          label="Evidence storage"
+          value="—"
+          of="not measured yet"
+          pct={null}
+          capLeft="The server does not report storage use yet"
+        />
+        <UsageMeter
+          icon={<Braces aria-hidden="true" />}
+          label="API calls"
+          value="—"
+          of="not counted yet"
+          pct={null}
+          capLeft="Only the per-minute limit and peak are recorded"
+          capRight={
+            <Link className="text-link hover:underline" to="/usage">
+              Usage
+            </Link>
+          }
+        />
       </div>
-      <p className="mt-3 text-[13px]">
-        <strong className="font-semibold">{prov.name}</strong>
-        <span className="font-mono text-foreground-secondary">
-          {" "}
-          · {ledger.provider}
-        </span>
-      </p>
-      <p className="mt-1 text-[13px] text-foreground-secondary">{prov.note}</p>
-      <dl className="mt-4 grid grid-cols-[minmax(0,140px)_minmax(0,1fr)] gap-x-3 gap-y-2 text-[13px]">
-        <dt className="text-foreground-secondary">State</dt>
-        <dd>{dunningDetail(d)}</dd>
-        <dt className="text-foreground-secondary">Metered this period</dt>
-        <dd>
-          {ledger.metering.lines.length === 0
-            ? "none"
-            : `${ledger.metering.lines.length} metered feature${ledger.metering.lines.length === 1 ? "" : "s"}`}
-        </dd>
-        <dt className="text-foreground-secondary">Latest invoices</dt>
-        <dd>
-          {ledger.invoices.length === 0
-            ? "none yet"
-            : `${ledger.invoices.length} shown, newest ${shortDate(ledger.invoices[0]!.created_at)}`}
-        </dd>
-      </dl>
+      <CardNote icon={<Info aria-hidden="true" />}>
+        The events chart, quotas and metered features are on{" "}
+        <Link className="text-link hover:underline" to="/usage">
+          Usage &amp; quotas
+        </Link>
+        .
+      </CardNote>
     </section>
   );
 }
+
+/* --- Payment method and billing details ---------------------------------- */
 
 function PaymentMethod({
   billing: b,
@@ -811,111 +679,129 @@ function PaymentMethod({
       }),
     );
 
+  const updateCard =
+    canEdit && pm.provider !== "manual" ? (
+      <Button
+        type="button"
+        size="sm"
+        intent="neutral"
+        disabled={busy}
+        // The server refuses card-on-file until a processor can tokenise
+        // one; the request is the point, so its 400 -- "no payment
+        // provider is connected..." -- is the answer the page shows rather
+        // than a pre-judged disabled button.
+        onClick={() =>
+          run(
+            () =>
+              api.putBillingDetails({
+                ...b.details,
+                payment_method_kind: "card",
+              }),
+            () => ({
+              text: "Card on file.",
+              tone: "success",
+            }),
+          )
+        }
+      >
+        Update card
+      </Button>
+    ) : null;
+
   return (
-    <section className={cn(CARD, "p-5")} aria-label="Payment method">
-      <div className="flex items-center justify-between gap-3">
-        <SectionTitle icon={<CreditCard aria-hidden="true" />}>
-          Payment method
-        </SectionTitle>
-        <StatusChip tone={pm.kind === "none" ? "neutral" : "success"}>
-          {pm.kind === "card"
-            ? "Card on file"
-            : pm.kind === "invoice"
-              ? "Invoice billing"
-              : "None"}
-        </StatusChip>
-      </div>
-      {pm.kind === "card" && pm.card_last4 ? (
-        // Only what the API returns: the last four digits and the expiry.
-        <div className="mt-4 flex items-center gap-3 rounded-[10px] border border-border p-3">
-          <span
-            aria-hidden="true"
-            className="inline-flex size-9 items-center justify-center rounded-[8px] bg-muted text-foreground-secondary"
-          >
-            <CreditCard className="size-5" />
-          </span>
-          <span className="text-sm">
-            <span className="font-mono font-semibold">•••• {pm.card_last4}</span>
-            {pm.card_expiry ? (
-              <span className="text-foreground-secondary">
-                {` · expires ${pm.card_expiry}`}
-              </span>
-            ) : null}
-          </span>
-        </div>
-      ) : (
-        <p className="mt-3 text-[13px] text-foreground-secondary">
-          No payment provider is connected (the deployment runs{" "}
-          {providerCopy(pm.provider).name}). Invoices are recorded as open and
-          settled manually against their number; nothing is charged
-          automatically.
-        </p>
-      )}
-      {canEdit ? (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {pm.provider !== "manual" ? (
-            <Button
-              type="button"
-              size="sm"
-              intent="neutral"
-              disabled={busy}
-              // The server refuses card-on-file until a processor can
-              // tokenise one; the request is the point, so its 400 --
-              // "no payment provider is connected..." -- is the answer the
-              // page shows rather than a pre-judged disabled button.
-              onClick={() =>
-                run(
-                  () =>
-                    api.putBillingDetails({
-                      ...b.details,
-                      payment_method_kind: "card",
-                    }),
-                  () => ({
-                    text: "Card on file.",
-                    tone: "success",
-                  }),
-                )
-              }
-            >
-              Update card
-            </Button>
-          ) : null}
-          {pm.kind === "invoice" ? (
-            <Button
-              type="button"
-              size="sm"
-              intent="undo"
-              disabled={busy}
-              onClick={() => setKind("none")}
-            >
-              Stop invoice billing
-            </Button>
+    <section className={cn(CARD, "min-w-0")} aria-labelledby="billing-pm-h">
+      <CardHead
+        id="billing-pm-h"
+        title="Payment method"
+        sub={`Collected by ${providerCopy(pm.provider).name}`}
+        aside={
+          <StatusChip tone={pm.kind === "none" ? "neutral" : "success"}>
+            {pm.kind === "card"
+              ? "Card on file"
+              : pm.kind === "invoice"
+                ? "Invoice billing"
+                : "None"}
+          </StatusChip>
+        }
+      />
+      <div className="flex items-center gap-3.5 rounded-lg border border-border p-3.5">
+        <span
+          aria-hidden="true"
+          className="grid h-[34px] w-[52px] shrink-0 place-items-center rounded-[7px] border border-border bg-muted text-foreground"
+        >
+          <CreditCard className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          {pm.kind === "card" && pm.card_last4 ? (
+            // Only what the API returns: the last four digits and expiry.
+            <>
+              <b className="font-mono font-semibold tracking-[.02em] tabular-nums">
+                •••• {pm.card_last4}
+              </b>
+              {pm.card_expiry ? (
+                <span className="block text-xs text-muted-foreground">
+                  {`Expires ${pm.card_expiry}`}
+                </span>
+              ) : null}
+            </>
           ) : (
-            <Button
-              type="button"
-              size="sm"
-              intent="configure"
-              disabled={busy || !allowed}
-              title={
-                allowed
-                  ? undefined
-                  : "Available on yearly Team and on Enterprise"
-              }
-              onClick={() => setKind("invoice")}
-            >
-              Switch to invoice billing
-            </Button>
+            <span className="block text-[13px] text-foreground-secondary">
+              No payment provider is connected (the deployment runs{" "}
+              {providerCopy(pm.provider).name}). Invoices are recorded as open
+              and settled manually against their number; nothing is charged
+              automatically.
+            </span>
           )}
         </div>
-      ) : null}
-      <p className="mt-3 text-[12.5px] text-foreground-secondary">
-        Invoice billing (NEFT, net 30) is available on yearly Team and on
-        Enterprise.
-      </p>
+        {updateCard}
+      </div>
+
+      <DetailsForm billing={b} canEdit={canEdit} busy={busy} run={run} />
+
+      <CardNote icon={<Landmark aria-hidden="true" />}>
+        <p>
+          Invoice billing (NEFT, net 30) is available on yearly Team and on
+          Enterprise.
+        </p>
+        {canEdit ? (
+          <div className="mt-2">
+            {pm.kind === "invoice" ? (
+              <Button
+                type="button"
+                size="sm"
+                intent="undo"
+                disabled={busy}
+                onClick={() => setKind("none")}
+              >
+                Stop invoice billing
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                intent="configure"
+                disabled={busy || !allowed}
+                title={
+                  allowed
+                    ? undefined
+                    : "Available on yearly Team and on Enterprise"
+                }
+                onClick={() => setKind("invoice")}
+              >
+                Switch to invoice billing
+              </Button>
+            )}
+          </div>
+        ) : null}
+      </CardNote>
     </section>
   );
 }
 
+/**
+ * The invoice details as the mockup's definition list: labels on the left,
+ * the value (an input for owners and admins) on the right.
+ */
 function DetailsForm({
   billing: b,
   canEdit,
@@ -959,75 +845,491 @@ function DetailsForm({
     );
   };
 
-  const field = "flex flex-col gap-1.5";
-  const label = "text-[12.5px] font-medium text-foreground-secondary";
+  const rows: {
+    id: string;
+    label: string;
+    value: string;
+    set: (v: string) => void;
+    type: "text" | "email";
+    mono?: boolean;
+    max?: number;
+    placeholder?: string;
+  }[] = [
+    { id: "b-name", label: "Legal name", value: legalName, set: setLegalName, type: "text", max: 200 },
+    { id: "b-gst", label: "GSTIN", value: gstin, set: setGstin, type: "text", mono: true, max: 200 },
+    { id: "b-email", label: "Invoices go to", value: email, set: setEmail, type: "email" },
+    {
+      id: "b-po",
+      label: "PO number (optional)",
+      value: po,
+      set: setPo,
+      type: "text",
+      mono: true,
+      max: 200,
+      placeholder: "Printed on every invoice",
+    },
+  ];
 
   return (
-    <section className={cn(CARD, "p-5")} aria-label="Billing details">
-      <SectionTitle>Billing details</SectionTitle>
-      <form onSubmit={save} className="mt-4 flex flex-col gap-3">
-        <div className={field}>
-          <Label htmlFor="b-name" className={label}>
-            Legal name
-          </Label>
-          <Input
-            id="b-name"
-            type="text"
-            value={legalName}
-            onChange={(e) => setLegalName(e.target.value)}
-            disabled={!canEdit}
-            maxLength={200}
-          />
+    <form onSubmit={save} aria-label="Billing details" className="mt-3.5">
+      <dl className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-[13px]">
+        {rows.map((r) => (
+          <Fragment key={r.id}>
+            <dt className="text-muted-foreground">
+              {canEdit ? <label htmlFor={r.id}>{r.label}</label> : r.label}
+            </dt>
+            <dd className="min-w-0 [overflow-wrap:anywhere]">
+              {canEdit ? (
+                <Input
+                  id={r.id}
+                  type={r.type}
+                  value={r.value}
+                  onChange={(e) => r.set(e.target.value)}
+                  maxLength={r.max}
+                  placeholder={r.placeholder}
+                  className={cn("h-8 text-[13px]", r.mono && "font-mono")}
+                />
+              ) : (
+                <span className={cn(r.mono && "font-mono")}>
+                  {r.value || "—"}
+                </span>
+              )}
+            </dd>
+          </Fragment>
+        ))}
+      </dl>
+      {canEdit ? (
+        <div className="mt-3 flex justify-end">
+          <Button type="submit" intent="neutral" size="sm" disabled={busy}>
+            Save details
+          </Button>
         </div>
-        <div className={field}>
-          <Label htmlFor="b-gst" className={label}>
-            GSTIN
-          </Label>
-          <Input
-            id="b-gst"
-            className="font-mono"
-            type="text"
-            value={gstin}
-            onChange={(e) => setGstin(e.target.value)}
-            disabled={!canEdit}
-            maxLength={200}
-          />
-        </div>
-        <div className={field}>
-          <Label htmlFor="b-email" className={label}>
-            Invoices go to
-          </Label>
-          <Input
-            id="b-email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            disabled={!canEdit}
-          />
-        </div>
-        <div className={field}>
-          <Label htmlFor="b-po" className={label}>
-            PO number (optional)
-          </Label>
-          <Input
-            id="b-po"
-            className="font-mono"
-            type="text"
-            value={po}
-            onChange={(e) => setPo(e.target.value)}
-            placeholder="Printed on every invoice"
-            disabled={!canEdit}
-            maxLength={200}
-          />
-        </div>
-        {canEdit ? (
-          <div>
-            <Button type="submit" intent="neutral" size="sm" disabled={busy}>
-              Save details
-            </Button>
-          </div>
+      ) : null}
+    </form>
+  );
+}
+
+/* --- Provider and dunning ------------------------------------------------- */
+
+/**
+ * The provider side of the ledger: who collects, and the dunning state the
+ * machine answers with beside the record the last provider event wrote.
+ * Reads GET /api/v1/billing/summary; when the read fails the card says the
+ * ledger is not readable rather than showing numbers the server did not send.
+ */
+function ProviderLedger({ ledger }: { ledger?: BillingLedgerPage }) {
+  if (!ledger) {
+    return (
+      <section className={CARD} aria-labelledby="billing-ledger-h">
+        <CardHead
+          id="billing-ledger-h"
+          title="Provider & dunning"
+          sub="The ledger is not readable on this deployment, so who collects and the dunning clock are not shown."
+        />
+      </section>
+    );
+  }
+  const d = ledger.dunning;
+  const prov = providerCopy(ledger.provider);
+
+  return (
+    <section className={CARD} aria-labelledby="billing-ledger-h">
+      <CardHead
+        id="billing-ledger-h"
+        title="Provider & dunning"
+        sub={
+          <>
+            <strong className="font-semibold text-foreground">{prov.name}</strong>
+            <span className="font-mono"> · {ledger.provider}</span> ·{" "}
+            {prov.note}
+          </>
+        }
+        aside={
+          <StatusChip tone={statusToneOf(dunningTone(d.state))}>
+            {DUNNING_STATE_LABELS[d.state]}
+          </StatusChip>
+        }
+      />
+      <dl className="grid grid-cols-[150px_minmax(0,1fr)] gap-x-3 gap-y-2 text-[13px]">
+        <dt className="text-muted-foreground">State</dt>
+        <dd>{dunningDetail(d)}</dd>
+        <dt className="text-muted-foreground">Metered this period</dt>
+        <dd>
+          {ledger.metering.lines.length === 0
+            ? "none"
+            : `${ledger.metering.lines.length} metered feature${ledger.metering.lines.length === 1 ? "" : "s"}`}
+        </dd>
+        <dt className="text-muted-foreground">Latest invoices</dt>
+        <dd>
+          {ledger.invoices.length === 0
+            ? "none yet"
+            : `${ledger.invoices.length} shown, newest ${shortDate(ledger.invoices[0]!.created_at)}`}
+        </dd>
+      </dl>
+    </section>
+  );
+}
+
+/* --- Invoices ------------------------------------------------------------- */
+
+/** Invoice status as a workflow chip; the tones are the page's old ones
+ *  (paid good, open warning, refunded the amber "serious" step). */
+function invoiceTone(status: BillingInvoice["status"]): StatusTone {
+  switch (status) {
+    case "paid":
+      return "success";
+    case "open":
+    case "refunded":
+      return "warning";
+    default:
+      return "neutral";
+  }
+}
+
+/** The line items the ledger page carries for each of its newest invoices,
+ *  keyed by the ledger's invoice id -- the "why that number" detail beside
+ *  the total. */
+function linesFor(
+  ledger: BillingLedgerPage | undefined,
+  id: string,
+): BillingInvoiceLine[] {
+  return ledger?.invoices.find((inv) => inv.id === id)?.lines ?? [];
+}
+
+/** The data-table header cell (mockup `.dt-wrap .t th`). */
+const TH =
+  "h-[42px] border-b border-border bg-head px-3 text-left font-sans text-xs font-medium tracking-normal whitespace-nowrap text-muted-foreground normal-case";
+/** A data-table body cell, 54 px rows. */
+const TD = "h-[54px] border-b border-border px-3 align-middle";
+
+function Invoices({
+  invoices,
+  ledger,
+}: {
+  invoices: BillingInvoice[];
+  ledger?: BillingLedgerPage;
+}) {
+  return (
+    <section aria-labelledby="billing-invoices-h">
+      <div className="mb-2.5 flex flex-wrap items-center gap-3">
+        <h3
+          id="billing-invoices-h"
+          className="text-base font-semibold tracking-tight text-foreground"
+        >
+          Invoices
+        </h3>
+        <span className="ml-auto text-xs text-muted-foreground">
+          Billed in INR · amounts exclude GST
+        </span>
+        {invoices.length > 0 ? (
+          <InfoTooltip text="Downloads every invoice as a CSV file; the export is written to the audit log.">
+            <a
+              className={buttonVariants({ intent: "export", size: "sm" })}
+              href={BILLING_INVOICES_CSV}
+            >
+              <Download aria-hidden="true" />
+              Export CSV
+            </a>
+          </InfoTooltip>
         ) : null}
-      </form>
+      </div>
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+        {invoices.length === 0 ? (
+          <EmptyState title="No invoices yet. The first is issued when the workspace moves off the trial." />
+        ) : (
+          <div className="relative overflow-x-auto">
+            <table className="w-full min-w-[860px] border-collapse text-sm">
+              <thead>
+                <tr>
+                  <th scope="col" className={TH}>Invoice</th>
+                  <th scope="col" className={TH}>Period</th>
+                  <th scope="col" className={TH}>Seats</th>
+                  <th scope="col" className={cn(TH, "text-right")}>Amount</th>
+                  <th scope="col" className={cn(TH, "text-right")}>
+                    <span title="GST is not split out on invoices yet; amounts exclude it.">
+                      GST
+                    </span>
+                  </th>
+                  <th scope="col" className={cn(TH, "text-right")}>
+                    <span title="The total with GST is not available yet.">
+                      Total
+                    </span>
+                  </th>
+                  <th scope="col" className={TH}>Status</th>
+                  <th scope="col" className={cn(TH, "w-[1%]")}>
+                    <span className="sr-only">PDF</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoices.map((inv) => {
+                  const lines = linesFor(ledger, inv.id);
+                  return (
+                    <Fragment key={inv.id}>
+                      <tr className="hover:bg-muted/60">
+                        <td className={cn(TD, "whitespace-nowrap")}>
+                          <span className="font-mono text-[12.5px]">
+                            {inv.number}
+                          </span>
+                          {inv.reference ? (
+                            <span
+                              className="block font-mono text-xs text-muted-foreground"
+                              title="The provider's reference for the collection"
+                            >
+                              {inv.reference}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className={cn(TD, "whitespace-nowrap text-foreground-secondary")}>
+                          {periodLabel(
+                            inv.period_start,
+                            inv.status === "trial"
+                              ? "trial"
+                              : periodMonths(inv.period_start, inv.period_end) >=
+                                  12
+                                ? "yearly"
+                                : "monthly",
+                          )}
+                        </td>
+                        <td className={cn(TD, "tabular-nums")}>{inv.seats}</td>
+                        <td className={cn(TD, "text-right whitespace-nowrap text-foreground-secondary tabular-nums")}>
+                          {formatINR(inv.amount_paise, { decimals: true })}
+                        </td>
+                        <td className={cn(TD, "text-right text-muted-foreground")}>
+                          —
+                        </td>
+                        <td className={cn(TD, "text-right text-muted-foreground")}>
+                          —
+                        </td>
+                        <td className={TD}>
+                          <StatusChip tone={invoiceTone(inv.status)}>
+                            {inv.status.charAt(0).toUpperCase() +
+                              inv.status.slice(1)}
+                          </StatusChip>
+                        </td>
+                        <td className={cn(TD, "text-right")}>
+                          {inv.pdf_url ? (
+                            <a
+                              className="inline-flex items-center gap-1.5 font-medium whitespace-nowrap text-link hover:underline"
+                              href={inv.pdf_url}
+                            >
+                              <Download className="size-3.5" aria-hidden="true" />
+                              PDF
+                            </a>
+                          ) : (
+                            <span
+                              className="text-xs whitespace-nowrap text-muted-foreground"
+                              title="PDF not generated yet"
+                            >
+                              No PDF yet
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                      {lines.length > 0 ? (
+                        <tr>
+                          <td colSpan={8} className="border-b border-border px-3 py-2.5">
+                            <details className="rounded-[10px] border border-border bg-head px-3 py-2 text-[13px]">
+                              <summary className="cursor-pointer font-medium text-foreground">
+                                {lines.length} line
+                                {lines.length === 1 ? " item" : " items"}
+                              </summary>
+                              <ul className="mt-2 flex flex-col gap-1.5">
+                                {lines.map((l) => (
+                                  <li
+                                    key={`${l.product}-${l.feature}`}
+                                    className="grid gap-x-4 sm:grid-cols-[minmax(0,1fr)_auto_auto]"
+                                  >
+                                    <span className="font-mono text-foreground-secondary">
+                                      {l.product} · {l.feature}
+                                    </span>
+                                    <span className="font-mono text-foreground-secondary tabular-nums">
+                                      {l.endpoints}{" "}
+                                      {l.endpoints === 1
+                                        ? "endpoint"
+                                        : "endpoints"}{" "}
+                                      ×{" "}
+                                      {formatINR(l.unit_paise, {
+                                        decimals: true,
+                                      })}
+                                    </span>
+                                    <span className="font-mono tabular-nums sm:text-right">
+                                      {formatINR(l.amount_paise, {
+                                        decimals: true,
+                                      })}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/* --- Compare plans -------------------------------------------------------- */
+
+const FEATURE_ORDER: PlanFeature[] = ["ai_prompt", "edm", "siem", "ticketing", "sso"];
+
+/**
+ * The plans side by side, with no price on them. Pricing is agreed with each
+ * customer, so the way to a different plan is a conversation rather than a
+ * button that invoices at a list price: every plan other than the current
+ * one is a link to contact us. The rows are the plan's own fields: its
+ * device ceiling, its retention cap, the gated features it includes and
+ * the features the server lists for it.
+ */
+function ChangePlan({
+  billing: b,
+  sectionRef,
+}: {
+  billing: BillingSummary;
+  sectionRef: React.Ref<HTMLElement>;
+}) {
+  const cur = (key: string) =>
+    key === b.plan
+      ? "bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] shadow-[inset_1px_0_0_color-mix(in_srgb,var(--primary)_40%,transparent),inset_-1px_0_0_color-mix(in_srgb,var(--primary)_40%,transparent)]"
+      : "";
+  const cell =
+    "border-b border-border px-4 py-[11px] text-left align-middle font-sans tracking-normal normal-case";
+  const first = "w-[28%] font-medium text-foreground-secondary";
+  const yes = (
+    <Check
+      className="inline size-[17px] align-[-3px] text-tone-success-dot"
+      aria-label="Included"
+    />
+  );
+  const no = (
+    <Minus
+      className="inline size-4 align-[-3px] text-muted-foreground opacity-70"
+      aria-label="Not included"
+    />
+  );
+  const days = (n: number) =>
+    n % 365 === 0 ? `${n / 365} year${n === 365 ? "" : "s"}` : `${n} days`;
+
+  return (
+    <section
+      ref={sectionRef}
+      className={cn(CARD, "overflow-hidden pb-0")}
+      aria-labelledby="billing-plans-h"
+    >
+      <CardHead
+        id="billing-plans-h"
+        title="Compare plans"
+        sub="Pricing depends on your devices and what you use, so we agree it with you. Write to us to change plan or seats."
+      />
+      <div className="-mx-5 overflow-x-auto">
+        <table className="w-full min-w-[720px] border-separate border-spacing-0 text-[13.5px]">
+          <thead>
+            <tr>
+              <th className={cn(cell, "border-b-input pt-[18px]")} />
+              {b.plans.map((plan) => (
+                <th
+                  key={plan.key}
+                  scope="col"
+                  className={cn(
+                    cell,
+                    "border-b-input pt-[18px] align-bottom",
+                    plan.key === b.plan &&
+                      "bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] shadow-[inset_0_3px_0_var(--primary),inset_1px_0_0_color-mix(in_srgb,var(--primary)_40%,transparent),inset_-1px_0_0_color-mix(in_srgb,var(--primary)_40%,transparent)]",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex items-center gap-2 text-[15px] font-semibold",
+                      plan.key === b.plan ? "text-link" : "text-foreground",
+                    )}
+                  >
+                    {plan.name}
+                    {plan.key === b.plan ? (
+                      <StatusChip tone="success">Current</StatusChip>
+                    ) : null}
+                  </span>
+                  <span className="mt-1 block text-[13px] font-medium text-foreground-secondary">
+                    Custom pricing
+                  </span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className={cn(cell, first)}>Devices</td>
+              {b.plans.map((plan) => (
+                <td key={plan.key} className={cn(cell, cur(plan.key))}>
+                  {plan.max_devices > 0
+                    ? `Up to ${plan.max_devices}`
+                    : "No device limit"}
+                </td>
+              ))}
+            </tr>
+            <tr>
+              <td className={cn(cell, first)}>Event retention</td>
+              {b.plans.map((plan) => (
+                <td key={plan.key} className={cn(cell, cur(plan.key))}>
+                  {plan.retention_cap_days > 0
+                    ? `Up to ${days(plan.retention_cap_days)}`
+                    : "No cap"}
+                </td>
+              ))}
+            </tr>
+            {FEATURE_ORDER.map((f) => (
+              <tr key={f}>
+                <td className={cn(cell, first)}>{PLAN_FEATURE_NAMES[f]}</td>
+                {b.plans.map((plan) => (
+                  <td key={plan.key} className={cn(cell, cur(plan.key))}>
+                    {(plan.includes ?? []).includes(f) ? yes : no}
+                  </td>
+                ))}
+              </tr>
+            ))}
+            <tr>
+              <td className={cn(cell, first, "align-top")}>Also included</td>
+              {b.plans.map((plan) => (
+                <td key={plan.key} className={cn(cell, cur(plan.key), "align-top")}>
+                  <ul className="flex list-disc flex-col gap-1 pl-4">
+                    {plan.features.map((feat) => (
+                      <li key={feat}>{feat}</li>
+                    ))}
+                  </ul>
+                </td>
+              ))}
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td className="px-4 py-3.5" />
+              {b.plans.map((plan) => (
+                <td key={plan.key} className={cn("px-4 py-3.5", cur(plan.key))}>
+                  {plan.key === b.plan ? (
+                    <Button type="button" size="sm" intent="neutral" disabled>
+                      Current plan
+                    </Button>
+                  ) : (
+                    <a
+                      className={buttonVariants({ intent: "share", size: "sm" })}
+                      href={CONTACT_HREF}
+                    >
+                      Contact us
+                    </a>
+                  )}
+                </td>
+              ))}
+            </tr>
+          </tfoot>
+        </table>
+      </div>
     </section>
   );
 }
