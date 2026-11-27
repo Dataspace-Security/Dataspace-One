@@ -446,6 +446,7 @@ export function Dashboard({
         session={session}
         protectedCount={protectedCount}
         fleetCount={fleetCount}
+        fleetState={fleet ? "ready" : home.error ? "failed" : "loading"}
         lede={heroLede({
           monitorOnly,
           monitoring: enforcement.data?.monitoring,
@@ -670,6 +671,9 @@ function Hero(props: {
   session: SessionInfo;
   protectedCount: number;
   fleetCount: number;
+  /** Whether GET /home has answered: until it has (or when it failed) the
+   *  counts are unknown, not zero, and the hero says so. */
+  fleetState: "loading" | "failed" | "ready";
   lede: string[];
   subtitle: string;
   overdue: number;
@@ -683,6 +687,7 @@ function Hero(props: {
     session,
     protectedCount,
     fleetCount,
+    fleetState,
     lede,
     subtitle,
     overdue,
@@ -716,16 +721,29 @@ function Hero(props: {
           value={protectedCount}
           total={fleetCount}
           percent={sharePct}
+          unknown={fleetState !== "ready"}
         />
         <div style={{ minWidth: 0 }}>
           {/* The page's h1: the hero headline is the Overview's title. */}
           <h1 className="ovc-headline !mt-1.5 !mb-1.5 !leading-[1.2] !tracking-[-0.025em]">
-            {greeting(new Date().getHours())}, {who}. Your data is{" "}
-            <em className="grad-text" style={GRADIENT_TEXT}>
-              {phrase}
-            </em>
-            .
+            {greeting(new Date().getHours())}, {who}.
+            {fleetState === "ready" ? (
+              <>
+                {" "}Your data is{" "}
+                <em className="grad-text" style={GRADIENT_TEXT}>
+                  {phrase}
+                </em>
+                .
+              </>
+            ) : null}
           </h1>
+          {fleetState !== "ready" ? (
+            <p className="m-0 text-sm text-foreground-secondary" role="status">
+              {fleetState === "loading"
+                ? "Checking how many devices are protected…"
+                : "Couldn't read how many devices are protected; this page tries again on its own."}
+            </p>
+          ) : null}
           {lede.length > 0 ? (
             <p className="ovc-lede !max-w-[640px] !text-[15px] !leading-relaxed">
               {ledeSentence(lede)}
@@ -843,22 +861,29 @@ function PostureGauge({
   value,
   total,
   percent,
+  unknown = false,
 }: {
   value: number;
   total: number;
   percent: number;
+  /** The fleet counts have not been read (loading or failed). */
+  unknown?: boolean;
 }) {
   const R = 72;
   const C = 2 * Math.PI * R;
-  const off = C * (1 - Math.min(100, Math.max(0, percent)) / 100);
+  const off = unknown
+    ? C
+    : C * (1 - Math.min(100, Math.max(0, percent)) / 100);
   return (
     <div
       className="ovc-gauge"
       role="img"
       aria-label={
-        total > 0
-          ? `Devices protected: ${value} of ${total} in the fleet`
-          : "No devices enrolled yet"
+        unknown
+          ? "Devices protected: not known yet"
+          : total > 0
+            ? `Devices protected: ${value} of ${total} in the fleet`
+            : "No devices enrolled yet"
       }
     >
       <svg viewBox="0 0 168 168" aria-hidden="true">
@@ -882,7 +907,7 @@ function PostureGauge({
         </defs>
       </svg>
       <div className="ovc-gauge-val">
-        <b>{total > 0 ? `${value}/${total}` : "—"}</b>
+        <b>{!unknown && total > 0 ? `${value}/${total}` : "—"}</b>
         <span>devices protected</span>
       </div>
     </div>
