@@ -16,12 +16,12 @@ import {
 } from "../lib/itOps";
 import { absoluteTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { Notice, Segmented } from "../components/ui";
+import { LoadError, Segmented } from "../components/ui";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { DataTable } from "../components/DataTable";
-import { InfoTooltip } from "../components/InfoTooltip";
+import { ErrorState } from "../components/ErrorState";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 
@@ -271,11 +271,12 @@ export function Fim({
             {totals?.changes ?? 0} in the last {days} days · newest first
           </p>
         </div>
+        {/* A failed refresh keeps the last good load on screen below, says
+            so, and offers Try again (the pre-revamp LoadError, stale). */}
         {res.error ? (
-          <Notice tone="warning">
-            Couldn't refresh the changes: {res.error} Showing the last good
-            load.
-          </Notice>
+          <div className="mb-3">
+            <LoadError message={res.error} onRetry={res.reload} stale />
+          </div>
         ) : null}
         {d && d.days.length === 0 ? (
           <div className="rounded-lg border border-border bg-card shadow-sm">
@@ -291,27 +292,12 @@ export function Fim({
   );
 }
 
-/** A failed load with nothing to show: the page's card stands in for it. */
+/** A failed load with nothing to show: the page's card stands in for it,
+ *  with the server's own message as the hint. */
 function ErrorBlock({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div className="rounded-lg border border-border bg-card shadow-sm">
-      <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-        <p className="text-sm font-medium text-foreground">
-          Couldn't load file integrity
-        </p>
-        <p className="max-w-md text-[13px] text-foreground-secondary">
-          {message}
-        </p>
-        <InfoTooltip text="Asks the server for the FIM summary again; nothing else changes.">
-          <button
-            type="button"
-            onClick={onRetry}
-            className="h-8 rounded-md border border-border bg-card px-4 text-sm font-medium text-foreground shadow-xs hover:bg-accent"
-          >
-            Retry
-          </button>
-        </InfoTooltip>
-      </div>
+      <ErrorState what="file integrity" onRetry={onRetry} hint={message} />
     </div>
   );
 }
@@ -438,8 +424,8 @@ function DayTable({ groups }: { groups: FimGroup[] }) {
       data={groups}
       getRowId={(g) => `${g.device_id}|${g.path}|${g.kind}`}
       viewMenu={false}
-      pageSizes={[10, 25, 50]}
-      defaultPageSize={10}
+      // Every change of the day on screen, as before the revamp.
+      paginate={false}
       className="rounded-none border-0 shadow-none"
     />
   );
