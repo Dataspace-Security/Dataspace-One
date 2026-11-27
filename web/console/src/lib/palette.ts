@@ -34,7 +34,7 @@ export type Tone =
   | "medium"
   | "high";
 
-export type PaletteAction = "goto" | "signout";
+export type PaletteAction = "goto" | "theme" | "signout";
 
 export interface PaletteItem {
   /** Unique within one render; the DOM id of the row derives from it. */
@@ -155,16 +155,17 @@ const ACTIONS: readonly {
   sub: string;
 }[] = [
   { action: "goto", title: "Go to…", sub: "Jump to a page by name" },
+  { action: "theme", title: "Toggle theme", sub: "" },
   { action: "signout", title: "Sign out", sub: "End this session" },
 ];
 
-/** The Actions group. */
-export function actionItems(q: string): PaletteItem[] {
+/** The Actions group. `themeLabel` is what the theme toggle would say. */
+export function actionItems(q: string, themeLabel: string): PaletteItem[] {
   return rank(ACTIONS, q, (a) => a.title).map((a) => ({
     key: `action:${a.action}`,
     group: "actions",
     title: a.title,
-    sub: a.sub,
+    sub: a.action === "theme" ? themeLabel : a.sub,
     action: a.action,
   }));
 }
@@ -271,6 +272,7 @@ export function buildGroups(opts: {
   query: string;
   results: SearchResults | null;
   scope: Scope;
+  themeLabel: string;
 }): PaletteGroup[] {
   const q = normaliseQuery(opts.query);
   const remote = opts.results ? resultGroups(opts.results) : [];
@@ -281,7 +283,7 @@ export function buildGroups(opts: {
     {
       id: "actions",
       label: GROUP_LABELS.actions,
-      items: actionItems(q),
+      items: actionItems(q, opts.themeLabel),
     },
   ];
   const all = [...local, ...remote]

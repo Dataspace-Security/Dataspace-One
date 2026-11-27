@@ -36,6 +36,7 @@ import { filterByQuery, switcherMeta } from "../lib/workspaces";
 import { WorkspaceMark } from "../pages/Workspaces";
 import { phoneTabsFor } from "../lib/responsive";
 import {
+  activeRowFor,
   columnMode,
   isSheetBand,
   useShellBand,
@@ -236,8 +237,8 @@ const GROUP_OF: Record<string, string> = {
 
 const GROUP_LABELS = ["Investigate", "Protect", "Fleet", "Govern"] as const;
 
-/** Which live section an item's target sits in: the row lights for the
- *  whole section, the way the old section links did. */
+/** Which live section a group's items are read from (the rows'
+ *  data-section, which the section colours key on). */
 const SECTION_BY_GROUP: Record<(typeof GROUP_LABELS)[number], string> = {
   Investigate: "incidents",
   Protect: "protect",
@@ -264,6 +265,17 @@ interface GroupItem {
   locked?: string;
   countKey?: "incidents" | "requests" | "devices" | "patches";
   countTone?: "danger" | "warn" | "neutral";
+}
+
+/** Home ("/"), the row above the four groups, as the sidebar had before the
+ *  redesign. Read from the live model so its role and gate rules hold. */
+function homeItemFor(role: string, ctx: NavContext): GroupItem | undefined {
+  const home = groupsFor(role)
+    .filter((s) => showsGroup(s, ctx))
+    .find((s) => s.id === "home");
+  const it = home?.items.find((i) => i.to === "/");
+  if (!it || itemState(it, ctx) === "hidden") return undefined;
+  return { to: it.to, label: it.title ?? it.label, icon: it.icon };
 }
 
 function navGroupsFor(role: string, ctx: NavContext): GroupItem[][] {
@@ -394,9 +406,24 @@ function NavGroups({
   rail: boolean;
 }) {
   const groups = navGroupsFor(session.role, ctx);
-  const here = sectionOf(current)?.id;
+  const home = homeItemFor(session.role, ctx);
+  const active = activeRowFor(current, [
+    ...(home ? [home] : []),
+    ...groups.flat(),
+  ]);
   return (
     <div className="nav-groups">
+      {home ? (
+        <ul className="nav-group-items nav-home" aria-label="Home">
+          <NavRow
+            item={home}
+            section="home"
+            active={active === home.to}
+            count={undefined}
+            rail={rail}
+          />
+        </ul>
+      ) : null}
       {groups.map((items, i) => {
         const label = GROUP_LABELS[i]!;
         const section = SECTION_BY_GROUP[label];
@@ -409,7 +436,7 @@ function NavGroups({
                   key={item.to}
                   item={item}
                   section={section}
-                  here={here}
+                  active={active === item.to}
                   count={
                     item.countKey !== undefined ? counts[item.countKey] : undefined
                   }
@@ -427,17 +454,16 @@ function NavGroups({
 function NavRow({
   item,
   section,
-  here,
+  active,
   count,
   rail,
 }: {
   item: GroupItem;
   section: string;
-  here: string | undefined;
+  active: boolean;
   count: number | undefined;
   rail: boolean;
 }) {
-  const active = here === section;
   const label = rail ? undefined : item.label;
   const countEl =
     count !== undefined && count > 0 ? (
@@ -465,6 +491,11 @@ function NavRow({
     >
       <item.icon size={20} strokeWidth={2} aria-hidden="true" />
       {label ? <span className="nav-label">{label}</span> : null}
+      {rail ? (
+        // The rail hides the label and the plan note; this keeps the
+        // row's name for a screen reader.
+        <span className="sr-only">{`${item.label} · ${item.locked}`}</span>
+      ) : null}
       {item.locked ? <span className="nav-locked-note">{item.locked}</span> : null}
       {countEl}
     </span>
@@ -596,20 +627,30 @@ function WorkspaceSwitcher({
     </>
   );
 
+  // The title carries the seat count and, near the cap, the warning
+  // (lib/workspace.ts), on hover and as the accessible name -- the rail
+  // shows only the mark, so the name is all a screen reader gets there.
   const interactive: ReactNode = many ? (
     <button
       type="button"
       className="ws-switcher"
       data-tone={ws.tone}
+      title={ws.title}
       aria-expanded={open}
       aria-haspopup="dialog"
-      aria-label={ws.title}
+      aria-label={`${ws.title}. Switch workspace`}
       onClick={() => setOpen((v) => !v)}
     >
       {body}
     </button>
   ) : (
-    <Link className="ws-switcher" data-tone={ws.tone} to="/workspaces">
+    <Link
+      className="ws-switcher"
+      data-tone={ws.tone}
+      title={ws.title}
+      aria-label={ws.title}
+      to="/workspaces"
+    >
       {body}
     </Link>
   );
@@ -651,6 +692,14 @@ function WorkspaceSwitcher({
                   <span className="ws-menu-row-meta">{switcherMeta(w)}</span>
                 </span>
                 <span className="ws-menu-row-end">
+                  {w.open_incidents > 0 ? (
+                    <span
+                      className="ws-menu-open"
+                      title={`${w.open_incidents} open incidents`}
+                    >
+                      {w.open_incidents}
+                    </span>
+                  ) : null}
                   {w.current ? (
                     <Check size={14} strokeWidth={2.25} aria-label="Current" />
                   ) : null}
@@ -659,9 +708,20 @@ function WorkspaceSwitcher({
             ))
           )}
           <hr />
-          <Link className="ws-menu-link" to="/workspaces" onClick={() => setOpen(false)}>
-            <Plus size={14} strokeWidth={2.25} aria-hidden="true" /> Manage
-            workspaces
+          <Link
+            className="ws-menu-link"
+            to="/signup"
+            onClick={() => setOpen(false)}
+          >
+            <Plus size={14} strokeWidth={2.25} aria-hidden="true" /> Create a
+            workspace
+          </Link>
+          <Link
+            className="ws-menu-link"
+            to="/workspaces"
+            onClick={() => setOpen(false)}
+          >
+            Manage all workspaces
           </Link>
         </div>
       ) : null}
@@ -697,34 +757,47 @@ function VersionRow() {
 
   return (
     <div className="sidebar-footer-row sidebar-version-row">
-      <button
-        type="button"
-        className={cn(
-          buttonVariants({ variant: "ghost", size: "sm" }),
-          "-ml-2 px-2 text-foreground",
-        )}
-        onClick={() => setOpen(true)}
-        disabled={!releases.data}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={
-          unread > 0
-            ? `What changed, ${unread} unread`
-            : "What changed in this release"
-        }
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "sm" }),
+              "-ml-2 px-2 text-foreground",
+            )}
+            onClick={() => setOpen(true)}
+            disabled={!releases.data}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-label={
+              unread > 0
+                ? `What changed, ${unread} unread`
+                : "What changed in this release"
+            }
+          >
+            {unread > 0 ? (
+              <span
+                className="sidebar-unread"
+                role="img"
+                aria-label={`${unread} unread release notes`}
+              />
+            ) : null}
+            <Badge variant="neutral" className="font-mono">
+              {current || "—"}
+            </Badge>
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>
+          {unread > 0
+            ? `What changed — ${unread} unread`
+            : "What changed in this release"}
+        </TooltipContent>
+      </Tooltip>
+      <Link
+        className="sidebar-footer-link"
+        to="/status"
+        title="Platform status — public, no sign-in needed"
       >
-        {unread > 0 ? (
-          <span
-            className="sidebar-unread"
-            role="img"
-            aria-label={`${unread} unread release notes`}
-          />
-        ) : null}
-        <Badge variant="neutral" className="font-mono">
-          {current || "—"}
-        </Badge>
-      </button>
-      <Link className="sidebar-footer-link" to="/status">
         <Activity size={12} strokeWidth={2.25} aria-hidden="true" />
         Status
       </Link>
@@ -753,15 +826,15 @@ function PostureCard({
   const r = 18;
   const c = 2 * Math.PI * r;
   const filled = posture ? c * (posture.percent / 100) : 0;
+  const postureText = posture
+    ? `Posture: ${posture.protectedCount} of ${posture.live} devices protected`
+    : "Posture: no data yet";
   return (
     <Link
       className="sidebar-posture"
       to="/"
-      title={
-        posture
-          ? `Posture: ${posture.protectedCount} of ${posture.live} devices protected`
-          : "Posture: no data yet"
-      }
+      title={postureText}
+      aria-label={rail ? postureText : undefined}
     >
       <span className="posture-ring" aria-hidden="true">
         <svg width="40" height="40" viewBox="0 0 40 40">

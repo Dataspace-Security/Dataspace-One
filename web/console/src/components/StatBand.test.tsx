@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { BarChart3 } from "lucide-react";
-import { StatBand } from "./StatBand";
+import { lastCellSpan, StatBand } from "./StatBand";
 
 function viewport(matching: string[]) {
   vi.stubGlobal(
@@ -101,5 +101,35 @@ describe("StatBand", () => {
     expect(
       screen.getByRole("group", { name: "Page summary" }).className,
     ).toContain("snap-x");
+  });
+});
+
+describe("StatBand sizing", () => {
+  it("is as many columns as it has stats when there are fewer than four", () => {
+    viewport([]);
+    render(
+      <MemoryRouter>
+        <StatBand
+          cells={[
+            { key: "a", icon: <BarChart3 />, value: 1, label: "One" },
+            { key: "b", icon: <BarChart3 />, value: 2, label: "Two" },
+            { key: "c", icon: <BarChart3 />, value: 3, label: "Three" },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    const root = screen.getByRole("group", { name: "Page summary" });
+    expect(root.children).toHaveLength(3);
+    expect(root.className).toContain("grid-cols-3");
+    expect(root.className).not.toContain("grid-cols-4");
+  });
+
+  it("stretches the last of more than four stats over the empty slots", () => {
+    expect(lastCellSpan(3)).toBe("");
+    expect(lastCellSpan(4)).toBe("");
+    expect(lastCellSpan(5)).toBe("col-span-2 lg:col-span-4");
+    expect(lastCellSpan(6)).toBe("lg:col-span-3");
+    expect(lastCellSpan(7)).toBe("col-span-2 lg:col-span-2");
+    expect(lastCellSpan(8)).toBe("lg:col-span-1");
   });
 });

@@ -10,7 +10,9 @@ import { InfoTooltip } from "./InfoTooltip";
  * The stat band (DESIGN-SYSTEM §8.1, §3): one bordered card, 4 equal
  * columns with hairline dividers and square inner segments — the card's
  * 12 px radius lives only on the outside. 36 px icon tile, 22 px tabular
- * number, 12.5 px label. 4 columns at ≥ 1024, 2 × 2 at 640–1023, a
+ * number, 12.5 px label. 4 columns at ≥ 1024, 2 × 2 at 640–1023; a band
+ * of one to three stats is that many columns at every width from 640, so
+ * it sizes to its items and never shows an empty filled cell. A
  * horizontal scroll-snap row of 70 %-width cards below 640
  * (RESPONSIVE §2). Numbers count up on first paint (GSAP, off under
  * reduced motion).
@@ -35,6 +37,34 @@ export interface StatCell {
   to?: string;
 }
 
+/** The grid's columns for `n` cells (static class names, for Tailwind). */
+function gridCols(n: number): string {
+  if (n <= 1) return "grid-cols-1";
+  if (n === 2) return "grid-cols-2";
+  if (n === 3) return "grid-cols-3";
+  return "grid-cols-2 lg:grid-cols-4";
+}
+
+/**
+ * The last cell of a band of more than four stretches over what would
+ * otherwise be empty, filled slots on its row (2 columns below 1024, 4
+ * from 1024).
+ */
+export function lastCellSpan(n: number): string {
+  if (n <= 4) return "";
+  const two = n % 2 === 1 ? "col-span-2" : "";
+  const rest = n % 4;
+  const four =
+    rest === 0
+      ? "lg:col-span-1"
+      : rest === 1
+        ? "lg:col-span-4"
+        : rest === 2
+          ? "lg:col-span-3"
+          : "lg:col-span-2";
+  return cn(two, four);
+}
+
 export function StatBand({
   cells,
   loading = false,
@@ -53,14 +83,22 @@ export function StatBand({
         "rounded-lg border border-border bg-card shadow-sm",
         snap
           ? "flex snap-x snap-mandatory gap-3 overflow-x-auto p-3"
-          : "grid grid-cols-2 gap-px bg-border lg:grid-cols-4",
+          : cn("grid gap-px bg-border", gridCols(cells.length)),
         className,
       )}
       role="group"
       aria-label="Page summary"
     >
-      {cells.map((cell) => (
-        <StatCellView key={cell.key} cell={cell} loading={loading} snap={snap} />
+      {cells.map((cell, i) => (
+        <StatCellView
+          key={cell.key}
+          cell={cell}
+          loading={loading}
+          snap={snap}
+          span={
+            !snap && i === cells.length - 1 ? lastCellSpan(cells.length) : ""
+          }
+        />
       ))}
     </div>
   );
@@ -70,11 +108,15 @@ function StatCellView({
   cell,
   loading,
   snap,
+  span,
 }: {
   cell: StatCell;
   loading: boolean;
   snap: boolean;
+  /** Grid column span classes, for the last cell of a long band. */
+  span: string;
 }) {
+  const linked = !!cell.to && !loading;
   // `countUp` defaults on for a numeric value; the GSAP walk is held
   // while loading and when the caller turns it off.
   const shown = useCountUp(cell.value ?? 0, {
@@ -87,6 +129,7 @@ function StatCellView({
       tabIndex={cell.hint && !cell.to && !loading ? 0 : undefined}
       className={cn(
         "flex items-center gap-3 bg-card px-4 py-[22px]",
+        !linked && span,
         snap && "w-[70%] min-w-[240px] shrink-0 snap-start rounded-lg border border-border shadow-sm",
         !loading && cell.to && "transition-colors hover:bg-muted/40",
       )}
@@ -113,9 +156,15 @@ function StatCellView({
   );
   const inner =
     cell.hint && !loading ? <InfoTooltip text={cell.hint}>{body}</InfoTooltip> : body;
-  if (cell.to && !loading) {
+  if (linked && cell.to) {
     return (
-      <Link to={cell.to} className="block focus-visible:outline-2 focus-visible:outline-ring">
+      <Link
+        to={cell.to}
+        className={cn(
+          "block focus-visible:outline-2 focus-visible:outline-ring",
+          span,
+        )}
+      >
         {inner}
       </Link>
     );

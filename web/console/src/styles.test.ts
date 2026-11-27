@@ -162,3 +162,23 @@ describe("DSS ONE teal tokens (final, DESIGN-SYSTEM §2)", () => {
     expect(tokens).toMatch(/--primary:\s*#22c3dc/);
   });
 });
+
+describe("UI revamp parity", () => {
+  it("draws the sidebar's groups without list bullets", () => {
+    const body = rule(".nav-group-items");
+    expect(body).toMatch(/list-style:\s*none/);
+    expect(body).toMatch(/padding:\s*0/);
+  });
+
+  it("lets a long sidebar label wrap rather than cutting it off", () => {
+    const body = rule(".nav-item .nav-label");
+    expect(body).not.toMatch(/text-overflow:\s*ellipsis/);
+    expect(body).not.toMatch(/white-space:\s*nowrap/);
+  });
+
+  it("shows the SIEM, Ticketing and Playbooks tabs once, not twice", () => {
+    expect(css).toMatch(
+      /\.main:has\(\[data-slot="integrations-tabs"\]\)\s*\.section-tabs\[data-section="settings"\]\s*>\s*\.section-tab-row\s*\{\s*display:\s*none;/,
+    );
+  });
+});
