@@ -164,7 +164,7 @@ export function Workspaces({
           actions={
             // The filter is a product feature the mockup lacks; it sits at
             // the start of the actions, before the mockup's one button.
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {tabs}
               <InfoTooltip text="Opens sign-up for a new workspace; nothing is created until you confirm there.">
                 <Link className={buttonVariants({ variant: "default", className: "px-3.5" })} to="/signup">
