@@ -362,7 +362,7 @@ export function RemoteSessionPage({
                       // sends it rather than a fixed number.
                       sess.recording_expires_at
                         ? `The screen was recorded; the banner told the person, and the recording is kept until ${absoluteTime(sess.recording_expires_at)}.`
-                        : "The screen was recorded; the banner told the person, and the recording is kept for the workspace's recording retention, set under Security controls."
+                        : "The screen was recorded; the banner told the person, and the recording is kept for the workspace's recording retention."
                     }
                   >
                     <span>
@@ -629,8 +629,9 @@ export function RemoteSessionPage({
               />
               {controlling ? (
                 <p className="text-[12.5px] text-foreground-secondary">
-                  Keyboard is sent to the device. Click outside to release
-                  it; Esc is never forwarded.
+                  Keyboard is sent to the device, Esc included; only
+                  Ctrl/⌘+W and Ctrl/⌘+R stay in your browser. Click outside to
+                  release it.
                 </p>
               ) : null}
             </div>

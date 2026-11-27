@@ -75,7 +75,7 @@ export function Fim({
   const header = (
     <PageHeader
       title="File integrity"
-      description="Watches chosen folders and files for changes. Only the path, hashes and the process that made a change are sent; file contents stay on the device."
+      description="Watches chosen folders and files for changes. Only each change's path, kind, count and times are sent; file contents stay on the device."
       actions={
         <>
           <Segmented
