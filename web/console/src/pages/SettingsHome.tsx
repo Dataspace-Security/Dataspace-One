@@ -45,7 +45,7 @@ import { useAsync } from "../lib/useAsync";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { EmptyState } from "../components/EmptyState";
-import { SettingsTile, type SettingsTileTone } from "../components/SettingsTile";
+import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
 import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
 import {
   Sheet,
@@ -80,7 +80,7 @@ interface TileDef {
   to?: string;
   sheet?: "domains" | "outlook" | "privacy";
   icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
-  tone?: SettingsTileTone;
+  tone?: IconTileTone;
   /** Locked tiles carry the plan that includes them. */
   lockedText?: string;
   /** A chip reflecting a live fact, only once its source has loaded. */
@@ -140,7 +140,7 @@ export function SettingsHome({
     to: string,
     title: string,
     description: string,
-    tone: SettingsTileTone,
+    tone: IconTileTone,
     icon?: TileDef["icon"],
   ): TileDef | null => {
     const it = visible(to);
@@ -538,9 +538,9 @@ function SettingsGroup({
             onClick={signOut.onSignOut}
             className="flex min-h-[84px] items-start gap-3 rounded-[12px] border border-border bg-card p-5 text-left shadow-sm transition-all hover:-translate-y-px hover:border-ring/40 focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <SettingsTile tone="orange">
+            <IconTile tone="orange">
               <LogOut size={20} />
-            </SettingsTile>
+            </IconTile>
             <span className="min-w-0 flex-1">
               <span className="block text-sm leading-[21px] font-semibold text-foreground">
                 Sign out
@@ -563,7 +563,7 @@ function SheetShell({
   subtitle,
   children,
 }: {
-  tone: SettingsTileTone;
+  tone: IconTileTone;
   icon: React.ReactNode;
   title: string;
   subtitle: string;
@@ -574,7 +574,7 @@ function SheetShell({
       <SheetHeader className="border-b border-border px-5 py-4">
         <SheetTitle>
           <div className="flex items-center gap-2">
-            <SettingsTile tone={tone}>{icon}</SettingsTile>
+            <IconTile tone={tone}>{icon}</IconTile>
             {title}
           </div>
         </SheetTitle>
@@ -603,9 +603,9 @@ function SettingTile({
 
   const inner = (
     <>
-      <SettingsTile tone={tile.tone ?? "indigo"}>
+      <IconTile tone={tile.tone ?? "indigo"}>
         {tile.lockedText ? <Lock size={20} /> : <Icon size={20} />}
-      </SettingsTile>
+      </IconTile>
       <span className="min-w-0 flex-1">
         <span
           className={`block text-sm leading-[21px] font-semibold ${

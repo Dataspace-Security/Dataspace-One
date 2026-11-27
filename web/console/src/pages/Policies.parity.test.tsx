@@ -290,6 +290,39 @@ describe("Policies rollout line", () => {
     expect(line.textContent).toMatch(/blocks doubled/);
   });
 
+  it("names an empty ring the rollout is on Checking, not skipped, as the rollout page does", async () => {
+    const atPilot = {
+      id: "r1",
+      bundle_id: "b",
+      bundle_version: 3,
+      ring: 0,
+      ring_name: "pilot",
+      status: "rolling" as const,
+      started_at: "2026-11-27T00:00:00Z",
+      ring_entered_at: "2026-11-27T00:00:00Z",
+      auto_promote: true,
+    };
+    vi.mocked(api.rolloutStatus).mockResolvedValue(
+      rollout({
+        active: atPilot,
+        rolling: [atPilot],
+        rings: [
+          { ring: 0, name: "pilot", devices: 0, pinned: 0 },
+          { ring: 1, name: "canary", devices: 0, pinned: 0 },
+          { ring: 2, name: "broad", devices: 8, pinned: 0 },
+        ],
+      }),
+    );
+    page();
+    const rings = await screen.findByRole("list", { name: "Rollout rings" });
+    const items = rings.querySelectorAll(":scope > li");
+    expect(items).toHaveLength(3);
+    expect(items[0]!.textContent).toContain("Checking");
+    expect(items[1]!.textContent).toContain("Waiting");
+    expect(items[2]!.textContent).toContain("Waiting");
+    expect(rings.textContent).not.toMatch(/skipped/i);
+  });
+
   it("says when nothing has been published", async () => {
     page();
     expect((await screen.findByTestId("rollout-line")).textContent).toMatch(

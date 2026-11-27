@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 /** A flush table's header cell, as the mockups' `.dt-wrap th`: 42 px on
  *  --head (the row carries `bg-head`), 12 px medium in the muted colour. */
 export const TH =
-  "h-[42px] px-3 py-0 text-left align-middle text-xs font-medium tracking-normal whitespace-nowrap normal-case text-muted-foreground";
+  "h-[42px] px-3 py-0 text-left align-middle text-xs font-medium whitespace-nowrap text-muted-foreground";
 
 /** A flush table's body cell: 12 px sides, the row sets the height. */
 export const TD = "px-3 py-1.5 align-middle";
@@ -288,7 +288,7 @@ export function SectionHead({
       <div className="min-w-0">
         <h2
           id={id}
-          className="text-base leading-normal font-semibold tracking-normal text-foreground"
+          className="text-base leading-normal font-semibold text-foreground"
         >
           {title}
         </h2>

@@ -158,7 +158,7 @@ function MatrixCard({ onUnauthenticated }: { onUnauthenticated: () => void }) {
           Straight from the catalogue; a custom role only adds to one of these,
           never subtracts.
         </p>
-        <table className="mt-3 w-full table-fixed border-collapse text-[13px] [&_td]:px-2 [&_td]:py-2 [&_th]:px-2 [&_th]:font-sans [&_th]:text-xs [&_th]:font-semibold [&_th]:tracking-normal [&_th]:normal-case">
+        <table className="mt-3 w-full table-fixed border-collapse text-[13px] [&_td]:px-2 [&_td]:py-2 [&_th]:px-2 [&_th]:font-sans [&_th]:text-xs [&_th]:font-semibold">
           <thead>
             <tr className="bg-head text-xs text-foreground-secondary">
               <th scope="col" className="h-9 text-left font-semibold">

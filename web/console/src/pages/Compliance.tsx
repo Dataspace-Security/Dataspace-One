@@ -39,7 +39,6 @@ import {
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { FRAMEWORK_LABEL, Ring, ringPct } from "./frameworkUi";
 import { PageHeader } from "../components/PageHeader";
-import { BandIcon } from "./bandIcon";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { DataTable } from "../components/DataTable";
 import { BlockSkeleton } from "../components/BlockSkeleton";
@@ -271,21 +270,24 @@ export function Compliance({
   const cells: StatCell[] = [
     {
       key: "evidenced",
-      icon: <BandIcon icon={CircleCheck} tone="ok" />,
+      icon: <CircleCheck />,
+      tileTone: "ok",
       valueLabel: totals ? `${totals.satisfied}/${totals.total}` : "—",
       label: "controls evidenced",
       hint: "Checked against this workspace's own data, not a setting anyone ticked.",
     },
     {
       key: "gaps",
-      icon: <BandIcon icon={OctagonAlert} tone="danger" />,
+      icon: <OctagonAlert />,
+      tileTone: "danger",
       value: totals?.gaps ?? 0,
       label: "gaps, worst first",
       hint: "One weakness can fail several controls at once; each is listed under What to fix.",
     },
     {
       key: "outside",
-      icon: <BandIcon icon={FileSearch} tone="violet" />,
+      icon: <FileSearch />,
+      tileTone: "c6",
       value: totals?.manual ?? 0,
       label: "need outside evidence",
       hint: "Controls this product cannot see; the evidence has to come from outside, or be filed in Report packs.",
@@ -294,7 +296,8 @@ export function Compliance({
       ? [
           {
             key: "unknown",
-            icon: <BandIcon icon={CircleHelp} tone="warn" />,
+            icon: <CircleHelp />,
+            tileTone: "warn" as const,
             value: totals.unknown,
             label: "could not check",
             hint: "Controls whose check failed to run this time; their evidence says why.",
@@ -304,14 +307,16 @@ export function Compliance({
     delta30 === undefined
       ? {
           key: "delta",
-          icon: <BandIcon icon={TrendingUp} tone="ok" />,
+          icon: <TrendingUp />,
+          tileTone: "ok",
           valueLabel: "—",
           label: "evidenced in 30 days",
           hint: "No daily snapshot inside the last 30 days, so there is no baseline to compare against.",
         }
       : {
           key: "delta",
-          icon: <BandIcon icon={TrendingUp} tone="ok" />,
+          icon: <TrendingUp />,
+          tileTone: "ok",
           valueLabel:
             delta30 === 0 ? "0" : delta30 > 0 ? `+${delta30}` : `−${Math.abs(delta30)}`,
           label: "evidenced in 30 days",
@@ -1240,9 +1245,14 @@ function Remediation({
           hint="Controls marked “not verifiable here” still need evidence from outside this product."
         />
       ) : (
+        // On a phone (below sm) each fix stacks into a block: severity,
+        // finding, then the controls it unblocks at full width. As three
+        // columns the control list (often 400+ characters) was squeezed to
+        // about 100px and every row ran 700px tall. One DOM, restyled, so
+        // nothing is duplicated and every column stays.
         <div className="max-w-full overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <thead>
+          <table className="w-full border-collapse text-sm max-sm:block">
+            <thead className="max-sm:sr-only">
               <tr className="bg-head">
                 <th
                   scope="col"
@@ -1264,22 +1274,23 @@ function Remediation({
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-sm:block">
               {gaps.map((g) => (
                 <tr
                   key={g.probe_id}
-                  className="h-[54px] border-b border-border/60 last:border-0"
+                  className="h-[54px] border-b border-border/60 last:border-0 max-sm:flex max-sm:h-auto max-sm:flex-col max-sm:items-start max-sm:gap-1.5 max-sm:py-3"
                 >
-                  <td className="px-3 align-middle">
+                  <td className="px-3 align-middle max-sm:border-0 max-sm:py-0">
                     <SeverityChip level={g.severity} />
                   </td>
-                  <td className="min-w-[260px] px-3 py-2.5 align-middle">
+                  <td className="min-w-[260px] px-3 py-2.5 align-middle max-sm:min-w-0 max-sm:border-0 max-sm:py-0">
                     {sentence(g.summary)}
                     <div className="text-[12.5px] text-foreground-secondary">
                       Check: {humanize(g.probe_id).toLowerCase()}
                     </div>
                   </td>
-                  <td className="px-3 align-middle">
+                  <td className="min-w-[240px] px-3 py-2.5 align-middle max-sm:min-w-0 max-sm:border-0 max-sm:py-0">
+                    <span className="sm:hidden">Unblocks </span>
                     {g.controls.length} control
                     {g.controls.length === 1 ? "" : "s"}
                     <div className="text-[12.5px] text-foreground-secondary">

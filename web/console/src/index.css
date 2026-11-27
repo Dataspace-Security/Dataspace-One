@@ -42,6 +42,15 @@
     border-width: 0;
   }
 
+  /* A table is the containing block for its own absolutely positioned
+     children. An sr-only header (`<th><span class="sr-only">…</span></th>`)
+     is position:absolute; without this it resolves against a positioned
+     ancestor outside the table's overflow-x-auto wrapper, escapes the clip,
+     and widens the whole page on a phone. */
+  table {
+    position: relative;
+  }
+
   /* Minimal form-control reset: shadcn's Input, Textarea, Select, Tabs
      (native <button> toggles) and Segmented are written on the assumption
      that controls inherit the document font and carry no fill. */

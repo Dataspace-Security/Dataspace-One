@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -10,8 +11,9 @@ import {
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 // Anything the page reads that a test does not set stays loading.
-const { pending, known } = vi.hoisted(() => ({
+const { pending, known, itOpsKnown } = vi.hoisted(() => ({
   pending: () => new Promise(() => {}),
+  itOpsKnown: { retrievals: vi.fn() } as Record<string, unknown>,
   known: {
     ticketing: vi.fn(),
     events: vi.fn(),
@@ -45,14 +47,15 @@ vi.mock("../lib/itOps", async () => {
     await vi.importActual<typeof import("../lib/itOps")>("../lib/itOps");
   return {
     ...actual,
-    itOpsApi: new Proxy({} as Record<string, unknown>, {
-      get: () => () => pending(),
+    itOpsApi: new Proxy(itOpsKnown, {
+      get: (t, p: string) => (p in t ? t[p] : () => pending()),
     }),
   };
 });
 
 import { api, type Incident } from "../lib/api";
 import { inboxApi } from "../lib/inbox";
+import { itOpsApi } from "../lib/itOps";
 import { Incidents } from "./Incidents";
 import { IncidentDetail } from "./IncidentDetail";
 
@@ -129,6 +132,7 @@ function renderAt(path: string, role = "admin") {
 }
 
 beforeEach(() => {
+  vi.mocked(itOpsApi.retrievals).mockImplementation(() => pending() as never);
   vi.mocked(inboxApi.incidents).mockResolvedValue({
     incidents: [overdue, investigating],
     counts: { new: 1, investigating: 1, waiting: 0, resolved: 4 },
@@ -237,6 +241,35 @@ describe("the incident page", () => {
       incident_id: overdue.id,
       limit: 10,
     });
+  });
+
+  it("draws no empty Original files card under Tags when there is nothing to retrieve", async () => {
+    vi.mocked(itOpsApi.retrievals).mockResolvedValue({
+      capability_enabled: false,
+      can_retrieve: false,
+      can_download: false,
+      notify_employee: false,
+      max_mb: 50,
+      retrievals: [],
+      candidates: [],
+    });
+    const { container } = renderAt(`/incidents/${overdue.id}`);
+    await screen.findByRole("heading", { name: "ravi.k on USB" });
+    await vi.waitFor(() =>
+      expect(itOpsApi.retrievals).toHaveBeenCalledWith(overdue.id),
+    );
+    await act(async () => {});
+    expect(screen.queryByRole("region", { name: "Original files" })).toBeNull();
+    // Tags is the last card in its column, and no card anywhere is empty.
+    const tags = container.querySelector('[aria-labelledby="incident-tags"]');
+    expect(tags).not.toBeNull();
+    expect(tags!.nextElementSibling).toBeNull();
+    const emptyCards = [
+      ...container.querySelectorAll("div.rounded-lg.bg-card, section.rounded-lg.bg-card"),
+    ].filter(
+      (el) => el.childElementCount === 0 && !el.textContent?.trim(),
+    );
+    expect(emptyCards).toHaveLength(0);
   });
 
   it("says so when the incident is not in the queue", async () => {

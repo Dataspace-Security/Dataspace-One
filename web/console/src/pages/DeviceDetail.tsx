@@ -122,7 +122,7 @@ const SOFTWARE_LIMIT = 1000;
 const CARD = "rounded-lg border border-border bg-card p-5 shadow-sm";
 const CARD_FLUSH = "overflow-hidden rounded-lg border border-border bg-card shadow-sm";
 const TH =
-  "h-[42px] border-b border-border bg-head px-3 text-left text-xs font-semibold normal-case tracking-normal whitespace-nowrap text-foreground-secondary";
+  "h-[42px] border-b border-border bg-head px-3 text-left text-xs font-semibold whitespace-nowrap text-foreground-secondary";
 const TD = "h-[52px] border-b border-border px-3 py-2 align-middle text-sm";
 
 type TabId =
@@ -877,7 +877,7 @@ function DeviceHero({
         </IconTile>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="m-0 text-2xl leading-9 font-semibold tracking-normal break-all text-foreground">
+            <h1 className="m-0 text-2xl leading-9 font-semibold break-all text-foreground">
               {device.Hostname}
             </h1>
             {!retired && !isUninstalled(device) && !quarantined ? (

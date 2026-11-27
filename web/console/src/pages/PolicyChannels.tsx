@@ -124,7 +124,7 @@ export function PolicyChannels({
                   key={row.channel}
                   className="h-[53px] border-b border-border last:border-b-0"
                 >
-                  <th scope="row" className="px-4 text-left font-sans text-sm font-medium normal-case tracking-normal text-foreground">
+                  <th scope="row" className="px-4 text-left font-sans text-sm font-medium text-foreground">
                     {row.label}
                   </th>
                   {SETTINGS.map((s) => {

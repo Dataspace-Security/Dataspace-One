@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Activity,
   Ban,
@@ -41,6 +41,7 @@ import { policyEditorLink } from "../lib/inbox";
 import { UserName } from "../components/UserName";
 import { EmployeeReportNote } from "../components/EmployeeReport";
 import { useLayout } from "../lib/useMediaQuery";
+import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -79,6 +80,18 @@ const WINDOWS: { label: string; short: string; hours: number }[] = [
 
 const CARD = "rounded-lg border border-border bg-card shadow-sm";
 
+/** `?range=` as other pages link it (Overview's "View report →"): one of
+ *  the windows above, or undefined for anything else. */
+const RANGE_HOURS: Readonly<Record<string, number>> = {
+  "24h": 24,
+  "7d": 24 * 7,
+  "30d": 24 * 30,
+};
+
+function windowFromRange(range: string | null): number | undefined {
+  return range ? RANGE_HOURS[range] : undefined;
+}
+
 export function Events({
   session,
   onUnauthenticated,
@@ -91,7 +104,12 @@ export function Events({
   // Separate from `filters` so that typing does not fire a request per
   // keystroke against a table that may hold a year of a bank's activity.
   const [pathDraft, setPathDraft] = useState("");
-  const [windowHours, setWindowHours] = useState(DEFAULT_WINDOW_HOURS);
+  // A link that names a window (?range=24h|7d|30d) opens on it; without
+  // one, or with a value it does not know, the page keeps its default.
+  const [params] = useSearchParams();
+  const [windowHours, setWindowHours] = useState(
+    () => windowFromRange(params.get("range")) ?? DEFAULT_WINDOW_HOURS,
+  );
   const [extraPages, setExtraPages] = useState<EventRow[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | undefined>();
@@ -384,7 +402,7 @@ function Th({
     <th
       scope="col"
       className={cn(
-        "h-[42px] border-b border-border px-3 py-0 text-left align-middle text-xs font-medium whitespace-nowrap normal-case tracking-normal text-muted-foreground",
+        "h-[42px] border-b border-border px-3 py-0 text-left align-middle text-xs font-medium whitespace-nowrap text-muted-foreground",
         className,
       )}
     >
@@ -774,7 +792,7 @@ function ShownBand({
   const cell = (
     k: string,
     icon: React.ReactNode,
-    color: string,
+    tone: IconTileTone,
     value: number,
     label: string,
     hint: string,
@@ -784,13 +802,7 @@ function ShownBand({
         tabIndex={0}
         className="flex items-center gap-3.5 bg-card px-[22px] py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span
-          aria-hidden="true"
-          className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-[color-mix(in_srgb,currentColor_12%,transparent)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_18%,transparent)] [&_svg]:size-5"
-          style={{ color }}
-        >
-          {icon}
-        </span>
+        <IconTile tone={tone}>{icon}</IconTile>
         <div className="flex min-w-0 flex-col gap-1">
           <div className="text-[22px] leading-[1.1] font-[650] tracking-[-0.025em] text-foreground tabular-nums">
             {value.toLocaleString()}
@@ -813,7 +825,7 @@ function ShownBand({
       {cell(
         "shown",
         <Activity size={18} />,
-        "var(--chart-1)",
+        "c1",
         rows.length,
         more ? "events loaded so far" : "events shown",
         "The events loaded for the current filters and time window. Load more fetches older ones.",
@@ -821,7 +833,7 @@ function ShownBand({
       {cell(
         "blocked",
         <Ban size={18} />,
-        "var(--tone-danger-dot)",
+        "danger",
         blocked,
         "blocked or would block",
         `Block and quarantine verdicts ${scope}, whether the device enforced them or only recorded them.`,
@@ -829,7 +841,7 @@ function ShownBand({
       {cell(
         "warned",
         <TriangleAlert size={18} />,
-        "var(--tone-warning-dot)",
+        "warn",
         warned,
         `warned or asked · ${gaveReason} gave a reason`,
         `Warn and justify verdicts ${scope}, and how many events carry a reason the person gave.`,
@@ -913,7 +925,7 @@ function RemovableEstate({
     : ` · ${estateSummary(vendors.length, Boolean(anon))}`;
 
   const th =
-    "h-9 border-b border-border px-3 py-0 text-left text-xs font-semibold normal-case tracking-normal text-foreground-secondary";
+    "h-9 border-b border-border px-3 py-0 text-left text-xs font-semibold text-foreground-secondary";
   const td = "border-b border-border/60 px-3 py-2";
 
   return (

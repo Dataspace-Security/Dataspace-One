@@ -41,6 +41,7 @@ import {
   stepDone,
   type StepID,
 } from "../lib/onboarding";
+import { sumsListMsi } from "../lib/agentInstall";
 import { useAsync } from "../lib/useAsync";
 import { absoluteTime } from "../lib/format";
 import { Notice } from "../components/ui";
@@ -507,6 +508,30 @@ function StepHead({ title, sub }: { title: string; sub: string }) {
 
 /* --- Step 1: install the agent ---------------------------------------- */
 
+/**
+ * Whether this server hosts the Windows MSI, from the SHA256SUMS it serves
+ * beside the binaries -- read the same way as the Add devices page. False
+ * until the list is read and names it, and whenever downloads are off, so
+ * the install step never offers an MSI command that would download a 404.
+ */
+function useMsiHosted(enabled: boolean): boolean {
+  const [msi, setMsi] = useState(false);
+  useEffect(() => {
+    if (!enabled || typeof fetch === "undefined") return;
+    let cancelled = false;
+    fetch("/downloads/agent/SHA256SUMS", { credentials: "omit" })
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+      .then((text) => {
+        if (!cancelled) setMsi(sumsListMsi(text));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+  return enabled && msi;
+}
+
 function InstallStep({
   state,
   isAdmin,
@@ -525,6 +550,7 @@ function InstallStep({
   const [maxUses, setMaxUses] = useState(5);
   const [days, setDays] = useState(7);
   const [token, setToken] = useState<CreatedToken | undefined>();
+  const msiHosted = useMsiHosted(agentDistributionEnabled === true);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -663,6 +689,7 @@ function InstallStep({
                 <AgentInstall
                   token={token}
                   agentDistributionEnabled={agentDistributionEnabled}
+                  msiHosted={msiHosted}
                 />
               </div>
 

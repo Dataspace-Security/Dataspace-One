@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
@@ -21,6 +22,7 @@ vi.mock("../lib/api", async () => {
       notice: vi.fn(),
       dismissOnboarding: vi.fn(),
       policies: vi.fn(),
+      createEnrollmentToken: vi.fn(),
     },
   };
 });
@@ -170,5 +172,71 @@ describe("the header and the device step say only what is true", () => {
     const body = document.body.textContent ?? "";
     expect(body).toMatch(/has ever checked in/);
     expect(body).not.toMatch(/running and reporting/);
+  });
+});
+
+describe("the install step's fleet disclosure follows the MSI on this server", () => {
+  const origin = "https://one.example.com";
+  const code = "dsone1.aHR0cHM6Ly9kbHAuYmFuay5leGFtcGxlOjg0NDN8eA";
+  const minted = {
+    id: "t1",
+    token: "dsdlp_ent_ABC123",
+    label: "Pilot laptops",
+    max_uses: 5,
+    expires_at: "2026-12-01T00:00:00Z",
+    enrolment_code: code,
+    installer_url: origin,
+  };
+
+  async function mintWithSums(sums: string[]) {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      text: async () => sums.join("\n"),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.mocked(api.authMethods).mockResolvedValue({
+      agent_distribution_enabled: true,
+    } as never);
+    vi.mocked(api.onboarding).mockResolvedValue(state({}));
+    vi.mocked(api.createEnrollmentToken).mockResolvedValue(minted as never);
+    const view = renderAt();
+    const create = await screen.findByRole("button", { name: "Create token" });
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/downloads/agent/SHA256SUMS", {
+        credentials: "omit",
+      }),
+    );
+    await act(async () => {
+      fireEvent.click(create);
+    });
+    await screen.findByText(/Copy this now/);
+    return view;
+  }
+
+  it("offers the MSI command when SHA256SUMS lists the MSI", async () => {
+    const { container } = await mintWithSums([
+      "aa  dssone-agent-windows-amd64.exe",
+      "dd  DataspaceOneAgent-x64.msi",
+    ]);
+    await waitFor(() =>
+      expect(
+        container.querySelector("details.agent-install-fleet")?.textContent,
+      ).toContain("msiexec /i"),
+    );
+  });
+
+  it("gives the windows.ps1 one-liner and the note when the MSI is not hosted", async () => {
+    const { container } = await mintWithSums([
+      "aa  dssone-agent-windows-amd64.exe",
+      "cc  dssone-agent-linux-amd64",
+    ]);
+    const fleet = container.querySelector("details.agent-install-fleet");
+    expect(fleet).not.toBeNull();
+    expect(container.textContent).not.toContain("msiexec");
+    expect(fleet!.querySelector("[role=note]")?.textContent).toContain(
+      "This server doesn't host the Windows MSI",
+    );
+    expect(fleet!.textContent).toContain("$env:DSSONE_REQUIRE_SYSTEM='1'");
+    expect(fleet!.textContent).toContain(`${origin}/install/windows.ps1`);
   });
 });

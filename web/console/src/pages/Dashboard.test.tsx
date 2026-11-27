@@ -36,6 +36,12 @@ vi.mock("../lib/api", async () => {
   };
 });
 
+vi.mock("../lib/patchLive", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/patchLive")>("../lib/patchLive");
+  return { ...actual, patchLiveApi: { compliance: vi.fn() } };
+});
+
 vi.mock("../lib/coverage", async () => {
   const actual =
     await vi.importActual<typeof import("../lib/coverage")>("../lib/coverage");
@@ -44,6 +50,8 @@ vi.mock("../lib/coverage", async () => {
 
 import { api, type Incident, type SessionInfo } from "../lib/api";
 import { coverageApi } from "../lib/coverage";
+import { patchLiveApi, type PatchCompliance } from "../lib/patchLive";
+import { PlanContext } from "../components/PlanNotice";
 import { Dashboard, topDestinations } from "./Dashboard";
 
 const session = {
@@ -362,5 +370,69 @@ describe("topDestinations", () => {
     ]);
     expect(top.map((d) => d.events)).toEqual([11, 9]);
     expect(top[1]!.name).toContain("personal cloud");
+  });
+});
+
+describe("Patch posture on the Overview", () => {
+  const compliance = (over: Partial<PatchCompliance>): PatchCompliance => ({
+    percent: 7,
+    compliant: 1,
+    total: 14,
+    missing: 0,
+    unknown: 13,
+    not_reporting: 0,
+    excepted: 0,
+    approved_packages: 0,
+    kev_outstanding: 0,
+    reboot_pending: 0,
+    freshness_hours: 24,
+    computed_at: new Date().toISOString(),
+    ...over,
+  });
+
+  function renderWithPatcher() {
+    vi.mocked(api.patchNeeded).mockResolvedValue({
+      approved_packages: [],
+      needed: [],
+    } as never);
+    return render(
+      <PlanContext.Provider
+        value={{
+          account: { products: { patcher: { core: true } } } as never,
+          isOwner: true,
+        }}
+      >
+        <MemoryRouter>
+          <Dashboard session={session} onUnauthenticated={() => {}} />
+        </MemoryRouter>
+      </PlanContext.Provider>,
+    );
+  }
+
+  async function patchCard() {
+    const h = await screen.findByRole("heading", { name: "Patch posture" });
+    return h.closest(".card") as HTMLElement;
+  }
+
+  it("gives no percentage with an empty catalogue, as the Patch compliance tile and /patches do", async () => {
+    vi.mocked(patchLiveApi.compliance).mockResolvedValue(compliance({}));
+    renderWithPatcher();
+    const card = await patchCard();
+    await within(card).findByText("No catalogue yet");
+    expect(card.textContent).not.toContain("7%");
+    expect(card.textContent).not.toContain("fully patched");
+    expect(card.textContent).toContain(
+      "There is no approved patch to be missing yet: the catalogue is empty.",
+    );
+  });
+
+  it("still gives the figure once a patch is approved", async () => {
+    vi.mocked(patchLiveApi.compliance).mockResolvedValue(
+      compliance({ approved_packages: 3 }),
+    );
+    renderWithPatcher();
+    const card = await patchCard();
+    expect(await within(card).findByText("1 of 14 fully patched")).toBeTruthy();
+    expect(card.textContent).toContain("7%");
   });
 });
