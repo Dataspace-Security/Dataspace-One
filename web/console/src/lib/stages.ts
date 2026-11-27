@@ -4,6 +4,7 @@ import type {
   PolicyStage,
   PublishSpeed,
   RollingRollout,
+  RolloutStatus,
 } from "./api";
 import type { Badge } from "./protection";
 
@@ -192,6 +193,34 @@ export function ringShareLabel(
   const share = ring.devices > 0 && pct === 0 ? "<1%" : `${pct}%`;
   return `${ring.name} · ${count} (${share})`;
 }
+
+/**
+ * Where the current bundle stands in one ring, in the rollout page's three
+ * words: the ring a moving rollout is in is being checked, rings before it
+ * (or every ring, once the last rollout completed) have it, rings after it
+ * wait. An empty ring follows the same rule: the rollout passes through it.
+ */
+export type RingStage = "checking" | "delivered" | "waiting";
+
+export function ringStage(
+  data: Pick<RolloutStatus, "active" | "recent">,
+  ring: number,
+): RingStage {
+  const complete = (data.recent ?? []).find((r) => r.status === "complete");
+  const reachedThrough = data.active ? data.active.ring : complete ? 4 : -1;
+  if (data.active && ring === data.active.ring) return "checking";
+  return ring <= reachedThrough ? "delivered" : "waiting";
+}
+
+/** The chip for a ring stage: its word and tone. */
+export const RING_STAGE_CHIP: Record<
+  RingStage,
+  { label: string; tone: "warning" | "success" | "neutral" }
+> = {
+  checking: { label: "Checking", tone: "warning" },
+  delivered: { label: "Delivered", tone: "success" },
+  waiting: { label: "Waiting", tone: "neutral" },
+};
 
 /* --- Rollout state --------------------------------------------------------- */
 
