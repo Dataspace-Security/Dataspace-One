@@ -1,5 +1,17 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
-import { CreditCard, Download, FileText, Receipt } from "lucide-react";
+import {
+  CalendarClock,
+  Check,
+  CreditCard,
+  Database,
+  Download,
+  FileText,
+  Globe,
+  Laptop,
+  Mail,
+  Receipt,
+} from "lucide-react";
+import { motion } from "motion/react";
 import {
   api,
   type BillingInvoice,
@@ -28,21 +40,27 @@ import {
   usedPercent,
 } from "../lib/billing";
 import { useAsync } from "../lib/useAsync";
-import { Badge } from "@/components/ui/badge";
+import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  StatusChip,
+  statusToneOf,
+  type StatusTone,
+} from "@/components/ui/status-chip";
+import { ConfirmReason, Notice } from "../components/ui";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
+import { EmptyState } from "../components/EmptyState";
+import { ErrorState } from "../components/ErrorState";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { InfoTooltip } from "../components/InfoTooltip";
 
 /** Where "contact us" goes. Pricing is agreed with each customer. */
 const CONTACT_HREF =
   "mailto:support@dataspace.app?subject=Dataspace%20One%20pricing";
-import {
-  ConfirmReason,
-  EmptyState,
-  Loading,
-  Notice,
-  PageHead,
-  StatTile,
-} from "../components/ui";
 
 /**
  * Billing & plan: what this workspace pays for, how much of it is in use,
@@ -53,6 +71,10 @@ import {
  * payment provider -- manual by default, the dry-run gateway on a simulated
  * collection, a real one where one is wired in -- and the page says who it
  * is and whether a card can be stored on file where that answer matters.
+ *
+ * No list prices by design: every plan other than the current one is a
+ * "contact us" link, and the card on file is only ever its last four
+ * digits and expiry, as the API returns them.
  */
 
 type Tone = "success" | "warning" | "error";
@@ -68,6 +90,36 @@ interface Loaded {
   ledger?: BillingLedgerPage;
 }
 
+const TITLE = "Billing & plan";
+const DESCRIPTION =
+  "What this workspace pays for, how much of it is in use, and every invoice so far. Owners change it; admins add seats; auditors can read.";
+
+/** The card every block on the page sits in (DESIGN-SYSTEM §3). */
+const CARD = "rounded-lg border border-border bg-card shadow-sm";
+
+function SectionTitle({
+  icon,
+  children,
+}: {
+  icon?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-foreground [&_svg]:size-4 [&_svg]:text-foreground-secondary">
+      {icon}
+      {children}
+    </h2>
+  );
+}
+
+function GstLine() {
+  return (
+    <span className="text-[12.5px] text-foreground-secondary">
+      Billed in INR · amounts exclude GST
+    </span>
+  );
+}
+
 export function Billing({
   session,
   onUnauthenticated,
@@ -77,6 +129,7 @@ export function Billing({
 }) {
   const isOwner = session.role === "owner";
   const isAdmin = isOwner || session.role === "admin";
+  const stagger = useStaggerContainer();
 
   const state = useAsync<Loaded>(
     async () => {
@@ -121,13 +174,34 @@ export function Billing({
     }
   };
 
-  if (state.loading && !state.data) return <Loading />;
+  if (state.loading && !state.data)
+    return (
+      <div className="flex flex-col gap-5">
+        <PageHeader title={TITLE} description={DESCRIPTION} actions={<GstLine />} />
+        <StatBand
+          cells={["seats", "retention", "region", "period"].map((key) => ({
+            key,
+            icon: null,
+            label: "",
+          }))}
+          loading
+        />
+        <BlockSkeleton label="Loading billing" rows={5} size="lg" />
+      </div>
+    );
   if (state.error && !state.data)
     return (
-      <>
-        <PageHead title="Billing & plan" />
-        <Notice>{state.error}</Notice>
-      </>
+      <div className="flex flex-col gap-5">
+        <PageHeader title={TITLE} description={DESCRIPTION} />
+        <div className={CARD}>
+          <ErrorState
+            what="billing"
+            hint={state.error}
+            onRetry={state.reload}
+            retrying={state.loading}
+          />
+        </div>
+      </div>
     );
   if (!state.data) return null;
 
@@ -150,28 +224,70 @@ export function Billing({
       )
     : undefined;
 
+  const seatsNote =
+    current && current.max_devices > 0
+      ? `plan allows ${current.max_devices}`
+      : current
+        ? "unlimited devices on this plan"
+        : `${b.seats.left} left`;
+  const periodNote = hasPeriod
+    ? b.pending_plan
+      ? `then ${planName(b.pending_plan, b.plans)}`
+      : b.cycle
+    : b.plan === "trial"
+      ? "no paid period yet"
+      : "no period";
+
+  // The four tiles the plan card always carried, as the stat band: every
+  // number is the server's own (seats, the retention read, region, period).
+  const cells: StatCell[] = [
+    {
+      key: "seats",
+      icon: <Laptop aria-hidden="true" />,
+      tileTone: b.seats.near_cap ? "orange" : "indigo",
+      valueLabel: `${b.seats.used}/${b.seats.limit}`,
+      label: `Device seats · ${seatsNote}`,
+    },
+    {
+      key: "retention",
+      icon: <Database aria-hidden="true" />,
+      tileTone: "sky",
+      valueLabel: retentionShown?.value ?? "—",
+      label: `Retention · ${retentionShown?.note ?? "not readable"}`,
+    },
+    {
+      key: "region",
+      icon: <Globe aria-hidden="true" />,
+      tileTone: "emerald",
+      valueLabel: region.name,
+      label: `Region · ${region.note}`,
+    },
+    {
+      key: "period",
+      icon: <CalendarClock aria-hidden="true" />,
+      tileTone: "indigo",
+      valueLabel: hasPeriod ? shortDate(b.period_ends_at) : "—",
+      label: `${b.cancel_at_period_end ? "Ends" : "Period ends"} · ${periodNote}`,
+    },
+  ];
+
   return (
-    <>
-      <PageHead
-        title="Billing & plan"
-        subtitle="What this workspace pays for, how much of it is in use, and every invoice so far. Owners change it; admins add seats; auditors can read."
-        actions={
-          <span className="muted" style={{ fontSize: 12.5 }}>
-            Billed in INR · amounts exclude GST
-          </span>
-        }
-      />
+    <motion.div {...stagger} className="flex flex-col gap-5">
+      <motion.div variants={StaggerChildVariants} className="flex flex-col gap-5">
+        <PageHeader title={TITLE} description={DESCRIPTION} actions={<GstLine />} />
+        <StatBand cells={cells} />
+      </motion.div>
 
       {note ? (
-        <div style={{ marginBottom: 16 }}>
+        <motion.div variants={StaggerChildVariants}>
           <Notice tone={note.tone}>{note.text}</Notice>
-        </div>
+        </motion.div>
       ) : null}
 
       {b.seats.near_cap && !b.pending_plan && !b.cancel_at_period_end ? (
-        <div style={{ marginBottom: 16 }}>
+        <motion.div variants={StaggerChildVariants}>
           <Notice tone="warning">
-            <div className="billing-actions" style={{ marginTop: 0 }}>
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <span>
                 <strong>
                   {b.seats.left} device seat{b.seats.left === 1 ? "" : "s"}{" "}
@@ -179,50 +295,69 @@ export function Billing({
                 </strong>{" "}
                 Ask us for more seats before the next enrollment batch.
               </span>
-              <span className="billing-spacer" />
               {isAdmin ? (
-                <a className={buttonVariants({ variant: "outline", size: "sm" })} href={CONTACT_HREF}>
+                <a
+                  className={buttonVariants({ intent: "share", size: "sm" })}
+                  href={CONTACT_HREF}
+                >
+                  <Mail aria-hidden="true" />
                   Contact us
                 </a>
               ) : null}
-            </div>
+            </span>
           </Notice>
-        </div>
+        </motion.div>
       ) : null}
 
-      <div className="split-layout">
-        <div className="split-main">
-          <section className="card">
-            <div className="billing-head">
-              <div>
-                <p className="eyebrow">Current plan</p>
-                <div className="billing-plan-name">
+      <motion.div
+        variants={StaggerChildVariants}
+        className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
+      >
+        <div className="flex min-w-0 flex-col gap-5">
+          <section className={cn(CARD, "p-5")} aria-label="Current plan">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold tracking-wide text-foreground-secondary uppercase">
+                  Current plan
+                </p>
+                <div className="mt-1 text-[22px] font-semibold tracking-tight text-foreground">
                   {currentPlanTitle(b.plan, b.trial_of, b.plans)}{" "}
                   {hasPeriod ? (
-                    <span className="muted">· {cycleLabel}</span>
+                    <span className="text-base font-normal text-foreground-secondary">
+                      · {cycleLabel}
+                    </span>
                   ) : null}
                 </div>
-                <div className="billing-sub">{renewalLine(b)}</div>
+                <div className="mt-0.5 text-[13px] text-foreground-secondary">
+                  {renewalLine(b)}
+                </div>
               </div>
-              <div className="billing-total-col">
-                <span className="billing-total">Custom</span>
-                <span className="billing-sub">
+              <div className="flex flex-col items-start sm:items-end">
+                <span className="text-[22px] font-semibold tracking-tight text-foreground">
+                  Custom
+                </span>
+                <span className="text-[13px] text-foreground-secondary">
                   Pricing is agreed with Dataspace ·{" "}
-                  <a href={CONTACT_HREF}>contact us</a>
+                  <a className="text-link hover:underline" href={CONTACT_HREF}>
+                    contact us
+                  </a>
                 </span>
               </div>
             </div>
 
-            <div className="billing-usage">
-              <div className="billing-usage-row">
+            <div className="mt-5">
+              <div className="mb-2 flex items-center justify-between text-sm">
                 <span>
-                  <strong>{b.seats.used}</strong> of {b.seats.limit} device
+                  <strong className="tabular-nums">{b.seats.used}</strong> of{" "}
+                  <span className="tabular-nums">{b.seats.limit}</span> device
                   seats in use
                 </span>
-                <span className="muted">{pct}%</span>
+                <span className="text-foreground-secondary tabular-nums">
+                  {pct}%
+                </span>
               </div>
               <div
-                className="billing-bar"
+                className="h-1.5 overflow-hidden rounded-full bg-muted"
                 role="progressbar"
                 aria-valuemin={0}
                 aria-valuemax={b.seats.limit}
@@ -230,56 +365,21 @@ export function Billing({
                 aria-label="Device seats in use"
               >
                 <span
-                  className={
-                    b.seats.near_cap
-                      ? "billing-bar-fill near-cap"
-                      : "billing-bar-fill"
-                  }
+                  className={cn(
+                    "block h-full rounded-full",
+                    b.seats.near_cap ? "bg-tone-warning-dot" : "bg-primary",
+                  )}
                   style={{ width: `${pct}%` }}
                 />
               </div>
             </div>
 
-            <div className="tile-row" style={{ marginBottom: 0 }}>
-              <StatTile
-                label="Device seats"
-                value={`${b.seats.used}/${b.seats.limit}`}
-                note={
-                  current && current.max_devices > 0
-                    ? `plan allows ${current.max_devices}`
-                    : current
-                      ? "unlimited devices on this plan"
-                      : `${b.seats.left} left`
-                }
-                attention={b.seats.near_cap}
-              />
-              <StatTile
-                label="Retention"
-                value={retentionShown?.value ?? "—"}
-                note={retentionShown?.note ?? "not readable"}
-              />
-              <StatTile label="Region" value={region.name} note={region.note} />
-              <StatTile
-                label={b.cancel_at_period_end ? "Ends" : "Period ends"}
-                value={hasPeriod ? shortDate(b.period_ends_at) : "—"}
-                note={
-                  hasPeriod
-                    ? b.pending_plan
-                      ? `then ${planName(b.pending_plan, b.plans)}`
-                      : b.cycle
-                    : b.plan === "trial"
-                      ? "no paid period yet"
-                      : "no period"
-                }
-              />
-            </div>
-
             {isAdmin ? (
-              <div className="billing-actions">
+              <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-4">
                 {isOwner ? (
-                  <button
+                  <Button
                     type="button"
-                    className={buttonVariants({ variant: "default" })}
+                    size="sm"
                     onClick={() => {
                       setChanging((c) => !c);
                       setCancelling(false);
@@ -287,29 +387,37 @@ export function Billing({
                     aria-expanded={changing}
                   >
                     Plans
-                  </button>
+                  </Button>
                 ) : null}
-                <a className={buttonVariants({ variant: "outline" })} href={CONTACT_HREF}>
+                <a
+                  className={buttonVariants({ intent: "share", size: "sm" })}
+                  href={CONTACT_HREF}
+                >
+                  <Mail aria-hidden="true" />
                   Contact us about seats
                 </a>
-                <span className="billing-spacer" />
+                <span className="flex-1" />
                 {isOwner && hasPeriod && !b.cancel_at_period_end ? (
-                  <button
-                    type="button"
-                    className={buttonVariants({ variant: "destructive" })}
-                    onClick={() => {
-                      setCancelling((c) => !c);
-                      setChanging(false);
-                    }}
-                    aria-expanded={cancelling}
-                  >
-                    Cancel subscription…
-                  </button>
+                  <InfoTooltip text="Asks for a reason first; the subscription stays active until the period ends.">
+                    <Button
+                      type="button"
+                      size="sm"
+                      intent="danger"
+                      onClick={() => {
+                        setCancelling((c) => !c);
+                        setChanging(false);
+                      }}
+                      aria-expanded={cancelling}
+                    >
+                      Cancel subscription…
+                    </Button>
+                  </InfoTooltip>
                 ) : null}
                 {isOwner && b.cancel_at_period_end ? (
-                  <button
+                  <Button
                     type="button"
-                    className={buttonVariants({ variant: "outline" })}
+                    size="sm"
+                    intent="approve"
                     disabled={busy}
                     onClick={() =>
                       run(
@@ -321,14 +429,15 @@ export function Billing({
                       )
                     }
                   >
+                    <Check aria-hidden="true" />
                     Keep subscription
-                  </button>
+                  </Button>
                 ) : null}
               </div>
             ) : null}
 
             {cancelling && isOwner ? (
-              <div style={{ marginTop: 14 }}>
+              <div className="mt-4">
                 <ConfirmReason
                   title="Cancel at period end?"
                   body={`The subscription stays active until ${shortDate(b.period_ends_at)} and is marked cancelled then. Owners are emailed. You can undo this until the period ends.`}
@@ -358,13 +467,13 @@ export function Billing({
           <Invoices invoices={invoices} ledger={ledger} />
         </div>
 
-        <div className="split-aside">
+        <div className="flex min-w-0 flex-col gap-5">
           <ProviderLedger ledger={ledger} />
           <PaymentMethod billing={b} canEdit={isAdmin} busy={busy} run={run} />
           <DetailsForm billing={b} canEdit={isAdmin} busy={busy} run={run} />
         </div>
-      </div>
-    </>
+      </motion.div>
+    </motion.div>
   );
 }
 
@@ -381,58 +490,75 @@ type Runner = (
  */
 function ChangePlan({ billing: b }: { billing: BillingSummary }) {
   return (
-    <section className="card">
-      <div className="billing-card-head">
-        <h2 className="card-title">Plans</h2>
-      </div>
-      <div className="plan-grid">
-        {b.plans.map((plan) => (
-          <div
-            key={plan.key}
-            className={plan.key === b.plan ? "plan-card current" : "plan-card"}
-          >
-            <div className="plan-card-head">
-              <span>{plan.name}</span>
-              {plan.key === b.plan ? (
-                <Badge className="badge" data-tone="info">
-                  Current
-                </Badge>
-              ) : null}
+    <section className={cn(CARD, "p-5")} aria-label="Plans">
+      <SectionTitle>Plans</SectionTitle>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+        {b.plans.map((plan) => {
+          const isCurrent = plan.key === b.plan;
+          return (
+            <div
+              key={plan.key}
+              data-current={isCurrent ? "true" : undefined}
+              className={cn(
+                "flex flex-col gap-3 rounded-[10px] border p-4",
+                isCurrent
+                  ? "border-primary bg-[color-mix(in_srgb,var(--primary)_5%,var(--card))] shadow-[0_0_0_1px_var(--primary),0_0_0_5px_color-mix(in_srgb,var(--primary)_12%,transparent)]"
+                  : "border-border",
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={cn(
+                    "font-semibold",
+                    isCurrent ? "text-link" : "text-foreground",
+                  )}
+                >
+                  {plan.name}
+                </span>
+                {isCurrent ? <StatusChip tone="info">Current</StatusChip> : null}
+              </div>
+              <div className="text-[13px] text-foreground-secondary">
+                Custom pricing
+              </div>
+              <ul className="flex flex-1 list-disc flex-col gap-1 pl-5 text-[13px] text-foreground">
+                {plan.features.map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+              </ul>
+              {isCurrent ? (
+                <Button type="button" size="sm" intent="neutral" disabled>
+                  Current plan
+                </Button>
+              ) : (
+                <a
+                  className={buttonVariants({ intent: "share", size: "sm" })}
+                  href={CONTACT_HREF}
+                >
+                  <Mail aria-hidden="true" />
+                  Contact us
+                </a>
+              )}
             </div>
-            <div className="plan-price">Custom pricing</div>
-            <ul className="plan-features">
-              {plan.features.map((f) => (
-                <li key={f}>{f}</li>
-              ))}
-            </ul>
-            {plan.key === b.plan ? (
-              <button type="button" className={buttonVariants({ variant: "outline" })} disabled>
-                Current plan
-              </button>
-            ) : (
-              <a className={buttonVariants({ variant: "outline" })} href={CONTACT_HREF}>
-                Contact us
-              </a>
-            )}
-          </div>
-        ))}
+          );
+        })}
       </div>
-      <span className="muted" style={{ fontSize: 12.5 }}>
+      <p className="mt-3 text-[12.5px] text-foreground-secondary">
         Pricing depends on your devices and what you use, so we agree it with
         you. Write to us to change plan or seats.
-      </span>
+      </p>
     </section>
   );
 }
 
-function invoiceTone(status: BillingInvoice["status"]) {
+/** Invoice status as a workflow chip; the tones are the page's old ones
+ *  (paid good, open warning, refunded the amber "serious" step). */
+function invoiceTone(status: BillingInvoice["status"]): StatusTone {
   switch (status) {
     case "paid":
-      return "good";
+      return "success";
     case "open":
-      return "warning";
     case "refunded":
-      return "serious";
+      return "warning";
     default:
       return "neutral";
   }
@@ -448,6 +574,9 @@ function linesFor(
   return ledger?.invoices.find((inv) => inv.id === id)?.lines ?? [];
 }
 
+const TH =
+  "h-[42px] px-3 text-left text-xs font-semibold whitespace-nowrap text-foreground-secondary";
+
 function Invoices({
   invoices,
   ledger,
@@ -456,34 +585,39 @@ function Invoices({
   ledger?: BillingLedgerPage;
 }) {
   return (
-    <section className="card">
-      <div className="billing-card-head">
-        <h2 className="card-title">
-          <Receipt size={15} aria-hidden="true" /> Invoices
-        </h2>
+    <section className={cn(CARD, "overflow-hidden")} aria-label="Invoices">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <SectionTitle icon={<Receipt aria-hidden="true" />}>Invoices</SectionTitle>
         {invoices.length > 0 ? (
-          <a className={buttonVariants({ variant: "outline", size: "sm" })} href={BILLING_INVOICES_CSV}>
-            <Download size={13} aria-hidden="true" /> Export CSV
-          </a>
+          <InfoTooltip text="Downloads every invoice as a CSV file; the export is written to the audit log.">
+            <a
+              className={buttonVariants({ intent: "export", size: "sm" })}
+              href={BILLING_INVOICES_CSV}
+            >
+              <Download aria-hidden="true" />
+              Export CSV
+            </a>
+          </InfoTooltip>
         ) : null}
       </div>
       {invoices.length === 0 ? (
-        <EmptyState>
-          No invoices yet. The first is issued when the workspace moves off the
-          trial.
-        </EmptyState>
+        <div className="border-t border-border">
+          <EmptyState title="No invoices yet. The first is issued when the workspace moves off the trial." />
+        </div>
       ) : (
-        <div className="table-wrap">
-          <table>
+        <div className="overflow-x-auto border-t border-border">
+          <table className="w-full border-collapse text-sm">
             <thead>
-              <tr>
-                <th>Invoice</th>
-                <th>Period</th>
-                <th>Seats</th>
-                <th>Amount</th>
-                <th>Status</th>
-                <th>Reference</th>
-                <th></th>
+              <tr className="bg-head">
+                <th scope="col" className={TH}>Invoice</th>
+                <th scope="col" className={TH}>Period</th>
+                <th scope="col" className={TH}>Seats</th>
+                <th scope="col" className={cn(TH, "text-right")}>Amount</th>
+                <th scope="col" className={TH}>Status</th>
+                <th scope="col" className={TH}>Reference</th>
+                <th scope="col" className={TH}>
+                  <span className="sr-only">PDF</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -491,9 +625,11 @@ function Invoices({
                 const lines = linesFor(ledger, inv.id);
                 return (
                   <Fragment key={inv.id}>
-                    <tr>
-                      <td className="mono">{inv.number}</td>
-                      <td className="muted">
+                    <tr className="border-t border-border">
+                      <td className="h-[54px] px-3 font-mono text-[13px] whitespace-nowrap">
+                        {inv.number}
+                      </td>
+                      <td className="px-3 whitespace-nowrap text-foreground-secondary">
                         {periodLabel(
                           inv.period_start,
                           inv.status === "trial"
@@ -504,53 +640,63 @@ function Invoices({
                               : "monthly",
                         )}
                       </td>
-                      <td>{inv.seats}</td>
-                      <td className="mono">
+                      <td className="px-3 tabular-nums">{inv.seats}</td>
+                      <td className="px-3 text-right font-mono text-[13px] whitespace-nowrap tabular-nums">
                         {formatINR(inv.amount_paise, { decimals: true })}
                       </td>
-                      <td>
-                        <Badge
-                          className="badge"
-                          data-tone={invoiceTone(inv.status)}
-                        >
-                          <span className="badge-dot" aria-hidden="true" />
+                      <td className="px-3">
+                        <StatusChip tone={invoiceTone(inv.status)}>
                           {inv.status.charAt(0).toUpperCase() +
                             inv.status.slice(1)}
-                        </Badge>
+                        </StatusChip>
                       </td>
-                      <td className="mono muted">{inv.reference || "—"}</td>
-                      <td>
+                      <td className="px-3 font-mono text-[13px] text-foreground-secondary">
+                        {inv.reference || "—"}
+                      </td>
+                      <td className="px-3 text-right">
                         {inv.pdf_url ? (
-                          <a className={buttonVariants({ variant: "outline", size: "sm" })} href={inv.pdf_url}>
-                            <FileText size={13} aria-hidden="true" /> PDF
+                          <a
+                            className={buttonVariants({
+                              intent: "export",
+                              size: "sm",
+                            })}
+                            href={inv.pdf_url}
+                          >
+                            <FileText aria-hidden="true" />
+                            PDF
                           </a>
                         ) : (
-                          <button
+                          <Button
                             type="button"
-                            className={buttonVariants({ variant: "outline", size: "sm" })}
+                            intent="export"
+                            size="sm"
                             disabled
                             title="PDF not generated yet"
                           >
-                            <FileText size={13} aria-hidden="true" /> PDF
-                          </button>
+                            <FileText aria-hidden="true" />
+                            PDF
+                          </Button>
                         )}
                       </td>
                     </tr>
                     {lines.length > 0 ? (
-                      <tr className="invoice-lines-row">
-                        <td colSpan={7} className="invoice-lines-cell">
-                          <details>
-                            <summary>
+                      <tr>
+                        <td colSpan={7} className="px-3 pb-3">
+                          <details className="group rounded-[10px] border border-border bg-head px-3 py-2 text-[13px]">
+                            <summary className="cursor-pointer font-medium text-foreground">
                               {lines.length} line
                               {lines.length === 1 ? " item" : " items"}
                             </summary>
-                            <ul className="invoice-lines">
+                            <ul className="mt-2 flex flex-col gap-1.5">
                               {lines.map((l) => (
-                                <li key={`${l.product}-${l.feature}`}>
-                                  <span className="mono muted">
+                                <li
+                                  key={`${l.product}-${l.feature}`}
+                                  className="grid gap-x-4 sm:grid-cols-[minmax(0,1fr)_auto_auto]"
+                                >
+                                  <span className="font-mono text-foreground-secondary">
                                     {l.product} · {l.feature}
                                   </span>
-                                  <span className="mono muted">
+                                  <span className="font-mono text-foreground-secondary tabular-nums">
                                     {l.endpoints}{" "}
                                     {l.endpoints === 1
                                       ? "endpoint"
@@ -560,7 +706,7 @@ function Invoices({
                                       decimals: true,
                                     })}
                                   </span>
-                                  <span className="mono">
+                                  <span className="font-mono tabular-nums sm:text-right">
                                     {formatINR(l.amount_paise, {
                                       decimals: true,
                                     })}
@@ -592,9 +738,9 @@ function Invoices({
 function ProviderLedger({ ledger }: { ledger?: BillingLedgerPage }) {
   if (!ledger) {
     return (
-      <section className="card">
-        <h2 className="card-title">Provider &amp; dunning</h2>
-        <p className="billing-sub" style={{ marginTop: 10, marginBottom: 0 }}>
+      <section className={cn(CARD, "p-5")} aria-label="Provider & dunning">
+        <SectionTitle>Provider &amp; dunning</SectionTitle>
+        <p className="mt-2 text-[13px] text-foreground-secondary">
           The ledger is not readable on this deployment, so who collects and the
           dunning clock are not shown.
         </p>
@@ -605,42 +751,36 @@ function ProviderLedger({ ledger }: { ledger?: BillingLedgerPage }) {
   const prov = providerCopy(ledger.provider);
 
   return (
-    <section className="card">
-      <div className="billing-pm-head">
-        <h2 className="card-title">Provider &amp; dunning</h2>
-        <Badge className="badge" data-tone={dunningTone(d.state)}>
-          <span className="badge-dot" aria-hidden="true" />
+    <section className={cn(CARD, "p-5")} aria-label="Provider & dunning">
+      <div className="flex items-center justify-between gap-3">
+        <SectionTitle>Provider &amp; dunning</SectionTitle>
+        <StatusChip tone={statusToneOf(dunningTone(d.state))}>
           {DUNNING_STATE_LABELS[d.state]}
-        </Badge>
+        </StatusChip>
       </div>
-      <p className="billing-sub" style={{ margin: "10px 0 12px" }}>
-        <strong>{prov.name}</strong>
-        <span className="mono muted"> · {ledger.provider}</span>
+      <p className="mt-3 text-[13px]">
+        <strong className="font-semibold">{prov.name}</strong>
+        <span className="font-mono text-foreground-secondary">
+          {" "}
+          · {ledger.provider}
+        </span>
       </p>
-      <p className="billing-sub" style={{ marginTop: 0, marginBottom: 12 }}>
-        {prov.note}
-      </p>
-      <dl className="ledger-kv">
-        <div>
-          <dt>State</dt>
-          <dd>{dunningDetail(d)}</dd>
-        </div>
-        <div>
-          <dt>Metered this period</dt>
-          <dd>
-            {ledger.metering.lines.length === 0
-              ? "none"
-              : `${ledger.metering.lines.length} metered feature${ledger.metering.lines.length === 1 ? "" : "s"}`}
-          </dd>
-        </div>
-        <div>
-          <dt>Latest invoices</dt>
-          <dd>
-            {ledger.invoices.length === 0
-              ? "none yet"
-              : `${ledger.invoices.length} shown, newest ${shortDate(ledger.invoices[0]!.created_at)}`}
-          </dd>
-        </div>
+      <p className="mt-1 text-[13px] text-foreground-secondary">{prov.note}</p>
+      <dl className="mt-4 grid grid-cols-[minmax(0,140px)_minmax(0,1fr)] gap-x-3 gap-y-2 text-[13px]">
+        <dt className="text-foreground-secondary">State</dt>
+        <dd>{dunningDetail(d)}</dd>
+        <dt className="text-foreground-secondary">Metered this period</dt>
+        <dd>
+          {ledger.metering.lines.length === 0
+            ? "none"
+            : `${ledger.metering.lines.length} metered feature${ledger.metering.lines.length === 1 ? "" : "s"}`}
+        </dd>
+        <dt className="text-foreground-secondary">Latest invoices</dt>
+        <dd>
+          {ledger.invoices.length === 0
+            ? "none yet"
+            : `${ledger.invoices.length} shown, newest ${shortDate(ledger.invoices[0]!.created_at)}`}
+        </dd>
       </dl>
     </section>
   );
@@ -672,44 +812,52 @@ function PaymentMethod({
     );
 
   return (
-    <section className="card">
-      <div className="billing-pm-head">
-        <h2 className="card-title">
-          <CreditCard size={15} aria-hidden="true" /> Payment method
-        </h2>
-        <Badge
-          className="badge"
-          data-tone={pm.kind === "none" ? "neutral" : "good"}
-        >
-          <span className="badge-dot" aria-hidden="true" />
+    <section className={cn(CARD, "p-5")} aria-label="Payment method">
+      <div className="flex items-center justify-between gap-3">
+        <SectionTitle icon={<CreditCard aria-hidden="true" />}>
+          Payment method
+        </SectionTitle>
+        <StatusChip tone={pm.kind === "none" ? "neutral" : "success"}>
           {pm.kind === "card"
             ? "Card on file"
             : pm.kind === "invoice"
               ? "Invoice billing"
               : "None"}
-        </Badge>
+        </StatusChip>
       </div>
-      <p className="billing-sub" style={{ margin: "10px 0 12px" }}>
-        {pm.kind === "card" && pm.card_last4 ? (
-          <>
-            <span className="mono">•••• {pm.card_last4}</span>
-            {pm.card_expiry ? ` · expires ${pm.card_expiry}` : ""}
-          </>
-        ) : (
-          <>
-            No payment provider is connected (the deployment runs{" "}
-            {providerCopy(pm.provider).name}). Invoices are recorded as open and
-            settled manually against their number; nothing is charged
-            automatically.
-          </>
-        )}
-      </p>
+      {pm.kind === "card" && pm.card_last4 ? (
+        // Only what the API returns: the last four digits and the expiry.
+        <div className="mt-4 flex items-center gap-3 rounded-[10px] border border-border p-3">
+          <span
+            aria-hidden="true"
+            className="inline-flex size-9 items-center justify-center rounded-[8px] bg-muted text-foreground-secondary"
+          >
+            <CreditCard className="size-5" />
+          </span>
+          <span className="text-sm">
+            <span className="font-mono font-semibold">•••• {pm.card_last4}</span>
+            {pm.card_expiry ? (
+              <span className="text-foreground-secondary">
+                {` · expires ${pm.card_expiry}`}
+              </span>
+            ) : null}
+          </span>
+        </div>
+      ) : (
+        <p className="mt-3 text-[13px] text-foreground-secondary">
+          No payment provider is connected (the deployment runs{" "}
+          {providerCopy(pm.provider).name}). Invoices are recorded as open and
+          settled manually against their number; nothing is charged
+          automatically.
+        </p>
+      )}
       {canEdit ? (
-        <div className="billing-actions" style={{ marginTop: 0 }}>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
           {pm.provider !== "manual" ? (
-            <button
+            <Button
               type="button"
-              className={buttonVariants({ variant: "outline", size: "sm" })}
+              size="sm"
+              intent="neutral"
               disabled={busy}
               // The server refuses card-on-file until a processor can
               // tokenise one; the request is the point, so its 400 --
@@ -730,21 +878,23 @@ function PaymentMethod({
               }
             >
               Update card
-            </button>
+            </Button>
           ) : null}
           {pm.kind === "invoice" ? (
-            <button
+            <Button
               type="button"
-              className={buttonVariants({ variant: "outline", size: "sm" })}
+              size="sm"
+              intent="undo"
               disabled={busy}
               onClick={() => setKind("none")}
             >
               Stop invoice billing
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button
               type="button"
-              className={buttonVariants({ variant: "outline", size: "sm" })}
+              size="sm"
+              intent="configure"
               disabled={busy || !allowed}
               title={
                 allowed
@@ -754,11 +904,11 @@ function PaymentMethod({
               onClick={() => setKind("invoice")}
             >
               Switch to invoice billing
-            </button>
+            </Button>
           )}
         </div>
       ) : null}
-      <p className="billing-sub" style={{ margin: "12px 0 0" }}>
+      <p className="mt-3 text-[12.5px] text-foreground-secondary">
         Invoice billing (NEFT, net 30) is available on yearly Team and on
         Enterprise.
       </p>
@@ -809,12 +959,17 @@ function DetailsForm({
     );
   };
 
+  const field = "flex flex-col gap-1.5";
+  const label = "text-[12.5px] font-medium text-foreground-secondary";
+
   return (
-    <section className="card">
-      <h2 className="card-title">Billing details</h2>
-      <form onSubmit={save}>
-        <div className="field">
-          <label htmlFor="b-name">Legal name</label>
+    <section className={cn(CARD, "p-5")} aria-label="Billing details">
+      <SectionTitle>Billing details</SectionTitle>
+      <form onSubmit={save} className="mt-4 flex flex-col gap-3">
+        <div className={field}>
+          <Label htmlFor="b-name" className={label}>
+            Legal name
+          </Label>
           <Input
             id="b-name"
             type="text"
@@ -824,11 +979,13 @@ function DetailsForm({
             maxLength={200}
           />
         </div>
-        <div className="field">
-          <label htmlFor="b-gst">GSTIN</label>
+        <div className={field}>
+          <Label htmlFor="b-gst" className={label}>
+            GSTIN
+          </Label>
           <Input
             id="b-gst"
-            className="input mono"
+            className="font-mono"
             type="text"
             value={gstin}
             onChange={(e) => setGstin(e.target.value)}
@@ -836,8 +993,10 @@ function DetailsForm({
             maxLength={200}
           />
         </div>
-        <div className="field">
-          <label htmlFor="b-email">Invoices go to</label>
+        <div className={field}>
+          <Label htmlFor="b-email" className={label}>
+            Invoices go to
+          </Label>
           <Input
             id="b-email"
             type="email"
@@ -846,11 +1005,13 @@ function DetailsForm({
             disabled={!canEdit}
           />
         </div>
-        <div className="field">
-          <label htmlFor="b-po">PO number (optional)</label>
+        <div className={field}>
+          <Label htmlFor="b-po" className={label}>
+            PO number (optional)
+          </Label>
           <Input
             id="b-po"
-            className="input mono"
+            className="font-mono"
             type="text"
             value={po}
             onChange={(e) => setPo(e.target.value)}
@@ -860,9 +1021,11 @@ function DetailsForm({
           />
         </div>
         {canEdit ? (
-          <button type="submit" className={buttonVariants({ variant: "outline" })} disabled={busy}>
-            Save details
-          </button>
+          <div>
+            <Button type="submit" intent="neutral" size="sm" disabled={busy}>
+              Save details
+            </Button>
+          </div>
         ) : null}
       </form>
     </section>
