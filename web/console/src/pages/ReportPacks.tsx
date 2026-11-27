@@ -1,4 +1,17 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import {
+  CalendarClock,
+  CalendarPlus,
+  Download,
+  FileBadge,
+  FileText,
+  Files,
+  History,
+  Info,
+  Pencil,
+  Send,
+} from "lucide-react";
+import { motion } from "motion/react";
 import {
   api,
   type ReportCadence,
@@ -19,17 +32,35 @@ import {
   scheduleProblem,
 } from "../lib/reportPacks";
 import { useAsync } from "../lib/useAsync";
+import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
+import { cn } from "@/lib/utils";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
 import {
-  ConfirmButton,
-  EmptyState,
-  Loading,
-  LoadError,
-  Notice,
-  PageHead,
-  Switch,
-} from "../components/ui";
+  CHIP_TINT,
+  STATUS_TONE_CLASS,
+  StatusChip,
+} from "@/components/ui/status-chip";
+import { ConfirmButton, Notice, Switch } from "../components/ui";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { ErrorState } from "../components/ErrorState";
+import { EmptyState } from "../components/EmptyState";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+
+type Framework = { id: string; name: string; authority: string };
+
+const TH =
+  "h-[42px] px-3 text-left align-middle font-sans text-xs font-semibold tracking-normal normal-case text-foreground-secondary";
+const ROW =
+  "h-[54px] border-b border-border/60 transition-colors last:border-0 hover:bg-muted/60";
+const CARD = "rounded-lg border border-border bg-card shadow-sm";
+const SELECT =
+  "h-9 rounded-md border border-input bg-card px-2.5 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const TILE_TONES: IconTileTone[] = ["emerald", "orange", "indigo", "sky"];
 
 /**
  * Reports › Report packs: the document a regulator is handed.
@@ -58,61 +89,256 @@ export function ReportPacks({
     onUnauthenticated,
   });
   const canSchedule = session.role === "owner" || session.role === "admin";
+  const stagger = useStaggerContainer();
 
-  if (meta.loading && !meta.data) return <Loading />;
+  // The schedule form's state lives here so the header's New schedule
+  // opens the same form the Scheduled reports section shows.
+  // undefined: no form open; "" a new schedule; otherwise the id edited.
+  const [editing, setEditing] = useState<string | undefined>();
+  const [draft, setDraft] = useState<Draft>(emptyDraft());
+  const [scheduleMessage, setScheduleMessage] = useState<
+    { tone: "success" | "error"; text: string } | undefined
+  >();
+  const formRef = useRef<HTMLDivElement>(null);
+
+  const m = meta.data;
+  const openSchedule = (s?: ReportSchedule) => {
+    setScheduleMessage(undefined);
+    if (!s) {
+      setDraft({
+        ...emptyDraft(),
+        delivery: m?.mail_configured ? "email" : "download",
+      });
+      setEditing("");
+    } else {
+      setDraft({ ...s, recipientsText: s.recipients.join(", ") });
+      setEditing(s.id);
+    }
+    // After the form renders, bring it into view.
+    window.setTimeout(
+      () => formRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }),
+      0,
+    );
+  };
+
+  const header = (
+    <PageHeader
+      title="Report packs"
+      description="One PDF per framework for a regulator or auditor: a cover page, a summary, and each control's status, evidence and the dates it was observed over."
+      actions={
+        canSchedule && m && editing === undefined ? (
+          <InfoTooltip text="Opens the schedule form: a recurring pack, emailed to the recipients you choose or kept here for download.">
+            <Button intent="share" onClick={() => openSchedule()}>
+              <CalendarPlus aria-hidden="true" />
+              New schedule
+            </Button>
+          </InfoTooltip>
+        ) : null
+      }
+    />
+  );
+
+  if (meta.loading && !meta.data) {
+    return (
+      <div className="flex flex-col gap-5">
+        {header}
+        <StatBand cells={statCells([], [], undefined)} loading />
+        <div className="grid gap-4 md:grid-cols-2">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <BlockSkeleton key={i} rows={4} className="min-h-[220px]" />
+          ))}
+        </div>
+      </div>
+    );
+  }
   if (meta.error && !meta.data)
     return (
-      <>
-        <PageHead title="Report packs" />
-        <LoadError message={meta.error} onRetry={meta.reload} />
-      </>
+      <div className="flex flex-col gap-5">
+        {header}
+        <div className={CARD}>
+          <ErrorState what="report packs" onRetry={meta.reload} hint={meta.error} />
+        </div>
+      </div>
     );
-  const m = meta.data;
   if (!m) return null;
   const names = new Map(m.frameworks.map((f) => [f.id, f.name]));
 
   return (
-    <>
-      <PageHead
-        title="Report packs"
-        subtitle="One PDF per framework for a regulator or auditor: a cover page, a summary, and each control's status, evidence and the dates it was observed over."
-      />
-      <Notice tone="info">
-        Evidence in a pack is masked: it carries counts and measurements, never
-        a matched value or a person's name. Each control shows the date range
-        its status was observed over, from the daily compliance record.
-      </Notice>
+    <motion.div {...stagger} className="flex flex-col gap-5">
+      <motion.div variants={StaggerChildVariants} className="flex flex-col gap-[18px]">
+        {header}
+        <StatBand
+          cells={statCells(m.frameworks, schedules.data ?? [], packs.data)}
+        />
+      </motion.div>
 
-      <Generate frameworks={m.frameworks} onDone={() => packs.reload()} />
+      <motion.div
+        variants={StaggerChildVariants}
+        className="flex items-start gap-2.5 rounded-lg border border-border bg-card px-4 py-3 text-[13px] text-foreground-secondary"
+      >
+        <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <span>
+          Evidence in a pack is masked: it carries counts and measurements,
+          never a matched value or a person's name. Each control shows the date
+          range its status was observed over, from the daily compliance record.
+        </span>
+      </motion.div>
 
-      <Schedules
-        state={schedules}
-        frameworks={m.frameworks}
-        names={names}
-        cadences={m.cadences}
-        mailConfigured={m.mail_configured}
-        canEdit={canSchedule}
-      />
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <Generate
+          frameworks={m.frameworks}
+          packs={packs.data ?? []}
+          schedules={schedules.data ?? []}
+          onDone={() => packs.reload()}
+        />
+      </motion.div>
 
-      <div className="card" style={{ marginBottom: 20 }}>
-        <h2 className="card-title">Pack history</h2>
-        {packs.error ? <Notice>{packs.error}</Notice> : null}
-        {packs.data && packs.data.length === 0 ? (
-          <EmptyState>No packs yet. Generate one above.</EmptyState>
-        ) : null}
-        {packs.data && packs.data.length > 0 ? (
-          <PackTable packs={packs.data} />
-        ) : null}
-      </div>
-    </>
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <Schedules
+          state={schedules}
+          frameworks={m.frameworks}
+          names={names}
+          cadences={m.cadences}
+          mailConfigured={m.mail_configured}
+          canEdit={canSchedule}
+          editing={editing}
+          setEditing={setEditing}
+          draft={draft}
+          setDraft={setDraft}
+          message={scheduleMessage}
+          setMessage={setScheduleMessage}
+          onOpen={openSchedule}
+          formRef={formRef}
+        />
+      </motion.div>
+
+      <motion.section
+        variants={StaggerChildVariants}
+        className="min-w-0"
+        aria-labelledby="history-title"
+      >
+        <SectionHead
+          id="history-title"
+          title="Pack history"
+          sub="Each pack is kept three years, then deleted, so this list hands back the very file that was sent."
+        />
+        {packs.error ? (
+          <div className={CARD}>
+            <ErrorState what="pack history" onRetry={packs.reload} hint={packs.error} />
+          </div>
+        ) : packs.data && packs.data.length === 0 ? (
+          <div className={CARD}>
+            <EmptyState title="No packs yet." hint="Generate one above." />
+          </div>
+        ) : packs.data && packs.data.length > 0 ? (
+          <>
+            <div className={cn(CARD, "overflow-hidden")}>
+              <PackTable packs={packs.data} />
+            </div>
+            <div className="px-1 pt-3 text-[13px] text-muted-foreground">
+              {packs.data.length} {packs.data.length === 1 ? "file" : "files"} ·
+              newest first
+            </div>
+          </>
+        ) : (
+          <BlockSkeleton rows={6} />
+        )}
+      </motion.section>
+    </motion.div>
   );
 }
 
+function statCells(
+  frameworks: Framework[],
+  schedules: ReportSchedule[],
+  packs: ReportPack[] | undefined,
+): StatCell[] {
+  const enabled = schedules.filter((s) => s.enabled);
+  const next = enabled
+    .map((s) => s.next_run_at)
+    .filter(Boolean)
+    .sort()[0];
+  const since = Date.now() - 90 * 24 * 3600_000;
+  const recent = (packs ?? []).filter(
+    (p) => new Date(p.generated_at).getTime() >= since,
+  ).length;
+  // The list holds the newest 100; when all 100 are recent there may be more.
+  const capped = (packs?.length ?? 0) >= 100 && recent >= 100;
+  return [
+    {
+      key: "frameworks",
+      icon: <Files aria-hidden="true" />,
+      tileTone: "sky",
+      value: frameworks.length,
+      label: frameworks.length === 1 ? "framework you can generate" : "frameworks you can generate",
+    },
+    {
+      key: "schedules",
+      icon: <CalendarClock aria-hidden="true" />,
+      tileTone: "indigo",
+      value: enabled.length,
+      label: enabled.length === 1 ? "schedule running" : "schedules running",
+      hint: "Enabled schedules; a paused one is not counted.",
+    },
+    {
+      key: "next",
+      icon: <Send aria-hidden="true" />,
+      tileTone: "emerald",
+      valueLabel: next
+        ? new Date(next).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+        : "—",
+      label: next ? "next scheduled pack" : "no schedule running",
+      hint: next ? `The earliest next run of an enabled schedule: ${absoluteTime(next)}.` : undefined,
+    },
+    {
+      key: "recent",
+      icon: <History aria-hidden="true" />,
+      tileTone: "orange",
+      valueLabel: `${recent}${capped ? "+" : ""}`,
+      label: "generated in 90 days",
+    },
+  ];
+}
+
+function SectionHead({
+  id,
+  title,
+  sub,
+  action,
+}: {
+  id?: string;
+  title: string;
+  sub?: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <h2 id={id} className="text-base font-semibold tracking-tight text-foreground">
+        {title}
+      </h2>
+      {sub ? (
+        <span className="text-[12.5px] text-foreground-secondary sm:ml-auto">{sub}</span>
+      ) : null}
+      {action}
+    </div>
+  );
+}
+
+/**
+ * One card per framework, chosen with its checkbox, then one Generate for
+ * the period below: the same request as before (any number of frameworks,
+ * one period). Each card also says when that framework's pack was last
+ * made and which schedules include it, from the lists already loaded.
+ */
 function Generate({
   frameworks,
+  packs,
+  schedules,
   onDone,
 }: {
-  frameworks: { id: string; name: string; authority: string }[];
+  frameworks: Framework[];
+  packs: ReportPack[];
+  schedules: ReportSchedule[];
   onDone: () => void;
 }) {
   const initial = defaultPeriod();
@@ -145,158 +371,328 @@ function Generate({
   };
 
   return (
-    <div className="card" style={{ marginBottom: 20 }}>
-      <h2 className="card-title">Generate a pack</h2>
-      <FrameworkChoice
-        frameworks={frameworks}
-        chosen={chosen}
-        onToggle={toggle}
-        idPrefix="gen"
-      />
-      <p
-        style={{
-          display: "flex",
-          gap: 12,
-          alignItems: "flex-end",
-          flexWrap: "wrap",
-        }}
-      >
-        <label>
-          From{" "}
-          <Input
-            type="date"
-            value={from}
-            max={to}
-            onChange={(e) => setFrom(e.target.value)}
-          />
-        </label>
-        <label>
-          To{" "}
-          <Input
-            type="date"
-            value={to}
-            min={from}
-            onChange={(e) => setTo(e.target.value)}
-          />
-        </label>
-        <button
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-          onClick={generate}
-          disabled={busy || problem !== undefined}
-          title={problem}
-        >
-          {busy
-            ? "Generating…"
-            : chosen.length > 1
-              ? `Generate ${chosen.length} packs`
-              : "Generate"}
-        </button>
-      </p>
-      {error ? <Notice>{error}</Notice> : null}
-      {made && made.length > 0 ? (
-        <Notice tone="success">
-          Ready:{" "}
-          {made.map((p, i) => (
-            <span key={p.id}>
-              {i > 0 ? ", " : null}
-              <a href={packDownloadURL(p.id)}>{p.framework_name} (PDF)</a>
-            </span>
+    <section aria-labelledby="generate-title" className="flex flex-col gap-4">
+      <h2 id="generate-title" className="sr-only">
+        Generate a pack
+      </h2>
+      <div className={cn(CARD, "flex flex-col gap-3 p-4")}>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-0 flex-1 basis-56">
+            <div className="text-[15px] font-semibold tracking-tight text-foreground">
+              Generate a pack
+            </div>
+            <p className="text-[13px] text-foreground-secondary">
+              {chosen.length === 0
+                ? "Tick the frameworks below, then choose the period."
+                : `${chosen.length} ${chosen.length === 1 ? "framework" : "frameworks"} chosen: one PDF each.`}
+            </p>
+          </div>
+          <label className="flex flex-col gap-1 text-[12.5px] text-foreground-secondary">
+            From
+            <Input
+              type="date"
+              value={from}
+              max={to}
+              onChange={(e) => setFrom(e.target.value)}
+              className="w-[160px]"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-[12.5px] text-foreground-secondary">
+            To
+            <Input
+              type="date"
+              value={to}
+              min={from}
+              onChange={(e) => setTo(e.target.value)}
+              className="w-[160px]"
+            />
+          </label>
+          <InfoTooltip text="Builds one PDF per chosen framework for this period from live data; it is added to Pack history and nothing is sent.">
+            <Button
+              onClick={generate}
+              disabled={busy || problem !== undefined}
+              title={problem}
+            >
+              <FileText aria-hidden="true" />
+              {busy
+                ? "Generating…"
+                : chosen.length > 1
+                  ? `Generate ${chosen.length} packs`
+                  : "Generate"}
+            </Button>
+          </InfoTooltip>
+        </div>
+        {error ? <Notice>{error}</Notice> : null}
+        {made && made.length > 0 ? (
+          <Notice tone="success">
+            Ready:{" "}
+            {made.map((p, i) => (
+              <span key={p.id}>
+                {i > 0 ? ", " : null}
+                <a className="text-link underline-offset-4 hover:underline" href={packDownloadURL(p.id)}>
+                  {p.framework_name} (PDF)
+                </a>
+              </span>
+            ))}
+            .
+          </Notice>
+        ) : null}
+      </div>
+      <fieldset className="m-0 min-w-0 border-0 p-0">
+        <legend className="sr-only">Frameworks</legend>
+        <div className="grid gap-4 md:grid-cols-2">
+          {frameworks.map((f, i) => (
+            <FrameworkCard
+              key={f.id}
+              framework={f}
+              tone={TILE_TONES[i % TILE_TONES.length]!}
+              chosen={chosen.includes(f.id)}
+              onToggle={(on) => toggle(f.id, on)}
+              last={packs.find((p) => p.framework_id === f.id)}
+              schedules={schedules.filter((s) => s.framework_ids.includes(f.id))}
+            />
           ))}
-          .
-        </Notice>
-      ) : null}
+        </div>
+      </fieldset>
+
+    </section>
+  );
+}
+
+function FrameworkCard({
+  framework: f,
+  tone,
+  chosen,
+  onToggle,
+  last,
+  schedules,
+}: {
+  framework: Framework;
+  tone: IconTileTone;
+  chosen: boolean;
+  onToggle: (on: boolean) => void;
+  last?: ReportPack;
+  schedules: ReportSchedule[];
+}) {
+  const id = `gen-${f.id}`;
+  return (
+    <article
+      className={cn(
+        CARD,
+        "flex flex-col gap-4 p-5 transition-shadow",
+        chosen &&
+          "border-primary bg-[color-mix(in_srgb,var(--primary)_5%,var(--card))] shadow-[0_0_0_1px_var(--primary),0_0_0_5px_color-mix(in_srgb,var(--primary)_12%,transparent)]",
+      )}
+    >
+      <div className="flex items-start gap-3">
+        <IconTile tone={tone}>
+          <FileBadge aria-hidden="true" />
+        </IconTile>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
+            {f.name}
+          </h3>
+          <p className="text-[12.5px] text-foreground-secondary">{f.authority}</p>
+        </div>
+        <label
+          htmlFor={id}
+          title={f.authority}
+          className={cn(
+            "inline-flex h-8 cursor-pointer items-center gap-2 rounded-md border px-2.5 text-[13px] font-medium",
+            chosen
+              ? "border-primary bg-[color-mix(in_srgb,var(--primary)_10%,var(--card))] text-foreground"
+              : "border-input bg-card text-foreground-secondary hover:bg-muted/40",
+          )}
+        >
+          <input
+            id={id}
+            type="checkbox"
+            className="size-4 accent-[var(--primary)]"
+            checked={chosen}
+            onChange={(e) => onToggle(e.target.checked)}
+          />
+          <span>
+            Include <span className="sr-only">{f.name}</span>
+          </span>
+        </label>
+      </div>
+      <dl className="grid gap-3 rounded-[10px] bg-muted/60 px-3.5 py-3 text-[13px] sm:grid-cols-2">
+        <div className="min-w-0">
+          <dt className="text-[12px] text-foreground-secondary">Last generated</dt>
+          <dd className="m-0 text-foreground">
+            {last ? (
+              <span title={absoluteTime(last.generated_at)}>
+                {new Date(last.generated_at).toLocaleDateString("en-GB", {
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                })}{" "}
+                · {formatBytes(last.size_bytes)}
+              </span>
+            ) : (
+              <span className="text-foreground-secondary">Not yet</span>
+            )}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-[12px] text-foreground-secondary">Schedule</dt>
+          <dd className="m-0 text-foreground [overflow-wrap:anywhere]">
+            {schedules.length === 0 ? (
+              <span className="text-foreground-secondary">Not scheduled</span>
+            ) : (
+              schedules.map((s) => (
+                <div key={s.id}>
+                  {CADENCE_LABEL[s.cadence] ?? s.cadence}
+                  {s.delivery === "email" && s.recipients.length > 0
+                    ? ` → ${s.recipients.join(", ")}`
+                    : " · saved for download"}
+                  {!s.enabled ? (
+                    <span className="text-foreground-secondary"> (paused)</span>
+                  ) : null}
+                </div>
+              ))
+            )}
+          </dd>
+        </div>
+      </dl>
+    </article>
+  );
+}
+
+function shortHash(h: string): string {
+  return h.length > 14 ? `${h.slice(0, 6)}…${h.slice(-4)}` : h;
+}
+
+function PackTable({ packs }: { packs: ReportPack[] }) {
+  const phone = useMediaQuery("(max-width: 767.98px)");
+  if (phone) {
+    return (
+      <ul aria-label="Packs">
+        {packs.map((p) => (
+          <li key={p.id} className="flex flex-col gap-1 border-b border-border/60 px-4 py-3 last:border-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-foreground">
+                {p.framework_name || p.framework_id}
+              </span>
+              <span className="text-[12px] text-foreground-secondary">PDF</span>
+            </div>
+            <div className="text-[13px] text-foreground-secondary">
+              {p.period_from} to {p.period_to} ·{" "}
+              <span title={absoluteTime(p.generated_at)}>{relativeTime(p.generated_at)}</span>{" "}
+              · {packAuthor(p)}
+            </div>
+            <div className="text-[12.5px] text-foreground-secondary">
+              <Controls p={p} /> · <Delivery p={p} />
+            </div>
+            <div className="flex items-center gap-3 text-[12.5px] text-foreground-secondary">
+              <span>{formatBytes(p.size_bytes)}</span>
+              <span className="font-mono" title={`SHA-256 ${p.sha256}`}>
+                {shortHash(p.sha256)}
+              </span>
+              <DownloadLink p={p} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[980px] border-collapse text-sm">
+        <thead>
+          <tr className="bg-head">
+            <th scope="col" className={cn(TH, "pl-4")}>Generated</th>
+            <th scope="col" className={TH}>Pack</th>
+            <th scope="col" className={TH}>Period</th>
+            <th scope="col" className={TH}>Controls</th>
+            <th scope="col" className={TH}>Size</th>
+            <th scope="col" className={TH}>
+              <InfoTooltip text="SHA-256 of the file; compare it with the auditor's copy. Hover a hash for all of it.">
+                <span tabIndex={0} className="cursor-help">SHA-256</span>
+              </InfoTooltip>
+            </th>
+            <th scope="col" className={TH}>Delivery</th>
+            <th scope="col" className={cn(TH, "pr-4")}>
+              <span className="sr-only">Download</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {packs.map((p) => (
+            <tr key={p.id} className={ROW}>
+              <td className="px-3 py-2 pl-4">
+                <div className="whitespace-nowrap text-foreground" title={absoluteTime(p.generated_at)}>
+                  {relativeTime(p.generated_at)}
+                </div>
+                <div className="text-[12px] text-foreground-secondary">{packAuthor(p)}</div>
+              </td>
+              <td className="px-3 font-medium text-foreground">
+                {p.framework_name || p.framework_id}
+              </td>
+              <td className="whitespace-nowrap px-3 text-foreground-secondary">
+                {p.period_from} to {p.period_to}
+              </td>
+              <td className="px-3 text-[12.5px] text-foreground-secondary">
+                <Controls p={p} />
+              </td>
+              <td className="whitespace-nowrap px-3 tabular-nums text-foreground-secondary">
+                {formatBytes(p.size_bytes)}
+              </td>
+              <td className="px-3">
+                <span className="font-mono text-[12px] text-foreground-secondary" title={`SHA-256 ${p.sha256}`}>
+                  {shortHash(p.sha256)}
+                </span>
+              </td>
+              <td className="max-w-[260px] px-3 text-[12.5px] text-foreground-secondary [overflow-wrap:anywhere]">
+                <Delivery p={p} />
+              </td>
+              <td className="px-3 pr-4 text-right">
+                <DownloadLink p={p} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
 
-function FrameworkChoice({
-  frameworks,
-  chosen,
-  onToggle,
-  idPrefix,
-  disabled,
-}: {
-  frameworks: { id: string; name: string; authority: string }[];
-  chosen: string[];
-  onToggle: (id: string, on: boolean) => void;
-  idPrefix: string;
-  disabled?: boolean;
-}) {
+function Controls({ p }: { p: ReportPack }) {
   return (
-    <fieldset style={{ border: 0, padding: 0, margin: "0 0 8px" }}>
-      <legend className="tile-note">Frameworks</legend>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
-          gap: 6,
-        }}
-      >
-        {frameworks.map((f) => (
-          <label key={f.id} htmlFor={`${idPrefix}-${f.id}`} title={f.authority}>
-            <input
-              id={`${idPrefix}-${f.id}`}
-              type="checkbox"
-              checked={chosen.includes(f.id)}
-              disabled={disabled}
-              onChange={(e) => onToggle(f.id, e.target.checked)}
-            />{" "}
-            {f.name}
-          </label>
-        ))}
-      </div>
-    </fieldset>
+    <>
+      {p.summary.satisfied} of {p.summary.total} evidenced, {p.summary.gaps} gap
+      {p.summary.gaps === 1 ? "" : "s"}, {p.summary.manual} manual
+      {p.summary.unknown > 0 ? `, ${p.summary.unknown} not checked` : ""}
+    </>
   );
 }
 
-function PackTable({ packs }: { packs: ReportPack[] }) {
+/** packDelivery's words; a failed email also gets a danger chip so it is
+ *  seen in a column of addresses. */
+function Delivery({ p }: { p: ReportPack }) {
+  if (p.email_error) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <span className={cn(CHIP_TINT, STATUS_TONE_CLASS.danger)}>Email failed</span>
+        <span>{p.email_error}</span>
+      </span>
+    );
+  }
+  return <>{packDelivery(p)}</>;
+}
+
+function DownloadLink({ p }: { p: ReportPack }) {
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>Framework</th>
-          <th>Period</th>
-          <th>Generated</th>
-          <th>By</th>
-          <th>Controls</th>
-          <th>Delivery</th>
-          <th />
-        </tr>
-      </thead>
-      <tbody>
-        {packs.map((p) => (
-          <tr key={p.id}>
-            <td>{p.framework_name || p.framework_id}</td>
-            <td>
-              {p.period_from} to {p.period_to}
-            </td>
-            <td title={absoluteTime(p.generated_at)}>
-              {relativeTime(p.generated_at)}
-            </td>
-            <td>{packAuthor(p)}</td>
-            <td className="tile-note">
-              {p.summary.satisfied} of {p.summary.total} evidenced,{" "}
-              {p.summary.gaps} gap{p.summary.gaps === 1 ? "" : "s"},{" "}
-              {p.summary.manual} manual
-              {p.summary.unknown > 0
-                ? `, ${p.summary.unknown} not checked`
-                : ""}
-            </td>
-            <td className="tile-note">{packDelivery(p)}</td>
-            <td>
-              <a
-                className={buttonVariants({ variant: "outline", size: "sm" })}
-                href={packDownloadURL(p.id)}
-                title={`SHA-256 ${p.sha256}`}
-              >
-                Download PDF
-              </a>{" "}
-              <span className="tile-note">{formatBytes(p.size_bytes)}</span>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+      <a
+        className={buttonVariants({ variant: "ghost", size: "sm", className: "text-link" })}
+        href={packDownloadURL(p.id)}
+        title={`SHA-256 ${p.sha256}`}
+      >
+        <Download aria-hidden="true" />
+        Download PDF
+      </a>
+    </span>
   );
 }
 
@@ -319,25 +715,35 @@ function Schedules({
   cadences,
   mailConfigured,
   canEdit,
+  editing,
+  setEditing,
+  draft,
+  setDraft,
+  message,
+  setMessage,
+  onOpen,
+  formRef,
 }: {
   state: {
     data: ReportSchedule[] | undefined;
     error: string | undefined;
     reload: () => void;
   };
-  frameworks: { id: string; name: string; authority: string }[];
+  frameworks: Framework[];
   names: Map<string, string>;
   cadences: ReportCadence[];
   mailConfigured: boolean;
   canEdit: boolean;
+  editing: string | undefined;
+  setEditing: (v: string | undefined) => void;
+  draft: Draft;
+  setDraft: (d: Draft) => void;
+  message: { tone: "success" | "error"; text: string } | undefined;
+  setMessage: (m: { tone: "success" | "error"; text: string } | undefined) => void;
+  onOpen: (s?: ReportSchedule) => void;
+  formRef: React.RefObject<HTMLDivElement | null>;
 }) {
-  // undefined: no form open; "" a new schedule; otherwise the id edited.
-  const [editing, setEditing] = useState<string | undefined>();
-  const [draft, setDraft] = useState<Draft>(emptyDraft());
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<
-    { tone: "success" | "error"; text: string } | undefined
-  >();
 
   const input: ReportScheduleInput = {
     name: draft.name.trim(),
@@ -347,23 +753,6 @@ function Schedules({
     recipients: parseRecipients(draft.recipientsText),
   };
   const problem = scheduleProblem(input);
-
-  const open = (s?: ReportSchedule) => {
-    setMessage(undefined);
-    if (!s) {
-      setDraft({
-        ...emptyDraft(),
-        delivery: mailConfigured ? "email" : "download",
-      });
-      setEditing("");
-      return;
-    }
-    setDraft({
-      ...s,
-      recipientsText: s.recipients.join(", "),
-    });
-    setEditing(s.id);
-  };
 
   const save = async () => {
     if (problem || editing === undefined) return;
@@ -406,13 +795,15 @@ function Schedules({
   const list = state.data ?? [];
 
   return (
-    <div className="card" style={{ marginBottom: 20 }}>
-      <h2 className="card-title">Scheduled reports</h2>
-      <p className="tile-note" style={{ marginTop: -6 }}>
-        A schedule produces one pack per framework each week, month or quarter,
-        covering the period just ended, and emails it to the recipients or keeps
-        it here for download.
-      </p>
+    <section aria-labelledby="schedules-title" className="flex flex-col gap-3">
+      <div>
+        <SectionHead id="schedules-title" title="Scheduled reports" />
+        <p className="-mt-1.5 text-[13px] text-foreground-secondary">
+          A schedule produces one pack per framework each week, month or
+          quarter, covering the period just ended, and emails it to the
+          recipients or keeps it here for download.
+        </p>
+      </div>
       {!mailConfigured ? (
         <Notice tone="warning">
           This deployment has no mail relay configured, so packs cannot be
@@ -423,193 +814,228 @@ function Schedules({
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
 
       {list.length === 0 && state.data ? (
-        <EmptyState>No schedules.</EmptyState>
+        <div className={CARD}>
+          <EmptyState title="No schedules." />
+        </div>
       ) : null}
       {list.length > 0 ? (
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Frameworks</th>
-              <th>Cadence</th>
-              <th>Delivery</th>
-              <th>Next run</th>
-              <th>Last run</th>
-              {canEdit ? <th /> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((s) => (
-              <tr key={s.id}>
-                <td>
-                  {s.name}
-                  {!s.enabled ? (
-                    <span className="tile-note"> (paused)</span>
+        <div className={cn(CARD, "overflow-hidden")}>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[860px] border-collapse text-sm">
+              <thead>
+                <tr className="bg-head">
+                  <th scope="col" className={cn(TH, "pl-4")}>Name</th>
+                  <th scope="col" className={TH}>Frameworks</th>
+                  <th scope="col" className={TH}>Cadence</th>
+                  <th scope="col" className={TH}>Delivery</th>
+                  <th scope="col" className={TH}>Next run</th>
+                  <th scope="col" className={TH}>Last run</th>
+                  {canEdit ? (
+                    <th scope="col" className={cn(TH, "pr-4")}>
+                      <span className="sr-only">Actions</span>
+                    </th>
                   ) : null}
-                </td>
-                <td className="tile-note">
-                  {s.framework_ids.map((id) => names.get(id) ?? id).join(", ")}
-                </td>
-                <td>{CADENCE_LABEL[s.cadence] ?? s.cadence}</td>
-                <td className="tile-note">
-                  {s.delivery === "email"
-                    ? `Email to ${s.recipients.join(", ")}`
-                    : "Saved for download"}
-                </td>
-                <td title={absoluteTime(s.next_run_at)}>
-                  {s.enabled ? absoluteTime(s.next_run_at) : "—"}
-                </td>
-                <td>
-                  {s.last_run_at ? relativeTime(s.last_run_at) : "never"}
-                  {s.last_error ? (
-                    <div className="tile-note" style={{ margin: 0 }}>
-                      {s.last_error}
-                    </div>
-                  ) : null}
-                </td>
-                {canEdit ? (
-                  <td style={{ whiteSpace: "nowrap" }}>
-                    <button
-                      className={buttonVariants({ variant: "outline", size: "sm" })}
-                      onClick={() => open(s)}
-                    >
-                      Edit
-                    </button>{" "}
-                    <ConfirmButton
-                      className={buttonVariants({ variant: "outline", size: "sm" })}
-                      label="Delete"
-                      armedLabel="Delete schedule"
-                      danger
-                      onConfirm={() => remove(s)}
-                    />
-                  </td>
-                ) : null}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : null}
-
-      {canEdit && editing === undefined ? (
-        <p>
-          <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={() => open()}>
-            New schedule
-          </button>
-        </p>
+                </tr>
+              </thead>
+              <tbody>
+                {list.map((s) => (
+                  <tr key={s.id} className={ROW}>
+                    <td className="px-3 pl-4 font-medium text-foreground">
+                      {s.name}
+                      {!s.enabled ? (
+                        <StatusChip tone="neutral" className="ml-2 align-middle">
+                          paused
+                        </StatusChip>
+                      ) : null}
+                    </td>
+                    <td className="px-3 text-[13px] text-foreground-secondary">
+                      {s.framework_ids.map((id) => names.get(id) ?? id).join(", ")}
+                    </td>
+                    <td className="px-3 text-foreground">
+                      {CADENCE_LABEL[s.cadence] ?? s.cadence}
+                    </td>
+                    <td className="max-w-[260px] px-3 text-[13px] text-foreground-secondary [overflow-wrap:anywhere]">
+                      {s.delivery === "email"
+                        ? `Email to ${s.recipients.join(", ")}`
+                        : "Saved for download"}
+                    </td>
+                    <td className="px-3 text-[13px] text-foreground" title={absoluteTime(s.next_run_at)}>
+                      {s.enabled ? absoluteTime(s.next_run_at) : "—"}
+                    </td>
+                    <td className="px-3 py-2 text-[13px] text-foreground">
+                      {s.last_run_at ? relativeTime(s.last_run_at) : "never"}
+                      {s.last_error ? (
+                        <div className="text-[12px] text-tone-danger-fg">{s.last_error}</div>
+                      ) : null}
+                    </td>
+                    {canEdit ? (
+                      <td className="whitespace-nowrap px-3 pr-4 text-right">
+                        <span className="inline-flex items-center gap-2">
+                          <Button intent="configure" size="sm" onClick={() => onOpen(s)}>
+                            <Pencil aria-hidden="true" />
+                            Edit
+                          </Button>
+                          <ConfirmButton
+                            className="border border-intent-danger-border bg-intent-danger bg-none font-semibold text-intent-danger-foreground hover:bg-intent-danger hover:opacity-90"
+                            label="Delete"
+                            armedLabel="Delete schedule"
+                            danger
+                            onConfirm={() => remove(s)}
+                          />
+                        </span>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       ) : null}
 
       {canEdit && editing !== undefined ? (
         <div
-          className="card"
-          style={{ marginTop: 12, background: "var(--wash)" }}
+          ref={formRef}
+          className={cn(CARD, "overflow-hidden")}
         >
-          <h3 style={{ marginTop: 0 }}>
-            {editing === "" ? "New schedule" : "Edit schedule"}
-          </h3>
-          <div className="field">
-            <label htmlFor="schedule-name">Name</label>
-            <Input
-              id="schedule-name"
-              maxLength={120}
-              value={draft.name}
-              placeholder="Quarterly RBI and CERT-In"
-              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-            />
+          <div className="border-b border-border border-t-[3px] border-t-primary bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))] px-5 py-3">
+            <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
+              {editing === "" ? "New schedule" : "Edit schedule"}
+            </h3>
           </div>
-          <FrameworkChoice
-            frameworks={frameworks}
-            chosen={draft.framework_ids}
-            idPrefix="sched"
-            onToggle={(id, on) =>
-              setDraft({
-                ...draft,
-                framework_ids: on
-                  ? [...draft.framework_ids, id]
-                  : draft.framework_ids.filter((x) => x !== id),
-              })
-            }
-          />
-          <p style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-            <label>
-              Cadence{" "}
-              <select
-                value={draft.cadence}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    cadence: e.target.value as ReportCadence,
-                  })
-                }
-              >
-                {cadences.map((c) => (
-                  <option key={c} value={c}>
-                    {CADENCE_LABEL[c] ?? c}
+          <div className="flex flex-col gap-4 p-5">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="schedule-name" className="text-[13px] font-medium text-foreground">
+                Name
+              </label>
+              <Input
+                id="schedule-name"
+                maxLength={120}
+                value={draft.name}
+                placeholder="Quarterly RBI and CERT-In"
+                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                className="max-w-md"
+              />
+            </div>
+            <fieldset className="m-0 border-0 p-0">
+              <legend className="mb-1.5 text-[13px] font-medium text-foreground">
+                Frameworks
+              </legend>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {frameworks.map((f) => {
+                  const on = draft.framework_ids.includes(f.id);
+                  return (
+                    <label
+                      key={f.id}
+                      htmlFor={`sched-${f.id}`}
+                      title={f.authority}
+                      className={cn(
+                        "flex cursor-pointer items-center gap-2 rounded-[10px] border px-3 py-2 text-[13px]",
+                        on
+                          ? "border-primary bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))] text-foreground"
+                          : "border-border bg-card text-foreground-secondary hover:bg-muted/40",
+                      )}
+                    >
+                      <input
+                        id={`sched-${f.id}`}
+                        type="checkbox"
+                        className="size-4 accent-[var(--primary)]"
+                        checked={on}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            framework_ids: e.target.checked
+                              ? [...draft.framework_ids, f.id]
+                              : draft.framework_ids.filter((x) => x !== f.id),
+                          })
+                        }
+                      />{" "}
+                      {f.name}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+            <div className="flex flex-wrap gap-4">
+              <label className="flex flex-col gap-1.5 text-[13px] font-medium text-foreground">
+                Cadence
+                <select
+                  className={SELECT}
+                  value={draft.cadence}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      cadence: e.target.value as ReportCadence,
+                    })
+                  }
+                >
+                  {cadences.map((c) => (
+                    <option key={c} value={c}>
+                      {CADENCE_LABEL[c] ?? c}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1.5 text-[13px] font-medium text-foreground">
+                Delivery
+                <select
+                  className={SELECT}
+                  value={draft.delivery}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      delivery: e.target.value as "email" | "download",
+                    })
+                  }
+                >
+                  <option value="email" disabled={!mailConfigured}>
+                    Email the PDFs
                   </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Delivery{" "}
-              <select
-                value={draft.delivery}
+                  <option value="download">Save for download only</option>
+                </select>
+              </label>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="schedule-recipients" className="text-[13px] font-medium text-foreground">
+                Recipients{" "}
+                {draft.delivery === "email" ? "" : "(optional, not emailed)"}
+              </label>
+              <Input
+                id="schedule-recipients"
+                value={draft.recipientsText}
+                placeholder="ciso@bank.example, auditor@firm.example"
                 onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    delivery: e.target.value as "email" | "download",
-                  })
+                  setDraft({ ...draft, recipientsText: e.target.value })
                 }
-              >
-                <option value="email" disabled={!mailConfigured}>
-                  Email the PDFs
-                </option>
-                <option value="download">Save for download only</option>
-              </select>
-            </label>
-          </p>
-          <div className="field">
-            <label htmlFor="schedule-recipients">
-              Recipients{" "}
-              {draft.delivery === "email" ? "" : "(optional, not emailed)"}
-            </label>
-            <Input
-              id="schedule-recipients"
-              value={draft.recipientsText}
-              placeholder="ciso@bank.example, auditor@firm.example"
-              onChange={(e) =>
-                setDraft({ ...draft, recipientsText: e.target.value })
-              }
-            />
+                className="max-w-xl"
+              />
+            </div>
+            {editing !== "" ? (
+              <Switch
+                checked={draft.enabled}
+                onChange={(on) => setDraft({ ...draft, enabled: on })}
+                label="Enabled"
+              />
+            ) : null}
+            {problem ? (
+              <p className="text-[12.5px] text-foreground-secondary">{problem}</p>
+            ) : null}
           </div>
-          {editing !== "" ? (
-            <Switch
-              checked={draft.enabled}
-              onChange={(on) => setDraft({ ...draft, enabled: on })}
-              label="Enabled"
-            />
-          ) : null}
-          {problem ? (
-            <p className="tile-note" style={{ margin: "8px 0 0" }}>
-              {problem}
-            </p>
-          ) : null}
-          <p style={{ display: "flex", gap: 8, marginBottom: 0 }}>
-            <button
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-              onClick={save}
-              disabled={busy || problem !== undefined}
-            >
+          <div className="flex gap-2 border-t border-border bg-head px-5 py-3">
+            <Button onClick={save} disabled={busy || problem !== undefined}>
               {busy ? "Saving…" : "Save schedule"}
-            </button>
-            <button
-              className={buttonVariants({ variant: "outline", size: "sm" })}
+            </Button>
+            <Button
+              variant="ghost"
+              className="text-foreground-secondary"
               onClick={() => setEditing(undefined)}
               disabled={busy}
             >
               Cancel
-            </button>
-          </p>
+            </Button>
+          </div>
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }
