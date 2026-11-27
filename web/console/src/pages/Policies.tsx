@@ -88,6 +88,7 @@ import {
   TriangleAlert,
   Eye,
   FileDown,
+  FlaskConical,
   MoreHorizontal,
   Pause,
   Play,
@@ -257,7 +258,8 @@ function appliesTo(match: unknown): string[] {
   return counts;
 }
 
-/** The mode chip a stored verdict + stage reads as (the UI's three names). */
+/** The mode chip a stored verdict + stage reads as: Monitor (records),
+ *  Simulate (the trial stage), Warn, Warn & reason, Block. */
 function ModeChip({ verdict, stage }: { verdict: string; stage: PolicyStage }) {
   const rung = rungOf(verdict, stage);
   const map: Record<
@@ -265,7 +267,9 @@ function ModeChip({ verdict, stage }: { verdict: string; stage: PolicyStage }) {
     { label: string; tone: "neutral" | "warning" | "danger"; icon: LucideIcon }
   > = {
     log: { label: "Monitor", tone: "neutral", icon: Eye },
-    simulate: { label: "Monitor", tone: "neutral", icon: Eye },
+    // The Simulate stage by its own name, as the editor's ladder and the
+    // Stage select call it: it records what the verdict would have done.
+    simulate: { label: "Simulate", tone: "neutral", icon: FlaskConical },
     warn: { label: "Warn", tone: "warning", icon: TriangleAlert },
     justify: { label: "Warn & reason", tone: "warning", icon: TriangleAlert },
     block: { label: "Block", tone: "danger", icon: Ban },
@@ -1916,7 +1920,7 @@ export function Policies({
                       counts: facetCounts.modes,
                       valueLabels: {
                         log: "Monitor",
-                        simulate: "Monitor",
+                        simulate: "Simulate",
                         warn: "Warn",
                         justify: "Warn & reason",
                         block: "Block",

@@ -250,3 +250,33 @@ describe("a policy's version history", () => {
     expect(v3.textContent).toMatch(/in the live bundle/);
   });
 });
+
+describe("the Mode column", () => {
+  it("calls a policy in the Simulate stage Simulate, as the editor and the Stage select do", async () => {
+    vi.mocked(api.exportPolicies).mockResolvedValue({
+      kind: "policies",
+      policies: [
+        {
+          name: "Print of confidential documents",
+          stage: "simulate",
+          document: {
+            match: { channel: ["print"] },
+            action: { verdict: "block" },
+          },
+        },
+        {
+          name: "Legacy rule",
+          stage: "enforce",
+          document: { match: { channel: ["usb"] }, action: { verdict: "log" } },
+        },
+      ],
+    });
+    page();
+    const row = (await screen.findByText("Print of confidential documents"))
+      .closest("tr") as HTMLElement;
+    await waitFor(() => expect(row.textContent).toMatch(/Simulate/));
+    expect(row.textContent).not.toMatch(/Monitor/);
+    const legacy = screen.getByText("Legacy rule").closest("tr") as HTMLElement;
+    expect(legacy.textContent).toMatch(/Monitor/);
+  });
+});
