@@ -608,6 +608,9 @@ export function Scripts({
                 placeholder: "Filter scripts…",
                 onSearch: setLibQuery,
               }}
+              // Reset clears the filter (the mockup's toolbar Reset), so a
+              // search that matches nothing always has a way back.
+              onReset={() => setLibQuery("")}
               viewMenu={false}
               // Every script on one page, as the library showed before.
               paginate={false}
@@ -649,11 +652,18 @@ export function Scripts({
                   </div>
                 );
               }}
-              emptyTitle="No scripts yet."
+              // A filter that matches nothing is not an empty library.
+              emptyTitle={
+                libQuery.trim() && (data?.scripts.length ?? 0) > 0
+                  ? `No scripts match “${libQuery.trim()}”.`
+                  : "No scripts yet."
+              }
               emptyHint={
-                templates.data && templates.data.length > 0
-                  ? "Add one from a template below, or write your own."
-                  : "Write your own: New script opens the editor."
+                libQuery.trim() && (data?.scripts.length ?? 0) > 0
+                  ? "Reset clears the filter and shows every script."
+                  : templates.data && templates.data.length > 0
+                    ? "Add one from a template below, or write your own."
+                    : "Write your own: New script opens the editor."
               }
               className="min-w-0"
             />
