@@ -52,6 +52,7 @@ import {
 import { useShellRail } from "../store/shellRail";
 import { useAsync } from "../lib/useAsync";
 import { unreadCount } from "../lib/status";
+import { fleetFigures } from "../lib/home";
 import { onNavCountsChanged } from "../lib/navCounts";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -415,8 +416,10 @@ function useNavCounts(
   return counts;
 }
 
-/** The footer's Posture mini card (G2's honest fallback): protected ÷ live
- *  from the home counts, or "no data yet" when home() has no live devices. */
+/** The footer's Posture mini card: protected ÷ the whole enrolled fleet
+ *  from the home counts -- the Overview hero's own numerator and
+ *  denominator (lib/home fleetFigures) -- or "no data yet" when nothing is
+ *  enrolled. */
 function usePosture() {
   const [home, setHome] = useState<Home | undefined>();
   useEffect(() => {
@@ -431,13 +434,15 @@ function usePosture() {
       cancelled = true;
     };
   }, []);
-  const live = home?.counts.live ?? 0;
-  const protectedCount = home?.counts.protected ?? 0;
-  if (!home || live === 0) return undefined;
+  if (!home) return undefined;
+  // Live plus offline, uninstalled left out: a fleet whose devices have all
+  // stopped reporting is "0 of 14 protected", not "no data yet".
+  const { fleet, protected: protectedCount } = fleetFigures(home.counts);
+  if (fleet === 0) return undefined;
   return {
-    percent: Math.round((protectedCount / live) * 100),
+    percent: Math.round((protectedCount / fleet) * 100),
     protectedCount,
-    live,
+    fleet,
   };
 }
 
@@ -970,13 +975,13 @@ function VersionRow({ rail = false }: { rail?: boolean }) {
   );
 }
 
-/** The Posture card: a 40px ring, protected ÷ live from the home counts. */
+/** The Posture card: a 40px ring, protected ÷ the enrolled fleet (usePosture). */
 function PostureCard({
   posture,
   rail,
 }: {
   posture:
-    | { percent: number; protectedCount: number; live: number }
+    | { percent: number; protectedCount: number; fleet: number }
     | undefined;
   rail: boolean;
 }) {
@@ -984,7 +989,7 @@ function PostureCard({
   const c = 2 * Math.PI * r;
   const filled = posture ? c * (posture.percent / 100) : 0;
   const postureText = posture
-    ? `Posture: ${posture.protectedCount} of ${posture.live} devices protected`
+    ? `Posture: ${posture.protectedCount} of ${posture.fleet} devices protected`
     : "Posture: no data yet";
   return (
     <Link
@@ -1018,7 +1023,7 @@ function PostureCard({
           <b>Posture</b>
           <span>
             {posture
-              ? `${posture.protectedCount} of ${posture.live} devices protected`
+              ? `${posture.protectedCount} of ${posture.fleet} devices protected`
               : "no data yet"}
           </span>
         </span>
