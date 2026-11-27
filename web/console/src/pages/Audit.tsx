@@ -38,6 +38,7 @@ import { ErrorState } from "../components/ErrorState";
 import { EmptyState } from "../components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { csvCell } from "../lib/csv";
 
 const PAGE = 100;
 
@@ -936,15 +937,10 @@ function EntryDetail({
  *  last. A cell that a spreadsheet would read as a formula is quoted with a
  *  leading apostrophe. */
 export function auditCsv(rows: readonly AuditEntry[]): string {
-  const cell = (v: unknown) => {
-    let t = v == null ? "" : typeof v === "string" ? v : JSON.stringify(v);
-    if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
-    return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
-  };
   const head = ["seq", "occurred_at", "actor", "action", "target_type", "target_id", "detail", "row_hash"];
   const body = rows.map((e) =>
     [e.seq, e.occurred_at, e.actor ?? "", e.action, e.target_type ?? "", e.target_id ?? "", e.detail ?? "", e.row_hash]
-      .map(cell)
+      .map(csvCell)
       .join(","),
   );
   return [head.join(","), ...body].join("\n") + "\n";

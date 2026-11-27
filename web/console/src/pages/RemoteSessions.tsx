@@ -40,6 +40,7 @@ import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { Avatar, LoadError, Notice } from "../components/ui";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { csvCell } from "../lib/csv";
 
 /**
  * Remote sessions: every session asked for, whatever became of it -- who,
@@ -626,10 +627,6 @@ function downloadSessionsCsv(rows: RemoteSession[]) {
     "recorded",
     "session_id",
   ];
-  const cell = (v: string | boolean | null | undefined) => {
-    const t = String(v ?? "");
-    return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
-  };
   const lines = [
     head.join(","),
     ...rows.map((r) =>
@@ -647,7 +644,9 @@ function downloadSessionsCsv(rows: RemoteSession[]) {
         r.recorded,
         r.id,
       ]
-        .map(cell)
+        // The reason is typed by people, the user and host come from the
+        // device: the shared guard.
+        .map(csvCell)
         .join(","),
     ),
   ];

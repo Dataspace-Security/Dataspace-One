@@ -80,6 +80,7 @@ import { StatusChip } from "@/components/ui/status-chip";
 import { OsMark } from "../components/OsMark";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { osDisplay } from "../lib/agentInstall";
+import { csvCell } from "../lib/csv";
 
 // The columns that go first when the table's card is too narrow for all of
 // them, so the rest fit without scrolling sideways; the drawer still has
@@ -1285,10 +1286,6 @@ function downloadDevicesCsv(
     "enrolled",
     "device_id",
   ];
-  const cell = (v: string | number | null | undefined) => {
-    const t = String(v ?? "");
-    return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
-  };
   const lines = [
     head.join(","),
     ...rows.map((d) =>
@@ -1306,7 +1303,8 @@ function downloadDevicesCsv(
         d.EnrolledAt,
         d.ID,
       ]
-        .map(cell)
+        // Hostname and versions are device-reported: the shared guard.
+        .map(csvCell)
         .join(","),
     ),
   ];

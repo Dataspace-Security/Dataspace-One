@@ -124,6 +124,7 @@ import {
   ToolbarSearch,
   ResetButton,
 } from "./protectParts";
+import { csvCell } from "../lib/csv";
 
 /**
  * Device control: rules for USB storage and printers, and -- kept from
@@ -227,8 +228,6 @@ function rulesCsv(
   list: DeviceControlRule[],
   groupName: (id: string) => string | undefined,
 ): string {
-  const esc = (v: string) =>
-    /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
   const head = [
     "order",
     "name",
@@ -250,7 +249,7 @@ function rulesCsv(
       describeScope(r.rule, groupName),
       r.rule.expires_at ?? "",
     ]
-      .map(esc)
+      .map(csvCell)
       .join(","),
   );
   return [head.join(","), ...rows].join("\n") + "\n";

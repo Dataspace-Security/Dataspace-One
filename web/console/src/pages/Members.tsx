@@ -64,6 +64,7 @@ import {
   type MemberRow,
   type MemberStatus,
 } from "../lib/members";
+import { csvCell } from "../lib/csv";
 
 type Message = { tone: "success" | "warning" | "error"; text: string };
 
@@ -1328,13 +1329,6 @@ function InviteSheet({
       </SheetContent>
     </Sheet>
   );
-}
-
-/** One CSV cell: quoted when it holds a comma, quote or line break, and
- *  never read as a formula by a spreadsheet. */
-function csvCell(v: string): string {
-  const safe = /^[=+\-@]/.test(v) ? `'${v}` : v;
-  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 /** The rows on screen as CSV, built in the browser from data already
