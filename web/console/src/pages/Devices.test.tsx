@@ -163,6 +163,47 @@ describe("Device drawer (L7)", () => {
   });
 });
 
+describe("Phone cards (QA5)", () => {
+  it("opens the device when the card is tapped anywhere, not only on the hostname", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("899.98px"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      renderPage();
+      const host = await screen.findByRole("button", { name: "ACME-BLR-002" });
+      const row = host.closest("tr")!;
+      fireEvent.click(row.querySelector('td[data-label="Status"]')!);
+      expect(
+        await screen.findByRole("dialog", { name: "Device: ACME-BLR-002" }),
+      ).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("leaves inner buttons to their own job", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("899.98px"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      renderPage();
+      const host = await screen.findByRole("button", { name: "ACME-BLR-002" });
+      const row = host.closest("tr")!;
+      const menu = within(row).getAllByRole("button").find((b) => b !== host)!;
+      fireEvent.click(menu);
+      expect(screen.queryByRole("dialog", { name: "Device: ACME-BLR-002" })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("Uninstalled device rows (CL-1c)", () => {
   it("show — for web channel, detection and delivery, and the row is muted", async () => {
     answers.devices = [

@@ -49,6 +49,7 @@ import {
 } from "../components/ui";
 import { RowMenu } from "../components/RowMenu";
 import { PageHeader } from "../components/PageHeader";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import {
   DeviceProtection,
   SilentHoursSetting,
@@ -120,6 +121,9 @@ export function Devices({
   });
   // Coverage gaps, derived on the server so this filter, Home and the alert
   // sweep agree on which devices have one.
+  // Below 900 px the table is a list of cards (styles.css .table-cards); a
+  // tap anywhere on a card opens the device, as the hostname does.
+  const cardRows = useMediaQuery("(max-width: 899.98px)");
   const coverage = useAsync(() => coverageApi.coverageGaps(), [], {
     refreshMs: 30_000,
     onUnauthenticated,
@@ -816,6 +820,22 @@ export function Devices({
                       data-retired={!!device.RetiredAt}
                       data-uninstalled={isUninstalled(device)}
                       aria-selected={selectedId === device.ID}
+                      className={cardRows ? "cursor-pointer" : undefined}
+                      onClick={
+                        cardRows
+                          ? (e) => {
+                              // Inner controls keep their own job.
+                              const t = e.target as HTMLElement;
+                              if (
+                                t.closest(
+                                  "button, a, input, select, textarea, label, [role=menu], [role=menuitem], [role=dialog]",
+                                )
+                              )
+                                return;
+                              setSelectedId(device.ID);
+                            }
+                          : undefined
+                      }
                     >
                       <td data-label="Device" data-wide>
                         <div className="flex items-center gap-2.5">
