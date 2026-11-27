@@ -9194,3 +9194,358 @@ li[data-done="true"] > .get-started-n {
   .ovc-hero-acts > * { width: 100%; }
   .ovc-headline { font-size: 22px; }
 }
+
+/* --- Exception requests --------------------------------------------------- */
+/* The queue a person is expected to act on: a compact header, a 3-cell band
+   (the fourth, "auto-expired", has no server source yet), a toolbar, the
+   pending list, the decided history and the in-force section, and a detail
+   sheet that a ?id= deep link opens. DESIGN-SYSTEM §4/§8: the purpose-
+   coloured action buttons and the outline-with-dot outcome badges. */
+.rq-card {
+  margin-top: 16px;
+}
+.rq-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 6px;
+}
+.rq-card-head .card-title {
+  margin: 0;
+}
+.rq-pad {
+  padding: 16px;
+}
+/* The toolbar: the status segments, the search box, the dashed facets and
+   the range, all on one line that wraps. */
+.rq-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 0;
+}
+.rq-segments {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface-1);
+}
+.rq-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.rq-seg + .rq-seg {
+  border-left: 1px solid var(--border);
+}
+.rq-seg.active {
+  background: var(--primary);
+  color: var(--accent-ink);
+}
+.rq-seg-count {
+  font-weight: 500;
+  opacity: 0.85;
+}
+.rq-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 220px;
+  max-width: 320px;
+  min-width: 180px;
+}
+.rq-search svg {
+  position: absolute;
+  left: 10px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.rq-search .input {
+  padding-left: 32px;
+  width: 100%;
+  height: 34px;
+}
+.rq-facet {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px dashed var(--baseline);
+  border-radius: var(--radius);
+  font-size: 12.5px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.rq-facet select {
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  max-width: 160px;
+}
+.rq-facet.applied {
+  border-style: solid;
+  border-color: var(--primary);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.rq-facet-label {
+  font-weight: 600;
+}
+.rq-range {
+  margin-left: auto;
+}
+/* The pending rows: a 4-column grid, the person's avatar, the request with
+   its reason quote, the ask-time and the decision controls. */
+.rq-table .rq-person {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rq-request {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.rq-request-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
+}
+.rq-quote {
+  border-left: 2px solid var(--primary);
+  padding: 2px 0 2px 10px;
+  margin: 2px 0;
+  font-size: 12.5px;
+  font-style: italic;
+  color: var(--text-secondary);
+  max-width: 420px;
+}
+.rq-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.rq-actions .input,
+.rq-actions select {
+  width: 100%;
+  min-width: 180px;
+}
+/* The selected row (whose sheet is open) reads as chosen, not hovered. */
+.rq-sel {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+.rq-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.rq-pager {
+  display: inline-flex;
+  gap: 6px;
+}
+/* The decided table: the sort buttons and the channel tile. */
+.rq-sort {
+  background: transparent;
+  border: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text-label);
+  cursor: pointer;
+}
+.rq-sort:hover {
+  color: var(--text-primary);
+}
+.rq-chan {
+  display: inline-block;
+  min-width: 16px;
+  text-align: center;
+  font-weight: 600;
+  color: var(--primary);
+}
+/* The detail sheet, right-anchored, over the queue. */
+.rq-sheet {
+  max-width: min(560px, 92vw);
+  padding: 8px 20px 20px;
+  overflow-y: auto;
+}
+.rq-sheet-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rq-sheet-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--warning-soft);
+  color: var(--warning-text);
+  margin-bottom: 6px;
+}
+.rq-sheet-idline {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.rq-sheet-title {
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.rq-sheet-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.rq-sheet-section {
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+.rq-sheet-section h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.rq-sheet-quote {
+  border-left: 3px solid var(--primary);
+  padding: 4px 0 4px 12px;
+  font-size: 15px;
+  font-weight: 500;
+  background: var(--surface-2);
+  border-radius: 0 6px 6px 0;
+  margin-bottom: 6px;
+}
+.rq-sheet-note {
+  font-size: 12.5px;
+}
+.rq-kv {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0 0 10px;
+  font-size: 13.5px;
+}
+.rq-kv dt {
+  color: var(--text-muted);
+}
+.rq-kv dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.rq-sheet-lock {
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rq-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.rq-choice {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.rq-choice strong {
+  color: var(--text-primary);
+}
+.rq-sheet-noteinfo {
+  font-size: 12.5px;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.rq-history {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 4px 12px;
+  font-size: 13px;
+}
+.rq-history-when {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.rq-sheet-foot {
+  padding: 14px 0 4px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rq-sheet-foot label {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.rq-sheet-foot textarea {
+  border: 1px solid var(--baseline);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+  min-height: 40px;
+  background: var(--surface-1);
+  color: var(--text-primary);
+}
+.rq-sheet-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.rq-recorded {
+  font-size: 12px;
+}
+@media (max-width: 639px) {
+  .rq-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .rq-range {
+    margin-left: 0;
+  }
+  .rq-sheet {
+    max-width: 100%;
+  }
+}

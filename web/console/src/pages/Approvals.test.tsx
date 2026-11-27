@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/api", async () => {
   const actual =
@@ -106,7 +107,11 @@ afterEach(() => {
 
 describe("Exception requests", () => {
   it("shows an exception request's policy, time box and reason beside an approval", async () => {
-    render(<Approvals session={session} onUnauthenticated={() => {}} />);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>
+    );
 
     await waitFor(() =>
       expect(screen.getByTestId("exception-detail")).toBeTruthy(),
@@ -124,7 +129,11 @@ describe("Exception requests", () => {
   });
 
   it("says what approving does", async () => {
-    render(<Approvals session={session} onUnauthenticated={() => {}} />);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>
+    );
     await waitFor(() =>
       expect(screen.getByTestId("exception-scope")).toBeTruthy(),
     );
@@ -134,7 +143,11 @@ describe("Exception requests", () => {
   });
 
   it("grants a shorter time box, kept to the destination by default", async () => {
-    render(<Approvals session={session} onUnauthenticated={() => {}} />);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>
+    );
     const select = (await screen.findByLabelText(
       "Grant for",
     )) as HTMLSelectElement;
@@ -156,7 +169,11 @@ describe("Exception requests", () => {
   });
 
   it("declines with a note", async () => {
-    render(<Approvals session={session} onUnauthenticated={() => {}} />);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>
+    );
     const notes = await screen.findAllByLabelText(
       "Note for this decision (optional)",
     );
@@ -173,7 +190,11 @@ describe("Exception requests", () => {
   });
 
   it("lists exceptions in force with time left, and revokes after a confirm", async () => {
-    render(<Approvals session={session} onUnauthenticated={() => {}} />);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>
+    );
     const list = await screen.findByTestId("active-exceptions");
     await waitFor(() =>
       expect(list.textContent).toContain("priya on LAPTOP-7"),
@@ -189,10 +210,12 @@ describe("Exception requests", () => {
 
   it("lets an auditor read exceptions in force but not revoke them", async () => {
     render(
-      <Approvals
-        session={{ ...session, role: "auditor" }}
-        onUnauthenticated={() => {}}
-      />,
+      <MemoryRouter>
+        <Approvals
+          session={{ ...session, role: "auditor" }}
+          onUnauthenticated={() => {}}
+        />
+      </MemoryRouter>,
     );
     const list = await screen.findByTestId("active-exceptions");
     await waitFor(() => expect(list.textContent).toContain("No PII to Drive"));

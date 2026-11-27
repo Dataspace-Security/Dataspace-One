@@ -1,4 +1,11 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Download,
+  MoreHorizontal,
+  Search,
+  UserRoundSearch,
+} from "lucide-react";
 import { api, type ApprovalRequest, type SessionInfo } from "../lib/api";
 import {
   absoluteTime,
@@ -20,14 +27,30 @@ import {
 } from "../lib/exceptions";
 import { useLayout } from "../lib/useMediaQuery";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   ConfirmButton,
-  EmptyState,
-  Loading,
   Notice,
-  PageHead,
 } from "../components/ui";
+import { EmptyState } from "../components/EmptyState";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand } from "../components/StatBand";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { StatusChip } from "@/components/ui/status-chip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
 
 /**
  * Exception requests: two kinds of request in one queue.
@@ -37,19 +60,20 @@ import {
  * day or a week. Approving one grants it -- for as long as asked or shorter,
  * on that device, for that person, and (unless the approver widens it) only
  * to the destination asked about. The device receives it signed, enforces
- * the expiry on its own clock, and tells the person; "Exceptions in force"
- * below lists what is running, with time left and Revoke. USB and file
- * operations have no prompt on the device, so they cannot ask.
+ * the expiry on its own clock, and tells the person; "In force now" lists
+ * what is running, with time left and Revoke. USB and file operations have
+ * no prompt on the device, so they cannot ask.
  *
- * The other kind is the browser/AI-prompt channel's `approve` verdict, and the whole of it: a
- * device denies an operation, asks here once, and a device's later retry of
- * the identical content either sails through or is denied again, once this
- * queue has answered.
+ * The other kind is the browser/AI-prompt channel's `approve` verdict, and
+ * the whole of it: a device denies an operation, asks here once, and a
+ * device's later retry of the identical content either sails through or is
+ * denied again, once this queue has answered.
  *
- * Nothing else in the product is gated this way. USB, print, email,
- * cloud_sync and the kernel-mediated file channel all have to answer inside
- * a fixed latency budget with nobody synchronous to ask, so they stay on
- * block/quarantine/justify -- see docs/POLICY_MODEL.md.
+ * The detail sheet (deep-linked as ?id=<request>, the way the Incidents
+ * decision banner arrives) reads the request's own fields only: the id is
+ * shown as its short mono prefix -- the API has no human-readable
+ * request numbers yet -- and the fields the server does not send (the risk
+ * score, the found counts, the expiry) are hidden rather than guessed.
  */
 export function Approvals({
   session,
@@ -87,10 +111,8 @@ export function Approvals({
 
   // An auditor reads everything and decides nothing, the same boundary
   // every other triage action in this console draws -- but GET
-  // /api/v1/approvals/decided is history, not an action, the same
-  // distinction handleListIncidentNotes already draws for an incident's
-  // own notes ("an auditor's whole job is reading these"), so it is open
-  // to every authenticated role, unlike the pending queue above.
+  // /api/v1/approvals/decided is history, not an action, so it is open to
+  // every authenticated role, unlike the pending queue above.
   const decided = useAsync(() => api.decidedApprovals(), [], {
     onUnauthenticated,
   });
@@ -100,6 +122,13 @@ export function Approvals({
     refreshMs: 60_000,
     onUnauthenticated,
   });
+
+  // The corporate-domains note the sheet may show: only when the request's
+  // destination really is one of the tenant's own domains.
+  const corporate = useAsync(
+    () => exceptionsApi.corporateDomains().catch(() => undefined),
+    [],
+  );
 
   const revoke = async (grant: ExceptionGrant) => {
     setError(undefined);
@@ -113,13 +142,18 @@ export function Approvals({
     }
   };
 
-  const decide = async (id: string, approve: boolean) => {
+  const decide = async (
+    id: string,
+    approve: boolean,
+    /** The sheet's own chosen grant, which overrides the row's draft. */
+    explicitGrant?: { duration?: string; narrow?: boolean },
+  ) => {
     setError(undefined);
     try {
       const request = (approvals.data ?? []).find((r) => r.id === id);
       const grant =
         approve && request && isException(request)
-          ? grantDrafts[id]
+          ? (explicitGrant ?? grantDrafts[id])
           : undefined;
       await api.decideApproval(id, approve, noteDrafts[id], grant);
       setNoteDrafts((prev) => {
@@ -130,56 +164,552 @@ export function Approvals({
       approvals.reload();
       decided.reload();
       active.reload();
+      return true;
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not record the decision",
       );
+      return false;
     }
   };
 
-  const rows = approvals.data ?? [];
+  /* --- The sheet's deep link, ?id=<request> ----------------------------- */
+  // The page has no router hooks of its own, so the one URL state that
+  // matters -- which request's sheet is open -- comes straight off the
+  // address bar on mount (the Incidents banner's "Review request" lands
+  // here) and goes back off it when the sheet closes.
+  const [openId, setOpenId] = useState<string | undefined>(
+    () => new URLSearchParams(window.location.search).get("id") ?? undefined,
+  );
+  const setSheet = (id: string | undefined) => {
+    setOpenId(id);
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("id", id);
+    else url.searchParams.delete("id");
+    window.history.replaceState(null, "", url.toString());
+  };
+  const openRequest =
+    (approvals.data ?? []).find((r) => r.id === openId) ??
+    (decided.data ?? []).find((r) => r.id === openId);
+
+  /* --- The view state: which list, narrowed by what, over which window. */
+  const [status, setStatus] = useState<"pending" | "approved" | "denied">(
+    "pending",
+  );
+  const [q, setQ] = useState("");
+  const [policy, setPolicy] = useState("");
+  const [channel, setChannel] = useState("");
+  const [range, setRange] = useState<"week" | "7d" | "30d" | "all">("week");
+  const [sortKey, setSortKey] = useState<"decided" | "time">("decided");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [page, setPage] = useState(0);
+
+  const matchFilters = (r: ApprovalRequest) => {
+    const needle = q.trim().toLowerCase();
+    const inSearch =
+      !needle ||
+      (r.actor_user ?? "").toLowerCase().includes(needle) ||
+      r.message.toLowerCase().includes(needle) ||
+      (r.destination ?? "").toLowerCase().includes(needle);
+    const inPolicy = !policy || r.policy_name === policy;
+    const inChannel = !channel || r.channel === channel;
+    return inSearch && inPolicy && inChannel;
+  };
+
+  // The toolbar's window: "This week" starts Monday 00:00 local time; the
+  // rest count back from now. The band's "decided this week" cell uses the
+  // week window on its own, so it keeps agreeing with the Overview's KPI no
+  // matter what the toolbar is showing.
+  const rangeFrom = (r: string): number | null => {
+    const now = new Date();
+    if (r === "all") return null;
+    if (r === "30d") return now.getTime() - 30 * 86_400_000;
+    if (r === "7d") return now.getTime() - 7 * 86_400_000;
+    const monday = new Date(now);
+    const dow = (monday.getDay() + 6) % 7; // Monday = 0
+    monday.setHours(0, 0, 0, 0);
+    monday.setDate(monday.getDate() - dow);
+    return monday.getTime();
+  };
+
+  const decidedAll = (decided.data ?? []).filter(matchFilters);
+  const decidedInRange = decidedAll.filter((r) => {
+    const from = rangeFrom(range);
+    if (from === null || !r.decided_at) return true;
+    return new Date(r.decided_at).getTime() >= from;
+  });
+
+  const pendingRows = (approvals.data ?? []).filter(matchFilters);
+  const approvedRows = decidedInRange.filter((r) => r.status === "approved");
+  const deniedRows = decidedInRange.filter((r) => r.status === "denied");
+  const shownDecided =
+    status === "approved"
+      ? approvedRows
+      : status === "denied"
+        ? deniedRows
+        : [...approvedRows, ...deniedRows];
+
+  const weekFrom = rangeFrom("week");
+  const decidedThisWeek = (decided.data ?? []).filter(
+    (r) =>
+      r.decided_at && new Date(r.decided_at).getTime() >= (weekFrom ?? 0),
+  );
+  const medianMs: number[] = decidedThisWeek
+    .filter((r) => r.decided_at)
+    .map(
+      (r) =>
+        new Date(r.decided_at!).getTime() -
+        new Date(r.requested_at).getTime(),
+    )
+    .filter((ms) => ms > 0)
+    .sort((a, b) => a - b);
+  const medianH =
+    medianMs.length > 0
+      ? (medianMs[Math.floor(medianMs.length / 2)] ?? 0) / 3_600_000
+      : undefined;
+  const oldestPending = (approvals.data ?? []).reduce<
+    string | undefined
+  >(
+    (min, r) =>
+      min === undefined ||
+      new Date(r.requested_at) < new Date(min)
+        ? r.requested_at
+        : min,
+    undefined,
+  );
+
+  const sortedDecided = [...shownDecided].sort((a, b) => {
+    const av =
+      sortKey === "time"
+        ? a.decided_at
+          ? new Date(a.decided_at).getTime() -
+            new Date(a.requested_at).getTime()
+          : -1
+        : a.decided_at
+          ? new Date(a.decided_at).getTime()
+          : -1;
+    const bv =
+      sortKey === "time"
+        ? b.decided_at
+          ? new Date(b.decided_at).getTime() -
+            new Date(b.requested_at).getTime()
+          : -1
+        : b.decided_at
+          ? new Date(b.decided_at).getTime()
+          : -1;
+    return sortDir === "asc" ? av - bv : bv - av;
+  });
+  const PER_PAGE = 10;
+  const pages = Math.max(1, Math.ceil(sortedDecided.length / PER_PAGE));
+  const pageRows = sortedDecided.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
+
+  // Client-side CSV of the decided rows exactly as they are shown -- the
+  // full list is loaded, so the file matches the table, filtered and ranged.
+  const exportCsv = () => {
+    const rows_ = sortedDecided;
+    const head = [
+      "Decided",
+      "Person",
+      "Kind",
+      "Channel",
+      "Message",
+      "Outcome",
+      "By",
+      "Note",
+      "Time to decide (h)",
+    ];
+    const line = (r: ApprovalRequest) =>
+      [
+        r.decided_at ? absoluteTime(r.decided_at) : "",
+        r.actor_user ?? "",
+        kindLabel(r),
+        channelLabel(r.channel),
+        r.message,
+        r.status +
+          (r.granted_duration && r.granted_duration !== r.duration
+            ? ` · for ${durationWords(r.granted_duration)}`
+            : ""),
+        r.decided_by_email ?? "",
+        r.note ?? "",
+        r.decided_at
+          ? (
+              (new Date(r.decided_at).getTime() -
+                new Date(r.requested_at).getTime()) /
+              3_600_000
+            ).toFixed(1)
+          : "",
+      ]
+        .map((c) => `"${String(c).replaceAll('"', '""')}"`)
+        .join(",");
+    const csv = [head.join(","), ...rows_.map(line)].join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `exception-requests-${range}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  // The corporate-domains note, only when this request's destination really
+  // is one of the tenant's own managed domains.
+  const corpNote = (() => {
+    const req = openRequest;
+    const domains = corporate.data?.corporate_domains ?? [];
+    if (!req || domains.length === 0 || !req.destination) return undefined;
+    const host = req.destination.split("/")[0] ?? req.destination;
+    const hit = domains.find((d) => host === d || host.endsWith("." + d));
+    return hit
+      ? `Uploads to a managed ${hit} account are already allowed. If the counterparty can use one, no exception is needed.`
+      : undefined;
+  })();
+
+  const [activeShown, setActiveShown] = useState(true);
+
+  const sortHeader = (key: "decided" | "time") => {
+    if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    else {
+      setSortKey(key);
+      setSortDir("desc");
+    }
+  };
 
   return (
     <>
-      <PageHead
+      <PageHeader
         title="Exception requests"
-        subtitle="People asking for an exception to a policy that stopped them, and browser or AI-prompt operations waiting on a decision."
+        description="People asked to go ahead with something a policy stopped. Approving lets that action through; the policy itself doesn't change."
+        foldActions={
+          <>
+            <InfoTooltip
+              text="Download the decided requests shown below as CSV."
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                intent="export"
+                onClick={exportCsv}
+              >
+                <Download aria-hidden="true" />
+                Export
+              </Button>
+            </InfoTooltip>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-haspopup="menu"
+                  aria-label="More actions"
+                >
+                  <MoreHorizontal aria-hidden="true" />
+                  More
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  onClick={() =>
+                    activeShown ? setActiveShown(false) : setActiveShown(true)
+                  }
+                >
+                  {activeShown ? "Hide" : "Show"} in-force exceptions
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link
+                    to="/devices"
+                    title="Offline exception codes are generated per device, from the Devices drawer."
+                  >
+                    Offline exception codes
+                  </Link>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        }
       />
 
       {error ? <Notice>{error}</Notice> : null}
 
-      {rows.some(isException) ? (
+      {(approvals.data ?? []).some(isException) ? (
         <p className="tile-note" data-testid="exception-scope">
           Approving an exception request lifts that policy for that person on
           their device, for the time you choose (as long as they asked or
-          shorter) and, unless you untick it, only to the destination they asked
-          about. Their device is told, and so are they. Declining tells them
-          too, with your note.
+          shorter) and, unless you untick it, only to the destination they
+          asked about. Their device is told, and so are they. Declining
+          tells them too, with your note.
         </p>
       ) : null}
 
-      {approvals.loading && !approvals.data ? (
-        <Loading />
-      ) : approvals.error ? (
-        <Notice>{approvals.error}</Notice>
-      ) : (
-        <div className="table-wrap">
-          {rows.length === 0 ? (
-            <EmptyState>
-              {canDecide
+      {/* The band: three of the mockup's four numbers have a source today
+          (the fourth, "auto-expired", needs request expiry, which the server
+          does not build yet), so the band shows three and says so, not a
+          borrowed figure. */}
+      <StatBand
+        cells={[
+          {
+            key: "pending",
+            icon: <UserRoundSearch size={16} />,
+            tileTone: "orange",
+            value: approvals.data ? approvals.data.length : 0,
+            valueLabel: approvals.data ? undefined : "—",
+            label:
+              approvals.data && approvals.data.length > 0
+                ? `pending · oldest ${relativeTime(oldestPending)}`
+                : "pending",
+            hint: "Requests waiting on a decision, and how long the oldest has waited.",
+            to: "/approvals",
+          },
+          {
+            key: "decided",
+            icon: <UserRoundSearch size={16} />,
+            tileTone: "emerald",
+            value: decidedThisWeek.length,
+            label: "decided this week",
+            hint: "Approvals and declines since Monday 00:00, from the same source the Requests KPI on the Overview reads.",
+            to: "/approvals",
+          },
+          {
+            key: "median",
+            icon: <UserRoundSearch size={16} />,
+            tileTone: "sky",
+            valueLabel:
+              medianH !== undefined ? `${medianH.toFixed(1)} h` : "—",
+            label: "median time to decide",
+            hint: "The middle of the time between asking and deciding, over this week's decided rows.",
+          },
+        ]}
+        loading={!approvals.data && !decided.data}
+      />
+
+      {/* The toolbar: which list, narrowed by person or file, by policy, by
+          channel, over which window. */}
+      <div className="rq-toolbar">
+        <div
+          className="rq-segments"
+          role="tablist"
+          aria-label="Request status"
+        >
+          {(
+            [
+              ["pending", "Pending", pendingRows.length],
+              ["approved", "Approved", approvedRows.length],
+              ["denied", "Denied", deniedRows.length],
+            ] as const
+          ).map(([id, label, count]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={status === id}
+              className={cn("rq-seg", status === id && "active")}
+              onClick={() => {
+                setStatus(id);
+                setPage(0);
+              }}
+            >
+              {label} <span className="rq-seg-count tabular-nums">{count}</span>
+            </button>
+          ))}
+        </div>
+        <div className="rq-search">
+          <Search size={14} aria-hidden="true" />
+          <Input
+            aria-label="Filter by person or file"
+            placeholder="Filter by person or file…"
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(0);
+            }}
+          />
+        </div>
+        <label className={cn("rq-facet", policy && "applied")}>
+          <span className="rq-facet-label">Policy</span>
+          <select
+            aria-label="Filter by policy"
+            value={policy}
+            onChange={(e) => {
+              setPolicy(e.target.value);
+              setPage(0);
+            }}
+          >
+            <option value="">All</option>
+            {[
+              ...new Set(
+                [
+                  ...pendingRows,
+                  ...decidedInRange,
+                ]
+                  .map((r) => r.policy_name)
+                  .filter(Boolean),
+              ),
+            ].map((p) => (
+              <option key={p} value={p!}>
+                {p}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={cn("rq-facet", channel && "applied")}>
+          <span className="rq-facet-label">Channel</span>
+          <select
+            aria-label="Filter by channel"
+            value={channel}
+            onChange={(e) => {
+              setChannel(e.target.value);
+              setPage(0);
+            }}
+          >
+            <option value="">All</option>
+            {[...new Set([...pendingRows, ...decidedInRange].map((r) => r.channel))].map(
+              (c) => (
+                <option key={c} value={c}>
+                  {channelLabel(c)}
+                </option>
+              ),
+            )}
+          </select>
+        </label>
+        <label className="rq-facet rq-range" title="The window the decided history, the counts and the export cover.">
+          <select
+            aria-label="Time range"
+            value={range}
+            onChange={(e) => {
+              setRange(e.target.value as typeof range);
+              setPage(0);
+            }}
+          >
+            <option value="week">This week</option>
+            <option value="7d">Last 7 days</option>
+            <option value="30d">Last 30 days</option>
+            <option value="all">All</option>
+          </select>
+        </label>
+      </div>
+
+      {status === "pending" ? (
+        <PendingCard
+          rows={pendingRows}
+          canDecide={canDecide}
+          full={phone}
+          noteDrafts={noteDrafts}
+          onNoteChange={(id, note) =>
+            setNoteDrafts((prev) => ({ ...prev, [id]: note }))
+          }
+          grantDrafts={grantDrafts}
+          onGrantChange={(id, grant) =>
+            setGrantDrafts((prev) => ({
+              ...prev,
+              [id]: { ...prev[id], ...grant },
+            }))
+          }
+          onDecide={decide}
+          onOpen={setSheet}
+          openId={openRequest?.id}
+        />
+      ) : null}
+
+      <DecidedCard
+        rows={pageRows}
+        total={shownDecided.length}
+        page={page}
+        pages={pages}
+        onPage={setPage}
+        full={phone}
+        sortKey={sortKey}
+        sortDir={sortDir}
+        onSort={sortHeader}
+      />
+
+      {activeShown ? (
+        <ActiveExceptions
+          grants={active.data}
+          loading={active.loading}
+          error={active.error}
+          canRevoke={canDecide}
+          onRevoke={revoke}
+        />
+      ) : null}
+
+      <RequestSheet
+        open={Boolean(openRequest)}
+        request={openRequest}
+        onOpenChange={(open) => {
+          if (!open) setSheet(undefined);
+        }}
+        note={openRequest ? noteDrafts[openRequest.id] ?? "" : ""}
+        onNoteChange={(v) =>
+          openRequest &&
+          setNoteDrafts((prev) => ({ ...prev, [openRequest.id]: v }))
+        }
+        grant={openRequest ? grantDrafts[openRequest.id] ?? {} : {}}
+        onDecide={async (approve, grant) => {
+          if (!openRequest) return;
+          const ok = await decide(openRequest.id, approve, grant);
+          if (ok) setSheet(undefined);
+        }}
+        corporateNote={corpNote}
+        pending={openRequest?.status === "pending"}
+      />
+    </>
+  );
+}
+
+/* --- The pending list --------------------------------------------------- */
+
+function PendingCard({
+  rows,
+  canDecide,
+  full,
+  noteDrafts,
+  onNoteChange,
+  grantDrafts,
+  onGrantChange,
+  onDecide,
+  onOpen,
+  openId,
+}: {
+  rows: ApprovalRequest[];
+  canDecide: boolean;
+  full?: boolean;
+  noteDrafts: Record<string, string>;
+  onNoteChange: (id: string, note: string) => void;
+  grantDrafts: Record<string, { duration?: string; narrow?: boolean }>;
+  onGrantChange: (
+    id: string,
+    grant: { duration?: string; narrow?: boolean },
+  ) => void;
+  onDecide: (id: string, approve: boolean) => void;
+  onOpen: (id: string) => void;
+  openId?: string;
+}) {
+  const openRow = openId ? rows.find((r) => r.id === openId) : undefined;
+  return (
+    <div className="card card-flush rq-card">
+      {rows.length === 0 ? (
+        <div className="rq-pad">
+          <EmptyState
+            title={
+              canDecide
                 ? "Nothing is waiting on a decision."
-                : "The queue of requests waiting on a decision is for the people who decide them. The decided history is below."}
-            </EmptyState>
-          ) : (
-            <table className="table-cards">
+                : "The queue of requests waiting on a decision is for the people who decide them."
+            }
+            hint={
+              canDecide
+                ? "People can ask for an exception when a policy in Warn mode stops them."
+                : "The decided history is below."
+            }
+          />
+        </div>
+      ) : (
+        <>
+          <div className="table-wrap">
+            <table className="table-cards rq-table">
               <thead>
                 <tr>
-                  <th>Requested</th>
-                  <th>Kind</th>
-                  <th>Channel</th>
-                  <th>User</th>
-                  <th>Message</th>
-                  {canDecide ? <th /> : null}
+                  <th scope="col">Person</th>
+                  <th scope="col">Request</th>
+                  <th scope="col">Expires</th>
+                  {canDecide ? <th scope="col">Decision</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -188,115 +718,33 @@ export function Approvals({
                     key={request.id}
                     request={request}
                     canDecide={canDecide}
-                    full={phone}
+                    full={full}
                     note={noteDrafts[request.id] ?? ""}
-                    onNoteChange={(note) =>
-                      setNoteDrafts((prev) => ({ ...prev, [request.id]: note }))
-                    }
+                    onNoteChange={(note) => onNoteChange(request.id, note)}
                     grant={grantDrafts[request.id] ?? {}}
                     onGrantChange={(grant) =>
-                      setGrantDrafts((prev) => ({
-                        ...prev,
-                        [request.id]: { ...prev[request.id], ...grant },
-                      }))
+                      onGrantChange(request.id, grant)
                     }
-                    onDecide={decide}
+                    onDecide={onDecide}
+                    onOpen={() => onOpen(request.id)}
+                    selected={openRow?.id === request.id}
                   />
                 ))}
               </tbody>
             </table>
-          )}
-        </div>
-      )}
-
-      <ActiveExceptions
-        grants={active.data}
-        loading={active.loading}
-        error={active.error}
-        canRevoke={canDecide}
-        onRevoke={revoke}
-      />
-
-      <div className="card" style={{ marginTop: 20 }}>
-        <h2 className="card-title">Recently decided</h2>
-        <p className="tile-note" style={{ marginTop: -6 }}>
-          What happened to a request once it left the queue above, and who
-          decided it.
-        </p>
-        {decided.loading && !decided.data ? (
-          <Loading />
-        ) : decided.error ? (
-          <Notice>{decided.error}</Notice>
-        ) : (decided.data ?? []).length === 0 ? (
-          <EmptyState>Nothing has been decided yet.</EmptyState>
-        ) : (
-          <div className="table-wrap">
-            <table className="table-cards">
-              <thead>
-                <tr>
-                  <th>Decided</th>
-                  <th>Outcome</th>
-                  <th>Kind</th>
-                  <th>Channel</th>
-                  <th>User</th>
-                  <th>Message</th>
-                  <th>By</th>
-                  <th>Note</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(decided.data ?? []).map((request) => (
-                  <tr key={request.id}>
-                    <td
-                      data-label="Decided"
-                      className="muted"
-                      title={
-                        request.decided_at
-                          ? absoluteTime(request.decided_at)
-                          : ""
-                      }
-                    >
-                      {request.decided_at
-                        ? relativeTime(request.decided_at)
-                        : "—"}
-                    </td>
-                    <td data-label="Outcome">
-                      {request.status}
-                      {request.granted_duration &&
-                      request.granted_duration !== request.duration
-                        ? ` · for ${durationWords(request.granted_duration)}`
-                        : ""}
-                    </td>
-                    <td data-label="Kind">{kindLabel(request)}</td>
-                    <td data-label="Channel" className="muted">
-                      {channelLabel(request.channel)}
-                    </td>
-                    <td data-label="User">
-                      <UserName
-                        className="path"
-                        user={request.actor_user}
-                        pseudonymous={request.user_pseudonymous}
-                        max={28}
-                      />
-                    </td>
-                    <td data-label="Message" data-wide title={request.message}>
-                      {phone ? request.message : shortText(request.message, 60)}
-                      <ExceptionDetail request={request} full={phone} />
-                    </td>
-                    <td data-label="By" className="muted">
-                      {request.decided_by_email || "—"}
-                    </td>
-                    <td data-label="Note" title={request.note}>
-                      {request.note ? shortText(request.note, 48) : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           </div>
-        )}
-      </div>
-    </>
+          <div className="rq-foot">
+            <span>
+              {rows.length} pending
+              {canDecide ? "" : " · your role can't decide requests"}
+            </span>
+            <Link to="/policies?mode=warn" className="linklike">
+              Which policies allow requests?
+            </Link>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -309,55 +757,81 @@ function ApprovalRow({
   grant,
   onGrantChange,
   onDecide,
+  onOpen,
+  selected,
 }: {
   request: ApprovalRequest;
   canDecide: boolean;
-  /** Show the whole message rather than its tail (phone cards). */
   full?: boolean;
   note: string;
   onNoteChange: (note: string) => void;
   grant: { duration?: string; narrow?: boolean };
   onGrantChange: (grant: { duration?: string; narrow?: boolean }) => void;
   onDecide: (id: string, approve: boolean) => void;
+  onOpen: () => void;
+  selected: boolean;
 }) {
   const exception = isException(request);
   const choices = durationsUpTo(request.duration);
   const duration = grant.duration ?? choices[choices.length - 1];
+  const longest = choices[choices.length - 1];
+
   return (
-    <tr>
-      <td
-        data-label="Requested"
-        className="muted"
-        title={absoluteTime(request.requested_at)}
-      >
-        {relativeTime(request.requested_at)}
+    <tr
+      className={cn("rq-row", selected && "rq-sel")}
+      onClick={(e) => {
+        // The row body opens the sheet; the controls keep their own jobs.
+        if (!(e.target as HTMLElement).closest("button, select, input, a"))
+          onOpen();
+      }}
+    >
+      <td data-label="Person">
+        <div className="rq-person">
+          <UserName
+            className="path"
+            user={request.actor_user}
+            pseudonymous={request.user_pseudonymous}
+            max={28}
+          />
+        </div>
       </td>
-      <td data-label="Kind">{kindLabel(request)}</td>
-      <td data-label="Channel" className="muted">
-        {channelLabel(request.channel)}
+      <td data-label="Request" data-wide>
+        <div className="rq-request">
+          <strong>
+            {full ? request.message : shortText(request.message, 72)}
+          </strong>
+          <div className="muted rq-request-meta">
+            <span>{kindLabel(request)}</span>
+            <span>· {channelLabel(request.channel)}</span>
+            {request.destination ? <span>· {request.destination}</span> : null}
+            <span>· asked {relativeTime(request.requested_at)}</span>
+          </div>
+          {exception && request.reason ? (
+            <div className="rq-quote" title={request.reason}>
+              &ldquo;{shortText(request.reason, 120)}&rdquo;
+            </div>
+          ) : null}
+          <ExceptionDetail request={request} full={full} />
+        </div>
       </td>
-      <td data-label="User">
-        <UserName
-          className="path"
-          user={request.actor_user}
-          pseudonymous={request.user_pseudonymous}
-          max={28}
-        />
-      </td>
-      <td data-label="Message" data-wide title={request.message}>
-        {full ? request.message : shortText(request.message, 72)}
-        <ExceptionDetail request={request} full={full} />
+      <td data-label="Expires">
+        {/* Request expiry is not built yet: no badge, no bar -- the ask-time
+            is the only truthful figure. */}
+        <span className="muted">{relativeTime(request.requested_at)}</span>
       </td>
       {canDecide ? (
-        <td data-wide>
-          <div className="approval-actions">
+        <td data-label="Decision" data-wide>
+          <div className="approval-actions rq-actions">
             {exception ? (
               <>
                 <select
                   className="input"
                   aria-label="Grant for"
                   value={duration}
-                  onChange={(e) => onGrantChange({ duration: e.target.value })}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) =>
+                    onGrantChange({ duration: e.target.value })
+                  }
                 >
                   {choices.map((d) => (
                     <option key={d} value={d}>
@@ -366,7 +840,11 @@ function ApprovalRow({
                   ))}
                 </select>
                 {request.destination ? (
-                  <label className="tile-note" style={{ margin: 0 }}>
+                  <label
+                    className="tile-note"
+                    style={{ margin: 0 }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <input
                       type="checkbox"
                       checked={grant.narrow ?? true}
@@ -384,19 +862,32 @@ function ApprovalRow({
               aria-label="Note for this decision (optional)"
               placeholder="Note (optional)"
               value={note}
+              onClick={(e) => e.stopPropagation()}
               onChange={(e) => onNoteChange(e.target.value)}
             />
             <button
               className={buttonVariants({ variant: "outline", size: "sm" })}
               data-decision="approve"
-              onClick={() => onDecide(request.id, true)}
+              title={
+                `Lets ${request.actor_user ?? "the person"} go through matching requests to ${
+                  request.destination ?? "that destination"
+                } for ${durationWords(longest)}; every match is still logged.`
+              }
+              onClick={(e) => {
+                e.stopPropagation();
+                onDecide(request.id, true);
+              }}
             >
               Approve
             </button>
             <button
               className={buttonVariants({ variant: "outline", size: "sm" })}
               data-decision="deny"
-              onClick={() => onDecide(request.id, false)}
+              title="Keeps the action blocked; the person sees your note."
+              onClick={(e) => {
+                e.stopPropagation();
+                onDecide(request.id, false);
+              }}
             >
               {exception ? "Decline" : "Deny"}
             </button>
@@ -404,6 +895,442 @@ function ApprovalRow({
         </td>
       ) : null}
     </tr>
+  );
+}
+
+/* --- The decided history ------------------------------------------------- */
+
+function DecidedCard({
+  rows,
+  total,
+  page,
+  pages,
+  onPage,
+  full,
+  sortKey,
+  sortDir,
+  onSort,
+}: {
+  rows: ApprovalRequest[];
+  total: number;
+  page: number;
+  pages: number;
+  onPage: (p: number) => void;
+  full?: boolean;
+  sortKey: "decided" | "time";
+  sortDir: "asc" | "desc";
+  onSort: (k: "decided" | "time") => void;
+}) {
+  return (
+    <div className="card card-flush rq-card">
+      <div className="rq-card-head">
+        <h2 className="card-title">Decided</h2>
+        <span className="muted">
+          {total === 0
+            ? "Nothing has been decided yet."
+            : `${total} decision${total === 1 ? "" : "s"} in range`}
+        </span>
+      </div>
+      {total === 0 ? (
+        <div className="rq-pad">
+          <EmptyState title="Nothing has been decided yet." />
+        </div>
+      ) : (
+        <>
+          <div className="table-wrap">
+            <table className="table-cards rq-table">
+              <thead>
+                <tr>
+                  <th
+                    scope="col"
+                    aria-sort={
+                      sortKey === "decided"
+                        ? sortDir === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : "none"
+                    }
+                  >
+                    <button
+                      type="button"
+                      className="rq-sort"
+                      onClick={() => onSort("decided")}
+                    >
+                      Decided
+                    </button>
+                  </th>
+                  <th scope="col">Person</th>
+                  <th scope="col">Request</th>
+                  <th scope="col">Outcome</th>
+                  <th scope="col">By</th>
+                  <th
+                    scope="col"
+                    aria-sort={
+                      sortKey === "time"
+                        ? sortDir === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : "none"
+                    }
+                  >
+                    <button
+                      type="button"
+                      className="rq-sort"
+                      onClick={() => onSort("time")}
+                    >
+                      Time to decide
+                    </button>
+                  </th>
+                  <th scope="col">Note</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((request) => (
+                  <tr key={request.id}>
+                    <td
+                      data-label="Decided"
+                      className="muted"
+                      title={
+                        request.decided_at
+                          ? absoluteTime(request.decided_at)
+                          : ""
+                      }
+                    >
+                      {request.decided_at
+                        ? relativeTime(request.decided_at)
+                        : "—"}
+                    </td>
+                    <td data-label="Person">
+                      <UserName
+                        className="path"
+                        user={request.actor_user}
+                        pseudonymous={request.user_pseudonymous}
+                        max={28}
+                      />
+                    </td>
+                    <td data-label="Request" data-wide title={request.message}>
+                      <span
+                        className="rq-chan"
+                        data-channel={request.channel}
+                        aria-hidden="true"
+                      >
+                        {channelLabel(request.channel)}
+                      </span>{" "}
+                      {full
+                        ? request.message
+                        : shortText(request.message, 60)}
+                    </td>
+                    <td data-label="Outcome">
+                      <StatusChip
+                        tone={request.status === "approved" ? "success" : "danger"}
+                      >
+                        {request.status === "approved"
+                          ? "Approved"
+                          : "Denied"}
+                        {request.granted_duration &&
+                        request.granted_duration !== request.duration
+                          ? ` · for ${durationWords(request.granted_duration)}`
+                          : ""}
+                      </StatusChip>
+                    </td>
+                    <td data-label="By" className="muted">
+                      {request.decided_by_email || "—"}
+                    </td>
+                    <td
+                      data-label="Time to decide"
+                      className="muted tabular-nums"
+                    >
+                      {request.decided_at
+                        ? `${(
+                            (new Date(request.decided_at).getTime() -
+                              new Date(request.requested_at).getTime()) /
+                            3_600_000
+                          ).toFixed(1)} h`
+                        : "—"}
+                    </td>
+                    <td data-label="Note" title={request.note}>
+                      {request.note ? shortText(request.note, 48) : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="rq-foot">
+            <span>
+              Showing {rows.length} of {total} · Page {page + 1} of {pages}
+            </span>
+            <span className="rq-pager">
+              <button
+                type="button"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+                disabled={page === 0}
+                onClick={() => onPage(page - 1)}
+              >
+                Prev
+              </button>
+              <button
+                type="button"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+                disabled={page >= pages - 1}
+                onClick={() => onPage(page + 1)}
+              >
+                Next
+              </button>
+            </span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* --- The detail sheet ---------------------------------------------------- */
+
+function RequestSheet({
+  open,
+  request,
+  onOpenChange,
+  note,
+  onNoteChange,
+  grant,
+  onDecide,
+  corporateNote,
+  pending,
+}: {
+  open: boolean;
+  request: ApprovalRequest | undefined;
+  onOpenChange: (open: boolean) => void;
+  note: string;
+  onNoteChange: (v: string) => void;
+  grant: { duration?: string; narrow?: boolean };
+  onDecide: (
+    approve: boolean,
+    grant?: { duration?: string; narrow?: boolean },
+  ) => void;
+  corporateNote?: string;
+  /** Decided requests read their outcome instead of offering decisions. */
+  pending: boolean;
+}) {
+  const exception = request ? isException(request) : false;
+  const choices = request ? durationsUpTo(request.duration) : [];
+  const duration = grant.duration ?? choices[choices.length - 1];
+
+  // Ctrl/⌘+Enter is the primary approve, from anywhere inside the sheet.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && pending) {
+      onDecide(
+        true,
+        exception ? { duration, narrow: grant.narrow ?? true } : undefined,
+      );
+    }
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        className="rq-sheet"
+        onKeyDown={onKeyDown}
+        aria-label={
+          request
+            ? `Request ${request.id.slice(0, 8)}${request.actor_user ? ` from ${request.actor_user}` : ""}`
+            : "Request"
+        }
+      >
+        {request ? (
+          <>
+            <SheetHeader>
+              <div className="rq-sheet-head">
+                <span className="rq-sheet-tile" aria-hidden="true">
+                  <UserRoundSearch size={16} />
+                </span>
+                <div className="rq-sheet-idline">
+                  {request.id.slice(0, 8)} · asked{" "}
+                  {relativeTime(request.requested_at)}
+                </div>
+                <SheetTitle className="rq-sheet-title">
+                  {request.actor_user
+                    ? `${request.actor_user} wants to ${request.message}`
+                    : request.message}
+                </SheetTitle>
+                <div className="rq-sheet-badges">
+                  <StatusChip tone={pending ? "warning" : request.status === "approved" ? "success" : "danger"}>
+                    {pending
+                      ? "Pending"
+                      : request.status === "approved"
+                        ? "Approved"
+                        : "Denied"}
+                  </StatusChip>
+                  {exception ? (
+                    <span className="muted">Exception request</span>
+                  ) : (
+                    <span className="muted">Approval</span>
+                  )}
+                </div>
+              </div>
+            </SheetHeader>
+
+            <div className="rq-sheet-section">
+              <h4>Their reason</h4>
+              {request.reason ? (
+                <div className="rq-sheet-quote">{request.reason}</div>
+              ) : (
+                <p className="muted">No reason given.</p>
+              )}
+              <p className="muted rq-sheet-note">
+                Typed in the warning dialog. The action has not happened yet.
+              </p>
+            </div>
+
+            <div className="rq-sheet-section">
+              <h4>What they want to do</h4>
+              <dl className="rq-kv">
+                <div>
+                  <dt>Channel</dt>
+                  <dd>{channelLabel(request.channel)}</dd>
+                </div>
+                <div>
+                  <dt>Destination</dt>
+                  <dd>{request.destination || "any destination"}</dd>
+                </div>
+                <div>
+                  <dt>Policy</dt>
+                  <dd>
+                    {request.policy_name ? (
+                      <Link to="/policies" className="linklike">
+                        {request.policy_name}
+                      </Link>
+                    ) : (
+                      "—"
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Device</dt>
+                  <dd className="mono">
+                    {request.device_id.slice(0, 8)}
+                  </dd>
+                </div>
+              </dl>
+              <p className="muted rq-sheet-lock">
+                File contents stay on the device; only what was found was
+                sent.
+              </p>
+            </div>
+
+            {exception && pending ? (
+              <div className="rq-sheet-section">
+                <h4>What each decision does</h4>
+                <div className="rq-choices">
+                  <div className="rq-choice">
+                    <strong>Approve for {durationWords(duration)}</strong>
+                    <span>
+                      {grant.narrow ?? true
+                        ? `Matching requests to ${request.destination ?? "the destination"} for ${durationWords(duration)}; still logged.`
+                        : `Matching requests for ${durationWords(duration)}; still logged.`}
+                    </span>
+                  </div>
+                  <div className="rq-choice">
+                    <strong>Deny</strong>
+                    <span>Stays blocked; they see your note.</span>
+                  </div>
+                </div>
+                {corporateNote ? (
+                  <p className="rq-sheet-noteinfo">{corporateNote}</p>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="rq-sheet-section">
+              <h4>History</h4>
+              <div className="rq-history">
+                <span className="rq-history-when mono">
+                  {relativeTime(request.requested_at)}
+                </span>
+                <span>
+                  {request.actor_user ?? "A device"} asked for an exception;
+                  sent to the roles that decide.
+                </span>
+              </div>
+            </div>
+
+            <div className="rq-sheet-foot">
+              {pending ? (
+                <>
+                  <label htmlFor="rq-sheet-note">
+                    Note to {request.actor_user ?? "the person"}
+                  </label>
+                  <textarea
+                    id="rq-sheet-note"
+                    rows={2}
+                    value={note}
+                    onChange={(e) => onNoteChange(e.target.value)}
+                    placeholder="Optional. Sent with your decision and kept in the audit log."
+                    title="The person sees this note; it is also saved in the audit log with your decision."
+                  />
+                  <div className="rq-sheet-actions">
+                    <button
+                      type="button"
+                      className={buttonVariants({
+                        variant: "outline",
+                        size: "sm",
+                        intent: "danger",
+                      })}
+                      title="Keeps the action blocked; the person sees your note."
+                      onClick={() => onDecide(false)}
+                    >
+                      Deny
+                    </button>
+                    <span className="muted rq-recorded">
+                      Recorded in the audit log
+                    </span>
+                    <button
+                      type="button"
+                      className={buttonVariants({
+                        variant: "secondary",
+                        size: "sm",
+                      })}
+                      title={`Lets matching requests to ${request.destination ?? "the destination"} through for ${durationWords(duration)}; still logged.`}
+                      onClick={() =>
+                        onDecide(true, {
+                          duration,
+                          narrow: grant.narrow ?? true,
+                        })
+                      }
+                    >
+                      Approve for {durationWords(duration)}
+                    </button>
+                    <button
+                      type="button"
+                      className={buttonVariants({ variant: "default", size: "sm" })}
+                      title="Approves this request."
+                      onClick={() =>
+                        onDecide(
+                          true,
+                          exception
+                            ? { duration, narrow: grant.narrow ?? true }
+                            : undefined,
+                        )
+                      }
+                    >
+                      Approve
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <p className="muted rq-recorded">
+                  Decided {request.decided_at ? relativeTime(request.decided_at) : ""}
+                  {request.decided_by_email
+                    ? ` by ${request.decided_by_email}`
+                    : ""}
+                  . Recorded in the audit log.
+                </p>
+              )}
+            </div>
+          </>
+        ) : null}
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -456,31 +1383,38 @@ function ActiveExceptions({
 }) {
   return (
     <div
-      className="card"
-      style={{ marginTop: 20 }}
+      className="card card-flush rq-card"
       data-testid="active-exceptions"
     >
-      <h2 className="card-title">Exceptions in force</h2>
-      <p className="tile-note" style={{ marginTop: -6 }}>
-        Each ends on its own at the time shown, on the device's clock, even if
-        the device is offline.
-      </p>
+      <div className="rq-card-head">
+        <h2 className="card-title">In force now</h2>
+        <span className="muted">
+          Each ends on its own at the time shown, on the device&rsquo;s clock,
+          even if the device is offline.
+        </span>
+      </div>
       {loading && !grants ? (
-        <Loading />
+        <div className="rq-pad">
+          <BlockSkeleton label="Loading in-force exceptions" rows={2} size="sm" />
+        </div>
       ) : error ? (
-        <Notice>{error}</Notice>
+        <div className="rq-pad">
+          <Notice>{error}</Notice>
+        </div>
       ) : (grants ?? []).length === 0 ? (
-        <EmptyState>No exception is in force.</EmptyState>
+        <div className="rq-pad">
+          <EmptyState title="No exception is in force." />
+        </div>
       ) : (
         <div className="table-wrap">
-          <table className="table-cards">
+          <table className="table-cards rq-table">
             <thead>
               <tr>
-                <th>Policy</th>
-                <th>Who and where</th>
-                <th>Ends</th>
-                <th>Granted by</th>
-                {canRevoke ? <th /> : null}
+                <th scope="col">Policy</th>
+                <th scope="col">Who and where</th>
+                <th scope="col">Ends</th>
+                <th scope="col">Granted by</th>
+                {canRevoke ? <th scope="col" /> : null}
               </tr>
             </thead>
             <tbody>
@@ -499,7 +1433,11 @@ function ActiveExceptions({
                       <ConfirmButton
                         label="Revoke"
                         armedLabel="Confirm revoke"
-                        className={buttonVariants({ variant: "outline", size: "sm" })}
+                        danger
+                        className={buttonVariants({
+                          variant: "outline",
+                          size: "sm",
+                        })}
                         onConfirm={() => onRevoke(g)}
                       />
                     </td>
