@@ -91,25 +91,29 @@ export function Workspaces({
   const cells: StatCell[] = [
     {
       key: "workspaces",
-      icon: <IconTile tone="c1"><Building2 /></IconTile>,
+      icon: <Building2 />,
+      tileTone: "c1",
       value: t.workspaces,
       label: `workspaces · ${t.owned} as owner`,
     },
     {
       key: "incidents",
-      icon: <IconTile tone={t.overdueIncidents > 0 ? "danger" : "c2"}><Siren /></IconTile>,
+      icon: <Siren />,
+      tileTone: t.overdueIncidents > 0 ? "danger" : "c2",
       value: t.openIncidents,
       label: `open incidents, all · ${t.overdueIncidents} overdue`,
     },
     {
       key: "devices",
-      icon: <IconTile tone="ok"><MonitorSmartphone /></IconTile>,
+      icon: <MonitorSmartphone />,
+      tileTone: "ok",
       valueLabel: t.devices.toLocaleString("en-IN"),
       label: `devices, all · ${t.notReporting} not reporting`,
     },
     {
       key: "near-cap",
-      icon: <IconTile tone={t.nearCap > 0 ? "warn" : "c2"}><Gauge /></IconTile>,
+      icon: <Gauge />,
+      tileTone: t.nearCap > 0 ? "warn" : "c2",
       value: t.nearCap,
       label: "seats near cap · within 10 of the limit",
       hint: "Workspaces within 10 seats of the plan limit, or over it.",
