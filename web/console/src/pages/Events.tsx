@@ -10,6 +10,7 @@ import {
   Info,
   RefreshCw,
   Search,
+  ShieldAlert,
   TriangleAlert,
   X,
 } from "lucide-react";
@@ -28,6 +29,7 @@ import {
   absoluteTime,
   channelColor,
   channelLabel,
+  describeDestination,
   describeMatches,
   estateSummary,
   deviceFilterLabel,
@@ -35,13 +37,14 @@ import {
   shortPath,
 } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { policyEditorLink } from "../lib/inbox";
+import { UserName } from "../components/UserName";
 import { EmployeeReportNote } from "../components/EmployeeReport";
 import { useLayout } from "../lib/useMediaQuery";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Chip,
-  Destination,
   LoadError,
   Notice,
   RiskBadge,
@@ -53,7 +56,6 @@ import { ErrorState } from "../components/ErrorState";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { ChannelChip } from "../components/ChannelIcon";
-import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
 import { CHIP_TINT, STATUS_TONE_CLASS, type StatusTone } from "@/components/ui/status-chip";
 import { cn } from "@/lib/utils";
 
@@ -153,6 +155,16 @@ export function Events({
 
   const [exhausted, setExhausted] = useState(false);
   useEffect(() => setExhausted(false), [key]);
+  // The rows opened to show their detail (why the score, the policy, the
+  // person and what to do next). All closed on arrival.
+  const [opened, setOpened] = useState<Set<string>>(new Set());
+  const toggle = (id: string) =>
+    setOpened((was) => {
+      const next = new Set(was);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const header = (
     <PageHeader
@@ -227,7 +239,7 @@ export function Events({
       ) : null}
       {header}
 
-      <ShownBand rows={rows} more={more} />
+      <ShownBand rows={rows} more={more} className="mb-1" />
 
       {phone ? (
         <PhoneFilters
@@ -241,8 +253,7 @@ export function Events({
           onReset={resetAll}
         />
       ) : (
-        <>
-          <Toolbar
+        <Toolbar
             filters={filters}
             onChange={setFilters}
             pathDraft={pathDraft}
@@ -252,23 +263,9 @@ export function Events({
             active={active}
             onReset={resetAll}
           />
-          <RemovableEstate
-            activeVID={filters.destination_vid}
-            onPickVendor={(vid) =>
-              setFilters((f) => ({
-                ...f,
-                destination_vid: f.destination_vid === vid ? undefined : vid,
-                // Vendor and kind are two ways of asking the same narrower
-                // question, and leaving a stale kind alongside a vendor is how a
-                // filter returns nothing and looks like an empty estate.
-                destination_kind: undefined,
-              }))
-            }
-          />
-        </>
       )}
 
-      <div className={cn(CARD, "overflow-hidden rounded-[14px]")}>
+      <div className={cn(CARD, "overflow-hidden")}>
         {rows.length === 0 ? (
           <EmptyState
             title={
@@ -284,16 +281,21 @@ export function Events({
           <div className="overflow-x-auto">
             <table className="table-cards events-table w-full border-collapse text-sm">
               <thead>
-                <tr className="bg-head">
+                <tr className="bg-head dark:bg-transparent">
+                  {phone ? null : (
+                    <Th className="w-[38px]">
+                      <span className="sr-only">Details</span>
+                    </Th>
+                  )}
                   <Th>When</Th>
                   <Th>Channel</Th>
                   <Th className="events-object">What</Th>
                   <Th className="min-w-[150px]">Where to</Th>
-                  <Th>Label</Th>
                   <Th>Found</Th>
                   <Th>Outcome</Th>
                   <Th>Risk</Th>
                   <Th>Device</Th>
+                  <Th>Label</Th>
                 </tr>
               </thead>
               <tbody>
@@ -303,6 +305,8 @@ export function Events({
                       event={event}
                       phone={phone}
                       session={session}
+                      open={!phone && opened.has(event.id)}
+                      onToggle={() => toggle(event.id)}
                       onSelectDevice={(q) =>
                         setFilters((f) => ({
                           ...f,
@@ -311,22 +315,8 @@ export function Events({
                         }))
                       }
                     />
-                    {whyRow(event, phone) ? (
-                      // The derivation on a line of its own, the full width
-                      // of the table. Inside the Risk cell it had the last
-                      // column's ~130px to wrap in: eight lines, and every
-                      // row as tall as five.
-                      <tr className="event-why">
-                        <td
-                          colSpan={9}
-                          className="border-b border-border/60 px-3 pt-0 pb-3"
-                        >
-                          <RiskFactors
-                            factors={event.risk_factors}
-                            lead={`Why ${event.risk_score}`}
-                          />
-                        </td>
-                      </tr>
+                    {!phone && opened.has(event.id) ? (
+                      <EventDetail event={event} session={session} />
                     ) : null}
                   </Fragment>
                 ))}
@@ -334,36 +324,51 @@ export function Events({
             </table>
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-[13px] text-foreground-secondary">
-          <span className="tabular-nums" aria-live="polite">
-            Showing {rows.length.toLocaleString()} event
-            {rows.length === 1 ? "" : "s"}
-            {more ? " so far" : ""}
-            {active > 0
-              ? ` · ${active} filter${active === 1 ? "" : "s"} active`
-              : ""}
-          </span>
-          {more ? (
-            <span className="ml-auto flex flex-wrap items-center gap-3">
-              <span className="text-xs text-muted-foreground">
-                Paged by timestamp, not by offset, so rows arriving while you
-                read cannot shuffle the page under you.
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                intent="neutral"
-                onClick={loadMore}
-                disabled={loadingMore}
-              >
-                {loadingMore ? "Loading…" : `Load ${pageSize} more`}
-              </Button>
+      </div>
+      <div className="-mt-1 flex flex-wrap items-center gap-x-4 gap-y-2 px-1 text-[13px] text-muted-foreground">
+        <span className="tabular-nums" aria-live="polite">
+          Showing {rows.length.toLocaleString()} event
+          {rows.length === 1 ? "" : "s"}
+          {more ? " so far" : ""}
+          {active > 0
+            ? ` · ${active} filter${active === 1 ? "" : "s"} active`
+            : ""}
+        </span>
+        {more ? (
+          <span className="ml-auto flex flex-wrap items-center gap-3">
+            <span className="text-xs text-muted-foreground">
+              Paged by timestamp, not by offset, so rows arriving while you
+              read cannot shuffle the page under you.
             </span>
-          ) : null}
-        </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              intent="neutral"
+              onClick={loadMore}
+              disabled={loadingMore}
+            >
+              {loadingMore ? "Loading…" : `Load ${pageSize} more`}
+            </Button>
+          </span>
+        ) : null}
       </div>
       {moreError ? <Notice>{moreError}</Notice> : null}
+      {phone ? null : (
+        <RemovableEstate
+          activeVID={filters.destination_vid}
+          onPickVendor={(vid) =>
+            setFilters((f) => ({
+              ...f,
+              destination_vid: f.destination_vid === vid ? undefined : vid,
+              // Vendor and kind are two ways of asking the same narrower
+              // question, and leaving a stale kind alongside a vendor is how a
+              // filter returns nothing and looks like an empty estate.
+              destination_kind: undefined,
+            }))
+          }
+        />
+      )}
     </div>
   );
 }
@@ -379,7 +384,7 @@ function Th({
     <th
       scope="col"
       className={cn(
-        "h-[42px] border-b border-border px-3 py-0 text-left align-middle text-xs font-semibold whitespace-nowrap normal-case tracking-normal text-foreground-secondary",
+        "h-[42px] border-b border-border px-3 py-0 text-left align-middle text-xs font-medium whitespace-nowrap normal-case tracking-normal text-muted-foreground",
         className,
       )}
     >
@@ -417,30 +422,77 @@ function EventLine({
   event,
   phone,
   session,
+  open,
+  onToggle,
   onSelectDevice,
 }: {
   event: EventRow;
   phone: boolean;
   session?: SessionInfo;
+  /** The row's detail is shown under it (desktop only). */
+  open: boolean;
+  onToggle: () => void;
   onSelectDevice: (q: { vid?: string; detail?: string }) => void;
 }) {
   const td = cn(
-    "px-3 py-2 align-top",
-    !whyRow(event, phone) && "border-b border-border/60",
+    "border-b border-border/60 px-3",
+    phone ? "py-2 align-top" : "h-[54px] py-1.5 align-middle",
+    open &&
+      "border-b-[color-mix(in_srgb,var(--primary)_18%,var(--border))] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]",
   );
   const name = event.object_path?.split(/[\\/]/).pop() ?? "";
+  const folder = event.object_path
+    ? event.object_path.slice(0, event.object_path.length - name.length).replace(/[\\/]$/, "")
+    : "";
   const out = outcome(event);
   const found = describeMatches(event.matches);
   return (
     <tr
       className={cn(
         "transition-colors hover:bg-muted/60",
-        whyRow(event, phone) && "has-why",
+        !phone && "cursor-pointer",
       )}
+      onClick={
+        phone
+          ? undefined
+          : (e) => {
+              // A click on a link, button or field inside acts on that, not
+              // on the row.
+              if ((e.target as HTMLElement).closest("a,button,input,select,label"))
+                return;
+              onToggle();
+            }
+      }
     >
+      {phone ? null : (
+        <td
+          className={cn(
+            td,
+            "w-[38px] pr-0",
+            open && "shadow-[inset_3px_0_0_var(--primary)]",
+          )}
+        >
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={open ? "Hide this event's detail" : "Show this event's detail"}
+            className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-muted"
+            onClick={onToggle}
+          >
+            <ChevronRight
+              size={16}
+              aria-hidden="true"
+              className={cn(
+                "transition-transform duration-150",
+                open && "rotate-90 text-primary",
+              )}
+            />
+          </button>
+        </td>
+      )}
       <td
         data-label="When"
-        className={cn(td, "whitespace-nowrap text-foreground-secondary")}
+        className={cn(td, "whitespace-nowrap text-xs text-muted-foreground")}
         title={absoluteTime(event.occurred_at)}
       >
         {relativeTime(event.occurred_at)}
@@ -451,42 +503,34 @@ function EventLine({
       <td data-label="What" data-wide className={cn(td, "max-w-[300px]")}>
         {event.object_path ? (
           <span className="block min-w-0" title={event.object_path}>
-            <b className="block truncate font-semibold text-foreground">
+            <b className="block truncate font-medium text-foreground">
               {name || shortPath(event.object_path)}
             </b>
-            <span className="path block truncate text-xs text-muted-foreground">
-              {shortPath(event.object_path)}
-            </span>
+            {folder ? (
+              <span className="block max-w-[280px] truncate text-xs text-muted-foreground">
+                {folder}
+              </span>
+            ) : null}
           </span>
         ) : (
           "—"
         )}
         <UnverifiedMailbox mailbox={event.unverified_mailbox} />
       </td>
-      <td data-label="Where to" className={cn(td, "text-foreground-secondary")}>
-        <Destination event={event} onSelectDevice={onSelectDevice} />
-        <AllowDeviceLink event={event} session={session} />
-      </td>
-      <td data-label="Label" className={td}>
-        {event.label || "—"}
-        {event.user_applied ? (
-          <div
-            className="mt-0.5 text-xs text-muted-foreground"
-            title="This label came from an operator's own sidecar label (dssonectl label set), not from a detector match or a dataset hit."
-          >
-            via label floor
-          </div>
-        ) : null}
+      <td data-label="Where to" className={td}>
+        <EventDestination event={event} onSelectDevice={onSelectDevice} />
+        {phone ? <AllowDeviceLink event={event} session={session} /> : null}
       </td>
       <td data-label="Found" data-wide className={td}>
         {found ? (
           <span
             className={cn(
               CHIP_TINT,
-              "h-auto min-h-[22px] border border-border bg-card py-0.5 whitespace-normal text-foreground",
+              STATUS_TONE_CLASS.neutral,
+              "whitespace-nowrap",
             )}
           >
-            {found}
+            {found.replace(/, /g, " · ")}
           </span>
         ) : (
           <span className="text-muted-foreground">—</span>
@@ -546,11 +590,154 @@ function EventLine({
       <td data-label="Device" className={td}>
         <Link
           to={`/devices?device=${encodeURIComponent(event.device_id)}`}
-          className="mono text-xs text-link hover:underline"
+          className="mono text-[13px] whitespace-nowrap text-link hover:underline"
           title={`Open device ${event.device_id}`}
         >
           {event.device_id.slice(0, 8)}
         </Link>
+      </td>
+      <td data-label="Label" className={cn(td, "text-[13px]")}>
+        {event.label || <span className="text-muted-foreground">—</span>}
+        {event.user_applied ? (
+          <div
+            className="mt-0.5 text-xs text-muted-foreground"
+            title="This label came from an operator's own sidecar label (dssonectl label set), not from a detector match or a dataset hit."
+          >
+            via label floor
+          </div>
+        ) : null}
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * Where the event's data went: the kind in words ("Removable"), then the
+ * detail on a muted line. The kind is a button that filters the page to that
+ * vendor or place, as before.
+ */
+function EventDestination({
+  event,
+  onSelectDevice,
+}: {
+  event: EventRow;
+  onSelectDevice: (q: { vid?: string; detail?: string }) => void;
+}) {
+  const { device, detail } = describeDestination(event);
+  if (!device && !detail) return <span className="text-muted-foreground">—</span>;
+  const kind = device ? device.charAt(0).toUpperCase() + device.slice(1) : "";
+  const filterable = Boolean(event.destination_vid || event.destination_detail);
+  return (
+    <>
+      {kind ? (
+        filterable ? (
+          <button
+            type="button"
+            className="block p-0 text-left font-medium text-foreground underline-offset-4 hover:text-link hover:underline"
+            title={
+              event.destination_vid
+                ? `Show everything sent to devices from vendor ${event.destination_vid}`
+                : "Show everything sent here"
+            }
+            onClick={() =>
+              onSelectDevice(
+                event.destination_vid
+                  ? { vid: event.destination_vid }
+                  : { detail: event.destination_detail },
+              )
+            }
+          >
+            {kind}
+          </button>
+        ) : (
+          <b className="block font-medium text-foreground">{kind}</b>
+        )
+      ) : null}
+      {detail ? (
+        <span
+          className="block max-w-[220px] truncate text-xs text-muted-foreground"
+          title={event.destination_detail}
+        >
+          {detail}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * An opened row's detail, the width of the table: why the score (the same
+ * arithmetic, bold points and cap note as before), the policy and the
+ * person, and what to do next.
+ */
+function EventDetail({
+  event,
+  session,
+}: {
+  event: EventRow;
+  session?: SessionInfo;
+}) {
+  return (
+    <tr className="event-detail">
+      <td className="border-b border-b-[color-mix(in_srgb,var(--primary)_25%,var(--border))] bg-[color-mix(in_srgb,var(--primary)_4%,var(--card))] shadow-[inset_3px_0_0_var(--primary)]" />
+      <td
+        colSpan={9}
+        className="border-b border-b-[color-mix(in_srgb,var(--primary)_25%,var(--border))] bg-[color-mix(in_srgb,var(--primary)_4%,var(--card))] px-4 py-3"
+      >
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="min-w-0">
+            <div className="text-xs text-muted-foreground">
+              {event.risk_score > 0 ? `Why ${event.risk_score}` : "Why"}
+            </div>
+            {event.risk_score > 0 ? (
+              <RiskFactors factors={event.risk_factors} />
+            ) : (
+              <div className="text-[13px] text-foreground-secondary">
+                Not scored: no risk factor applied.
+              </div>
+            )}
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs text-muted-foreground">Policy</div>
+            <div className="text-[13px]">
+              {event.policy_id ? (
+                <Link
+                  to={policyEditorLink(event.policy_id)}
+                  className="text-link hover:underline"
+                >
+                  Open the policy that decided this
+                </Link>
+              ) : (
+                <span className="text-muted-foreground">No policy matched</span>
+              )}
+            </div>
+            <div className="mt-1.5 text-xs text-muted-foreground">Person</div>
+            <div className="text-[13px]">
+              {event.actor_user ? (
+                <UserName
+                  user={event.actor_user}
+                  pseudonymous={event.user_pseudonymous}
+                  max={40}
+                />
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-start gap-2">
+            {event.incident_id ? (
+              <InfoTooltip text="Open the incident this event belongs to.">
+                <Button asChild variant="outline" size="sm" intent="neutral">
+                  <Link to={`/incidents/${encodeURIComponent(event.incident_id)}`}>
+                    <ShieldAlert aria-hidden="true" />
+                    Open incident
+                  </Link>
+                </Button>
+              </InfoTooltip>
+            ) : null}
+            <AllowDeviceLink event={event} session={session} />
+          </div>
+        </div>
       </td>
     </tr>
   );
@@ -562,7 +749,15 @@ function EventLine({
  * or asked a reason, and their channels. Counted over the loaded rows only,
  * and labelled so.
  */
-function ShownBand({ rows, more }: { rows: EventRow[]; more: boolean }) {
+function ShownBand({
+  rows,
+  more,
+  className,
+}: {
+  rows: EventRow[];
+  more: boolean;
+  className?: string;
+}) {
   const blocked = rows.filter(
     (e) => e.verdict === "block" || e.verdict === "quarantine",
   ).length;
@@ -579,7 +774,7 @@ function ShownBand({ rows, more }: { rows: EventRow[]; more: boolean }) {
   const cell = (
     k: string,
     icon: React.ReactNode,
-    tone: IconTileTone,
+    color: string,
     value: number,
     label: string,
     hint: string,
@@ -587,14 +782,20 @@ function ShownBand({ rows, more }: { rows: EventRow[]; more: boolean }) {
     <InfoTooltip key={k} text={hint}>
       <div
         tabIndex={0}
-        className="flex items-center gap-3 bg-card px-4 py-[22px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex items-center gap-3.5 bg-card px-[22px] py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <IconTile tone={tone}>{icon}</IconTile>
-        <div className="min-w-0">
-          <div className="text-[22px] leading-tight font-semibold tracking-tight text-foreground tabular-nums">
+        <span
+          aria-hidden="true"
+          className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-[color-mix(in_srgb,currentColor_12%,transparent)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_18%,transparent)] [&_svg]:size-5"
+          style={{ color }}
+        >
+          {icon}
+        </span>
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="text-[22px] leading-[1.1] font-[650] tracking-[-0.025em] text-foreground tabular-nums">
             {value.toLocaleString()}
           </div>
-          <div className="text-[12.5px] text-foreground-secondary">{label}</div>
+          <div className="truncate text-[12.5px] text-foreground-secondary">{label}</div>
         </div>
       </div>
     </InfoTooltip>
@@ -604,12 +805,15 @@ function ShownBand({ rows, more }: { rows: EventRow[]; more: boolean }) {
     <div
       role="group"
       aria-label="Page summary"
-      className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-sm lg:grid-cols-4"
+      className={cn(
+        "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-sm lg:grid-cols-4",
+        className,
+      )}
     >
       {cell(
         "shown",
         <Activity size={18} />,
-        "sky",
+        "var(--chart-1)",
         rows.length,
         more ? "events loaded so far" : "events shown",
         "The events loaded for the current filters and time window. Load more fetches older ones.",
@@ -617,7 +821,7 @@ function ShownBand({ rows, more }: { rows: EventRow[]; more: boolean }) {
       {cell(
         "blocked",
         <Ban size={18} />,
-        "orange",
+        "var(--tone-danger-dot)",
         blocked,
         "blocked or would block",
         `Block and quarantine verdicts ${scope}, whether the device enforced them or only recorded them.`,
@@ -625,12 +829,12 @@ function ShownBand({ rows, more }: { rows: EventRow[]; more: boolean }) {
       {cell(
         "warned",
         <TriangleAlert size={18} />,
-        "orange",
+        "var(--tone-warning-dot)",
         warned,
         `warned or asked · ${gaveReason} gave a reason`,
         `Warn and justify verdicts ${scope}, and how many events carry a reason the person gave.`,
       )}
-      <div className="flex flex-col justify-center gap-2 bg-card px-4 py-[22px]">
+      <div className="flex flex-col justify-center gap-1.5 bg-card px-[22px] py-4">
         <div className="text-[12.5px] text-foreground-secondary">
           by channel · {scope}
         </div>
@@ -932,11 +1136,11 @@ function Toolbar({
 
   return (
     <div
-      className="flex flex-wrap items-center gap-2"
+      className="-mb-1 flex flex-wrap items-center gap-2"
       role="search"
       aria-label="Event filters"
     >
-      <label className="relative flex h-[34px] min-w-[220px] flex-1 items-center">
+      <label className="relative flex h-[34px] w-[280px] max-w-full items-center">
         <Search
           size={14}
           aria-hidden="true"
@@ -969,13 +1173,13 @@ function Toolbar({
         options={DESTINATION_KINDS.map((k) => ({ value: k, label: k }))}
       />
       <Facet
-        label="Verdict"
+        label="Outcome"
         value={filters.verdict ?? ""}
         onChange={(v) => set("verdict", v)}
         options={EVENT_VERDICTS.map((v) => ({ value: v, label: v }))}
       />
       <Facet
-        label="Risk at least"
+        label="Risk"
         value={String(filters.min_risk ?? "")}
         shown={risk ? `≥ ${risk.label}` : undefined}
         onChange={(v) =>
@@ -1224,14 +1428,6 @@ function RiskFactors({
       {sum > 100 ? ` = ${sum}, capped at 100` : ""}
     </div>
   );
-}
-
-/**
- * Whether an event gets the derivation row under it: a scored event, anywhere
- * but a phone (where the same arithmetic sits behind "Why N" inside the card).
- */
-function whyRow(event: EventRow, phone: boolean): boolean {
-  return !phone && event.risk_score > 0;
 }
 
 /**
