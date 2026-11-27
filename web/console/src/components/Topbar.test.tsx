@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PageHead, Segmented } from "./ui";
 import { SEARCH_ICON_QUERY, Topbar } from "./Topbar";
+import { useThemeStore } from "../store/theme";
 
 // Nothing here is about the network: every call fails quietly.
 vi.stubGlobal(
@@ -67,6 +68,22 @@ describe("Top-bar search", () => {
     renderTopbar();
     expect(
       screen.getByRole("textbox", { name: "Search devices, users, incidents" }),
+    ).toBeTruthy();
+  });
+});
+
+describe("Top-bar theme toggle", () => {
+  it("names the current theme and cycles it on click", () => {
+    viewport([]);
+    useThemeStore.setState({ theme: "system" });
+    renderTopbar();
+    const toggle = screen.getByRole("button", {
+      name: "Theme: Matching your device. Click to change.",
+    });
+    fireEvent.click(toggle);
+    expect(useThemeStore.getState().theme).toBe("light");
+    expect(
+      screen.getByRole("button", { name: "Theme: Light. Click to change." }),
     ).toBeTruthy();
   });
 });

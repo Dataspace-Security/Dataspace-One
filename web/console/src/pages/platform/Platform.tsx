@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { LogOut, ShieldCheck } from "lucide-react";
 import { ApiError } from "../../lib/api";
 import { platformApi, type OperatorInfo } from "../../lib/platformApi";
-import { Loading, Segmented } from "../../components/ui";
+import { Loading, Segmented, ThemeToggle } from "../../components/ui";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -78,6 +78,7 @@ function PlatformShell({
           operator · {operator.email}
         </span>
         <span className="status-bar-grow" />
+        <ThemeToggle />
         <button
           type="button"
           className={buttonVariants({ variant: "outline", size: "sm" })}

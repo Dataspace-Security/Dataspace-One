@@ -5,7 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Building2, KeyRound } from "lucide-react";
+import { Building2, KeyRound, Monitor, Moon, Sun } from "lucide-react";
 import type { EventRow, RiskBand } from "../lib/api";
 import {
   BANDS,
@@ -17,6 +17,7 @@ import {
   channelColor,
   channelLabel,
 } from "../lib/format";
+import { useThemeStore, type Theme } from "../store/theme";
 import { useModalFocus } from "../lib/useModalFocus";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -424,7 +425,44 @@ export function Switch({
   );
 }
 
-/**: the kind and the device model, then the
+const THEME_ICON: Record<Theme, ReactNode> = {
+  system: <Monitor size={14} strokeWidth={2} aria-hidden="true" />,
+  light: <Sun size={14} strokeWidth={2} aria-hidden="true" />,
+  dark: <Moon size={14} strokeWidth={2} aria-hidden="true" />,
+};
+
+const THEME_LABEL: Record<Theme, string> = {
+  system: "Matching your device",
+  light: "Light",
+  dark: "Dark",
+};
+
+/**
+ * Cycles system -> light -> dark -> system on each click. An icon button
+ * with a tooltip, in the top bar and the narrow bars (U-R2: it was a
+ * full-width block button in the top bar, stretching the bar to over 1,600
+ * px wide and pushing Sign out off-screen).
+ */
+export function ThemeToggle() {
+  const theme = useThemeStore((s) => s.theme);
+  const cycle = useThemeStore((s) => s.cycle);
+  const title = `Theme: ${THEME_LABEL[theme]}. Click to change.`;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      onClick={cycle}
+      title={title}
+      aria-label={title}
+    >
+      {THEME_ICON[theme]}
+    </Button>
+  );
+}
+
+/**
+ * Where the data went, on two lines: the kind and the device model, then the
  * hostname, serial or path beneath it.
  */
 export function Destination({
