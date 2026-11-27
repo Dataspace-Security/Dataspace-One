@@ -101,8 +101,7 @@ export function Ticketing({
   const openIncidents = (allIncidents.data ?? []).filter(
     (i) => i.status !== "resolved",
   );
-  // The "N of M open incidents would get one" chip; 0-100, from the live
-  // list, not a forecast.
+
   const cells = [
     {
       key: "tool",
@@ -249,8 +248,16 @@ export function Ticketing({
         />
       </div>
 
-      {error ? <div className="mt-4"><Notice>{error}</Notice></div> : null}
-      {result ? <div className="mt-4"><Notice tone="success">{result}</Notice></div> : null}
+      {error ? (
+        <div className="mt-4">
+          <Notice>{error}</Notice>
+        </div>
+      ) : null}
+      {result ? (
+        <div className="mt-4">
+          <Notice tone="success">{result}</Notice>
+        </div>
+      ) : null}
 
       <section
         className="mt-5 rounded-lg border border-border bg-card p-5 shadow-sm"
@@ -622,7 +629,8 @@ function RiskThresholdCard({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | undefined>();
-  const aboveThreshold = value !== null ? openIncidents.filter((i) => i.risk_score >= value).length : 0;
+  const aboveThreshold =
+    value !== null ? openIncidents.filter((i) => i.risk_score >= value).length : 0;
 
   const startEditing = () => {
     setDraft(value === null ? "" : String(value));
@@ -680,11 +688,21 @@ function RiskThresholdCard({
         for it — independent of, and in addition to, an SLA breach.
       </p>
 
-      {error ? <div className="mt-2"><Notice>{error}</Notice></div> : null}
-      {saveError ? <div className="mt-2"><Notice>{saveError}</Notice></div> : null}
+      {error ? (
+        <div className="mt-2">
+          <Notice>{error}</Notice>
+        </div>
+      ) : null}
+      {saveError ? (
+        <div className="mt-2">
+          <Notice>{saveError}</Notice>
+        </div>
+      ) : null}
 
       {loading ? (
-        <div className="mt-3"><BlockSkeleton rows={1} size="sm" /></div>
+        <div className="mt-3">
+          <BlockSkeleton rows={1} size="sm" />
+        </div>
       ) : editing ? (
         <form onSubmit={save} className="mt-3 flex flex-wrap items-end gap-2">
           <div className="flex flex-col gap-1.5">
@@ -705,7 +723,13 @@ function RiskThresholdCard({
           <Button type="submit" size="sm" intent="approve" disabled={busy}>
             {busy ? "Saving…" : "Save"}
           </Button>
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(false)}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => setEditing(false)}
+          >
             Cancel
           </Button>
         </form>
@@ -725,7 +749,9 @@ function RiskThresholdCard({
               >
                 −
               </button>
-              <span className="text-[22px] font-semibold tabular-nums text-foreground">{value}</span>
+              <span className="text-[22px] font-semibold tabular-nums text-foreground">
+                {value}
+              </span>
               <button
                 type="button"
                 className="inline-flex size-7 items-center justify-center rounded-full border border-border bg-card text-sm text-foreground-secondary hover:bg-muted"
@@ -916,11 +942,21 @@ function EscalationContactsCard({
         of its own.
       </p>
 
-      {error ? <div className="mt-2"><Notice>{error}</Notice></div> : null}
-      {saveError ? <div className="mt-2"><Notice>{saveError}</Notice></div> : null}
+      {error ? (
+        <div className="mt-2">
+          <Notice>{error}</Notice>
+        </div>
+      ) : null}
+      {saveError ? (
+        <div className="mt-2">
+          <Notice>{saveError}</Notice>
+        </div>
+      ) : null}
 
       {loading ? (
-        <div className="mt-2"><BlockSkeleton rows={2} size="sm" /></div>
+        <div className="mt-2">
+          <BlockSkeleton rows={2} size="sm" />
+        </div>
       ) : (
         <div className="mt-3">
           <div className="flex flex-col gap-2">
