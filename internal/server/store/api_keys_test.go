@@ -116,3 +116,23 @@ func TestEnsureAPIKeyAccountReusesByNameAndRefusesARoleChange(t *testing.T) {
 		t.Error("GetAPIKey of a missing id returned no error")
 	}
 }
+
+// An API key's service account is not a person and cannot enrol a second
+// factor, so "who has a second factor" counts only the workspace's people.
+func TestMFACoverageLeavesOutServiceAccounts(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "mfa-coverage-service-accounts")
+	if _, err := testDB.CreateUser(ctx, store.User{TenantID: tenant.ID, Email: "owner@x.example", Role: "owner"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testDB.EnsureAPIKeyAccount(ctx, tenant.ID, "siem-pull", "siem-pull@api-keys.invalid", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := testDB.MFACoverage(ctx, tenant.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Email != "owner@x.example" {
+		t.Fatalf("coverage = %+v, want only the owner (no service account)", rows)
+	}
+}
