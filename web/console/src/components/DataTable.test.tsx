@@ -292,3 +292,47 @@ describe("DataTable facets", () => {
     expect(chip.textContent).toContain("Print");
   });
 });
+
+describe("DataTable paging when the page count shrinks", () => {
+  const many = (n: number): Row[] =>
+    Array.from({ length: n }, (_, i) => ({ id: `r${i}`, name: `Row ${i}`, risk: i }));
+
+  it("a new page size starts again at the first page", () => {
+    viewport([]);
+    render(
+      <MemoryRouter>
+        <DataTable columns={cols} data={many(31)} getRowId={(r) => r.id} defaultPageSize={10} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Last page" }));
+    expect(screen.getByText("Page 4 of 4")).not.toBeNull();
+    fireEvent.change(screen.getByRole("combobox", { name: "Rows per page" }), {
+      target: { value: "25" },
+    });
+    expect(screen.getByText("Page 1 of 2")).not.toBeNull();
+    expect(screen.getByText("Row 0")).not.toBeNull();
+  });
+
+  it("fewer rows (a search) never leave the table past its last page", async () => {
+    viewport([]);
+    const view = (n: number) => (
+      <MemoryRouter>
+        <DataTable columns={cols} data={many(n)} getRowId={(r) => r.id} defaultPageSize={10} />
+      </MemoryRouter>
+    );
+    const shown = () => {
+      const [, at, of] = /Page (\d+) of (\d+)/.exec(document.body.textContent ?? "")!;
+      return { at: Number(at), of: Number(of) };
+    };
+    const { rerender } = render(view(31));
+    fireEvent.click(screen.getByRole("button", { name: "Last page" }));
+    expect(shown()).toEqual({ at: 4, of: 4 });
+    for (const n of [15, 3]) {
+      rerender(view(n));
+      await waitFor(() => expect(shown().of).toBe(Math.ceil(n / 10)));
+      expect(shown().at).toBeLessThanOrEqual(shown().of);
+      // Rows on screen, not an empty page.
+      expect(document.querySelectorAll("tbody tr").length).toBeGreaterThan(0);
+    }
+  });
+});
