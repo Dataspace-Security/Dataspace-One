@@ -146,30 +146,107 @@ export function useDetailName(pathname: string): string | undefined {
   return detail ? name : undefined;
 }
 
+/**
+ * The sidebar's rows that read differently from their page's nav name (the
+ * mockup's shorter labels): Home is "Overview", All events "Events" and
+ * Exception requests "Requests". The sidebar and the crumbs share it.
+ */
+export const SIDEBAR_LABELS: Readonly<Record<string, string>> = {
+  "/": "Overview",
+  "/events": "Events",
+  "/approvals": "Requests",
+};
+
+/** The pages the sidebar lists (Sidebar.tsx's four groups), plus the bell's
+ *  Notifications page: each stands alone after the tenant, as in the
+ *  mockup ("Acme India › Events"), and is the parent crumb of the pages
+ *  under it ("Acme India › Devices › Add devices"). */
+export const STANDALONE_ROWS: readonly string[] = [
+  "/incidents",
+  "/events",
+  "/approvals",
+  "/policies",
+  "/device-control",
+  "/data-types",
+  "/devices",
+  "/patches/needed",
+  "/remote",
+  "/compliance",
+  "/audit",
+  "/notifications",
+];
+
+/** Pages under a listed page that the nav model does not name itself. */
+const CHILD_TITLES: Readonly<Record<string, string>> = {
+  "/notifications/settings": "Notification settings",
+};
+
+type Item = NonNullable<ReturnType<typeof itemFor>>;
+
+function itemName(item: Item): string {
+  return SIDEBAR_LABELS[item.to] ?? item.title ?? item.label;
+}
+
+/** Whether `pathname` is the item's own page (its address or one of its
+ *  aliases), rather than a deeper page under it. */
+function ownsPath(item: Item, pathname: string): boolean {
+  return pathname === item.to || (item.also ?? []).includes(pathname);
+}
+
+/**
+ * The tenant, then the page -- with its parent between them when the page
+ * sits under another one. A page the sidebar lists stands alone; another
+ * page of a section is shown under the section's landing page (Templates
+ * under Policies, Data flow under Compliance, Members under Settings); a
+ * page deeper under a listed one (Add devices, a device, Notification
+ * settings) is shown under that page with its own most specific name, so
+ * "/devices/add" reads "Devices › Add devices", never "Devices › Devices".
+ */
 function baseCrumbs(pathname: string, tenantName?: string): string[] {
   const out: string[] = [];
   if (tenantName) out.push(tenantName);
-  const section = sectionOf(pathname);
-  if (!section) {
-    out.push(pageTitleName(pathname));
-    return out;
-  }
-  // Home: the section's label would be noise next to its one page.
   if (pathname === "/") {
     out.push("Overview");
     return out;
   }
+  const section = sectionOf(pathname);
+  // Outside the sections, and the guided first run under Home: the page's
+  // own name alone ("Get started", "My activity").
+  if (!section || section.id === "home") {
+    out.push(pageTitleName(pathname));
+    return out;
+  }
+  const landing = section.items.find((i) => i.to === section.to);
+  const parent = landing ? itemName(landing) : section.label;
+  if (pathname === section.to) {
+    out.push(parent);
+    return out;
+  }
   const item = itemFor(section.items, pathname);
-  const child = item?.children ? itemFor(item.children, pathname) : undefined;
-  if (child && child.to !== item?.to) {
-    // A tab page (Data types' "Your documents"): tenant / section / page.
-    out.push(section.label, child.label);
-  } else if (pathname !== section.to) {
-    // A page that is not the section's landing: tenant / section / page.
-    out.push(section.label, item ? item.title ?? item.label : pageTitleName(pathname));
+  if (!item) {
+    out.push(parent, pageTitleName(pathname));
+    return out;
+  }
+  const standalone = STANDALONE_ROWS.includes(item.to);
+  const head = standalone ? [itemName(item)] : [parent, itemName(item)];
+  const child = item.children ? itemFor(item.children, pathname) : undefined;
+  if (child && child.to !== item.to) {
+    // A tab page (Data types' "Your documents"): its page, then the tab.
+    out.push(...head, child.label);
+  } else if (ownsPath(item, pathname)) {
+    out.push(...head);
   } else {
-    // The section's own landing page: its page name stands alone.
-    out.push(item ? item.title ?? item.label : pageTitleName(pathname));
+    // Deeper under the item: the page's own name when one is known. A
+    // record page keeps a slot that crumbsFor fills with the record's name
+    // once it loads; a tab of the same page (Patches' "Deployments") adds
+    // nothing.
+    const exact = pageTitleName(pathname);
+    const own =
+      CHILD_TITLES[pathname] ??
+      (exact !== pageTitleName(item.to) ? exact : undefined);
+    if (own) out.push(...head, own);
+    else if (isDetailPath(pathname)) out.push(...head, itemName(item));
+    else out.push(...head);
   }
   return out;
 }
