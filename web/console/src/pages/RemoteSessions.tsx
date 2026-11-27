@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
-import { Notice } from "../components/ui";
+import { LoadError, Notice } from "../components/ui";
 
 /**
  * Remote sessions: every session asked for, whatever became of it -- who,
@@ -367,9 +367,21 @@ export function RemoteSessions({
       </motion.div>
 
       <motion.div variants={StaggerChildVariants} className="min-w-0">
-        {list.error ? (
+        {/* A failed refresh sits above the rows already on screen, which
+            stay (the pre-revamp LoadError); with nothing loaded yet the
+            error stands in for the list, with the server's message. */}
+        {list.error && rows ? (
+          <div className="mb-3">
+            <LoadError message={list.error} onRetry={list.reload} stale />
+          </div>
+        ) : null}
+        {list.error && !rows ? (
           <div className="rounded-lg border border-border bg-card shadow-sm">
-            <ErrorState what="sessions" onRetry={list.reload} />
+            <ErrorState
+              what="sessions"
+              onRetry={list.reload}
+              hint={list.error}
+            />
           </div>
         ) : list.loading && !list.data ? (
           <div className="rounded-lg border border-border bg-card shadow-sm">
@@ -381,11 +393,16 @@ export function RemoteSessions({
           <div className="rounded-lg border border-border bg-card shadow-sm">
             <EmptyState title="No remote sessions yet." hint="A session appears here the moment someone asks to see a screen." />
           </div>
-        ) : (
+        ) : !rows || rows.length === 0 ? null : (
           <DataTable
             columns={columns}
             data={filtered}
             getRowId={(s) => s.id}
+            // Each row opens its session: rejoin, end, or read the record
+            // (the pre-revamp Asked cell's link).
+            getRowLink={(s) => `/remote/${s.id}`}
+            // Every session on one page, as before the revamp.
+            paginate={false}
             search={{
               value: q,
               placeholder: "Filter by device, person or reason…",
@@ -396,7 +413,12 @@ export function RemoteSessions({
               return (
                 <div className="flex flex-col gap-1">
                   <div className="flex items-baseline gap-2">
-                    <span className="text-sm font-medium">{r.hostname}</span>
+                    <Link
+                      to={`/remote/${r.id}`}
+                      className="text-sm font-medium text-link hover:underline"
+                    >
+                      {r.hostname}
+                    </Link>
                     <span className="ml-auto">
                       {r.state === "active" ? (
                         <StatusChip tone="danger">
