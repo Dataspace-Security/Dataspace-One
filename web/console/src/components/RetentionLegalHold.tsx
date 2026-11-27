@@ -53,7 +53,7 @@ import { Textarea } from "@/components/ui/textarea";
  * layout: a rose tile and title, a bordered state row (chip, what it means,
  * the owner's button on the right), then what a hold does.
  *
- * Behaviour is LegalHoldCard's (components/LegalHold.tsx), unchanged: every
+ * Behaviour is the earlier settings card's, unchanged: every
  * role reads the hold; only an owner places it (a reason is required) or
  * releases it (behind a confirm); the server asks the owner to step up,
  * which the console's step-up prompt handles. Every sentence about what a
