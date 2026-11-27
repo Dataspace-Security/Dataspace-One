@@ -1030,6 +1030,7 @@ export function Policies({
   const [importing, setImporting] = useState(false);
   // The selection the table's header checkbox drives: bulk turn on/off.
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectionReset, setSelectionReset] = useState(0);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [published, setPublished] = useState<
     { result: PublishOutcome; scope: string } | undefined
@@ -1168,9 +1169,9 @@ export function Policies({
   // toast when every row has landed, so a partial failure is not sold as
   // "all on".
   const bulkSetEnabled = async (on: boolean) => {
-    const targets = (policies.data ?? []).filter((p) =>
-      selectedIds.includes(p.ID),
-    );
+    // Only rows the reader can see: a selection a later search or facet has
+    // hidden is not acted on.
+    const targets = visibleSelected;
     if (targets.length === 0) return;
     setBulkBusy(true);
     setError(undefined);
@@ -1192,6 +1193,10 @@ export function Policies({
       );
     } finally {
       setBulkBusy(false);
+      // Done (or stopped): the selection is cleared, so the next bulk
+      // action starts from a fresh choice.
+      setSelectedIds([]);
+      setSelectionReset((n) => n + 1);
     }
   };
 
@@ -1310,6 +1315,9 @@ export function Policies({
       return true;
     });
   })();
+  // The selected rows the reader can see now: what the bulk actions act on
+  // and what their count says (the DataTable keeps hidden rows selected).
+  const visibleSelected = filtered.filter((p) => selectedIds.includes(p.ID));
 
   const facetCounts = (() => {
     const modes: Record<string, number> = {};
@@ -1906,7 +1914,7 @@ export function Policies({
           </div>
         ) : (
           <>
-            {isAdmin && selectedIds.length > 0 ? (
+            {isAdmin && visibleSelected.length > 0 ? (
               <div
                 className="mb-3 flex flex-wrap items-center gap-2"
                 role="region"
@@ -1916,7 +1924,7 @@ export function Policies({
                   aria-live="polite"
                   className="text-[13px] tabular-nums text-foreground-secondary"
                 >
-                  {selectedIds.length} of {rows.length} selected
+                  {visibleSelected.length} of {rows.length} selected
                 </span>
                 <Button
                   intent="approve"
@@ -2094,6 +2102,7 @@ export function Policies({
                   viewMenu
                   selectable={isAdmin}
                   onSelected={setSelectedIds}
+                  selectionResetKey={selectionReset}
                   totalRows={rows.length}
                   rowActions={
                     isAdmin

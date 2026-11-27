@@ -123,6 +123,8 @@ export interface DataTableProps<T extends object> {
   selectable?: boolean;
   /** The selected row ids, for the caller's bulk actions. */
   onSelected?: (ids: string[]) => void;
+  /** Change it to clear the selection (after a bulk action has run). */
+  selectionResetKey?: unknown;
   /** "N of M row(s) selected" — M is the total, not the page. */
   totalRows?: number;
   /** The ⋯ row menu's items, per row; quiet until the row is hovered. */
@@ -172,6 +174,7 @@ export function DataTable<T extends object>({
   viewMenu = true,
   selectable = false,
   onSelected,
+  selectionResetKey,
   totalRows,
   rowActions,
   getRowLink,
@@ -283,6 +286,15 @@ export function DataTable<T extends object>({
     if (selectable) onSelected?.(selectedIds);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedIds.length]);
+  // The caller clears the selection by changing the key (not on mount).
+  const firstReset = React.useRef(true);
+  React.useEffect(() => {
+    if (firstReset.current) {
+      firstReset.current = false;
+      return;
+    }
+    setRowSelection({});
+  }, [selectionResetKey]);
 
   const phone = useMediaQuery("(max-width: 767.98px)");
   const rows = table.getRowModel().rows;
