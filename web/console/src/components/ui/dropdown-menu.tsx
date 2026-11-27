@@ -3,8 +3,43 @@ import { cn } from "cn"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 
-/** Closes the menu this content belongs to (see DropdownMenuContent's Tab). */
-const CloseMenuContext = React.createContext<(() => void) | null>(null)
+/** The menu's open state, and a way for its content to close it (Tab). */
+const MenuStateContext = React.createContext<{
+  open: boolean
+  close: () => void
+} | null>(null)
+
+type CollisionPadding = React.ComponentProps<
+  typeof DropdownMenuPrimitive.Content
+>["collisionPadding"]
+
+/** How much of the window's bottom the phone's fixed tab bar covers; 0
+ *  where there is none (desktop, tests). */
+function phoneTabBarHeight(): number {
+  if (typeof document === "undefined") return 0
+  const bar = document.querySelector(".phone-tabs")
+  if (!bar) return 0
+  const rect = bar.getBoundingClientRect()
+  if (rect.height <= 0) return 0
+  return Math.max(0, window.innerHeight - rect.top)
+}
+
+/**
+ * The caller's collision padding with the bottom raised to clear the phone
+ * tab bar, so a menu near the bottom flips or shifts above it instead of
+ * drawing over it.
+ */
+export function menuCollisionPadding(
+  padding: CollisionPadding,
+  tabBar: number
+): CollisionPadding {
+  if (tabBar <= 0) return padding
+  if (padding === undefined || typeof padding === "number") {
+    const p = padding ?? 0
+    return { top: p, right: p, left: p, bottom: tabBar + p }
+  }
+  return { ...padding, bottom: Math.max(padding.bottom ?? 0, tabBar) }
+}
 
 function DropdownMenu({
   open: openProp,
@@ -25,15 +60,16 @@ function DropdownMenu({
     [controlled, onOpenChange]
   )
   const close = React.useCallback(() => setOpen(false), [setOpen])
+  const state = React.useMemo(() => ({ open, close }), [open, close])
   return (
-    <CloseMenuContext.Provider value={close}>
+    <MenuStateContext.Provider value={state}>
       <DropdownMenuPrimitive.Root
         data-slot="dropdown-menu"
         open={open}
         onOpenChange={setOpen}
         {...props}
       />
-    </CloseMenuContext.Provider>
+    </MenuStateContext.Provider>
   )
 }
 
@@ -92,9 +128,13 @@ function DropdownMenuContent({
   sideOffset = 4,
   onKeyDown,
   onCloseAutoFocus,
+  collisionPadding,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
-  const close = React.useContext(CloseMenuContext)
+  const menu = React.useContext(MenuStateContext)
+  const close = menu?.close
+  // Read only while open: every table row has a menu.
+  const tabBar = menu?.open === false ? 0 : phoneTabBarHeight()
   // Set by a Tab: which way focus goes on from the trigger once closed.
   const tabOut = React.useRef<{ trigger: string; backwards: boolean } | null>(
     null
@@ -104,6 +144,7 @@ function DropdownMenuContent({
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
+        collisionPadding={menuCollisionPadding(collisionPadding, tabBar)}
         onKeyDown={(event) => {
           onKeyDown?.(event)
           if (
