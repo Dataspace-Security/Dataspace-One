@@ -16,8 +16,13 @@ import {
 } from "../lib/enforcement";
 import { RUNG_INFO, rungOf } from "../lib/modeLadder";
 import { useAsync } from "../lib/useAsync";
-import { EmptyState, Loading, Notice } from "../components/ui";
-import { buttonVariants } from "@/components/ui/button";
+import { Notice } from "../components/ui";
+import { BlockSkeleton } from "@/components/BlockSkeleton";
+import { EmptyState } from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
+import { StatusChip } from "@/components/ui/status-chip";
+import { cn } from "@/lib/utils";
+import { ExternalLink } from "lucide-react";
 
 /**
  * The Channels view on Policies: one row per channel, one column per
@@ -52,7 +57,8 @@ export function PolicyChannels({
   });
   const [open, setOpen] = useState<{ channel: string; setting: Setting }>();
 
-  if (exported.loading && !exported.data) return <Loading />;
+  if (exported.loading && !exported.data)
+    return <BlockSkeleton rows={8} label="Loading the channel view" />;
   if (exported.error) return <Notice>{exported.error}</Notice>;
 
   const rows = channelMatrix(
@@ -66,32 +72,43 @@ export function PolicyChannels({
   const entries = selected && open ? selected.cells[open.setting] : [];
 
   return (
-    <>
-      <p className="tile-note" style={{ marginTop: 0 }}>
+    <div className="flex flex-col gap-3">
+      <p className="m-0 text-[13px] text-foreground-secondary">
         What the enabled policies do on each channel today, at their stage: a
         policy still in Simulate counts as Record. The strongest setting on a
         row is in bold. Pick a number to see the policies behind it.
       </p>
       {!any ? (
-        <EmptyState>
-          No enabled policy applies to any channel yet. Enable a policy, or
-          write one, and it appears here.
-        </EmptyState>
+        <div className="rounded-xl border border-border bg-card shadow-sm">
+          <EmptyState
+            title="No enabled policy applies to any channel yet"
+            hint="Enable a policy, or write one, and it appears here."
+          />
+        </div>
       ) : null}
-      <div className="table-wrap">
-        <table className="channel-matrix">
+      <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
+        <table className="w-full border-collapse text-sm">
           <caption className="sr-only">
             Enabled policies by channel and setting
           </caption>
           <thead>
-            <tr>
-              <th scope="col">Channel</th>
+            <tr className="border-b border-border bg-head text-left text-xs text-foreground-secondary">
+              <th scope="col" className="h-10 px-4 font-medium">
+                Channel
+              </th>
               {SETTINGS.map((s) => (
-                <th key={s} scope="col" title={SETTING_HINTS[s]}>
+                <th
+                  key={s}
+                  scope="col"
+                  title={SETTING_HINTS[s]}
+                  className="h-10 px-4 text-center font-medium"
+                >
                   {SETTING_LABELS[s]}
                 </th>
               ))}
-              <th scope="col">Can block on</th>
+              <th scope="col" className="h-10 px-4 font-medium">
+                Can block on
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -103,25 +120,27 @@ export function PolicyChannels({
                   )
                 : [];
               return (
-                <tr key={row.channel}>
-                  <th scope="row">{row.label}</th>
+                <tr
+                  key={row.channel}
+                  className="h-[53px] border-b border-border last:border-b-0"
+                >
+                  <th scope="row" className="px-4 text-left font-sans text-sm font-medium normal-case tracking-normal text-foreground">
+                    {row.label}
+                  </th>
                   {SETTINGS.map((s) => {
                     const n = row.cells[s].length;
                     const isOpen =
                       open?.channel === row.channel && open.setting === s;
+                    const strongest = row.strongest === s;
                     return (
                       <td
                         key={s}
-                        className={
-                          row.strongest === s
-                            ? "matrix-cell matrix-strongest"
-                            : "matrix-cell"
-                        }
+                        data-strongest={strongest || undefined}
+                        className="px-2 text-center tabular-nums"
                       >
                         {n > 0 ? (
                           <button
                             type="button"
-                            className={buttonVariants({ variant: "link" })}
                             aria-pressed={isOpen}
                             aria-label={`${row.label}, ${SETTING_LABELS[s]}: ${n} ${n === 1 ? "policy" : "policies"}`}
                             onClick={() =>
@@ -131,18 +150,28 @@ export function PolicyChannels({
                                   : { channel: row.channel, setting: s },
                               )
                             }
+                            className={cn(
+                              "inline-flex h-7 min-w-8 items-center justify-center rounded-md border px-2 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                              isOpen
+                                ? "border-primary bg-[color-mix(in_srgb,var(--primary)_12%,var(--card))] text-link"
+                                : "border-transparent text-link hover:bg-muted",
+                              strongest ? "font-bold" : "font-medium",
+                            )}
                           >
                             {n}
                           </button>
                         ) : (
-                          <span className="muted" aria-hidden="true">
+                          <span
+                            className="text-foreground-secondary"
+                            aria-hidden="true"
+                          >
                             ·
                           </span>
                         )}
                       </td>
                     );
                   })}
-                  <td className="muted">
+                  <td className="px-4 text-foreground-secondary">
                     {blocksOn.length ? blocksOn.join(", ") : "Records only"}
                   </td>
                 </tr>
@@ -153,37 +182,49 @@ export function PolicyChannels({
       </div>
 
       {selected && open ? (
-        <div className="card" style={{ marginTop: 12 }}>
-          <h3 className="card-title" style={{ marginTop: 0 }}>
-            {selected.label} · {SETTING_LABELS[open.setting]}
-          </h3>
-          <p className="tile-note" style={{ marginTop: 0 }}>
-            {SETTING_HINTS[open.setting]}
-          </p>
-          <ul className="problem-list">
+        <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <h3 className="m-0 text-[15px] font-semibold">
+                {selected.label} · {SETTING_LABELS[open.setting]}
+              </h3>
+              <p className="m-0 mt-0.5 text-[13px] text-foreground-secondary">
+                {SETTING_HINTS[open.setting]}
+              </p>
+            </div>
+          </div>
+          <ul className="m-0 mt-3 list-none rounded-[10px] border border-border p-0">
             {entries.map((entry) => {
               const policy = entry.id ? byId.get(entry.id) : undefined;
               const rung = RUNG_INFO[rungOf(entry.verdict, entry.stage)].label;
               return (
-                <li key={entry.name}>
-                  <strong>{entry.name}</strong>{" "}
-                  <span className="muted">
-                    · {rung}
+                <li
+                  key={entry.name}
+                  className="flex flex-wrap items-center gap-2 border-t border-border px-3.5 py-2.5 text-[13px] first:border-t-0"
+                >
+                  <strong className="font-semibold">{entry.name}</strong>
+                  <StatusChip variant="tint" tone="neutral">
+                    {rung}
                     {entry.stage === "simulate"
                       ? ` (trial of ${entry.verdict})`
                       : ""}
-                    {entry.anyChannel
-                      ? " · names no channel, so applies to all"
-                      : ""}
-                  </span>{" "}
+                  </StatusChip>
+                  {entry.anyChannel ? (
+                    <span className="text-foreground-secondary">
+                      names no channel, so applies to all
+                    </span>
+                  ) : null}
                   {canEdit && policy ? (
-                    <button
+                    <Button
                       type="button"
-                      className={buttonVariants({ variant: "outline", size: "sm" })}
+                      size="sm"
+                      intent="neutral"
+                      className="ml-auto"
                       onClick={() => onOpen(policy)}
                     >
+                      <ExternalLink aria-hidden="true" />
                       Open
-                    </button>
+                    </Button>
                   ) : null}
                 </li>
               );
@@ -191,6 +232,6 @@ export function PolicyChannels({
           </ul>
         </div>
       ) : null}
-    </>
+    </div>
   );
 }
