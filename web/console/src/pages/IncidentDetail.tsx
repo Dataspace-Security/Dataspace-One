@@ -515,12 +515,13 @@ function Detail({
               onChanged={onChanged}
             />
           </section>
-          <div className={cn(CARD, "p-5")}>
-            <FileRetrievals
-              incidentId={incident.id}
-              resolved={incident.status === "resolved"}
-            />
-          </div>
+          {/* The card is the panel's own element: when there is nothing to
+              show it renders null, so no empty card is drawn. */}
+          <FileRetrievals
+            className={cn(CARD, "p-5")}
+            incidentId={incident.id}
+            resolved={incident.status === "resolved"}
+          />
         </div>
       </div>
     </div>
