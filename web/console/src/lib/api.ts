@@ -7,6 +7,8 @@
  * unauthenticate every request.
  */
 
+import { announceNavCountsChanged, changesNavCounts } from "./navCounts";
+
 /** What a person is told when the request never reached the server. */
 export const NETWORK_ERROR =
   "Can't reach the server. Check your connection and try again.";
@@ -54,7 +56,9 @@ export async function request<T>(
   bearer?: string,
 ): Promise<T> {
   try {
-    return await send<T>(path, init, bearer, hookHeaders(bearer));
+    const out = await send<T>(path, init, bearer, hookHeaders(bearer));
+    if (changesNavCounts(path, init.method)) announceNavCountsChanged();
+    return out;
   } catch (err) {
     if (bearer || !(err instanceof ApiError)) throw err;
     // The retry goes through send(), not request(), so a request is retried
@@ -63,7 +67,11 @@ export async function request<T>(
       const recovered = hook.recover?.(err, (extra) =>
         send(path, init, bearer, { ...hookHeaders(bearer), ...extra }),
       );
-      if (recovered) return (await recovered) as T;
+      if (recovered) {
+        const out = (await recovered) as T;
+        if (changesNavCounts(path, init.method)) announceNavCountsChanged();
+        return out;
+      }
     }
     throw err;
   }

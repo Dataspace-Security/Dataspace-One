@@ -45,6 +45,7 @@ import {
 import { useShellRail } from "../store/shellRail";
 import { useAsync } from "../lib/useAsync";
 import { unreadCount } from "../lib/status";
+import { onNavCountsChanged } from "../lib/navCounts";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/badge";
@@ -328,36 +329,61 @@ function useNavCounts(
   const patcher =
     ctx.products !== undefined && ctx.products.patcher?.core === true;
 
+  // Fetched on mount, again on every page change, and at once whenever an
+  // incident or an exception request changes (lib/navCounts.ts), so the
+  // badges follow a decision or a triage without a reload.
+  const location = useLocation();
+  const [tick, setTick] = useState(0);
+  useEffect(() => onNavCountsChanged(() => setTick((t) => t + 1)), []);
+
+  const apply = useCallback(
+    (patch: Partial<Record<NonNullable<GroupItem["countKey"]>, number | undefined>>) =>
+      setCounts((c) => ({ ...c, ...patch })),
+    [],
+  );
+
+  // The counts a decision or a triage moves: on every page change and on
+  // every announcement.
   useEffect(() => {
     let cancelled = false;
-    const apply = (patch: Partial<Record<NonNullable<GroupItem["countKey"]>, number | undefined>>) => {
-      if (cancelled) return;
-      setCounts((c) => ({ ...c, ...patch }));
+    const set = (patch: Parameters<typeof apply>[0]) => {
+      if (!cancelled) apply(patch);
     };
     api
       .summary()
-      .then((s) => apply({ incidents: s.incidents_open }))
-      .catch(() => {});
-    api
-      .home()
-      .then((h) => apply({ devices: h.counts.live }))
+      .then((s) => set({ incidents: s.incidents_open }))
       .catch(() => {});
     if (canDecide) {
       api
         .approvals()
         .then((rows) =>
-          apply({ requests: rows.filter((r) => r.status === "pending").length }),
+          set({ requests: rows.filter((r) => r.status === "pending").length }),
         )
         .catch(() => {});
     }
+    return () => {
+      cancelled = true;
+    };
+  }, [apply, canDecide, location.pathname, tick]);
+
+  // The fleet counts, once per page.
+  useEffect(() => {
+    let cancelled = false;
+    const set = (patch: Parameters<typeof apply>[0]) => {
+      if (!cancelled) apply(patch);
+    };
+    api
+      .home()
+      .then((h) => set({ devices: h.counts.live }))
+      .catch(() => {});
     if (patcher) {
-      api.patchNeeded().then((p) => apply({ patches: p.total_needed })).catch(() => {});
+      api.patchNeeded().then((p) => set({ patches: p.total_needed })).catch(() => {});
     }
     return () => {
       cancelled = true;
     };
     // products changes as the entitlement set loads; the gate is the dep.
-  }, [canDecide, patcher]);
+  }, [apply, patcher, location.pathname]);
 
   return counts;
 }
