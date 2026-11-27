@@ -195,10 +195,10 @@ describe("Patches tabs", () => {
   it("draws all five KPI cards the same way: padded, each with an icon tile", async () => {
     renderAt("/patches/needed");
     await screen.findByText("Patch compliance");
-    const row = screen.getByLabelText("Patch compliance", {
-      selector: "div.tile-row",
-    });
-    const cards = row.querySelectorAll('[data-slot="card"]');
+    // The five figures now sit in one stat band (DESIGN-SYSTEM §8.1), a
+    // cell each, rather than five separate tiles.
+    const row = screen.getByRole("group", { name: "Patch compliance" });
+    const cards = row.querySelectorAll('[data-slot="stat-cell"]');
     expect(cards).toHaveLength(5);
     for (const card of cards) {
       expect(card.className).toMatch(/(^|\s)px-4(\s|$)/);
@@ -257,5 +257,39 @@ describe("Patches tabs", () => {
     expect(card.textContent).toContain("—");
     expect(card.textContent).toContain("No catalogue yet");
     expect(card.textContent).not.toContain("%");
+  });
+
+  it("marks a known-exploited row and colours each row action by its purpose", async () => {
+    const kev = {
+      ...update("p1", "KB5051987 cumulative update", "approved"),
+      package_state: "approved" as const,
+      severity: "critical",
+      kev: [{ cve: "CVE-2026-21412" }] as unknown as PatchUpdate["kev"],
+    };
+    const plain = {
+      ...update("p2", "Chrome 131", "approved"),
+      package_state: "approved" as const,
+    };
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance,
+      updates: [kev, plain],
+      groups: [],
+      classifications: [],
+      kev_import: null,
+    });
+    renderAt("/patches/needed?status=approved");
+    const kevRow = (await screen.findByText("KB5051987 cumulative update")).closest("tr")!;
+    expect(kevRow.getAttribute("data-kev")).toBe("true");
+    expect(within(kevRow).getByText("Known exploited").getAttribute("data-variant")).toBe("tint");
+    // Deploy is the main action on a known-exploited row, a quiet one elsewhere.
+    const deployKev = within(kevRow).getByRole("button", { name: "Deploy" });
+    expect(deployKev.getAttribute("data-intent")).toBeNull();
+    expect(within(kevRow).getByRole("button", { name: "Expedite now" }).getAttribute("data-intent")).toBe("danger");
+    expect(within(kevRow).getByRole("button", { name: "Defer" }).getAttribute("data-intent")).toBe("undo");
+    const plainRow = screen.getByText("Chrome 131").closest("tr")!;
+    expect(plainRow.getAttribute("data-kev")).toBeNull();
+    expect(
+      within(plainRow).getByRole("button", { name: "Deploy" }).getAttribute("data-intent"),
+    ).toBe("neutral");
   });
 });
