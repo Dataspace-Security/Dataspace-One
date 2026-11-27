@@ -36,7 +36,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { Avatar } from "./ui";
+import { Avatar, ThemeToggle } from "./ui";
 import { ReleaseNotes } from "./ReleaseNotes";
 
 /** Below this the search box would shrink to "Sear…": it becomes an icon. */
@@ -47,7 +47,8 @@ export const SEARCH_ICON_QUERY = "(max-width: 639.98px)";
  *
  * Far left: the sidebar toggle, then the crumb strip (tenant / section /
  * page, the last one the bold page title). After the spacer: the search
- * doorway, the environment pill, the bell and the avatar.
+ * doorway, the environment pill, the bell, the theme toggle (light, dark
+ * or matching the device) and the avatar.
  *
  * The search box is a doorway, not a field: clicking it or typing into it
  * opens the command palette with whatever was typed, and the palette takes
@@ -181,6 +182,7 @@ export function Topbar({
       ) : null}
 
       <NotificationBell />
+      <ThemeToggle />
       <AvatarMenu session={session} onSignOut={onSignOut} />
     </div>
   );

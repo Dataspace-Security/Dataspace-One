@@ -7,7 +7,7 @@ import {
   type SessionInfo,
   type SignupStarted,
 } from "../lib/api";
-import { Notice } from "../components/ui";
+import { Notice, ThemeToggle } from "../components/ui";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -233,7 +233,7 @@ export function Signup({
 
   return (
     <div className="signup" data-embedded={embedded || undefined}>
-      <SignupHero step={step} />
+      <SignupHero step={step} embedded={embedded} />
       <section className="signup-form-wrap">
         <div className="signup-form">
           {offered === false ? (
@@ -668,7 +668,7 @@ function StepHead({ n, title, sub }: { n: Step; title: string; sub: string }) {
  * the finished ones ticked, and the residency card -- the one fact a buyer
  * choosing a region in step 2 most wants stated plainly.
  */
-function SignupHero({ step }: { step: Step }) {
+function SignupHero({ step, embedded }: { step: Step; embedded: boolean }) {
   return (
     <section className="signup-hero" aria-label="About creating a workspace">
       <div className="signup-hero-brand">
@@ -676,6 +676,11 @@ function SignupHero({ step }: { step: Step }) {
           <ShieldCheck size={20} strokeWidth={2.25} />
         </span>
         DSS ONE
+        {embedded ? null : (
+          <span className="signup-hero-theme">
+            <ThemeToggle />
+          </span>
+        )}
       </div>
       <div className="signup-hero-body">
         <h1>

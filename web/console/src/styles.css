@@ -489,14 +489,20 @@ a.ws-switcher {
   margin-top: 6px;
   border-top: 1px solid var(--border);
 }
+/* A group's rows are a list for screen readers, not bullets on screen. */
+.nav-group-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
 
 .nav-item {
   position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 40px;
-  padding: 0 10px;
+  min-height: 40px;
+  padding: 4px 10px;
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   font-size: 14px;
@@ -511,12 +517,13 @@ a.ws-switcher {
   background: var(--accent);
   color: var(--text-primary);
 }
+/* A long label ("Exception requests" beside its count) wraps onto a second
+   line rather than being cut off. */
 .nav-item .nav-label {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.25;
+  overflow-wrap: break-word;
 }
 /* The active item: the sidebar-accent fill, a 1.5px teal inset ring, the
    accent text and a 3px vertical bar inside the left edge (DESIGN-SYSTEM §7).
@@ -3290,6 +3297,9 @@ tr[aria-selected="true"] td {
   font-size: 19px;
   font-weight: 600;
   letter-spacing: -0.02em;
+}
+.signup-hero-theme {
+  margin-left: auto;
 }
 .signup-hero-body {
   display: flex;
@@ -8445,6 +8455,14 @@ td.cell-text {
 .section-tab-upgrade {
   font-size: 12px;
   font-weight: 600;
+}
+/* The SIEM, Ticketing and Playbooks pages carry their own tab strip in the
+   page header (IntegrationsTabs); the shell's settings strip keeps only its
+   "All settings" link there, so the three tabs show once, not twice. */
+.main:has([data-slot="integrations-tabs"])
+  .section-tabs[data-section="settings"]
+  > .section-tab-row {
+  display: none;
 }
 .section-back {
   display: inline-flex;

@@ -12,8 +12,11 @@ import {
   Database,
   FileCog,
   Laptop,
+  Moon,
   Search,
   ShieldAlert,
+  Sun,
+  Monitor,
   UserCircle,
   LogOut,
   Compass,
@@ -35,6 +38,7 @@ import {
   type PaletteItem,
   type Scope,
 } from "../lib/palette";
+import { useThemeStore } from "../store/theme";
 import { Chip } from "./ui";
 import { Badge } from "@/components/ui/badge";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
@@ -60,6 +64,12 @@ function badgeVariant(tone: string): "success" | "warning" | "destructive" | "mu
 const DEBOUNCE_MS = 150;
 const PER_GROUP = 5;
 
+const THEME_LABEL = {
+  system: "Matching your device",
+  light: "Light",
+  dark: "Dark",
+} as const;
+
 /**
  * The command palette: one box that finds a page, a device, a person, an
  * incident, a policy or a dataset, and runs the three things a person does
@@ -84,6 +94,8 @@ export function CommandPalette({
   onSignOut: () => void;
 }) {
   const navigate = useNavigate();
+  const theme = useThemeStore((s) => s.theme);
+  const cycleTheme = useThemeStore((s) => s.cycle);
 
   const [query, setQuery] = useState(initialQuery);
   const [scope, setScope] = useState<Scope>("all");
@@ -157,8 +169,9 @@ export function CommandPalette({
         query,
         results,
         scope,
+        themeLabel: THEME_LABEL[theme],
       }),
-    [session.role, query, results, scope],
+    [session.role, query, results, scope, theme],
   );
   const items = useMemo(() => flatten(groups), [groups]);
   const selected = index >= 0 && index < items.length ? index : 0;
@@ -183,6 +196,11 @@ export function CommandPalette({
       return;
     }
     switch (item.action) {
+      case "theme":
+        // Stays open: the change is visible behind the dialog, and a person
+        // cycling to the third option should not have to reopen twice.
+        cycleTheme();
+        return;
       case "signout":
         onClose();
         onSignOut();
@@ -371,9 +389,18 @@ const GROUP_ICON: Record<PaletteItem["group"], ReactNode> = {
   actions: <Compass size={14} strokeWidth={2} aria-hidden="true" />,
 };
 
-function itemIcon(item: PaletteItem) {
+function itemIcon(item: PaletteItem, theme: keyof typeof THEME_LABEL) {
   if (item.action === "signout") {
     return <LogOut size={14} strokeWidth={2} aria-hidden="true" />;
+  }
+  if (item.action === "theme") {
+    return theme === "dark" ? (
+      <Moon size={14} strokeWidth={2} aria-hidden="true" />
+    ) : theme === "light" ? (
+      <Sun size={14} strokeWidth={2} aria-hidden="true" />
+    ) : (
+      <Monitor size={14} strokeWidth={2} aria-hidden="true" />
+    );
   }
   return GROUP_ICON[item.group];
 }
@@ -394,9 +421,10 @@ function Row({
   onHover: () => void;
   onOpen: () => void;
 }) {
+  const theme = useThemeStore((s) => s.theme);
   const body = (
     <>
-      <span className="palette-row-icon">{itemIcon(item)}</span>
+      <span className="palette-row-icon">{itemIcon(item, theme)}</span>
       <span className="palette-row-text">
         <span className="palette-row-title">{item.title}</span>
         {item.sub ? <span className="palette-row-sub">{item.sub}</span> : null}
