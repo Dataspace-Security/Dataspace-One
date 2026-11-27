@@ -56,7 +56,9 @@ describe("Settings home", () => {
     m.legalHold.mockResolvedValue(null);
     page();
     await waitFor(() =>
-      expect(screen.getByLabelText("legal hold").textContent).toBe("Off"),
+      // The band names the fact big and its state small, as on the mockup:
+      // "Legal hold" over "off".
+      expect(screen.getByLabelText("off").textContent).toBe("Legal hold"),
     );
   });
 
