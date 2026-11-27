@@ -20,31 +20,31 @@ export type SeverityLevel = "critical" | "high" | "medium" | "low";
 
 /** The outline-with-dot shape: workflow states (DESIGN-SYSTEM §6). */
 export const CHIP_OUTLINE =
-  "inline-flex h-6 w-fit shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-2 text-xs leading-none font-semibold text-foreground whitespace-nowrap [&>svg]:size-3.5 [&>svg]:pointer-events-none";
+  "inline-flex h-6 w-fit shrink-0 items-center gap-[7px] rounded-[7px] border border-border bg-card pr-[9px] pl-2 text-xs leading-none font-semibold text-foreground whitespace-nowrap shadow-[0_1px_1px_rgba(16,24,40,0.04)] [&>svg]:size-3.5 [&>svg]:pointer-events-none";
 
 /** The tinted shape: values and severity, no dot (DESIGN-SYSTEM §6). */
 export const CHIP_TINT =
-  "inline-flex h-[22px] w-fit shrink-0 items-center gap-1.5 rounded-[6px] border-0 px-2 text-xs leading-none font-medium whitespace-nowrap [&>svg]:size-3 [&>svg]:pointer-events-none";
+  "inline-flex h-[22px] w-fit shrink-0 items-center gap-1.5 rounded-[6px] border border-transparent px-2 text-xs leading-none font-medium whitespace-nowrap [&>svg]:size-3 [&>svg]:pointer-events-none";
 
 /** Backwards-compatible name: the tinted shape is what the legacy callers
  *  (badges, filter chips) draw. */
 export const CHIP_BASE = CHIP_TINT;
 
 export const STATUS_TONE_CLASS: Record<StatusTone, string> = {
-  success: "bg-tone-success-bg text-tone-success-fg",
-  warning: "bg-tone-warning-bg text-tone-warning-fg",
-  danger: "bg-tone-danger-bg text-tone-danger-fg",
-  info: "bg-tone-info-bg text-tone-info-fg",
-  neutral: "bg-tone-neutral-bg text-tone-neutral-fg",
+  success: "bg-tone-success-bg text-tone-success-fg border-[color-mix(in_srgb,var(--tone-success-fg)_22%,transparent)]",
+  warning: "bg-tone-warning-bg text-tone-warning-fg border-[color-mix(in_srgb,var(--tone-warning-fg)_22%,transparent)]",
+  danger: "bg-tone-danger-bg text-tone-danger-fg border-[color-mix(in_srgb,var(--tone-danger-fg)_22%,transparent)]",
+  info: "bg-tone-info-bg text-tone-info-fg border-[color-mix(in_srgb,var(--tone-info-fg)_22%,transparent)]",
+  neutral: "bg-tone-neutral-bg text-tone-neutral-fg border-[color-mix(in_srgb,var(--tone-neutral-fg)_22%,transparent)]",
 };
 
 /** The dot halos: the 7 px dot's tone colour at 25 % behind it, 3 px out. */
 export const STATUS_HALO_CLASS: Record<StatusTone, string> = {
-  success: "shadow-[0_0_0_3px_color-mix(in_srgb,var(--tone-success-dot)_25%,transparent)]",
-  warning: "shadow-[0_0_0_3px_color-mix(in_srgb,var(--tone-warning-dot)_25%,transparent)]",
-  danger: "shadow-[0_0_0_3px_color-mix(in_srgb,var(--tone-danger-dot)_25%,transparent)]",
-  info: "shadow-[0_0_0_3px_color-mix(in_srgb,var(--tone-info-dot)_25%,transparent)]",
-  neutral: "shadow-[0_0_0_3px_color-mix(in_srgb,var(--tone-neutral-dot)_25%,transparent)]",
+  success: "shadow-[0_0_0_3px_color-mix(in_srgb,var(--tone-success-dot)_14%,transparent)]",
+  warning: "shadow-[0_0_0_3px_color-mix(in_srgb,var(--tone-warning-dot)_14%,transparent)]",
+  danger: "shadow-[0_0_0_3px_color-mix(in_srgb,var(--tone-danger-dot)_14%,transparent)]",
+  info: "shadow-[0_0_0_3px_color-mix(in_srgb,var(--tone-info-dot)_14%,transparent)]",
+  neutral: "shadow-[0_0_0_3px_color-mix(in_srgb,var(--tone-neutral-dot)_14%,transparent)]",
 };
 
 export const STATUS_DOT_CLASS: Record<StatusTone, string> = {
@@ -56,10 +56,10 @@ export const STATUS_DOT_CLASS: Record<StatusTone, string> = {
 };
 
 export const SEVERITY_CLASS: Record<SeverityLevel, string> = {
-  critical: "bg-sev-critical-bg text-sev-critical-fg",
-  high: "bg-sev-high-bg text-sev-high-fg",
-  medium: "bg-sev-medium-bg text-sev-medium-fg",
-  low: "bg-sev-low-bg text-sev-low-fg",
+  critical: "bg-sev-critical-bg text-sev-critical-fg border-[color-mix(in_srgb,var(--sev-critical-fg)_22%,transparent)]",
+  high: "bg-sev-high-bg text-sev-high-fg border-[color-mix(in_srgb,var(--sev-high-fg)_22%,transparent)]",
+  medium: "bg-sev-medium-bg text-sev-medium-fg border-[color-mix(in_srgb,var(--sev-medium-fg)_22%,transparent)]",
+  low: "bg-sev-low-bg text-sev-low-fg border-[color-mix(in_srgb,var(--sev-low-fg)_22%,transparent)]",
 };
 
 export const SEVERITY_DOT_CLASS: Record<SeverityLevel, string> = {
