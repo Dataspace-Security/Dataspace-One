@@ -530,7 +530,7 @@ function Actor({ actor }: { actor?: string }) {
           "grid size-7 shrink-0 place-items-center rounded-full text-[10.5px] font-semibold",
           actor
             ? "bg-[color-mix(in_srgb,var(--primary)_14%,var(--card))] text-link"
-            : "bg-muted text-muted-foreground",
+            : "bg-muted text-foreground-secondary",
         )}
       >
         {actor ? initialsOf(actor) : <ServerCog className="size-3.5" />}
