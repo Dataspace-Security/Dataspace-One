@@ -429,8 +429,10 @@ export function Switch({
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
         className={cn(
-          "relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full border border-transparent bg-muted-foreground transition-colors checked:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
-          "after:absolute after:top-0.5 after:left-0.5 after:size-3.5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform checked:after:translate-x-4",
+          // The design's switch (components/ui/switch.tsx): 34 × 20, a
+          // 16 px card-coloured knob 2 px in, teal on, --input off.
+          "relative h-5 w-[34px] shrink-0 cursor-pointer appearance-none rounded-full bg-input shadow-[inset_0_0_0_1px_var(--muted-foreground)] transition-colors checked:bg-primary checked:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
+          "after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-card after:shadow-[0_1px_2px_color-mix(in_srgb,var(--foreground)_25%,transparent)] after:transition-transform checked:after:translate-x-[14px] dark:checked:after:bg-primary-foreground",
         )}
       />
       <span className="text-sm">{label}</span>
