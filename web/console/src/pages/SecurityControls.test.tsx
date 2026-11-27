@@ -26,6 +26,20 @@ vi.mock("../lib/agentSecurity", async () => {
   };
 });
 
+vi.mock("../lib/agentUpdate", async () => {
+  const actual = await vi.importActual<typeof import("../lib/agentUpdate")>(
+    "../lib/agentUpdate",
+  );
+  return {
+    ...actual,
+    agentUpdateApi: {
+      ...actual.agentUpdateApi,
+      // Pending unless a test says otherwise: the card shows its skeleton.
+      status: vi.fn(() => new Promise(() => {})),
+    },
+  };
+});
+
 vi.mock("../lib/api", async () => {
   const actual =
     await vi.importActual<typeof import("../lib/api")>("../lib/api");
@@ -39,6 +53,7 @@ vi.mock("../lib/api", async () => {
 });
 
 import { agentSecurityApi, type AgentSecurity } from "../lib/agentSecurity";
+import { agentUpdateApi } from "../lib/agentUpdate";
 import { api } from "../lib/api";
 import { holdsUninstallCode, SecurityControls } from "./SecurityControls";
 
@@ -392,5 +407,16 @@ describe("holdsUninstallCode", () => {
       holdsUninstallCode({ OS: "windows", AgentVersion: "1.4.0", RetiredAt: "2026-11-01T00:00:00Z" }),
     ).toBe(false);
     expect(holdsUninstallCode({ OS: "m365", AgentVersion: "outlook-addin" })).toBe(false);
+  });
+});
+
+describe("Agent updates", () => {
+  it("says a failed read with the server's message and Try again, not a skeleton forever", async () => {
+    m.get.mockResolvedValue(settings({ configured: true }));
+    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+    vi.mocked(agentUpdateApi.status).mockRejectedValue(new Error("update service unavailable"));
+    page("admin");
+    expect(await screen.findByText(/update service unavailable/)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /Try again/ }).length).toBeGreaterThan(0);
   });
 });
