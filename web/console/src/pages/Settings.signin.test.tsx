@@ -101,3 +101,14 @@ describe("the SSO provider presets", () => {
     expect(issuer().value).toBe("https://acme.okta.com");
   });
 });
+
+describe("the service-account form", () => {
+  it("stacks its fields below sm instead of squeezing four across", async () => {
+    renderAs("owner");
+    const id = await screen.findByLabelText("Identifier");
+    const grid = id.closest('[data-slot="sa-form-grid"]') as HTMLElement;
+    expect(grid.style.gridTemplateColumns).toBe("");
+    expect(grid.className).toMatch(/(^| )grid-cols-1( |$)/);
+    expect(grid.className).toContain("sm:grid-cols-[2fr_2fr_1fr_auto]");
+  });
+});

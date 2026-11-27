@@ -788,13 +788,10 @@ function ServiceAccountsCard({
 
       {isAdmin ? (
         <form onSubmit={create} style={{ marginBottom: 16 }}>
+          {/* One column on a phone; the four-up row from sm up. */}
           <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "2fr 2fr 1fr auto",
-              gap: 12,
-              alignItems: "end",
-            }}
+            data-slot="sa-form-grid"
+            className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[2fr_2fr_1fr_auto]"
           >
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="sa-email">Identifier</label>
