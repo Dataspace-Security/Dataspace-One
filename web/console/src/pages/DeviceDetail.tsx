@@ -1551,9 +1551,13 @@ function EventsTab({
               {rows.length >= EVENT_LIMIT ? "+" : ""} event
               {rows.length === 1 ? "" : "s"} in the last {EVENT_DAYS} days
             </span>
-            <Link to="/events" className="text-link">
-              Open Events →
-            </Link>
+            {/* Events has no device filter in its URL, so the link says what
+                it opens: the whole workspace's events. */}
+            <InfoTooltip text="Opens the Events page for the whole workspace; it isn't filtered to this device.">
+              <Link to="/events" className="text-link">
+                All events →
+              </Link>
+            </InfoTooltip>
           </div>
         </>
       )}
