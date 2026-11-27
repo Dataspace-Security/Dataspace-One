@@ -223,3 +223,30 @@ describe("after a publish", () => {
     await waitFor(() => expect(api.rolloutStatus).toHaveBeenCalledTimes(2));
   });
 });
+
+describe("a policy's version history", () => {
+  it("calls every version saved and marks only the one the live bundle carries", async () => {
+    vi.mocked(policyApi.versions).mockResolvedValue([
+      {
+        version: 4,
+        created_at: "2026-11-20T10:00:00Z",
+        document: { match: {}, action: { verdict: "block" } },
+      },
+      {
+        version: 3,
+        created_at: "2026-11-10T10:00:00Z",
+        document: { match: {}, action: { verdict: "block" } },
+      },
+    ] as never);
+    page();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Version history of Aadhaar to removable media",
+      }),
+    );
+    const v4 = await screen.findByText(/^v4 — saved/);
+    expect(v4.textContent).not.toMatch(/live bundle|published/);
+    const v3 = screen.getByText(/^v3 — saved/);
+    expect(v3.textContent).toMatch(/in the live bundle/);
+  });
+});

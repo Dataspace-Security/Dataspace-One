@@ -119,7 +119,11 @@ import {
 } from "./PolicyPublish";
 
 /**
- * Every version a policy has ever published, newest first.
+ * Every version a policy has ever saved, newest first. Saving writes a
+ * version; publishing does not, so the list cannot say which versions
+ * were ever sent to devices. What it can say comes from the pending read:
+ * the version the live bundle carries (`in_bundle`) is marked as the one
+ * devices run, and every version is otherwise only "saved".
  *
  * GET /api/v1/policies/{id}/versions has returned this since PublishVersion
  * itself shipped -- every create and every update writes an immutable
@@ -135,9 +139,13 @@ import {
  */
 function PolicyVersionHistory({
   policyId,
+  inBundle,
   onUnauthenticated,
 }: {
   policyId: string;
+  /** This policy's version inside the live bundle; absent when it has none
+   *  or the pending read has not landed. */
+  inBundle?: number;
   onUnauthenticated: () => void;
 }) {
   const versions = useAsync(() => policyApi.versions(policyId), [policyId], {
@@ -151,7 +159,7 @@ function PolicyVersionHistory({
   if (rows.length === 0) {
     return (
       <p className="tile-note">
-        No versions published yet -- this policy was created but never saved
+        No versions saved yet -- this policy was created but never saved
         with a rule.
       </p>
     );
@@ -162,7 +170,8 @@ function PolicyVersionHistory({
       {rows.map((v) => (
         <details key={v.version} className="rule-json">
           <summary>
-            v{v.version} — published {absoluteTime(v.created_at)}
+            v{v.version} — saved {absoluteTime(v.created_at)}
+            {v.version === inBundle ? " · in the live bundle" : null}
           </summary>
           <pre>{JSON.stringify(v.document, null, 2)}</pre>
         </details>
@@ -659,7 +668,8 @@ function PoliciesRolloutCard({
   );
 }
 
-/** The published version as a chip, and the button that shows its history. */
+/** The current (latest saved) version as a chip, and the button that
+ *  shows its history. */
 function PolicyVersion({
   policy,
   open,
@@ -677,7 +687,7 @@ function PolicyVersion({
       <span className="inline-flex h-[22px] items-center rounded-[6px] bg-tone-neutral-bg px-2 text-xs font-medium tabular-nums text-tone-neutral-fg">
         v{policy.CurrentVersion}
       </span>
-      <InfoTooltip text="Show every version this policy has published.">
+      <InfoTooltip text="Show every saved version of this policy, and which one the live bundle carries.">
         <button
           type="button"
           className={buttonVariants({ variant: "link", size: "sm" })}
@@ -1880,6 +1890,7 @@ export function Policies({
                       >
                         <PolicyVersionHistory
                           policyId={policy.ID}
+                          inBundle={pending.data?.policies[policy.ID]?.in_bundle}
                           onUnauthenticated={onUnauthenticated}
                         />
                       </div>
@@ -2034,6 +2045,7 @@ export function Policies({
                   >
                     <PolicyVersionHistory
                       policyId={historyFor}
+                      inBundle={pending.data?.policies[historyFor]?.in_bundle}
                       onUnauthenticated={onUnauthenticated}
                     />
                   </div>
