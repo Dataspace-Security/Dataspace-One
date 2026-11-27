@@ -34,7 +34,7 @@ const buttonVariantClasses = cva(
     variants: {
       variant: {
         default:
-          "bg-gradient-to-b from-primary to-primary-hover dark:from-primary-hover dark:to-primary text-primary-foreground",
+          "border border-transparent bg-gradient-to-b from-primary to-primary-hover dark:from-primary-hover dark:to-primary text-primary-foreground",
         // Filled red: only inside a confirm dialog (theme §1).
         destructive:
           "bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-destructive/40",
@@ -49,9 +49,11 @@ const buttonVariantClasses = cva(
         link: "text-link underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-9 px-4 py-2 has-[>svg]:px-3",
+        // The mockup's buttons: 36 px with 14 px sides; small ones 30 px,
+        // 10 px sides, 13 px text and a 14 px icon.
+        default: "h-9 px-[14px] py-2",
         xs: "h-6 gap-1 px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-8 gap-1.5 px-3 has-[>svg]:px-2.5",
+        sm: "h-[30px] gap-2 px-2.5 text-[13px] [&_svg:not([class*='size-'])]:size-3.5",
         lg: "h-10 px-6 has-[>svg]:px-4",
         icon: "size-9",
         "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3",

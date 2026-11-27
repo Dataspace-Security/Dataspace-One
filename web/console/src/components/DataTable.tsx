@@ -1,12 +1,17 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 import {
-  ChevronDown,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   ChevronLeft,
   ChevronRight,
-  Eye,
+  ChevronsLeft,
+  ChevronsRight,
+  CirclePlus,
   MoreHorizontal,
   Search,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { flexRender } from "@tanstack/react-table";
@@ -147,6 +152,11 @@ export interface DataTableProps<T extends object> {
   /** Optional text at the footer's left ("6 open · 4 overdue"). Absent,
    *  the footer is exactly as before. */
   footerText?: React.ReactNode;
+  /** The table sits inside another card: no card of its own, the toolbar
+   *  and footer inside it with hairlines. Inferred from a caller's
+   *  "border-0" when not given. */
+  flush?: boolean;
+  /** Classes for the table's card (the toolbar sits above it). */
   className?: string;
 }
 
@@ -175,6 +185,7 @@ export function DataTable<T extends object>({
   emptyHint,
   ariaLive,
   footerText,
+  flush: flushProp,
   className,
 }: DataTableProps<T>) {
   const [sorting, setSorting] = React.useState<{ id: string; desc: boolean }[]>(
@@ -292,7 +303,7 @@ export function DataTable<T extends object>({
           <div
             key={i}
             aria-hidden="true"
-            className="border-b border-border/60 last:border-0"
+            className="border-b border-border last:border-0"
           >
             <div className="flex h-[54px] items-center gap-4 px-3">
               <Skeleton className="h-4 w-24 bg-muted" />
@@ -358,7 +369,7 @@ export function DataTable<T extends object>({
                           : undefined
                       }
                       className={cn(
-                        "h-[42px] px-3 text-left align-middle text-xs font-semibold text-foreground-secondary",
+                        "h-[42px] border-b border-border px-3 text-left align-middle text-xs font-medium text-muted-foreground",
                         !header.isPlaceholder && "min-w-16",
                       )}
                     >
@@ -366,21 +377,19 @@ export function DataTable<T extends object>({
                         <button
                           type="button"
                           onClick={col.getToggleSortingHandler()}
-                          className="inline-flex items-center gap-1 hover:text-foreground"
+                          className="-ml-1.5 inline-flex items-center gap-1 rounded-[6px] px-1.5 py-1 font-medium hover:bg-muted hover:text-foreground"
                         >
                           {flexRender(
                             col.columnDef.header,
                             header.getContext(),
                           )}
-                          <ChevronDown
-                            size={12}
-                            aria-hidden="true"
-                            className={cn(
-                              "opacity-40",
-                              sorted && "opacity-100",
-                              sorted === "desc" && "rotate-180",
-                            )}
-                          />
+                          {sorted === "asc" ? (
+                            <ArrowUp size={12} aria-hidden="true" />
+                          ) : sorted === "desc" ? (
+                            <ArrowDown size={12} aria-hidden="true" />
+                          ) : (
+                            <ArrowUpDown size={12} aria-hidden="true" />
+                          )}
                         </button>
                       ) : (
                         flexRender(col.columnDef.header, header.getContext())
@@ -398,7 +407,7 @@ export function DataTable<T extends object>({
                 data-slot="dt-row"
                 data-selected={row.getIsSelected() || undefined}
                 className={cn(
-                  "group h-[54px] border-b border-border/60 transition-colors last:border-0 hover:bg-muted/60",
+                  "group h-[54px] border-b border-border transition-colors last:border-0 hover:bg-[color-mix(in_srgb,var(--muted)_45%,transparent)]",
                   row.getIsSelected() &&
                     "bg-[color-mix(in_srgb,var(--primary)_7%,var(--card))] [&>td:first-child]:shadow-[inset_3px_0_0_0_var(--primary)]",
                 )}
@@ -448,96 +457,127 @@ export function DataTable<T extends object>({
   const showFooter =
     data.length > 0 && !loading && !error && !noPermission;
 
-  return (
+  // The mockup's list table: the toolbar above the card (12 px under it),
+  // the card holding only the table, the footer below it. A table embedded
+  // in another card (`flush`, or a caller flattening it with "border-0")
+  // keeps its toolbar and footer inside, divided by hairlines.
+  const flush = flushProp ?? /(^|\s)border-0(\s|$)/.test(className ?? "");
+  const toolbar =
+    search || facets.length > 0 || onReset || viewMenu ? (
+      <div
+        data-slot="dt-bar"
+        className={cn(
+          "flex flex-wrap items-center gap-2",
+          flush ? "border-b border-border p-3" : "mb-3",
+        )}
+      >
+        {search ? (
+          <div className="relative">
+            <Search
+              size={13}
+              aria-hidden="true"
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              value={search.value}
+              onChange={(e) => search.onSearch(e.target.value)}
+              placeholder={search.placeholder ?? "Search"}
+              aria-label="Search"
+              className="h-[34px] w-[280px] max-w-full bg-card pl-8 text-[13px]"
+            />
+          </div>
+        ) : null}
+        {facets.map((f) => (
+          <FacetButton key={f.id} facet={f} />
+        ))}
+        {onReset ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onReset}
+            disabled={!anyFilterApplied}
+            className="h-[30px] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] px-2.5 text-[13px] font-medium text-link"
+          >
+            Reset
+            <X size={13} aria-hidden="true" />
+          </Button>
+        ) : null}
+        <span className="ml-auto" aria-hidden="true" />
+        {viewMenu ? <ViewMenu table={table} /> : null}
+      </div>
+    ) : null;
+
+  const footer = showFooter ? (
     <div
-      data-slot="data-table"
+      data-slot="dt-foot"
       className={cn(
-        "flex flex-col rounded-lg border border-border bg-card shadow-sm",
-        className,
+        "flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground",
+        flush ? "border-t border-border p-3" : "px-1 pt-3",
       )}
     >
-      {search || facets.length > 0 || onReset || viewMenu ? (
-        <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-          {search ? (
-            <div className="relative">
-              <Search
-                size={14}
-                aria-hidden="true"
-                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                value={search.value}
-                onChange={(e) => search.onSearch(e.target.value)}
-                placeholder={search.placeholder ?? "Search"}
-                aria-label="Search"
-                className="h-9 w-56 pl-8"
-              />
-            </div>
-          ) : null}
-          {facets.map((f) => (
-            <FacetButton key={f.id} facet={f} />
-          ))}
-          {onReset ? (
-            <Button intent="neutral" size="sm" onClick={onReset} disabled={!anyFilterApplied}>
-              <X size={14} aria-hidden="true" />
-              Reset
-            </Button>
-          ) : null}
-          <span className="ml-auto" aria-hidden="true" />
-          {viewMenu ? <ViewMenu table={table} /> : null}
-        </div>
+      {footerText != null ? (
+        <span data-slot="dt-footer-text" className="tabular-nums">
+          {footerText}
+        </span>
       ) : null}
-
-      {body}
-
-      {showFooter ? (
-        <div className="flex flex-wrap items-center gap-2 border-t border-border p-3 text-[13px] text-foreground-secondary">
-          {footerText != null ? (
-            <span data-slot="dt-footer-text" className="tabular-nums">
-              {footerText}
-            </span>
-          ) : null}
-          {selectable ? (
-            <span aria-live="polite" className="tabular-nums">
-              {selectedIds.length} of {m} row{m === 1 ? "" : "s"} selected
-            </span>
-          ) : null}
-          {ariaLive ? (
-            <span aria-live="polite" className="sr-only">
-              {ariaLive}
-            </span>
-          ) : null}
-          {/* The desktop footer: the select + "n / m". Below 768 the
-              paging collapses to "‹ Page n of m ›" (RESPONSIVE §4). */}
-          {!paginate ? null : phone ? (
-            <Pager table={table} mobile />
-          ) : (
-            <span className="ml-auto flex items-center gap-2">
-              <label className="flex items-center gap-2">
-                Rows per page
-                <select
-                  value={pagination.pageSize}
-                  onChange={(e) =>
-                    setPagination((p) => ({
-                      ...p,
-                      pageSize: Number(e.target.value),
-                    }))
-                  }
-                  aria-label="Rows per page"
-                  className="h-8 rounded-md border border-input bg-card px-2 text-[13px]"
-                >
-                  {pageSizes.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <Pager table={table} />
-            </span>
-          )}
-        </div>
+      {selectable ? (
+        <span aria-live="polite" className="tabular-nums">
+          {selectedIds.length} of {m} row(s) selected.
+        </span>
       ) : null}
+      {ariaLive ? (
+        <span aria-live="polite" className="sr-only">
+          {ariaLive}
+        </span>
+      ) : null}
+      {/* The desktop footer: "Rows per page", "Page n of m" and the four
+          32 px pager squares. Below 768 the paging collapses to
+          "‹ Page n of m ›" (RESPONSIVE §4). */}
+      {!paginate ? null : phone ? (
+        <Pager table={table} mobile />
+      ) : (
+        <span className="ml-auto flex items-center gap-4 text-foreground">
+          <label className="flex items-center gap-1.5">
+            Rows per page
+            <select
+              value={pagination.pageSize}
+              onChange={(e) =>
+                setPagination((p) => ({
+                  ...p,
+                  pageSize: Number(e.target.value),
+                }))
+              }
+              aria-label="Rows per page"
+              className="h-[22px] rounded-[7px] border border-border bg-transparent px-1.5 text-xs font-medium text-foreground-secondary"
+            >
+              {pageSizes.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Pager table={table} />
+        </span>
+      )}
+    </div>
+  ) : null;
+
+  return (
+    <div data-slot="data-table" className="flex flex-col">
+      {flush ? null : toolbar}
+      <div
+        data-slot="dt-wrap"
+        className={cn(
+          "flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-sm",
+          className,
+        )}
+      >
+        {flush ? toolbar : null}
+        {body}
+        {flush ? footer : null}
+      </div>
+      {flush ? null : footer}
     </div>
   );
 }
@@ -551,23 +591,23 @@ function FacetButton({ facet }: { facet: DataTableFacet }) {
   const nameOf = (v: string) => facet.valueLabels?.[v] ?? v;
   const inner = (
     <>
-      <span
-        className={cn(
-          "font-medium",
-          applied ? "text-foreground" : "text-foreground-secondary",
-        )}
-      >
-        {facet.label}
-      </span>
+      <CirclePlus
+        size={13}
+        aria-hidden="true"
+        className={applied ? "text-primary" : "text-foreground"}
+      />
+      <span className="font-medium text-foreground">{facet.label}</span>
       {applied ? (
-        (facet.appliedValues ?? []).map((v) => (
-          <span
-            key={v}
-            className="rounded-[6px] bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] px-1.5 py-0.5 text-[12px] text-foreground"
-          >
-            {nameOf(v)}
-          </span>
-        ))
+        <span className="ml-1 flex items-center gap-1 border-l border-border pl-2">
+          {(facet.appliedValues ?? []).map((v) => (
+            <span
+              key={v}
+              className="rounded-[5px] bg-selection px-1.5 text-[11.5px] leading-[1.5] font-medium text-selection-foreground"
+            >
+              {nameOf(v)}
+            </span>
+          ))}
+        </span>
       ) : null}
       {applied && facet.onClear ? (
         <button
@@ -579,14 +619,15 @@ function FacetButton({ facet }: { facet: DataTableFacet }) {
           <X size={12} aria-hidden="true" />
         </button>
       ) : null}
-      {facet.counts ? <ChevronDown size={12} aria-hidden="true" /> : null}
     </>
   );
+  // Dashed until applied; applied, a solid 55 % teal border on a light teal
+  // fill with a teal icon and the values as small tinted chips (the mockup).
   const classes = cn(
-    "inline-flex h-[34px] items-center gap-1.5 rounded-md border px-2.5 text-[13px]",
+    "inline-flex h-[34px] items-center gap-1.5 rounded-md border px-2.5 text-[13px] font-medium",
     applied
-      ? "border-primary bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]"
-      : "border-dashed border-input bg-card hover:bg-muted/40",
+      ? "border-[color-mix(in_srgb,var(--primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]"
+      : "border-dashed border-input bg-card hover:bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))]",
   );
 
   if (!facet.counts) {
@@ -657,7 +698,7 @@ function ViewMenu({ table }: { table: any }) {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button intent="neutral" variant="secondary" size="sm">
-          <Eye size={14} aria-hidden="true" />
+          <SlidersHorizontal size={14} aria-hidden="true" />
           View
         </Button>
       </DropdownMenuTrigger>
@@ -724,34 +765,76 @@ function RowMenu<T>({
   );
 }
 
-/** The pager: 32 px icon squares. Desktop reads "n / m" beside a "Rows
- *  per page" select; on phones just "‹ Page n of m ›". */
+/** The pager: the mockup's 32 px light-teal squares. Desktop reads
+ *  "Page n of m" before first / previous / next / last; on phones just
+ *  "‹ Page n of m ›". */
+const PAGER_SQUARE =
+  "inline-flex size-8 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--primary)_14%,var(--card))] bg-accent text-link hover:bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] disabled:pointer-events-none disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+
 function Pager({ table, mobile }: { table: any; mobile?: boolean }) {
   const pages = Math.max(1, table.getPageCount());
   const idx = table.getState().pagination.pageIndex;
-  return (
-    <span className="flex items-center gap-1">
-      <Button
-        variant="outline"
-        size="icon-sm"
-        onClick={() => table.previousPage()}
-        disabled={!table.getCanPreviousPage()}
-        aria-label="Previous page"
-      >
-        <ChevronLeft size={14} aria-hidden="true" />
-      </Button>
-      <span className="px-1 tabular-nums" aria-live="polite">
-        {mobile ? `Page ${idx + 1} of ${pages}` : `${idx + 1} / ${pages}`}
-      </span>
-      <Button
-        variant="outline"
-        size="icon-sm"
-        onClick={() => table.nextPage()}
-        disabled={!table.getCanNextPage()}
-        aria-label="Next page"
-      >
-        <ChevronRight size={14} aria-hidden="true" />
-      </Button>
+  const label = (
+    <span className="tabular-nums" aria-live="polite">
+      Page {idx + 1} of {pages}
     </span>
+  );
+  const prev = (
+    <button
+      type="button"
+      className={PAGER_SQUARE}
+      onClick={() => table.previousPage()}
+      disabled={!table.getCanPreviousPage()}
+      aria-label="Previous page"
+    >
+      <ChevronLeft size={14} aria-hidden="true" />
+    </button>
+  );
+  const next = (
+    <button
+      type="button"
+      className={PAGER_SQUARE}
+      onClick={() => table.nextPage()}
+      disabled={!table.getCanNextPage()}
+      aria-label="Next page"
+    >
+      <ChevronRight size={14} aria-hidden="true" />
+    </button>
+  );
+  if (mobile) {
+    return (
+      <span className="flex items-center gap-1.5">
+        {prev}
+        {label}
+        {next}
+      </span>
+    );
+  }
+  return (
+    <>
+      {label}
+      <span className="flex items-center gap-1.5">
+        <button
+          type="button"
+          className={PAGER_SQUARE}
+          onClick={() => table.setPageIndex(0)}
+          disabled={!table.getCanPreviousPage()}
+          aria-label="First page"
+        >
+          <ChevronsLeft size={14} aria-hidden="true" />
+        </button>
+        {prev}
+        {next}
+        <button
+          type="button"
+          className={PAGER_SQUARE}
+          onClick={() => table.setPageIndex(pages - 1)}
+          disabled={!table.getCanNextPage()}
+          aria-label="Last page"
+        >
+          <ChevronsRight size={14} aria-hidden="true" />
+        </button>
+      </span>
+    </>
   );
 }
