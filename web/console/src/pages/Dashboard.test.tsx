@@ -436,3 +436,35 @@ describe("Patch posture on the Overview", () => {
     expect(card.textContent).toContain("7%");
   });
 });
+
+describe("What your fleet can block", () => {
+  async function card() {
+    const h = await screen.findByRole("heading", { name: "What your fleet can block" });
+    return h.closest(".card") as HTMLElement;
+  }
+
+  it("says a Monitor fleet blocks nothing, rather than that nothing has checked in", async () => {
+    renderOverview();
+    const c = await card();
+    await within(c).findByText("No device is set to Enforce, so nothing is blocked.");
+    expect(c.textContent).toContain("8 devices are in Monitor mode and only record.");
+    expect(c.textContent).not.toContain("nothing has checked in");
+  });
+
+  it("counts the devices set to Enforce, with those that have not reported", async () => {
+    vi.mocked(api.enforcementCapability).mockResolvedValue({
+      in_enforce: 5,
+      blocking: 3,
+      silent: 1,
+      monitoring: 2,
+    });
+    renderOverview();
+    const c = await card();
+    await within(c).findByText("Set to Enforce");
+    expect(within(c).getByRole("img").getAttribute("aria-label")).toBe(
+      "3 of 5 devices set to Enforce can block; 1 only record; 1 not reported yet",
+    );
+    expect(c.textContent).toContain("Not reported yet");
+    expect(c.textContent).toContain("2 devices are in Monitor mode and only record.");
+  });
+});
