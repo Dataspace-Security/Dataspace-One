@@ -51,6 +51,7 @@ import {
   firstName,
   greeting,
   heroLede,
+  ledeSentence,
   newIncidents,
   openCount,
   openIncidentStats,
@@ -433,6 +434,7 @@ export function Dashboard({
         lede={heroLede({
           monitorOnly,
           monitoring: enforcement.data?.monitoring,
+          reporting,
           activeRollout: rollout.data?.active,
           blocked: s.events_block_day,
           range: s.range,
@@ -689,7 +691,7 @@ function Hero(props: {
           </h1>
           {lede.length > 0 ? (
             <p className="ovc-lede !max-w-[640px] !text-[15px] !leading-relaxed">
-              {lede.join("; ")}.
+              {ledeSentence(lede)}
             </p>
           ) : null}
           <p className="mt-2 mb-0 text-[12.5px] text-muted-foreground">
