@@ -51,6 +51,7 @@ import { PageHeader } from "../components/PageHeader";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { DataTable } from "../components/DataTable";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { ErrorState } from "../components/ErrorState";
 import { RunOutput } from "../components/ScriptRunOutput";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { Textarea } from "@/components/ui/textarea";
@@ -179,7 +180,11 @@ export function Scripts({
       scripts: data?.scripts.length ?? 0,
       runs7d: recent.length,
       okShare,
-      pendingApproval: recent.filter((s) => s.pending > 0).length,
+      // RunSummary.pending counts target devices that have not reported a
+      // result yet (summaryLine's "N waiting"); it says nothing about
+      // approvals. A high-tier run that waits for a second person is a
+      // change approval, not a run, until it is approved.
+      awaitingDevices: recent.filter((s) => s.pending > 0).length,
     };
   }, [data, runsList]);
 
@@ -216,9 +221,9 @@ export function Scripts({
       key: "pending",
       icon: <UserCheck aria-hidden="true" />,
       tileTone: "orange",
-      value: stats.pendingApproval,
-      label: "runs waiting for approval",
-      hint: "High-tier runs a second person has not approved or refused yet.",
+      value: stats.awaitingDevices,
+      label: "runs · devices still to report",
+      hint: "Runs from the last 7 days where at least one target device has not reported a result yet.",
     });
     return c;
   }, [stats]);
@@ -338,12 +343,13 @@ export function Scripts({
         header: "Approval",
         cell: ({ row }) => {
           const tier = (row.original as LibraryRow).script.current.tier;
-          // A second approver is the server's rule for change/high tiers;
-          // read-only runs as soon as a reason is given.
-          if (tier === "change" || tier === "high") {
+          // A second approver is the server's rule for the high tier only;
+          // read-only and change run as soon as a reason is given
+          // (lib/scripts runRequirement).
+          if (tier === "high") {
             return (
               <InfoTooltip
-                text="Another owner or admin must approve each run that is not a dry run."
+                text="Each run that is not a dry run asks you for a fresh second factor and waits for another person to approve it."
               >
                 <span>
                   <StatusChip tone="warning" variant="tint">
@@ -445,7 +451,7 @@ export function Scripts({
           description="Approved scripts you can run on devices. Every run is logged with who ran it, where and what came back."
           actions={
             <InfoTooltip
-              text="Opens the run form for a script; a change or high tier waits for a second approver before it starts."
+              text="Opens the run form for a script; a high-tier script waits for a second approver before it starts."
             >
               <Button
                 intent="remote"
@@ -513,7 +519,13 @@ export function Scripts({
         </motion.div>
       ) : lib.error ? (
         <motion.div variants={StaggerChildVariants}>
-          <Notice>{lib.error}</Notice>
+          <div className="rounded-lg border border-border bg-card shadow-sm">
+            <ErrorState
+              what="the script library"
+              onRetry={lib.reload}
+              hint={lib.error}
+            />
+          </div>
         </motion.div>
       ) : data ? (
         <>
@@ -532,7 +544,7 @@ export function Scripts({
           <motion.div variants={StaggerChildVariants} className="min-w-0">
             <SectionHead
               title="Library"
-              sub="Scripts that change a device need a second approver before every run."
+              sub="High-tier scripts (an install, a delete or a network change) need a second approver before every run; the others run as soon as you give a reason."
             />
             <details className="card mb-3 rounded-lg border border-border bg-card p-3 shadow-sm">
               <summary className="cursor-pointer text-sm font-medium">
@@ -606,6 +618,8 @@ export function Scripts({
                 onSearch: setLibQuery,
               }}
               viewMenu={false}
+              // Every script on one page, as the library showed before.
+              paginate={false}
               rowActions={(row) => {
                 const { script } = row as unknown as LibraryRow;
                 const modes = modesFor(script.kind);
@@ -680,15 +694,25 @@ export function Scripts({
       >
         <SectionHead
           title="Run history"
-          sub="Results per device. Output is kept for 30 days."
+          sub={
+            data
+              ? `Results per device. Output is kept for ${data.settings.output_retention_days} ${
+                  data.settings.output_retention_days === 1 ? "day" : "days"
+                }.`
+              : "Results per device."
+          }
         />
         {runs.loading && !runs.data ? (
           <div className="rounded-lg border border-border bg-card p-4 text-sm text-foreground-secondary shadow-sm">
             Loading runs…
           </div>
         ) : runs.error ? (
-          <div className="rounded-lg border border-border bg-card p-4 shadow-sm">
-            <Notice>{runs.error}</Notice>
+          <div className="rounded-lg border border-border bg-card shadow-sm">
+            <ErrorState
+              what="the run history"
+              onRetry={runs.reload}
+              hint={runs.error}
+            />
           </div>
         ) : (runs.data ?? []).length === 0 ? (
           <div className="rounded-lg border border-border bg-card shadow-sm">
@@ -760,7 +784,7 @@ function HistoryTable({ runs }: { runs: RunSummary[] }) {
                 Script
               </th>
               <th scope="col" className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary">
-                Ran by
+                Who and why
               </th>
               <th scope="col" className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary">
                 Target
@@ -776,7 +800,8 @@ function HistoryTable({ runs }: { runs: RunSummary[] }) {
           <tbody>
             {runs.map((s) => {
               const isOpen = open === s.run.id;
-              const pending = s.pending > 0;
+              // Devices that have not reported yet (summaryLine's "waiting").
+              const pending = s.pending;
               const any = s.run;
               const targetLabel =
                 any.target_device_ids?.length === 1
@@ -839,8 +864,21 @@ function HistoryTable({ runs }: { runs: RunSummary[] }) {
                           {MODE_LABEL[any.mode]} · <TierBadge tier={any.tier} />
                         </div>
                       </td>
-                      <td className="px-3 text-foreground-secondary">
+                      <td className="px-3 py-2 text-foreground-secondary">
                         {any.requested_by_email || any.source}
+                        {any.approved_by_email ? (
+                          <div className="text-[12.5px]">
+                            approved by {any.approved_by_email}
+                          </div>
+                        ) : null}
+                        {any.reason ? (
+                          <div
+                            className="max-w-[320px] text-[12.5px] break-words"
+                            title="The reason given for this run, as recorded in the audit log"
+                          >
+                            {any.reason}
+                          </div>
+                        ) : null}
                       </td>
                       <td className="px-3 text-foreground-secondary">
                         {targetLabel}
@@ -849,30 +887,22 @@ function HistoryTable({ runs }: { runs: RunSummary[] }) {
                         {results}
                       </td>
                       <td className="px-3">
-                        {pending ? (
-                          <div className="flex flex-col gap-1">
-                            <InfoTooltip
-                              text="A second approver has not answered yet; the run starts when they do."
-                            >
-                              <span>
-                                <StatusChip tone="warning">
-                                  Waiting for approval
-                                </StatusChip>
-                              </span>
-                            </InfoTooltip>
-                            <Link
-                              to="/change-approvals"
-                              className="text-[12.5px] text-link hover:underline"
-                            >
-                              Open change approvals
-                            </Link>
-                          </div>
-                        ) : done ? (
+                        {done ? (
                           <StatusChip tone={failed ? "warning" : "success"}>
                             {failed ? "Finished with errors" : "Done"}
                           </StatusChip>
                         ) : (
-                          <StatusChip tone="info">Running</StatusChip>
+                          <InfoTooltip
+                            text={
+                              pending
+                                ? `${pending} target ${pending === 1 ? "device has" : "devices have"} not reported a result yet.`
+                                : "The run has been sent; its results are still coming in."
+                            }
+                          >
+                            <span>
+                              <StatusChip tone="info">Running</StatusChip>
+                            </span>
+                          </InfoTooltip>
                         )}
                       </td>
                     </tr>
@@ -1340,6 +1370,16 @@ function RunForm({
             </div>
           </SheetDescription>
         </SheetHeader>
+        {/* A real form again, so Enter in the reason submits the run as it
+            did before the revamp. */}
+        <form
+          className="flex min-h-0 flex-1 flex-col"
+          aria-label={`${MODE_LABEL[mode]} ${script.name}`}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!busy) void submit();
+          }}
+        >
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
           <div>
             <label
@@ -1432,9 +1472,8 @@ function RunForm({
             Cancel
           </Button>
           <Button
-            type="button"
+            type="submit"
             disabled={busy}
-            onClick={() => void submit()}
             intent={tier === "high" ? "primary" : "remote"}
           >
             {busy
@@ -1446,6 +1485,7 @@ function RunForm({
                   : "Run"}
           </Button>
         </SheetFooter>
+        </form>
       </SheetContent>
     </Sheet>
   );
