@@ -216,6 +216,19 @@ describe("Scripts library", () => {
     expect(screen.queryByText(/Rows per page/)).toBeNull();
   });
 
+  it("says a filter matched nothing, not that the library is empty, and Reset clears it", async () => {
+    page();
+    await screen.findAllByText("Install agent");
+    fireEvent.change(screen.getByPlaceholderText("Filter scripts…"), {
+      target: { value: "zzz" },
+    });
+    expect(await screen.findByText("No scripts match “zzz”.")).toBeTruthy();
+    expect(screen.queryByText("No scripts yet.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Reset/ }));
+    expect((await screen.findAllByText("Install agent")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("No scripts match “zzz”.")).toBeNull();
+  });
+
   it("shows the server's message when the library fails to load", async () => {
     vi.mocked(scriptsApi.library).mockRejectedValue(new Error("vault sealed"));
     page();

@@ -10,6 +10,7 @@ import {
   CalendarClock,
   Clock3,
   Copy,
+  Download,
   Eye,
   Lock,
   PackageCheck,
@@ -47,6 +48,8 @@ import {
   Sheet,
 } from "../components/ui";
 import { RowMenu } from "../components/RowMenu";
+import { PageHeader } from "../components/PageHeader";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import {
   DeviceProtection,
   SilentHoursSetting,
@@ -58,7 +61,13 @@ import { DeviceIsolation } from "../components/DeviceIsolation";
 import { RemoteConnectAction } from "../components/RemoteConnect";
 import { DevicePatches } from "../components/DevicePatches";
 import { PlanContext } from "../components/PlanNotice";
-import { coverageApi, gapBreakdown, gappedIds } from "../lib/coverage";
+import {
+  coverageApi,
+  gapBreakdown,
+  gapLabel,
+  gappedIds,
+  type CoverageGap,
+} from "../lib/coverage";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
@@ -66,7 +75,6 @@ import { Hint } from "@/components/ui/hint";
 import { NOT_SEEN_DAYS, fleetFigures, type FleetFigures } from "../lib/home";
 import { patchLiveApi, type PatchCompliance } from "../lib/patchLive";
 import { cn } from "../lib/utils";
-import { IconTile } from "@/components/ui/icon-tile";
 import { NoticeCard } from "@/components/ui/notice-card";
 import { StatusChip } from "@/components/ui/status-chip";
 import { OsMark } from "../components/OsMark";
@@ -75,11 +83,10 @@ import { osDisplay } from "../lib/agentInstall";
 
 // The columns that go first when the table's card is too narrow for all of
 // them, so the rest fit without scrolling sideways; the drawer still has
-// them all. Enrolled goes below a 1144 px card. Detection and Rollout ring
-// go under a 1280 px window (the sidebar leaves the card about 970 px) and
-// below a 1056 px card, which is the same thing on a wider screen with a
-// narrower main column.
-const WIDE_ONLY = "max-[1280px]:hidden @max-[66rem]:hidden";
+// them all. Enrolled (a View column) goes below a 1144 px card. Person,
+// Patches, Ring and Detection go below an 832 px card, so a 1280 px window
+// with the full sidebar still shows every column the mockup shows.
+const WIDE_ONLY = "@max-[52rem]:hidden";
 const ENROLLED_COL = "@max-[71.5rem]:hidden";
 
 // Names only: the 1/10/50% figures are hash cutoffs, not shares of the fleet
@@ -114,6 +121,9 @@ export function Devices({
   });
   // Coverage gaps, derived on the server so this filter, Home and the alert
   // sweep agree on which devices have one.
+  // Below 900 px the table is a list of cards (styles.css .table-cards); a
+  // tap anywhere on a card opens the device, as the hostname does.
+  const cardRows = useMediaQuery("(max-width: 899.98px)");
   const coverage = useAsync(() => coverageApi.coverageGaps(), [], {
     refreshMs: 30_000,
     onUnauthenticated,
@@ -419,6 +429,13 @@ export function Devices({
       (d.Mode === "enforce" && !d.ShimHealthy) ||
       quarantinedIds.has(d.ID));
   const gapped = gappedIds(coverage.data);
+  // Each live device's gaps, for the Coverage column.
+  const gapsById = new Map(
+    (coverage.data?.devices ?? []).map((d) => [d.device_id, d.gaps]),
+  );
+  const reportingToday = all.filter(
+    (d) => !d.RetiredAt && !isUninstalled(d) && isOnline(d),
+  ).length;
   const needle = query_.trim().toLowerCase();
   const rows = all.filter(
     (d) =>
@@ -499,25 +516,53 @@ export function Devices({
       {devices.error ? (
         <LoadError message={devices.error} onRetry={devices.reload} stale />
       ) : null}
-      <PageHead
+      <PageHeader
+        className="mb-[18px]"
         title="Devices"
-        // Retired machines are counted separately, not folded into "enrolled".
+        // Retired machines are counted separately, not folded into the fleet.
         // A fleet size that includes laptops nobody has any more is the number
         // that makes coverage look worse every year for no reason.
-        subtitle={`${active} enrolled${quarantinedCount > 0 ? ` · ${quarantinedCount} quarantined` : ""}${uninstalledCount > 0 ? ` · ${uninstalledCount} uninstalled` : ""}${retiredCount > 0 ? ` · ${retiredCount} retired` : ""}`}
+        description={
+          <>
+            {`${active} in the fleet · ${reportingToday} reporting today`}
+            {quarantinedCount > 0
+              ? ` · ${quarantinedCount} not seen in ${NOT_SEEN_DAYS} days`
+              : ""}
+            {uninstalledCount > 0 ? ` · ${uninstalledCount} uninstalled` : ""}
+            {retiredCount > 0 ? ` · ${retiredCount} retired` : ""}
+            {" · "}
+            <Link to="/software" className="text-link hover:underline">
+              Software inventory
+            </Link>
+            {" · "}
+            <Link to="/scripts" className="text-link hover:underline">
+              Scripts
+            </Link>
+            {" · "}
+            <Link to="/fim" className="text-link hover:underline">
+              File integrity
+            </Link>
+          </>
+        }
         actions={
           <div className="flex gap-2">
-            <button
-              type="button"
-              className={buttonVariants({ intent: "refresh" })}
-              onClick={() => {
-                devices.reload();
-                quarantined.reload();
-              }}
-            >
-              <RefreshCw aria-hidden="true" />
-              Refresh
-            </button>
+            <Hint text="Downloads the rows shown below as a CSV file, with the filters applied.">
+              <button
+                type="button"
+                className={buttonVariants({ intent: "export" })}
+                disabled={rows.length === 0}
+                onClick={() =>
+                  downloadDevicesCsv(rows, {
+                    quarantined: quarantinedIds,
+                    gaps: gapsById,
+                    coverageLoaded: coverage.data !== undefined,
+                  })
+                }
+              >
+                <Download aria-hidden="true" />
+                Export
+              </button>
+            </Hint>
             <Link
               className={buttonVariants({ variant: "default" })}
               to="/devices/add"
@@ -538,18 +583,6 @@ export function Devices({
 
       {error ? <Notice>{error}</Notice> : null}
       {note ? <Notice tone="success">{note}</Notice> : null}
-
-      {quarantinedCount > 0 ? (
-        <NoticeCard
-          className="mb-3"
-          icon={<CalendarClock />}
-          title={`${quarantinedCount} device${quarantinedCount === 1 ? " has" : "s have"} not checked in for ${NOT_SEEN_DAYS} days.`}
-        >
-          {quarantinedCount === 1 ? "It keeps" : "They keep"} enforcing the
-          policy {quarantinedCount === 1 ? "it" : "they"} last received —
-          quarantine is an alert, not an enforcement action.
-        </NoticeCard>
-      ) : null}
 
       {(enforcement.data?.silent ?? 0) > 0 ? (
         <Notice tone="error">
@@ -624,18 +657,18 @@ export function Devices({
 
       {/* The data-table toolbar (devices.html): search, dashed facet
           buttons, Reset, and the column switch on the right. */}
-      <div className="mb-3.5 flex flex-wrap items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-[280px]">
           <Search
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
           />
           <Input
-            className="h-9 bg-card pl-8 text-[13px]"
+            className="h-[34px] rounded-lg border-input bg-card pl-8 text-[13px] shadow-none"
             type="search"
             value={query_}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter by hostname or OS"
+            placeholder="Filter devices…"
             aria-label="Filter devices by hostname or OS"
           />
         </div>
@@ -673,7 +706,7 @@ export function Devices({
         {anyFilter ? (
           <button
             type="button"
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-primary/10 px-3 text-[13px] font-medium text-link hover:bg-primary/15"
+            className="inline-flex h-[30px] cursor-pointer items-center gap-2 rounded-lg border border-transparent bg-primary/10 px-2.5 text-[13px] font-medium text-link hover:bg-primary/15 [&_svg]:size-3.5"
             onClick={() => {
               setQuery("");
               setActiveOnly(false);
@@ -686,19 +719,37 @@ export function Devices({
             <X aria-hidden="true" className="size-3.5" />
           </button>
         ) : null}
-        <button
-          type="button"
-          aria-pressed={allCols}
-          onClick={() => setAllCols(!allCols)}
-          title="Agent version and bundle"
-          className={cn(
-            buttonVariants({ intent: "neutral", size: "sm" }),
-            "ml-auto aria-pressed:ring-2 aria-pressed:ring-ring/40",
-          )}
-        >
-          <SlidersHorizontal aria-hidden="true" />
-          All columns
-        </button>
+        <span className="ml-auto flex gap-2">
+          <Hint text="Reads the device list, the not-seen list and the coverage again.">
+            <button
+              type="button"
+              className={buttonVariants({ intent: "refresh", size: "sm" })}
+              onClick={() => {
+                devices.reload();
+                quarantined.reload();
+                coverage.reload();
+              }}
+            >
+              <RefreshCw aria-hidden="true" />
+              Refresh
+            </button>
+          </Hint>
+          <Hint text="Shows every column: web channel, detection, delivery, agent version, bundle and enrolment date.">
+            <button
+              type="button"
+              aria-pressed={allCols}
+              aria-label="View: all columns"
+              onClick={() => setAllCols(!allCols)}
+              className={cn(
+                buttonVariants({ intent: "neutral", size: "sm" }),
+                "aria-pressed:ring-2 aria-pressed:ring-ring/40",
+              )}
+            >
+              <SlidersHorizontal aria-hidden="true" />
+              View
+            </button>
+          </Hint>
+        </span>
       </div>
 
       <div>
@@ -717,35 +768,47 @@ export function Devices({
             </EmptyState>
           ) : (
             <table
-              className="table-cards [&_td]:px-3 [&_td]:py-3 [&_th]:h-11 [&_th]:bg-head [&_th]:px-3 [&_th]:font-sans [&_th]:text-[12.5px] [&_th]:font-medium [&_th]:tracking-normal [&_th]:normal-case [&_th]:text-foreground-secondary [&_td:first-child]:pl-4 [&_th:first-child]:pl-4 [&_td:last-child_button]:border-transparent [&_td:last-child_button]:bg-transparent [&_td:last-child_button]:shadow-none"
+              className="table-cards [&_td]:h-[54px] [&_td]:px-3 [&_td]:py-1.5 [&_th]:h-[42px] [&_th]:bg-head [&_th]:px-3 [&_th]:font-sans [&_th]:text-xs [&_th]:font-medium [&_th]:tracking-normal [&_th]:normal-case [&_th]:text-muted-foreground [&_td:first-child]:pl-4 [&_th:first-child]:pl-4 [&_td:last-child_button]:border-transparent [&_td:last-child_button]:bg-transparent [&_td:last-child_button]:shadow-none"
               data-compact={allCols ? "false" : "true"}
             >
               <thead>
                 <tr>
-                  <th>Hostname</th>
-                  <th>OS</th>
-                  <th className="col-opt">Agent</th>
+                  <th>Device</th>
+                  <th className={WIDE_ONLY}>
+                    <HeaderHint text={COLUMN_HINTS.person}>Person</HeaderHint>
+                  </th>
+                  <th>
+                    <HeaderHint text={COLUMN_HINTS.status}>Status</HeaderHint>
+                  </th>
                   <th>
                     <HeaderHint text={COLUMN_HINTS.mode}>Mode</HeaderHint>
                   </th>
                   <th>
-                    <HeaderHint text={COLUMN_HINTS.web}>Web channel</HeaderHint>
+                    <HeaderHint text={COLUMN_HINTS.coverage}>Coverage</HeaderHint>
                   </th>
                   <th className={WIDE_ONLY}>
+                    <HeaderHint text={COLUMN_HINTS.patches}>Patches</HeaderHint>
+                  </th>
+                  <th className={WIDE_ONLY}>
+                    <HeaderHint text={COLUMN_HINTS.ring}>Ring</HeaderHint>
+                  </th>
+                  <th>Last seen</th>
+                  {/* View: the rest of what the agent reports, trailing. */}
+                  <th className="col-opt">
+                    <HeaderHint text={COLUMN_HINTS.web}>Web channel</HeaderHint>
+                  </th>
+                  <th className={cn("col-opt", WIDE_ONLY)}>
                     <HeaderHint text={COLUMN_HINTS.detection}>Detection</HeaderHint>
                   </th>
-                  <th>
+                  <th className="col-opt">
                     <HeaderHint text={COLUMN_HINTS.delivery}>Delivery</HeaderHint>
                   </th>
+                  <th className="col-opt">Agent</th>
                   <th className="num col-opt">
                     <HeaderHint text={COLUMN_HINTS.bundle}>Bundle</HeaderHint>
                   </th>
-                  <th className={WIDE_ONLY}>
-                    <HeaderHint text={COLUMN_HINTS.ring}>Rollout ring</HeaderHint>
-                  </th>
-                  <th>Last seen</th>
-                  <th className={ENROLLED_COL}>Enrolled</th>
-                  <th>
+                  <th className={cn("col-opt", ENROLLED_COL)}>Enrolled</th>
+                  <th className="w-12">
                     <span className="sr-only">Actions</span>
                   </th>
                 </tr>
@@ -757,71 +820,105 @@ export function Devices({
                       data-retired={!!device.RetiredAt}
                       data-uninstalled={isUninstalled(device)}
                       aria-selected={selectedId === device.ID}
+                      className={cardRows ? "cursor-pointer" : undefined}
+                      onClick={
+                        cardRows
+                          ? (e) => {
+                              // Inner controls keep their own job.
+                              const t = e.target as HTMLElement;
+                              if (
+                                t.closest(
+                                  "button, a, input, select, textarea, label, [role=menu], [role=menuitem], [role=dialog]",
+                                )
+                              )
+                                return;
+                              setSelectedId(device.ID);
+                            }
+                          : undefined
+                      }
                     >
-                      <td data-label="Hostname" data-wide>
-                        <button
-                          type="button"
-                          className="cursor-pointer border-0 bg-transparent p-0 text-left text-sm font-semibold whitespace-nowrap text-foreground hover:text-link hover:underline"
-                          onClick={() => setSelectedId(device.ID)}
-                          title="Open this device's details"
-                        >
-                          {device.Hostname}
-                        </button>
-                        {isUninstalled(device) ? (
-                          <div>
-                            <Hint text="The agent reported it was removed with the uninstall code. It is out of the fleet and not counted as enrolled or reporting.">
-                              <StatusChip tone="neutral" tabIndex={0}>
-                                Uninstalled ·{" "}
-                                {relativeTime(device.UninstalledAt)}
-                              </StatusChip>
-                            </Hint>
-                          </div>
-                        ) : null}
-                        {device.RetiredAt ? (
-                          <div className="tile-note attention">
-                            retired {relativeTime(device.RetiredAt)}
-                            {device.RetirementReason
-                              ? ` — ${device.RetirementReason}`
-                              : ""}
-                            {device.RetiredByEmail
-                              ? ` — by ${device.RetiredByEmail}`
-                              : ""}
-                          </div>
-                        ) : quarantinedIds.has(device.ID) ? (
-                          // A chip like Uninstalled, in the warning tone: an
-                          // alert about silence, not an enforcement action.
-                          // 60 days is the server's quarantine sweep
-                          // (maintenance.StaleAfter).
-                          <div>
-                            <Hint
-                              text={`Quarantined because it has not checked in for ${NOT_SEEN_DAYS} days; it keeps enforcing the policy it last received.`}
+                      <td data-label="Device" data-wide>
+                        <div className="flex items-center gap-2.5">
+                          <OsGlyph device={device} />
+                          <div className="min-w-0">
+                            <button
+                              type="button"
+                              className="block cursor-pointer border-0 bg-transparent p-0 text-left text-sm leading-[18px] font-semibold whitespace-nowrap text-foreground hover:text-link hover:underline"
+                              onClick={() => setSelectedId(device.ID)}
+                              title="Open this device's details"
                             >
-                              <StatusChip tone="warning" tabIndex={0}>
-                                Not seen in {NOT_SEEN_DAYS} d
-                              </StatusChip>
-                            </Hint>
+                              {device.Hostname}
+                            </button>
+                            <span
+                              className="block text-xs leading-[18px] whitespace-nowrap text-muted-foreground"
+                              title={`${device.OS}${device.OSVersion ? ` ${device.OSVersion}` : ""}`}
+                            >
+                              {osDisplay(device.OS, device.OSVersion).name}
+                            </span>
+                            {device.RetiredAt ? (
+                              <div className="tile-note attention">
+                                retired {relativeTime(device.RetiredAt)}
+                                {device.RetirementReason
+                                  ? ` — ${device.RetirementReason}`
+                                  : ""}
+                                {device.RetiredByEmail
+                                  ? ` — by ${device.RetiredByEmail}`
+                                  : ""}
+                              </div>
+                            ) : null}
                           </div>
-                        ) : null}
+                        </div>
                       </td>
-                      <td data-label="OS">
-                        <OsCell device={device} />
+                      <td data-label="Person" className={cn("muted", WIDE_ONLY)}>
+                        —
                       </td>
-                      <td data-label="Agent" className="muted col-opt">
-                        {device.AgentVersion || "—"}
+                      <td data-label="Status">
+                        <StatusCell
+                          device={device}
+                          quarantined={quarantinedIds.has(device.ID)}
+                        />
                       </td>
                       <td data-label="Mode">
                         <ModeCell device={device} />
                       </td>
+                      <td data-label="Coverage">
+                        <CoverageCell
+                          device={device}
+                          loaded={coverage.data !== undefined}
+                          gaps={gapsById.get(device.ID)}
+                        />
+                      </td>
+                      <td data-label="Patches" className={cn("muted", WIDE_ONLY)}>
+                        <span title="Each device's missing patches are on its own page, under Patches.">
+                          —
+                        </span>
+                      </td>
+                      <td data-label="Ring" className={cn("text-foreground-secondary", WIDE_ONLY)}>
+                        {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
+                        {device.RingPinned ? (
+                          <span className="muted"> · pinned</span>
+                        ) : null}
+                        {/* The pilot control lives in the row's menu: it was the
+                        one button that made this column the widest in the
+                        table, for an action taken a few times a year. */}
+                      </td>
+                      <td
+                        data-label="Last seen"
+                        className="text-xs whitespace-nowrap text-muted-foreground"
+                        title={absoluteTime(device.LastSeenAt)}
+                      >
+                        {relativeTime(device.LastSeenAt)}
+                      </td>
                       {/* An uninstalled agent reports nothing any more: its
                           last "watched" or "delivered" would read as live. */}
-                      <td data-label="Web channel">
+                      <td data-label="Web channel" className="col-opt">
                         {isUninstalled(device) ? (
                           <NoLongerReporting />
                         ) : (
                           <WebChannelCell device={device} />
                         )}
                       </td>
-                      <td data-label="Detection" className={WIDE_ONLY}>
+                      <td data-label="Detection" className={cn("col-opt", WIDE_ONLY)}>
                         {isUninstalled(device) ? (
                           <NoLongerReporting />
                         ) : (
@@ -833,37 +930,24 @@ export function Devices({
                           />
                         )}
                       </td>
-                      <td data-label="Delivery">
+                      <td data-label="Delivery" className="col-opt">
                         {isUninstalled(device) ? (
                           <NoLongerReporting />
                         ) : (
                           <DeliveryCell device={device} />
                         )}
                       </td>
+                      <td data-label="Agent" className="muted col-opt">
+                        {device.AgentVersion || "—"}
+                      </td>
                       <td data-label="Bundle" className="num col-opt">
                         {device.BundleVersion > 0
                           ? `v${device.BundleVersion}`
                           : "—"}
                       </td>
-                      <td data-label="Rollout ring" className={WIDE_ONLY}>
-                        {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
-                        {device.RingPinned ? (
-                          <span className="muted"> · pinned</span>
-                        ) : null}
-                        {/* The pilot control lives in the row's menu: it was the
-                        one button that made this column the widest in the
-                        table, for an action taken a few times a year. */}
-                      </td>
-                      <td
-                        data-label="Last seen"
-                        className="muted whitespace-nowrap"
-                        title={absoluteTime(device.LastSeenAt)}
-                      >
-                        {relativeTime(device.LastSeenAt)}
-                      </td>
                       <td
                         data-label="Enrolled"
-                        className={`muted whitespace-nowrap ${ENROLLED_COL}`}
+                        className={`muted col-opt whitespace-nowrap ${ENROLLED_COL}`}
                         title={absoluteTime(device.EnrolledAt)}
                       >
                         {relativeTime(device.EnrolledAt)}
@@ -877,7 +961,7 @@ export function Devices({
                     </tr>
                     {pending && pending.deviceID === device.ID ? (
                       <tr>
-                        <td colSpan={12}>
+                        <td colSpan={15}>
                           <ConfirmReason
                             title={
                               pending.kind === "retire"
@@ -917,6 +1001,20 @@ export function Devices({
           Showing {rows.length} of {all.length}
         </p>
 
+        {/* Below the table, the mockup's content above it unchanged; the
+            Status column and the band carry the same count. */}
+        {quarantinedCount > 0 ? (
+          <NoticeCard
+            className="mt-4"
+            icon={<CalendarClock />}
+            title={`${quarantinedCount} device${quarantinedCount === 1 ? " has" : "s have"} not checked in for ${NOT_SEEN_DAYS} days.`}
+          >
+            {quarantinedCount === 1 ? "It keeps" : "They keep"} enforcing the
+            policy {quarantinedCount === 1 ? "it" : "they"} last received —
+            quarantine is an alert, not an enforcement action.
+          </NoticeCard>
+        ) : null}
+
         {selected ? (
           <DeviceDrawer
             key={selected.ID}
@@ -954,6 +1052,14 @@ export function Devices({
  * rollout handlers place a device in a ring.
  */
 export const COLUMN_HINTS = {
+  person:
+    "Who uses the device. The agent doesn't report a person yet, so the column is empty.",
+  status:
+    "Online: checked in within the last day. Offline: longer than that. Not seen in 60 d: the server quarantined it for silence.",
+  coverage:
+    "Full when the server finds no coverage gap on the device; otherwise its first gap, with the rest in the chip's tooltip.",
+  patches:
+    "Each device's missing patches are on its own page, under Patches; the list doesn't load them per device.",
   mode: "What the device is set to do: monitor records matches and blocks nothing, and enforce applies verdicts only while its kernel shim is attached, which is why a device can show not blocking.",
   web: "Whether the device's browser extension is reporting; without it, uploads and pastes in the browser are not inspected.",
   detection:
@@ -1015,22 +1121,204 @@ function HeaderHint({ text, children }: { text: string; children: ReactNode }) {
  * tile, on one line; the raw version string is the hover text and is in the
  * drawer.
  */
-function OsCell({ device }: { device: Device }) {
+/** Checked in within a day: the window the Overview counts as reporting. */
+const ONLINE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+function isOnline(device: Device, now: number = Date.now()): boolean {
+  if (!device.LastSeenAt) return false;
+  return now - Date.parse(device.LastSeenAt) < ONLINE_WINDOW_MS;
+}
+
+/** The system's mark, bare, in its brand colour (devices.html). */
+function OsGlyph({ device }: { device: Device }) {
   const os = osDisplay(device.OS, device.OSVersion);
-  const raw = `${device.OS}${device.OSVersion ? ` ${device.OSVersion}` : ""}`;
+  if (!os.tone) return <span className="size-[18px] shrink-0" aria-hidden="true" />;
   return (
     <span
-      className="inline-flex items-center gap-2 whitespace-nowrap"
-      title={raw}
+      aria-hidden="true"
+      className={cn(
+        "inline-flex shrink-0 [&_svg]:size-[18px]",
+        os.tone === "windows"
+          ? "text-(--tile-windows-bg)"
+          : os.tone === "macos"
+            ? "text-foreground"
+            : "text-(--tile-linux-bg)",
+      )}
     >
-      {os.tone ? (
-        <IconTile tone={os.tone} size="sm">
-          <OsMark os={os.tone} />
-        </IconTile>
-      ) : null}
-      {os.name}
+      <OsMark os={os.tone} />
     </span>
   );
+}
+
+/**
+ * The device's state as a workflow chip: online (checked in within a day),
+ * offline, not seen for 60 days (the server's quarantine), uninstalled or
+ * retired.
+ */
+function StatusCell({
+  device,
+  quarantined,
+}: {
+  device: Device;
+  quarantined: boolean;
+}) {
+  if (device.RetiredAt) {
+    return <StatusChip tone="neutral">Retired</StatusChip>;
+  }
+  if (isUninstalled(device)) {
+    return (
+      <Hint text="The agent reported it was removed with the uninstall code. It is out of the fleet and not counted as enrolled or reporting.">
+        <StatusChip tone="neutral" tabIndex={0}>
+          Uninstalled · {relativeTime(device.UninstalledAt)}
+        </StatusChip>
+      </Hint>
+    );
+  }
+  if (quarantined) {
+    // In the warning tone: an alert about silence, not an enforcement
+    // action. 60 days is the server's quarantine sweep
+    // (maintenance.StaleAfter).
+    return (
+      <Hint
+        text={`Quarantined because it has not checked in for ${NOT_SEEN_DAYS} days; it keeps enforcing the policy it last received.`}
+      >
+        <StatusChip tone="warning" tabIndex={0}>
+          Not seen in {NOT_SEEN_DAYS} d
+        </StatusChip>
+      </Hint>
+    );
+  }
+  if (isOnline(device)) {
+    return (
+      <Hint text="Checked in within the last day, the window the Overview counts as reporting.">
+        <StatusChip tone="success" tabIndex={0}>
+          Online
+        </StatusChip>
+      </Hint>
+    );
+  }
+  return (
+    <Hint text="No check-in for more than a day; it keeps enforcing the policy it last received.">
+      <StatusChip tone="neutral" tabIndex={0}>
+        Offline
+      </StatusChip>
+    </Hint>
+  );
+}
+
+/** "No browser extension" from the gap list's "no browser extension". */
+function sentence(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/**
+ * Coverage as a value chip: Full when the server lists no gap for a live
+ * device, otherwise its first gap and how many more (all of them in the
+ * tooltip). A dash before the coverage read answers, and for a device out
+ * of the fleet.
+ */
+function CoverageCell({
+  device,
+  loaded,
+  gaps,
+}: {
+  device: Device;
+  loaded: boolean;
+  gaps?: CoverageGap[];
+}) {
+  if (!loaded || device.RetiredAt || isUninstalled(device)) {
+    return <span className="muted">—</span>;
+  }
+  if (!gaps || gaps.length === 0) {
+    return (
+      <StatusChip variant="tint" tone="success">
+        Full
+      </StatusChip>
+    );
+  }
+  const first = sentence(gapLabel(gaps[0]!.kind));
+  return (
+    <Hint text={`Coverage gaps: ${gaps.map((g) => gapLabel(g.kind)).join(", ")}.`}>
+      <StatusChip variant="tint" tone="warning" tabIndex={0} className="cursor-help">
+        {first}
+        {gaps.length > 1 ? ` +${gaps.length - 1}` : ""}
+      </StatusChip>
+    </Hint>
+  );
+}
+
+/** The rows shown, as a CSV file the browser downloads. */
+function downloadDevicesCsv(
+  rows: Device[],
+  ctx: {
+    quarantined: Set<string>;
+    gaps: Map<string, CoverageGap[]>;
+    coverageLoaded: boolean;
+  },
+) {
+  const status = (d: Device) =>
+    d.RetiredAt
+      ? "retired"
+      : isUninstalled(d)
+        ? "uninstalled"
+        : ctx.quarantined.has(d.ID)
+          ? `not seen in ${NOT_SEEN_DAYS} d`
+          : isOnline(d)
+            ? "online"
+            : "offline";
+  const coverage = (d: Device) =>
+    !ctx.coverageLoaded || d.RetiredAt || isUninstalled(d)
+      ? ""
+      : (ctx.gaps.get(d.ID) ?? []).map((g) => gapLabel(g.kind)).join("; ") ||
+        "full";
+  const head = [
+    "hostname",
+    "os",
+    "os_version",
+    "status",
+    "mode",
+    "coverage",
+    "ring",
+    "last_seen",
+    "agent_version",
+    "bundle",
+    "enrolled",
+    "device_id",
+  ];
+  const cell = (v: string | number | null | undefined) => {
+    const t = String(v ?? "");
+    return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const lines = [
+    head.join(","),
+    ...rows.map((d) =>
+      [
+        d.Hostname,
+        d.OS,
+        d.OSVersion,
+        status(d),
+        d.Mode,
+        coverage(d),
+        RING_NAMES[d.RolloutRing] ?? d.RolloutRing,
+        d.LastSeenAt ?? "",
+        d.AgentVersion,
+        d.BundleVersion > 0 ? d.BundleVersion : "",
+        d.EnrolledAt,
+        d.ID,
+      ]
+        .map(cell)
+        .join(","),
+    ),
+  ];
+  const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "devices.csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 /** A status cell for an uninstalled device: there is no current state. */
@@ -1154,20 +1442,28 @@ function ModeCell({ device }: { device: Device }) {
   );
 }
 
+/** The mode as a quiet outline badge (devices.html .badge-o): 22 px, no
+ *  fill, secondary text, a muted eye for monitor and a green lock for
+ *  enforce. */
+const MODE_CHIP =
+  "h-[22px] gap-1.5 rounded-[7px] bg-transparent font-medium text-foreground-secondary shadow-none [&_svg]:size-3.5";
+
 function EnforcementCell({ device }: { device: Device }) {
   if (device.Mode !== "enforce") {
     return (
-      <StatusChip tone="neutral" dot={false} className="font-medium text-foreground-secondary [&_svg]:size-3.5">
-        {device.Mode === "monitor" ? <Eye aria-hidden="true" /> : null}
-        {device.Mode}
+      <StatusChip tone="neutral" dot={false} className={MODE_CHIP}>
+        {device.Mode === "monitor" ? (
+          <Eye aria-hidden="true" className="text-muted-foreground" />
+        ) : null}
+        {sentence(device.Mode)}
       </StatusChip>
     );
   }
   if (device.ShimHealthy) {
     return (
-      <StatusChip tone="success" dot={false} className="[&_svg]:size-3.5">
-        <Lock aria-hidden="true" />
-        enforce
+      <StatusChip tone="neutral" dot={false} className={MODE_CHIP}>
+        <Lock aria-hidden="true" className="text-tone-success-dot" />
+        Enforce
       </StatusChip>
     );
   }

@@ -11,6 +11,8 @@ import { useSearchParams } from "react-router-dom";
 import {
   Building2,
   CloudDownload,
+  Grid2x2,
+  Laptop,
   History,
   Info,
   KeyRound,
@@ -25,10 +27,12 @@ import {
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { fleetFigures } from "../lib/home";
 import {
   OS_CHOICES,
   isSingleUse,
   parseAgentSums,
+  sumsListMsi,
   tokenStatus,
   type OsId,
 } from "../lib/agentInstall";
@@ -80,13 +84,18 @@ export function Enrollment({
     onUnauthenticated,
   });
   const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
+  // The band's enrolled count, from the Overview's own figures: the page
+  // reads no device list until a code is in use.
+  const home = useAsync(() => api.home(), [], { onUnauthenticated });
   // Whether this deployment serves the agent installer at all (-agent-dist-dir):
   // a read from the sign-in endpoint because it is a fact about the deployment,
   // not the tenant. Absent on a server older than the flag, which then keeps
   // the page's historical wording.
   const methods = useAsync(() => api.authMethods(), []);
   const agentDistributionEnabled = methods.data?.agent_distribution_enabled;
-  const availability = useAgentAvailability(agentDistributionEnabled === true);
+  const { availability, msiHosted } = useAgentAvailability(
+    agentDistributionEnabled === true,
+  );
 
   const [params, setParams] = useSearchParams();
   const mode: AddMode = params.get("mode") === "fleet" ? "fleet" : "one";
@@ -130,6 +139,7 @@ export function Enrollment({
       />
 
       <AddDevicesStatBand
+        enrolled={home.data ? fleetFigures(home.data.counts).fleet : undefined}
         tokens={tokens.data}
         availability={availability}
         agentDistributionEnabled={agentDistributionEnabled}
@@ -174,6 +184,7 @@ export function Enrollment({
           reloadGroups={groups.reload}
           groupName={groupName}
           agentDistributionEnabled={agentDistributionEnabled}
+          msiHosted={msiHosted}
           labelRef={labelRef}
           onCreated={onMinted}
         />
@@ -209,15 +220,28 @@ export function Enrollment({
  * left out too rather than shown as zero.
  */
 function AddDevicesStatBand({
+  enrolled,
   tokens,
   availability,
   agentDistributionEnabled,
 }: {
+  enrolled?: number;
   tokens?: EnrollmentToken[];
   availability?: Record<OsId, string[]>;
   agentDistributionEnabled?: boolean;
 }) {
   const cells: StatCell[] = [];
+  if (enrolled !== undefined) {
+    cells.push({
+      key: "enrolled",
+      icon: <Laptop aria-hidden="true" />,
+      tileTone: "sky",
+      value: enrolled,
+      label: "enrolled",
+      hint: "Devices in the fleet, the Overview's count: uninstalled and retired ones are left out.",
+      to: "/devices",
+    });
+  }
   if (tokens) {
     cells.push({
       key: "tokens",
@@ -232,8 +256,8 @@ function AddDevicesStatBand({
     const ready = OS_CHOICES.filter((c) => availability[c.id].length > 0);
     cells.push({
       key: "systems",
-      icon: <LaptopMinimal aria-hidden="true" />,
-      tileTone: "sky",
+      icon: <Grid2x2 aria-hidden="true" />,
+      tileTone: "indigo",
       valueLabel: `${ready.length} OS`,
       label:
         ready.length > 0
@@ -268,8 +292,13 @@ function AddDevicesStatBand({
  * when downloads are off or the list cannot be read: then no system is marked
  * unavailable, because "unknown" is not "missing".
  */
-function useAgentAvailability(enabled: boolean): Record<OsId, string[]> | undefined {
+function useAgentAvailability(enabled: boolean): {
+  availability?: Record<OsId, string[]>;
+  /** The list names the Windows MSI; false until it is read and does. */
+  msiHosted: boolean;
+} {
   const [sums, setSums] = useState<Record<OsId, string[]> | undefined>();
+  const [msi, setMsi] = useState(false);
   useEffect(() => {
     if (!enabled || typeof fetch === "undefined") return;
     let cancelled = false;
@@ -278,14 +307,18 @@ function useAgentAvailability(enabled: boolean): Record<OsId, string[]> | undefi
       .then((text) => {
         const parsed = parseAgentSums(text);
         const any = Object.values(parsed).some((a) => a.length > 0);
-        if (!cancelled && any) setSums(parsed);
+        if (cancelled) return;
+        if (any) setSums(parsed);
+        setMsi(sumsListMsi(text));
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [enabled]);
-  return enabled ? sums : undefined;
+  return enabled
+    ? { availability: sums, msiHosted: msi }
+    : { availability: undefined, msiHosted: false };
 }
 
 /** A label with a one-sentence explanation behind an info button. */
@@ -320,6 +353,7 @@ function FleetToken({
   reloadGroups,
   groupName,
   agentDistributionEnabled,
+  msiHosted,
   labelRef,
   onCreated,
 }: {
@@ -328,6 +362,8 @@ function FleetToken({
   reloadGroups: () => void;
   groupName: (id?: string) => string | undefined;
   agentDistributionEnabled?: boolean;
+  /** This server's agent list names the Windows MSI. */
+  msiHosted: boolean;
   labelRef: RefObject<HTMLInputElement | null>;
   onCreated: () => void;
 }) {
@@ -510,6 +546,7 @@ function FleetToken({
             token={created}
             groupName={groupName(created.device_group_id)}
             agentDistributionEnabled={agentDistributionEnabled}
+            msiHosted={msiHosted}
           />
         </section>
       ) : null}

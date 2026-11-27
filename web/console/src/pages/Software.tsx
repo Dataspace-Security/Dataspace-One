@@ -225,7 +225,7 @@ export function Software({
                 {app.versions.map((v) => (
                   <span
                     key={v.version}
-                    className="font-mono text-[12px] text-foreground-secondary tabular-nums"
+                    className="font-mono text-[12px] whitespace-nowrap text-foreground-secondary tabular-nums"
                   >
                     {v.version} · {v.count}
                   </span>
@@ -316,7 +316,11 @@ export function Software({
         <StatBand cells={cells} loading={loading} />
       </motion.div>
 
-      <motion.div variants={StaggerChildVariants} className="min-w-0">
+      <motion.div
+        variants={StaggerChildVariants}
+        className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]"
+      >
+      <div className="min-w-0">
         {/* The name search sits above the table rather than in its toolbar:
             it keeps its own accessible name, and stays usable while a load
             error stands in for the list (the server matches names only). */}
@@ -332,7 +336,7 @@ export function Software({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={'Search by name, e.g. "chrome"'}
             aria-label="Search installed software by name"
-            className="h-9 pl-8"
+            className="h-[34px] rounded-lg border-input bg-card pl-8 text-[13px] shadow-none"
           />
         </div>
         {software.error ? (
@@ -367,16 +371,28 @@ export function Software({
             renderRowCard={(app) => <SoftwareRowCard app={app as AppAgg} />}
           />
         )}
+      </div>
+        {/* software.html's side card. Its slot stays, saying honestly why
+            nothing is listed as unapproved. */}
+        <section
+          aria-label="Unapproved software"
+          className="rounded-xl border border-border bg-card p-5 shadow-sm"
+        >
+          <div className="mb-3 flex items-baseline justify-between gap-2">
+            <h3 className="text-[15px] leading-[22.5px] font-semibold tracking-[-0.01em]">
+              Unapproved software
+            </h3>
+            <span className="text-xs text-muted-foreground">—</span>
+          </div>
+          <p className="m-0 flex items-start gap-2 rounded-[10px] bg-tone-info-bg px-4 py-3 text-[13px] leading-relaxed text-tone-info-fg">
+            <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            Unapproved, outdated and risk categories are not shown: the fleet
+            has no software catalogue policy yet, so the page reports what the
+            agents scan instead of rating it.
+          </p>
+        </section>
       </motion.div>
 
-      <motion.div variants={StaggerChildVariants}>
-        <p className="m-0 flex items-start gap-2 rounded-[10px] bg-tone-info-bg px-4 py-3 text-[13px] leading-relaxed text-tone-info-fg">
-          <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          Unapproved, outdated and risk categories are not shown: the fleet has
-          no software catalogue policy yet, so the page reports what the
-          agents scan instead of rating it.
-        </p>
-      </motion.div>
     </motion.div>
   );
 }
@@ -418,7 +434,7 @@ function AppDevices({ app }: { app: AppAgg }) {
       {app.devices.map((d, i) => (
         <li
           key={i}
-          className="flex flex-wrap items-baseline gap-x-2 py-0.5 text-[13px]"
+          className="flex flex-wrap items-baseline gap-x-2 py-px text-[13px] leading-[18px]"
           data-testid="software-device"
         >
           <Link

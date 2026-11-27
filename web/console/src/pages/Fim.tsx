@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   CalendarDays,
+  FolderPlus,
   FileSearch,
   FileSymlink,
   HardDrive,
@@ -31,6 +32,8 @@ import { DataTable } from "../components/DataTable";
 import { ErrorState } from "../components/ErrorState";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
+import { buttonVariants } from "@/components/ui/button";
+import { InfoTooltip } from "../components/InfoTooltip";
 
 /**
  * File integrity: a quiet, daily view of changes to the system files every
@@ -74,15 +77,42 @@ export function Fim({
       title="File integrity"
       description="Watches chosen folders and files for changes. Only the path, hashes and the process that made a change are sent; file contents stay on the device."
       actions={
-        <Segmented
-          value={days}
-          onChange={setDays}
-          options={[
-            { value: "7", label: "7 days" },
-            { value: "30", label: "30 days" },
-          ]}
-          label="Period"
-        />
+        <>
+          <Segmented
+            value={days}
+            onChange={setDays}
+            options={[
+              { value: "7", label: "7 days" },
+              { value: "30", label: "30 days" },
+            ]}
+            label="Period"
+          />
+          {/* fim.html's primary action. The watched paths are edited on
+              Security controls, so this goes there (owners only). */}
+          {session.role === "owner" ? (
+            <InfoTooltip text="Opens Security controls, where the owner edits the watched paths.">
+              <Link
+                to="/settings/security"
+                className={buttonVariants({ variant: "default" })}
+              >
+                <FolderPlus aria-hidden="true" />
+                Add watched path
+              </Link>
+            </InfoTooltip>
+          ) : (
+            <InfoTooltip text="Only the owner can add watched paths, on Settings, Security controls.">
+              <span className="inline-flex" tabIndex={0}>
+                <span
+                  aria-disabled="true"
+                  className={buttonVariants({ variant: "default", className: "pointer-events-none opacity-50" })}
+                >
+                  <FolderPlus aria-hidden="true" />
+                  Add watched path
+                </span>
+              </span>
+            </InfoTooltip>
+          )}
+        </>
       }
     />
   );
@@ -175,9 +205,18 @@ export function Fim({
 
   if (d && !d.capability_enabled)
     return (
-      <>
+      <div className="flex flex-col gap-5">
         {header}
-        <div className="rounded-lg border border-border bg-card shadow-sm">
+        {/* The band keeps its place with dashes: nothing is watched. */}
+        <StatBand
+          cells={cells.map((c) => ({
+            ...c,
+            value: undefined,
+            valueLabel: "—",
+            hint: "File integrity is off, so nothing is being watched.",
+          }))}
+        />
+        <div className="rounded-xl border border-border bg-card shadow-sm">
           <EmptyState
             title="File integrity is turned off in Security controls."
             hint={
@@ -193,7 +232,7 @@ export function Fim({
             }
           />
         </div>
-      </>
+      </div>
     );
 
   const extraPaths = fimOptions(
@@ -258,7 +297,7 @@ export function Fim({
               {extraPaths.map((p) => (
                 <li
                   key={p}
-                  className="flex min-h-[52px] items-center gap-3 px-5 py-2.5"
+                  className="flex min-h-[39px] items-center gap-3 px-5 py-2"
                 >
                   <FileSearch
                     size={14}
