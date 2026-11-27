@@ -26,17 +26,25 @@ import {
 } from "../../lib/patch";
 import { FLEET_RINGS, patchLiveApi } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
+import { cn } from "@/lib/utils";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   ConfirmReason,
   EmptyState,
   Loading,
   Notice,
 } from "../../components/ui";
-import { isPatchAdmin, ToneBadge, type PatchPageProps } from "./shared";
+import {
+  CARD,
+  TABLE_CARD,
+  PanelHead,
+  isPatchAdmin,
+  ToneBadge,
+  type PatchPageProps,
+} from "./shared";
 import {
   ADVANCE_PATCH_THROUGH_RINGS_HINT,
   PromoteThroughRingsButton,
@@ -83,23 +91,26 @@ export function DeploymentsPanel({
   if (list.error && !list.data) return <Notice>{list.error}</Notice>;
 
   return (
-    <section aria-label="Deployments" id="deployments">
-      <div className="page-head" style={{ marginTop: 8, marginBottom: 8 }}>
-        <div>
-          <h2 className="card-title">Deployments</h2>
-          <p>
-            Approved patches rolling out ring by ring, and the history of past
-            deployments.
-          </p>
-        </div>
-        {isAdmin ? (
-          <div>
-            <button className={buttonVariants({ variant: "outline" })} onClick={() => setCreating((v) => !v)}>
+    <section
+      aria-label="Deployments"
+      id="deployments"
+      className="flex min-w-0 flex-col gap-3"
+    >
+      <PanelHead
+        title="Deployments"
+        description="Approved patches rolling out ring by ring, and the history of past deployments."
+        actions={
+          isAdmin ? (
+            <Button
+              type="button"
+              intent={creating ? "neutral" : "primary"}
+              onClick={() => setCreating((v) => !v)}
+            >
               {creating ? "Close form" : "New deployment"}
-            </button>
-          </div>
-        ) : null}
-      </div>
+            </Button>
+          ) : null
+        }
+      />
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {creating && isAdmin ? (
         <CreateDeployment
@@ -122,7 +133,7 @@ export function DeploymentsPanel({
           while it rolls out.
         </EmptyState>
       ) : (
-        <div className="table-wrap">
+        <div className={TABLE_CARD}>
           <table className="table-cards">
             <thead>
               <tr>
@@ -138,8 +149,8 @@ export function DeploymentsPanel({
               {rows.map((d) => (
                 <tr key={d.id}>
                   <td data-label="Deployment">
-                    <strong>{d.name}</strong>
-                    <div className="muted">
+                    <span className="font-semibold">{d.name}</span>
+                    <div className="text-xs text-muted-foreground">
                       {d.operation} · {d.rings[d.current_ring]?.name ?? "ring"}{" "}
                       ({d.current_ring + 1} of {d.rings.length})
                       {d.source && d.source !== "manual"
@@ -155,7 +166,7 @@ export function DeploymentsPanel({
                       {deploymentStateLabel(d.state)}
                     </ToneBadge>
                   </td>
-                  <td data-label="Policy" className="muted">
+                  <td data-label="Policy" className="text-foreground-secondary">
                     {d.admin_only ? "Admin only" : "Users may defer"}
                     {d.deadline ? ` · ${deadlineText(d.deadline, false)}` : ""}
                   </td>
@@ -164,14 +175,16 @@ export function DeploymentsPanel({
                   </td>
                   <td
                     data-label="Created"
-                    className="muted"
+                    className="text-xs whitespace-nowrap text-muted-foreground"
                     title={absoluteTime(d.created_at)}
                   >
                     {relativeTime(d.created_at)}
                   </td>
                   <td data-label="Details">
-                    <button
-                      className={buttonVariants({ variant: "outline", size: "sm" })}
+                    <Button
+                      type="button"
+                      size="sm"
+                      intent="export"
                       onClick={() =>
                         setSelected(
                           selected === d.deployment_id
@@ -181,7 +194,7 @@ export function DeploymentsPanel({
                       }
                     >
                       {selected === d.deployment_id ? "Hide" : "Details"}
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               ))}
@@ -213,6 +226,16 @@ const ROLLOUT_DONE: Record<RolloutAction, string> = {
   cancel: "Cancelled",
   advance: "Advanced to the next ring:",
   "advance-all": "Advanced through the remaining rings:",
+};
+
+/** The purpose colours (DESIGN-SYSTEM §4): pause amber, resume and
+ *  advance green, cancel red. */
+const ROLLOUT_INTENT: Record<RolloutAction, "undo" | "approve" | "danger"> = {
+  pause: "undo",
+  resume: "approve",
+  cancel: "danger",
+  advance: "approve",
+  "advance-all": "approve",
 };
 
 const ROLLOUT_BODY: Record<RolloutAction, string> = {
@@ -287,9 +310,14 @@ function DeploymentDetail({
   };
 
   return (
-    <div className="card">
-      <h2 className="card-title">{d.name}</h2>
-      <p className="tile-note" style={{ marginTop: -6 }}>
+    <div className={cn(CARD, "flex min-w-0 flex-col gap-3")}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="m-0 text-[15px] font-semibold tracking-tight">{d.name}</h2>
+        <ToneBadge tone={deploymentStateTone(d.state)} title={d.state_reason}>
+          {deploymentStateLabel(d.state)}
+        </ToneBadge>
+      </div>
+      <p className="m-0 text-[13px] text-foreground-secondary">
         {countsSummary(d.counts) || "No targets yet"}
         {overdue > 0 ? ` · ${overdue} overdue` : ""}. Bandwidth{" "}
         {d.bandwidth_kbps > 0 ? `${d.bandwidth_kbps} kbps` : "uncapped"}, reboot{" "}
@@ -299,8 +327,10 @@ function DeploymentDetail({
         .
       </p>
       {d.promotion ? (
-        <p className="tile-note" style={{ marginTop: -4 }}>
-          {d.promotion.ring_name || `Ring ${d.current_ring + 1}`}:{" "}
+        <p className="m-0 rounded-md bg-selection px-3 py-2 text-[13px] text-selection-foreground">
+          <span className="font-semibold">
+            {d.promotion.ring_name || `Ring ${d.current_ring + 1}`}:
+          </span>{" "}
           {d.promotion.reason}
         </p>
       ) : null}
@@ -310,8 +340,8 @@ function DeploymentDetail({
       {isAdmin &&
       (d.state === "active" || d.state === "paused") &&
       d.current_ring > 0 ? (
-        <div className="filters" style={{ margin: "8px 0" }}>
-          <label htmlFor="pull-ring" className="muted">
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="pull-ring" className="text-sm text-foreground-secondary">
             Pull back to
           </label>
           <select
@@ -365,10 +395,9 @@ function DeploymentDetail({
 
       {controls.length > 0 ? (
         <div
-          className="chips"
+          className="flex flex-wrap items-center gap-2"
           role="group"
           aria-label="Rollout controls"
-          style={{ margin: "8px 0" }}
         >
           {controls.map((c) =>
             c.action === "advance-all" ? (
@@ -382,21 +411,18 @@ function DeploymentDetail({
                 onClick={() => void run(c.action, "")}
               />
             ) : (
-              <button
+              <Button
                 key={c.action}
                 type="button"
-                className={
-                  c.action === "cancel"
-                    ? buttonVariants({ variant: "destructive-outline", size: "sm" })
-                    : buttonVariants({ variant: "outline", size: "sm" })
-                }
+                size="sm"
+                intent={ROLLOUT_INTENT[c.action]}
                 disabled={working}
                 onClick={() =>
                   c.needsReason ? setPending(c.action) : void run(c.action, "")
                 }
               >
                 {c.label}
-              </button>
+              </Button>
             ),
           )}
         </div>
@@ -436,7 +462,7 @@ function DeploymentDetail({
 
 function TargetTable({ targets }: { targets: PatchTarget[] }) {
   return (
-    <div className="table-wrap">
+    <div className={TABLE_CARD}>
       <table className="table-cards">
         <thead>
           <tr>
@@ -455,7 +481,7 @@ function TargetTable({ targets }: { targets: PatchTarget[] }) {
               <tr key={`${t.deployment_id}:${t.endpoint_id}`}>
                 <td data-label="Device">
                   {t.hostname || t.endpoint_id}
-                  {t.detail ? <div className="muted">{t.detail}</div> : null}
+                  {t.detail ? <div className="text-xs text-muted-foreground">{t.detail}</div> : null}
                 </td>
                 <td data-label="Ring" className="num">
                   {t.ring + 1}
@@ -468,7 +494,7 @@ function TargetTable({ targets }: { targets: PatchTarget[] }) {
                       : ""}
                   </ToneBadge>
                   {t.trigger ? (
-                    <div className="muted">
+                    <div className="text-xs text-muted-foreground">
                       {triggerLabel(t.trigger)}
                       {t.trigger_by ? ` (${t.trigger_by})` : ""}
                     </div>
@@ -480,19 +506,19 @@ function TargetTable({ targets }: { targets: PatchTarget[] }) {
                       {deadlineText(t.deadline, true)}
                     </ToneBadge>
                   ) : (
-                    <span className="muted">
+                    <span className="text-muted-foreground">
                       {deadlineText(t.deadline, false)}
                     </span>
                   )}
                 </td>
-                <td data-label="Deferred until" className="muted">
+                <td data-label="Deferred until" className="text-muted-foreground">
                   {t.deferred_until
                     ? `${relativeTime(t.deferred_until)}${t.defer_count ? ` (x${t.defer_count})` : ""}`
                     : "-"}
                 </td>
                 <td
                   data-label="Staged"
-                  className="muted"
+                  className="text-muted-foreground"
                   title={absoluteTime(t.staged_at)}
                 >
                   {t.staged_at ? relativeTime(t.staged_at) : "-"}
@@ -571,7 +597,7 @@ function InstallStaged({
     >
       <fieldset className="fieldset">
         <legend>Install staged now</legend>
-        <p className="tile-note">
+        <p className="mt-0 mb-3 text-[13px] text-foreground-secondary">
           Asks devices that have already downloaded the patch to install it now.
           Only staged or deferred devices are affected ({installable} right
           now).
@@ -638,13 +664,13 @@ function InstallStaged({
             placeholder="Required, and written to the audit log."
           />
         </div>
-        <button
+        <Button
           type="submit"
-          className={buttonVariants({ variant: "default" })}
+          intent="approve"
           disabled={busy || !scopeReady || !reason.trim()}
         >
           {busy ? "Requesting…" : "Install staged now"}
-        </button>
+        </Button>
       </fieldset>
     </form>
   );
@@ -728,13 +754,15 @@ function CreateDeployment({
 
   return (
     <form
-      className="card"
+      className={CARD}
       onSubmit={(e) => {
         e.preventDefault();
         if (ready) void submit();
       }}
     >
-      <h2 className="card-title">New deployment</h2>
+      <h2 className="m-0 mb-3 text-[15px] font-semibold tracking-tight">
+        New deployment
+      </h2>
       {error ? <Notice>{error}</Notice> : null}
       <div className="field">
         <label htmlFor="dep-package">Approved package</label>
@@ -953,13 +981,9 @@ function CreateDeployment({
           />
         </div>
       ) : null}
-      <button
-        type="submit"
-        className={buttonVariants({ variant: "default" })}
-        disabled={busy || !ready}
-      >
+      <Button type="submit" disabled={busy || !ready}>
         {busy ? "Creating…" : "Create deployment"}
-      </button>
+      </Button>
     </form>
   );
 }

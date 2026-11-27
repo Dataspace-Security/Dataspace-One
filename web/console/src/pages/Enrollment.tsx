@@ -8,7 +8,15 @@ import {
   type RefObject,
 } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Building2, History, Info, LaptopMinimal, Plus } from "lucide-react";
+import {
+  Building2,
+  CloudDownload,
+  History,
+  Info,
+  KeyRound,
+  LaptopMinimal,
+  Plus,
+} from "lucide-react";
 import {
   api,
   type CreatedToken,
@@ -18,12 +26,15 @@ import {
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import {
+  OS_CHOICES,
   isSingleUse,
   parseAgentSums,
   tokenStatus,
   type OsId,
 } from "../lib/agentInstall";
-import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
+import { EmptyState, Loading, Notice } from "../components/ui";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
 import { FleetInstall } from "../components/AgentInstall";
 import { GroupPicker } from "../components/GroupPicker";
 import { OneDeviceEnrol } from "../components/OneDeviceEnrol";
@@ -97,15 +108,15 @@ export function Enrollment({
 
   return (
     <>
-      <PageHead
+      <PageHeader
+        className="mb-4"
         title="Add devices"
-        subtitle="Install the agent on one machine in a minute, or roll it out to a fleet."
+        description="Install the agent on one machine in a minute, or roll it out to a fleet."
         actions={
           <Hint text="Jump to the list of enrolment tokens and codes on this page.">
             <Button
               type="button"
-              variant="outline"
-              size="sm"
+              intent="export"
               onClick={() => {
                 tokensRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
                 tokensRef.current?.focus({ preventScroll: true });
@@ -118,7 +129,13 @@ export function Enrollment({
         }
       />
 
-      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <AddDevicesStatBand
+        tokens={tokens.data}
+        availability={availability}
+        agentDistributionEnabled={agentDistributionEnabled}
+      />
+
+      <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Hint text="A single-use code for one machine; this page shows it joining.">
           <ChoiceCard
             icon={<LaptopMinimal />}
@@ -180,6 +197,68 @@ export function Enrollment({
         }}
       />
     </>
+  );
+}
+
+/**
+ * The compact header's stat band (mockup add-devices.html), from what this
+ * page already reads and nothing else. The mockup's "enrolled" and "Signed
+ * installers" figures are left out: the device count is only read here once
+ * a code is minted (the join watch), and the server serves raw agent
+ * binaries, not signed installers. A figure still loading, or unknown, is
+ * left out too rather than shown as zero.
+ */
+function AddDevicesStatBand({
+  tokens,
+  availability,
+  agentDistributionEnabled,
+}: {
+  tokens?: EnrollmentToken[];
+  availability?: Record<OsId, string[]>;
+  agentDistributionEnabled?: boolean;
+}) {
+  const cells: StatCell[] = [];
+  if (tokens) {
+    cells.push({
+      key: "tokens",
+      icon: <KeyRound aria-hidden="true" />,
+      tileTone: "indigo",
+      value: tokens.filter((t) => t.usable).length,
+      label: "active tokens",
+      hint: "Fleet tokens and single-use codes that can still enrol a device.",
+    });
+  }
+  if (availability) {
+    const ready = OS_CHOICES.filter((c) => availability[c.id].length > 0);
+    cells.push({
+      key: "systems",
+      icon: <LaptopMinimal aria-hidden="true" />,
+      tileTone: "sky",
+      valueLabel: `${ready.length} OS`,
+      label:
+        ready.length > 0
+          ? `${ready.map((c) => c.name).join(", ")} ready`
+          : "no agent published",
+      hint: "Systems this server has an agent for, from the checksum list it serves beside the binaries.",
+    });
+  }
+  if (agentDistributionEnabled !== undefined) {
+    cells.push({
+      key: "downloads",
+      icon: <CloudDownload aria-hidden="true" />,
+      tileTone: "emerald",
+      valueLabel: agentDistributionEnabled ? "On" : "Off",
+      label: "agent downloads from this server",
+      hint: agentDistributionEnabled
+        ? "This deployment serves the agent installer downloads."
+        : "This deployment was started without the agent distribution settings, so it serves no agent; the page still gives the enrol command for an agent copied to the device.",
+    });
+  }
+  if (cells.length === 0) return null;
+  return (
+    <div className="mb-4" data-testid="add-devices-stat-band">
+      <StatBand cells={cells} />
+    </div>
   );
 }
 
@@ -309,9 +388,12 @@ function FleetToken({
         onSubmit={create}
         aria-labelledby={`${ids.label}-title`}
       >
-        <h2 id={`${ids.label}-title`} className="m-0 mb-3 text-sm font-medium">
-          New fleet token
-        </h2>
+        <div className="mb-2.5 flex items-center gap-2">
+          <StepNumber n={1} />
+          <h2 id={`${ids.label}-title`} className="m-0 text-sm font-medium">
+            New fleet token
+          </h2>
+        </div>
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
           <div className="flex min-w-0 flex-col gap-1.5">
             <Label htmlFor={ids.label}>Label</Label>
@@ -406,6 +488,10 @@ function FleetToken({
           aria-label="New fleet token"
           className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-card-foreground"
         >
+          <div className="flex items-center gap-2">
+            <StepNumber n={2} />
+            <h3 className="m-0 text-sm font-medium">Deploy with your tools</h3>
+          </div>
           <div className="flex min-w-0 flex-col gap-1.5">
             <div className="text-sm font-medium">
               Copy this now — it will not be shown again.
@@ -479,7 +565,7 @@ function TokenList({
       className="mt-6 flex min-w-0 flex-col gap-3 outline-none"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h2 id={headingId} className="m-0 mr-auto text-base font-medium">
+        <h2 id={headingId} className="m-0 mr-auto text-base font-semibold tracking-tight">
           Enrolment tokens
         </h2>
         <div className="flex items-center gap-2">
@@ -502,7 +588,7 @@ function TokenList({
           </Label>
         </div>
         {isAdmin ? (
-          <Button type="button" variant="outline" size="sm" onClick={onNewFleetToken}>
+          <Button type="button" intent="approve" size="sm" onClick={onNewFleetToken}>
             <Plus aria-hidden="true" />
             New fleet token
           </Button>
@@ -516,13 +602,15 @@ function TokenList({
       ) : error ? (
         <Notice>{error}</Notice>
       ) : rows.length === 0 ? (
-        <EmptyState>
-          {all.length === 0
-            ? "No enrolment tokens yet."
-            : `No fleet tokens. ${hidden} single-use code${hidden === 1 ? " is" : "s are"} hidden.`}
-        </EmptyState>
+        <div className="rounded-lg border border-border bg-card shadow-sm">
+          <EmptyState>
+            {all.length === 0
+              ? "No enrolment tokens yet."
+              : `No fleet tokens. ${hidden} single-use code${hidden === 1 ? " is" : "s are"} hidden.`}
+          </EmptyState>
+        </div>
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap overflow-hidden rounded-lg border border-border bg-card shadow-sm [&_th]:bg-head [&_th]:text-xs [&_th]:font-semibold [&_th]:normal-case [&_th]:tracking-normal [&_th]:text-foreground-secondary">
           <table className="table-cards">
             <thead>
               <tr>
@@ -647,5 +735,17 @@ function UsesBar({ uses, max }: { uses: number; max: number }) {
         </span>
       ) : null}
     </div>
+  );
+}
+
+/** The round step number, drawn as the shared StepCard draws its own. */
+function StepNumber({ n }: { n: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-full bg-(--tile-indigo-bg) text-xs font-medium text-link"
+    >
+      {n}
+    </span>
   );
 }

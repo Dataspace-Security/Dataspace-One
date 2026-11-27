@@ -11,8 +11,8 @@ import { useAsync } from "../../lib/useAsync";
 import { ConfirmReason, EmptyState, Notice } from "../../components/ui";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
-import { ToneBadge } from "./shared";
+import { Button } from "@/components/ui/button";
+import { CARD, PanelHead, TABLE_CARD, ToneBadge } from "./shared";
 
 /**
  * The register of compensating controls, on the Patches page.
@@ -51,35 +51,36 @@ export function ControlsPanel({
   };
 
   return (
-    <section aria-label="Compensating controls" id="controls">
-      <div className="page-head" style={{ marginTop: 24, marginBottom: 8 }}>
-        <div>
-          <h2 className="card-title">Compensating controls</h2>
-          <p>
-            What stands in for a patch that cannot be installed yet, on which
-            devices, who owns it and when it is reviewed.
-          </p>
-        </div>
-        <div className="chips">
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={all}
-              onChange={(e) => setAll(e.target.checked)}
-            />
-            Show retired
-          </label>
-          {isAdmin ? (
-            <button
-              type="button"
-              className={buttonVariants({ variant: "outline" })}
-              onClick={() => setAdding((v) => !v)}
-            >
-              {adding ? "Close form" : "Record a control"}
-            </button>
-          ) : null}
-        </div>
-      </div>
+    <section
+      aria-label="Compensating controls"
+      id="controls"
+      className="mt-6 flex min-w-0 flex-col gap-3"
+    >
+      <PanelHead
+        title="Compensating controls"
+        description="What stands in for a patch that cannot be installed yet, on which devices, who owns it and when it is reviewed."
+        actions={
+          <>
+            <label className="checkbox !mb-0">
+              <input
+                type="checkbox"
+                checked={all}
+                onChange={(e) => setAll(e.target.checked)}
+              />
+              Show retired
+            </label>
+            {isAdmin ? (
+              <Button
+                type="button"
+                intent={adding ? "neutral" : "approve"}
+                onClick={() => setAdding((v) => !v)}
+              >
+                {adding ? "Close form" : "Record a control"}
+              </Button>
+            ) : null}
+          </>
+        }
+      />
       {error ? <Notice>{error}</Notice> : null}
       {list.error && !list.data ? <Notice>{list.error}</Notice> : null}
       {adding && isAdmin ? (
@@ -124,7 +125,7 @@ export function ControlsPanel({
         </EmptyState>
       ) : null}
       {rows.length > 0 ? (
-        <div className="table-wrap">
+        <div className={TABLE_CARD}>
           <table className="table-cards">
             <thead>
               <tr>
@@ -140,15 +141,19 @@ export function ControlsPanel({
               {rows.map((c) => (
                 <tr key={c.id}>
                   <td data-label="Vulnerability">
-                    <strong className="mono">{c.cve || "—"}</strong>
+                    <span className="font-mono font-semibold">{c.cve || "—"}</span>
                     {c.package_id ? (
-                      <div className="muted">{title(c.package_id)}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {title(c.package_id)}
+                      </div>
                     ) : null}
                   </td>
                   <td data-label="Control">
                     {kinds[c.control] ?? c.control}
                     {c.description ? (
-                      <div className="muted">{c.description}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {c.description}
+                      </div>
                     ) : null}
                   </td>
                   <td data-label="Devices">
@@ -161,17 +166,20 @@ export function ControlsPanel({
                     <ToneBadge tone={controlStatusTone(c.status)}>
                       {controlStatusLabel(c.status)}
                     </ToneBadge>
-                    <div className="muted">{c.review_date}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {c.review_date}
+                    </div>
                   </td>
                   <td data-label="Actions">
                     {isAdmin && c.status !== "retired" ? (
-                      <button
+                      <Button
                         type="button"
-                        className={buttonVariants({ variant: "outline", size: "sm" })}
+                        size="sm"
+                        intent="danger"
                         onClick={() => setRetiring(c)}
                       >
                         Retire
-                      </button>
+                      </Button>
                     ) : null}
                   </td>
                 </tr>
@@ -234,13 +242,15 @@ function ControlForm({
 
   return (
     <form
-      className="card"
+      className={CARD}
       onSubmit={(e) => {
         e.preventDefault();
         if (ready) void submit();
       }}
     >
-      <h3 className="card-title">Record a compensating control</h3>
+      <h3 className="m-0 mb-3 text-[15px] font-semibold tracking-tight">
+        Record a compensating control
+      </h3>
       {error ? <Notice>{error}</Notice> : null}
       <div className="field">
         <label htmlFor="ctl-cve">CVE</label>
@@ -320,13 +330,9 @@ function ControlForm({
           onChange={(e) => setC({ ...c, review_date: e.target.value })}
         />
       </div>
-      <button
-        type="submit"
-        className={buttonVariants({ variant: "default" })}
-        disabled={busy || !ready}
-      >
+      <Button type="submit" disabled={busy || !ready}>
         {busy ? "Saving…" : "Record control"}
-      </button>
+      </Button>
     </form>
   );
 }

@@ -26,6 +26,7 @@ import {
 import { Dashboard } from "./pages/Dashboard";
 import { DataFlow } from "./pages/DataFlow";
 import { Devices } from "./pages/Devices";
+import { DeviceDetail } from "./pages/DeviceDetail";
 import { RemoteSessionPage } from "./pages/RemoteSession";
 import { RemoteSessions } from "./pages/RemoteSessions";
 import { Enrollment } from "./pages/Enrollment";
@@ -454,6 +455,18 @@ function Shell({
                   path="/devices/add"
                   element={
                     <Enrollment
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                {/* Device 360: one device on its own page (the Devices
+                    drawer stays; "/devices/add" above is a static route
+                    and wins over this one). */}
+                <Route
+                  path="/devices/:id"
+                  element={
+                    <DeviceDetail
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
