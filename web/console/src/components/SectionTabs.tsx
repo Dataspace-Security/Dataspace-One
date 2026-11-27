@@ -97,6 +97,14 @@ export function SectionTabs({
   );
 }
 
+/** A tab row that scrolls sideways (a phone) shows its current tab: the
+ *  active link is scrolled into view, sideways only, when it mounts. */
+function revealActive(el: HTMLAnchorElement | null) {
+  if (el && typeof el.scrollIntoView === "function") {
+    el.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }
+}
+
 function TabRow({
   items,
   active,
@@ -148,6 +156,7 @@ function TabRow({
               className={here ? "section-tab active" : "section-tab"}
               to={it.to}
               aria-current={here ? "page" : undefined}
+              ref={here ? revealActive : undefined}
             >
               {it.label}
             </Link>

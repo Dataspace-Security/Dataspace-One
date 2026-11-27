@@ -9236,7 +9236,8 @@ li[data-done="true"] > .get-started-n {
     flex-direction: column;
     align-items: stretch;
   }
-  .ovc-hero-acts > * { width: 100%; }
+  /* In the column the 200 px basis would be a height: reset it. */
+  .ovc-hero-acts > * { width: 100%; flex: 0 0 auto; }
   .ovc-headline { font-size: 22px; }
 }
 
@@ -9692,4 +9693,13 @@ li[data-done="true"] > .get-started-n {
 }
 .section-tab-row:not(.section-tab-row-sub) .section-tab-locked {
   color: var(--muted-foreground);
+}
+
+/* Touch widths: the top bar's controls are 40 px targets (QA, RESPONSIVE). */
+@media (max-width: 1023.98px) {
+  .topbar-toggle,
+  .topbar-avatar {
+    width: 40px;
+    height: 40px;
+  }
 }
