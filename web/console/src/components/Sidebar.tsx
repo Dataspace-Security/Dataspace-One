@@ -9,7 +9,7 @@ import { Link, useLocation } from "react-router-dom";
 import {
   Activity,
   Check,
-  ChevronDown,
+  ChevronsUpDown,
   LogOut,
   Plus,
   Settings as SettingsIcon,
@@ -184,13 +184,8 @@ function NavBody({
 
       <div className="sidebar-footer">
         <PostureCard posture={posture} rail={rail} />
+        <SettingsRow current={current} rail={rail} />
         <VersionRow />
-        <div className="sidebar-footer-row">
-          <Link className="sidebar-footer-link" to="/settings">
-            <SettingsIcon size={12} strokeWidth={2.25} aria-hidden="true" />
-            Settings
-          </Link>
-        </div>
       </div>
     </nav>
   );
@@ -620,7 +615,7 @@ function WorkspaceSwitcher({
             {ws.meta ? <span className="ws-switcher-meta">{ws.meta}</span> : null}
           </span>
           <span className="ws-switcher-chevron" aria-hidden="true">
-            {many ? <ChevronDown size={14} strokeWidth={2.25} /> : null}
+            {many ? <ChevronsUpDown size={14} strokeWidth={2.25} /> : null}
           </span>
         </>
       ) : null}
@@ -730,6 +725,26 @@ function WorkspaceSwitcher({
 }
 
 /**
+ * Settings, at the foot of the sidebar as a full nav row (the mockup's
+ * footer rows: 34 px, 20 px icon). It lights while a Settings page is open
+ * -- no group row lights there, so it is still the only lit row.
+ */
+function SettingsRow({ current, rail }: { current: string; rail: boolean }) {
+  const active = sectionOf(current)?.id === "settings";
+  return (
+    <ul className="nav-group-items">
+      <NavRow
+        item={{ to: "/settings", label: "Settings", icon: SettingsIcon }}
+        section="settings"
+        active={active}
+        count={undefined}
+        rail={rail}
+      />
+    </ul>
+  );
+}
+
+/**
  * The footer's version link ("What changed") and the Status link, as before
  * S1; the person's row is gone -- the avatar is in the top bar now.
  */
@@ -823,7 +838,7 @@ function PostureCard({
     | undefined;
   rail: boolean;
 }) {
-  const r = 18;
+  const r = 16;
   const c = 2 * Math.PI * r;
   const filled = posture ? c * (posture.percent / 100) : 0;
   const postureText = posture
@@ -838,6 +853,12 @@ function PostureCard({
     >
       <span className="posture-ring" aria-hidden="true">
         <svg width="40" height="40" viewBox="0 0 40 40">
+          <defs>
+            <linearGradient id="sidebar-posture-gradient" x1="0" x2="1">
+              <stop offset="0" stopColor="var(--hero-a)" />
+              <stop offset="1" stopColor="var(--hero-b)" />
+            </linearGradient>
+          </defs>
           <circle className="posture-ring-bg" cx="20" cy="20" r={r} />
           <circle
             className="posture-ring-fg"
@@ -921,13 +942,8 @@ function NavSheet({
           />
           <div className="sidebar-footer">
             <PostureCard posture={posture} rail={false} />
+            <SettingsRow current={current} rail={false} />
             <VersionRow />
-            <div className="sidebar-footer-row">
-              <Link className="sidebar-footer-link" to="/settings">
-                <SettingsIcon size={12} strokeWidth={2.25} aria-hidden="true" />
-                Settings
-              </Link>
-            </div>
             <button
               type="button"
               className={cn(

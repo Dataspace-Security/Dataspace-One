@@ -132,4 +132,20 @@ describe("StatBand sizing", () => {
     expect(lastCellSpan(7)).toBe("col-span-2 lg:col-span-2");
     expect(lastCellSpan(8)).toBe("lg:col-span-1");
   });
+
+  it("shows a cell's note line only when the cell provides one", () => {
+    render(
+      <MemoryRouter>
+        <StatBand
+          cells={[
+            { key: "a", icon: <BarChart3 />, value: 4, label: "Open", note: "2 since yesterday" },
+            { key: "b", icon: <BarChart3 />, value: 1, label: "Past SLA" },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    const notes = document.querySelectorAll('[data-slot="stat-note"]');
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.textContent).toBe("2 since yesterday");
+  });
 });
