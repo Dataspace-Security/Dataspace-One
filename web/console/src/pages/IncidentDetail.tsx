@@ -5,6 +5,7 @@ import {
   CircleCheck,
   CloudUpload,
   FileText,
+  Info,
   Monitor,
   User,
   UserRoundPen,
@@ -248,7 +249,7 @@ function Detail({
         aria-label="Incident summary"
         className={cn(
           CARD,
-          "relative flex flex-col gap-[18px] overflow-hidden rounded-[14px] p-6 sm:flex-row sm:items-center",
+          "relative flex flex-col gap-[18px] overflow-hidden px-7 py-6 sm:flex-row sm:items-center",
           "bg-[radial-gradient(600px_220px_at_100%_0%,color-mix(in_srgb,var(--primary)_9%,transparent),transparent_70%)]",
         )}
       >
@@ -288,7 +289,10 @@ function Detail({
                 tone="danger"
                 title={`Past its SLA: it was due ${absoluteTime(incident.sla_due_at)}`}
               >
-                Overdue · due {relativeTime(incident.sla_due_at)}
+                SLA overdue
+                {/^\d+[smhd] ago$/.test(relativeTime(incident.sla_due_at))
+                  ? ` ${relativeTime(incident.sla_due_at).replace(/ ago$/, "")}`
+                  : ""}
               </StatusChip>
             ) : incident.status !== "resolved" && incident.sla_due_at ? (
               <StatusChip
@@ -418,41 +422,51 @@ function Detail({
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-4">
           <section className={cn(CARD, "p-5")} aria-labelledby="incident-what">
-            <h2
-              id="incident-what"
-              className="m-0 text-base font-semibold text-foreground"
-            >
-              What happened
-            </h2>
-            <p className="mt-1 mb-4 text-[13px] text-foreground-secondary">
-              Timeline · {incident.event_count} policy events. Only the events
-              this incident&apos;s policy matched. Nothing else the person did
-              is recorded here.
-            </p>
+            <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2
+                id="incident-what"
+                className="m-0 grow text-[15px] font-semibold text-foreground"
+              >
+                What happened
+              </h2>
+              <span className="inline-flex items-center gap-1.5 text-[13px] text-foreground-secondary">
+                Timeline · {incident.event_count} policy events
+                <InfoTooltip text="Only the events this incident's policy matched. Nothing else the person did is recorded here.">
+                  <button
+                    type="button"
+                    aria-label="What the timeline holds"
+                    className="inline-flex items-center text-muted-foreground hover:text-foreground"
+                  >
+                    <Info size={14} aria-hidden="true" />
+                  </button>
+                </InfoTooltip>
+              </span>
+            </div>
             <IncidentTimeline
               incident={incident}
               session={session}
               events={events}
             />
-          </section>
-          <section
-            id="incident-ownership"
-            tabIndex={-1}
-            className={cn(CARD, "p-5 outline-none")}
-            aria-labelledby="incident-ownership-title"
-          >
-            <h2
-              id="incident-ownership-title"
-              className="m-0 text-base font-semibold text-foreground"
+            <div
+              id="incident-ownership"
+              tabIndex={-1}
+              className="mt-4 border-t border-border pt-3 outline-none"
+              role="region"
+              aria-labelledby="incident-ownership-title"
             >
-              Owner and notes
-            </h2>
-            <TriagePanel
-              incident={incident}
-              session={session}
-              canTriage={canTriage}
-              onChanged={onChanged}
-            />
+              <h3
+                id="incident-ownership-title"
+                className="sr-only"
+              >
+                Owner and notes
+              </h3>
+              <TriagePanel
+                incident={incident}
+                session={session}
+                canTriage={canTriage}
+                onChanged={onChanged}
+              />
+            </div>
           </section>
         </div>
 
@@ -466,7 +480,7 @@ function Detail({
           >
             <h2
               id="incident-next-title"
-              className="m-0 text-base font-semibold text-foreground"
+              className="m-0 text-[15px] font-semibold text-foreground"
             >
               Next steps
             </h2>
@@ -484,12 +498,14 @@ function Detail({
               onResolve={onResolve}
               onChanged={onChanged}
               onTrusted={() => {}}
+              stacked
             />
           </section>
+          <RelatedCard incident={incident} all={all} />
           <section className={cn(CARD, "p-5")} aria-labelledby="incident-tags">
             <h2
               id="incident-tags"
-              className="m-0 mb-3 text-base font-semibold text-foreground"
+              className="m-0 mb-3 text-[15px] font-semibold text-foreground"
             >
               Tags
             </h2>
@@ -505,7 +521,6 @@ function Detail({
               resolved={incident.status === "resolved"}
             />
           </div>
-          <RelatedCard incident={incident} all={all} />
         </div>
       </div>
     </div>
@@ -598,7 +613,7 @@ function WhyCard({
   const sum = factors.reduce((t, f) => t + f.points, 0);
   return (
     <section className={cn(CARD, "p-5")} aria-labelledby="incident-why">
-      <h2 id="incident-why" className="m-0 text-base font-semibold text-foreground">
+      <h2 id="incident-why" className="m-0 text-[15px] font-semibold text-foreground">
         Why {incident.risk_score}
       </h2>
       <p className="mt-1 mb-3 text-[13px] text-foreground-secondary">
@@ -666,7 +681,7 @@ function RelatedCard({ incident, all }: { incident: Incident; all: Incident[] })
     <section className={cn(CARD, "p-5")} aria-labelledby="incident-related">
       <h2
         id="incident-related"
-        className="m-0 mb-2 text-base font-semibold text-foreground"
+        className="m-0 mb-2 text-[15px] font-semibold text-foreground"
       >
         Related
       </h2>

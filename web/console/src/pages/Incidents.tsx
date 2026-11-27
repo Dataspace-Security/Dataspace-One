@@ -724,7 +724,7 @@ function IncidentRow({
  *  "2d"); empty when the deadline is too far off for a short form. */
 function slaSpan(iso: string | null | undefined): string {
   const m = /^(?:in )?(\d+[smhd])(?: ago)?$/.exec(relativeTime(iso));
-  return m ? m[1] : "";
+  return m?.[1] ?? "";
 }
 
 /**
