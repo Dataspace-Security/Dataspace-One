@@ -1,12 +1,15 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Calendar,
   ChevronDown,
   CircleCheck,
+  ChevronRight,
   CirclePlus,
+  Copy,
+  Download,
+  FileText,
   History,
-  RefreshCw,
   Search,
   ServerCog,
   ShieldCheck,
@@ -22,6 +25,8 @@ import {
   type SessionInfo,
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
+import { saveText } from "../lib/reportPacks";
+import { BandIcon } from "./bandIcon";
 import { useAsync } from "../lib/useAsync";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -104,32 +109,52 @@ export function Audit({
     setExtraPages([]);
     setMoreError(undefined);
   }, [key]);
+  const exportRows = [...(log.data?.entries ?? []), ...extraPages];
 
   const header = (withActions: boolean) => (
     <PageHeader
       title="Audit log"
       description={
         withActions
-          ? "Every administrative action, hash-chained in the order it happened. Append-only: the application role cannot update or delete a row."
+          ? "Every admin action, in order. Entries are chained by hash, so an edited or deleted entry breaks the chain."
           : undefined
       }
       actions={
         withActions ? (
-          <InfoTooltip text="Reads the entries again and re-runs the hash-chain check, so the count it verified matches the list.">
-            <Button
-              intent="refresh"
-              onClick={() => {
-                // Both, not just the list: the chain statement names how many
-                // entries it verified, and one left behind the list reads as
-                // "20 verified" beside 23 rows.
-                log.reload();
-                chain.reload();
-              }}
-            >
-              <RefreshCw aria-hidden="true" />
-              Refresh
-            </Button>
-          </InfoTooltip>
+          // One row that never wraps, as in the mockup.
+          <div className="flex shrink-0 items-center gap-2">
+            <InfoTooltip text="Re-runs the hash-chain check and reads the entries again, so the count it verified matches the list.">
+              <Button
+                variant="outline"
+                intent="refresh"
+                className="px-3.5"
+                onClick={() => {
+                  // Both, not just the chain: the chain statement names how
+                  // many entries it verified, and one left behind the list
+                  // reads as "20 verified" beside 23 rows.
+                  log.reload();
+                  chain.reload();
+                }}
+              >
+                <ShieldCheck aria-hidden="true" />
+                Verify chain
+              </Button>
+            </InfoTooltip>
+            <InfoTooltip text="Downloads the entries loaded on this page as CSV, with each entry's hash so the copy can be checked later.">
+              <Button
+                variant="outline"
+                intent="export"
+                className="px-3.5"
+                disabled={exportRows.length === 0}
+                onClick={() =>
+                  saveText("audit-log.csv", auditCsv(exportRows), "text/csv")
+                }
+              >
+                <Download aria-hidden="true" />
+                Export CSV
+              </Button>
+            </InfoTooltip>
+          </div>
         ) : null
       }
     />
@@ -179,8 +204,7 @@ export function Audit({
   const cells: StatCell[] = [
     {
       key: "entries",
-      icon: <History aria-hidden="true" />,
-      tileTone: "sky",
+      icon: <BandIcon icon={History} tone="teal" />,
       valueLabel: `${rows.length.toLocaleString()}${more ? "+" : ""}`,
       label: `entries loaded · ${windowLabel.toLowerCase()}`,
       hint: more
@@ -189,16 +213,14 @@ export function Audit({
     },
     {
       key: "actors",
-      icon: <Users aria-hidden="true" />,
-      tileTone: "indigo",
+      icon: <BandIcon icon={Users} tone="indigo" />,
       value: actors,
       label: actors === 1 ? "person or job" : "people and jobs",
       hint: "Distinct actors among the entries loaded; a scheduled job such as the retention sweep counts as one.",
     },
     {
       key: "actions",
-      icon: <Tags aria-hidden="true" />,
-      tileTone: "orange",
+      icon: <BandIcon icon={Tags} tone="warn" />,
       value: actionKinds,
       label: actionKinds === 1 ? "kind of action" : "kinds of action",
       hint: "Distinct action names among the entries loaded.",
@@ -213,8 +235,11 @@ export function Audit({
         <StatBand cells={cells} loading={firstLoad} />
       </motion.div>
 
-      <ChainState state={chain.data} error={chain.error} />
-
+      {/* A problem with the chain is said before any entry is read; the
+          quiet "verified" sentence sits under the table instead. */}
+      {chain.error || (chain.data && !chain.data.verified) ? (
+        <ChainState state={chain.data} error={chain.error} />
+      ) : null}
       {log.error ? (
         <motion.div
           variants={StaggerChildVariants}
@@ -263,12 +288,36 @@ export function Audit({
               ))}
             </SelectFacet>
 
+            {filters.target_type ? (
+              <span
+                data-facet="target"
+                data-applied
+                className="inline-flex h-[34px] max-w-full items-center gap-1.5 rounded-md border border-[color-mix(in_srgb,var(--primary)_55%,var(--input))] bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))] pl-2.5 pr-1 text-[13px]"
+              >
+                <CirclePlus aria-hidden="true" className="size-3.5 text-primary" />
+                <span className="font-medium text-foreground">Target</span>
+                <span className="max-w-[260px] truncate rounded-[6px] bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] px-1.5 py-0.5 text-[12px] text-foreground">
+                  {filters.target_type}
+                  {filters.target_id ? ` · ${filters.target_id}` : ""}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Remove the target filter"
+                  className="rounded p-0.5 text-foreground-secondary hover:text-foreground"
+                  onClick={() =>
+                    setFilters((f) => ({ ...f, target_type: undefined, target_id: undefined }))
+                  }
+                >
+                  <X aria-hidden="true" className="size-3" />
+                </button>
+              </span>
+            ) : null}
             {filtered || filters.actor ? (
               <InfoTooltip text="Clears the action and who filters and shows all time.">
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="text-foreground-secondary"
+                  className="h-[30px] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] px-2.5 text-[13px] font-medium text-link hover:bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] hover:text-link"
                   onClick={() => {
                     setFilters({});
                     setWindowHours(0);
@@ -282,7 +331,7 @@ export function Audit({
 
             <span className="ml-auto" aria-hidden="true" />
 
-            <label className="relative inline-flex h-[30px] items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground focus-within:ring-2 focus-within:ring-ring">
+            <label className="relative inline-flex h-[22px] items-center gap-1.5 rounded-[7px] border border-border px-2 text-xs font-medium text-foreground-secondary focus-within:ring-2 focus-within:ring-ring">
               <Calendar aria-hidden="true" className="size-3.5 text-muted-foreground" />
               <span>{windowLabel}</span>
               <ChevronDown aria-hidden="true" className="size-3.5 text-muted-foreground" />
@@ -320,12 +369,18 @@ export function Audit({
                 }
               />
             ) : (
-              <AuditTable rows={rows} />
+              <AuditTable
+                rows={rows}
+                chain={chain.data}
+                onTarget={(target_type, target_id) =>
+                  setFilters((f) => ({ ...f, target_type, target_id }))
+                }
+              />
             )}
           </div>
 
           {!firstLoad ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-[13px] text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-0.5 text-[13px] text-muted-foreground">
               <span>
                 Showing {rows.length.toLocaleString()}
                 {more ? "+" : ""} {rows.length === 1 ? "entry" : "entries"} ·{" "}
@@ -346,6 +401,9 @@ export function Audit({
               ) : null}
             </div>
           ) : null}
+          {!chain.error && chain.data?.verified ? (
+            <ChainState state={chain.data} />
+          ) : null}
         </motion.div>
       )}
     </motion.div>
@@ -362,8 +420,7 @@ function chainCell(
   if (error) {
     return {
       key: "chain",
-      icon: <AlertTriangle aria-hidden="true" />,
-      tileTone: "orange",
+      icon: <BandIcon icon={AlertTriangle} tone="danger" />,
       valueLabel: "Not checked",
       label: "the chain check failed",
       hint: `Could not verify: ${error}`,
@@ -372,8 +429,7 @@ function chainCell(
   if (!state) {
     return {
       key: "chain",
-      icon: <ShieldCheck aria-hidden="true" />,
-      tileTone: "sky",
+      icon: <BandIcon icon={ShieldCheck} tone="info" />,
       valueLabel: "Checking…",
       label: "hash chain",
     };
@@ -381,8 +437,7 @@ function chainCell(
   if (!state.verified) {
     return {
       key: "chain",
-      icon: <AlertTriangle aria-hidden="true" />,
-      tileTone: "orange",
+      icon: <BandIcon icon={AlertTriangle} tone="danger" />,
       valueLabel: "Broken",
       label: `after ${entries}`,
       hint: "The hash chain does not verify; see the notice below the summary.",
@@ -391,8 +446,7 @@ function chainCell(
   if (n === 0) {
     return {
       key: "chain",
-      icon: <ShieldCheck aria-hidden="true" />,
-      tileTone: "sky",
+      icon: <BandIcon icon={ShieldCheck} tone="info" />,
       valueLabel: "Nothing yet",
       label: "no chain to verify",
       hint: "Nothing has been recorded yet, so there is no chain to verify.",
@@ -400,11 +454,10 @@ function chainCell(
   }
   return {
     key: "chain",
-    icon: <CircleCheck aria-hidden="true" />,
-    tileTone: "emerald",
+    icon: <BandIcon icon={CircleCheck} tone="ok" />,
     valueLabel: "Verified",
     label: `${entries} checked`,
-    hint: `Hash chain verified — ${entries}, each one covering the hash of the one before it.`,
+    hint: `Hash chain verified — ${entries}, each one covering the hash of the one before it. The log is append-only: the application role cannot update or delete a row.`,
   };
 }
 
@@ -434,12 +487,12 @@ function SelectFacet({
       className={cn(
         "relative inline-flex h-[34px] max-w-full items-center gap-1.5 rounded-md border px-2.5 text-[13px] focus-within:ring-2 focus-within:ring-ring",
         applied
-          ? "border-primary bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]"
+          ? "border-[color-mix(in_srgb,var(--primary)_55%,var(--input))] bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))]"
           : "border-dashed border-input bg-card hover:bg-muted/40",
       )}
     >
-      <CirclePlus aria-hidden="true" className="size-3.5 text-muted-foreground" />
-      <span className={cn("font-medium", applied ? "text-foreground" : "text-foreground-secondary")}>
+      <CirclePlus aria-hidden="true" className={cn("size-3.5", applied ? "text-primary" : "text-muted-foreground")} />
+      <span className="font-medium text-foreground">
         {label}
       </span>
       {applied ? (
@@ -545,10 +598,30 @@ function Actor({ actor }: { actor?: string }) {
 }
 
 const TH =
-  "h-[42px] px-3 text-left align-middle font-sans text-xs font-semibold tracking-normal normal-case text-foreground-secondary";
+  "h-[42px] px-3 text-left align-middle font-sans text-xs font-medium tracking-normal normal-case text-muted-foreground";
 
-/** Every loaded entry, newest first, grouped under a row per day. */
-function AuditTable({ rows }: { rows: AuditEntry[] }) {
+type ChainCheck = { verified: boolean; rows_checked: number; detail?: string };
+
+/** Every loaded entry, newest first, grouped under a row per day. A row
+ *  opens to the entry itself: its detail as recorded, its place in the
+ *  chain and its hash, with Copy JSON and All for this target. */
+function AuditTable({
+  rows,
+  chain,
+  onTarget,
+}: {
+  rows: AuditEntry[];
+  chain?: ChainCheck;
+  onTarget: (type: string, id?: string) => void;
+}) {
+  const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
+  const toggle = (seq: number) =>
+    setOpen((o) => {
+      const n = new Set(o);
+      if (n.has(seq)) n.delete(seq);
+      else n.add(seq);
+      return n;
+    });
   const phone = useMediaQuery("(max-width: 767.98px)");
   const groups: { day: string; entries: AuditEntry[] }[] = [];
   for (const e of rows) {
@@ -586,7 +659,7 @@ function AuditTable({ rows }: { rows: AuditEntry[] }) {
                     <span title={absoluteTime(e.occurred_at)}>
                       {relativeTime(e.occurred_at)}
                     </span>{" "}
-                    · <Target entry={e} />
+                    · <Target entry={e} inline />
                   </div>
                   {describeDetail(e.detail) ? (
                     <div className="text-[12.5px] [overflow-wrap:anywhere] text-muted-foreground">
@@ -604,14 +677,26 @@ function AuditTable({ rows }: { rows: AuditEntry[] }) {
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[860px] border-collapse text-sm">
+      <table className="w-full min-w-[960px] border-collapse text-sm">
         <thead>
           <tr className="bg-head">
-            <th scope="col" className={cn(TH, "w-16 pl-4")}>#</th>
-            <th scope="col" className={cn(TH, "w-28")}>When</th>
-            <th scope="col" className={TH}>Who</th>
-            <th scope="col" className={TH}>Action and detail</th>
-            <th scope="col" className={cn(TH, "pr-4")}>Target</th>
+            <th scope="col" className={cn(TH, "w-[38px]")}>
+              <span className="sr-only">Open</span>
+            </th>
+            <th scope="col" className={cn(TH, "w-[82px]")}>Time</th>
+            <th scope="col" className={cn(TH, "w-[174px]")}>Actor</th>
+            <th scope="col" className={TH}>Action</th>
+            <th scope="col" className={cn(TH, "w-[150px] min-[1500px]:w-[201px]")}>Target</th>
+            <th scope="col" className={cn(TH, "w-[116px]")}>
+              <InfoTooltip text="Audit entries do not record the address an action came from.">
+                <span tabIndex={0} className="cursor-help">IP address</span>
+              </InfoTooltip>
+            </th>
+            <th scope="col" className={cn(TH, "w-[111px]")}>
+              <InfoTooltip text="An entry records an action that was taken; no separate result is stored with it.">
+                <span tabIndex={0} className="cursor-help">Result</span>
+              </InfoTooltip>
+            </th>
           </tr>
         </thead>
         {groups.map((g) => (
@@ -619,47 +704,87 @@ function AuditTable({ rows }: { rows: AuditEntry[] }) {
             <tr>
               <th
                 scope="colgroup"
-                colSpan={5}
-                className="h-[34px] border-y border-border bg-head px-4 text-left font-sans text-xs font-semibold tracking-normal normal-case text-foreground-secondary"
+                colSpan={7}
+                className="h-[34px] border-y border-border bg-head px-3 text-left font-sans text-xs font-semibold tracking-normal normal-case text-foreground-secondary"
               >
                 {g.day}
               </th>
             </tr>
-            {g.entries.map((e) => (
-              <tr
-                key={e.seq}
-                className="h-[54px] border-b border-border/60 transition-colors last:border-0 hover:bg-muted/60"
-              >
-                <td
-                  className="px-3 pl-4 font-mono text-[12px] tabular-nums text-muted-foreground"
-                  title={`row hash ${e.row_hash}`}
-                >
-                  {e.seq}
-                </td>
-                <td
-                  className="whitespace-nowrap px-3 text-[13px] tabular-nums text-foreground"
-                  title={`${absoluteTime(e.occurred_at)} · ${relativeTime(e.occurred_at)}`}
-                >
-                  {clockTime(e.occurred_at)}
-                </td>
-                <td className="w-[210px] max-w-[240px] px-3">
-                  <Actor actor={e.actor} />
-                </td>
-                <td className="px-3 py-2">
-                  <div className="text-[13.5px] font-medium text-foreground">
-                    {e.action}
-                  </div>
-                  {describeDetail(e.detail) ? (
-                    <div className="mt-0.5 text-[12.5px] [overflow-wrap:anywhere] text-muted-foreground">
-                      {describeDetail(e.detail)}
-                    </div>
+            {g.entries.map((e) => {
+              const isOpen = open.has(e.seq);
+              const detail = describeDetail(e.detail);
+              return (
+                <Fragment key={e.seq}>
+                  <tr
+                    data-open={isOpen || undefined}
+                    onClick={() => toggle(e.seq)}
+                    className={cn(
+                      "h-[54px] cursor-pointer border-b border-border/60 transition-colors last:border-0",
+                      isOpen
+                        ? "bg-[color-mix(in_srgb,var(--primary)_9%,var(--card))] [&>td:first-child]:shadow-[inset_3px_0_0_0_var(--primary)]"
+                        : "hover:bg-muted/60",
+                    )}
+                  >
+                    <td className="px-3">
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        aria-label={`${isOpen ? "Hide" : "Show"} entry #${e.seq}`}
+                        title={`row hash ${e.row_hash}`}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          toggle(e.seq);
+                        }}
+                        className="grid size-5 place-items-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        <ChevronRight
+                          aria-hidden="true"
+                          className={cn(
+                            "size-4 transition-transform duration-150",
+                            isOpen ? "rotate-90 text-primary" : "text-muted-foreground",
+                          )}
+                        />
+                      </button>
+                    </td>
+                    <td
+                      className="whitespace-nowrap px-3 text-[13px] tabular-nums text-foreground"
+                      title={`${absoluteTime(e.occurred_at)} · ${relativeTime(e.occurred_at)}`}
+                    >
+                      {clockTime(e.occurred_at)}
+                    </td>
+                    <td className="max-w-[174px] px-3">
+                      <Actor actor={e.actor} />
+                    </td>
+                    <td className="max-w-0 px-3">
+                      <div className="truncate text-sm text-foreground">{e.action}</div>
+                      {detail ? (
+                        <div
+                          className="mt-px truncate text-xs text-muted-foreground"
+                          title={detail}
+                        >
+                          {detail}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="px-3 text-[13px] text-foreground-secondary">
+                      <Target entry={e} />
+                    </td>
+                    <td className="whitespace-nowrap px-3 font-mono text-xs text-foreground-secondary">
+                      —
+                    </td>
+                    <td className="px-3 text-foreground-secondary">—</td>
+                  </tr>
+                  {isOpen ? (
+                    <tr className="border-b border-border/60 bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))] last:border-0">
+                      <td className="shadow-[inset_3px_0_0_0_var(--primary)]" />
+                      <td colSpan={6} className="px-3 pt-3.5 pb-4">
+                        <EntryDetail entry={e} chain={chain} onTarget={onTarget} />
+                      </td>
+                    </tr>
                   ) : null}
-                </td>
-                <td className="w-[220px] max-w-[220px] px-3 pr-4 text-[13px] text-foreground-secondary">
-                  <Target entry={e} block />
-                </td>
-              </tr>
-            ))}
+                </Fragment>
+              );
+            })}
           </tbody>
         ))}
       </table>
@@ -667,27 +792,138 @@ function AuditTable({ rows }: { rows: AuditEntry[] }) {
   );
 }
 
-function Target({ entry: e, block }: { entry: AuditEntry; block?: boolean }) {
-  if (!e.target_type) return <>—</>;
+/** The open row: the entry's detail as recorded, numbered line by line,
+ *  beside its place in the chain. */
+function EntryDetail({
+  entry: e,
+  chain,
+  onTarget,
+}: {
+  entry: AuditEntry;
+  chain?: ChainCheck;
+  onTarget: (type: string, id?: string) => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const lines = e.detail ? JSON.stringify(e.detail, null, 2).split("\n") : [];
+  const hash = e.row_hash
+    ? `sha256:${e.row_hash.slice(0, 4)}…${e.row_hash.slice(-4)}`
+    : "—";
+  // "Links to" only when the live check passed over this entry: a broken
+  // or unchecked chain makes no such claim.
+  const linked = chain?.verified && e.seq <= chain.rows_checked;
   return (
-    <>
-      {e.target_type}
-      {e.target_id ? (
-        block ? (
-          <div
-            className="truncate font-mono text-[11.5px] text-muted-foreground"
-            title={e.target_id}
-          >
-            {e.target_id}
-          </div>
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_280px] min-[1500px]:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
+      <div className="overflow-hidden rounded-[10px] border border-border bg-card">
+        <div className="flex items-center gap-2.5 border-b border-border bg-head px-3 py-2 text-[12.5px] text-foreground-secondary">
+          <FileText aria-hidden="true" className="size-3.5" />
+          <b className="font-semibold text-foreground">Detail</b>
+          <span className="ml-auto text-muted-foreground">As recorded with the entry</span>
+        </div>
+        {lines.length > 0 ? (
+          <pre className="m-0 overflow-x-auto py-1.5 font-mono text-[12.5px] leading-[1.65] text-foreground-secondary">
+            {lines.map((l, i) => (
+              <span key={i} className="grid grid-cols-[36px_18px_minmax(0,1fr)] pr-3 whitespace-pre">
+                <span className="select-none pr-2 text-right text-muted-foreground opacity-80">
+                  {i + 1}
+                </span>
+                <span aria-hidden="true" />
+                <span>{l}</span>
+              </span>
+            ))}
+          </pre>
         ) : (
-          <span className="font-mono text-[11.5px]" title={e.target_id}>
-            {" "}
-            {e.target_id}
-          </span>
-        )
-      ) : null}
-    </>
+          <p className="px-3 py-2.5 text-[12.5px] text-muted-foreground">
+            No detail was recorded with this entry.
+          </p>
+        )}
+      </div>
+      <div className="rounded-[10px] border border-border bg-card px-3.5 py-3">
+        <dl className="m-0 grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-[7px] text-[12.5px]">
+          <dt className="text-muted-foreground">Entry</dt>
+          <dd className="m-0 truncate font-mono text-xs text-foreground-secondary">#{e.seq}</dd>
+          <dt className="text-muted-foreground">Hash</dt>
+          <dd className="m-0 truncate font-mono text-xs text-foreground-secondary" title={e.row_hash}>
+            {hash}
+          </dd>
+          <dt className="text-muted-foreground">Chain</dt>
+          <dd className="m-0 truncate">
+            {linked ? (
+              <span className="inline-flex items-center gap-[5px] font-medium text-tone-success-fg">
+                <CircleCheck aria-hidden="true" className="size-3.5" />
+                {e.seq > 1 ? `Links to #${e.seq - 1}` : "First entry"}
+              </span>
+            ) : (
+              <span className="text-foreground-secondary">Not verified</span>
+            )}
+          </dd>
+          <dt className="text-muted-foreground">When</dt>
+          <dd className="m-0 truncate text-foreground">{absoluteTime(e.occurred_at)}</dd>
+          <dt className="text-muted-foreground">Target</dt>
+          <dd className="m-0 truncate text-foreground" title={e.target_id}>
+            {e.target_type ? `${e.target_type}${e.target_id ? ` · ${e.target_id}` : ""}` : "—"}
+          </dd>
+        </dl>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <InfoTooltip text="Copies this entry as JSON, including its hash.">
+            <Button
+              variant="outline"
+              intent="share"
+              size="sm"
+              className="h-[30px] px-2.5 text-[13px]"
+              onClick={() => {
+                void navigator.clipboard
+                  ?.writeText(JSON.stringify(e, null, 2))
+                  .then(() => setCopied(true));
+              }}
+            >
+              <Copy aria-hidden="true" />
+              {copied ? "Copied" : "Copy JSON"}
+            </Button>
+          </InfoTooltip>
+          {e.target_type ? (
+            <InfoTooltip text="Shows every entry about this target.">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-[30px] bg-[color-mix(in_srgb,var(--primary)_9%,transparent)] px-2.5 text-[13px] font-medium text-link hover:bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] hover:text-link"
+                onClick={() => onTarget(e.target_type!, e.target_id)}
+              >
+                All for this target
+              </Button>
+            </InfoTooltip>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The loaded entries as CSV: one row each, the detail as JSON, the hash
+ *  last. A cell that a spreadsheet would read as a formula is quoted with a
+ *  leading apostrophe. */
+export function auditCsv(rows: readonly AuditEntry[]): string {
+  const cell = (v: unknown) => {
+    let t = v == null ? "" : typeof v === "string" ? v : JSON.stringify(v);
+    if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+    return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const head = ["seq", "occurred_at", "actor", "action", "target_type", "target_id", "detail", "row_hash"];
+  const body = rows.map((e) =>
+    [e.seq, e.occurred_at, e.actor ?? "", e.action, e.target_type ?? "", e.target_id ?? "", e.detail ?? "", e.row_hash]
+      .map(cell)
+      .join(","),
+  );
+  return [head.join(","), ...body].join("\n") + "\n";
+}
+
+function Target({ entry: e, inline }: { entry: AuditEntry; inline?: boolean }) {
+  if (!e.target_type) return <>—</>;
+  const text = e.target_id ? `${e.target_type} · ${e.target_id}` : e.target_type;
+  if (inline) return <span title={e.target_id ?? text}>{text}</span>;
+  return (
+    <span className="block max-w-[150px] truncate min-[1500px]:max-w-[200px]" title={e.target_id ?? text}>
+      {text}
+    </span>
   );
 }
 

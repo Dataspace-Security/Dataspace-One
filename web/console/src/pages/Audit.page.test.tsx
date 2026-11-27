@@ -24,7 +24,7 @@ vi.mock("../lib/api", async () => {
 });
 
 import { api, type AuditEntry } from "../lib/api";
-import { Audit } from "./Audit";
+import { Audit, auditCsv } from "./Audit";
 
 const m = vi.mocked(api);
 
@@ -66,7 +66,8 @@ describe("Audit log", () => {
     expect(
       screen.getByText(/Reading the audit log requires an admin or auditor role/),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Refresh/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Verify chain/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Export CSV/ })).toBeNull();
   });
 
   it("opens on the last 7 days, shows every entry with its detail and the chain statement", async () => {
@@ -143,12 +144,12 @@ describe("Audit log", () => {
     ).toBeTruthy();
   });
 
-  it("Refresh re-reads both the list and the chain", async () => {
+  it("Verify chain re-reads both the list and the chain", async () => {
     m.auditLog.mockResolvedValue({ entries: [entry(1)], nextBefore: undefined });
     m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 1 });
     page();
     await screen.findByText("enabled=true, version=1");
-    fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Verify chain/ }));
     await waitFor(() => {
       expect(m.auditLog).toHaveBeenCalledTimes(2);
       expect(m.verifyAudit).toHaveBeenCalledTimes(2);
@@ -160,5 +161,34 @@ describe("Audit log", () => {
     m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 0 });
     page();
     expect(await screen.findByText("audit store down")).toBeTruthy();
+  });
+
+  it("opens a row to its entry, and All for this target filters by it", async () => {
+    m.auditLog.mockResolvedValue({ entries: [entry(2), entry(1)], nextBefore: undefined });
+    m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 2 });
+    page();
+    await screen.findByText("enabled=true, version=2");
+    fireEvent.click(screen.getByRole("button", { name: "Show entry #2" }));
+    expect(screen.getByText("#2")).toBeTruthy();
+    expect(screen.getByText("Links to #1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "All for this target" }));
+    await waitFor(() => {
+      const q = m.auditLog.mock.calls.at(-1)![0]!;
+      expect(q.target_type).toBe("policy");
+      expect(q.target_id).toBe("p-2");
+    });
+  });
+});
+
+describe("auditCsv", () => {
+  it("writes one row per entry with its hash, quoting what needs it", () => {
+    const csv = auditCsv([
+      entry(3, { actor: undefined, detail: { note: "a, b" } }),
+      entry(4, { action: "=HYPERLINK(1)" }),
+    ]);
+    const lines = csv.trim().split("\n");
+    expect(lines[0]).toBe("seq,occurred_at,actor,action,target_type,target_id,detail,row_hash");
+    expect(lines[1]).toContain(',"{""note"":""a, b""}",hash-3');
+    expect(lines[2]).toContain(",'=HYPERLINK(1),");
   });
 });
