@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 // The sign-in forms are the owner's: the server refuses an admin's OIDC or
@@ -77,5 +77,27 @@ describe("sign-in settings are the owner's", () => {
     expect(screen.getByLabelText("Issuer URL")).toBeTruthy();
     expect(screen.getByText("SAML card")).toBeTruthy();
     expect(screen.queryByText("Only the workspace owner can change sign-in.")).toBeNull();
+  });
+});
+
+describe("the SSO provider presets", () => {
+  const issuer = () => screen.getByLabelText("Issuer URL") as HTMLInputElement;
+
+  it("generic OIDC clears the issuer the previous preset filled in", async () => {
+    renderAs("owner");
+    await waitFor(() => expect(issuer().value).toBe("https://login.example.com"));
+    fireEvent.click(screen.getByRole("button", { name: /Google Workspace/ }));
+    expect(issuer().value).toBe("https://accounts.google.com");
+    fireEvent.click(screen.getByRole("button", { name: /Other \/ generic OIDC/ }));
+    expect(issuer().value).toBe("");
+  });
+
+  it("generic OIDC keeps an issuer the owner typed", async () => {
+    renderAs("owner");
+    await waitFor(() => expect(issuer().value).toBe("https://login.example.com"));
+    fireEvent.click(screen.getByRole("button", { name: /Okta/ }));
+    fireEvent.change(issuer(), { target: { value: "https://acme.okta.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /Other \/ generic OIDC/ }));
+    expect(issuer().value).toBe("https://acme.okta.com");
   });
 });
