@@ -1,6 +1,7 @@
 import {
   Fragment,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -76,13 +77,30 @@ export function RowMenu<Id extends string>({
       ? Math.min(window.innerHeight, tabs.top)
       : window.innerHeight;
     const below = rect.bottom + 4 + estimated <= floor;
+    // Right-aligned to the trigger, as in a table's last column. On a card
+    // the ⋯ can sit at the left, where that would run off the screen: then
+    // the menu opens from the trigger's left edge instead, kept 8 px inside
+    // the viewport either way. The width is the menu's own once drawn.
+    const vw = window.innerWidth;
+    const width = menu.current?.offsetWidth ?? 0;
+    const right = Math.max(8, vw - rect.right);
+    const horizontal =
+      vw - right - width >= 8
+        ? { right }
+        : { left: Math.max(8, Math.min(rect.left, vw - width - 8)) };
     setPlace({
       ...(below
         ? { top: rect.bottom + 4 }
         : { bottom: window.innerHeight - rect.top + 4 }),
-      right: Math.max(8, window.innerWidth - rect.right),
+      ...horizontal,
     });
   };
+
+  // Placed again once the menu is drawn and has a width, before it paints.
+  useLayoutEffect(() => {
+    if (open) place_();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const toggle = () => {
     if (open) {
