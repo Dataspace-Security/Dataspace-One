@@ -525,7 +525,6 @@ export function Dashboard({
         ) : null}
         <WhatFleetCanBlock
           capability={enforcement.data}
-          monitorOnly={monitorOnly}
           loading={enforcement.loading && !enforcement.data}
           error={enforcement.error}
         />
@@ -1538,12 +1537,10 @@ function PatchPosture({
 
 function WhatFleetCanBlock({
   capability,
-  monitorOnly,
   loading,
   error,
 }: {
   capability?: EnforcementCapability;
-  monitorOnly: boolean;
   loading: boolean;
   error?: string;
 }) {
@@ -1566,19 +1563,37 @@ function WhatFleetCanBlock({
       </div>
     );
   if (!capability) return null;
+  // Blocking and silent are both counts of devices set to Enforce (store
+  // EnforcementState); a device in Monitor only records whatever its OS can
+  // do, and one set to Enforce that has not reported its driver yet is
+  // neither.
+  const enforce = capability.in_enforce;
   const blocking = capability.blocking;
   const silent = capability.silent;
-  const total = blocking + silent;
-  const pct = total > 0 ? Math.round((blocking / total) * 100) : 0;
+  const unknown = Math.max(0, enforce - blocking - silent);
+  const monitoring = capability.monitoring;
+  const pct = (n: number) => (enforce > 0 ? (n / enforce) * 100 : 0);
+  const monitorLine =
+    monitoring > 0
+      ? `${monitoring} ${pluralize(monitoring, "device")} ${monitoring === 1 ? "is" : "are"} in Monitor mode and only record.`
+      : "";
   return (
     <div className="card">
       <div className={SEC_H}>
         <h2 className={CARD_H}>What your fleet can block</h2>
       </div>
-      {total === 0 ? (
+      {enforce === 0 ? (
         <EmptyState
-          title="No enforcement capability reported yet."
-          hint="Devices report whether their operating system can block at all; nothing has checked in."
+          title={
+            monitoring > 0
+              ? "No device is set to Enforce, so nothing is blocked."
+              : "No device has checked in yet."
+          }
+          hint={
+            monitoring > 0
+              ? `${monitorLine} Set devices to Enforce to see which of them can block.`
+              : "Devices report whether their operating system can block once they enrol."
+          }
         />
       ) : (
         <>
@@ -1587,16 +1602,16 @@ function WhatFleetCanBlock({
           <div className="grid grid-cols-[18px_minmax(0,auto)_minmax(0,1fr)] items-center gap-3 py-2 text-sm">
             <Laptop size={18} aria-hidden="true" className="text-muted-foreground" />
             <span className="whitespace-nowrap">
-              Reporting devices{" "}
-              <span className="text-xs text-muted-foreground tabular-nums">{total}</span>
+              Set to Enforce{" "}
+              <span className="text-xs text-muted-foreground tabular-nums">{enforce}</span>
             </span>
             <div
               role="img"
-              aria-label={`${blocking} of ${total} reporting devices can block; ${silent} only record`}
+              aria-label={`${blocking} of ${enforce} devices set to Enforce can block; ${silent} only record${unknown > 0 ? `; ${unknown} not reported yet` : ""}`}
               className="flex h-1.5 overflow-hidden rounded-[3px] bg-muted"
             >
-              <i className="block h-full" style={{ width: `${pct}%`, background: "var(--tone-success-dot)" }} />
-              <i className="block h-full" style={{ width: `${100 - pct}%`, background: "var(--input)" }} />
+              <i className="block h-full" style={{ width: `${pct(blocking)}%`, background: "var(--tone-success-dot)" }} />
+              <i className="block h-full" style={{ width: `${pct(silent)}%`, background: "var(--input)" }} />
             </div>
           </div>
           <div className="mt-2.5 flex flex-wrap gap-3.5 text-xs text-foreground-secondary">
@@ -1608,13 +1623,17 @@ function WhatFleetCanBlock({
               <i className="inline-block size-2.5 rounded-[3px]" style={{ background: "var(--input)" }} aria-hidden="true" />
               Records only · needs signed driver
             </span>
+            {unknown > 0 ? (
+              <span className="flex items-center gap-1.5">
+                <i className="inline-block size-2.5 rounded-[3px] bg-muted" aria-hidden="true" />
+                Not reported yet
+              </span>
+            ) : null}
           </div>
           <p className="muted" style={{ fontSize: 12, margin: "10px 0 0" }}>
             The per-OS split arrives with the next server update; today the
             fleet total is what the server reports.
-            {monitorOnly
-              ? " The whole fleet is in Monitor mode, so nothing is enforced regardless."
-              : ""}
+            {monitorLine ? ` ${monitorLine}` : ""}
           </p>
         </>
       )}
