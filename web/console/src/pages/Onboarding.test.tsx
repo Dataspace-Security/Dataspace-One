@@ -153,3 +153,22 @@ describe("truthful tooltips", () => {
     expect(tip.textContent).not.toContain("Monitor");
   });
 });
+
+describe("the header and the device step say only what is true", () => {
+  it("counts the steps the checklist really has", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(state({}));
+    renderAt();
+    await screen.findByRole("heading", { name: "Enrol your first device" });
+    expect(screen.getByText(/^Four steps to protect/)).toBeTruthy();
+    expect(document.querySelector(".ck-progress-n")?.textContent).toMatch(/^0\s*of\s*4 done$/);
+  });
+
+  it("calls checked-in devices checked in, not reporting", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(state({ install_agent: true }));
+    renderAt("devices");
+    await screen.findByText("install_agent detail");
+    const body = document.body.textContent ?? "";
+    expect(body).toMatch(/has ever checked in/);
+    expect(body).not.toMatch(/running and reporting/);
+  });
+});
