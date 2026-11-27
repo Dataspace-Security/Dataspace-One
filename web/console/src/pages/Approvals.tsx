@@ -775,7 +775,7 @@ function PendingCard({
                 <tr>
                   <th scope="col">Person</th>
                   <th scope="col">Request</th>
-                  <th scope="col">Expires</th>
+                  <th scope="col">Asked</th>
                   {canDecide ? (
                     <th scope="col" className="text-right">
                       Decision
@@ -881,10 +881,13 @@ function ApprovalRow({
           <ExceptionDetail request={request} full={full} />
         </div>
       </td>
-      <td data-label="Expires" className="align-top">
-        {/* Request expiry is not built yet: no badge, no bar -- the ask-time
-            is the only truthful figure. */}
-        <span className="text-[12.5px] text-foreground-secondary">
+      <td data-label="Asked" className="align-top">
+        {/* Request expiry is not built yet, so the column is the ask-time,
+            labelled as what it is. */}
+        <span
+          className="text-[12.5px] text-foreground-secondary"
+          title={absoluteTime(request.requested_at)}
+        >
           {relativeTime(request.requested_at)}
         </span>
       </td>
