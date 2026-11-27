@@ -23,7 +23,6 @@ import {
 } from "../lib/api";
 import {
   absoluteTime,
-  channelColor,
   channelLabel,
   relativeTime,
 } from "../lib/format";
@@ -68,6 +67,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { InfoTooltip } from "@/components/InfoTooltip";
+import { ChannelIcon } from "@/components/ChannelIcon";
 import { PageHeader } from "@/components/PageHeader";
 import { StatBand } from "@/components/StatBand";
 import { DataTable } from "@/components/DataTable";
@@ -77,8 +77,14 @@ import { BlockSkeleton } from "@/components/BlockSkeleton";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { Switch } from "@/components/ui/switch";
 import {
+  ArrowRight,
   Ban,
+  ChevronRight,
   Download,
+  Hand,
+  Info,
+  Layers,
+  TriangleAlert,
   Eye,
   FileDown,
   MoreHorizontal,
@@ -89,7 +95,7 @@ import {
   ScrollText,
   ShieldCheck,
   Table2,
-  Tag,
+  LayoutTemplate,
   ToggleRight,
   Upload,
   type LucideIcon,
@@ -250,8 +256,8 @@ function ModeChip({ verdict, stage }: { verdict: string; stage: PolicyStage }) {
   > = {
     log: { label: "Monitor", tone: "neutral", icon: Eye },
     simulate: { label: "Monitor", tone: "neutral", icon: Eye },
-    warn: { label: "Warn", tone: "warning", icon: Ban },
-    justify: { label: "Warn & reason", tone: "warning", icon: Ban },
+    warn: { label: "Warn", tone: "warning", icon: TriangleAlert },
+    justify: { label: "Warn & reason", tone: "warning", icon: TriangleAlert },
     block: { label: "Block", tone: "danger", icon: Ban },
   };
   const m = map[rung]!;
@@ -455,15 +461,15 @@ function PoliciesRolloutCard({
           <Link to="/#emergency">Overview</Link>.
         </Notice>
       ) : null}
-      <div className="card policies-rollout" style={{ marginBottom: 20 }}>
-        <div className="flex flex-col gap-4 xl:flex-row xl:items-start">
+      <div className="policies-rollout overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+        <div className="grid gap-x-6 gap-y-5 p-5 [grid-template-areas:'info'_'rings'_'acts'] sm:max-[1439.98px]:[grid-template-areas:'info_acts'_'rings_rings'] sm:max-[1439.98px]:[grid-template-columns:minmax(0,1fr)_auto] min-[1440px]:[grid-template-areas:'info_rings_acts'] min-[1440px]:[grid-template-columns:minmax(200px,240px)_minmax(0,1fr)_auto]">
           {/* Info */}
-          <div className="min-w-0 xl:w-[300px] xl:shrink-0">
-            <h2 className="card-title">
-              <Rocket size={18} aria-hidden="true" className="text-link" />
+          <div className="min-w-0 [grid-area:info]">
+            <h2 className="m-0 flex items-center gap-2 text-[15px] font-semibold text-foreground">
+              <Rocket size={16} aria-hidden="true" className="text-link" />
               <Link
                 to="/rollout"
-                className="text-link underline-offset-2 hover:underline"
+                className="text-foreground underline-offset-2 hover:text-link hover:underline"
                 title="Open the rollout page: rings, gates and history"
               >
                 {active ? (
@@ -476,7 +482,7 @@ function PoliciesRolloutCard({
               </Link>
             </h2>
             {active ? (
-              <p className="tile-note" style={{ marginTop: 4 }}>
+              <p className="mt-1.5 text-[12.5px] leading-relaxed text-foreground-secondary">
                 In this ring since{" "}
                 <span title={absoluteTime(active.ring_entered_at)}>
                   {relativeTime(active.ring_entered_at)}
@@ -490,10 +496,13 @@ function PoliciesRolloutCard({
             ) : null}
           </div>
 
-          {/* Ring strip: one tile per ring the server reports. */}
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
-              {st.rings.map((ring) => {
+          {/* Ring strip: one tile per ring the server reports, joined by
+              chevrons; an empty ring is a compact muted tile. */}
+          <ol
+            className="m-0 flex min-w-0 list-none flex-col items-stretch gap-1 p-0 [grid-area:rings] sm:flex-row sm:items-center"
+            aria-label="Rollout rings"
+          >
+            {st.rings.map((ring, i) => {
                 const empty = ring.devices === 0;
                 const reached =
                   !active &&
@@ -534,34 +543,53 @@ function PoliciesRolloutCard({
                       ? Math.round((healthFraction ?? 0) * 100)
                       : 0;
                 return (
-                  <div
+                  <li
                     key={ring.ring}
-                    className={
-                      "min-w-0 rounded-lg border p-3 " +
-                      (empty
-                        ? "border-border text-foreground-secondary"
-                        : current
-                          ? "border-primary bg-tone-info-bg/40 ring-1 ring-primary/40"
-                          : "border-border bg-card")
-                    }
+                    className="contents"
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    {i > 0 ? (
+                      <ChevronRight
+                        aria-hidden="true"
+                        className="size-4 shrink-0 rotate-90 self-center text-muted-foreground sm:rotate-0"
+                      />
+                    ) : null}
+                  <div
+                    className={cn(
+                      "min-w-0 rounded-[10px] border px-3 py-2.5",
+                      empty
+                        ? "border-border bg-transparent text-foreground-secondary sm:flex-1"
+                        : current
+                          ? "border-primary bg-[color-mix(in_srgb,var(--primary)_9%,var(--card))] shadow-[0_0_0_1px_var(--primary),0_0_0_5px_color-mix(in_srgb,var(--primary)_12%,transparent)] sm:flex-[1.4]"
+                          : "border-border bg-card sm:flex-[1.4]",
+                    )}
+                  >
+                    <div className="flex min-w-0 items-center justify-between gap-2">
                       <span
-                        className={
-                          "text-[13.5px] font-semibold " +
-                          (current ? "text-link" : "")
-                        }
+                        className={cn(
+                          "min-w-0 truncate text-[13.5px] font-semibold capitalize",
+                          current ? "text-link" : "",
+                          empty ? "text-foreground-secondary" : "",
+                        )}
                       >
                         {ring.name}
                       </span>
-                      <StatusChip variant="outline" tone={tone}>
-                        {label}
-                      </StatusChip>
+                      {empty ? (
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          skipped
+                        </span>
+                      ) : (
+                        <StatusChip
+                          variant="outline"
+                          tone={tone}
+                          className="shrink-0"
+                        >
+                          {label}
+                        </StatusChip>
+                      )}
                     </div>
-                    <div className="mt-1 text-xs text-foreground-secondary tabular-nums">
+                    <div className="mt-1 truncate text-xs text-foreground-secondary tabular-nums">
                       {ring.devices}{" "}
                       {ring.devices === 1 ? "device" : "devices"}
-                      {empty ? " · skipped" : null}
                       {ring.pinned > 0 ? ` · ${ring.pinned} pinned` : null}
                     </div>
                     <div
@@ -575,50 +603,56 @@ function PoliciesRolloutCard({
                       />
                     </div>
                   </div>
+                  </li>
                 );
               })}
-            </div>
+          </ol>
+
+          {/* The rollout page owns the widening controls; this card links. */}
+          <div className="flex shrink-0 flex-col items-stretch gap-2 [grid-area:acts] sm:self-start">
+            <InfoTooltip
+              text="Rings, gates, history and the promote, halt and roll-back controls live on the rollout page; opening it changes nothing."
+            >
+              <Button intent="neutral" asChild>
+                <Link to="/rollout">
+                  Open rollout
+                  <ArrowRight aria-hidden="true" />
+                </Link>
+              </Button>
+            </InfoTooltip>
+          </div>
+        </div>
+
+        {/* The footer strip: where the publish is, in one line, and what it
+            is waiting on. */}
+        {line || note ? (
+          <div className="flex flex-col gap-1.5 border-t border-border bg-[color-mix(in_srgb,var(--muted)_40%,transparent)] px-5 py-3 text-[13px] leading-relaxed text-foreground-secondary">
             {line ? (
               <div
-                className="flex flex-wrap items-center gap-2 text-[13px]"
+                className="flex flex-wrap items-center gap-2"
                 data-testid="rollout-line"
                 data-tone={line.tone}
               >
                 <StatusChip variant="outline" tone={statusToneOf(line.tone)}>
                   {line.label}
                 </StatusChip>
-                <span className="min-w-[220px] flex-1">{line.text}</span>
+                <span className="min-w-[220px] flex-1 text-foreground">
+                  {line.text}
+                </span>
               </div>
             ) : null}
-            {note ? (
-              <p
-                className="tile-note flex items-start gap-2"
-                style={{ marginTop: 8 }}
-              >
-                <ShieldCheck
+            {note && note.text !== line?.text.replace(/^v\d+: /, "") ? (
+              <p className="m-0 flex items-start gap-2">
+                <Info
                   size={15}
                   aria-hidden="true"
-                  className="mt-0.5 shrink-0 text-link"
+                  className="mt-0.5 shrink-0 text-muted-foreground"
                 />
                 <span>{note.text}</span>
               </p>
             ) : null}
           </div>
-
-          {/* The rollout page owns the widening controls; this card links. */}
-          <div className="flex shrink-0 flex-col gap-2 xl:w-[170px]">
-            <InfoTooltip
-              text="Rings, gates, history and the promote, halt and roll-back controls live on the rollout page; opening it changes nothing."
-            >
-              <Button variant="ghost" intent="neutral" size="sm" asChild>
-                <Link to="/rollout">
-                  Open rollout
-                  <span aria-hidden="true">→</span>
-                </Link>
-              </Button>
-            </InfoTooltip>
-          </div>
-        </div>
+        ) : null}
       </div>
     </>
   );
@@ -1215,7 +1249,10 @@ export function Policies({
         enableSorting: true,
         accessorFn: (row) => (row as unknown as Policy).EvalOrder,
         cell: ({ row }) => (
-          <span className="tabular-nums">
+          <span
+            className="tabular-nums text-foreground-secondary"
+            title="The order this rule is evaluated in on the device."
+          >
             {(row.original as Policy).EvalOrder}
           </span>
         ),
@@ -1230,23 +1267,30 @@ export function Policies({
           const p = row.original as Policy;
           return (
             <div className="min-w-0">
-              <button
-                type="button"
-                onClick={() => void openEdit(p)}
-                disabled={!isAdmin || editing.mode !== "closed"}
-                className={cn(
-                  "max-w-[310px] truncate text-left text-sm font-medium",
-                  isAdmin ? "hover:text-link" : "cursor-default",
-                )}
-                title={isAdmin ? "Open in the policy editor" : undefined}
-              >
-                {p.Name}
-              </button>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                <SeverityBadge severity={p.Severity} />
+              <div className="flex min-w-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void openEdit(p)}
+                  disabled={!isAdmin || editing.mode !== "closed"}
+                  className={cn(
+                    "max-w-[310px] truncate text-left text-sm font-semibold text-foreground",
+                    isAdmin ? "hover:text-link" : "cursor-default",
+                  )}
+                  title={isAdmin ? "Open in the policy editor" : undefined}
+                >
+                  {p.Name}
+                </button>
                 <PolicyTags
                   policy={p}
                   status={pending.data?.policies[p.ID]}
+                />
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-foreground-secondary">
+                <SeverityBadge severity={p.Severity} />
+                <PolicyVersion
+                  policy={p}
+                  open={historyFor === p.ID}
+                  onToggle={() => toggleHistory(p.ID)}
                 />
               </div>
             </div>
@@ -1352,22 +1396,6 @@ export function Policies({
         },
       },
       {
-        id: "version",
-        meta: { label: "Version" },
-        header: "Version",
-        enableSorting: false,
-        cell: ({ row }) => {
-          const p = row.original as Policy;
-          return (
-            <PolicyVersion
-              policy={p}
-              open={historyFor === p.ID}
-              onToggle={() => toggleHistory(p.ID)}
-            />
-          );
-        },
-      },
-      {
         id: "on",
         meta: { label: "On" },
         header: "On",
@@ -1401,7 +1429,7 @@ export function Policies({
     };
 
   return (
-    <motion.div {...stagger}>
+    <motion.div {...stagger} className="flex flex-col gap-5">
       <PageHeader
         title="Policies"
         description={
@@ -1414,12 +1442,6 @@ export function Policies({
         }
         actions={
           <>
-            {isAdmin && editing.mode === "closed" ? (
-              <Button onClick={() => setEditing({ mode: "new" })}>
-                <Plus aria-hidden="true" />
-                New policy
-              </Button>
-            ) : null}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -1482,23 +1504,36 @@ export function Policies({
                   <ScrollText aria-hidden="true" />
                   Published versions
                 </DropdownMenuItem>
+                {narrow && isAdmin && editing.mode === "closed" ? (
+                  <DropdownMenuItem asChild>
+                    <Link to="/policy-templates">
+                      <LayoutTemplate aria-hidden="true" />
+                      Templates
+                    </Link>
+                  </DropdownMenuItem>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
-          </>
-        }
-        foldActions={
-          isAdmin && editing.mode === "closed" ? (
-            <InfoTooltip
-              text="Start from a ready-made policy for Aadhaar, PAN or card numbers; nothing is published until you choose to."
-            >
-              <Button intent="configure" asChild>
-                <Link to="/policy-templates">
-                  <Tag aria-hidden="true" />
-                  Templates
-                </Link>
+            {/* Templates folds into the ⋯ menu on a phone (policies.md §8). */}
+            {!narrow && isAdmin && editing.mode === "closed" ? (
+              <InfoTooltip
+                text="Start from a ready-made policy for Aadhaar, PAN or card numbers; nothing is published until you choose to."
+              >
+                <Button intent="configure" asChild>
+                  <Link to="/policy-templates">
+                    <LayoutTemplate aria-hidden="true" />
+                    Templates
+                  </Link>
+                </Button>
+              </InfoTooltip>
+            ) : null}
+            {isAdmin && editing.mode === "closed" ? (
+              <Button onClick={() => setEditing({ mode: "new" })}>
+                <Plus aria-hidden="true" />
+                New policy
               </Button>
-            </InfoTooltip>
-          ) : undefined
+            ) : null}
+          </>
         }
       />
 
@@ -1529,7 +1564,7 @@ export function Policies({
             },
             {
               key: "mode",
-              icon: <Ban aria-hidden="true" />,
+              icon: <Hand aria-hidden="true" />,
               tileTone: "orange",
               valueLabel: exported.data ? `${warnBlock} / ${logOnly}` : "—",
               label: "warn or block / log only",
@@ -1537,7 +1572,7 @@ export function Policies({
             },
             {
               key: "bundle",
-              icon: <Rocket aria-hidden="true" />,
+              icon: <Layers aria-hidden="true" />,
               tileTone: "indigo",
               valueLabel: bundleVersion ? `v${bundleVersion}` : "—",
               label: activeRollout
@@ -1688,7 +1723,7 @@ export function Policies({
                   <div className="flex flex-wrap justify-center gap-2">
                     <Button intent="configure" asChild>
                       <Link to="/policy-templates">
-                        <Tag aria-hidden="true" />
+                        <LayoutTemplate aria-hidden="true" />
                         Templates
                       </Link>
                     </Button>
@@ -1942,21 +1977,21 @@ export function Policies({
                 ) : null}
               </>
             )}
-            <p className="tile-note" style={{ marginTop: 16 }}>
+            {rows.length > 0 && week.data ? (
+              <div className="mt-3 px-1 text-[13px] text-foreground-secondary">
+                <InfoTooltip text="Sensitive events in the last 7 days across the whole fleet, the same figure the Overview and Events pages quote; individual policies do not break it down.">
+                  <span className="inline-flex cursor-help tabular-nums" tabIndex={0}>
+                    {rows.length} policies · {week.data.events_day} matches in 7 days
+                  </span>
+                </InfoTooltip>
+              </div>
+            ) : null}
+            <p className="mt-2 px-1 text-[12.5px] leading-relaxed text-foreground-secondary">
               Enabling, editing or disabling a policy — or saving a custom
               detector, fingerprint, dataset or label — changes nothing on an
               endpoint until it is published. Each publish starts at the
               pilot ring and widens ring by ring on the{" "}
               <Link to="/rollout">Rollout</Link> page.
-              {rows.length > 0 && week.data ? (
-                <InfoTooltip text="Sensitive events in the last 7 days across the whole fleet, the same figure the Overview and Events pages quote; individual policies do not break it down.">
-                  <span className="inline-flex cursor-help" tabIndex={0}>
-                    <strong className="tabular-nums">
-                      {rows.length} policies · {week.data.events_day} matches in 7 days
-                    </strong>
-                  </span>
-                </InfoTooltip>
-              ) : null}
             </p>
           </>
         )}
@@ -2000,15 +2035,12 @@ function ChannelsCell({ channels }: { channels: string[] }) {
       {shown.map((ch) => (
         <span
           key={ch}
-          className="inline-flex size-[26px] items-center justify-center rounded-[6px] border font-medium"
-          style={{
-            borderColor: channelColor(ch),
-            color: channelColor(ch),
-            background: `color-mix(in srgb, ${channelColor(ch)} 12%, transparent)`,
-          }}
+          className="inline-flex size-[26px] items-center justify-center rounded-[7px] border border-border bg-card"
           title={channelLabel(ch)}
+          aria-label={channelLabel(ch)}
+          role="img"
         >
-          {channelLabel(ch).slice(0, 1)}
+          <ChannelIcon channel={ch} />
         </span>
       ))}
       {rest.length > 0 ? (
