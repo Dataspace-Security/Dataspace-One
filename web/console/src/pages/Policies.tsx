@@ -28,6 +28,7 @@ import {
   relativeTime,
 } from "../lib/format";
 import { policyStatus } from "../lib/protection";
+import { rolloutSummary } from "../lib/rolloutSummary";
 import {
   evidenceLine,
   nextStage,
@@ -317,9 +318,12 @@ function PolicyTags({
       tag = {
         label: `Draft v${policy.CurrentVersion}`,
         tone: "info",
-        title: `A saved version ${policy.CurrentVersion} is not published yet; devices still run version ${
-          status.live_version ?? "?"
-        }.`,
+        // in_bundle is this policy's own version inside the live bundle
+        // (lib/protection's "Changed since" title reads the same field);
+        // live_version is the bundle's number, not the policy's.
+        title: `Version ${policy.CurrentVersion} of this policy is saved but not published; the live bundle carries version ${
+          status.in_bundle ?? "?"
+        }, so devices run that until you publish.`,
       };
       break;
     case "unpublished":
@@ -414,12 +418,16 @@ function PoliciesRolloutCard({
       <ErrorState
         what="the rollout"
         onRetry={rollout.reload}
-        hint="The ring positions and health for the last publish. The policy list still loads without it."
+        hint={rollout.error}
       />
     );
   if (!st) return null;
 
   const active = st.active;
+  // Where the last publish is, in one line: halted (with its reason), held
+  // for a decision, waiting on devices, "and N more rolling", live, rolled
+  // back or replaced, or nothing published yet (lib/rolloutSummary).
+  const line = rolloutSummary(st);
   const totalDevices = st.rings.reduce((sum, r) => sum + r.devices, 0);
   const lastComplete = (st.recent ?? []).find((r) => r.status === "complete");
   const version = active ? active.bundle_version : lastComplete?.bundle_version;
@@ -570,6 +578,18 @@ function PoliciesRolloutCard({
                 );
               })}
             </div>
+            {line ? (
+              <div
+                className="flex flex-wrap items-center gap-2 text-[13px]"
+                data-testid="rollout-line"
+                data-tone={line.tone}
+              >
+                <StatusChip variant="outline" tone={statusToneOf(line.tone)}>
+                  {line.label}
+                </StatusChip>
+                <span className="min-w-[220px] flex-1">{line.text}</span>
+              </div>
+            ) : null}
             {note ? (
               <p
                 className="tile-note flex items-start gap-2"
@@ -732,10 +752,9 @@ export function PolicyRowMenu({
 }
 
 /**
- * The On switch for one row (policies.md §4.4). Turning on needs no
- * confirm; turning off goes through the caller's confirm when the policy
- * warns or blocks. The API call is the row's Deliberately-not-via-the-editor
- * setEnabled.
+ * The On switch for one row (policies.md §4.4). One click either way, no
+ * confirm, as the pre-revamp Enable / Disable button. The API call is the
+ * row's deliberately-not-via-the-editor setEnabled.
  */
 function OnSwitch({
   policy,
@@ -888,9 +907,6 @@ export function Policies({
   const [published, setPublished] = useState<
     { result: PublishOutcome; scope: string } | undefined
   >();
-  // The turning-off confirm: off is the act that quietly stops enforcement,
-  // and a policy that Warns or Blocks asks before it goes quiet.
-  const [turningOff, setTurningOff] = useState<Policy | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
   const stagger = useStaggerContainer();
@@ -1048,22 +1064,11 @@ export function Policies({
     }
   };
 
+  // One click either way, as the pre-revamp Enable / Disable button: turning
+  // a policy off changes nothing on a device until the next publish, so it
+  // asks no confirm.
   const toggleEnabled = (policy: Policy, next: boolean) => {
-    if (next) {
-      void setEnabled(policy, true);
-      return;
-    }
-    // Turning off the policy that stops or holds people asks first; the
-    // rest just goes quiet.
-    const m = matrix.get(policy.Name);
-    const rung = m
-      ? rungOf(m.document.action?.verdict ?? "log", m.stage ?? "enforce")
-      : undefined;
-    if (rung === "warn" || rung === "justify" || rung === "block") {
-      setTurningOff(policy);
-      return;
-    }
-    void setEnabled(policy, false);
+    void setEnabled(policy, next);
   };
 
   const remove = async (policy: Policy) => {
@@ -1205,6 +1210,20 @@ export function Policies({
   const columns = useMemo<LegacyColumnDef<Policy>[]>(
     () => [
       {
+        // The evaluation order, as the pre-revamp table's first column: the
+        // order rules are evaluated in on the device.
+        id: "order",
+        meta: { label: "Order" },
+        header: "Order",
+        enableSorting: true,
+        accessorFn: (row) => (row as unknown as Policy).EvalOrder,
+        cell: ({ row }) => (
+          <span className="tabular-nums">
+            {(row.original as Policy).EvalOrder}
+          </span>
+        ),
+      },
+      {
         id: "policy",
         meta: { label: "Policy" },
         header: "Policy",
@@ -1297,6 +1316,25 @@ export function Policies({
             <span className="text-foreground-secondary">
               {counts.length === 0 ? "All devices" : counts.join(" · ")}
             </span>
+          );
+        },
+      },
+      {
+        // The publish-lifecycle status with its hint: Live, Changed since
+        // vN, Not yet published, Disabled since vN, Disabled or Unknown
+        // (lib/protection's policyStatus), or the plain enabled flag until
+        // the pending read lands.
+        id: "status",
+        meta: { label: "Status" },
+        header: "Status",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          return (
+            <PolicyStatusBadge
+              status={pending.data?.policies[p.ID]}
+              enabled={p.Enabled}
+            />
           );
         },
       },
@@ -1399,6 +1437,7 @@ export function Policies({
               <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuLabel>More policy actions</DropdownMenuLabel>
                 <DropdownMenuItem
+                  title="Download every policy as one JSON file, to keep in a repository or edit and import."
                   onSelect={() =>
                     downloadPolicies().catch((err) =>
                       setError(
@@ -1626,7 +1665,11 @@ export function Policies({
         {policies.loading && !policies.data ? (
           <BlockSkeleton rows={8} label="Loading policies" />
         ) : policies.error ? (
-          <ErrorState what="policies" onRetry={policies.reload} />
+          <ErrorState
+            what="policies"
+            onRetry={policies.reload}
+            hint={policies.error}
+          />
         ) : view === "channels" && rows.length > 0 ? (
           <PolicyChannels
             policies={rows}
@@ -1876,8 +1919,7 @@ export function Policies({
                         }
                       : undefined
                   }
-                  pageSizes={[10, 25, 50]}
-                  defaultPageSize={25}
+                  paginate={false}
                   loading={policies.loading && !policies.data}
                   emptyTitle={
                     filtered.length === 0 && anyFilter
@@ -1934,37 +1976,6 @@ export function Policies({
         />
       </motion.div>
 
-      {/* The turning-off confirm, raised by a row's switch. */}
-      <AlertDialog
-        open={turningOff !== null}
-        onOpenChange={(open) => {
-          if (!open) setTurningOff(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Turn off {turningOff?.Name ?? "this policy"}?
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              It warns or blocks today, so devices stop enforcing it once
-              they receive the next bundle. Turning it back on adds it to the
-              one after that.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep it on</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (turningOff) void setEnabled(turningOff, false);
-                setTurningOff(null);
-              }}
-            >
-              Turn off
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </motion.div>
   );
 }
