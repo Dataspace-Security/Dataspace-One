@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/api", async () => {
@@ -315,7 +315,7 @@ describe("Exception requests parity", () => {
     expect(approve()).toContain("to any destination");
   });
 
-  it("points 'Which policies allow requests?' at the Justify mode, the rung that asks for a reason", async () => {
+  it("points 'Which policies allow requests?' at the rungs whose answers offer an exception", async () => {
     render(
       <MemoryRouter>
         <Approvals session={session} onUnauthenticated={() => {}} />
@@ -324,11 +324,15 @@ describe("Exception requests parity", () => {
     const link = await screen.findByRole("link", {
       name: "Which policies allow requests?",
     });
-    // Policies filters on ?mode= by ladder rung; justify (and approve)
-    // verdicts sit on the "justify" rung (lib/modeLadder rungOf).
-    expect(link.getAttribute("href")).toBe("/policies?mode=justify");
+    // Policies filters on ?mode= by ladder rung. The browser offers an
+    // exception on a block, a warning, a redaction and a reason prompt
+    // (agent browser exceptions.go): Block, Warn and Justify, where the
+    // approve verdict also sits (lib/modeLadder rungOf).
+    expect(link.getAttribute("href")).toBe("/policies?mode=block,warn,justify");
     expect(rungOf("justify", "enforce")).toBe("justify");
     expect(rungOf("approve", "enforce")).toBe("justify");
+    expect(rungOf("block", "enforce")).toBe("block");
+    expect(rungOf("warn", "enforce")).toBe("warn");
   });
 
   it("labels the pending queue's time column as when it was asked, not an expiry", async () => {
@@ -393,6 +397,23 @@ describe("Exception requests parity", () => {
         name: "sanjay asked to go ahead: Syncing branch-ledger.xlsx to Dropbox",
       }),
     ).toBeTruthy();
+  });
+
+  it("offers a time box only for an exception, and says what each request asked for", async () => {
+    window.history.replaceState(null, "", "/");
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    // The approve-verdict request: let through once, so no "Approve for…".
+    const approvalCell = await screen.findByText("sent to chatgpt.com — needs approval");
+    fireEvent.click(approvalCell.closest("tr")!.querySelector("td")!);
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).queryByRole("button", { name: /^Approve for/ })).toBeNull();
+    expect(within(sheet).getByRole("button", { name: "Approve" })).toBeTruthy();
+    expect(sheet.textContent).toContain("asked for approval to go ahead");
+    expect(sheet.textContent).not.toContain("asked for an exception");
   });
 
   it("says once, for the tab, that it has no decided requests", async () => {
