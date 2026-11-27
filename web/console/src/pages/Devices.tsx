@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { CalendarClock, Copy, X } from "lucide-react";
+import { CalendarClock, Clock3, Copy, PlugZap, X } from "lucide-react";
 import {
   RING_INTERNAL,
   api,
@@ -54,6 +54,7 @@ import { IconTile } from "@/components/ui/icon-tile";
 import { NoticeCard } from "@/components/ui/notice-card";
 import { StatusChip } from "@/components/ui/status-chip";
 import { OsMark } from "../components/OsMark";
+import { StatBand, type StatCell } from "../components/StatBand";
 import { osDisplay } from "../lib/agentInstall";
 
 // The columns that go first when the table's card is too narrow for all of
@@ -493,6 +494,11 @@ export function Devices({
             </Link>
           </div>
         }
+      />
+
+      <DevicesStatBand
+        coverageGaps={coverage.data?.with_gaps}
+        notSeen={quarantined.data ? quarantinedCount : undefined}
       />
 
       {error ? <Notice>{error}</Notice> : null}
@@ -1370,5 +1376,52 @@ function DeviceDrawer({
         ) : null}
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * The compact header's stat band (mockup devices.html), from data this page
+ * already loads and nothing else: coverage gaps from the same server count the
+ * "Coverage gaps" filter chip shows, and devices not seen in NOT_SEEN_DAYS
+ * days from the quarantine list the notice above the table counts. The
+ * mockup's "protected" and "missing patches" figures have no source on this
+ * page, so they are left out rather than estimated; a figure still loading
+ * is left out too.
+ */
+function DevicesStatBand({
+  coverageGaps,
+  notSeen,
+}: {
+  coverageGaps?: number;
+  notSeen?: number;
+}) {
+  const cells: StatCell[] = [];
+  if (coverageGaps !== undefined)
+    cells.push({
+      key: "gaps",
+      icon: <PlugZap aria-hidden="true" />,
+      tileTone: "orange",
+      value: coverageGaps,
+      label: "coverage gaps",
+      hint: "Live devices with at least one coverage gap, the same count the Coverage gaps filter shows.",
+    });
+  if (notSeen !== undefined)
+    cells.push({
+      key: "not-seen",
+      icon: <Clock3 aria-hidden="true" />,
+      tileTone: "indigo",
+      value: notSeen,
+      label: `not seen in ${NOT_SEEN_DAYS} d`,
+      hint: `Devices still in the fleet that have not checked in for ${NOT_SEEN_DAYS} days; they keep enforcing the policy they last received.`,
+    });
+  if (cells.length === 0) return null;
+  return (
+    <div className="mb-4" data-testid="devices-stat-band">
+      <StatBand
+        cells={cells}
+        // As many columns as cells, so no empty cell is drawn.
+        className={cells.length === 1 ? "grid-cols-1 lg:grid-cols-1" : "lg:grid-cols-2"}
+      />
+    </div>
   );
 }
