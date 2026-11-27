@@ -30,6 +30,7 @@ import { PageHeader } from "../components/PageHeader";
 import { StatBand } from "../components/StatBand";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { EmptyState } from "../components/EmptyState";
+import { ErrorState } from "../components/ErrorState";
 import { cn } from "@/lib/utils";
 
 /**
@@ -190,14 +191,15 @@ export function Playbooks({
       icon: <Bolt aria-hidden="true" />,
       tileTone: "indigo" as const,
       value: history.length,
-      label: "runs recorded",
-      hint: "Every run is recorded with each step's outcome; a playbook runs once per incident per trigger.",
+      label: history.length >= 100 ? "recent runs (newest 100)" : "runs recorded",
+      hint: "Every run is recorded with each step's outcome; a playbook runs once per incident per trigger. This page reads the newest 100.",
     },
     {
       key: "recent",
       icon: <Bolt aria-hidden="true" />,
       tileTone: "sky" as const,
-      valueLabel: history.length ? relativeTime(history[history.length - 1]!.started_at) : "—",
+      // The server lists runs newest first, so the first one is the last run.
+      valueLabel: history.length ? relativeTime(history[0]!.started_at) : "—",
       label: "last run",
       hint: "The newest recorded run across every playbook on this page.",
       countUp: false,
@@ -212,7 +214,7 @@ export function Playbooks({
         tabs={<IntegrationsTabs playbookCount={playbooks.data?.length} />}
         actions={
           isAdmin && !editing ? (
-            <InfoTooltip text="Builds a new playbook; it stays off until you turn it on.">
+            <InfoTooltip text="Builds a new playbook; it starts switched on, and you can switch it off before saving.">
               <Button
                 type="button"
                 size="sm"
@@ -365,6 +367,8 @@ export function Playbooks({
           <div className="p-5">
             <BlockSkeleton rows={3} />
           </div>
+        ) : runs.error && !runs.data ? (
+          <ErrorState what="playbook runs" hint={runs.error} onRetry={runs.reload} />
         ) : history.length === 0 ? (
           <EmptyState
             title="No playbook has run yet."
