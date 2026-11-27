@@ -570,15 +570,15 @@ export function MyActivity({
                         className="h-[54px] border-b border-border/60 last:border-0 hover:bg-muted/60 max-sm:flex max-sm:h-auto max-sm:flex-wrap max-sm:items-baseline max-sm:gap-y-1 max-sm:py-3"
                       >
                         <td
-                          className="px-4 align-middle whitespace-nowrap text-foreground-secondary tabular-nums max-sm:border-0 max-sm:py-0 max-sm:pr-0"
+                          className="px-4 align-middle whitespace-nowrap text-foreground-secondary tabular-nums max-sm:h-auto max-sm:border-0 max-sm:py-0 max-sm:pr-0"
                           title={absoluteTime(entry.occurred_at)}
                         >
                           {relativeTime(entry.occurred_at)}
                         </td>
-                        <td className="px-4 align-middle font-mono text-[12.5px] max-sm:min-w-0 max-sm:border-0 max-sm:py-0 max-sm:[overflow-wrap:anywhere]">
+                        <td className="px-4 align-middle font-mono text-[12.5px] max-sm:h-auto max-sm:min-w-0 max-sm:border-0 max-sm:py-0 max-sm:[overflow-wrap:anywhere]">
                           {entry.action}
                         </td>
-                        <td className="px-4 py-2 align-middle text-foreground-secondary [overflow-wrap:anywhere] max-sm:basis-full max-sm:border-0 max-sm:py-0">
+                        <td className="px-4 py-2 align-middle text-foreground-secondary [overflow-wrap:anywhere] max-sm:basis-full max-sm:h-auto max-sm:border-0 max-sm:py-0">
                           {describeDetail(entry.detail) || "—"}
                         </td>
                       </tr>

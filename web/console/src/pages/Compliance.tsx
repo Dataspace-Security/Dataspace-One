@@ -1280,16 +1280,16 @@ function Remediation({
                   key={g.probe_id}
                   className="h-[54px] border-b border-border/60 last:border-0 max-sm:flex max-sm:h-auto max-sm:flex-col max-sm:items-start max-sm:gap-1.5 max-sm:py-3"
                 >
-                  <td className="px-3 align-middle max-sm:border-0 max-sm:py-0">
+                  <td className="px-3 align-middle max-sm:h-auto max-sm:border-0 max-sm:py-0">
                     <SeverityChip level={g.severity} />
                   </td>
-                  <td className="min-w-[260px] px-3 py-2.5 align-middle max-sm:min-w-0 max-sm:border-0 max-sm:py-0">
+                  <td className="min-w-[260px] px-3 py-2.5 align-middle max-sm:h-auto max-sm:min-w-0 max-sm:border-0 max-sm:py-0">
                     {sentence(g.summary)}
                     <div className="text-[12.5px] text-foreground-secondary">
                       Check: {humanize(g.probe_id).toLowerCase()}
                     </div>
                   </td>
-                  <td className="min-w-[240px] px-3 py-2.5 align-middle max-sm:min-w-0 max-sm:border-0 max-sm:py-0">
+                  <td className="min-w-[240px] px-3 py-2.5 align-middle max-sm:h-auto max-sm:min-w-0 max-sm:border-0 max-sm:py-0">
                     <span className="sm:hidden">Unblocks </span>
                     {g.controls.length} control
                     {g.controls.length === 1 ? "" : "s"}

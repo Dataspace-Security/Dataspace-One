@@ -7408,6 +7408,9 @@ table[data-compact="true"] .col-opt {
   }
   .table-cards td {
     display: block;
+    /* A card's cell sizes to its content: the 52 px row height every
+       table cell has would pin a block cell and spill it into the next. */
+    height: auto;
     padding: 0;
     border: 0;
     min-width: 0;
