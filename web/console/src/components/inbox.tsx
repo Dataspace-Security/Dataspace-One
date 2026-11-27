@@ -71,7 +71,7 @@ export function NeedsDecisionStrip({ session }: { session: SessionInfo }) {
   // one button to the queue.
   return (
     <section
-      className="mb-4 flex flex-wrap items-center gap-3.5 rounded-lg border border-border bg-card p-5 shadow-sm"
+      className="flex flex-wrap items-center gap-3.5 rounded-lg border border-border bg-card p-5 shadow-sm"
       aria-label="Needs a decision"
       title="Exception and approval requests waiting for someone to decide them."
     >

@@ -262,6 +262,7 @@ function Queue({
   return (
     <>
       <StatBand
+        className="mb-1"
         loading={bandLoading}
         cells={[
           {
@@ -319,7 +320,7 @@ function Queue({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="-mb-1 flex flex-wrap items-center gap-2">
         <Segmented
           kind="tabs"
           label="Filter by status"
@@ -454,7 +455,7 @@ function Queue({
                   <thead>
                     <tr className="bg-head">
                       {canTriage ? (
-                        <th className="h-[42px] w-[44px] border-b border-border py-0 pr-0 pl-4 normal-case tracking-normal">
+                        <th className="h-[50px] w-[44px] border-b border-border py-0 pr-0 pl-4 normal-case tracking-normal">
                           <input
                             type="checkbox"
                             aria-label="Select every incident shown"
@@ -468,8 +469,8 @@ function Queue({
                       <Th className="w-[118px]">Risk</Th>
                       <Th>What happened</Th>
                       <Th className="w-[224px]">Person · device</Th>
-                      <Th className="w-[170px]">Status</Th>
-                      <Th className="w-[140px]">SLA</Th>
+                      <Th className="w-[164px]">Status</Th>
+                      <Th className="w-[144px]">SLA</Th>
                       <Th className="w-[44px]">
                         <span className="sr-only">Open</span>
                       </Th>
@@ -494,7 +495,7 @@ function Queue({
                 </table>
               </div>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 text-[13px] text-muted-foreground tabular-nums">
+            <div className="flex min-h-[50px] flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2.5 text-[13px] text-muted-foreground tabular-nums">
               <span>
                 {open} open · {overdue} overdue
               </span>
@@ -540,7 +541,7 @@ function Th({
     <th
       scope="col"
       className={cn(
-        "h-[42px] border-b border-border px-3 py-0 text-left align-middle text-xs font-semibold normal-case tracking-normal text-foreground-secondary",
+        "h-[50px] border-b border-border px-3 py-0 text-left align-middle text-xs font-semibold normal-case tracking-normal text-foreground-secondary",
         className,
       )}
     >
@@ -658,26 +659,25 @@ function IncidentRow({
               pseudonymous={incident.user_pseudonymous}
               max={28}
             />
-            <div
-              className="truncate text-xs text-muted-foreground"
-              title={incident.device_id}
-            >
-              {incident.hostname || shortPath(incident.device_id, 20) || "—"}
+            <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="truncate" title={incident.device_id}>
+                {incident.hostname || shortPath(incident.device_id, 20) || "—"}
+              </span>
+              {(incident.tags ?? []).map((t) => (
+                <Badge
+                  key={t}
+                  className="badge h-[18px] shrink-0 px-1.5 text-[11px]"
+                  data-tone="neutral"
+                >
+                  {t}
+                </Badge>
+              ))}
             </div>
           </div>
         </div>
         <AttributedUnverifiedMailbox
           attributed={incident.attributed_unverified_mailbox}
         />
-        {(incident.tags ?? []).length > 0 ? (
-          <div className="mt-1 flex flex-wrap gap-1">
-            {(incident.tags ?? []).map((t) => (
-              <Badge key={t} className="badge" data-tone="neutral">
-                {t}
-              </Badge>
-            ))}
-          </div>
-        ) : null}
       </td>
       <td data-label="Status" className={td}>
         <StatusBadge status={incident.status} />
@@ -720,6 +720,13 @@ function IncidentRow({
   );
 }
 
+/** How far the SLA deadline is from now, as the mockup's short span ("4h",
+ *  "2d"); empty when the deadline is too far off for a short form. */
+function slaSpan(iso: string | null | undefined): string {
+  const m = /^(?:in )?(\d+[smhd])(?: ago)?$/.exec(relativeTime(iso));
+  return m ? m[1] : "";
+}
+
 /**
  * The SLA cell: past the deadline, the Overdue badge and a full red bar;
  * before it, when the deadline is due; "—" for a resolved incident or one
@@ -734,6 +741,7 @@ function SlaCell({ incident }: { incident: Incident }) {
           title={`Past its SLA: it was due ${absoluteTime(incident.sla_due_at)}`}
         >
           Overdue
+          {slaSpan(incident.sla_due_at) ? <span> {slaSpan(incident.sla_due_at)}</span> : null}
         </StatusChip>
         <span
           aria-hidden="true"
@@ -750,7 +758,7 @@ function SlaCell({ incident }: { incident: Incident }) {
         tone={hoursLeft < 24 ? "warning" : "success"}
         title={`SLA due ${absoluteTime(incident.sla_due_at)}`}
       >
-        Due {relativeTime(incident.sla_due_at)}
+        {slaSpan(incident.sla_due_at) ? `${slaSpan(incident.sla_due_at)} left` : `Due ${relativeTime(incident.sla_due_at)}`}
       </StatusChip>
     );
   }
