@@ -105,6 +105,11 @@ export function BreakGlass({
     [],
     { onUnauthenticated },
   );
+  // Who the server alerts (store PrivilegedUserIDs): every active owner and
+  // admin, suspended and removed accounts left out.
+  const notified = (owners.data ?? []).filter(
+    (o) => (o.role === "owner" || o.role === "admin") && !o.disabled,
+  );
 
   const isAuditor = session.role === "auditor";
   const isOwner = session.role === "owner";
@@ -467,11 +472,9 @@ export function BreakGlass({
 
               <div className="flex flex-col gap-1">
                 <span className="text-[13px] font-medium">Notified straight away</span>
-                {owners.data && owners.data.length > 0 ? (
+                {notified.length > 0 ? (
                   <div className="flex flex-wrap items-center gap-2">
-                    {owners.data
-                      .filter((o) => o.role === "owner")
-                      .map((o) => (
+                    {notified.map((o) => (
                         <span
                           key={o.id}
                           className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-[12px] text-foreground-secondary"
@@ -480,13 +483,14 @@ export function BreakGlass({
                           <span className="flex size-5 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-foreground">
                             {(o.email.split("@")[0] ?? o.email).slice(0, 2).toUpperCase()}
                           </span>
-                          {o.email.split("@")[0] ?? o.email} · Owner
+                          {o.email.split("@")[0] ?? o.email} ·{" "}
+                          {o.role === "owner" ? "Owner" : "Admin"}
                         </span>
                       ))}
                   </div>
                 ) : (
                   <span className="text-[13px] text-muted-foreground">
-                    Every owner of this workspace.
+                    Every active owner and admin of this workspace.
                   </span>
                 )}
               </div>
