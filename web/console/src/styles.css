@@ -209,12 +209,13 @@ h3 {
   z-index: 1;
   width: 248px;
   flex: none;
-  margin: 8px 0;
-  height: calc(100vh - 16px);
+  height: 100vh;
+  position: sticky;
+  top: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 14px 12px;
+  padding: 14px 10px 12px 12px;
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
@@ -232,9 +233,9 @@ h3 {
   z-index: 5;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   height: 56px;
-  padding: 0 20px;
+  padding: 0 16px 0 12px;
   background-color: color-mix(in srgb, var(--background) 72%, transparent);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
@@ -244,23 +245,28 @@ h3 {
   flex: 1;
 }
 
-/* The toggle and the bell: 32 px squares with a light teal fill and a small
-   radius, the two quiet icon buttons of the bar. */
-.topbar-toggle {
+/* The bar's icon buttons (the toggle, the bell, the theme toggle): 34 px
+   squares, a light teal fill, a 1 px teal hairline and a teal icon
+   (DESIGN-SYSTEM §7 "Icon buttons have a light teal fill"). */
+.topbar-toggle,
+.topbar-iconbtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   flex: none;
-  border: 0;
+  padding: 0;
+  border: 1px solid var(--iconbtn-border);
   border-radius: 8px;
-  background: var(--selection);
-  color: var(--foreground);
+  background: var(--iconbtn);
+  color: var(--iconbtn-foreground);
   cursor: pointer;
 }
-.topbar-toggle:hover {
-  background: var(--accent);
+.topbar-toggle:hover,
+.topbar-iconbtn:hover {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--iconbtn-foreground);
 }
 .topbar-toggle:focus-visible {
   outline: 2px solid var(--ring);
@@ -269,7 +275,8 @@ h3 {
 /* The 1 px divider after the toggle. */
 .topbar-divider {
   width: 1px;
-  height: 24px;
+  height: 20px;
+  margin: 0 2px;
   flex: none;
   background: var(--border);
 }
@@ -291,35 +298,45 @@ h3 {
 }
 .topbar-crumb[aria-current="page"] {
   color: var(--foreground);
-  font-weight: 700;
+  font-weight: 500;
 }
 .topbar-crumb-sep {
   flex: none;
   color: var(--muted-foreground);
 }
 
-/* The environment pill: a bordered pill with a 6 px dot. Green when the
-   deployment is licensed, amber on a trial. */
+/* The environment pill: a bordered pill with a 7 px dot in a 3 px halo.
+   Green when the deployment is licensed, amber when it is not. */
 .env-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  height: 26px;
   padding: 0 10px;
   flex: none;
   border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-1);
+  border-radius: 20px;
+  background: transparent;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-secondary);
   white-space: nowrap;
 }
 .env-pill-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   flex: none;
+  background: var(--tone-neutral-dot);
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 0%, transparent);
+}
+.env-pill[data-env="licensed"] .env-pill-dot {
+  background: var(--tone-success-dot);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-success-dot) 20%, transparent);
+}
+.env-pill[data-env="unlicensed"] .env-pill-dot {
+  background: var(--tone-warning-dot);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-warning-dot) 20%, transparent);
 }
 .env-pill[data-env="production"] .env-pill-dot {
   background: var(--status-good);
@@ -328,43 +345,40 @@ h3 {
   background: var(--status-warning);
 }
 
-/* The avatar: 34 px circle, a 2 px ring in --background around a 1 px
-   --border edge, the online dot in the corner. */
+/* The avatar: a 34 px teal-tinted circle, a 2 px ring in the panel colour
+   inside a 1 px strong-border ring, the online dot in the corner. */
 .topbar-avatar {
   position: relative;
   display: inline-flex;
   width: 34px;
   height: 34px;
   flex: none;
+  margin-left: 2px;
   border-radius: 50%;
-  /* The 2 px ring in --background between the initials circle and the
-     1 px outer --border. */
-  padding: 2px;
-  border: 1px solid var(--border);
-  background: var(--background);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow:
+    0 0 0 2px var(--background),
+    0 0 0 3px var(--input);
   cursor: pointer;
 }
 .topbar-avatar:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
-.topbar-avatar .avatar {
-  width: 30px;
-  height: 30px;
-  font-size: 11px;
-}
 .topbar-avatar-dot {
   position: absolute;
   right: -1px;
   bottom: -1px;
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: var(--status-good);
-  border: 2px solid var(--border);
+  background: var(--tone-success-dot);
+  border: 2px solid var(--background);
 }
 
-/* The main content, inside the panel. */
+/* The main content, inside the panel (the mockups' page padding). */
 .main {
   padding: 24px 28px 48px;
   min-width: 0;
@@ -383,7 +397,7 @@ h3 {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 6px 16px;
+  padding: 4px 6px 16px;
 }
 .brand-mark {
   display: flex;
@@ -392,9 +406,9 @@ h3 {
   width: 30px;
   height: 30px;
   flex: none;
-  border-radius: 9px;
-  background: var(--primary);
-  color: var(--accent-ink);
+  border-radius: 8px;
+  background: var(--brand-gradient);
+  color: #fff;
 }
 .brand-text {
   display: flex;
@@ -404,12 +418,14 @@ h3 {
 }
 .brand-text strong {
   font-family: var(--display);
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  letter-spacing: normal;
   font-size: 15px;
+  line-height: 16.5px;
 }
 .brand-text span {
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 17.25px;
   color: var(--text-muted);
 }
 
@@ -422,11 +438,11 @@ h3 {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 10px;
-  margin: 0 2px;
+  padding: 8px;
+  margin: 0 0 6px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: transparent;
+  background: var(--card);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -439,19 +455,29 @@ a.ws-switcher {
   background: var(--muted);
   text-decoration: none;
 }
-.ws-switcher .ws-avatar {
-  width: 34px;
-  height: 34px;
-  font-size: 13px;
+/* The workspace mark: the mockup's 26 px rounded square, white initials on
+   the deep teal (whatever hue the workspace list gives it elsewhere). */
+.ws-switcher .ws-avatar,
+.ws-switcher .ws-avatar[data-hue],
+.ws-switcher .ws-avatar[data-size] {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: normal;
+  background: #0f766e;
+  color: #fff;
 }
 .ws-switcher-text {
   flex: 1;
   min-width: 0;
-  line-height: 1.25;
+  line-height: 1.3;
 }
 .ws-switcher-name {
   display: block;
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 21px;
   font-weight: 600;
   color: var(--text-primary);
   overflow: hidden;
@@ -460,7 +486,7 @@ a.ws-switcher {
 }
 .ws-switcher-meta {
   display: block;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -468,42 +494,48 @@ a.ws-switcher {
 }
 .ws-switcher-chevron {
   flex: none;
-  color: var(--text-muted);
+  color: var(--text-primary);
 }
 
 /* The nav: four labelled groups. A label is 11 px uppercase with a hairline
    underneath; the items under it are 44px rows, 20px icons. */
 .nav-group-label {
-  display: block;
-  margin: 14px 6px 6px;
-  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 16px 10px 6px;
   font-size: 11px;
-  font-weight: 700;
+  line-height: 16.5px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--muted-foreground);
 }
 .nav-group-label::after {
   content: "";
-  display: block;
-  margin-top: 6px;
-  border-top: 1px solid var(--border);
+  flex: 1;
+  height: 1px;
+  background: var(--border);
 }
 /* A group's rows are a list for screen readers, not bullets on screen. */
 .nav-group-items {
   list-style: none;
   margin: 0;
   padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .nav-item {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 40px;
-  padding: 4px 10px;
-  border-radius: var(--radius-sm);
+  gap: 12px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
   color: var(--text-secondary);
   font-size: 14px;
   font-weight: 500;
@@ -529,6 +561,7 @@ a.ws-switcher {
    accent text and a 3px vertical bar inside the left edge (DESIGN-SYSTEM §7).
    Expanded and collapsed items look the same except the bar and label. */
 .nav-item[aria-current="page"] {
+  padding-left: 14px;
   background: var(--sidebar-accent);
   color: var(--sidebar-accent-foreground);
   font-weight: 650;
@@ -540,12 +573,13 @@ a.ws-switcher {
 .nav-item[aria-current="page"]::before {
   content: "";
   position: absolute;
-  left: 0;
+  left: 4px;
   top: 10px;
   bottom: 10px;
   width: 3px;
-  border-radius: 0 3px 3px 0;
+  border-radius: 3px;
   background: var(--sidebar-primary);
+  box-shadow: 0 0 12px rgba(34, 195, 220, 0.6);
 }
 /* A locked item: greyed, with the plan that includes it, not a link. */
 .nav-item.nav-locked {
@@ -563,16 +597,16 @@ a.ws-switcher {
    devices). A failed fetch just hides the pill. */
 .nav-count {
   flex: none;
-  min-width: 20px;
-  padding: 0 6px;
-  border-radius: 999px;
-  font-family: var(--mono);
-  font-size: 11px;
+  min-width: 18px;
+  padding: 0 7px;
+  border-radius: 10px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 18px;
   text-align: center;
-  background: var(--neutral-soft);
-  color: var(--neutral-text);
+  font-variant-numeric: tabular-nums;
+  background: var(--muted);
+  color: var(--text-secondary);
 }
 .nav-count[data-tone="danger"] {
   background: var(--critical-soft);
@@ -618,9 +652,13 @@ a.ws-switcher {
 .sidebar.rail .ws-switcher-chevron {
   display: none;
 }
-.sidebar.rail .ws-avatar {
+.sidebar.rail .ws-switcher .ws-avatar,
+.sidebar.rail .ws-switcher .ws-avatar[data-hue],
+.sidebar.rail .ws-switcher .ws-avatar[data-size] {
   width: 40px;
   height: 40px;
+  border-radius: 10px;
+  font-size: 13px;
 }
 /* Group labels become plain separators; items drop their labels. */
 .sidebar.rail .nav-group-label {
@@ -632,8 +670,7 @@ a.ws-switcher {
   overflow: hidden;
 }
 .sidebar.rail .nav-group-label::after {
-  margin-top: 0;
-  border-top: 0;
+  display: none;
 }
 .sidebar.rail .nav-group-label::before {
   content: "";
@@ -681,7 +718,10 @@ a.ws-switcher {
    row is gone from the sidebar -- the avatar is in the top bar now. */
 .sidebar-footer {
   margin-top: auto;
-  padding: 12px 2px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   font-size: 12px;
   color: var(--text-muted);
 }
@@ -695,9 +735,10 @@ a.ws-switcher {
   align-items: center;
   gap: 10px;
   padding: 10px;
-  margin: 0 2px 8px;
+  margin: 12px 0 6px;
   border: 1px solid var(--border);
   border-radius: 12px;
+  background: var(--card);
   text-decoration: none;
   color: inherit;
 }
@@ -726,7 +767,7 @@ a.ws-switcher {
   stroke-width: 4;
 }
 .posture-ring .posture-ring-fg {
-  stroke: var(--primary);
+  stroke: url(#sidebar-posture-gradient);
   stroke-width: 4;
   stroke-linecap: round;
 }
@@ -736,9 +777,9 @@ a.ws-switcher {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   color: var(--text-primary);
 }
 .posture-text {
@@ -747,7 +788,8 @@ a.ws-switcher {
 }
 .posture-text b {
   display: block;
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 21px;
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -3676,11 +3718,11 @@ tr[aria-selected="true"] td {
   align-items: center;
   gap: 8px;
   height: 34px;
-  width: 300px;
-  padding: 0 8px 0 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--rail);
+  width: 360px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--search-bg);
   color: var(--text-muted);
   cursor: text;
 }
@@ -3728,6 +3770,15 @@ tr[aria-selected="true"] td {
   color: var(--text-muted);
   background: var(--surface-1);
   white-space: nowrap;
+}
+/* The search doorway's shortcut hint: the mockup's small mono key. */
+.topbar-search .kbd {
+  font-size: 11px;
+  line-height: 16.5px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border-color: var(--border);
+  background: transparent;
 }
 
 .palette-overlay {
@@ -6235,21 +6286,20 @@ table[data-compact="true"] .col-opt {
 }
 .topbar-bell-badge {
   position: absolute;
-  top: -6px;
-  right: -6px;
-  min-width: 18px;
-  height: 18px;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
   padding: 0 5px;
-  border-radius: 999px;
-  /* White on the destructive red (4.8:1); the count was 3.76:1. */
-  background: var(--destructive);
+  border-radius: 9px;
+  /* White on the destructive red (4.8:1). */
+  background: #dc2626;
   color: #fff;
-  font-family: var(--mono);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 18px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
   text-align: center;
-  border: 2px solid var(--page);
+  font-variant-numeric: tabular-nums;
 }
 
 .notif-layout {
@@ -7584,16 +7634,12 @@ h3 {
 
 /* Shell. */
 .sidebar {
-  background: var(--rail);
+  background: var(--sidebar);
 }
 .topbar {
-  background: color-mix(in srgb, var(--page) 76%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  backdrop-filter: blur(14px) saturate(1.4);
-}
-.brand-mark {
-  background: var(--primary);
-  color: var(--primary-foreground);
+  background: color-mix(in srgb, var(--page) 72%, transparent);
+  -webkit-backdrop-filter: saturate(1.4) blur(10px);
+  backdrop-filter: saturate(1.4) blur(10px);
 }
 .nav-group {
   font-family: var(--mono);
