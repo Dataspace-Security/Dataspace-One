@@ -1,0 +1,149 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+vi.mock("../lib/api", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      changeApprovals: vi.fn(),
+      changeSettings: vi.fn(),
+      changeCancel: vi.fn(),
+      changeApprove: vi.fn(),
+      changeDeny: vi.fn(),
+      changeSetSetting: vi.fn(),
+    },
+  };
+});
+
+import { api, type ChangeApproval } from "../lib/api";
+import { ChangeApprovals } from "./ChangeApprovals";
+
+const m = vi.mocked(api);
+
+const session = (role: string, user_id = "u-me") => ({
+  user_id,
+  tenant_id: "t-1",
+  email: `${role}@alpha.example`,
+  role,
+  may_view_evidence: false,
+});
+
+const soon = new Date(Date.now() + 6 * 3600_000).toISOString();
+const ago = new Date(Date.now() - 3600_000).toISOString();
+
+const row = (c: Partial<ChangeApproval> = {}): ChangeApproval => ({
+  id: "ca-1",
+  action: "retention.change",
+  params: { days: 30 },
+  reason: "Shorter keep",
+  requested_by: "u-other",
+  requested_by_email: "other@alpha.example",
+  requested_at: ago,
+  expires_at: soon,
+  status: "pending",
+  ...c,
+});
+
+const page = (role: string) =>
+  render(
+    <MemoryRouter>
+      <ChangeApprovals session={session(role)} onUnauthenticated={() => {}} />
+    </MemoryRouter>,
+  );
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("Change approvals", () => {
+  it("gives an auditor no Approve or Reject, and says who can act", async () => {
+    m.changeApprovals.mockResolvedValue([row()]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("auditor");
+    fireEvent.click(await screen.findByText("Review"));
+    expect(
+      screen.getByText("Only a decider who is not the requester can act."),
+    ).toBeTruthy();
+    expect(screen.queryByText("Reject")).toBeNull();
+    expect(screen.queryByText("Approve and apply")).toBeNull();
+  });
+
+  it("lets a different admin decide", async () => {
+    m.changeApprovals.mockResolvedValue([row()]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    m.changeDeny.mockResolvedValue(row({ status: "denied" }));
+    page("admin");
+    fireEvent.click(await screen.findByText("Review"));
+    fireEvent.click(screen.getByText("Reject"));
+    await waitFor(() =>
+      expect(m.changeDeny).toHaveBeenCalledWith("ca-1", undefined),
+    );
+  });
+
+  it("offers Cancel request on every pending request of your own, expired ones too", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({ id: "ca-1", requested_by: "u-me" }),
+      row({
+        id: "ca-2",
+        requested_by: "u-me",
+        expires_at: new Date(Date.now() - 60_000).toISOString(),
+      }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    m.changeCancel.mockResolvedValue(row());
+    page("admin");
+    const buttons = await screen.findAllByText("Cancel request");
+    expect(buttons.length).toBe(2);
+    fireEvent.click(buttons[1]!);
+    await waitFor(() => expect(m.changeCancel).toHaveBeenCalledWith("ca-2"));
+    expect(screen.queryByText("Reject")).toBeNull();
+  });
+
+  it("counts your own requests with the right grammar", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({ id: "ca-1", requested_by: "u-me" }),
+      row({ id: "ca-2", requested_by: "u-me" }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    expect(await screen.findByText(/2 are yours/)).toBeTruthy();
+  });
+
+  it("tells an admin only an owner can switch a two-person approval off, and does not claim settings need approval", async () => {
+    m.changeApprovals.mockResolvedValue([]);
+    m.changeSettings.mockResolvedValue({
+      settings: { "retention.change": "two_person" },
+      warnings: {},
+    });
+    page("admin");
+    expect(
+      await screen.findByTitle(
+        "Only an owner can switch a two-person approval off.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/that change needs approval too/)).toBeNull();
+  });
+
+  it("shows the server's message when the queue cannot load", async () => {
+    m.changeApprovals.mockRejectedValue(
+      new Error("the database is not reachable"),
+    );
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    expect(
+      await screen.findByText("the database is not reachable"),
+    ).toBeTruthy();
+  });
+});
