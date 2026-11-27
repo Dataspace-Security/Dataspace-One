@@ -197,6 +197,49 @@ describe("retention settings", () => {
     expect(await screen.findByText("Saved. The next sweep applies it.")).toBeTruthy();
   });
 
+  it("refuses a window outside the class's range before the server does, and says why", async () => {
+    m.retention.mockResolvedValue(
+      retention({
+        classes: retention().classes.map((c) =>
+          c.key === "events" ? { ...c, plan_cap_days: 365 } : c,
+        ),
+      }),
+    );
+    renderPage("admin");
+    const input = await screen.findByLabelText("Policy events retention in days");
+    const save = screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
+
+    fireEvent.change(input, { target: { value: "5" } });
+    expect(screen.getByRole("alert").textContent).toBe("At least 30 days.");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(save.disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: "99999" } });
+    expect(screen.getByRole("alert").textContent).toBe("At most 3650 days.");
+    expect(save.disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: "" } });
+    expect(screen.getByRole("alert").textContent).toBe("Enter a number of days.");
+
+    // Above the plan's cap is allowed (the server keeps it and the sweep
+    // applies the cap), so it is a note, not a refusal.
+    fireEvent.change(input, { target: { value: "400" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText(/Above the plan.s 365-day cap: the sweep keeps 365 days/)).toBeTruthy();
+    expect(save.disabled).toBe(false);
+  });
+
+  it("still shows the server's refusal", async () => {
+    m.setRetention.mockRejectedValue(new Error("evidence_days cannot exceed event_days"));
+    renderPage("admin");
+    const input = await screen.findByLabelText("Match evidence retention in days");
+    fireEvent.change(input, { target: { value: "400" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    });
+    expect(await screen.findByText("evidence_days cannot exceed event_days")).toBeTruthy();
+  });
+
   it("reports a clamped save in the server's words", async () => {
     m.setRetention.mockResolvedValue({
       retention: { ...retention().retention, evidence_days: 20 },

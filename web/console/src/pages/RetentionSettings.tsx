@@ -177,6 +177,16 @@ export function RetentionSettings({
   const changed = (Object.keys(draft) as Field[]).filter(
     (f) => draft[f] !== String(d.retention[f] ?? ""),
   );
+  // The range each class already states ("30 to 3650") is checked here, so
+  // a value the server would refuse is caught as it is typed; the server's
+  // own answer still shows if it refuses for another reason.
+  const problems: Partial<Record<Field, string>> = {};
+  for (const c of classes) {
+    if (!c.field || !changed.includes(c.field)) continue;
+    const msg = daysProblem(draft[c.field] ?? "", c.min_days, c.max_days);
+    if (msg) problems[c.field] = msg;
+  }
+  const invalid = Object.keys(problems).length > 0;
 
   const save = async () => {
     setSaving(true);
@@ -309,6 +319,9 @@ export function RetentionSettings({
                             type="number"
                             min={c.min_days}
                             max={c.max_days}
+                            step={1}
+                            aria-invalid={problems[c.field] ? true : undefined}
+                            aria-describedby={problems[c.field] ? `retention-${c.field}-problem` : undefined}
                             value={draft[c.field] ?? ""}
                             onChange={(e) =>
                               setDraft({ ...draft, [c.field!]: e.target.value })
@@ -320,9 +333,25 @@ export function RetentionSettings({
                             days
                           </span>
                         </span>
-                        {c.min_days !== undefined ? (
+                        {problems[c.field] ? (
+                          <div
+                            id={`retention-${c.field}-problem`}
+                            role="alert"
+                            className="mt-1 text-[12px] font-medium text-tone-danger-fg tabular-nums"
+                          >
+                            {problems[c.field]}
+                          </div>
+                        ) : c.min_days !== undefined ? (
                           <div className="mt-1 text-[12px] text-foreground-secondary tabular-nums">
                             {c.min_days} to {c.max_days ?? "…"}
+                          </div>
+                        ) : null}
+                        {!problems[c.field] &&
+                        c.plan_cap_days > 0 &&
+                        Number(draft[c.field]) > c.plan_cap_days ? (
+                          <div className="mt-0.5 text-[12px] text-tone-warning-fg tabular-nums">
+                            Above the plan&rsquo;s {c.plan_cap_days}-day cap: the sweep keeps{" "}
+                            {c.plan_cap_days} days.
                           </div>
                         ) : null}
                       </>
@@ -393,6 +422,7 @@ export function RetentionSettings({
                     disabled={
                       saving ||
                       changed.length === 0 ||
+                      invalid ||
                       (gated && gatedReasonProblem(reason) !== undefined)
                     }
                   >
@@ -551,4 +581,19 @@ function statCells(
     hint: "The retention sweep runs every six hours and deletes in batches.",
   });
   return cells;
+}
+
+/** What is wrong with a typed number of days, or undefined when the server
+ *  would take it: whole days within the class's own range. */
+export function daysProblem(
+  raw: string,
+  min: number | undefined,
+  max: number | undefined,
+): string | undefined {
+  if (raw.trim() === "") return "Enter a number of days.";
+  const n = Number(raw);
+  if (!Number.isFinite(n) || !Number.isInteger(n)) return "Whole days only.";
+  if (min !== undefined && n < min) return `At least ${min} days.`;
+  if (max !== undefined && n > max) return `At most ${max} days.`;
+  return undefined;
 }
