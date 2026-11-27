@@ -11,10 +11,10 @@ import {
   type RuleInput,
 } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
-import { EmptyState, Notice } from "../../components/ui";
+import { ConfirmButton, EmptyState, Notice } from "../../components/ui";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { CARD, CardHead, PanelHead } from "./shared";
 
 /**
@@ -115,15 +115,15 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
               </span>
             </span>
           </label>
-          <Button
-            type="button"
-            size="sm"
-            intent="danger"
+          {/* Deleting a rule can't be undone: the first click arms the
+              button and names the rule, the second deletes it. */}
+          <ConfirmButton
+            className={buttonVariants({ variant: "outline", size: "sm", intent: "danger" })}
             disabled={busy}
-            onClick={() => void run(() => patchLiveApi.deleteRule(r.id))}
-          >
-            Delete
-          </Button>
+            label="Delete"
+            armedLabel={`Confirm delete “${r.name}”`}
+            onConfirm={() => void run(() => patchLiveApi.deleteRule(r.id))}
+          />
         </div>
       ))}
       {draft ? (
