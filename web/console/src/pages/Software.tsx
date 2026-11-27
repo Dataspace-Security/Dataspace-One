@@ -1,15 +1,21 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Boxes, Package } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { Boxes, FolderCheck, Layers3, Package } from "lucide-react";
 import { motion } from "motion/react";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import { api, type SoftwareRow } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { useCountUp, useStaggerContainer, StaggerChildVariants } from "@/lib/motion";
+import {
+  StaggerChildVariants,
+  useStaggerContainer,
+} from "@/lib/motion";
 import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
 import { DataTable } from "../components/DataTable";
 import { InfoTooltip } from "../components/InfoTooltip";
-import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
+import { IconTile } from "@/components/ui/icon-tile";
+import { Button } from "@/components/ui/button";
 
 /**
  * Fleet visibility's first slice: what is actually installed, and on which
@@ -22,10 +28,77 @@ import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
  * CVE into a scoped remediation list instead of a fleet-wide fire drill, and
  * that is a search box, not a dashboard.
  *
- * The unapproved-software card, the risk and "outdated" stats and the
- * status facets are the GB5 gap: until the server carries a software
- * catalogue policy, this page shows the raw per-device inventory only.
+ * The page aggregates the agent's per-device rows client-side: one line per
+ * app, its installed versions, and the devices that carry it. What is
+ * deliberately not here: the unapproved-software card, a risk rating, and
+ * "outdated" -- the fleet has no software catalogue policy or risk
+ * catalogue yet, so the page shows the raw inventory only and says so,
+ * instead of inventing the categories the server does not carry.
  */
+
+/** One line of the app table: an app, its versions and the devices under it. */
+interface AppAgg {
+  key: string;
+  name: string;
+  publisher: string;
+  /** version → how many devices run exactly that build */
+  versions: { version: string; count: number }[];
+  deviceCount: number;
+  /** The rows under the app (the expanded row's device list). */
+  devices: { hostname: string; version: string; first_seen: string }[];
+}
+
+/** Group the agent's per-device rows by app, memoised per fetch. */
+function aggregateApps(rows: SoftwareRow[]): AppAgg[] {
+  const byApp = new Map<string, AppAgg>();
+  for (const r of rows) {
+    const key = `${r.name.toLowerCase()}${(r.publisher || "").toLowerCase()}`;
+    let app = byApp.get(key);
+    if (!app) {
+      app = {
+        key,
+        name: r.name,
+        publisher: r.publisher || "",
+        versions: [],
+        deviceCount: 0,
+        devices: [],
+      };
+      byApp.set(key, app);
+    }
+    const version = r.version || "—";
+    const found = app.versions.find((v) => v.version === version);
+    if (found) found.count += 1;
+    else app.versions.push({ version, count: 1 });
+    app.versions.sort((a, b) => b.version.localeCompare(a.version));
+    app.deviceCount += 1;
+    app.devices.push({
+      hostname: r.hostname || r.device_id,
+      version,
+      first_seen: r.first_seen,
+    });
+  }
+  // Most devices first: the question the page answers is "who has this".
+  return [...byApp.values()].sort((a, b) => b.deviceCount - a.deviceCount);
+}
+
+/** The CSV the Export action downloads: every app, version and device row. */
+function inventoryCsv(rows: SoftwareRow[]): string {
+  const head = ["app", "version", "publisher", "device", "first_seen", "last_seen"];
+  const q = (s: string) =>
+    /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const lines = rows.map((r) =>
+    [
+      r.name,
+      r.version || "",
+      r.publisher || "",
+      r.hostname || r.device_id,
+      r.first_seen,
+      r.last_seen,
+    ].map(q),
+  );
+  return [head.join(","), ...lines.map((l) => l.join(","))].join("\n");
+}
+
 export function Software({
   onUnauthenticated,
 }: {
@@ -47,6 +120,7 @@ export function Software({
   );
 
   const rows = software.data ?? [];
+  const apps = useMemo(() => aggregateApps(rows), [rows]);
   const deviceCount = useMemo(
     () => new Set(rows.map((r) => r.device_id)).size,
     [rows],
@@ -54,55 +128,99 @@ export function Software({
   const loading = software.loading && !software.data;
   const stagger = useStaggerContainer();
 
-  const columns = useMemo<LegacyColumnDef<SoftwareRow>[]>(
+  const versionCount = apps.reduce((n, a) => n + a.versions.length, 0);
+  const cells = useMemo<StatCell[]>(
     () => [
       {
-        id: "name",
-        header: "Name",
-        enableSorting: false,
-        cell: ({ row }) => (
-          <span className="font-medium">{row.original.name}</span>
-        ),
+        key: "apps",
+        icon: <Package aria-hidden="true" />,
+        tileTone: "emerald",
+        value: apps.length,
+        label: "apps in the fleet",
+        hint: "Distinct app names, aggregated from the devices' daily scans.",
       },
       {
-        id: "version",
-        header: "Version",
-        enableSorting: false,
-        cell: ({ row }) => (
-          <span className="font-mono text-[13px]">
-            {row.original.version || "—"}
-          </span>
-        ),
+        key: "versions",
+        icon: <Layers3 aria-hidden="true" />,
+        tileTone: "sky",
+        value: versionCount,
+        label: "versions installed",
+        hint: "Every distinct app version across the fleet.",
       },
       {
-        id: "publisher",
-        header: "Publisher",
-        enableSorting: false,
-        cell: ({ row }) => row.original.publisher || "—",
+        key: "devices",
+        icon: <Boxes aria-hidden="true" />,
+        tileTone: "indigo",
+        value: deviceCount,
+        label: "devices reporting",
+        hint: "How many different devices sent a software list.",
       },
       {
-        id: "device",
-        header: "Device",
-        enableSorting: false,
-        cell: ({ row }) => row.original.hostname || row.original.device_id,
+        key: "entries",
+        icon: <FolderCheck aria-hidden="true" />,
+        tileTone: "emerald",
+        value: rows.length,
+        label: "inventory entries",
+        hint: "One entry per app per device, straight from the agents' scans.",
+      },
+    ],
+    [apps, versionCount, deviceCount, rows.length],
+  );
+
+  const columns = useMemo<LegacyColumnDef<AppAgg>[]>(
+    () => [
+      {
+        id: "app",
+        meta: { label: "App" },
+        header: "App",
+        cell: ({ row }) => {
+          const app = row.original as AppAgg;
+          return (
+            <div className="flex items-center gap-3">
+              <IconTile tone="sky" size="sm">
+                <Package aria-hidden="true" />
+              </IconTile>
+              <div className="min-w-0">
+                <div className="truncate text-sm font-medium text-foreground">
+                  {app.name}
+                </div>
+                <div className="truncate text-[12.5px] text-foreground-secondary">
+                  {app.publisher || "—"}
+                </div>
+              </div>
+            </div>
+          );
+        },
       },
       {
-        id: "first_seen",
-        header: "First seen",
-        enableSorting: false,
+        id: "versions",
+        meta: { label: "Installed versions" },
+        header: "Installed versions",
+        cell: ({ row }) => {
+          const app = row.original as AppAgg;
+          return (
+            <div className="flex flex-col gap-0.5">
+              {app.versions.map((v) => (
+                <span
+                  key={v.version}
+                  className="font-mono text-[12px] text-foreground-secondary tabular-nums"
+                >
+                  {v.version} · {v.count}
+                </span>
+              ))}
+            </div>
+          );
+        },
+      },
+      {
+        id: "devices",
+        meta: { label: "Devices" },
+        header: "Devices",
+        enableSorting: true,
+        accessorFn: (row) => (row as unknown as AppAgg).deviceCount,
         cell: ({ row }) => (
           <span className="tabular-nums">
-            {relativeTime(row.original.first_seen)}
-          </span>
-        ),
-      },
-      {
-        id: "last_seen",
-        header: "Last seen",
-        enableSorting: false,
-        cell: ({ row }) => (
-          <span className="tabular-nums">
-            {relativeTime(row.original.last_seen)}
+            {(row.original as AppAgg).deviceCount}
           </span>
         ),
       },
@@ -119,46 +237,47 @@ export function Software({
           }
         : {
             title: "Nothing reported yet.",
-            hint: "Agents report once a day in the background — the first inventory appears within 24 hours of enrollment.",
+            hint: "Devices send their app list once a day — the first inventory appears within 24 hours of enrollment.",
           }
       : undefined;
+
+  const download = () => {
+    const blob = new Blob([inventoryCsv(rows)], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "software-inventory.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <motion.div {...stagger} className="flex flex-col gap-4">
       <motion.div variants={StaggerChildVariants}>
         <PageHeader
           title="Software"
-          description="What every device in the fleet has installed, reported once a day."
+          description="Every app installed across the fleet, from the agent's daily scan. Versions only; no usage is recorded."
+          actions={
+            <InfoTooltip text="Downloads every app, version and device as CSV.">
+              <Button intent="export" size="sm" onClick={download}>
+                Export
+              </Button>
+            </InfoTooltip>
+          }
         />
       </motion.div>
 
       <motion.div variants={StaggerChildVariants}>
-        <TileRow
-          loading={loading}
-          tiles={[
-            {
-              key: "entries",
-              icon: <Package aria-hidden="true" />,
-              tileTone: "emerald",
-              value: rows.length,
-              label: "Entries",
-            },
-            {
-              key: "devices",
-              icon: <Boxes aria-hidden="true" />,
-              tileTone: "sky",
-              value: deviceCount,
-              label: "Devices reporting",
-            },
-          ]}
-        />
+        <StatBand cells={cells} loading={loading} />
       </motion.div>
 
       <motion.div variants={StaggerChildVariants} className="min-w-0">
         <DataTable
           columns={columns}
-          data={rows}
-          getRowId={(r) => r.id}
+          data={apps}
+          getRowId={(r) => r.key}
           search={{
             value: query,
             placeholder: "Filter apps or publishers…",
@@ -173,97 +292,62 @@ export function Software({
           onRetry={software.reload}
           emptyTitle={empty?.title}
           emptyHint={empty?.hint}
-          renderRowCard={(row) => <SoftwareRowCard row={row} />}
+          rowActions={(app) => (
+            <div
+              className="max-h-64 overflow-auto p-3"
+              role="region"
+              aria-label={`Devices with ${app.name}`}
+            >
+              {(app as AppAgg).devices.map((d, i) => (
+                <div
+                  key={i}
+                  className="flex items-baseline gap-2 py-0.5 text-[13px]"
+                >
+                  <Link to={`/devices?q=${encodeURIComponent(d.hostname)}`}>
+                    {d.hostname}
+                  </Link>
+                  <span className="font-mono text-[12px] text-foreground-secondary">
+                    {d.version}
+                  </span>
+                  <span className="ml-auto text-[12px] text-foreground-secondary">
+                    first seen {relativeTime(d.first_seen)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          renderRowCard={(app) => <SoftwareRowCard app={app as AppAgg} />}
         />
+      </motion.div>
+
+      <motion.div variants={StaggerChildVariants}>
+        <p className="flex items-start gap-2 text-[13px] text-foreground-secondary">
+          <FolderCheck className="mt-0.5 size-4 shrink-0 text-foreground-secondary" aria-hidden="true" />
+          Unapproved, outdated and risk categories are not shown: the fleet has
+          no software catalogue policy yet, so the page reports what the
+          agents scan instead of rating it.
+        </p>
       </motion.div>
     </motion.div>
   );
 }
 
-/**
- * The two read-only tiles, in the stat band's visual language (the band
- * itself is four columns; this page has two numbers, so it spans two).
- * Nothing is actionable here -- the tiles just say how much arrived.
- */
-function TileRow({
-  tiles,
-  loading = false,
-}: {
-  tiles: SoftwareTile[];
-  loading?: boolean;
-}) {
-  return (
-    <div
-      data-slot="stat-band"
-      className="grid grid-cols-2 gap-px rounded-lg border border-border bg-border bg-card shadow-sm"
-      role="group"
-      aria-label="Inventory summary"
-    >
-      {tiles.map((tile) => (
-        <Tile key={tile.key} tile={tile} loading={loading} />
-      ))}
-    </div>
-  );
-}
-
-function Tile({ tile, loading }: { tile: SoftwareTile; loading: boolean }) {
-  const shown = useCountUp(tile.value, { hold: loading });
-  const body = (
-    <div
-      className="flex items-center gap-3 bg-card px-4 py-[22px]"
-      tabIndex={loading ? undefined : 0}
-    >
-      <IconTile tone={tile.tileTone}>
-        {loading ? (
-          <span className="block size-4 animate-pulse rounded bg-muted" />
-        ) : (
-          tile.icon
-        )}
-      </IconTile>
-      <div className="min-w-0">
-        <div
-          className="text-[22px] font-semibold leading-tight tracking-tight text-foreground tabular-nums"
-          aria-label={tile.label}
-        >
-          {loading ? (
-            <span className="inline-block h-5 w-10 animate-pulse rounded bg-muted align-middle" />
-          ) : (
-            shown.toLocaleString()
-          )}
-        </div>
-        <div className="text-[12.5px] text-foreground-secondary">
-          {tile.label}
-        </div>
-      </div>
-    </div>
-  );
-  return <InfoTooltip text={`${tile.label}: one entry per app per device, straight from the agents' last daily scan.`}>{body}</InfoTooltip>;
-}
-
-interface SoftwareTile {
-  key: string;
-  icon: ReactNode;
-  tileTone: IconTileTone;
-  value: number;
-  label: string;
-}
-
 /** The phone view: one card per app, the table hidden below 768. */
-function SoftwareRowCard({ row }: { row: SoftwareRow }) {
+function SoftwareRowCard({ app }: { app: AppAgg }) {
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-baseline gap-2">
-        <span className="text-sm font-medium">{row.name}</span>
+        <span className="text-sm font-medium">{app.name}</span>
         <span className="ml-auto font-mono text-xs text-foreground-secondary tabular-nums">
-          {row.version || "—"}
+          {app.versions.length} version{app.versions.length === 1 ? "" : "s"}
         </span>
       </div>
       <div className="text-[13px] text-foreground-secondary">
-        {row.publisher || "—"} · {row.hostname || row.device_id}
+        {app.publisher || "—"} · {app.deviceCount} device
+        {app.deviceCount === 1 ? "" : "s"}
       </div>
-      <div className="text-xs text-foreground-secondary">
-        First {relativeTime(row.first_seen)} · Last{" "}
-        {relativeTime(row.last_seen)}
+      <div className="font-mono text-xs text-foreground-secondary tabular-nums">
+        {app.versions.map((v) => v.version).join(" · ")}
       </div>
     </div>
   );
