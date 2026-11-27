@@ -81,6 +81,9 @@ export interface KpiCell {
   /** 7 points; undefined/empty hides the sparkline (GA5 honesty). */
   spark?: number[];
   hint?: string;
+  /** Something behind the number wants a look: a "Needs attention" chip
+   *  on the foot line (the old stat tile's flag). */
+  attention?: boolean;
 }
 
 /**
@@ -183,7 +186,15 @@ function KpiCellView({
             </>
           )}
         </div>
-        <div className="mt-1.5 flex items-center gap-1.5 text-[12.5px] text-foreground-secondary">
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-foreground-secondary">
+          {cell.attention && !error ? (
+            <StatusChip
+              tone="warning"
+              title="Something behind this number wants someone to look at it."
+            >
+              Needs attention
+            </StatusChip>
+          ) : null}
           {cell.delta ? (
             <StatusChip tone={cell.delta.tone} variant="tint" dot={false}>
               {cell.delta.text}
