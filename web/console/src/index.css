@@ -375,7 +375,7 @@
   --sidebar-foreground: #0b1424;
   --sidebar-primary: #0a7e93;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #d6f0f5;
+  --sidebar-accent: #d3f0f5;
   --sidebar-accent-foreground: #04505d;
   --sidebar-border: #cbe2e8;
   --sidebar-ring: #0fa9c2;
@@ -383,8 +383,15 @@
   /* The inset-shell canvas: the body is the sidebar colour, so the panel's
      8 px gutter reads as air around it (DESIGN-SYSTEM §7). */
   --shell-canvas: var(--sidebar);
-  /* The active nav item's ring (DESIGN-SYSTEM §7): a teal inset halo. */
-  --sidebar-active-ring: rgba(34, 195, 220, 0.55);
+  /* The active nav item's ring (DESIGN-SYSTEM §5): a teal inset halo. */
+  --sidebar-active-ring: #7fd0dd;
+  /* The shell's quiet icon buttons (toggle, bell, theme) and the brand
+     mark's accent gradient, as the mockups draw them. */
+  --iconbtn: #e6f5f8;
+  --iconbtn-border: #cbe7ed;
+  --iconbtn-foreground: #0a6f80;
+  --search-bg: var(--card);
+  --brand-gradient: linear-gradient(100deg, #076f80 0%, #3e4ccb 60%, #0b7a5c 100%);
   /* The page glow, over the panel's --background (DESIGN-SYSTEM §2). */
   --shell-glow: radial-gradient(
       1200px 420px at 72% -140px,
@@ -533,11 +540,16 @@
     --sidebar-primary: #22c3dc;
     --sidebar-primary-foreground: #04141a;
     --sidebar-accent: rgba(34, 195, 220, 0.24);
-    --sidebar-accent-foreground: #9eeaf7;
+    --sidebar-accent-foreground: #c8f4fb;
     --sidebar-border: rgba(148, 170, 210, 0.18);
     --sidebar-ring: #5fdcf0;
     --shell-canvas: var(--sidebar);
-    --sidebar-active-ring: rgba(127, 208, 221, 0.45);
+    --sidebar-active-ring: rgba(95, 220, 240, 0.55);
+  --iconbtn: rgba(34, 195, 220, 0.1);
+  --iconbtn-border: rgba(95, 220, 240, 0.22);
+  --iconbtn-foreground: #bff0f8;
+  --search-bg: #060a14;
+  --brand-gradient: linear-gradient(100deg, #5fdcf0 0%, #a9b4ff 55%, #6be8c8 100%);
     /* The page glow, quiet in the dark canvas (DESIGN-SYSTEM §2). */
     --shell-glow: radial-gradient(
         1200px 420px at 72% -140px,
@@ -686,11 +698,16 @@
   --sidebar-primary: #22c3dc;
   --sidebar-primary-foreground: #04141a;
   --sidebar-accent: rgba(34, 195, 220, 0.24);
-  --sidebar-accent-foreground: #9eeaf7;
+  --sidebar-accent-foreground: #c8f4fb;
   --sidebar-border: rgba(148, 170, 210, 0.18);
   --sidebar-ring: #5fdcf0;
   --shell-canvas: var(--sidebar);
-  --sidebar-active-ring: rgba(127, 208, 221, 0.45);
+  --sidebar-active-ring: rgba(95, 220, 240, 0.55);
+  --iconbtn: rgba(34, 195, 220, 0.1);
+  --iconbtn-border: rgba(95, 220, 240, 0.22);
+  --iconbtn-foreground: #bff0f8;
+  --search-bg: #060a14;
+  --brand-gradient: linear-gradient(100deg, #5fdcf0 0%, #a9b4ff 55%, #6be8c8 100%);
   /* The page glow, quiet in the dark canvas (DESIGN-SYSTEM §2). */
   --shell-glow: radial-gradient(
       1200px 420px at 72% -140px,
@@ -715,6 +732,23 @@
 tr[data-slot="dt-row"]:hover .row-menu,
 tr[data-slot="dt-row"]:focus-within .row-menu {
   opacity: 1;
+}
+
+/*
+ * The row "⋯" trigger itself (DataTable's and RowMenu's): a ghost button,
+ * muted icon, no border and no fill at rest; a light teal fill on its own
+ * hover, while its row is hovered, and while its menu is open.
+ */
+.row-menu-trigger {
+  color: var(--muted-foreground);
+  background: transparent;
+  border-color: transparent;
+}
+.row-menu-trigger:hover,
+.row-menu-trigger[aria-expanded="true"],
+tr:hover .row-menu-trigger {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--link);
 }
 
 /*

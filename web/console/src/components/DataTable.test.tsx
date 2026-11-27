@@ -176,3 +176,26 @@ describe("DataTable", () => {
     expect(screen.getByText("2 / 2")).not.toBeNull();
   });
 });
+
+describe("DataTable footer text", () => {
+  it("shows the optional footer text at the footer's left", () => {
+    viewport([]);
+    table({ footerText: "3 items · 1 overdue" });
+    const slot = document.querySelector('[data-slot="dt-footer-text"]');
+    expect(slot?.textContent).toBe("3 items · 1 overdue");
+  });
+
+  it("leaves the footer as it was when no footer text is given", () => {
+    viewport([]);
+    table();
+    expect(document.querySelector('[data-slot="dt-footer-text"]')).toBeNull();
+  });
+
+  it("draws the View menu in the neutral teal intent", () => {
+    viewport([]);
+    table();
+    const view = screen.getByRole("button", { name: /View/ });
+    expect(view.className).toContain("bg-intent-neutral");
+    expect(view.className).not.toContain("bg-intent-export");
+  });
+});

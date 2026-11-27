@@ -142,7 +142,12 @@ export function RowMenu<Id extends string>({
 
   return (
     <td className="row-actions" data-wide ref={cell}>
-      <Button variant="outline" size="icon-sm"
+      {/* The mockup's row "⋯" (DESIGN-SYSTEM §4): a quiet ghost button, a
+          muted icon with no border, taking a light teal fill on its own
+          hover, while its row is hovered, and while its menu is open
+          (index.css .row-menu-trigger). */}
+      <Button variant="ghost" size="icon-sm"
+        className="row-menu-trigger"
         ref={trigger}
         type="button"
         aria-haspopup="menu"
@@ -158,7 +163,7 @@ export function RowMenu<Id extends string>({
           }
         }}
       >
-        <MoreHorizontal size={14} strokeWidth={2.25} aria-hidden="true" />
+        <MoreHorizontal size={16} strokeWidth={2} aria-hidden="true" />
       </Button>
       {open ? (
         <div

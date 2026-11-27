@@ -120,3 +120,26 @@ describe("Segmented", () => {
     expect(track.className).toContain("max-w-full");
   });
 });
+
+describe("Segmented, selected", () => {
+  it("draws the selected option solid teal with the primary foreground", () => {
+    render(
+      <Segmented
+        label="Range"
+        value="a"
+        onChange={() => {}}
+        options={[
+          { value: "a", label: "24 h" },
+          { value: "b", label: "7 days" },
+        ]}
+      />,
+    );
+    const on = screen.getByRole("button", { name: "24 h" });
+    const off = screen.getByRole("button", { name: "7 days" });
+    expect(on.getAttribute("aria-pressed")).toBe("true");
+    expect(on.className).toContain("from-primary");
+    expect(on.className).toContain("text-primary-foreground");
+    expect(off.className).not.toContain("from-primary");
+    expect(off.className).toContain("hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]");
+  });
+});
