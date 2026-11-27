@@ -166,7 +166,10 @@ function NavBody({
   const current = useLocation().pathname;
   const counts = useNavCounts(session, ctx);
   const posture = usePosture();
-  const ws = withMeta(workspaceSummary(session, license ?? null, tenantName), license);
+  // The licence's edition and seats when there is one; an unlicensed
+  // deployment (the multi-tenant service, none by design) gets no line,
+  // as LicenseBanner says nothing there.
+  const ws = workspaceSummary(session, license ?? null, tenantName);
 
   return (
     <nav
@@ -591,17 +594,6 @@ export function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   if (words.length >= 2) return (words[0]![0]! + words[1]![0]!).toUpperCase();
   return (words[0] ?? "").slice(0, 2).toUpperCase();
-}
-
-/** The card's second line: the licence's edition and seats, or, once the
- *  licence has loaded and there is none, "Unlicensed" (the top bar's pill
- *  says the same). */
-function withMeta(
-  ws: ReturnType<typeof workspaceSummary>,
-  license: LicenseState | null | undefined,
-): ReturnType<typeof workspaceSummary> {
-  if (ws.meta || !license || license.licensed) return ws;
-  return { ...ws, meta: "Unlicensed" };
 }
 
 /**
@@ -1078,7 +1070,10 @@ function NavSheet({
   const current = useLocation().pathname;
   const counts = useNavCounts(session, ctx);
   const posture = usePosture();
-  const ws = withMeta(workspaceSummary(session, license ?? null, tenantName), license);
+  // The licence's edition and seats when there is one; an unlicensed
+  // deployment (the multi-tenant service, none by design) gets no line,
+  // as LicenseBanner says nothing there.
+  const ws = workspaceSummary(session, license ?? null, tenantName);
 
   const signOut = () => {
     onOpenChange(false);

@@ -68,8 +68,10 @@ export const SEARCH_ICON_QUERY = "(max-width: 639.98px)";
  * control, keeps sign-out reachable through the avatar.
  *
  * The environment pill is fed only by the deployment's licence state -- a
- * fact the server reports -- and says so: "Licensed" or "Unlicensed". It
- * does not invent an environment name the server does not know.
+ * fact the server reports -- and says "Licensed". It does not invent an
+ * environment name the server does not know, and, like LicenseBanner, it
+ * says nothing on an unlicensed deployment: the multi-tenant service has
+ * no licence by design.
  */
 export function Topbar({
   session,
@@ -182,14 +184,14 @@ export function Topbar({
         </label>
       )}
 
-      {license ? (
+      {license?.licensed ? (
         <span
           className="env-pill"
-          data-env={license.licensed ? "licensed" : "unlicensed"}
+          data-env="licensed"
           title="The deployment's licence state"
         >
           <span className="env-pill-dot" aria-hidden="true" />
-          {license.licensed ? "Licensed" : "Unlicensed"}
+          Licensed
         </span>
       ) : null}
 
