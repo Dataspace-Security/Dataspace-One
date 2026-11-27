@@ -9650,3 +9650,46 @@ li[data-done="true"] > .get-started-n {
 [data-slot="page-header"] + * > [data-slot="stat-band"]:first-child {
   margin-top: -2px;
 }
+
+/* Page tabs as the design draws them (DESIGN-SYSTEM §5): no icons, 14 px
+   labels on 39 px tabs with 8 × 12 px padding and 8 px top corners; the
+   active tab on the --sel fill in --sel-t at 650 with a 3 px teal bar along
+   its foot; a 7 % teal tint on hover; 20 px below the strip. */
+.section-tabs {
+  margin: 0 0 20px;
+}
+.section-tab-row {
+  gap: 4px;
+  padding: 0;
+  border-bottom: 1px solid var(--border);
+}
+.section-tab-row:not(.section-tab-row-sub) .section-tab {
+  min-height: 39px;
+  margin-bottom: -1px;
+  padding: 8px 12px;
+  border-radius: 8px 8px 0 0;
+  font-size: 14px;
+  line-height: 21px;
+  font-weight: 500;
+  color: var(--foreground-secondary);
+}
+.section-tab-row:not(.section-tab-row-sub) .section-tab:hover {
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+  color: var(--foreground);
+}
+.section-tab-row:not(.section-tab-row-sub) .section-tab.active {
+  background: var(--selection);
+  color: var(--selection-foreground);
+  font-weight: 650;
+}
+.section-tab-row:not(.section-tab-row-sub) .section-tab.active::after {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+.section-tab-row:not(.section-tab-row-sub) .section-tab-locked {
+  color: var(--muted-foreground);
+}
