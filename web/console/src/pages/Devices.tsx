@@ -753,7 +753,7 @@ export function Devices({
       </div>
 
       <div>
-        <div className="table-wrap @container overflow-hidden !rounded-xl !border-border bg-card">
+        <div className="table-wrap @container overflow-x-auto !rounded-xl !border-border bg-card">
           {all.length === 0 ? (
             <EmptyState>
               No devices yet. <Link to="/devices/add">Add devices</Link>: run
