@@ -11,6 +11,8 @@ import { useSearchParams } from "react-router-dom";
 import {
   Building2,
   CloudDownload,
+  Grid2x2,
+  Laptop,
   History,
   Info,
   KeyRound,
@@ -25,6 +27,7 @@ import {
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { fleetFigures } from "../lib/home";
 import {
   OS_CHOICES,
   isSingleUse,
@@ -81,6 +84,9 @@ export function Enrollment({
     onUnauthenticated,
   });
   const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
+  // The band's enrolled count, from the Overview's own figures: the page
+  // reads no device list until a code is in use.
+  const home = useAsync(() => api.home(), [], { onUnauthenticated });
   // Whether this deployment serves the agent installer at all (-agent-dist-dir):
   // a read from the sign-in endpoint because it is a fact about the deployment,
   // not the tenant. Absent on a server older than the flag, which then keeps
@@ -133,6 +139,7 @@ export function Enrollment({
       />
 
       <AddDevicesStatBand
+        enrolled={home.data ? fleetFigures(home.data.counts).fleet : undefined}
         tokens={tokens.data}
         availability={availability}
         agentDistributionEnabled={agentDistributionEnabled}
@@ -213,15 +220,28 @@ export function Enrollment({
  * left out too rather than shown as zero.
  */
 function AddDevicesStatBand({
+  enrolled,
   tokens,
   availability,
   agentDistributionEnabled,
 }: {
+  enrolled?: number;
   tokens?: EnrollmentToken[];
   availability?: Record<OsId, string[]>;
   agentDistributionEnabled?: boolean;
 }) {
   const cells: StatCell[] = [];
+  if (enrolled !== undefined) {
+    cells.push({
+      key: "enrolled",
+      icon: <Laptop aria-hidden="true" />,
+      tileTone: "sky",
+      value: enrolled,
+      label: "enrolled",
+      hint: "Devices in the fleet, the Overview's count: uninstalled and retired ones are left out.",
+      to: "/devices",
+    });
+  }
   if (tokens) {
     cells.push({
       key: "tokens",
@@ -236,8 +256,8 @@ function AddDevicesStatBand({
     const ready = OS_CHOICES.filter((c) => availability[c.id].length > 0);
     cells.push({
       key: "systems",
-      icon: <LaptopMinimal aria-hidden="true" />,
-      tileTone: "sky",
+      icon: <Grid2x2 aria-hidden="true" />,
+      tileTone: "indigo",
       valueLabel: `${ready.length} OS`,
       label:
         ready.length > 0
