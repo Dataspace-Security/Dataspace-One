@@ -27,6 +27,7 @@ vi.mock("../lib/api", async () => {
       simulate: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      setEnabled: vi.fn(),
     },
   };
 });
@@ -150,6 +151,81 @@ describe("the three-step editor", () => {
       "simulate",
       "new policy",
     );
+  });
+
+  it("creates an enabled policy in Simulate switched off, sets the stage, then switches it on", async () => {
+    const calls: string[] = [];
+    vi.mocked(policyApi.create).mockImplementation(async (input) => {
+      calls.push(`create enabled=${input.enabled}`);
+      return { ID: "new-id" } as never;
+    });
+    vi.mocked(api.setPolicyStage).mockImplementation(async (_id, stage) => {
+      calls.push(`stage ${stage}`);
+      return { stage, previous: "enforce" } as never;
+    });
+    vi.mocked(policyApi.setEnabled).mockImplementation(async (_id, on) => {
+      calls.push(`enabled ${on}`);
+      return {} as never;
+    });
+    const state = templateState();
+    state.enabled = true;
+    const onSaved = vi.fn();
+    render(
+      <PolicyEditor initial={state} onSaved={onSaved} onCancel={() => {}} />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create policy in Simulate" }),
+    );
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(calls).toEqual([
+      "create enabled=false",
+      "stage simulate",
+      "enabled true",
+    ]);
+    expect(vi.mocked(policyApi.setEnabled).mock.calls[0]![0]).toBe("new-id");
+  });
+
+  it("leaves a new policy switched off when its stage cannot be set, and Save again finishes the same one", async () => {
+    vi.mocked(api.setPolicyStage)
+      .mockRejectedValueOnce(new Error("step_up_required"))
+      .mockResolvedValue({ stage: "simulate", previous: "enforce" } as never);
+    vi.mocked(policyApi.setEnabled).mockResolvedValue({} as never);
+    const state = templateState();
+    state.enabled = true;
+    const onSaved = vi.fn();
+    render(
+      <PolicyEditor initial={state} onSaved={onSaved} onCancel={() => {}} />,
+    );
+    const create = screen.getByRole("button", { name: "Create policy in Simulate" });
+    fireEvent.click(create);
+    expect(await screen.findByText("step_up_required")).toBeTruthy();
+    expect(onSaved).not.toHaveBeenCalled();
+    // Created switched off, and never switched on at Enforce.
+    expect(vi.mocked(policyApi.create).mock.calls[0]![0].enabled).toBe(false);
+    expect(policyApi.setEnabled).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Create policy in Simulate" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    // No second policy: the same one is finished.
+    expect(policyApi.create).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(policyApi.update).mock.calls[0]![0]).toBe("new-id");
+    expect(vi.mocked(policyApi.update).mock.calls[0]![1].enabled).toBe(false);
+    expect(policyApi.setEnabled).toHaveBeenCalledWith("new-id", true);
+  });
+
+  it("creates an Enforce policy in one call, as asked", async () => {
+    const onSaved = vi.fn();
+    const state = templateState();
+    state.enabled = true;
+    render(
+      <PolicyEditor initial={state} onSaved={onSaved} onCancel={() => {}} />,
+    );
+    goTo(/What happens/);
+    fireEvent.click(rung("Block"));
+    fireEvent.click(screen.getByRole("button", { name: /Create policy in/ }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(vi.mocked(policyApi.create).mock.calls[0]![0].enabled).toBe(true);
+    expect(api.setPolicyStage).not.toHaveBeenCalled();
+    expect(policyApi.setEnabled).not.toHaveBeenCalled();
   });
 
   it("moves an existing trial to Block through the stage API alone", async () => {
