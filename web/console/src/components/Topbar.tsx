@@ -149,6 +149,8 @@ export function Topbar({
               type="button"
               variant="ghost"
               size="icon-sm"
+              // A 40 px touch target below 1024, like the toggle and avatar.
+              className="topbar-search-icon max-[1023.98px]:size-10"
               aria-label="Search devices, users, incidents"
               onClick={() => onSearch("")}
             >
