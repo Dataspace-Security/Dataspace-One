@@ -549,7 +549,7 @@ export function Segmented<T extends string>({
 }) {
   return (
     <div
-      className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-1"
+      className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-md border border-border bg-muted p-[3px]"
       role={kind === "tabs" ? "tablist" : "group"}
       aria-label={label}
     >
@@ -566,16 +566,24 @@ export function Segmented<T extends string>({
             aria-selected={kind === "tabs" ? on : undefined}
             aria-pressed={kind === "group" ? on : undefined}
             onClick={() => onChange(option.value)}
+            // DESIGN-SYSTEM §5: the selected segment is solid teal (the
+            // primary gradient, its foreground text); the rest take a 10 %
+            // teal tint on hover.
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+              "inline-flex items-center gap-1.5 rounded-[6px] px-3 py-1 text-[13px] leading-[19.5px] transition-colors",
               on
-                ? "bg-card text-foreground shadow-sm"
-                : "bg-transparent text-foreground-secondary hover:text-foreground",
+                ? "bg-gradient-to-b from-primary to-primary-hover font-semibold text-primary-foreground shadow-[0_1px_3px_color-mix(in_srgb,var(--primary)_40%,transparent)] dark:from-primary-hover dark:to-primary"
+                : "bg-transparent font-medium text-foreground-secondary hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] hover:text-foreground",
             )}
           >
             {option.label}
             {option.count !== undefined ? (
-              <span className="rounded-full bg-tone-neutral-bg px-1.5 text-[11px] text-foreground-secondary tabular-nums">
+              <span
+                className={cn(
+                  "tabular-nums",
+                  on ? "text-primary-foreground" : "text-foreground-secondary",
+                )}
+              >
                 {option.count}
               </span>
             ) : null}
