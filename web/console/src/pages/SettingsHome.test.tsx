@@ -93,4 +93,11 @@ describe("Settings home", () => {
     expect(cls).not.toContain("w-[440px]");
     vi.unstubAllGlobals();
   });
+
+  it("opens the notification preferences from its Notifications tile", async () => {
+    m.legalHold.mockResolvedValue(null);
+    page();
+    const tile = (await screen.findByText("Email, Slack, Teams and PagerDuty")).closest("a")!;
+    expect(tile.getAttribute("href")).toBe("/notifications/settings");
+  });
 });

@@ -363,12 +363,15 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "When an incident matches: notify, ticket, assign, tag.",
       },
       {
-        // Personal preferences are each person's own, so every role.
+        // The bell's inbox; its preferences (each person's own, so every
+        // role) are /notifications/settings, which the Settings tile, the
+        // integrations tab and the palette's "Notification settings" open
+        // (NOTIFICATION_SETTINGS below).
         to: "/notifications",
         label: "Notifications",
         icon: Bell,
         group: "Integrations",
-        hint: "Email, Slack, Teams and PagerDuty alerts.",
+        hint: "What changed across your workspace, and what needs you.",
       },
       {
         to: "/change-approvals",
@@ -649,3 +652,12 @@ export function pageTitle(path: string): string {
   )?.[1];
   return name ? `${name} · ${brand}` : brand;
 }
+
+/** The notification preferences page: quiet hours, routing, the delivery
+ *  channels and "Send me a test". Not a nav item of its own (the inbox is);
+ *  the Settings tile, the integrations tab and the palette link here. */
+export const NOTIFICATION_SETTINGS = {
+  to: "/notifications/settings",
+  label: "Notification settings",
+  hint: "Email, Slack, Teams and PagerDuty alerts, quiet hours and routing.",
+} as const;

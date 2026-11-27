@@ -38,6 +38,7 @@ import { identityApi } from "../lib/identity";
 import {
   groupsFor,
   itemState,
+  NOTIFICATION_SETTINGS,
   type NavContext,
   type NavItem,
 } from "../lib/nav";
@@ -142,15 +143,18 @@ export function SettingsHome({
     description: string,
     tone: IconTileTone,
     icon?: TileDef["icon"],
+    /** Where the tile goes when that is not the nav item's own page (the
+     *  Notifications tile opens the preferences, not the inbox). */
+    href?: string,
   ): TileDef | null => {
     const it = visible(to);
     if (!it) return null;
     const st = itemState(it, nav);
     return {
-      key: to,
+      key: href ?? to,
       title,
       description,
-      to: st === "locked" ? undefined : it.to,
+      to: st === "locked" ? undefined : (href ?? it.to),
       icon: icon ?? it.icon,
       tone,
       lockedText: st === "locked" ? it.locked : undefined,
@@ -225,7 +229,14 @@ export function SettingsHome({
           linkTile("/siem", "SIEM", "Splunk, Sentinel or syslog", "sky", RadioTower),
           linkTile("/ticketing", "Ticketing", "ServiceNow, Jira or a webhook", "indigo", Ticket),
           linkTile("/playbooks", "Playbooks", "When an incident matches: notify, ticket, tag", "orange", Zap),
-          linkTile("/notifications", "Notifications", "Email, Slack, Teams and PagerDuty", "rose", BellRing),
+          linkTile(
+            "/notifications",
+            "Notifications",
+            "Email, Slack, Teams and PagerDuty",
+            "rose",
+            BellRing,
+            NOTIFICATION_SETTINGS.to,
+          ),
           {
             key: "outlook-sheet",
             title: "Outlook add-in",

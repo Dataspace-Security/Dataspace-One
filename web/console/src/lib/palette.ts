@@ -1,6 +1,11 @@
 import type { SearchResults } from "./api";
 import { bandLabel, bandOf, toneOf } from "./format";
-import { allItems, groupsFor, type NavItem } from "./nav";
+import {
+  allItems,
+  groupsFor,
+  NOTIFICATION_SETTINGS,
+  type NavItem,
+} from "./nav";
 import { SIDEBAR_LABELS } from "./shellLayout";
 
 /**
@@ -131,6 +136,11 @@ export function pagesFor(role: string): NavItem[] {
     if (seen.has(it.to)) continue;
     seen.add(it.to);
     out.push(it);
+    // The inbox and its preferences are two pages with distinct names.
+    if (it.to === "/notifications" && !seen.has(NOTIFICATION_SETTINGS.to)) {
+      seen.add(NOTIFICATION_SETTINGS.to);
+      out.push({ ...it, ...NOTIFICATION_SETTINGS });
+    }
   }
   const settings = groupsFor(role).find((s) => s.id === "settings");
   if (settings && !seen.has(settings.to)) {
