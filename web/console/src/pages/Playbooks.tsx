@@ -98,12 +98,17 @@ export function Playbooks({
 
   const names: StepNames = {
     routes: Object.fromEntries(
-      (routes.data?.routes ?? []).map((r) => [r.id, `${r.kind} (${r.destination})`]),
+      (routes.data?.routes ?? []).map((r) => [
+        r.id,
+        `${r.kind} (${r.destination})`,
+      ]),
     ),
     endpoints: Object.fromEntries(
       (hooks.data?.endpoints ?? []).map((e) => [e.id, e.url]),
     ),
-    members: Object.fromEntries((members.data ?? []).map((m) => [m.id, m.email])),
+    members: Object.fromEntries(
+      (members.data ?? []).map((m) => [m.id, m.email]),
+    ),
   };
 
   const save = async () => {
@@ -192,9 +197,7 @@ export function Playbooks({
       key: "recent",
       icon: <Bolt aria-hidden="true" />,
       tileTone: "sky" as const,
-      valueLabel: history.length
-        ? relativeTime(history[history.length - 1]!.started_at)
-        : "—",
+      valueLabel: history.length ? relativeTime(history[history.length - 1]!.started_at) : "—",
       label: "last run",
       hint: "The newest recorded run across every playbook on this page.",
       countUp: false,
@@ -234,8 +237,16 @@ export function Playbooks({
         />
       </div>
 
-      {error ? <div className="mt-4"><Notice>{error}</Notice></div> : null}
-      {result ? <div className="mt-4"><Notice tone="success">{result}</Notice></div> : null}
+      {error ? (
+        <div className="mt-4">
+          <Notice>{error}</Notice>
+        </div>
+      ) : null}
+      {result ? (
+        <div className="mt-4">
+          <Notice tone="success">{result}</Notice>
+        </div>
+      ) : null}
 
       <div className="mt-5 rounded-lg border border-border bg-card p-4 shadow-sm">
         <p className="text-[13px] text-foreground-secondary">
@@ -274,7 +285,9 @@ export function Playbooks({
       ) : null}
 
       {playbooks.loading && !playbooks.data ? (
-        <div className="mt-5"><BlockSkeleton rows={3} label="Loading playbooks" /></div>
+        <div className="mt-5">
+          <BlockSkeleton rows={3} label="Loading playbooks" />
+        </div>
       ) : playbooks.error ? (
         <div className="mt-5 rounded-lg border border-border bg-card shadow-sm">
           <EmptyState
@@ -349,9 +362,14 @@ export function Playbooks({
           <h2 className="text-[13px] font-semibold text-foreground-secondary">Recent runs</h2>
         </div>
         {runs.loading && !runs.data ? (
-          <div className="p-5"><BlockSkeleton rows={3} /></div>
+          <div className="p-5">
+            <BlockSkeleton rows={3} />
+          </div>
         ) : history.length === 0 ? (
-          <EmptyState title="No playbook has run yet." hint="Runs appear here the moment a playbook fires." />
+          <EmptyState
+            title="No playbook has run yet."
+            hint="Runs appear here the moment a playbook fires."
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-sm">
@@ -553,7 +571,11 @@ function PlaybookForm({
           />
         </div>
         <div className="flex items-center gap-2">
-          <Switch checked={value.enabled} onCheckedChange={(enabled) => set({ enabled })} aria-label="Playbook enabled" />
+          <Switch
+            checked={value.enabled}
+            onCheckedChange={(enabled) => set({ enabled })}
+            aria-label="Playbook enabled"
+          />
           <span className="text-[13px] text-foreground-secondary">On</span>
         </div>
       </div>
