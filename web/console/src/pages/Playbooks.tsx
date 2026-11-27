@@ -171,8 +171,11 @@ export function Playbooks({
 
   const remove = async (p: Playbook) => {
     setError(undefined);
+    // An earlier "… saved." must not outlive the playbook it named.
+    setResult(undefined);
     try {
       await integrationsApi.deletePlaybook(p.id);
+      setResult(`Deleted ${p.name}.`);
       playbooks.reload();
       runs.reload();
     } catch (err) {
