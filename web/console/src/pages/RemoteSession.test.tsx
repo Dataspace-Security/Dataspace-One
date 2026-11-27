@@ -32,6 +32,7 @@ vi.mock("../lib/remote", async () => {
 });
 
 import { remoteApi, type RemoteSession } from "../lib/remote";
+import { ApiError } from "../lib/api";
 import { RemoteSessionPage } from "./RemoteSession";
 
 function sess(over: Partial<RemoteSession> = {}): RemoteSession {
@@ -122,5 +123,44 @@ describe("Remote session", () => {
     vi.mocked(remoteApi.get).mockResolvedValue(sess());
     page();
     expect(await screen.findByText(/Printer setup · HD-42/)).toBeTruthy();
+  });
+});
+
+describe("Remote session: unknown or unreachable", () => {
+  it("shows a not-found state for a removed session and stops asking", async () => {
+    vi.mocked(remoteApi.get).mockRejectedValue(new ApiError(404, "not found"));
+    page();
+    expect(
+      await screen.findByText("This session doesn't exist or was removed."),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: /Back to Remote sessions/ }).getAttribute("href"),
+    ).toBe("/remote");
+    expect(screen.queryByText("not found")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull();
+    // No polling loop: still one read well after the 1 s poll would fire.
+    await new Promise((r) => setTimeout(r, 1300));
+    expect(remoteApi.get).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps retrying a server error, backing off", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(remoteApi.get).mockRejectedValue(new ApiError(503, "unavailable"));
+      page();
+      await vi.waitFor(() => expect(remoteApi.get).toHaveBeenCalledTimes(1));
+      // The first retry waits 2 s, not the old 1 s.
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(remoteApi.get).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(700);
+      expect(remoteApi.get).toHaveBeenCalledTimes(2);
+      // The next waits 4 s.
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(remoteApi.get).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(remoteApi.get).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
