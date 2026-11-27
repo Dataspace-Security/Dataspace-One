@@ -1,22 +1,31 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { UserPlus } from "lucide-react";
+import {
+  Check,
+  KeyRound,
+  Mail,
+  Minus,
+  UserPlus,
+  UserX,
+  Users,
+  ShieldCheck,
+} from "lucide-react";
 import { ApiError, api, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { directorySync } from "../lib/apiKeys";
-import {
-  ConfirmReason,
-  Loading,
-  Notice,
-  PageHead,
-  Segmented,
-} from "../components/ui";
+import { ConfirmReason, Notice, Segmented } from "../components/ui";
 import { RowMenu } from "../components/RowMenu";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { ErrorState } from "../components/ErrorState";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
 import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   ROLE_MATRIX,
   TABS,
@@ -211,28 +220,77 @@ export function Members({
     }
   };
 
+  // The band counts what the table's own tabs count, from the same rows:
+  // no figure the API does not send. Invitations are an administrator-only
+  // read, so their cell is not offered to anyone else.
+  const activeMembers = rows.filter(
+    (r) => r.kind === "member" && !r.disabled,
+  ).length;
+  const cells: StatCell[] = [
+    {
+      key: "active",
+      icon: <Users aria-hidden="true" />,
+      tileTone: "indigo",
+      value: activeMembers,
+      label: "active members",
+      hint: "Members who can sign in now; invitations and suspended members are not counted here.",
+    },
+    {
+      key: "admins",
+      icon: <ShieldCheck aria-hidden="true" />,
+      tileTone: "emerald",
+      value: counts.admins,
+      label: "owners and admins",
+      hint: "Everyone with the Owner or Admin role, the same rows as the Admins tab.",
+    },
+    ...(isAdmin
+      ? [
+          {
+            key: "invited",
+            icon: <Mail aria-hidden="true" />,
+            tileTone: "sky" as const,
+            value: counts.invited,
+            label: "invitations",
+            hint: "Invitations not yet accepted, expired ones included; the row menu resends or revokes them.",
+          },
+        ]
+      : []),
+    {
+      key: "suspended",
+      icon: <UserX aria-hidden="true" />,
+      tileTone: "orange",
+      value: counts.suspended,
+      label: "suspended",
+      hint: "Members who cannot sign in until reinstated; their role and grants are kept.",
+    },
+  ];
+
   return (
-    <>
-      <PageHead
+    <div className="flex flex-col gap-5">
+      <PageHeader
         title="Members"
-        subtitle="Who can open this workspace and what each of them may change. Four built-in roles cover most teams; custom roles under Organization › Roles add permissions to them."
+        description="Who can open this workspace and what each of them may change. Four built-in roles cover most teams; custom roles under Organization › Roles add permissions to them."
         actions={
           isAdmin ? (
-            <button
-              type="button"
-              className={buttonVariants({ variant: "default" })}
-              aria-expanded={inviting}
-              onClick={() => {
-                setInviting((v) => !v);
-                setMessage(undefined);
-              }}
-            >
-              <UserPlus size={14} strokeWidth={2.25} aria-hidden="true" />
-              Invite people
-            </button>
+            <InfoTooltip text="Opens the invite form; each invitation is emailed and expires after 7 days.">
+              <Button
+                type="button"
+                size="sm"
+                aria-expanded={inviting}
+                onClick={() => {
+                  setInviting((v) => !v);
+                  setMessage(undefined);
+                }}
+              >
+                <UserPlus aria-hidden="true" />
+                Invite people
+              </Button>
+            </InfoTooltip>
           ) : null
         }
       />
+
+      <StatBand cells={cells} loading={members.loading && !members.data} />
 
       {!isAdmin ? (
         <Notice tone="warning">Only an administrator can change this.</Notice>
@@ -253,9 +311,9 @@ export function Members({
         />
       ) : null}
 
-      <div className="split-layout">
-        <section className="card members-card">
-          <div className="members-toolbar">
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
             <Segmented
               kind="tabs"
               label="Members"
@@ -268,7 +326,7 @@ export function Members({
               }))}
             />
             <Input
-              className="input members-search"
+              className="h-9 w-full sm:w-[280px]"
               type="search"
               placeholder="Filter by name or email"
               aria-label="Filter members"
@@ -278,20 +336,29 @@ export function Members({
           </div>
 
           {members.loading && !members.data ? (
-            <Loading />
+            <BlockSkeleton
+              label="Loading members"
+              rows={6}
+              className="rounded-none border-0 shadow-none"
+            />
           ) : members.error ? (
-            <Notice>{members.error}</Notice>
+            <ErrorState
+              what="members"
+              hint={members.error}
+              onRetry={members.reload}
+              retrying={members.loading}
+            />
           ) : (
-            <div className="table-wrap">
-              <table>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-sm">
                 <thead>
-                  <tr>
-                    <th>Member</th>
-                    <th>Role</th>
-                    <th>Sign-in</th>
-                    <th>Last active</th>
-                    <th>Status</th>
-                    <th>
+                  <tr className="bg-head">
+                    <Th>Member</Th>
+                    <Th>Role</Th>
+                    <Th>Sign-in</Th>
+                    <Th>Last active</Th>
+                    <Th>Status</Th>
+                    <th scope="col" className="h-[42px] w-12 px-3">
                       <span className="sr-only">Actions</span>
                     </th>
                   </tr>
@@ -301,30 +368,48 @@ export function Members({
                     const roleEdit = canEditRole(actor, row);
                     const status = statusOf(row);
                     return (
-                      <tr key={row.id}>
-                        <td>
-                          <div className="member-cell">
-                            <span className="avatar" aria-hidden="true">
+                      <tr
+                        key={row.id}
+                        className={cn(
+                          "h-[54px] border-t border-border",
+                          status === "suspended" && "text-foreground-secondary",
+                        )}
+                      >
+                        <td className="px-3 py-2">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "inline-flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+                                row.kind === "invited"
+                                  ? "border border-dashed border-input text-foreground-secondary"
+                                  : "bg-(--tile-indigo-bg) text-(--tile-indigo-fg)",
+                              )}
+                            >
                               {initialsOf(row.email, row.display_name)}
                             </span>
-                            <span>
-                              <span className="member-name">
-                                {row.display_name || row.email}
+                            <span className="min-w-0">
+                              <span className="flex items-center gap-1.5 font-semibold text-foreground">
+                                <span className="truncate">
+                                  {row.display_name || row.email}
+                                </span>
                                 {row.isYou ? (
-                                  <span className="muted"> · you</span>
+                                  <span className="rounded-[6px] bg-muted px-1.5 py-px text-[11px] font-medium text-foreground-secondary">
+                                    you
+                                  </span>
                                 ) : null}
                               </span>
                               {row.display_name ? (
-                                <span className="mono muted member-email">
+                                <span className="block truncate font-mono text-[12.5px] text-foreground-secondary">
                                   {row.email}
                                 </span>
                               ) : null}
                             </span>
                           </div>
                         </td>
-                        <td>
+                        <td className="px-3 py-2">
                           <select
-                            className="select member-role"
+                            className="h-8 rounded-md border border-input bg-card px-2 text-sm text-foreground disabled:opacity-60"
                             aria-label="Role"
                             value={row.role}
                             disabled={!roleEdit.ok || busy === row.id}
@@ -346,11 +431,21 @@ export function Members({
                             ))}
                           </select>
                         </td>
-                        <td className="muted">
-                          {row.auth === "sso" ? "SSO" : "Email code"}
+                        <td className="px-3 py-2 text-foreground-secondary">
+                          <span className="inline-flex items-center gap-1.5">
+                            {row.auth === "sso" ? (
+                              <KeyRound
+                                className="size-3.5"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Mail className="size-3.5" aria-hidden="true" />
+                            )}
+                            {row.auth === "sso" ? "SSO" : "Email code"}
+                          </span>
                         </td>
                         <td
-                          className="muted"
+                          className="px-3 py-2 text-[13px] text-foreground-secondary tabular-nums"
                           title={
                             row.last_seen_at
                               ? absoluteTime(row.last_seen_at)
@@ -361,7 +456,7 @@ export function Members({
                             ? relativeTime(row.last_seen_at)
                             : "never"}
                         </td>
-                        <td>
+                        <td className="px-3 py-2">
                           <StatusPill status={status} />
                         </td>
                         {isAdmin ? (
@@ -380,70 +475,81 @@ export function Members({
                 </tbody>
               </table>
               {visible.length === 0 ? (
-                <div className="members-empty">No members match.</div>
+                <div className="border-t border-border px-4 py-8 text-center text-sm text-foreground-secondary">
+                  No members match.
+                </div>
               ) : null}
             </div>
           )}
 
           {pending ? (
-            <ConfirmReason
-              title={
-                pending.kind === "remove"
-                  ? `Remove ${pending.row.email}?`
-                  : pending.kind === "evidence"
-                    ? pending.row.mayViewEvidence
-                      ? `Remove ${pending.row.email}'s evidence access?`
-                      : `Let ${pending.row.email} read evidence?`
-                    : `Suspend ${pending.row.email}?`
-              }
-              body={
-                pending.kind === "remove"
-                  ? "Their sessions end now. Their audit rows stay. They can only come back by being invited again."
-                  : pending.kind === "evidence"
-                    ? pending.row.mayViewEvidence
-                      ? "They stop being able to open the masked fragments behind an event. Their other access is unchanged."
-                      : "Evidence is the masked fragments of the data that triggered an event. It is separate from their role, every read is audited, and you can withdraw it later."
-                    : "Their sessions end now and they cannot sign in until reinstated. Role and grants are kept."
-              }
-              confirmLabel={
-                pending.kind === "remove"
-                  ? "Remove"
-                  : pending.kind === "evidence"
-                    ? pending.row.mayViewEvidence
-                      ? "Remove access"
-                      : "Allow access"
-                    : "Suspend"
-              }
-              busy={busy === pending.row.id}
-              onCancel={() => setPending(undefined)}
-              onConfirm={(reason) =>
-                pending.kind === "remove"
-                  ? remove(pending.row, reason)
-                  : pending.kind === "evidence"
-                    ? changeEvidence(pending.row, reason)
-                    : suspend(pending.row, reason)
-              }
-            />
+            <div className="border-t border-border p-4">
+              <ConfirmReason
+                title={
+                  pending.kind === "remove"
+                    ? `Remove ${pending.row.email}?`
+                    : pending.kind === "evidence"
+                      ? pending.row.mayViewEvidence
+                        ? `Remove ${pending.row.email}'s evidence access?`
+                        : `Let ${pending.row.email} read evidence?`
+                      : `Suspend ${pending.row.email}?`
+                }
+                body={
+                  pending.kind === "remove"
+                    ? "Their sessions end now. Their audit rows stay. They can only come back by being invited again."
+                    : pending.kind === "evidence"
+                      ? pending.row.mayViewEvidence
+                        ? "They stop being able to open the masked fragments behind an event. Their other access is unchanged."
+                        : "Evidence is the masked fragments of the data that triggered an event. It is separate from their role, every read is audited, and you can withdraw it later."
+                      : "Their sessions end now and they cannot sign in until reinstated. Role and grants are kept."
+                }
+                confirmLabel={
+                  pending.kind === "remove"
+                    ? "Remove"
+                    : pending.kind === "evidence"
+                      ? pending.row.mayViewEvidence
+                        ? "Remove access"
+                        : "Allow access"
+                      : "Suspend"
+                }
+                busy={busy === pending.row.id}
+                onCancel={() => setPending(undefined)}
+                onConfirm={(reason) =>
+                  pending.kind === "remove"
+                    ? remove(pending.row, reason)
+                    : pending.kind === "evidence"
+                      ? changeEvidence(pending.row, reason)
+                      : suspend(pending.row, reason)
+                }
+              />
+            </div>
           ) : null}
         </section>
 
-        <aside className="members-aside">
-          <section className="card">
-            <h2 className="card-title">What each role can do</h2>
-            <table className="role-matrix">
+        <aside className="flex min-w-0 flex-col gap-5">
+          <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
+            <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+              What each role can do
+            </h2>
+            <table className="mt-3 w-full border-collapse text-[13px]">
               <thead>
-                <tr>
-                  <th>Action</th>
-                  <th title="Owner">Own</th>
-                  <th title="Admin">Adm</th>
-                  <th title="Analyst">Ana</th>
-                  <th title="Auditor">Aud</th>
+                <tr className="text-xs text-foreground-secondary">
+                  <th
+                    scope="col"
+                    className="py-1.5 pr-2 text-left font-semibold"
+                  >
+                    Action
+                  </th>
+                  <MatrixHead title="Owner">Own</MatrixHead>
+                  <MatrixHead title="Admin">Adm</MatrixHead>
+                  <MatrixHead title="Analyst">Ana</MatrixHead>
+                  <MatrixHead title="Auditor">Aud</MatrixHead>
                 </tr>
               </thead>
               <tbody>
                 {ROLE_MATRIX.map((r) => (
-                  <tr key={r.action}>
-                    <td style={{ whiteSpace: "normal" }}>{r.action}</td>
+                  <tr key={r.action} className="border-t border-border">
+                    <td className="py-1.5 pr-2 text-foreground">{r.action}</td>
                     <Mark on={r.owner} />
                     <Mark on={r.admin} />
                     <Mark on={r.analyst} />
@@ -452,72 +558,56 @@ export function Members({
                 ))}
               </tbody>
             </table>
-            <p className="tile-note" style={{ margin: "10px 0 0" }}>
+            <p className="mt-3 text-[12.5px] text-foreground-secondary">
               Auditors see everything and can change nothing. Owners are the
               only role that can grant or remove the owner role.
             </p>
           </section>
 
           {isAdmin && sso.data ? (
-            <section className="card">
-              <div className="invite-head" style={{ marginBottom: 10 }}>
-                <h2 className="card-title" style={{ margin: 0 }}>
+            <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
                   Sign-in
                 </h2>
                 {sso.data.issuer ? (
-                  <Badge className="badge" data-tone="good">
-                    <span className="badge-dot" aria-hidden="true" />
-                    SSO on
-                  </Badge>
+                  <StatusChip tone="success">SSO on</StatusChip>
                 ) : (
-                  <Badge className="badge" data-tone="neutral">
-                    <span className="badge-dot" aria-hidden="true" />
-                    Email code
-                  </Badge>
+                  <StatusChip tone="neutral">Email code</StatusChip>
                 )}
               </div>
-              <dl className="members-kv">
-                <div>
-                  <dt>Identity provider</dt>
-                  <dd className="mono">
+              <dl className="flex flex-col gap-2 text-[13px]">
+                <KV term="Identity provider">
+                  <span className="font-mono break-all">
                     {sso.data.issuer
                       ? sso.data.issuer.replace(/^https?:\/\//, "")
                       : "none configured"}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Allowed domains</dt>
-                  <dd>
-                    {sso.data.allowed_domains.length
-                      ? sso.data.allowed_domains.join(", ")
-                      : "any"}
-                  </dd>
-                </div>
-                <div>
-                  <dt>New accounts</dt>
-                  <dd>
-                    {syncedBy.length
-                      ? "provisioned by your identity provider (SCIM)"
-                      : sso.data.issuer && sso.data.provision_users
-                        ? `created at first sign-in as ${sso.data.default_role}`
-                        : "by invitation only"}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Directory sync</dt>
-                  <dd>
-                    {syncedBy.length ? (
-                      <>
-                        SCIM, key{" "}
-                        <span className="mono">{syncedBy.join(", ")}</span>
-                      </>
-                    ) : (
-                      "off"
-                    )}
-                  </dd>
-                </div>
+                  </span>
+                </KV>
+                <KV term="Allowed domains">
+                  {sso.data.allowed_domains.length
+                    ? sso.data.allowed_domains.join(", ")
+                    : "any"}
+                </KV>
+                <KV term="New accounts">
+                  {syncedBy.length
+                    ? "provisioned by your identity provider (SCIM)"
+                    : sso.data.issuer && sso.data.provision_users
+                      ? `created at first sign-in as ${sso.data.default_role}`
+                      : "by invitation only"}
+                </KV>
+                <KV term="Directory sync">
+                  {syncedBy.length ? (
+                    <>
+                      SCIM, key{" "}
+                      <span className="font-mono">{syncedBy.join(", ")}</span>
+                    </>
+                  ) : (
+                    "off"
+                  )}
+                </KV>
               </dl>
-              <p className="tile-note" style={{ margin: "0 0 10px" }}>
+              <p className="mt-3 text-[12.5px] text-foreground-secondary">
                 {sso.data.issuer
                   ? "Members sign in through the identity provider; an invitee with no account yet signs in with an emailed code the first time."
                   : "Every member signs in with a one-time code emailed to their address."}
@@ -527,7 +617,7 @@ export function Members({
               </p>
               <Link
                 to="/settings/sign-in"
-                style={{ fontSize: 12.5, fontWeight: 600 }}
+                className="mt-2 inline-block text-[12.5px] font-semibold text-link hover:underline"
               >
                 Sign-in settings →
               </Link>
@@ -535,22 +625,70 @@ export function Members({
           ) : null}
         </aside>
       </div>
-    </>
+    </div>
+  );
+}
+
+function Th({ children }: { children: ReactNode }) {
+  return (
+    <th
+      scope="col"
+      className="h-[42px] px-3 text-left text-xs font-semibold whitespace-nowrap text-foreground-secondary"
+    >
+      {children}
+    </th>
+  );
+}
+
+function MatrixHead({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <th
+      scope="col"
+      title={title}
+      className="w-9 py-1.5 text-center font-semibold"
+    >
+      {children}
+    </th>
+  );
+}
+
+function KV({ term, children }: { term: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[120px_minmax(0,1fr)] gap-2">
+      <dt className="text-foreground-secondary">{term}</dt>
+      <dd className="m-0 min-w-0 text-foreground">{children}</dd>
+    </div>
   );
 }
 
 function Mark({ on }: { on: boolean }) {
   return (
-    <td className={on ? "yes" : "no"} aria-label={on ? "yes" : "no"}>
-      {on ? "●" : "—"}
+    <td className="py-1.5 text-center" aria-label={on ? "yes" : "no"}>
+      {on ? (
+        <Check
+          className="mx-auto size-4 text-tone-success-dot"
+          aria-hidden="true"
+        />
+      ) : (
+        <Minus
+          className="mx-auto size-4 text-foreground-secondary/60"
+          aria-hidden="true"
+        />
+      )}
     </td>
   );
 }
 
 function StatusPill({ status }: { status: MemberStatus }) {
-  const tone =
+  const tone: StatusTone =
     status === "active"
-      ? "good"
+      ? "success"
       : status === "invited"
         ? "info"
         : status === "expired"
@@ -560,12 +698,7 @@ function StatusPill({ status }: { status: MemberStatus }) {
     status === "expired"
       ? "Invite expired"
       : status.charAt(0).toUpperCase() + status.slice(1);
-  return (
-    <Badge className="badge" data-tone={tone}>
-      <span className="badge-dot" aria-hidden="true" />
-      {label}
-    </Badge>
-  );
+  return <StatusChip tone={tone}>{label}</StatusChip>;
 }
 
 /**
@@ -631,24 +764,26 @@ function InviteCard({
   };
 
   return (
-    <div className="card invite-card">
-      <div className="invite-head">
-        <h2 className="card-title" style={{ margin: 0 }}>
+    <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
           Invite people
         </h2>
-        <span className="muted" style={{ fontSize: 12 }}>
+        <span className="text-xs text-foreground-secondary">
           Invites expire after 7 days
         </span>
       </div>
       <form
-        className="invite-grid"
+        className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_180px_auto_auto]"
         onSubmit={(e) => {
           e.preventDefault();
           if (emails.length && allowed.ok && !sending) void send();
         }}
       >
-        <label className="field">
-          <span>Email addresses</span>
+        <label className="flex min-w-0 flex-col gap-1">
+          <span className="text-[12.5px] font-medium text-foreground-secondary">
+            Email addresses
+          </span>
           <Textarea
             rows={1}
             value={text}
@@ -656,10 +791,12 @@ function InviteCard({
             placeholder={`name@${homeDomain || "example.com"}, name@${homeDomain || "example.com"}`}
           />
         </label>
-        <label className="field">
-          <span>Role</span>
+        <label className="flex flex-col gap-1">
+          <span className="text-[12.5px] font-medium text-foreground-secondary">
+            Role
+          </span>
           <select
-            className="select"
+            className="h-9 rounded-md border border-input bg-card px-3 text-sm text-foreground"
             value={role}
             onChange={(e) => setRole(e.target.value)}
           >
@@ -670,32 +807,38 @@ function InviteCard({
             ))}
           </select>
         </label>
-        <button
+        <Button
           type="submit"
-          className={buttonVariants({ variant: "default" })}
           disabled={emails.length === 0 || !allowed.ok || sending}
           title={allowed.reason}
         >
           {sending ? "Sending…" : sendLabel(emails.length)}
-        </button>
-        <button type="button" className={buttonVariants({ variant: "outline" })} onClick={onClose}>
+        </Button>
+        <Button
+          type="button"
+          intent="neutral"
+          variant="outline"
+          onClick={onClose}
+        >
           Cancel
-        </button>
+        </Button>
       </form>
       {outside.length ? (
-        <div className="notice notice-warning" style={{ marginTop: 12 }}>
-          {outside.length === 1
-            ? `One address is outside ${homeDomain}: ${outside[0]}.`
-            : `${outside.length} addresses are outside ${homeDomain}: ${outside.join(", ")}.`}{" "}
-          Anyone who can read that mailbox can accept the invitation and sign in
-          as {ROLE_LABEL[role] ?? role}.
+        <div className="mt-3">
+          <Notice tone="warning">
+            {outside.length === 1
+              ? `One address is outside ${homeDomain}: ${outside[0]}.`
+              : `${outside.length} addresses are outside ${homeDomain}: ${outside.join(", ")}.`}{" "}
+            Anyone who can read that mailbox can accept the invitation and sign
+            in as {ROLE_LABEL[role] ?? role}.
+          </Notice>
         </div>
       ) : null}
       {error ? (
-        <div style={{ marginTop: 12 }}>
+        <div className="mt-3">
           <Notice>{error}</Notice>
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }
