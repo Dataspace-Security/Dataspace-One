@@ -1947,8 +1947,31 @@ export function Policies({
               </div>
             ) : null}
             {narrow ? (
+              <>
+              {/* A phone has no filter bar, but a shared link's filters
+                  (?q, ?mode…) still narrow the cards: say so, offer the
+                  way back, and say when nothing matches. */}
+              {anyFilter ? (
+                <div
+                  role="status"
+                  className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-[13px] text-foreground-secondary"
+                >
+                  <span>
+                    {filtered.length === 0
+                      ? "No policies match these filters."
+                      : `Showing ${filtered.length} of ${rows.length} policies, filtered${query ? ` by “${query}”` : ""}.`}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setFacet(search, setSearch, "", [], FILTER_PARAMS)}
+                  >
+                    Clear filters
+                  </Button>
+                </div>
+              ) : null}
               <ul
-                className="m-0 list-none divide-y divide-border rounded-lg border border-border bg-card p-0 shadow-sm"
+                className="m-0 list-none divide-y divide-border rounded-lg border border-border bg-card p-0 shadow-sm empty:hidden"
                 aria-label="Policies"
               >
                 {filtered.map((policy) => (
@@ -2012,6 +2035,7 @@ export function Policies({
                   </li>
                 ))}
               </ul>
+              </>
             ) : (
               <>
                 <DataTable
