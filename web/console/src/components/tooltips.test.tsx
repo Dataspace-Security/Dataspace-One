@@ -93,6 +93,15 @@ describe("emergency stop", () => {
         <EmergencyStop isAdmin onUnauthenticated={() => {}} />
       </MemoryRouter>,
     );
+    // The engage control moved into the hero's "⋯" menu (index-home §4.1):
+    // the item only mounts while the menu is open, so open it first. Radix's
+    // dropdown trigger listens on pointerdown, not a bare click.
+    await act(async () => {
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: "More actions" }),
+        { button: 0 },
+      );
+    });
     const engage = await screen.findByRole("button", {
       name: "Engage emergency stop…",
     });
@@ -111,6 +120,14 @@ describe("emergency stop", () => {
         <EmergencyStop isAdmin onUnauthenticated={() => {}} />
       </MemoryRouter>,
     );
+    // Open the "⋯" menu first (pointerdown opens the Radix trigger); the
+    // release control only exists while it is open, then hover it.
+    await act(async () => {
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: "More actions" }),
+        { button: 0 },
+      );
+    });
     await hover(
       await screen.findByRole("button", { name: "Release emergency stop" }),
     );

@@ -1,5 +1,10 @@
 import type { RiskBand } from "./api";
 
+export type { RiskBand } from "./api";
+
+/** Re-exported so the new S0/S2-era data libs (incidentQueue, overview) can
+ *  take a band without reaching into lib/api.ts themselves. */
+
 /**
  * Risk band thresholds. These mirror internal/server/risk.BandOf; the console
  * derives the band rather than being told it, so a score and its band can never

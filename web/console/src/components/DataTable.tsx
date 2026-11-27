@@ -95,8 +95,10 @@ function facetValues(f: DataTableFacet): string[] {
 }
 
 export interface DataTableProps<T extends object> {
-  /** The content columns; the selection and ⋯ columns are added here. */
-  columns: AnyColumn[];
+  /** The content columns; the selection and ⋯ columns are added here.
+   *  Typed per row so a page's `LegacyColumnDef<Row>` arrays assign
+   *  cleanly; the wrapper's own columns are AnyColumn internally. */
+  columns: Array<LegacyColumnDef<T> | AnyColumn>;
   data: T[];
   /** Stable row id; defaults to the row index. */
   getRowId?: (row: T) => string;
@@ -185,6 +187,9 @@ export function DataTable<T extends object>({
   // context is `any` at this boundary, and the caller's data row is read
   // back as `T` at the point of use.
   const cols = React.useMemo<AnyColumn[]>(() => {
+    // Pages hand us typed LegacyColumnDef<Row> arrays; the table's own
+    // machinery runs on AnyColumn, so widen once at the boundary.
+    const content = columnsProp as AnyColumn[];
     const leading: AnyColumn[] = [];
     const trailing: AnyColumn[] = [];
     if (selectable) {
@@ -229,7 +234,7 @@ export function DataTable<T extends object>({
       };
       trailing.push(actionsColumn);
     }
-    return [...leading, ...columnsProp, ...trailing];
+    return [...leading, ...content, ...trailing];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [columnsProp, selectable, rowActions]);
 

@@ -1,7 +1,18 @@
-import { Fragment, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { CalendarClock, Copy, X } from "lucide-react";
-import { RING_INTERNAL, api, type Device, type SessionInfo } from "../lib/api";
+import {
+  RING_INTERNAL,
+  api,
+  type Device,
+  type SessionInfo,
+} from "../lib/api";
 import {
   describeDeviceInfo,
   deviceActions,

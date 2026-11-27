@@ -4,7 +4,9 @@ import { useNavigate } from "react-router-dom";
 import {
   Fingerprint,
   KeyRound,
+  Laptop,
   LifeBuoy,
+  Lock,
   Mail,
   ShieldCheck,
 } from "lucide-react";
@@ -14,8 +16,10 @@ import { identityApi } from "../lib/identity";
 import { takeSignOutNotice } from "../lib/idle";
 import { passkeyErrorMessage, webauthnSupported } from "../lib/webauthn";
 import { Notice, ProviderIcon } from "../components/ui";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { InfoTooltip } from "../components/InfoTooltip";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 type Tab = LoginTab;
@@ -26,6 +30,14 @@ const PROVIDER_LABEL: Record<string, string> = {
   okta: "Okta",
   generic: "single sign-on",
 };
+
+/** The one-sentence IdP tooltip, by the provider the workspace actually has. */
+function providerTooltip(methods: AuthMethods): string {
+  const label = PROVIDER_LABEL[methods.oidc_provider ?? ""];
+  if (label && label !== "single sign-on")
+    return `Signs you in with your ${label} work account.`;
+  return "Signs you in with your organisation's identity provider.";
+}
 
 /**
  * Sign in.
@@ -38,6 +50,11 @@ const PROVIDER_LABEL: Record<string, string> = {
  * bottom of this file). Nothing here ever touches a password: SSO redirects
  * to the identity provider, and the code and the token are both single-use
  * or scoped credentials the server verifies on its own.
+ *
+ * The brand half is the marketing panel: what the product is and its
+ * privacy promise, static and true. The air-gapped deployment needs no
+ * network here — the typefaces are bundled (main.tsx's @fontsource
+ * imports), so this page works on a machine that cannot reach the internet.
  */
 export function Login({
   onSignedIn,
@@ -98,7 +115,7 @@ export function Login({
         <LoginHero />
         <div className="login-card-wrap">
           <div className="card login-card">
-            <div className="empty">Loading…</div>
+            <BlockSkeleton label="Loading sign-in" rows={4} />
           </div>
         </div>
       </div>
@@ -117,10 +134,7 @@ export function Login({
       ? [{ id: "token" as const, label: "Access token", icon: KeyRound }]
       : []),
   ];
-  const activeTab = activeLoginTab(
-    tab,
-    tabs.map((t) => t.id),
-  );
+  const activeTab = activeLoginTab(tab, tabs.map((t) => t.id));
 
   return (
     <div className="login">
@@ -134,8 +148,8 @@ export function Login({
         </div>
 
         <div className="card login-card">
-          <h1>Sign in</h1>
-          <p className="sub">Sign in to your organisation&rsquo;s workspace.</p>
+          <h1>Sign in to DSS ONE</h1>
+          <p className="sub">Use your work account to continue.</p>
 
           {signedOutNotice && !error ? (
             <Notice tone="info">{signedOutNotice}</Notice>
@@ -213,28 +227,40 @@ export function Login({
               onBack={() => setTab("sso")}
             />
           ) : activeTab === "sso" ? (
-            <button
+            <Button
               type="button"
-              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
+              variant="ghost"
+              size="sm"
+              className={cn("login-link-button", "w-full")}
               onClick={() => setTab("recovery")}
             >
               <LifeBuoy size={13} strokeWidth={2} />
               Can&rsquo;t sign in with SSO? Owner recovery
-            </button>
+            </Button>
           ) : null}
         </div>
 
         {/* Its own line under the card, not the end of a sentence about
           cookies: for someone arriving to try the product this is the one
           link that matters. */}
-        {methods.signup ? (
-          <p className="login-signup">
-            New to DSS ONE?{" "}
-            <Link to="/signup" className={buttonVariants({ variant: "outline", size: "sm" })}>
-              Create a workspace
+        <div className="login-foot">
+          {methods.signup ? (
+            <p className="login-signup">
+              New to DSS ONE?{" "}
+              <Link
+                to="/signup"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                Create a workspace
+              </Link>
+            </p>
+          ) : null}
+          <p className="login-links">
+            <Link to="/status" className="linklike">
+              Status
             </Link>
           </p>
-        ) : null}
+        </div>
       </div>
     </div>
   );
@@ -250,37 +276,64 @@ function LoginHero() {
   return (
     <section className="login-hero" aria-label="About DSS ONE">
       <div className="login-hero-brand">
-        <span className="brand-mark" aria-hidden="true">
+        <span className="brand-mark login-hero-mark" aria-hidden="true">
           <ShieldCheck size={20} strokeWidth={2.25} />
         </span>
-        DSS ONE
+        <span>
+          <strong>DSS ONE</strong>
+          <span className="login-hero-sub">Data security</span>
+        </span>
       </div>
       <div className="login-hero-body">
-        <h2>Every byte that leaves an endpoint, seen and scored.</h2>
-        <p>
-          One signed policy, one agent, one console. Enrol a device, publish a
-          bundle and watch incidents arrive with an explanation of every point
-          in their risk score.
-        </p>
+        <span className="login-hero-eyebrow">Data loss prevention</span>
+        <h2>
+          Find and stop sensitive data{" "}
+          <span className="login-hero-grad">before it leaves.</span>
+        </h2>
         <div className="login-hero-facts">
           <div>
-            <span className="eyebrow">Channels</span>
-            <strong>USB · Web · AI</strong>
-            <span>uploads, paste, prompts, print</span>
+            <span className="login-hero-fact-icon" aria-hidden="true">
+              <Laptop size={16} />
+            </span>
+            <span>
+              <strong>Checked on the device</strong>
+              <em>
+                Files are scanned where they are. Their contents are not
+                uploaded.
+              </em>
+            </span>
           </div>
           <div>
-            <span className="eyebrow">Detectors</span>
-            <strong>Aadhaar · PAN · EDM</strong>
-            <span>Indian identifier set + exact match</span>
+            <span className="login-hero-fact-icon" aria-hidden="true">
+              <Fingerprint size={16} />
+            </span>
+            <span>
+              <strong>Knows Aadhaar and PAN</strong>
+              <em>
+                In files, email, USB copies, cloud uploads and AI prompts.
+              </em>
+            </span>
           </div>
           <div>
-            <span className="eyebrow">Fail mode</span>
-            <strong>Open by design</strong>
-            <span>the agent never strands a user</span>
+            <span className="login-hero-fact-icon" aria-hidden="true">
+              <ShieldCheck size={16} />
+            </span>
+            <span>
+              <strong>Watch first, then enforce</strong>
+              <em>
+                Start in monitor mode; warn or block when a policy is ready.
+              </em>
+            </span>
           </div>
         </div>
       </div>
-      <div className="login-hero-foot">© Dataspace Security</div>
+      <div className="login-hero-foot">
+        <span>
+          <Lock size={13} aria-hidden="true" />
+          Data stays on your devices; only detections leave.
+        </span>
+        <span>&copy; {new Date().getFullYear()} Dataspace Security</span>
+      </div>
     </section>
   );
 }
@@ -355,32 +408,35 @@ function SSOTab({
       ) : null}
 
       {showOIDC ? (
-        <button className={cn(buttonVariants({ variant: "default" }), "button-sso")} type="submit">
-          {methods.oidc_provider ? (
-            <ProviderIcon provider={methods.oidc_provider} size={17} />
-          ) : (
-            <ShieldCheck size={16} strokeWidth={2} />
-          )}
-          {providerLabel && providerLabel !== "single sign-on"
-            ? `Continue with ${providerLabel}`
-            : "Continue with single sign-on"}
-        </button>
+        <InfoTooltip text={providerTooltip(methods)}>
+          <Button
+            className={cn("button-sso idp-btn", "w-full")}
+            type="submit"
+            variant="secondary"
+          >
+            {methods.oidc_provider ? (
+              <ProviderIcon provider={methods.oidc_provider} size={17} />
+            ) : (
+              <ShieldCheck size={16} strokeWidth={2} />
+            )}
+            {providerLabel && providerLabel !== "single sign-on"
+              ? `Continue with ${providerLabel}`
+              : "Continue with single sign-on"}
+          </Button>
+        </InfoTooltip>
       ) : null}
       {methods.saml ? (
-        <button
-          className={
-            cn(
-              buttonVariants({ variant: showOIDC ? "outline" : "default" }),
-              "button-sso",
-            )
-          }
-          type="button"
-          style={showOIDC ? { marginTop: 8 } : undefined}
-          onClick={continueWithSAML}
-        >
-          <ShieldCheck size={16} strokeWidth={2} />
-          Continue with SAML SSO
-        </button>
+        <InfoTooltip text="Signs you in through your organisation's SAML service provider.">
+          <Button
+            className={cn("button-sso idp-btn", "w-full")}
+            variant={showOIDC ? "outline" : "secondary"}
+            type="button"
+            onClick={continueWithSAML}
+          >
+            <ShieldCheck size={16} strokeWidth={2} />
+            Continue with SAML SSO
+          </Button>
+        </InfoTooltip>
       ) : null}
     </form>
   );
@@ -421,16 +477,18 @@ function PasskeySignIn({
   };
 
   return (
-    <button
-      type="button"
-      className={cn(buttonVariants({ variant: "outline" }), "button-sso")}
-      style={{ marginTop: 10 }}
-      disabled={busy}
-      onClick={() => void signIn()}
-    >
-      <Fingerprint size={16} strokeWidth={2} />
-      {busy ? "Waiting for your passkey…" : "Sign in with a passkey"}
-    </button>
+    <InfoTooltip text="Offers the accounts this browser holds; the passkey is the whole sign-in.">
+      <Button
+        type="button"
+        variant="outline"
+        className={cn("button-sso", "w-full")}
+        disabled={busy}
+        onClick={() => void signIn()}
+      >
+        <Fingerprint size={16} strokeWidth={2} />
+        {busy ? "Waiting for your passkey…" : "Sign in with a passkey"}
+      </Button>
+    </InfoTooltip>
   );
 }
 
@@ -528,16 +586,14 @@ function OTPTab({
             placeholder="000000"
           />
         </div>
-        <button
-          className={buttonVariants({ variant: "default" })}
-          type="submit"
-          disabled={busy || code.length !== 6}
-        >
+        <Button variant="default" type="submit" disabled={busy || code.length !== 6}>
           {busy ? "Verifying…" : "Verify and sign in"}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
+          variant="ghost"
+          size="sm"
+          className={cn("login-link-button", "w-full")}
           onClick={() => {
             setSent(false);
             setCode("");
@@ -545,7 +601,7 @@ function OTPTab({
           }}
         >
           Use a different address
-        </button>
+        </Button>
       </form>
     );
   }
@@ -581,10 +637,10 @@ function OTPTab({
           {note}
         </p>
       ) : null}
-      <button className={buttonVariants({ variant: "default" })} type="submit" disabled={busy}>
+      <Button variant="default" type="submit" disabled={busy}>
         <Mail size={16} strokeWidth={2} />
         {busy ? "Sending…" : "Email me a code"}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -623,9 +679,9 @@ function TokenTab({ onSignedIn }: { onSignedIn: (info: SessionInfo) => void }) {
           />
         </div>
         {error ? <Notice>{error}</Notice> : null}
-        <button className={buttonVariants({ variant: "outline" })} type="submit" disabled={busy}>
+        <Button variant="outline" type="submit" disabled={busy}>
           {busy ? "Signing in…" : "Sign in with a token"}
-        </button>
+        </Button>
       </form>
       <p className="tile-note" style={{ marginTop: 14 }}>
         The token field is a development fallback. It disappears once the server
@@ -726,8 +782,7 @@ function RecoveryTab({
           </Notice>
         ) : null}
         {note ? <Notice tone="warning">{note}</Notice> : null}
-        <button
-          className={buttonVariants({ variant: "default" })}
+        <Button
           type="button"
           onClick={() => {
             onSignedIn(session);
@@ -735,24 +790,26 @@ function RecoveryTab({
           }}
         >
           Open Sign-in settings to fix the certificate
-        </button>
+        </Button>
         {emailOTP && !fallback ? (
-          <button
-            className={buttonVariants({ variant: "outline" })}
+          <Button
+            variant="outline"
             type="button"
             disabled={busy}
             onClick={openFallback}
           >
             {busy ? "Opening…" : "Fall back to email codes for everyone"}
-          </button>
+          </Button>
         ) : null}
-        <button
+        <Button
           type="button"
-          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
+          variant="ghost"
+          size="sm"
+          className={cn("login-link-button", "w-full")}
           onClick={() => onSignedIn(session)}
         >
           Continue to the console
-        </button>
+        </Button>
       </div>
     );
   }
@@ -802,20 +859,18 @@ function RecoveryTab({
         />
       </div>
       {note ? <Notice tone="warning">{note}</Notice> : null}
-      <button
-        className={buttonVariants({ variant: "default" })}
-        type="submit"
-        disabled={busy || !complete}
-      >
+      <Button type="submit" disabled={busy || !complete}>
         {busy ? "Checking…" : "Continue"}
-      </button>
-      <button
+      </Button>
+      <Button
         type="button"
-        className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
+        variant="ghost"
+        size="sm"
+        className={cn("login-link-button", "w-full")}
         onClick={onBack}
       >
         Back to sign-in
-      </button>
+      </Button>
     </form>
   );
 }
