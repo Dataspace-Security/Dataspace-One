@@ -10,6 +10,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -230,6 +231,35 @@ describe("Policies table parity", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     // No toast either: the pre-revamp Disable gave none.
     expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("bulk-turns off only the selected rows still shown, then clears the selection", async () => {
+    page();
+    await screen.findByText("Aadhaar to removable media");
+    // Select the first two rows (by name order the table shows).
+    const rowOf = (name: string) => screen.getByText(name).closest("tr")!;
+    fireEvent.click(within(rowOf("Aadhaar to removable media")).getByRole("checkbox"));
+    fireEvent.click(within(rowOf("Print of confidential documents")).getByRole("checkbox"));
+    expect(await screen.findByText("2 of 3 selected")).toBeTruthy();
+    // A search hides one of them: it stays selected in the table, but the
+    // bulk action and its count cover only the row still shown.
+    fireEvent.change(screen.getByRole("textbox", { name: "Search" }), {
+      target: { value: "Print" },
+    });
+    expect(await screen.findByText("1 of 3 selected")).toBeTruthy();
+    fireEvent.click(
+      within(screen.getByRole("region", { name: "Bulk policy actions" })).getByRole("button", {
+        name: /Turn off/,
+      }),
+    );
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    expect(vi.mocked(policyApi.setEnabled).mock.calls).toEqual([["p-2", false]]);
+    // The selection is cleared afterwards.
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Bulk policy actions" })).toBeNull(),
+    );
+    for (const box of screen.getAllByRole("checkbox"))
+      expect(box.getAttribute("aria-checked") ?? box.getAttribute("data-state")).not.toMatch(/^(true|checked)$/);
   });
 
   it("shows the server's message when the list fails to load", async () => {
