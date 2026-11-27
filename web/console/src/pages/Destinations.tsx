@@ -521,7 +521,7 @@ export function Destinations({
               {confirm
                 ? confirm.kind === "delete"
                   ? deleteText(usage?.[confirm.group.slug])
-                  : removeHostText(usage?.[confirm.group.slug])
+                  : removeHostText(usage?.[confirm.group.slug], confirm.host)
                 : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -534,7 +534,7 @@ export function Destinations({
                 setConfirm(undefined);
                 if (!c) return;
                 if (c.kind === "delete") void remove(c.group);
-                else
+                else if (c.group.domains.length > 1)
                   void save({
                     ...inputOf(c.group),
                     domains: c.group.domains.filter((d) => d !== c.host),
@@ -562,14 +562,16 @@ function deleteText(refs: PolicyRef[] | undefined): string {
   return "Policies stop matching its websites from the next publish. If an enabled policy still names it, nothing is deleted and you are told which.";
 }
 
-function removeHostText(refs: PolicyRef[] | undefined): string {
+function removeHostText(refs: PolicyRef[] | undefined, host: string): string {
   if (refs === undefined)
-    return "Policies that name this list stop matching it after the next publish.";
+    return `Policies that name this list stop matching ${host} after the next publish; the list's other websites stay as they are.`;
   if (refs.length === 0)
     return "No policy names this list, so nothing changes on devices.";
-  if (refs.length === 1)
-    return "1 policy names this list; it stops matching this host after the next publish.";
-  return `${refs.length} policies name this list; they stop matching this host after the next publish.`;
+  const enabled = refs.filter((r) => r.enabled).length;
+  const who =
+    refs.length === 1 ? "1 policy names this list" : `${refs.length} policies name this list`;
+  const live = enabled > 0 ? ` (${enabled} enabled)` : "";
+  return `${who}${live}; from the next publish ${refs.length === 1 ? "it stops" : "they stop"} matching ${host}, and the list's other websites stay as they are.`;
 }
 
 /** One list: header (tile, name, account, badge, Add, ⋯), its hosts in a
@@ -815,12 +817,21 @@ function GroupCard({
                               Edit list…
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
+                            {/* A list keeps at least one website, as the
+                                list form always required: the last one
+                                goes with the list (Delete), never alone. */}
                             <DropdownMenuItem
                               variant="destructive"
+                              disabled={g.domains.length <= 1}
+                              title={
+                                g.domains.length <= 1
+                                  ? "A list needs at least one website; delete the list instead."
+                                  : undefined
+                              }
                               onSelect={() => onRemoveHost(d)}
                             >
                               <Trash2 aria-hidden="true" />
-                              Remove…
+                              {g.domains.length <= 1 ? "Last website" : "Remove…"}
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
