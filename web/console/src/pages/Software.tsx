@@ -221,6 +221,25 @@ export function Software({
         },
       },
       {
+        // Every device that has the app, on screen without opening a menu,
+        // as the pre-revamp table listed every device row.
+        id: "where",
+        meta: { label: "Installed on" },
+        header: "Installed on",
+        cell: ({ row }) => {
+          const app = row.original as AppAgg;
+          return (
+            <div
+              className="min-w-[260px] py-1"
+              role="region"
+              aria-label={`Devices with ${app.name}`}
+            >
+              <AppDevices app={app} />
+            </div>
+          );
+        },
+      },
+      {
         id: "devices",
         meta: { label: "Devices" },
         header: "Devices",
