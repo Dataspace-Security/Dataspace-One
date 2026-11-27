@@ -29,7 +29,11 @@ import {
   type SessionInfo,
   type SummaryRange,
 } from "../lib/api";
-import { type PatchCompliance } from "../lib/patchLive";
+import {
+  complianceDetail,
+  complianceKpi,
+  type PatchCompliance,
+} from "../lib/patchLive";
 import { emergencyStop, fleetMode } from "../lib/protection";
 import { coverageApi, gappedIds } from "../lib/coverage";
 import { patchLiveApi } from "../lib/patchLive";
@@ -1436,7 +1440,11 @@ function PatchPosture({
       </div>
     );
   if (!compliance) return null;
-  const percent = compliance.percent;
+  // With no approved package there is nothing to be fully patched against:
+  // every device is vacuously "compliant", so no percentage is given --
+  // the same "No catalogue yet" the Patch compliance tile and /patches say.
+  const noCatalogue = compliance.approved_packages === 0;
+  const percent = noCatalogue ? null : compliance.percent;
   // The top packages come from the needed list: the most severe missing
   // fixes first, with their KB id when the server carries one, and how many
   // live devices are missing each.
@@ -1458,25 +1466,37 @@ function PatchPosture({
           <div className="mb-2.5 flex items-center gap-4">
             <span
               role="img"
-              aria-label={`Patch compliance ${percent ?? 0} percent`}
+              aria-label={
+                noCatalogue
+                  ? `Patch compliance: ${complianceKpi(compliance).note}`
+                  : `Patch compliance ${percent ?? 0} percent`
+              }
               className="grid size-16 flex-none place-items-center rounded-full"
               style={{
                 background: `conic-gradient(var(--tone-success-dot) ${(percent ?? 0) * 3.6}deg, var(--muted) 0deg)`,
               }}
             >
               <span className="grid size-[50px] place-items-center rounded-full bg-card text-[15px] font-semibold tabular-nums">
-                {percent ?? 0}%
+                {noCatalogue ? complianceKpi(compliance).value : `${percent ?? 0}%`}
               </span>
             </span>
             <div>
               <b className="text-sm font-semibold">
-                {compliance.compliant} of {compliance.total} fully patched
+                {noCatalogue
+                  ? complianceKpi(compliance).note
+                  : `${compliance.compliant} of ${compliance.total} fully patched`}
               </b>
               <div className="text-xs text-muted-foreground">
-                {compliance.missing > 0 ? `${compliance.missing} missing` : "none missing"}
-                {compliance.kev_outstanding > 0
-                  ? `, ${compliance.kev_outstanding} known to be exploited`
-                  : ""}
+                {noCatalogue ? (
+                  complianceDetail(compliance)
+                ) : (
+                  <>
+                    {compliance.missing > 0 ? `${compliance.missing} missing` : "none missing"}
+                    {compliance.kev_outstanding > 0
+                      ? `, ${compliance.kev_outstanding} known to be exploited`
+                      : ""}
+                  </>
+                )}
               </div>
             </div>
           </div>
