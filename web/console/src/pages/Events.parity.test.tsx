@@ -151,6 +151,38 @@ describe("the events page", () => {
     }
   });
 
+  it("fits the card: long cells are cut on one line with the full value in a title", async () => {
+    vi.mocked(api.events).mockResolvedValue({
+      events: [
+        row({
+          matches: {
+            pan: { count: 210, confidence: 0.9 },
+            bank_account: { count: 210, confidence: 0.9 },
+          },
+          label: "RESTRICTED-FINANCE-TIER-ONE",
+        }),
+      ],
+    } as never);
+    const { container } = renderEvents();
+    await screen.findByText("Would block");
+    // What gives way on a desktop table: a share of the row, then truncation.
+    const what = container.querySelector('td[data-label="What"]')!;
+    expect(what.className).toContain("min-[900px]:max-w-0");
+    expect(what.querySelector("[title]")!.getAttribute("title")).toBe(
+      "C:\\Users\\ravi\\Desktop\\kyc-batch-07.xlsx",
+    );
+    // Found and Label keep every value, in the title when cut.
+    const found = container.querySelector('td[data-label="Found"] [title]')!;
+    expect(found.getAttribute("title")).toMatch(/pan ×210 · bank.account ×210|bank.account ×210 · pan ×210/i);
+    expect(found.querySelector(".truncate")).not.toBeNull();
+    const label = container.querySelector('td[data-label="Label"] [title]')!;
+    expect(label.getAttribute("title")).toBe("RESTRICTED-FINANCE-TIER-ONE");
+    expect(label.className).toContain("truncate");
+    // Where to no longer holds a 150 px floor.
+    const whereTo = screen.getByRole("columnheader", { name: "Where to" });
+    expect(whereTo.className).not.toContain("min-w-[150px]");
+  });
+
   it("filters by facet and resets back to the page's own window", async () => {
     vi.mocked(api.events).mockResolvedValue({ events: [row({})] } as never);
     renderEvents();

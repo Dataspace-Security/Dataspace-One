@@ -2779,7 +2779,7 @@ tbody tr[aria-selected="true"]:hover {
    phone, where each row is a card and the path wraps. */
 @media (min-width: 600px) {
   .events-table th.events-object {
-    min-width: 180px;
+    min-width: 120px;
   }
   .events-table td[data-label="Object"] {
     width: 22%;
