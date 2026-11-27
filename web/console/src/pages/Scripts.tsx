@@ -102,6 +102,27 @@ import { cn } from "@/lib/utils";
 
 /* --- Stats, one source each ------------------------------------------------ */
 
+/** How many runs GET /api/v1/script-runs returns without a limit (store
+ *  ListScriptRuns' default): the newest 50. */
+export const RUN_LIST_LIMIT = 50;
+
+function runsCapped(runs: readonly unknown[]): boolean {
+  return runs.length >= RUN_LIST_LIMIT;
+}
+
+/** A run's target in words. The device list is never null (an empty array
+ *  for a group or fleet run), so it counts only when it has devices. */
+export function runTargetLabel(run: {
+  target_device_ids?: readonly string[] | null;
+  target_group_ids?: readonly string[] | null;
+}): string {
+  const devices = run.target_device_ids?.length ?? 0;
+  const groups = run.target_group_ids?.length ?? 0;
+  if (devices > 0) return devices === 1 ? "1 device" : `${devices} devices`;
+  if (groups > 0) return `${groups} group${groups === 1 ? "" : "s"}`;
+  return "All devices";
+}
+
 /** The last 30 days, what the spec's "Success · 30 d" meter reads. */
 function last30Days(): number {
   return Date.now() - 30 * 86_400_000;
@@ -166,6 +187,11 @@ export function Scripts({
   const canWrite = data?.can_run ?? false;
   const canRun = data?.can_run ?? false;
   const runsList = runs.data ?? [];
+  // The server returns the newest RUN_LIST_LIMIT runs; at the cap the
+  // figures below are over those, and say so.
+  const capNote = runsCapped(runsList)
+    ? ` Counted over the newest ${RUN_LIST_LIMIT} runs the server returns.`
+    : "";
 
   /* The header band, all four numbers from the library + runs payloads. */
   const stats = useMemo(() => {
@@ -205,7 +231,7 @@ export function Scripts({
         tileTone: "sky",
         value: stats.runs7d,
         label: "runs · 7 d",
-        hint: "Script runs started in the last 7 days, all tiers.",
+        hint: `Script runs started in the last 7 days, all tiers.${capNote}`,
       },
     ];
     // The cell keeps its place with no runs yet: a dash, not a gap.
@@ -218,7 +244,7 @@ export function Scripts({
             value: stats.okShare,
             unit: "%",
             label: "device results OK",
-            hint: "Share of the last 30 days' runs whose devices all reported success.",
+            hint: `Share of the last 30 days' runs whose devices all reported success.${capNote}`,
           }
         : {
             key: "ok",
@@ -235,7 +261,7 @@ export function Scripts({
       tileTone: "orange",
       value: stats.awaitingDevices,
       label: "runs · devices still to report",
-      hint: "Runs from the last 7 days where at least one target device has not reported a result yet.",
+      hint: `Runs from the last 7 days where at least one target device has not reported a result yet.${capNote}`,
     });
     return c;
   }, [stats]);
@@ -834,14 +860,7 @@ function HistoryTable({ runs }: { runs: RunSummary[] }) {
               // Devices that have not reported yet (summaryLine's "waiting").
               const pending = s.pending;
               const any = s.run;
-              const targetLabel =
-                any.target_device_ids?.length === 1
-                  ? "1 device"
-                  : any.target_device_ids
-                    ? `${any.target_device_ids.length} devices`
-                    : any.target_group_ids?.length
-                      ? `${any.target_group_ids.length} group${any.target_group_ids.length === 1 ? "" : "s"}`
-                      : "All devices";
+              const targetLabel = runTargetLabel(any);
               const results = summaryLine(s);
               const failed = s.failed > 0;
               const done = s.done;
@@ -960,7 +979,9 @@ function HistoryTable({ runs }: { runs: RunSummary[] }) {
       </div>
       <div className="flex items-center justify-between border-t border-border px-3 py-2 text-[13px] text-foreground-secondary">
         <span className="tabular-nums">
-          Showing {runs.length} of {runs.length} runs
+          {runsCapped(runs)
+            ? `Showing the newest ${runs.length} runs`
+            : `Showing ${runs.length} of ${runs.length} runs`}
         </span>
         <span aria-live="polite" className="tabular-nums">
           Page 1 of 1

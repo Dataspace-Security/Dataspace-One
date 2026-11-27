@@ -115,6 +115,9 @@ function inventoryCsv(rows: SoftwareRow[]): string {
   return [head.join(","), ...lines.map((l) => l.join(","))].join("\n");
 }
 
+/** How many installs (one app on one device) the page reads at most. */
+const SOFTWARE_LIMIT = 500;
+
 export function Software({
   onUnauthenticated,
 }: {
@@ -130,12 +133,15 @@ export function Software({
   }, [query]);
 
   const software = useAsync(
-    () => api.software({ name: sent, limit: 500 }),
+    () => api.software({ name: sent, limit: SOFTWARE_LIMIT }),
     [sent],
     { onUnauthenticated },
   );
 
   const rows = software.data ?? [];
+  // At the read's limit the figures are over the installs returned, not
+  // the whole fleet: the band and the export say so.
+  const capped = rows.length >= SOFTWARE_LIMIT;
   const apps = useMemo(() => aggregateApps(rows), [rows]);
   const deviceCount = useMemo(
     () => new Set(rows.map((r) => r.device_id)).size,
@@ -152,8 +158,10 @@ export function Software({
         icon: <Package aria-hidden="true" />,
         tileTone: "emerald",
         value: apps.length,
-        label: "apps in the fleet",
-        hint: "Distinct app names, aggregated from the devices' daily scans.",
+        label: capped ? `apps in the first ${SOFTWARE_LIMIT} installs` : "apps in the fleet",
+        hint: capped
+          ? `Distinct app names among the first ${SOFTWARE_LIMIT} installs the server returned; search by name to narrow the list.`
+          : "Distinct app names, aggregated from the devices' daily scans.",
       },
       {
         key: "versions",
@@ -180,7 +188,7 @@ export function Software({
         hint: "One entry per app per device, straight from the agents' scans.",
       },
     ],
-    [apps, versionCount, deviceCount, rows.length],
+    [apps, versionCount, deviceCount, rows.length, capped],
   );
 
   const columns = useMemo<LegacyColumnDef<AppAgg>[]>(
@@ -302,7 +310,13 @@ export function Software({
           title="Software inventory"
           description="Every app installed across the fleet, from the agent's daily scan. Versions only; no usage is recorded."
           actions={
-            <InfoTooltip text="Downloads every app, version and device as CSV.">
+            <InfoTooltip
+              text={
+                capped
+                  ? `Downloads the apps, versions and devices listed here as CSV: the first ${SOFTWARE_LIMIT} installs the server returned.`
+                  : "Downloads the apps, versions and devices listed here as CSV."
+              }
+            >
               <Button intent="export" onClick={download}>
                 <Download aria-hidden="true" />
                 Export
