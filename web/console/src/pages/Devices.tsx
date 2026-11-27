@@ -1206,6 +1206,13 @@ function DeviceDrawer({
               {relativeTime(device.EnrolledAt)}
             </span>
           </span>
+          {/* Device 360: everything here and more, on its own page. */}
+          <Link
+            className="linklike ml-auto mr-2 whitespace-nowrap text-xs"
+            to={`/devices/${encodeURIComponent(device.ID)}`}
+          >
+            Open device page
+          </Link>
           <button
             type="button"
             className={buttonVariants({ variant: "outline", size: "icon-sm" })}
