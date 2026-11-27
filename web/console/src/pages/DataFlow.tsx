@@ -38,7 +38,7 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import { CHIP_TINT, STATUS_TONE_CLASS } from "@/components/ui/status-chip";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "../components/PageHeader";
-import { BandIcon } from "./bandIcon";
+import { IconTile } from "@/components/ui/icon-tile";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { ErrorState } from "../components/ErrorState";
@@ -82,14 +82,14 @@ export function DataFlow({
   const cells: StatCell[] = [
     {
       key: "events",
-      icon: <BandIcon icon={Split} tone="teal" />,
+      icon: <IconTile tone="c1"><Split /></IconTile>,
       value: totals.events,
       label: "events with labelled data",
       hint: "Every event in this window that a detector labelled, whatever the policy did with it.",
     },
     {
       key: "blocked",
-      icon: <BandIcon icon={Ban} tone="danger" />,
+      icon: <IconTile tone="danger"><Ban /></IconTile>,
       value: totals.blocked,
       label: `blocked · ${
         totals.events > 0
@@ -101,7 +101,7 @@ export function DataFlow({
     {
       key: "risk",
       icon: (
-        <BandIcon icon={Gauge} tone={totals.highestRisk >= 80 ? "danger" : "warn"} />
+        <IconTile tone={totals.highestRisk >= 80 ? "danger" : "warn"}><Gauge /></IconTile>
       ),
       value: totals.highestRisk,
       label: "highest risk · out of 100",
@@ -109,7 +109,7 @@ export function DataFlow({
     },
     {
       key: "paths",
-      icon: <BandIcon icon={Route} tone="ok" />,
+      icon: <IconTile tone="ok"><Route /></IconTile>,
       value: totals.paths,
       label: "paths tracked",
       hint: "Distinct label, channel and destination-kind combinations with at least one event in this window.",

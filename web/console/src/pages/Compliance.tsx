@@ -39,7 +39,7 @@ import {
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { FRAMEWORK_LABEL, Ring, ringPct } from "./frameworkUi";
 import { PageHeader } from "../components/PageHeader";
-import { BandIcon } from "./bandIcon";
+import { IconTile } from "@/components/ui/icon-tile";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { DataTable } from "../components/DataTable";
 import { BlockSkeleton } from "../components/BlockSkeleton";
@@ -271,21 +271,21 @@ export function Compliance({
   const cells: StatCell[] = [
     {
       key: "evidenced",
-      icon: <BandIcon icon={CircleCheck} tone="ok" />,
+      icon: <IconTile tone="ok"><CircleCheck /></IconTile>,
       valueLabel: totals ? `${totals.satisfied}/${totals.total}` : "—",
       label: "controls evidenced",
       hint: "Checked against this workspace's own data, not a setting anyone ticked.",
     },
     {
       key: "gaps",
-      icon: <BandIcon icon={OctagonAlert} tone="danger" />,
+      icon: <IconTile tone="danger"><OctagonAlert /></IconTile>,
       value: totals?.gaps ?? 0,
       label: "gaps, worst first",
       hint: "One weakness can fail several controls at once; each is listed under What to fix.",
     },
     {
       key: "outside",
-      icon: <BandIcon icon={FileSearch} tone="violet" />,
+      icon: <IconTile tone="c6"><FileSearch /></IconTile>,
       value: totals?.manual ?? 0,
       label: "need outside evidence",
       hint: "Controls this product cannot see; the evidence has to come from outside, or be filed in Report packs.",
@@ -294,7 +294,7 @@ export function Compliance({
       ? [
           {
             key: "unknown",
-            icon: <BandIcon icon={CircleHelp} tone="warn" />,
+            icon: <IconTile tone="warn"><CircleHelp /></IconTile>,
             value: totals.unknown,
             label: "could not check",
             hint: "Controls whose check failed to run this time; their evidence says why.",
@@ -304,14 +304,14 @@ export function Compliance({
     delta30 === undefined
       ? {
           key: "delta",
-          icon: <BandIcon icon={TrendingUp} tone="ok" />,
+          icon: <IconTile tone="ok"><TrendingUp /></IconTile>,
           valueLabel: "—",
           label: "evidenced in 30 days",
           hint: "No daily snapshot inside the last 30 days, so there is no baseline to compare against.",
         }
       : {
           key: "delta",
-          icon: <BandIcon icon={TrendingUp} tone="ok" />,
+          icon: <IconTile tone="ok"><TrendingUp /></IconTile>,
           valueLabel:
             delta30 === 0 ? "0" : delta30 > 0 ? `+${delta30}` : `−${Math.abs(delta30)}`,
           label: "evidenced in 30 days",
