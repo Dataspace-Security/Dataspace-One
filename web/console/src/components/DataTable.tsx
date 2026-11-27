@@ -637,11 +637,15 @@ function colMeta(col: { columnDef: { meta?: unknown } }): {
 /** One faceted-filter button: dashed until applied, then solid teal
  *  with the applied values as small tinted chips and a × . A facet with
  *  `counts` opens the value-pick menu; clicking a value calls `onToggle`
- *  (both directions — the caller owns the state). */
+ *  (both directions — the caller owns the state), and the menu stays open
+ *  so several values can be picked. The × is the menu button's sibling,
+ *  not inside it, so it clears the facet instead of opening the menu. */
 function FacetButton({ facet }: { facet: DataTableFacet }) {
   const applied = (facet.appliedValues?.length ?? 0) > 0;
   const nameOf = (v: string) => facet.valueLabels?.[v] ?? v;
-  const inner = (
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const clearable = applied && !!facet.onClear;
+  const content = (
     <>
       <CirclePlus
         size={13}
@@ -661,25 +665,33 @@ function FacetButton({ facet }: { facet: DataTableFacet }) {
           ))}
         </span>
       ) : null}
-      {applied && facet.onClear ? (
-        <button
-          type="button"
-          onClick={facet.onClear}
-          aria-label={`Clear ${facet.label} filter`}
-          className="rounded p-0.5 text-foreground-secondary hover:text-foreground"
-        >
-          <X size={12} aria-hidden="true" />
-        </button>
-      ) : null}
     </>
   );
+  const clear = clearable ? (
+    <button
+      type="button"
+      onClick={() => {
+        facet.onClear?.();
+        // The × goes away with the filter; focus stays on the facet.
+        trigger.current?.focus();
+      }}
+      aria-label={`Clear ${facet.label} filter`}
+      className="mr-1.5 rounded p-0.5 text-foreground-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      <X size={12} aria-hidden="true" />
+    </button>
+  ) : null;
   // Dashed until applied; applied, a solid 55 % teal border on a light teal
   // fill with a teal icon and the values as small tinted chips (the mockup).
   const classes = cn(
-    "inline-flex h-[34px] items-center gap-1.5 rounded-md border px-2.5 text-[13px] font-medium",
+    "inline-flex h-[34px] items-center rounded-md border text-[13px] font-medium",
     applied
       ? "border-[color-mix(in_srgb,var(--primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]"
       : "border-dashed border-input bg-card hover:bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))]",
+  );
+  const part = cn(
+    "inline-flex h-full items-center gap-1.5 rounded-md pl-2.5",
+    clear ? "pr-1" : "pr-2.5",
   );
 
   if (!facet.counts) {
@@ -690,46 +702,60 @@ function FacetButton({ facet }: { facet: DataTableFacet }) {
         title={facet.hint}
         className={classes}
       >
-        {inner}
+        <span className={part}>{content}</span>
+        {clear}
       </span>
     );
   }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          data-facet={facet.id}
-          data-applied={applied || undefined}
-          className={classes}
-        >
-          {inner}
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-52">
-        <DropdownMenuLabel>{facet.label}</DropdownMenuLabel>
-        {facetValues(facet).map((v) => (
-          <DropdownMenuCheckboxItem
-            key={v}
-            checked={(facet.appliedValues ?? []).includes(v)}
-            onCheckedChange={() => facet.onToggle?.(v)}
-            onSelect={(e) => e.stopPropagation()}
+    <span
+      data-facet={facet.id}
+      data-applied={applied || undefined}
+      className={classes}
+    >
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            ref={trigger}
+            type="button"
+            className={cn(
+              part,
+              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+            )}
           >
-            {nameOf(v)}
-            <span className="ml-auto tabular-nums text-xs text-muted-foreground">
-              {facet.counts?.[v]}
-            </span>
-          </DropdownMenuCheckboxItem>
-        ))}
-        {applied && facet.onClear ? (
-          <DropdownMenuItem onClick={facet.onClear}>
-            <X size={14} aria-hidden="true" />
-            Clear
-          </DropdownMenuItem>
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
+            {content}
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-52">
+          <DropdownMenuLabel>{facet.label}</DropdownMenuLabel>
+          {facetValues(facet).map((v) => (
+            <DropdownMenuCheckboxItem
+              key={v}
+              checked={(facet.appliedValues ?? []).includes(v)}
+              onCheckedChange={() => facet.onToggle?.(v)}
+              // Stays open: a facet takes several values.
+              onSelect={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+            >
+              {nameOf(v)}
+              <span className="ml-auto tabular-nums text-xs text-muted-foreground">
+                {facet.counts?.[v]}
+              </span>
+            </DropdownMenuCheckboxItem>
+          ))}
+          {applied && facet.onClear ? (
+            <DropdownMenuItem onClick={facet.onClear}>
+              <X size={14} aria-hidden="true" />
+              Clear
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {clear}
+    </span>
   );
 }
 
