@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download } from "lucide-react";
+import { Braces, Database, Download, Fingerprint, Laptop } from "lucide-react";
 import { motion } from "motion/react";
 import {
   api,
@@ -24,7 +24,7 @@ import {
   scaleBars,
   type MeterTone,
 } from "../lib/usage";
-import { Notice, Segmented } from "../components/ui";
+import { Notice } from "../components/ui";
 import { humanize } from "../lib/format";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -150,15 +150,12 @@ export function Usage({
           description={DESCRIPTION}
           actions={
             <>
-              <Segmented
-                kind="tabs"
-                label="Range"
+              <RangeTabs
                 value={String(days) as RangeKey}
                 onChange={(v) => {
                   setDays(RANGE_DAYS[v]);
                   setMessage(undefined);
                 }}
-                options={RANGES}
               />
               <InfoTooltip text="Downloads a CSV file with one row per day of the chosen range: the day, its event count and how many would block.">
                 <a
@@ -206,9 +203,52 @@ export function Usage({
   );
 }
 
+/**
+ * The range control (DESIGN-SYSTEM §5 segmented control): a tablist whose
+ * selected segment is solid teal, the others a teal tint on hover.
+ */
+function RangeTabs({
+  value,
+  onChange,
+}: {
+  value: RangeKey;
+  onChange: (v: RangeKey) => void;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label="Range"
+      className="inline-flex items-center gap-0.5 rounded-md border border-border bg-muted p-[3px]"
+    >
+      {RANGES.map((r) => {
+        const on = r.value === value;
+        return (
+          <button
+            key={r.value}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            data-slot="toggle-group-item"
+            onClick={() => onChange(r.value)}
+            className={cn(
+              "h-7 rounded-[6px] px-3 text-[13px] font-medium transition-colors",
+              on
+                ? "bg-gradient-to-b from-primary to-primary-hover text-primary-foreground shadow-sm dark:from-primary-hover dark:to-primary"
+                : "text-foreground-secondary hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] hover:text-foreground",
+            )}
+          >
+            {r.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /* --- Meters --------------------------------------------------------------- */
 
 interface Meter {
+  icon: React.ReactNode;
   label: string;
   used: number | null;
   limit: number | null;
@@ -235,6 +275,7 @@ function metersFor(u: UsageReport, days: UsageDays): Meter[] {
 
   return [
     {
+      icon: <Laptop aria-hidden="true" />,
       label: "Device seats",
       used: u.seats.used,
       limit: u.seats.max,
@@ -242,6 +283,7 @@ function metersFor(u: UsageReport, days: UsageDays): Meter[] {
       format: (n) => n.toLocaleString(),
     },
     {
+      icon: <Database aria-hidden="true" />,
       label: "Retention used",
       used: u.retention.oldest_event_days ?? 0,
       limit: u.retention.event_days,
@@ -249,6 +291,7 @@ function metersFor(u: UsageReport, days: UsageDays): Meter[] {
       format: (n) => n.toLocaleString(),
     },
     {
+      icon: <Fingerprint aria-hidden="true" />,
       label: "EDM fingerprints",
       used: edmTotal,
       limit: u.edm.limit,
@@ -258,6 +301,7 @@ function metersFor(u: UsageReport, days: UsageDays): Meter[] {
       format: compact,
     },
     {
+      icon: <Braces aria-hidden="true" />,
       label: "API requests / min, peak",
       used: u.api.peak_per_minute,
       limit: u.api.limit_per_minute,
@@ -277,62 +321,62 @@ const METER_FILL: Record<MeterTone, string> = {
   crit: "bg-tone-danger-dot",
 };
 
-/** A meter card's border once it needs attention. */
-const METER_BORDER: Record<"" | "warn" | "crit", string> = {
-  "": "border-border",
-  warn: "border-tone-warning-dot/60",
-  crit: "border-tone-danger-dot/60",
-};
-
+/**
+ * The four meters in one card, the Billing & usage mockup's usage block:
+ * an icon and label, the big number "of" its limit, an 8 px meter and a
+ * caption row (percent used, then the meter's note).
+ */
 function Meters({ u, days }: { u: UsageReport; days: UsageDays }) {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      {metersFor(u, days).map((m) => {
-        const pct = m.used === null ? 0 : meterPct(m.used, m.limit);
-        const tone = meterTone(pct);
-        const attn = meterAttn(pct);
-        return (
-          <div
-            key={m.label}
-            data-attn={attn}
-            className={cn(
-              "flex flex-col gap-2 rounded-lg border bg-card p-4 shadow-sm",
-              METER_BORDER[attn],
-            )}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[13px] text-foreground-secondary">
+    <section className={cn(CARD, "p-5")} aria-label="Meters">
+      <div className="grid gap-x-7 gap-y-[18px] md:grid-cols-2 xl:grid-cols-4">
+        {metersFor(u, days).map((m) => {
+          const pct = m.used === null ? 0 : meterPct(m.used, m.limit);
+          const tone = meterTone(pct);
+          const attn = meterAttn(pct);
+          return (
+            <div key={m.label} data-attn={attn} className="min-w-0">
+              <div className="flex items-center gap-2 text-[13px] font-medium text-foreground-secondary [&>svg]:size-4 [&>svg]:text-muted-foreground">
+                {m.icon}
                 {m.label}
-              </span>
-              {m.limit !== null && m.used !== null ? (
-                <span className="font-mono text-xs text-foreground-secondary tabular-nums">
-                  {pct}%
+              </div>
+              <div className="mt-1.5 mb-2 flex items-baseline gap-1.5">
+                <b className="text-[22px] font-semibold tracking-tight text-foreground tabular-nums">
+                  {m.used === null ? "—" : m.format(m.used)}
+                </b>
+                <span className="text-[13px] text-muted-foreground tabular-nums">
+                  {m.limit === null ? "no cap" : `of ${m.format(m.limit)}`}
                 </span>
-              ) : null}
+              </div>
+              <div
+                className="h-2 overflow-hidden rounded-[4px] bg-muted"
+                aria-hidden="true"
+              >
+                <span
+                  data-tone={tone}
+                  className={cn("block h-full", METER_FILL[tone])}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+              <div className="mt-1.5 flex justify-between gap-3 text-xs text-muted-foreground">
+                {m.limit !== null && m.used !== null ? (
+                  <span
+                    className={cn(
+                      "shrink-0 tabular-nums",
+                      attn === "warn" && "text-tone-warning-fg",
+                      attn === "crit" && "text-tone-danger-fg",
+                    )}
+                  >
+                    {pct}% used
+                  </span>
+                ) : null}
+                <span className="min-w-0 text-right">{m.note}</span>
+              </div>
             </div>
-            <div className="text-[22px] leading-tight font-semibold tracking-tight text-foreground tabular-nums">
-              {m.used === null ? "—" : m.format(m.used)}
-              <span className="text-xs font-medium tracking-normal text-foreground-secondary">
-                {m.limit === null ? " · no cap" : ` / ${m.format(m.limit)}`}
-              </span>
-            </div>
-            <div
-              className="h-1.5 overflow-hidden rounded-full bg-muted"
-              aria-hidden="true"
-            >
-              <span
-                data-tone={tone}
-                className={cn("block h-full rounded-full", METER_FILL[tone])}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-            <div className="text-[12.5px] text-foreground-secondary">
-              {m.note}
-            </div>
-          </div>
-        );
-      })}
-    </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -483,8 +527,9 @@ const STATE_LABELS: Record<UsageQuota["state"], string> = {
   over: "Over",
 };
 
+/** The data-table header cell (mockup `.dt-wrap .t th`). */
 const TH =
-  "h-[38px] px-3 text-left text-xs font-semibold whitespace-nowrap text-foreground-secondary";
+  "h-[42px] px-3 text-left font-sans text-xs font-medium tracking-normal whitespace-nowrap text-muted-foreground normal-case";
 
 function Quotas({ u }: { u: UsageReport }) {
   return (
@@ -492,7 +537,7 @@ function Quotas({ u }: { u: UsageReport }) {
       <div className="px-5 pt-4 pb-3">
         <SectionHead title="Quotas" aside="per workspace" />
       </div>
-      <div className="max-w-full overflow-x-auto border-t border-border">
+      <div className="relative max-w-full overflow-x-auto border-t border-border">
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="bg-head">
@@ -507,7 +552,7 @@ function Quotas({ u }: { u: UsageReport }) {
           <tbody>
             {u.quotas.map((q) => (
               <tr key={q.id} title={q.note} className="border-t border-border">
-                <td className="h-11 px-3">{q.name}</td>
+                <td className="h-[52px] px-3">{q.name}</td>
                 <td className="px-3 font-mono text-[13px] tabular-nums">
                   {formatQuotaValue(q.limit, q.unit, "limit")}
                 </td>
@@ -562,7 +607,7 @@ function Metered({ u }: { u: UsageReport }) {
           with its endpoint count at zero until one runs it.
         </p>
       ) : (
-        <div className="max-w-full overflow-x-auto border-t border-border">
+        <div className="relative max-w-full overflow-x-auto border-t border-border">
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="bg-head">
@@ -576,7 +621,7 @@ function Metered({ u }: { u: UsageReport }) {
                   key={`${l.product}-${l.feature}`}
                   className="border-t border-border"
                 >
-                  <td className="h-11 px-3">
+                  <td className="h-[52px] px-3">
                     <span className="font-mono text-[13px]">
                       {humanize(l.product)} · {humanize(l.feature)}
                     </span>
