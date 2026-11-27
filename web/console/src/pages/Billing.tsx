@@ -440,9 +440,8 @@ export function Billing({
         variants={StaggerChildVariants}
         className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
       >
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className="min-w-0">
           <UsageCard billing={b} retention={retention} />
-          <ProviderLedger ledger={ledger} />
         </div>
         <PaymentMethod billing={b} canEdit={isAdmin} busy={busy} run={run} />
       </motion.div>
@@ -456,6 +455,17 @@ export function Billing({
           <ChangePlan billing={b} sectionRef={plansRef} />
         </motion.div>
       ) : null}
+
+      {/* Beyond the approved layout: the payment provider's own state sits
+          under the invoices, in the usage card's column. */}
+      <motion.div
+        variants={StaggerChildVariants}
+        className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
+      >
+        <div className="min-w-0">
+          <ProviderLedger ledger={ledger} />
+        </div>
+      </motion.div>
     </motion.div>
   );
 }
