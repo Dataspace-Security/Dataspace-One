@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Boxes, Clock4, Radio } from "lucide-react";
 import {
   api,
   type SessionInfo,
@@ -7,17 +8,17 @@ import {
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import {
-  EmptyState,
-  Loading,
-  Notice,
-  PageHead,
-  ConfirmButton,
-} from "../components/ui";
+import { ConfirmButton, Notice } from "../components/ui";
 import { PlanNotice } from "../components/PlanNotice";
-import { Badge } from "@/components/ui/badge";
+import { StatusChip } from "@/components/ui/status-chip";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { IntegrationsTabs } from "../components/IntegrationsTabs";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand } from "../components/StatBand";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { EmptyState } from "../components/EmptyState";
 
 /**
  * SIEM forwarding.
@@ -68,10 +69,7 @@ function secretField(kind: SIEMKind): { label: string; hint: string } {
       hint: "the token from Splunk's HTTP Event Collector",
     };
   if (kind === "sentinel")
-    return {
-      label: "Client secret",
-      hint: "the Entra ID application's client secret value",
-    };
+    return { label: "Client secret", hint: "the Entra ID application's client secret value" };
   return { label: "Signing secret", hint: "used to HMAC each delivery" };
 }
 
@@ -93,10 +91,39 @@ export function Siem({
   const destinations = feed.data?.destinations ?? [];
   const lagSeconds = feed.data?.lagSeconds ?? 30;
 
+  const connected = destinations.filter((d) => d.last_ok_at && !d.last_error).length;
+
+  const cells = [
+    {
+      key: "connected",
+      icon: <Radio aria-hidden="true" />,
+      tileTone: "emerald" as const,
+      valueLabel: `${connected}`,
+      label: "SIEM connected",
+      hint: "Destinations with a past success and no standing error.",
+      countUp: false,
+    },
+    {
+      key: "lag",
+      icon: <Clock4 aria-hidden="true" />,
+      tileTone: "sky" as const,
+      valueLabel: `${lagSeconds} s`,
+      label: "delivery lag",
+      hint: "Delivery is at-least-once and runs about this far behind live, a global figure for the whole feed.",
+      countUp: false,
+    },
+    {
+      key: "destinations",
+      icon: <Boxes aria-hidden="true" />,
+      tileTone: "indigo" as const,
+      value: destinations.length,
+      label: "destinations",
+      hint: "Every destination configured on this page; a test event is marked and carries no data.",
+    },
+  ];
+
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    // Captured before the await: React 19 nulls currentTarget once the handler
-    // yields.
     const form = event.currentTarget;
     const data = new FormData(form);
 
@@ -169,35 +196,55 @@ export function Siem({
 
   return (
     <>
-      <PageHead
+      <PageHeader
         title="SIEM forwarding"
-        subtitle="Send events to the console your analysts already watch."
+        description="Send events to the console your analysts already watch."
+        tabs={<IntegrationsTabs />}
       />
       <PlanNotice feature="siem" />
 
-      {error ? <Notice>{error}</Notice> : null}
-      {result ? <Notice tone="success">{result}</Notice> : null}
+      <div className="mt-4">
+        <StatBand
+          cells={cells}
+          className="lg:grid-cols-3"
+          loading={feed.loading && !feed.data}
+        />
+      </div>
 
-      <div className="card" style={{ marginBottom: 20 }}>
-        <h2 className="card-title">What is sent</h2>
-        <p className="tile-note" style={{ marginTop: -6 }}>
-          What the event list shows: the detectors that fired and how many of
-          each, the file or destination, the user, the verdict, and the risk
-          score. <strong>Match evidence is never forwarded</strong> — reading it
-          requires a per-user grant and is audited every time, and a syslog
+      {error ? (
+        <div className="mt-4">
+          <Notice>{error}</Notice>
+        </div>
+      ) : null}
+      {result ? (
+        <div className="mt-4">
+          <Notice tone="success">{result}</Notice>
+        </div>
+      ) : null}
+
+      <section
+        className="mt-5 rounded-lg border border-border bg-card p-5 shadow-sm"
+        aria-label="What is sent"
+      >
+        <h2 className="text-[13px] font-semibold text-foreground-secondary">What is sent</h2>
+        <p className="mt-1 text-[13px] text-foreground-secondary">
+          What the event list shows: the detectors that fired and how many of each, the
+          file or destination, the user, the verdict, and the risk score.{" "}
+          <strong className="text-foreground">Match evidence is never forwarded</strong> —
+          reading it requires a per-user grant and is audited every time, and a syslog
           collector would route around both.
         </p>
-        <p className="tile-note">
-          Delivery is at-least-once and runs about {lagSeconds} seconds behind
-          live. If your collector is unreachable, nothing is dropped: the cursor
-          holds and the backlog is sent when it recovers.
+        <p className="text-[13px] text-foreground-secondary">
+          Delivery is at-least-once and runs about {lagSeconds} seconds behind live. If
+          your collector is unreachable, nothing is dropped: the cursor holds and the
+          backlog is sent when it recovers.
         </p>
 
         {isAdmin ? (
-          <form onSubmit={save}>
-            <div className="inline-form">
-              <div className="field" style={{ margin: 0 }}>
-                <label htmlFor="siem-name">Name</label>
+          <form onSubmit={save} className="mt-4 flex flex-col gap-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="siem-name">Name</Label>
                 <Input
                   id="siem-name"
                   name="name"
@@ -207,11 +254,11 @@ export function Siem({
                   required
                 />
               </div>
-              <div className="field" style={{ margin: 0 }}>
-                <label htmlFor="siem-kind">Kind</label>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="siem-kind">Kind</Label>
                 <select
                   id="siem-kind"
-                  className="input"
+                  className="h-9 rounded-md border border-input bg-card px-2.5 text-sm"
                   value={kind}
                   onChange={(e) => setKind(e.target.value as SIEMKind)}
                 >
@@ -222,10 +269,10 @@ export function Siem({
                   ))}
                 </select>
               </div>
-              <div className="field" style={{ margin: 0, flex: 1 }}>
-                <label htmlFor="siem-url">
+              <div className="flex flex-col gap-1.5 sm:col-span-1">
+                <Label htmlFor="siem-url">
                   {URL_KINDS.includes(kind) ? "URL" : "Address"}
-                </label>
+                </Label>
                 <Input
                   id="siem-url"
                   name="url"
@@ -244,63 +291,18 @@ export function Siem({
             </div>
 
             {kind === "sentinel" ? (
-              <div className="inline-form" style={{ marginTop: 12 }}>
-                <div className="field" style={{ margin: 0, flex: 1 }}>
-                  <label htmlFor="siem-tenant">Directory (tenant) ID</label>
-                  <Input
-                    id="siem-tenant"
-                    name="tenant_id"
-                    className="input mono"
-                    placeholder="00000000-0000-0000-0000-000000000000"
-                    required
-                  />
-                </div>
-                <div className="field" style={{ margin: 0, flex: 1 }}>
-                  <label htmlFor="siem-client">Application (client) ID</label>
-                  <Input
-                    id="siem-client"
-                    name="client_id"
-                    className="input mono"
-                    placeholder="00000000-0000-0000-0000-000000000000"
-                    required
-                  />
-                </div>
-                <div className="field" style={{ margin: 0, flex: 1 }}>
-                  <label htmlFor="siem-dcr">DCR immutable ID</label>
-                  <Input
-                    id="siem-dcr"
-                    name="dcr_immutable_id"
-                    className="input mono"
-                    placeholder="dcr-…"
-                    required
-                  />
-                </div>
-                <div className="field" style={{ margin: 0 }}>
-                  <label htmlFor="siem-events-stream">Events stream</label>
-                  <Input
-                    id="siem-events-stream"
-                    name="events_stream"
-                    className="input mono"
-                    placeholder="Custom-DSSOneEvents_CL"
-                  />
-                </div>
-                <div className="field" style={{ margin: 0 }}>
-                  <label htmlFor="siem-incidents-stream">
-                    Incidents stream
-                  </label>
-                  <Input
-                    id="siem-incidents-stream"
-                    name="incidents_stream"
-                    className="input mono"
-                    placeholder="Custom-DSSOneIncidents_CL"
-                  />
-                </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field id="siem-tenant" name="tenant_id" label="Directory (tenant) ID" mono placeholder="00000000-…" required />
+                <Field id="siem-client" name="client_id" label="Application (client) ID" mono placeholder="00000000-…" required />
+                <Field id="siem-dcr" name="dcr_immutable_id" label="DCR immutable ID" mono placeholder="dcr-…" required />
+                <Field id="siem-events-stream" name="events_stream" label="Events stream" mono placeholder="Custom-DSSOneEvents_CL" />
+                <Field id="siem-incidents-stream" name="incidents_stream" label="Incidents stream" mono placeholder="Custom-DSSOneIncidents_CL" />
               </div>
             ) : null}
 
-            <div className="inline-form" style={{ marginTop: 12 }}>
-              <div className="field" style={{ margin: 0 }}>
-                <label htmlFor="siem-min-risk">Minimum risk</label>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="siem-min-risk">Minimum risk</Label>
                 <Input
                   id="siem-min-risk"
                   name="min_risk"
@@ -308,12 +310,12 @@ export function Siem({
                   min={0}
                   max={100}
                   defaultValue={40}
-                  style={{ width: 110 }}
+                  className="w-28"
                 />
               </div>
               {URL_KINDS.includes(kind) ? (
-                <div className="field" style={{ margin: 0, flex: 1 }}>
-                  <label htmlFor="siem-secret">{secretField(kind).label}</label>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="siem-secret">{secretField(kind).label}</Label>
                   <Input
                     id="siem-secret"
                     name="secret"
@@ -323,16 +325,14 @@ export function Siem({
                   />
                 </div>
               ) : null}
-              <button
-                className={buttonVariants({ variant: "default" })}
-                type="submit"
-                disabled={busy}
-              >
-                {busy ? "Saving…" : "Save destination"}
-              </button>
+              <div className="flex items-end">
+                <Button type="submit" disabled={busy} intent="approve">
+                  {busy ? "Saving…" : "Save destination"}
+                </Button>
+              </div>
             </div>
 
-            <p className="tile-note" style={{ marginBottom: 0 }}>
+            <p className="text-[12.5px] text-muted-foreground">
               {KINDS.find((k) => k.value === kind)?.hint}.{" "}
               {URL_KINDS.includes(kind)
                 ? "The secret is stored sealed and cannot be read back — re-enter it to rotate, or leave it blank to keep the current one."
@@ -340,75 +340,124 @@ export function Siem({
             </p>
           </form>
         ) : (
-          <p className="tile-note attention">
+          <p className="mt-3 text-[13px] font-medium text-tone-danger-fg">
             Changing where events are forwarded requires an admin role.
           </p>
         )}
-      </div>
+      </section>
 
       {feed.loading && !feed.data ? (
-        <Loading />
+        <div className="mt-5">
+          <BlockSkeleton rows={3} label="Loading destinations" />
+        </div>
       ) : feed.error ? (
-        <Notice>{feed.error}</Notice>
+        <div className="mt-5 rounded-lg border border-border bg-card shadow-sm">
+          <EmptyState
+            title="Couldn't load SIEM destinations."
+            hint={feed.error}
+            action={
+              <Button type="button" intent="refresh" size="sm" onClick={feed.reload}>
+                Retry
+              </Button>
+            }
+          />
+        </div>
       ) : (
-        <div className="table-wrap">
+        <div className="mt-5">
           {destinations.length === 0 ? (
-            <EmptyState>
-              No destinations configured. Events stay in this console until one
-              is added.
-            </EmptyState>
+            <div className="rounded-lg border border-border bg-card shadow-sm">
+              <EmptyState
+                title="No destinations configured."
+                hint="Events stay in this console until one is added."
+              />
+            </div>
           ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Destination</th>
-                  <th>Min risk</th>
-                  <th>Health</th>
-                  <th>Sent</th>
-                  {isAdmin ? <th /> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {destinations.map((d) => (
-                  <tr key={d.id}>
-                    <td>
-                      <strong>{d.name}</strong>
-                      <div className="tile-note" style={{ margin: 0 }}>
-                        {KINDS.find((k) => k.value === d.kind)?.label ?? d.kind}
-                        {d.enabled ? "" : " · disabled"}
-                      </div>
-                    </td>
-                    <td className="path">{d.url}</td>
-                    <td>{d.min_risk}</td>
-                    <td>
-                      <Health destination={d} />
-                    </td>
-                    <td>{d.sent_total.toLocaleString()}</td>
-                    {isAdmin ? (
-                      <td style={{ whiteSpace: "nowrap" }}>
-                        <button
-                          className={buttonVariants({ variant: "outline" })}
-                          onClick={() => test(d.name)}
-                          disabled={testing === d.name}
-                        >
-                          {testing === d.name ? "Sending…" : "Send test"}
-                        </button>{" "}
-                        <ConfirmButton
-                          className={buttonVariants({ variant: "destructive" })}
-                          label="Delete"
-                          onConfirm={() => remove(d.name)}
-                        />
-                      </td>
-                    ) : null}
+            <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+              <table className="w-full border-collapse text-sm">
+                <thead className="border-b border-border bg-muted/40 text-left text-[12.5px] text-foreground-secondary">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium">Name</th>
+                    <th className="px-4 py-2.5 font-medium">Destination</th>
+                    <th className="px-4 py-2.5 font-medium">Min risk</th>
+                    <th className="px-4 py-2.5 font-medium">Health</th>
+                    <th className="px-4 py-2.5 font-medium">Sent</th>
+                    {isAdmin ? <th className="px-4 py-2.5" /> : null}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {destinations.map((d) => (
+                    <tr key={d.id}>
+                      <td className="px-4 py-3">
+                        <strong>{d.name}</strong>
+                        <div className="text-[12.5px] text-muted-foreground">
+                          {KINDS.find((k) => k.value === d.kind)?.label ?? d.kind}
+                          {d.enabled ? "" : " · disabled"}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-[12.5px] break-all">{d.url}</td>
+                      <td className="px-4 py-3 tabular-nums">{d.min_risk}</td>
+                      <td className="px-4 py-3">
+                        <Health destination={d} />
+                      </td>
+                      <td className="px-4 py-3 tabular-nums">{d.sent_total.toLocaleString()}</td>
+                      {isAdmin ? (
+                        <td className="px-4 py-3 text-right" style={{ whiteSpace: "nowrap" }}>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            intent="share"
+                            onClick={() => test(d.name)}
+                            disabled={testing === d.name}
+                            className="mr-1.5"
+                          >
+                            {testing === d.name ? "Sending…" : "Send test"}
+                          </Button>
+                          <ConfirmButton
+                            label="Delete"
+                            danger
+                            onConfirm={() => remove(d.name)}
+                          />
+                        </td>
+                      ) : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
     </>
+  );
+}
+
+function Field({
+  id,
+  name,
+  label,
+  placeholder,
+  mono,
+  required,
+}: {
+  id: string;
+  name: string;
+  label: string;
+  placeholder: string;
+  mono?: boolean;
+  required?: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Input
+        id={id}
+        name={name}
+        className={mono ? "font-mono text-[13px]" : undefined}
+        placeholder={placeholder}
+        required={required}
+      />
+    </div>
   );
 }
 
@@ -422,54 +471,41 @@ export function Siem({
 function Health({ destination }: { destination: SIEMDestination }) {
   if (destination.last_error) {
     return (
-      <>
-        <Badge className="badge" data-tone="critical">
-          <span className="badge-dot" aria-hidden="true" />
+      <div className="flex flex-col gap-1">
+        <StatusChip tone="danger" dot>
           Failing
-        </Badge>
-        <div
-          className="tile-note"
-          style={{ margin: 0 }}
-          title={
-            destination.last_error_at
-              ? absoluteTime(destination.last_error_at)
-              : undefined
-          }
+        </StatusChip>
+        <span
+          className="text-[12px] text-muted-foreground"
+          title={destination.last_error_at ? absoluteTime(destination.last_error_at) : undefined}
         >
-          {destination.last_error_at
-            ? relativeTime(destination.last_error_at) + " — "
-            : ""}
+          {destination.last_error_at ? relativeTime(destination.last_error_at) + " — " : ""}
           {destination.last_error}
-        </div>
-      </>
+        </span>
+      </div>
     );
   }
   if (destination.last_ok_at) {
     return (
-      <>
-        <Badge className="badge" data-tone="good">
-          <span className="badge-dot" aria-hidden="true" />
+      <div className="flex flex-col gap-1">
+        <StatusChip tone="success" dot>
           Delivering
-        </Badge>
-        <div
-          className="tile-note"
-          style={{ margin: 0 }}
+        </StatusChip>
+        <span
+          className="text-[12px] text-muted-foreground"
           title={absoluteTime(destination.last_ok_at)}
         >
           last {relativeTime(destination.last_ok_at)}
-        </div>
-      </>
+        </span>
+      </div>
     );
   }
   return (
-    <>
-      <Badge className="badge" data-tone="neutral">
-        <span className="badge-dot" aria-hidden="true" />
+    <div className="flex flex-col gap-1">
+      <StatusChip tone="neutral" dot>
         Waiting
-      </Badge>
-      <div className="tile-note" style={{ margin: 0 }}>
-        nothing sent yet
-      </div>
-    </>
+      </StatusChip>
+      <span className="text-[12px] text-muted-foreground">nothing sent yet</span>
+    </div>
   );
 }
