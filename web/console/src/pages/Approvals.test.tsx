@@ -222,3 +222,95 @@ describe("Exception requests", () => {
     expect(screen.queryByText("Revoke")).toBeNull();
   });
 });
+
+describe("Exception requests parity", () => {
+  function decidedRow(i: number): ApprovalRequest {
+    return {
+      ...exceptionRequest,
+      id: `dec-${i}`,
+      status: i % 2 ? "denied" : "approved",
+      // Well before this week: the history shows it all the same.
+      requested_at: "2026-01-10T09:00:00Z",
+      decided_at: "2026-01-10T10:00:00Z",
+      decided_by_email: "lead@alpha.example",
+      message: `decided request number ${i}`,
+    };
+  }
+
+  it("says a failed queue load failed, with the server's message, not that nothing is waiting", async () => {
+    vi.mocked(api.approvals).mockRejectedValue(new Error("queue offline"));
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("queue offline")).toBeTruthy();
+    expect(screen.queryByText("Nothing is waiting on a decision.")).toBeNull();
+  });
+
+  it("says a failed history load failed, with the server's message", async () => {
+    vi.mocked(api.decidedApprovals).mockRejectedValue(
+      new Error("history offline"),
+    );
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("history offline")).toBeTruthy();
+  });
+
+  it("lists every decided request, old ones included, with its kind and detail", async () => {
+    vi.mocked(api.decidedApprovals).mockResolvedValue(
+      Array.from({ length: 14 }, (_, i) => decidedRow(i)),
+    );
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(screen.getAllByTestId("decided-row")).toHaveLength(14),
+    );
+    const row = screen.getAllByTestId("decided-row")[0]!;
+    expect(row.textContent).toContain("Exception");
+    expect(row.textContent).toContain("Policy: No PII to Drive");
+    expect(
+      screen.getByRole("columnheader", { name: "Kind" }),
+    ).toBeTruthy();
+  });
+
+  it("opens a decided request's sheet from its row", async () => {
+    vi.mocked(api.decidedApprovals).mockResolvedValue([decidedRow(0)]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const row = await screen.findByTestId("decided-row");
+    fireEvent.click(row.querySelector("td")!);
+    expect(
+      await screen.findByText(/by lead@alpha\.example\. Recorded in the audit log/),
+    ).toBeTruthy();
+  });
+
+  it("names the chosen time box and the Only to choice on Approve", async () => {
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const select = (await screen.findByLabelText(
+      "Grant for",
+    )) as HTMLSelectElement;
+    const approve = () =>
+      document.querySelector('[data-decision="approve"]')!.getAttribute("title");
+    expect(approve()).toBe(
+      "Lets priya go through matching requests to drive.google.com for 1 day; every match is still logged.",
+    );
+    fireEvent.change(select, { target: { value: "1h" } });
+    expect(approve()).toContain("for 1 hour");
+    fireEvent.click(screen.getByLabelText(/Only to drive.google.com/));
+    expect(approve()).toContain("to any destination");
+  });
+});
