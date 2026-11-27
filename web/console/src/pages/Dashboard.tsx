@@ -6,10 +6,15 @@ import {
   BarChart3,
   ChartArea,
   ChartLine,
+  FileCheck2,
   CloudOff,
   Laptop,
+  ListChecks,
+  PackageCheck,
   ShieldAlert,
   ShieldCheck,
+  Square,
+  Timer,
   TimerOff,
   UserRoundSearch,
 } from "lucide-react";
@@ -38,6 +43,7 @@ import {
   RANGES,
   blockTileLabel,
   needsYou,
+  peakLabel,
   rangeLabel,
   updatedLabel,
 } from "../lib/dashboard";
@@ -72,6 +78,8 @@ import { KpiRow, type KpiCell } from "../components/KpiRow";
 import {
   EmergencyStop,
   EmergencyStopMenu,
+  ENGAGE_HINT,
+  RELEASE_HINT,
   useEmergencyStop,
   type EmergencyStopControl,
 } from "../components/EmergencyStop";
@@ -438,53 +446,62 @@ export function Dashboard({
         stop={stop}
       />
 
-      <EmergencyStop
-        isAdmin={isAdmin}
-        onUnauthenticated={onUnauthenticated}
-        onChanged={rollout.reload}
-        control={stopControl}
-      />
-
       {showsChecklist(onboarding.data) ? (
         <GetStarted state={onboarding.data!} />
       ) : null}
 
       {cards.length > 0 ? <PostureRow cards={cards} /> : null}
 
-      <KpiRow cells={kpi} className={KPI_GRID} />
+      <KpiRow cells={kpi} className={cn(KPI_GRID, "mt-5")} />
 
-      <div className="ovc-grid ovc-r1">
+      {/* Row 1 (index-home .r1): the activity chart and the open queue. */}
+      <div className={cn(ROW, "xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]")}>
         <SensitiveActivityCard
           range={range}
           onRange={setRange}
           chartType={chartType}
           onChartType={pickChartType}
           buckets={chartData.buckets}
+          series={s.events_series}
           eventsDay={s.events_day}
+          now={now}
           loading={summary.loading && !!summary.data}
         />
 
         <OpenIncidentsCard summary={s} stats={openStats} />
       </div>
 
-      <div className="ovc-grid ovc-r2">
+      {/* Row 2 (.r2): what wants a decision, and the newest new incidents
+          where the mockup has its people list (G4, not served yet). */}
+      <div className={cn(ROW, "xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]")}>
         <NeedsAttentionCard needs={needs} />
-        <ProtectionCard
-          summary={s}
-          mode={mode}
-          stop={stop}
-          stopEngaged={!!rollout.data?.enforcement.disabled}
+        <NewestIncidents
+          top={top}
+          loading={incidents.loading && !incidents.data}
+          error={incidents.error}
+          onRetry={incidents.reload}
         />
       </div>
 
-      <NewestIncidents
-        top={top}
-        loading={incidents.loading && !incidents.data}
-        error={incidents.error}
-        onRetry={incidents.reload}
-      />
-
-      <div className="ovc-grid ovc-r3">
+      {/* Row 3 (.r3): three equal cards. The Protection card and the
+          always-visible emergency stop take the destinations slot (G5). */}
+      <div className={cn(ROW, "md:grid-cols-2 xl:grid-cols-3")}>
+        <div className="flex min-w-0 flex-col gap-5">
+          <ProtectionCard
+            summary={s}
+            mode={mode}
+            stop={stop}
+            stopEngaged={!!rollout.data?.enforcement.disabled}
+          />
+          <div className="[&_.card]:m-0">
+            <EmergencyStop
+              isAdmin={isAdmin}
+              onUnauthenticated={onUnauthenticated}
+              onChanged={rollout.reload}
+              control={stopControl}
+            />
+          </div>
+        </div>
         {holdsPatcher ? (
           <PatchPosture
             compliance={patches.data}
@@ -504,6 +521,10 @@ export function Dashboard({
     </>
   );
 }
+
+/** The content rows under the KPI rows: 20 px apart, one column below
+ *  1280 px (index-home RESPONSIVE). */
+const ROW = "mt-5 grid grid-cols-1 gap-5 [&>.card]:m-0";
 
 /** Six stat cells: three rows of two, two of three on a laptop, one row on
  *  a wide screen. */
@@ -638,8 +659,20 @@ function Hero(props: {
     fleetCount > 0 ? Math.round((protectedCount / fleetCount) * 100) : 0;
 
   return (
-    <section aria-label="Overview hero" className="ovc-hero card">
-      <div className="ovc-hero-grid">
+    <section
+      aria-label="Overview hero"
+      className="ovc-hero card relative !mb-0 !rounded-[18px] !p-7"
+    >
+      {/* Refresh, the freshness stamp and a second way to the switch. */}
+      <div className="absolute top-3 right-3 z-[1]">
+        <EmergencyStopMenu
+          isAdmin={isAdmin}
+          control={stopControl}
+          onRefresh={onRefresh}
+          updatedAt={updatedAt}
+        />
+      </div>
+      <div className="ovc-hero-grid xl:!grid-cols-[168px_minmax(0,1fr)_auto] xl:!gap-8">
         <PostureGauge
           value={protectedCount}
           total={fleetCount}
@@ -647,7 +680,7 @@ function Hero(props: {
         />
         <div style={{ minWidth: 0 }}>
           {/* The page's h1: the hero headline is the Overview's title. */}
-          <h1 className="ovc-headline">
+          <h1 className="ovc-headline !mt-1.5 !mb-1.5 !leading-[1.2] !tracking-[-0.025em]">
             {greeting(new Date().getHours())}, {who}. Your data is{" "}
             <em className="grad-text" style={GRADIENT_TEXT}>
               {phrase}
@@ -655,12 +688,11 @@ function Hero(props: {
             .
           </h1>
           {lede.length > 0 ? (
-            <p className="ovc-lede">{lede.join("; ")}.</p>
+            <p className="ovc-lede !max-w-[640px] !text-[15px] !leading-relaxed">
+              {lede.join("; ")}.
+            </p>
           ) : null}
-          <p
-            className="muted"
-            style={{ margin: "8px 0 0", fontSize: 12.5 }}
-          >
+          <p className="mt-2 mb-0 text-[12.5px] text-muted-foreground">
             {subtitle} · <UpdatedStamp updatedAt={updatedAt} pollMs={POLL_MS} />
           </p>
           {stop && stop.tone === "critical" ? (
@@ -676,9 +708,9 @@ function Hero(props: {
             </p>
           ) : null}
         </div>
-        <div className="ovc-hero-acts">
+        <div className="ovc-hero-acts xl:min-w-[228px]">
           <Hint text="Opens the policy list; nothing changes until you publish.">
-            <Link to="/policies" className={buttonVariants({ intent: "neutral" })}>
+            <Link to="/policies" className={buttonVariants()}>
               <ShieldCheck size={15} aria-hidden="true" /> Review policies
             </Link>
           </Hint>
@@ -688,16 +720,39 @@ function Hero(props: {
                 to="/incidents?overdue=1"
                 className={buttonVariants({ intent: "approve" })}
               >
+                <ListChecks size={15} aria-hidden="true" />
                 Triage {overdue} overdue incident{overdue === 1 ? "" : "s"}
               </Link>
             </Hint>
           ) : null}
-          <EmergencyStopMenu
-            isAdmin={isAdmin}
-            control={stopControl}
-            onRefresh={onRefresh}
-            updatedAt={updatedAt}
-          />
+          {/* The emergency stop's hero button (owners and admins): the same
+              confirm as the card below, or the card's release. */}
+          {isAdmin && stopControl.data ? (
+            stopControl.data.disabled ? (
+              <Hint text={RELEASE_HINT}>
+                <Button
+                  type="button"
+                  intent="danger"
+                  disabled={stopControl.busy}
+                  onClick={() => void stopControl.set(false, "")}
+                >
+                  <Square size={15} aria-hidden="true" />
+                  {stopControl.busy ? "Releasing…" : "Release emergency stop"}
+                </Button>
+              </Hint>
+            ) : (
+              <Hint text={ENGAGE_HINT}>
+                <Button
+                  type="button"
+                  intent="danger"
+                  onClick={stopControl.startEngage}
+                >
+                  <Square size={15} aria-hidden="true" />
+                  Emergency stop
+                </Button>
+              </Hint>
+            )
+          ) : null}
         </div>
       </div>
     </section>
@@ -803,7 +858,9 @@ function SensitiveActivityCard({
   chartType,
   onChartType,
   buckets,
+  series,
   eventsDay,
+  now,
   loading,
 }: {
   range: SummaryRange;
@@ -811,25 +868,34 @@ function SensitiveActivityCard({
   chartType: ActivityChartType;
   onChartType: (t: ActivityChartType) => void;
   buckets: ReturnType<typeof makeBucketsFromTotals>["buckets"];
+  /** The server's per-bucket totals, for the peak in the summary line. */
+  series: number[];
   eventsDay: number;
+  now: number;
   loading: boolean;
 }) {
   const empty = buckets.every((b) => b.total === 0);
+  const peak = peakLabel(series, range, new Date(now));
   return (
-    <div className="card ovc-ac">
-      <div className="ac-top">
-        <div>
-          <h2 className="card-title">Sensitive activity</h2>
-          <p className="muted" style={{ fontSize: 12.5, margin: "2px 0 0" }}>
-            <strong className="text-foreground tabular-nums">{eventsDay}</strong>{" "}
+    <div className="card ovc-ac flex flex-col !gap-0 overflow-hidden !p-0">
+      <div className="flex flex-wrap items-center gap-4 border-b border-border px-5 pt-[18px] pb-4">
+        <div className="min-w-0">
+          <h2 className="card-title !m-0 !mb-1 text-[15px] font-semibold">
+            Sensitive activity
+          </h2>
+          <p className="m-0 text-xs text-muted-foreground">
+            <strong className="font-semibold text-foreground tabular-nums">
+              {eventsDay.toLocaleString()}
+            </strong>{" "}
             events · {rangeLabel(range)}
+            {peak === "no events" ? null : <> · {peak}</>}
           </p>
         </div>
-        <div className="ac-ctl">
+        <div className="ml-auto flex flex-none flex-wrap items-center justify-end gap-2">
           <div
             role="tablist"
             aria-label="Chart type"
-            style={{ display: "inline-flex", background: "var(--muted)", borderRadius: 8, padding: 3, gap: 2 }}
+            className={SEG}
           >
             {CHART_TYPES.map((t) => (
               <Hint key={t.value} text={t.hint}>
@@ -839,29 +905,14 @@ function SensitiveActivityCard({
                   aria-selected={chartType === t.value}
                   aria-label={t.label}
                   onClick={() => onChartType(t.value)}
-                  style={{
-                    display: "inline-flex", alignItems: "center", justifyContent: "center",
-                    width: 30, height: 26, border: 0, cursor: "pointer",
-                    borderRadius: 6,
-                    background: chartType === t.value ? "var(--pri)" : "transparent",
-                    color:
-                      chartType === t.value
-                        ? document.documentElement.dataset.theme === "dark"
-                          ? "#04141a"
-                          : "#fff"
-                        : "var(--fg2)",
-                  }}
+                  className={cn(SEG_ITEM, "px-2 [&_svg]:size-[17px]")}
                 >
                   {t.icon}
                 </button>
               </Hint>
             ))}
           </div>
-          <div
-            role="tablist"
-            aria-label="Time range"
-            style={{ display: "inline-flex", background: "var(--muted)", borderRadius: 8, padding: 3, gap: 2 }}
-          >
+          <div role="tablist" aria-label="Time range" className={SEG}>
             {RANGES.map((r) => (
               <button
                 key={r.value}
@@ -869,18 +920,7 @@ function SensitiveActivityCard({
                 role="tab"
                 aria-selected={range === r.value}
                 onClick={() => onRange(r.value)}
-                style={{
-                  border: 0, cursor: "pointer", fontSize: 12,
-                  padding: "5px 10px", borderRadius: 6,
-                  background: range === r.value ? "var(--pri)" : "transparent",
-                  color:
-                    range === r.value
-                      ? document.documentElement.dataset.theme === "dark"
-                        ? "#04141a"
-                        : "#fff"
-                      : "var(--fg2)",
-                  fontWeight: range === r.value ? 600 : 400,
-                }}
+                className={cn(SEG_ITEM, "px-[11px]")}
               >
                 {r.value === "7d" ? "7 days" : r.value === "24h" ? "24 h" : "30 days"}
               </button>
@@ -888,27 +928,36 @@ function SensitiveActivityCard({
           </div>
         </div>
       </div>
-      <ActivityChart
-        buckets={buckets}
-        range={range as ActivityRange}
-        type={chartType}
-        hasChannelSplit={false}
-        hint="Per-channel split arrives with the next server update"
-        avgLine={
-          range === "7d" && s_len(buckets) > 0
-            ? Math.round(
-                buckets.reduce((a, b) => a + b.total, 0) / Math.max(1, buckets.length),
-              )
-            : undefined
-        }
-        reportHref={`/events?range=${range === "24h" ? "24h" : range === "30d" ? "30d" : "7d"}`}
-        loading={loading}
-        empty={empty && !loading}
-        height={270}
-      />
+      <div className="flex min-h-0 flex-1 flex-col pt-3.5 pr-5 pb-3 pl-3.5">
+        <ActivityChart
+          buckets={buckets}
+          range={range as ActivityRange}
+          type={chartType}
+          hasChannelSplit={false}
+          hint="Per-channel split arrives with the next server update"
+          avgLine={
+            range === "7d" && s_len(buckets) > 0
+              ? Math.round(
+                  buckets.reduce((a, b) => a + b.total, 0) / Math.max(1, buckets.length),
+                )
+              : undefined
+          }
+          reportHref={`/events?range=${range === "24h" ? "24h" : range === "30d" ? "30d" : "7d"}`}
+          loading={loading}
+          empty={empty && !loading}
+          height={270}
+        />
+      </div>
     </div>
   );
 }
+
+/** The mockup's segmented control (.seg.soft): a muted track with a
+ *  hairline, the selected option solid teal (DESIGN-SYSTEM §6). */
+const SEG =
+  "inline-flex gap-0.5 rounded-lg border border-border bg-muted p-[3px]";
+const SEG_ITEM =
+  "inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-md border-0 bg-transparent text-[13px] font-medium text-foreground-secondary transition-colors hover:bg-primary/10 aria-selected:bg-gradient-to-b aria-selected:from-primary aria-selected:to-primary-hover aria-selected:font-semibold aria-selected:text-primary-foreground aria-selected:shadow-sm aria-selected:hover:bg-primary dark:aria-selected:from-primary-hover dark:aria-selected:to-primary";
 
 function s_len<T>(a: T[]): number {
   return a.length;
@@ -952,9 +1001,9 @@ function OpenIncidentsCard({
     stats === undefined ? "—" : (v ?? "—");
   return (
     <div className="card">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-        <h2 className="card-title">Open incidents</h2>
-        <Link to="/incidents" className="ovc-link">
+      <div className={SEC_H}>
+        <h2 className={CARD_H}>Open incidents</h2>
+        <Link to="/incidents" className="ovc-link ml-auto">
           View queue
         </Link>
       </div>
@@ -965,7 +1014,7 @@ function OpenIncidentsCard({
         />
       ) : (
         <>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 10, margin: "10px 0 16px" }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 10, margin: "4px 0 0" }}>
             <span
               style={{
                 fontSize: 40, fontWeight: 600, letterSpacing: "-0.03em",
@@ -985,15 +1034,12 @@ function OpenIncidentsCard({
               )}
             </span>
           </div>
-          <div style={{ fontSize: 12, fontWeight: 600, color: "var(--fg2)", marginBottom: 8 }}>
-            Open incidents by risk
-          </div>
           <div
             role="img"
             aria-label={BANDS.map(([key, label]) => `${label} ${bands[key] ?? 0}`).join(", ")}
             style={{
               display: "flex", height: 10, borderRadius: 5, overflow: "hidden",
-              margin: "0 0 8px", background: "var(--muted)", gap: 1,
+              margin: "16px 0 8px", background: "var(--muted)", gap: 1,
             }}
           >
             {BANDS.filter(([key]) => (bands[key] ?? 0) > 0).map(([key, label]) => (
@@ -1014,7 +1060,7 @@ function OpenIncidentsCard({
                   style={{
                     display: "grid", gridTemplateColumns: "12px 1fr auto",
                     gap: 10, alignItems: "center", padding: "7px 0",
-                    borderTop: "1px solid var(--bd)", fontSize: 13.5,
+                    borderTop: "1px solid var(--border)", fontSize: 13.5,
                   }}
                 >
                   <i
@@ -1025,7 +1071,7 @@ function OpenIncidentsCard({
                   <b
                     style={{
                       fontWeight: 600, fontVariantNumeric: "tabular-nums",
-                      color: n > 0 ? "var(--fg)" : "var(--fg3)",
+                      color: n > 0 ? "var(--foreground)" : "var(--muted-foreground)",
                     }}
                   >
                     {n}
@@ -1037,7 +1083,7 @@ function OpenIncidentsCard({
           <div
             style={{
               display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8,
-              marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--bd)",
+              marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border)",
             }}
           >
             <div>
@@ -1073,19 +1119,17 @@ function NewestIncidents({
   onRetry: () => void;
 }) {
   return (
-    <div className="card" style={{ padding: 0, marginTop: 20 }}>
-      <div className="ovc-sec-h" style={{ padding: "16px 18px 12px" }}>
-        <h2 className="card-title" style={{ margin: 0 }}>
-          Newest open incidents
-        </h2>
+    <div className="card overflow-hidden !p-0">
+      <div className={cn(SEC_H, "!mb-0 px-5 pt-5 pb-3")}>
+        <h2 className={CARD_H}>Newest open incidents</h2>
         {top.length > 0 ? (
-          <Link to="/incidents" className="ovc-link">
+          <Link to="/incidents" className="ovc-link ml-auto">
             All incidents →
           </Link>
         ) : null}
       </div>
       {loading ? (
-        <div style={{ padding: "0 18px 16px" }}>
+        <div className="px-5 pb-4">
           <BlockSkeleton rows={4} />
         </div>
       ) : error && top.length === 0 ? (
@@ -1096,7 +1140,7 @@ function NewestIncidents({
           hint="Either the fleet is quiet or nothing is being detected — check that a bundle is published."
         />
       ) : (
-        <table className="table-cards">
+        <table className="table-cards w-full text-[13px] [&_td]:px-2.5 [&_td]:py-2.5 [&_th]:h-9 [&_th]:px-2.5 [&_th]:py-0 [&_th]:text-xs [&_th]:font-medium [&_th]:tracking-normal [&_th]:normal-case [&_th]:font-sans [&_th]:whitespace-nowrap [&_td:first-child]:pl-5 [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5">
           <thead>
             <tr>
               <th>Risk</th>
@@ -1128,7 +1172,7 @@ function NewestIncidents({
                 </td>
                 <td
                   data-label="Last seen"
-                  className="muted"
+                  className="muted whitespace-nowrap"
                   title={absoluteTime(incident.last_seen)}
                 >
                   {relativeTime(incident.last_seen)}
@@ -1151,9 +1195,9 @@ function NeedsAttentionCard({
 }) {
   return (
     <div className="card" id="needs-you">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-        <h2 className="card-title">Needs your attention</h2>
-        <span className="muted" style={{ fontSize: 12 }}>
+      <div className={SEC_H}>
+        <h2 className={CARD_H}>Needs your attention</h2>
+        <span className="ml-auto text-xs text-muted-foreground">
           {needs.length === 0
             ? "nothing waiting on a decision"
             : `${needs.length} ${pluralize(needs.length, "item")} · worst first`}
@@ -1162,31 +1206,55 @@ function NeedsAttentionCard({
       {needs.length === 0 ? (
         <EmptyState title="Nothing is waiting on you." />
       ) : (
-        needs.map((n) => (
+        needs.map((n, i) => (
           <Link
             key={n.key}
             to={n.href}
-            className="ovc-att"
-            style={{ gridTemplateColumns: "auto minmax(0, 1fr) auto" }}
+            className={cn(
+              "group grid grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-3 py-3.5 text-inherit no-underline hover:no-underline focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-ring",
+              i > 0 && "border-t border-border",
+              i === 0 && "pt-1",
+            )}
           >
-            {/* The row's state in words ("Overdue", "Failing", "Held"…),
-                not a colour alone. */}
-            <StatusChip tone={statusToneOf(n.tone)}>{n.label}</StatusChip>
-            <span style={{ minWidth: 0 }}>
-              <strong style={{ fontSize: 13.5, fontWeight: 600, display: "block" }}>
-                {n.title}
-              </strong>
-              <span className="muted" style={{ fontSize: 12.5, display: "block", marginTop: 2 }}>
+            <span
+              aria-hidden="true"
+              className="size-2 justify-self-center rounded-full"
+              style={{ background: NEED_DOT[n.tone] }}
+            />
+            <span className="min-w-0">
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <strong className="text-sm font-semibold group-hover:text-link">
+                  {n.title}
+                </strong>
+                {/* The row's state in words ("Overdue", "Failing", "Held"…),
+                    not a colour alone. */}
+                <StatusChip tone={statusToneOf(n.tone)}>{n.label}</StatusChip>
+              </span>
+              <span className="mt-0.5 block text-[12.5px] text-muted-foreground">
                 {n.sub}
               </span>
             </span>
-            <span className="ovc-att-link">{n.action} →</span>
+            <span className="text-[13px] font-medium whitespace-nowrap text-link">
+              {n.action}
+            </span>
           </Link>
         ))
       )}
     </div>
   );
 }
+
+/** The attention row's dot, by how urgent the row is. */
+const NEED_DOT: Record<ReturnType<typeof needsYou>[number]["tone"], string> = {
+  critical: "var(--tone-danger-dot)",
+  serious: "var(--band-high)",
+  warning: "var(--tone-warning-dot)",
+  info: "var(--primary)",
+};
+
+/** A card's heading row (the mockup's .sec-h) and its 15 px title. */
+const SEC_H = "mb-3.5 flex items-baseline gap-3";
+const CARD_H = "card-title !m-0 text-[15px] font-semibold tracking-[-0.01em]";
 
 /* --- Protection (the pre-revamp Home's card) ---------------------------- */
 
@@ -1195,7 +1263,7 @@ function NeedsAttentionCard({
 export const FLEET_MODE_HINT =
   "What the devices checking in are set to do: Enforcing when at least one is set to enforce and Monitoring when every one only records, while the Devices page shows which actually block.";
 export const EMERGENCY_STOP_ROW_HINT =
-  "The workspace-wide switch on the Emergency stop card near the top of this page: while it is engaged no agent blocks anything, and every agent keeps reporting.";
+  "The workspace-wide switch on the Emergency stop card under this one: while it is engaged no agent blocks anything, and every agent keeps reporting.";
 
 function ProtectionCard({
   summary: s,
@@ -1210,8 +1278,10 @@ function ProtectionCard({
 }) {
   return (
     <div className="card">
-      <h2 className="card-title">Protection</h2>
-      <dl style={{ margin: "10px 0 0", display: "grid", gap: 0 }}>
+      <div className={SEC_H}>
+        <h2 className={CARD_H}>Protection</h2>
+      </div>
+      <dl style={{ margin: 0, display: "grid", gap: 0 }}>
         <Row label="Enabled policies" value={String(s.policies_enabled)} />
         <Row
           label="Distributed bundle"
@@ -1265,10 +1335,11 @@ function Row({
     <div
       style={{
         display: "flex", justifyContent: "space-between", gap: 12,
-        padding: "8px 0", borderTop: "1px solid var(--bd)", fontSize: 13.5,
+        padding: "9px 0", borderTop: "1px solid var(--border)", fontSize: 13.5,
       }}
+      className="first:!border-t-0 first:!pt-0"
     >
-      <dt style={{ color: "var(--fg2)" }}>
+      <dt style={{ color: "var(--foreground-secondary)" }}>
         {hint ? (
           <Hint text={hint}>
             <span tabIndex={0} className="cursor-help">
@@ -1311,8 +1382,8 @@ function PatchPosture({
   if (loading)
     return (
       <div className="card">
-        <div className="ovc-sec-h">
-          <h2 className="card-title">Patch posture</h2>
+        <div className={SEC_H}>
+          <h2 className={CARD_H}>Patch posture</h2>
         </div>
         <BlockSkeleton rows={3} />
       </div>
@@ -1320,8 +1391,8 @@ function PatchPosture({
   if (error && !compliance)
     return (
       <div className="card">
-        <div className="ovc-sec-h">
-          <h2 className="card-title">Patch posture</h2>
+        <div className={SEC_H}>
+          <h2 className={CARD_H}>Patch posture</h2>
         </div>
         <ErrorState what="patch compliance" onRetry={onRetry} />
       </div>
@@ -1329,43 +1400,41 @@ function PatchPosture({
   if (!compliance) return null;
   const percent = compliance.percent;
   // The top packages come from the needed list: the most severe missing
-  // fixes first, with their KB id when the server carries one.
+  // fixes first, with their KB id when the server carries one, and how many
+  // live devices are missing each.
   const topPackages = (needed?.approved_packages ?? []).slice(0, 2);
+  const missingOn = (id: string) =>
+    (needed?.needed ?? []).filter((e) =>
+      e.packages.some((p) => p.package_id === id),
+    ).length;
   return (
     <div className="card">
-      <div className="ovc-sec-h">
-        <h2 className="card-title">Patch posture</h2>
-        <Link to="/patches" className="ovc-link">Patches</Link>
+      <div className={SEC_H}>
+        <h2 className={CARD_H}>Patch posture</h2>
+        <Link to="/patches" className="ovc-link ml-auto">Patches</Link>
       </div>
       {compliance.total === 0 ? (
         <EmptyState title="No patch inventory yet." />
       ) : (
         <>
-          <div style={{ display: "flex", gap: 16, alignItems: "center", margin: "10px 0" }}>
+          <div className="mb-2.5 flex items-center gap-4">
             <span
               role="img"
               aria-label={`Patch compliance ${percent ?? 0} percent`}
+              className="grid size-16 flex-none place-items-center rounded-full"
               style={{
-                width: 52, height: 52, borderRadius: "50%", flex: "none",
                 background: `conic-gradient(var(--tone-success-dot) ${(percent ?? 0) * 3.6}deg, var(--muted) 0deg)`,
-                display: "grid", placeItems: "center",
               }}
             >
-              <span
-                style={{
-                  width: 40, height: 40, borderRadius: "50%",
-                  background: "var(--card)", display: "grid", placeItems: "center",
-                  fontSize: 12, fontWeight: 600, fontVariantNumeric: "tabular-nums",
-                }}
-              >
+              <span className="grid size-[50px] place-items-center rounded-full bg-card text-[15px] font-semibold tabular-nums">
                 {percent ?? 0}%
               </span>
             </span>
             <div>
-              <b style={{ fontWeight: 600, fontSize: 13.5 }}>
+              <b className="text-sm font-semibold">
                 {compliance.compliant} of {compliance.total} fully patched
               </b>
-              <div className="muted" style={{ fontSize: 12.5 }}>
+              <div className="text-xs text-muted-foreground">
                 {compliance.missing > 0 ? `${compliance.missing} missing` : "none missing"}
                 {compliance.kev_outstanding > 0
                   ? `, ${compliance.kev_outstanding} known to be exploited`
@@ -1373,28 +1442,34 @@ function PatchPosture({
               </div>
             </div>
           </div>
-          {topPackages.map((p) => (
-            <div
-              key={p.package_id}
-              style={{
-                display: "flex", gap: 10, alignItems: "center",
-                padding: "8px 0", borderTop: "1px solid var(--bd)",
-                fontSize: 13.5,
-              }}
-            >
-              <StatusChip
-                tone={p.severity === "critical" ? "danger" : "warning"}
-                variant="tint"
-                dot={false}
+          {topPackages.map((p) => {
+            const on = needed ? missingOn(p.package_id) : undefined;
+            return (
+              <div
+                key={p.package_id}
+                className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-t border-border py-3 text-sm"
               >
-                {p.severity === "critical" ? "KEV" : p.severity.charAt(0).toUpperCase() + p.severity.slice(1)}
-              </StatusChip>
-              <span>
-                <b style={{ fontWeight: 500 }}>{p.title}</b>{" "}
-                {p.kb ? <span className="mono muted" style={{ fontSize: 12 }}>{p.kb}</span> : null}
-              </span>
-            </div>
-          ))}
+                <StatusChip
+                  tone={p.severity === "critical" ? "danger" : "warning"}
+                  variant="tint"
+                  dot={false}
+                >
+                  {p.severity === "critical" ? "KEV" : p.severity.charAt(0).toUpperCase() + p.severity.slice(1)}
+                </StatusChip>
+                <span className="min-w-0 truncate">
+                  <b className="font-medium">{p.title}</b>{" "}
+                  {p.kb ? <span className="mono text-xs text-muted-foreground">{p.kb}</span> : null}
+                </span>
+                {on !== undefined && on > 0 ? (
+                  <span className="text-xs whitespace-nowrap text-muted-foreground">
+                    {on} {pluralize(on, "device")}
+                  </span>
+                ) : (
+                  <span />
+                )}
+              </div>
+            );
+          })}
         </>
       )}
     </div>
@@ -1417,14 +1492,18 @@ function WhatFleetCanBlock({
   if (loading)
     return (
       <div className="card">
-        <h2 className="card-title">What your fleet can block</h2>
+        <div className={SEC_H}>
+          <h2 className={CARD_H}>What your fleet can block</h2>
+        </div>
         <BlockSkeleton rows={2} />
       </div>
     );
   if (error && !capability)
     return (
       <div className="card">
-        <h2 className="card-title">What your fleet can block</h2>
+        <div className={SEC_H}>
+          <h2 className={CARD_H}>What your fleet can block</h2>
+        </div>
         <EmptyState title="Couldn't load the capability counts." />
       </div>
     );
@@ -1435,7 +1514,9 @@ function WhatFleetCanBlock({
   const pct = total > 0 ? Math.round((blocking / total) * 100) : 0;
   return (
     <div className="card">
-      <h2 className="card-title">What your fleet can block</h2>
+      <div className={SEC_H}>
+        <h2 className={CARD_H}>What your fleet can block</h2>
+      </div>
       {total === 0 ? (
         <EmptyState
           title="No enforcement capability reported yet."
@@ -1443,24 +1524,30 @@ function WhatFleetCanBlock({
         />
       ) : (
         <>
-          <div
-            role="img"
-            aria-label={`${blocking} of ${total} reporting devices can block; ${silent} only record`}
-            style={{
-              display: "flex", height: 8, borderRadius: 4, overflow: "hidden",
-              margin: "12px 0 8px", background: "var(--muted)",
-            }}
-          >
-            <i style={{ width: `${pct}%`, background: "var(--tone-success-dot)" }} />
-            <i style={{ width: `${100 - pct}%`, background: "var(--bd2)" }} />
+          {/* The mockup's per-OS rows (.os-row), as one fleet row until the
+              server splits the counts by operating system. */}
+          <div className="grid grid-cols-[18px_minmax(0,auto)_minmax(0,1fr)] items-center gap-3 py-2 text-sm">
+            <Laptop size={18} aria-hidden="true" className="text-muted-foreground" />
+            <span className="whitespace-nowrap">
+              Reporting devices{" "}
+              <span className="text-xs text-muted-foreground tabular-nums">{total}</span>
+            </span>
+            <div
+              role="img"
+              aria-label={`${blocking} of ${total} reporting devices can block; ${silent} only record`}
+              className="flex h-1.5 overflow-hidden rounded-[3px] bg-muted"
+            >
+              <i className="block h-full" style={{ width: `${pct}%`, background: "var(--tone-success-dot)" }} />
+              <i className="block h-full" style={{ width: `${100 - pct}%`, background: "var(--input)" }} />
+            </div>
           </div>
-          <div style={{ display: "flex", gap: 16, fontSize: 12, color: "var(--fg3)" }}>
-            <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <i style={{ width: 8, height: 8, borderRadius: 2, background: "var(--tone-success-dot)", display: "inline-block" }} aria-hidden="true" />
+          <div className="mt-2.5 flex flex-wrap gap-3.5 text-xs text-foreground-secondary">
+            <span className="flex items-center gap-1.5">
+              <i className="inline-block size-2.5 rounded-[3px]" style={{ background: "var(--tone-success-dot)" }} aria-hidden="true" />
               Can block
             </span>
-            <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <i style={{ width: 8, height: 8, borderRadius: 2, background: "var(--bd2)", display: "inline-block" }} aria-hidden="true" />
+            <span className="flex items-center gap-1.5">
+              <i className="inline-block size-2.5 rounded-[3px]" style={{ background: "var(--input)" }} aria-hidden="true" />
               Records only · needs signed driver
             </span>
           </div>
@@ -1483,18 +1570,29 @@ function WhatFleetCanBlock({
 /** Four numbers that say how protected the workspace is, each a link to the
  *  list behind it. */
 function PostureRow({ cards }: { cards: PostureCard[] }) {
+  // The mockup's KPI strip (.strip): one card, four cells with hairline
+  // dividers; each cell keeps its link to the list behind it.
   return (
-    <div className="posture-row" style={{ marginTop: 20 }}>
+    <div
+      className={cn(
+        "mt-5 grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2",
+        cards.length >= 4 ? "xl:grid-cols-4" : cards.length === 3 ? "xl:grid-cols-3" : "",
+      )}
+    >
       {cards.map((c) => (
         <Link
           key={c.id}
           to={c.href}
-          className="card posture-card"
+          className="card posture-card group !m-0 flex min-w-0 flex-col gap-1.5 !rounded-none !border-0 bg-card !px-5 !py-[18px] !shadow-none text-inherit no-underline transition-colors hover:bg-muted/40 hover:no-underline"
           data-tone={c.tone}
-          style={{ margin: 0 }}
         >
-          <span className="posture-label">{c.label}</span>
-          <span className="posture-value">{c.value}</span>
+          <span className="flex items-center gap-1.5 text-[13px] font-medium text-foreground-secondary [&_svg]:size-[15px] [&_svg]:text-muted-foreground">
+            {POSTURE_ICON[c.id]}
+            <span className="posture-label !text-[13px] !font-medium !text-foreground-secondary">{c.label}</span>
+          </span>
+          <span className="posture-value text-[30px] leading-[1.1] font-semibold tracking-[-0.03em] tabular-nums">
+            {c.value}
+          </span>
           {c.percent !== undefined ? (
             <span
               className="posture-meter"
@@ -1506,18 +1604,26 @@ function PostureRow({ cards }: { cards: PostureCard[] }) {
           ) : null}
           {c.hint ? (
             <Hint text={c.hint}>
-              <span className="posture-sub" tabIndex={0}>
+              <span className="posture-sub text-xs text-muted-foreground" tabIndex={0}>
                 {c.sub}
               </span>
             </Hint>
           ) : (
-            <span className="posture-sub">{c.sub}</span>
+            <span className="posture-sub text-xs text-muted-foreground">{c.sub}</span>
           )}
         </Link>
       ))}
     </div>
   );
 }
+
+/** Each posture cell's neutral icon (the strip's .lbl icon). */
+const POSTURE_ICON: Record<PostureCard["id"], React.ReactNode> = {
+  devices: <ShieldCheck aria-hidden="true" />,
+  policies: <FileCheck2 aria-hidden="true" />,
+  patches: <PackageCheck aria-hidden="true" />,
+  sla: <Timer aria-hidden="true" />,
+};
 
 /* --- First-run checklist (kept from the pre-revamp page) -------------- */
 
@@ -1574,7 +1680,7 @@ function GetStarted({
               aria-hidden="true"
               style={{
                 width: 18, textAlign: "center",
-                color: x.done ? "var(--tone-success-dot)" : "var(--fg3)",
+                color: x.done ? "var(--tone-success-dot)" : "var(--muted-foreground)",
               }}
             >
               {x.done ? "✓" : i + 1}

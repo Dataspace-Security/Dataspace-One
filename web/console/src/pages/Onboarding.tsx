@@ -144,6 +144,7 @@ export function Onboarding({
 
   const header = (
     <PageHeader
+      className="mb-5"
       title="Welcome to DSS ONE"
       description={`${wordNumber(
         STEPS.length + 1,
@@ -214,19 +215,21 @@ export function Onboarding({
                 About 10 minutes · you can stop and come back any time
               </span>
             </div>
-            <div className="ck-progress">
+            <div className="ck-progress !min-w-0 !flex-none !flex-row items-center !gap-3">
               <div
-                className="onboarding-bar"
+                className="onboarding-bar !h-[5px] w-[130px] !rounded-full"
                 role="progressbar"
                 aria-label="Setup progress"
                 aria-valuemin={0}
                 aria-valuemax={STEPS.length}
                 aria-valuenow={done}
-                style={{ width: "100%" }}
               >
-                <span style={{ width: `${progressPercent(state.data)}%` }} />
+                <span
+                  className="!rounded-full"
+                  style={{ width: `${progressPercent(state.data)}%` }}
+                />
               </div>
-              <span className="ck-progress-n">
+              <span className="ck-progress-n text-sm font-semibold whitespace-nowrap !text-link">
                 <strong className="tabular-nums">{done}</strong> of{" "}
                 {STEPS.length} done
               </span>
@@ -252,7 +255,12 @@ export function Onboarding({
                     onClick={() => setPicked(s.id)}
                   >
                     <span
-                      className="onboarding-step-n ck-disc"
+                      className={cn(
+                        "onboarding-step-n ck-disc",
+                        // Done wins over current: the check stays legible on
+                        // the filled disc; the current open step is a ring.
+                        isDone ? "!text-primary-foreground" : isCurrent && "bg-card",
+                      )}
                       data-done={isDone}
                       data-current={isCurrent || undefined}
                     >
@@ -383,17 +391,19 @@ function staticRightColumn(
           moves before anything changes for your people, and you only block
           once you trust the results.
         </span>
-        <span className="eyebrow onb-eyebrow">What happens next</span>
-        <ol className="onb-timeline">
+        <span className="eyebrow onb-eyebrow !mt-1 font-mono text-[11.5px] font-bold tracking-[0.08em] !text-link uppercase">
+          What happens next
+        </span>
+        <ol className="onb-timeline before:absolute before:top-[10px] before:bottom-[30px] before:left-[6px] before:w-0.5 before:rounded-full before:bg-border before:content-[''] [&>li]:z-[1]">
           <li data-dot="now">
-            <span className="onb-tl-when">Today</span>
+            <span className="onb-tl-when text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">Today</span>
             <span>
               <strong>First device reports</strong>
               <em>Matches show up in Events. Nothing is blocked.</em>
             </span>
           </li>
           <li data-dot="one">
-            <span className="onb-tl-when">Week 1</span>
+            <span className="onb-tl-when text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">Week 1</span>
             <span>
               <strong>Review and tune</strong>
               <em>
@@ -402,7 +412,7 @@ function staticRightColumn(
             </span>
           </li>
           <li data-dot="two">
-            <span className="onb-tl-when">Week 2</span>
+            <span className="onb-tl-when text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">Week 2</span>
             <span>
               <strong>Try Warn on a pilot ring</strong>
               <em>
@@ -412,7 +422,7 @@ function staticRightColumn(
             </span>
           </li>
           <li data-dot="three">
-            <span className="onb-tl-when">When you're ready</span>
+            <span className="onb-tl-when text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">When you're ready</span>
             <span>
               <strong>
                 <Link to="/rollout">Enforce, ring by ring</Link>
