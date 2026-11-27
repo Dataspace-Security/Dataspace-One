@@ -108,6 +108,9 @@ const RING_NAMES = ["internal", "canary", "early", "broad", "general"];
 const EVENT_DAYS = 7;
 /** The most events one request returns (store.EventPageSize). */
 const EVENT_LIMIT = 500;
+/** The most incidents the list returns by default (store.ListIncidents),
+ *  highest risk first; the console's call takes no limit. */
+const INCIDENT_LIMIT = 100;
 /** The most software rows one request returns (store.ListSoftware). */
 const SOFTWARE_LIMIT = 1000;
 
@@ -193,10 +196,18 @@ export function DeviceDetail({
     [id, since],
     { refreshMs: 60_000, onUnauthenticated },
   );
+  // The list has no device filter yet, so this device's incidents are read
+  // out of the workspace list, which is capped (INCIDENT_LIMIT); a capped
+  // list says so rather than passing for all of them.
   const incidents = useAsync(
     () =>
       readable(
-        api.incidents().then((all) => all.filter((i) => i.device_id === id)),
+        api.incidents().then((all) =>
+          Object.assign(
+            all.filter((i) => i.device_id === id),
+            { capped: all.length >= INCIDENT_LIMIT },
+          ),
+        ),
       ),
     [id],
     { refreshMs: 60_000, onUnauthenticated },
@@ -537,7 +548,7 @@ export function DeviceDetail({
               <InfoTooltip
                 text={
                   s.available
-                    ? `Asks the person at ${device.Hostname} to accept a remote session; nothing is shared until they do.`
+                    ? `Opens the remote connect request for ${device.Hostname}; the session runs on its own page.`
                     : "This deployment cannot sign remote session grants."
                 }
               >
@@ -668,10 +679,10 @@ export function DeviceDetail({
                   Scripts on this device
                 </h3>
                 <p className="mt-0.5 text-[13px] text-foreground-secondary">
-                  Runs that included this device, newest first.
+                  Script runs that included this device.
                 </p>
               </div>
-              <InfoTooltip text="Scripts are run from the Scripts page, where you pick the script and the devices.">
+              <InfoTooltip text="Scripts are run from the Scripts page.">
                 <Link
                   to="/scripts"
                   className={buttonVariants({ intent: "remote", size: "sm" })}
@@ -971,7 +982,7 @@ function DeviceActionsCard({
     <div className={CARD}>
       <h3 className="text-[15px] font-semibold tracking-tight">Device actions</h3>
       <p className="mt-0.5 mb-3 text-[13px] text-foreground-secondary">
-        Each one is recorded in the audit log.
+        The same actions as this device's menu on the Devices page.
       </p>
       <div className="flex flex-col gap-2">
         {items.map((item) => (
@@ -1097,7 +1108,7 @@ function KpiCards({
   protectionError?: string;
   events?: Readable<{ events: EventRow[] }>;
   eventsError?: string;
-  incidents?: Readable<Incident[]>;
+  incidents?: Readable<Incident[] & { capped?: boolean }>;
   incidentsError?: string;
   patches?: Readable<Awaited<ReturnType<typeof patchLiveApi.device>>>;
   patchesError?: string;
@@ -1191,7 +1202,11 @@ function KpiCards({
             "Loading…"
           )
         }
-        hint="Incidents on this device that are not resolved."
+        hint={
+          incidents && !incidents.forbidden && incidents.value.capped
+            ? `Incidents on this device that are not resolved, among the workspace's ${INCIDENT_LIMIT} highest-risk incidents.`
+            : "Incidents on this device that are not resolved."
+        }
       />
       <Kpi
         icon={<Package aria-hidden="true" />}
@@ -1419,7 +1434,7 @@ function DetailsCard({
     <div className={CARD}>
       <h3 className="text-[15px] font-semibold tracking-tight">Details</h3>
       <p className="mt-0.5 mb-2 text-[13px] text-foreground-secondary">
-        What the agent reported at its last check-in.
+        The fields the Devices panel shows for this machine.
       </p>
       <dl className="m-0">
         {rows.map((r) => (
@@ -1553,7 +1568,7 @@ function IncidentsTab({
   error,
   onRetry,
 }: {
-  incidents?: Readable<Incident[]>;
+  incidents?: Readable<Incident[] & { capped?: boolean }>;
   error?: string;
   onRetry: () => void;
 }) {
@@ -1574,7 +1589,14 @@ function IncidentsTab({
       ) : !rows ? (
         <BlockSkeleton className="h-32" />
       ) : rows.length === 0 ? (
-        <EmptyState title="No incidents for this device." />
+        <EmptyState
+          title="No incidents for this device."
+          hint={
+            incidents && !incidents.forbidden && incidents.value.capped
+              ? `Read from the workspace's ${INCIDENT_LIMIT} highest-risk incidents; open Incidents for the rest.`
+              : undefined
+          }
+        />
       ) : (
         <ul className="m-0 list-none p-0">
           {rows.map((i) => (
@@ -1607,6 +1629,12 @@ function IncidentsTab({
           ))}
         </ul>
       )}
+      {rows && rows.length > 0 && incidents && !incidents.forbidden && incidents.value.capped ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Read from the workspace's {INCIDENT_LIMIT} highest-risk incidents;
+          open Incidents for the rest.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -1861,7 +1889,7 @@ function FilesTab({
           <EmptyState title="Your role can't see file integrity." />
         ) : !f.capability_enabled ? (
           <p className="mt-1 text-[13px] text-foreground-secondary">
-            File integrity monitoring is off for this workspace. The owner can
+            File integrity is turned off in Security controls. The owner can
             switch it on under Settings, Security controls.
           </p>
         ) : (
@@ -1911,7 +1939,7 @@ function RemoteTab({
     <div className={CARD}>
       <h3 className="text-[15px] font-semibold tracking-tight">Remote sessions</h3>
       <p className="mt-0.5 text-[13px] text-foreground-secondary">
-        The person at the device sees who is asking and why, and must accept.
+        Remote connect for this device, and the sessions requested for it.
       </p>
       <div className="mt-2 [&_.approval-actions]:!mt-2">
         <RemoteConnectAction
