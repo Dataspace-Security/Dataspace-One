@@ -643,6 +643,7 @@ export function Approvals({
       ) : null}
 
       <DecidedCard
+        status={status}
         rows={sortedDecided}
         total={shownDecided.length}
         loading={decided.loading && !decided.data}
@@ -979,6 +980,7 @@ function medianOf(sorted: number[]): number | undefined {
 /* --- The decided history ------------------------------------------------- */
 
 function DecidedCard({
+  status,
   rows,
   total,
   loading,
@@ -992,6 +994,8 @@ function DecidedCard({
   sortDir,
   onSort,
 }: {
+  /** The tab in view: Approved and Denied narrow the history to theirs. */
+  status: string;
   /** Every decided row in view: no pager, as before the revamp. */
   rows: ApprovalRequest[];
   total: number;
@@ -1012,11 +1016,9 @@ function DecidedCard({
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 className="m-0 text-[15px] font-semibold text-foreground">Decided</h2>
         <span className="text-[12.5px] text-foreground-secondary">
-          {loading || (error && !hasData)
+          {loading || (error && !hasData) || total === 0
             ? "What happened to a request once it left the queue, and who decided it."
-            : total === 0
-              ? "Nothing has been decided yet."
-              : `${total} decision${total === 1 ? "" : "s"} in range`}
+            : `${total} decision${total === 1 ? "" : "s"} in range`}
         </span>
       </div>
       <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
@@ -1037,7 +1039,15 @@ function DecidedCard({
         />
       ) : total === 0 ? (
         <div className="rq-pad">
-          <EmptyState title="Nothing has been decided yet." />
+          <EmptyState
+            title={
+              status === "approved"
+                ? "No approved requests in this range."
+                : status === "denied"
+                  ? "No denied requests in this range."
+                  : "No decided requests in this range."
+            }
+          />
         </div>
       ) : (
         <>
