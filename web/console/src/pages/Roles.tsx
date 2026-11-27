@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Pencil, Plus } from "lucide-react";
+import { Check, ChevronDown, Pencil, Plus } from "lucide-react";
 import { api, type RbacRole, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import {
@@ -158,10 +158,10 @@ function MatrixCard({ onUnauthenticated }: { onUnauthenticated: () => void }) {
           Straight from the catalogue; a custom role only adds to one of these,
           never subtracts.
         </p>
-        <table className="mt-3 w-full border-collapse text-[13px]">
+        <table className="mt-3 w-full table-fixed border-collapse text-[13px] [&_td]:px-2 [&_td]:py-2 [&_th]:px-2 [&_th]:font-sans [&_th]:text-xs [&_th]:font-semibold [&_th]:tracking-normal [&_th]:normal-case">
           <thead>
-            <tr className="text-xs text-foreground-secondary">
-              <th scope="col" className="py-1.5 pr-2 text-left font-semibold">
+            <tr className="bg-head text-xs text-foreground-secondary">
+              <th scope="col" className="h-9 text-left font-semibold">
                 Permission
               </th>
               {/* The four columns under 400px: the Members matrix's own
@@ -171,7 +171,7 @@ function MatrixCard({ onUnauthenticated }: { onUnauthenticated: () => void }) {
                   key={r}
                   scope="col"
                   title={r}
-                  className="w-9 py-1.5 text-center font-semibold"
+                  className="h-9 w-11 text-center font-semibold"
                 >
                   {r === "owner"
                     ? "Own"
@@ -186,9 +186,11 @@ function MatrixCard({ onUnauthenticated }: { onUnauthenticated: () => void }) {
           </thead>
           <tbody>
             {(perms.data?.permissions ?? []).map((p) => (
-              <tr key={p.name} className="border-t border-border">
-                <td className="py-1.5 pr-2">
-                  <span className="font-mono text-foreground">{p.name}</span>
+              <tr key={p.name}>
+                <td className="min-w-0">
+                  <span className="block font-mono break-words text-foreground">
+                    {p.name}
+                  </span>
                   <div className="text-[12px] text-foreground-secondary">
                     {p.description}
                   </div>
@@ -196,16 +198,24 @@ function MatrixCard({ onUnauthenticated }: { onUnauthenticated: () => void }) {
                 {BUILTIN_RANK.map((r) => (
                   <td
                     key={r}
-                    className={
-                      (builtIn[r] ?? []).includes(p.name)
-                        ? "py-1.5 text-center text-tone-success-dot"
-                        : "py-1.5 text-center text-foreground-secondary/60"
-                    }
+                    className="text-center"
                     aria-label={
                       (builtIn[r] ?? []).includes(p.name) ? "yes" : "no"
                     }
                   >
-                    {(builtIn[r] ?? []).includes(p.name) ? "●" : "—"}
+                    {(builtIn[r] ?? []).includes(p.name) ? (
+                      <Check
+                        className="mx-auto size-4 text-tone-success-dot"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="text-foreground-secondary/60"
+                      >
+                        —
+                      </span>
+                    )}
                   </td>
                 ))}
               </tr>
@@ -665,25 +675,31 @@ function AssignmentCard({
         <label htmlFor="assign-user" className={LABEL}>
           Member
         </label>
-        <select
-          id="assign-user"
-          className="h-9 w-full max-w-md rounded-md border border-input bg-card px-3 text-sm text-foreground"
-          value={userId}
-          onChange={(e) => {
-            setUserId(e.target.value);
-            setDraft(new Set());
-            setError(undefined);
-            onMessage(undefined);
-          }}
-        >
-          <option value="">Choose a member…</option>
-          {(users.data ?? []).map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.display_name ? `${u.display_name} · ${u.email}` : u.email} —{" "}
-              {u.role}
-            </option>
-          ))}
-        </select>
+        <span className="relative flex max-w-md">
+          <select
+            id="assign-user"
+            className="h-[38px] w-full appearance-none rounded-[9px] border border-input bg-card pr-8 pl-3 text-[13.5px] text-foreground"
+            value={userId}
+            onChange={(e) => {
+              setUserId(e.target.value);
+              setDraft(new Set());
+              setError(undefined);
+              onMessage(undefined);
+            }}
+          >
+            <option value="">Choose a member…</option>
+            {(users.data ?? []).map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.display_name ? `${u.display_name} · ${u.email}` : u.email} —{" "}
+                {u.role}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-foreground-secondary"
+          />
+        </span>
       </div>
 
       {detail.loading && userId ? (
