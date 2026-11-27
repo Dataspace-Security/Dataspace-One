@@ -314,28 +314,39 @@ export function Ticketing({
             }
           />
         </IntCard>
-      ) : destinations.length === 0 ? (
-        <IntCard className="mt-4 p-0">
-          <EmptyState
-            title="No ticketing destination configured."
-            hint="An incident's “Create ticket” action has nowhere to send one until you add one."
-          />
-        </IntCard>
       ) : (
+        // ServiceNow, Jira and a webhook, always in the design's three
+        // places: a configured destination takes its card, an unconfigured
+        // kind says so and offers the form.
         <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {destinations.map((d) => (
-            <TicketDestinationCard
-              key={d.id}
-              d={d}
-              isAdmin={isAdmin}
-              flipping={flippingID === d.id}
-              testing={testingName === d.name}
-              testBusy={testingName !== undefined}
-              onToggle={(next) => toggleAutoFile(d, next)}
-              onTest={() => void testConnection(d.name)}
-              onDelete={() => remove(d.name)}
-            />
-          ))}
+          {TICKET_PROVIDERS.flatMap((p) => {
+            const mine = destinations.filter((d) => p.kinds.includes(d.kind ?? "webhook"));
+            if (mine.length === 0)
+              return [
+                <TicketProviderCard
+                  key={p.kinds[0]}
+                  provider={p}
+                  isAdmin={isAdmin}
+                  onSetUp={() => {
+                    setKind(p.kinds[0]);
+                    goToForm();
+                  }}
+                />,
+              ];
+            return mine.map((d) => (
+              <TicketDestinationCard
+                key={d.id}
+                d={d}
+                isAdmin={isAdmin}
+                flipping={flippingID === d.id}
+                testing={testingName === d.name}
+                testBusy={testingName !== undefined}
+                onToggle={(next) => toggleAutoFile(d, next)}
+                onTest={() => void testConnection(d.name)}
+                onDelete={() => remove(d.name)}
+              />
+            ));
+          })}
         </div>
       )}
 
@@ -592,6 +603,57 @@ export function Ticketing({
 }
 
 /** The tone tile and icon for a ticketing kind. */
+/** The ticketing systems the design lays out as three cards. */
+const TICKET_PROVIDERS: {
+  /** The first is the form's choice when the card's Set up is used. */
+  kinds: [TicketingKind, ...TicketingKind[]];
+  title: string;
+  sub: string;
+}[] = [
+  { kinds: ["servicenow"], title: "ServiceNow", sub: "Security incident or IT task" },
+  { kinds: ["jira_cloud", "jira_dc"], title: "Jira", sub: "Jira Cloud or Data Center issue" },
+  { kinds: ["webhook"], title: "Webhook", sub: "Any tool that accepts a signed HTTPS POST" },
+];
+
+/** A ticketing system with no destination yet, and the way to add one. */
+function TicketProviderCard({
+  provider,
+  isAdmin,
+  onSetUp,
+}: {
+  provider: (typeof TICKET_PROVIDERS)[number];
+  isAdmin: boolean;
+  onSetUp: () => void;
+}) {
+  const look = kindLook(provider.kinds[0]);
+  return (
+    <article
+      aria-label={provider.title}
+      className="flex flex-col gap-3.5 rounded-lg border border-border bg-card p-5 shadow-sm"
+    >
+      <ToneTile tone={look.tone}>{look.icon}</ToneTile>
+      <div className="min-w-0">
+        <strong className="block text-[15px] leading-[1.5] font-semibold">{provider.title}</strong>
+        <span className="block text-[13px] text-foreground-secondary">{provider.sub}</span>
+      </div>
+      <div className="mt-auto flex flex-wrap items-center gap-2">
+        <StatusChip tone="neutral" dot>
+          Not set up
+        </StatusChip>
+        {isAdmin ? (
+          <span className="ml-auto">
+            <InfoTooltip text={`Opens the destination form below with ${provider.title} chosen; no ticket is opened until you save it.`}>
+              <Button type="button" size="sm" intent="neutral" onClick={onSetUp}>
+                Set up
+              </Button>
+            </InfoTooltip>
+          </span>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
 function kindLook(kind?: TicketingKind): { tone: IntegrationTone; icon: React.ReactNode } {
   switch (kind) {
     case "servicenow":
