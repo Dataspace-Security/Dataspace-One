@@ -116,7 +116,9 @@ export function BreakGlass({
     setBusy(true);
     setMessage(undefined);
     try {
-      const r = await api.breakGlassRequest(reason.trim(), minutes);
+      // The minutes the selected chip shows, never a value the workspace's
+      // ceiling has filtered out of the choices.
+      const r = await api.breakGlassRequest(reason.trim(), chosenMinutes);
       if (isQueuedBreakGlass(r)) {
         setMessage({
           tone: "success",
@@ -224,7 +226,7 @@ export function BreakGlass({
     tileTone: "indigo",
     value: sessionsThisYear,
     label: "sessions this year",
-    hint: "Every start is a break_glass audit row; the list below links each one back to it.",
+    hint: "Every start and end is a break_glass row in the Audit log.",
   });
 
   const ended = (grants.data ?? []).filter((g) => !grantState(g).live);
@@ -305,10 +307,10 @@ export function BreakGlass({
       id: "audit",
       meta: { label: "" },
       enableSorting: false,
-      cell: ({ row }) => (
-        <InfoTooltip text="Opens this session's changes in the Audit log, filtered to the holder and its window.">
+      cell: () => (
+        <InfoTooltip text="Opens the Audit log, where this session's start, end and changes are recorded.">
           <Link
-            to={`/audit?actor=${encodeURIComponent(row.original.user_email)}&since=${row.original.requested_at}&until=${row.original.revoked_at ?? row.original.expires_at}`}
+            to="/audit"
             className={buttonVariants({ variant: "ghost", size: "icon-xs" })}
             aria-label="Open in Audit log"
           >
@@ -326,7 +328,7 @@ export function BreakGlass({
         description="Time-boxed emergency access when a change can't wait. Everything done with it is recorded in the Audit log, and every owner is told."
         actions={
           <InfoTooltip text="Opens the Audit log, where each start, end and queued decision of emergency access is written.">
-            <Link to="/audit?action=break_glass.activate" className={buttonVariants({ intent: "export", size: "sm" })}>
+            <Link to="/audit" className={buttonVariants({ intent: "export", size: "sm" })}>
               <History aria-hidden="true" />
               Audit log
             </Link>
@@ -337,6 +339,15 @@ export function BreakGlass({
       <div className="mt-4">
         <StatBand cells={cells} className="lg:grid-cols-3" />
       </div>
+
+      <p className="mt-4 text-[13px] text-foreground-secondary">
+        {isOwner
+          ? "Every grant in the workspace. You may end any of them; the holder may end their own."
+          : isAuditor
+            ? "Every grant in the workspace, read-only: the auditor's view of it."
+            : "Your own grants."}
+        {grants.data && live.length === 0 ? " No one is elevated right now." : ""}
+      </p>
 
       {live.map((g) => (
         <LiveBanner
@@ -362,6 +373,14 @@ export function BreakGlass({
           <p className="mt-0.5 text-[13px] text-foreground-secondary">
             Use it only when a change can't wait for a second approver.
           </p>
+          {!isAuditor ? (
+            <p className="mt-1.5 text-[13px] text-foreground-secondary">
+              The admin permission set for up to two hours, minus the acts that
+              widen the grant (custom roles, approval settings, break-glass
+              administration). It cannot extend itself; a new window is a new
+              request.
+            </p>
+          ) : null}
 
           {isAuditor ? (
             <div className="mt-4 rounded-lg border border-border bg-muted/40 p-3.5">
@@ -460,11 +479,15 @@ export function BreakGlass({
 
               <div className="border-t border-border pt-4">
                 <div className="flex flex-wrap items-center gap-3">
+                  {/* The two-person rule is only known to those who may read
+                      the identity settings (owners and admins). For anyone
+                      else the request may elevate at once or be queued, and
+                      the hint says both rather than guess. */}
                   <InfoTooltip
                     text={
-                      twoPerson
-                        ? REQUEST_ELEVATION_HINT
-                        : "Elevates you at once; every owner is told and the audit log records it. The time you pick is the ceiling, not a promise to use it all."
+                      twoPerson === false
+                        ? "Elevates you at once; every owner is told and the audit log records it. The time you pick is the ceiling, not a promise to use it all."
+                        : REQUEST_ELEVATION_HINT
                     }
                   >
                     <Button
@@ -478,7 +501,9 @@ export function BreakGlass({
                         ? "Working…"
                         : twoPerson
                           ? "Ask for emergency access"
-                          : "Start emergency access"}
+                          : twoPerson === false
+                            ? "Start emergency access"
+                            : "Request emergency access"}
                     </Button>
                   </InfoTooltip>
                   {myLive ? (
@@ -524,7 +549,7 @@ export function BreakGlass({
               tone="sky"
               icon={<Clock3 aria-hidden="true" />}
               title="It ends on time"
-              text="After the time you picked (at most two hours). It can't be extended; start a new session with a new reason."
+              text="After the time you picked (at most two hours, or the workspace's shorter limit). It can't be extended; start a new session with a new reason."
             />
           </ul>
         </section>
@@ -550,7 +575,8 @@ export function BreakGlass({
             History
           </h2>
           <span className="text-[12.5px] text-muted-foreground">
-            {ended.length} session{ended.length === 1 ? "" : "s"} · every one is in
+            {ended.length} session{ended.length === 1 ? "" : "s"}
+            {ended.length > 10 ? " · the newest 10 shown" : ""} · every one is in
             the Audit log
           </span>
         </div>
@@ -560,7 +586,7 @@ export function BreakGlass({
           </div>
         ) : grants.error ? (
           <div className="p-5">
-            <ErrorState what="break-glass" onRetry={grants.reload} />
+            <ErrorState what="break-glass" hint={grants.error} onRetry={grants.reload} />
           </div>
         ) : ended.length === 0 ? (
           <EmptyState
@@ -572,9 +598,7 @@ export function BreakGlass({
             columns={endedColumns}
             data={ended.slice(0, 10)}
             getRowId={(r) => r.id}
-            totalRows={ended.length}
-            pageSizes={[10]}
-            defaultPageSize={10}
+            paginate={false}
             renderRowCard={(row) => <EndedCardRow g={row} />}
           />
         )}
@@ -663,9 +687,9 @@ function LiveBanner({
             </div>
           </div>
           <div className="flex w-full flex-wrap gap-2 md:justify-end">
-            <InfoTooltip text="Shows this session's changes in the Audit log, filtered to the holder and its window.">
+            <InfoTooltip text="Opens the Audit log, where the changes made with this grant are recorded.">
               <Link
-                to={`/audit?actor=${encodeURIComponent(grant.user_email)}&since=${grant.requested_at}&until=${grant.expires_at}`}
+                to="/audit"
                 className={buttonVariants({ size: "sm" })}
               >
                 View changes
@@ -806,7 +830,7 @@ function EndedCardRow({ g }: { g: BreakGlassGrant }) {
       </div>
       <div className="flex justify-end">
         <Link
-          to={`/audit?actor=${encodeURIComponent(g.user_email)}&since=${g.requested_at}&until=${g.revoked_at ?? g.expires_at}`}
+          to="/audit"
           className="text-[12px] font-medium text-link underline-offset-2 hover:underline"
         >
           In the Audit log →

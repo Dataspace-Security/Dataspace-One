@@ -114,7 +114,7 @@ export function Ticketing({
         threshold.data?.threshold != null
           ? `tickets at risk ${threshold.data.threshold}+`
           : "tickets",
-      hint: "The enabled destination's tool; when a risk threshold is set, tickets open automatically at or above it.",
+      hint: "The enabled destination's tool; when a risk threshold is set, destinations with auto-file on get a ticket at or above it.",
       countUp: false,
     },
     {
@@ -638,21 +638,14 @@ function RiskThresholdCard({
     setEditing(true);
   };
 
+  // The ±5 steps only move the draft: nothing is saved until Save, and only
+  // an admin sees them (the server refuses anyone else's save anyway).
   const step = (delta: number) => {
-    const next = Math.max(0, Math.min(100, (value ?? 0) + delta));
+    const base = editing && draft.trim() !== "" ? Number(draft) : (value ?? 0);
+    const next = Math.max(0, Math.min(100, (Number.isFinite(base) ? base : 0) + delta));
     setDraft(String(next));
-    void (async () => {
-      setBusy(true);
-      setSaveError(undefined);
-      try {
-        await api.setRiskTicketThreshold(next);
-        onSaved();
-      } catch (err) {
-        setSaveError(err instanceof Error ? err.message : "Could not save");
-      } finally {
-        setBusy(false);
-      }
-    })();
+    setSaveError(undefined);
+    setEditing(true);
   };
 
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -705,6 +698,16 @@ function RiskThresholdCard({
         </div>
       ) : editing ? (
         <form onSubmit={save} className="mt-3 flex flex-wrap items-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label="Lower the threshold by 5"
+            disabled={busy}
+            onClick={() => step(-5)}
+          >
+            −5
+          </Button>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="risk-threshold-input">Threshold (0-100)</Label>
             <Input
@@ -720,6 +723,16 @@ function RiskThresholdCard({
               className="w-28"
             />
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label="Raise the threshold by 5"
+            disabled={busy}
+            onClick={() => step(5)}
+          >
+            +5
+          </Button>
           <Button type="submit" size="sm" intent="approve" disabled={busy}>
             {busy ? "Saving…" : "Save"}
           </Button>
@@ -741,25 +754,33 @@ function RiskThresholdCard({
             </StatusChip>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className="inline-flex size-7 items-center justify-center rounded-full border border-border bg-card text-sm text-foreground-secondary hover:bg-muted"
-                aria-label="Lower the threshold by 5"
-                onClick={() => step(-5)}
-              >
-                −
-              </button>
+              {isAdmin ? (
+                <InfoTooltip text="Opens the threshold for editing 5 lower; nothing changes until you save.">
+                  <button
+                    type="button"
+                    className="inline-flex size-7 items-center justify-center rounded-full border border-border bg-card text-sm text-foreground-secondary hover:bg-muted"
+                    aria-label="Lower the threshold by 5"
+                    onClick={() => step(-5)}
+                  >
+                    −
+                  </button>
+                </InfoTooltip>
+              ) : null}
               <span className="text-[22px] font-semibold tabular-nums text-foreground">
                 {value}
               </span>
-              <button
-                type="button"
-                className="inline-flex size-7 items-center justify-center rounded-full border border-border bg-card text-sm text-foreground-secondary hover:bg-muted"
-                aria-label="Raise the threshold by 5"
-                onClick={() => step(5)}
-              >
-                +
-              </button>
+              {isAdmin ? (
+                <InfoTooltip text="Opens the threshold for editing 5 higher; nothing changes until you save.">
+                  <button
+                    type="button"
+                    className="inline-flex size-7 items-center justify-center rounded-full border border-border bg-card text-sm text-foreground-secondary hover:bg-muted"
+                    aria-label="Raise the threshold by 5"
+                    onClick={() => step(5)}
+                  >
+                    +
+                  </button>
+                </InfoTooltip>
+              ) : null}
               {openIncidents.length > 0 ? (
                 <InfoTooltip
                   text={`Based on the ${openIncidents.length} open incidents: ${aboveThreshold} at risk ${value} or above would get a ticket.`}
@@ -820,10 +841,35 @@ function RiskThresholdCard({
   );
 }
 
+/**
+ * Delivery health and the status-read (sync) state, side by side: a standing
+ * error outranks a past success, and a destination that has never filed a
+ * ticket is "Waiting", not "Delivering".
+ */
 function Health({ destination }: { destination: TicketingDestination }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <DeliveryHealth destination={destination} />
+      {destination.last_sync_error ? (
+        <span className="text-[12px] font-medium text-tone-warning-fg">
+          Status read failing: {destination.last_sync_error}
+        </span>
+      ) : destination.last_sync_at ? (
+        <span
+          className="text-[12px] text-muted-foreground"
+          title={absoluteTime(destination.last_sync_at)}
+        >
+          status read {relativeTime(destination.last_sync_at)}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function DeliveryHealth({ destination }: { destination: TicketingDestination }) {
   if (destination.last_error) {
     return (
-      <div className="flex flex-col gap-1">
+      <>
         <StatusChip tone="danger" dot>
           Failing
         </StatusChip>
@@ -834,42 +880,31 @@ function Health({ destination }: { destination: TicketingDestination }) {
           {destination.last_error_at ? relativeTime(destination.last_error_at) + " — " : ""}
           {destination.last_error}
         </span>
-      </div>
+      </>
     );
   }
-  if (destination.last_sync_error) {
+  if (destination.last_ok_at) {
     return (
-      <div className="flex flex-col gap-1">
-        <StatusChip tone="warning" dot>
-          Status read failing
-        </StatusChip>
-      </div>
-    );
-  }
-  if (destination.last_ok_at || destination.last_sync_at) {
-    return (
-      <div className="flex flex-col gap-1">
+      <>
         <StatusChip tone="success" dot>
           Delivering
         </StatusChip>
-        {destination.last_sync_at ? (
-          <span
-            className="text-[12px] text-muted-foreground"
-            title={absoluteTime(destination.last_sync_at)}
-          >
-            status read {relativeTime(destination.last_sync_at)}
-          </span>
-        ) : null}
-      </div>
+        <span
+          className="text-[12px] text-muted-foreground"
+          title={absoluteTime(destination.last_ok_at)}
+        >
+          last {relativeTime(destination.last_ok_at)}
+        </span>
+      </>
     );
   }
   return (
-    <div className="flex flex-col gap-1">
+    <>
       <StatusChip tone="neutral" dot>
         Waiting
       </StatusChip>
-      <span className="text-[12px] text-muted-foreground">nothing sent yet</span>
-    </div>
+      <span className="text-[12px] text-muted-foreground">no ticket filed yet</span>
+    </>
   );
 }
 
@@ -962,7 +997,8 @@ function EscalationContactsCard({
           <div className="flex flex-col gap-2">
             {value.emails.length === 0 ? (
               <span className="text-[13px] text-muted-foreground">
-                No contacts yet; an escalation reaches the incident's assignee only.
+                No contacts yet. An SLA breach emails only the incident's assignee,
+                and a risk-threshold breach, which has no assignee, emails no one.
               </span>
             ) : (
               value.emails.map((email) => (
