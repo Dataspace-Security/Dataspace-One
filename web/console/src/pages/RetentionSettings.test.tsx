@@ -1,0 +1,279 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+/*
+ * Retention settings after the restyle: the same table, the same save
+ * (changed fields only), the same two-person path, and read-only for every
+ * role but owner and admin.
+ */
+
+vi.mock("../lib/api", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: {
+      retention: vi.fn(),
+      setRetention: vi.fn(),
+      legalHold: vi.fn(),
+      changeSettings: vi.fn(),
+      notice: vi.fn(),
+      setNotice: vi.fn(),
+    },
+  };
+});
+
+import { api } from "../lib/api";
+import { RetentionSettings } from "./RetentionSettings";
+
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
+const m = api as unknown as {
+  retention: ReturnType<typeof vi.fn>;
+  setRetention: ReturnType<typeof vi.fn>;
+  legalHold: ReturnType<typeof vi.fn>;
+  changeSettings: ReturnType<typeof vi.fn>;
+  notice: ReturnType<typeof vi.fn>;
+};
+
+function retention(overrides: Record<string, unknown> = {}) {
+  return {
+    retention: {
+      event_days: 180,
+      evidence_days: 30,
+      incident_days: 365,
+      is_default: false,
+      updated_at: "2026-11-20T10:00:00Z",
+      updated_by_email: "owner@alpha.example",
+    },
+    plan_cap_days: 0,
+    limits: {
+      min_event_days: 30,
+      min_evidence_days: 7,
+      min_incident_days: 90,
+      max_days: 3650,
+    },
+    not_swept: [{ class: "Agent logs", reason: "kept on the device" }],
+    classes: [
+      {
+        key: "events",
+        label: "Policy events",
+        description: "The record that a policy matched.",
+        field: "event_days",
+        set_days: 180,
+        default_days: 90,
+        effective_days: 180,
+        plan_cap_days: 0,
+        min_days: 30,
+        max_days: 3650,
+        note: "Deleted by whole month where possible.",
+      },
+      {
+        key: "evidence",
+        label: "Match evidence",
+        description: "The masked snippets.",
+        field: "evidence_days",
+        set_days: 30,
+        default_days: 30,
+        effective_days: 30,
+        plan_cap_days: 0,
+        min_days: 7,
+        max_days: 3650,
+        note: "Never kept longer than events.",
+      },
+      {
+        key: "audit",
+        label: "Audit log",
+        description: "Every administrative action.",
+        set_days: null,
+        default_days: null,
+        effective_days: null,
+        plan_cap_days: 0,
+        note: "Kept indefinitely.",
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function session(role: string) {
+  return {
+    user_id: "u-1",
+    tenant_id: "t-1",
+    email: `${role}@alpha.example`,
+    role,
+    may_view_evidence: false,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  } as any;
+}
+
+function renderPage(role: string) {
+  return render(
+    <MemoryRouter>
+      <RetentionSettings session={session(role)} onUnauthenticated={() => {}} />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  m.retention.mockResolvedValue(retention());
+  m.legalHold.mockResolvedValue(null);
+  m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+  m.notice.mockResolvedValue({
+    published: true,
+    contact_email: "privacy@alpha.example",
+    extra_text: "",
+    url: "https://dss.example/notice/alpha",
+    slug: "alpha",
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("retention settings", () => {
+  it("shows every class with what applies, and the effective windows in the band", async () => {
+    renderPage("owner");
+    expect(await screen.findByText("Policy events")).toBeTruthy();
+    const kinds = within(screen.getByRole("list", { name: "Retention by kind of data" }));
+    expect(kinds.getByText("Audit log")).toBeTruthy();
+    // What used to be the Default / Plan cap / Applies columns.
+    expect(kinds.getByText(/Default 90 days · Plan cap No cap/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Audit log" }).getAttribute("href")).toBe("/audit");
+    expect(screen.getByText("Not adjustable")).toBeTruthy();
+    expect(screen.getByText(/Deletion runs every six hours/)).toBeTruthy();
+    expect(screen.getByText(/by owner@alpha\.example/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "audit log" }).getAttribute("href")).toBe("/audit");
+    // The band: what applies, and the hold.
+    const band = screen.getByRole("group", { name: "Page summary" });
+    expect(within(band).getByText("180 d")).toBeTruthy();
+    expect(within(band).getByText("30 d")).toBeTruthy();
+    expect(await within(band).findByText("Off")).toBeTruthy();
+    // Not covered by the sweep.
+    expect(screen.getByText("Not covered by the sweep.")).toBeTruthy();
+    expect(screen.getByText(/kept on the device/)).toBeTruthy();
+    // The employee notice card closes the page.
+    expect(await screen.findByRole("link", { name: "Open the notice" })).toBeTruthy();
+    // The anchor Settings and others can point at wraps the card.
+    expect(
+      document.getElementById("legal-hold")?.querySelector('[aria-label="Legal hold"]'),
+    ).toBeTruthy();
+  });
+
+  it("saves only the changed window", async () => {
+    m.setRetention.mockResolvedValue({
+      retention: { ...retention().retention, event_days: 400 },
+      clamped: false,
+    });
+    renderPage("admin");
+    const input = await screen.findByLabelText("Policy events retention in days");
+    expect(input.getAttribute("min")).toBe("30");
+    expect(input.getAttribute("max")).toBe("3650");
+    const save = screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: "400" } });
+    expect(save.disabled).toBe(false);
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    expect(m.setRetention).toHaveBeenCalledWith({ event_days: 400 });
+    expect(await screen.findByText("Saved. The next sweep applies it.")).toBeTruthy();
+  });
+
+  it("reports a clamped save in the server's words", async () => {
+    m.setRetention.mockResolvedValue({
+      retention: { ...retention().retention, evidence_days: 20 },
+      clamped: true,
+    });
+    renderPage("owner");
+    fireEvent.change(
+      await screen.findByLabelText("Match evidence retention in days"),
+      { target: { value: "40" } },
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    });
+    expect(m.setRetention).toHaveBeenCalledWith({ evidence_days: 40 });
+    expect(
+      await screen.findByText(/Match evidence was shortened to 20 days/),
+    ).toBeTruthy();
+  });
+
+  it("sends a two-person change for approval with its reason", async () => {
+    m.changeSettings.mockResolvedValue({
+      settings: { "retention.change": "two_person" },
+      warnings: {},
+    });
+    m.setRetention.mockResolvedValue({ approval_id: "ap-1", status: "pending" });
+    renderPage("owner");
+    const send = await screen.findByRole("button", { name: "Send for approval" });
+    fireEvent.change(screen.getByLabelText("Policy events retention in days"), {
+      target: { value: "365" },
+    });
+    expect((send as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      screen.getByText("A second person has to approve this change. Say why it is needed."),
+    ).toBeTruthy();
+    fireEvent.change(
+      screen.getByLabelText("Reason for the change (a second person approves it)"),
+      { target: { value: "  auditor asked for a year  " } },
+    );
+    expect((send as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => {
+      fireEvent.click(send);
+    });
+    expect(m.setRetention).toHaveBeenCalledWith({
+      event_days: 365,
+      reason: "auditor asked for a year",
+    });
+    expect(await screen.findByText(/Sent for approval\. Nothing has changed yet/)).toBeTruthy();
+  });
+
+  for (const role of ["analyst", "auditor"]) {
+    it(`is read-only for an ${role}`, async () => {
+      renderPage(role);
+      expect(await screen.findByText("Policy events")).toBeTruthy();
+      expect(screen.queryByLabelText("Policy events retention in days")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+      expect(
+        screen.getByText("Only an owner or administrator can change these."),
+      ).toBeTruthy();
+      expect(m.changeSettings).not.toHaveBeenCalled();
+    });
+  }
+
+  it("points to Compliance when the server lists no classes", async () => {
+    m.retention.mockResolvedValue(retention({ classes: undefined }));
+    renderPage("owner");
+    expect(await screen.findByText(/does not list its data types yet/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Compliance" }).getAttribute("href")).toBe(
+      "/compliance",
+    );
+  });
+
+  it("shows the server's error with a retry", async () => {
+    m.retention.mockRejectedValueOnce(new Error("database unavailable"));
+    renderPage("owner");
+    expect(await screen.findByText("database unavailable")).toBeTruthy();
+    m.retention.mockResolvedValue(retention());
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByText("Policy events")).toBeTruthy());
+  });
+});
