@@ -647,19 +647,40 @@ function AuditTable({
               {g.day}
             </div>
             <ul>
-              {g.entries.map((e) => (
+              {g.entries.map((e) => {
+                const isOpen = open.has(e.seq);
+                return (
                 <li
                   key={e.seq}
-                  className="flex flex-col gap-1 border-b border-border/60 px-4 py-3 last:border-0"
+                  data-open={isOpen || undefined}
+                  className={cn(
+                    "flex flex-col gap-1 border-b border-border/60 px-4 py-3 last:border-0",
+                    isOpen &&
+                      "bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))] shadow-[inset_3px_0_0_0_var(--primary)]",
+                  )}
                 >
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="font-medium text-foreground">{e.action}</span>
-                    <span
-                      className="shrink-0 font-mono text-[11.5px] text-muted-foreground"
+                    {/* The desktop row's expand: the entry as recorded, its
+                        place in the chain and its hash, Copy JSON and All
+                        for this target. */}
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      aria-label={`${isOpen ? "Hide" : "Show"} entry #${e.seq}`}
                       title={`row hash ${e.row_hash}`}
+                      onClick={() => toggle(e.seq)}
+                      className="-my-2 -mr-2 inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md px-2 font-mono text-[11.5px] text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
                     >
                       #{e.seq}
-                    </span>
+                      <ChevronRight
+                        aria-hidden="true"
+                        className={cn(
+                          "size-4 transition-transform duration-150",
+                          isOpen ? "rotate-90 text-primary" : "",
+                        )}
+                      />
+                    </button>
                   </div>
                   <div className="text-[13px] text-foreground-secondary">
                     {e.actor || "system"} ·{" "}
@@ -673,8 +694,14 @@ function AuditTable({
                       {describeDetail(e.detail)}
                     </div>
                   ) : null}
+                  {isOpen ? (
+                    <div className="mt-2 min-w-0">
+                      <EntryDetail entry={e} chain={chain} onTarget={onTarget} />
+                    </div>
+                  ) : null}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           </li>
         ))}
