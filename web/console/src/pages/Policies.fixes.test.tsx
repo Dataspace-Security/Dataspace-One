@@ -344,6 +344,17 @@ describe("the table at laptop widths", () => {
   });
 });
 
+describe("the publish tag beside a policy's name", () => {
+  it("can drop under the name, so a tag never widens the table at 1280", async () => {
+    page();
+    const draft = await screen.findByText("Draft v4");
+    const nameRow = draft.closest("div.flex")!;
+    // The name and its tag share one row, and that row wraps.
+    expect(nameRow.textContent).toContain("Aadhaar to removable media");
+    expect(nameRow.className.split(/\s+/)).toContain("flex-wrap");
+  });
+});
+
 describe("New policy", () => {
   it("scrolls the inline editor into view when it opens", async () => {
     const scrolled = vi.fn();

@@ -1345,7 +1345,10 @@ export function Policies({
           const p = row.original as Policy;
           return (
             <div className="min-w-0">
-              <div className="flex min-w-0 items-center gap-2">
+              {/* The publish tag ("Draft v2", "Never published") sits beside
+                  the name where there is room and drops under it where there
+                  is not, so it never widens the table past the card. */}
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <button
                   type="button"
                   onClick={() => void openEdit(p)}
