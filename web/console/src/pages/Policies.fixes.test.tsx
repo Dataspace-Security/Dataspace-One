@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Policies bugs found in QA, pinned: the table's row "⋯" opens the real
-// menu on the first click.
+// menu on the first click, and a publish refreshes the rollout card.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
@@ -39,9 +39,24 @@ vi.mock("../lib/api", async () => {
 vi.mock("sonner", () => ({ toast: vi.fn() }));
 vi.mock("./PolicyPublish", () => ({
   ImpactPreview: () => null,
-  PendingBar: () => null,
+  PendingBar: ({ onReview }: { onReview: () => void }) => (
+    <button type="button" onClick={onReview}>
+      Review & publish
+    </button>
+  ),
   PublishedVersions: () => null,
-  ReviewPublishSheet: () => null,
+  ReviewPublishSheet: ({
+    onPublished,
+  }: {
+    onPublished: (result: unknown, scope: string) => void;
+  }) => (
+    <button
+      type="button"
+      onClick={() => onPublished({ version: 5 }, "All devices")}
+    >
+      Publish now
+    </button>
+  ),
   useImpactPreview: () => ({
     preview: undefined,
     busy: false,
@@ -68,7 +83,6 @@ import {
   type Policy,
   type RolloutStatus,
 } from "../lib/api";
-import { toast } from "sonner";
 import { Policies } from "./Policies";
 
 const rows: Policy[] = [
@@ -196,5 +210,16 @@ describe("the table's row menu", () => {
         name: "Delete “Aadhaar to removable media”?",
       }),
     ).toBeTruthy();
+  });
+});
+
+describe("after a publish", () => {
+  it("reads the rollout again, so the card and the stat show the new bundle", async () => {
+    page();
+    await screen.findByRole("table");
+    await waitFor(() => expect(api.rolloutStatus).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Publish now" }));
+    await waitFor(() => expect(api.rolloutStatus).toHaveBeenCalledTimes(2));
   });
 });
