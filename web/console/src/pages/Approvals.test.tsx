@@ -343,4 +343,20 @@ describe("Exception requests parity", () => {
     );
     expect(await screen.findByText("1.5 h")).toBeTruthy();
   });
+
+  it("shows the decider's note in a decided request's sheet history", async () => {
+    vi.mocked(api.decidedApprovals).mockResolvedValue([
+      { ...decidedRow(1), note: "Use the managed drive instead" },
+    ]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const row = await screen.findByTestId("decided-row");
+    fireEvent.click(row.querySelector("td")!);
+    const line = await screen.findByTestId("sheet-decision");
+    expect(line.textContent).toContain("Denied by lead@alpha.example");
+    expect(line.textContent).toContain("Use the managed drive instead");
+  });
 });
