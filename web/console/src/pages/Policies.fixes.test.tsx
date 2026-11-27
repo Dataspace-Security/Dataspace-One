@@ -343,3 +343,21 @@ describe("the table at laptop widths", () => {
     expect(row.textContent).toMatch(/All devices ·/);
   });
 });
+
+describe("New policy", () => {
+  it("scrolls the inline editor into view when it opens", async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    page();
+    await screen.findByRole("table");
+    expect(scrolled).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /New policy/ }));
+    await waitFor(() =>
+      expect(scrolled).toHaveBeenCalledWith(
+        expect.objectContaining({ block: "start" }),
+      ),
+    );
+    const anchor = document.getElementById("policy-editor-anchor");
+    expect(scrolled.mock.instances).toContain(anchor);
+  });
+});
