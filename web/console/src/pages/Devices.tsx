@@ -6,7 +6,22 @@ import {
   type ReactNode,
 } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { CalendarClock, Clock3, Copy, PlugZap, X } from "lucide-react";
+import {
+  CalendarClock,
+  Clock3,
+  Copy,
+  Eye,
+  Lock,
+  PackageCheck,
+  PlugZap,
+  Plus,
+  PlusCircle,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import {
   RING_INTERNAL,
   api,
@@ -23,7 +38,6 @@ import {
 import { absoluteTime, formatBytes, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import {
-  Chip,
   ConfirmReason,
   EmptyState,
   LoadError,
@@ -49,7 +63,9 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
-import { NOT_SEEN_DAYS } from "../lib/home";
+import { NOT_SEEN_DAYS, fleetFigures, type FleetFigures } from "../lib/home";
+import { patchLiveApi, type PatchCompliance } from "../lib/patchLive";
+import { cn } from "../lib/utils";
 import { IconTile } from "@/components/ui/icon-tile";
 import { NoticeCard } from "@/components/ui/notice-card";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -102,6 +118,20 @@ export function Devices({
     refreshMs: 30_000,
     onUnauthenticated,
   });
+  // The stat band's "protected" figure: the server's own count, the one the
+  // Overview's posture strip shows, so the two pages agree.
+  const home = useAsync(() => api.home(), [], {
+    refreshMs: 30_000,
+    onUnauthenticated,
+  });
+  // The band's "missing patches" figure, only where the plan holds Patcher.
+  const holdsPatcher = !!useContext(PlanContext).account?.products?.patcher;
+  const patches = useAsync(
+    () =>
+      holdsPatcher ? patchLiveApi.compliance() : Promise.resolve(undefined),
+    [holdsPatcher],
+    { refreshMs: 30_000, onUnauthenticated },
+  );
   const [error, setError] = useState<string | undefined>();
   const [note, setNote] = useState<string | undefined>();
   const [pinning, setPinning] = useState<string | undefined>();
@@ -476,20 +506,23 @@ export function Devices({
         // that makes coverage look worse every year for no reason.
         subtitle={`${active} enrolled${quarantinedCount > 0 ? ` · ${quarantinedCount} quarantined` : ""}${uninstalledCount > 0 ? ` · ${uninstalledCount} uninstalled` : ""}${retiredCount > 0 ? ` · ${retiredCount} retired` : ""}`}
         actions={
-          <div style={{ display: "flex", gap: 8 }}>
+          <div className="flex gap-2">
             <button
-              className={buttonVariants({ variant: "outline" })}
+              type="button"
+              className={buttonVariants({ intent: "refresh" })}
               onClick={() => {
                 devices.reload();
                 quarantined.reload();
               }}
             >
+              <RefreshCw aria-hidden="true" />
               Refresh
             </button>
             <Link
               className={buttonVariants({ variant: "default" })}
               to="/devices/add"
             >
+              <Plus aria-hidden="true" />
               Add devices
             </Link>
           </div>
@@ -497,7 +530,9 @@ export function Devices({
       />
 
       <DevicesStatBand
+        fleet={home.data ? fleetFigures(home.data.counts) : undefined}
         coverageGaps={coverage.data?.with_gaps}
+        patches={patches.data ?? undefined}
         notSeen={quarantined.data ? quarantinedCount : undefined}
       />
 
@@ -587,26 +622,34 @@ export function Devices({
         </Notice>
       ) : null}
 
-      <div className="filters">
-        <Input
-          className="input input-search"
-          type="search"
-          value={query_}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Filter by hostname or OS"
-          aria-label="Filter devices by hostname or OS"
-        />
-        <Chip on={activeOnly} onClick={() => setActiveOnly(!activeOnly)}>
+      {/* The data-table toolbar (devices.html): search, dashed facet
+          buttons, Reset, and the column switch on the right. */}
+      <div className="mb-3.5 flex flex-wrap items-center gap-2">
+        <div className="relative w-full sm:w-[280px]">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            className="h-9 bg-card pl-8 text-[13px]"
+            type="search"
+            value={query_}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filter by hostname or OS"
+            aria-label="Filter devices by hostname or OS"
+          />
+        </div>
+        <Facet on={activeOnly} onClick={() => setActiveOnly(!activeOnly)}>
           Active only
-        </Chip>
-        <Chip
+        </Facet>
+        <Facet
           on={attentionOnly}
           onClick={() => setAttentionOnly(!attentionOnly)}
           title="Missing extension, undelivered or lost events, refused content, insecure transport, enforce without a shim, or quarantined"
         >
           Needs attention
-        </Chip>
-        <Chip
+        </Facet>
+        <Facet
           on={gapsOnly}
           onClick={() => setGapsOnly(!gapsOnly)}
           title={
@@ -617,27 +660,20 @@ export function Devices({
         >
           Coverage gaps
           {coverage.data ? ` (${coverage.data.with_gaps})` : ""}
-        </Chip>
+        </Facet>
         {uninstalledCount > 0 ? (
-          <Chip
+          <Facet
             on={uninstalledOnly}
             onClick={() => setUninstalledOnly(!uninstalledOnly)}
             title="Devices whose agent reported it was removed with the uninstall code"
           >
             Uninstalled ({uninstalledCount})
-          </Chip>
+          </Facet>
         ) : null}
-        <Chip
-          on={allCols}
-          onClick={() => setAllCols(!allCols)}
-          title="Agent version and bundle"
-        >
-          All columns
-        </Chip>
         {anyFilter ? (
           <button
             type="button"
-            className={buttonVariants({ variant: "link" })}
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-primary/10 px-3 text-[13px] font-medium text-link hover:bg-primary/15"
             onClick={() => {
               setQuery("");
               setActiveOnly(false);
@@ -646,16 +682,27 @@ export function Devices({
               setUninstalledOnly(false);
             }}
           >
-            clear
+            Reset
+            <X aria-hidden="true" className="size-3.5" />
           </button>
         ) : null}
-        <span className="muted filters-status">
-          Showing {rows.length} of {all.length}
-        </span>
+        <button
+          type="button"
+          aria-pressed={allCols}
+          onClick={() => setAllCols(!allCols)}
+          title="Agent version and bundle"
+          className={cn(
+            buttonVariants({ intent: "neutral", size: "sm" }),
+            "ml-auto aria-pressed:ring-2 aria-pressed:ring-ring/40",
+          )}
+        >
+          <SlidersHorizontal aria-hidden="true" />
+          All columns
+        </button>
       </div>
 
       <div>
-        <div className="table-wrap @container">
+        <div className="table-wrap @container overflow-hidden !rounded-xl !border-border bg-card">
           {all.length === 0 ? (
             <EmptyState>
               No devices yet. <Link to="/devices/add">Add devices</Link>: run
@@ -670,7 +717,7 @@ export function Devices({
             </EmptyState>
           ) : (
             <table
-              className="table-cards [&_td]:px-3 [&_th]:px-3"
+              className="table-cards [&_td]:px-3 [&_td]:py-3 [&_th]:h-11 [&_th]:bg-head [&_th]:px-3 [&_th]:font-sans [&_th]:text-[12.5px] [&_th]:font-medium [&_th]:tracking-normal [&_th]:normal-case [&_th]:text-foreground-secondary [&_td:first-child]:pl-4 [&_th:first-child]:pl-4 [&_td:last-child_button]:border-transparent [&_td:last-child_button]:bg-transparent [&_td:last-child_button]:shadow-none"
               data-compact={allCols ? "false" : "true"}
             >
               <thead>
@@ -714,7 +761,7 @@ export function Devices({
                       <td data-label="Hostname" data-wide>
                         <button
                           type="button"
-                          className="linklike whitespace-nowrap"
+                          className="cursor-pointer border-0 bg-transparent p-0 text-left text-sm font-semibold whitespace-nowrap text-foreground hover:text-link hover:underline"
                           onClick={() => setSelectedId(device.ID)}
                           title="Open this device's details"
                         >
@@ -866,6 +913,9 @@ export function Devices({
             </table>
           )}
         </div>
+        <p className="mt-3 mb-0 px-1 text-[13px] text-muted-foreground">
+          Showing {rows.length} of {all.length}
+        </p>
 
         {selected ? (
           <DeviceDrawer
@@ -913,6 +963,41 @@ export const COLUMN_HINTS = {
   bundle: "The policy bundle version the device reported running at its last check-in.",
   ring: "When the device gets a new policy bundle: the pilot ring first, then rings worked out from its device id, and pinned means someone put it in the pilot ring by hand.",
 } as const;
+
+/**
+ * One filter toggle as the data table's dashed facet button: a dashed
+ * outline and a plus while off, a solid teal-tinted outline and a check-like
+ * filled state while on. Same aria-pressed toggle as the old chip.
+ */
+function Facet({
+  on,
+  onClick,
+  title,
+  children,
+}: {
+  on: boolean;
+  onClick: () => void;
+  title?: string;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      title={title}
+      className={cn(
+        "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium whitespace-nowrap transition-colors [&_svg]:size-3.5",
+        on
+          ? "border-primary/40 bg-primary/10 text-link"
+          : "border-dashed border-input bg-card text-foreground hover:bg-muted",
+      )}
+    >
+      <PlusCircle aria-hidden="true" className={on ? "rotate-45" : undefined} />
+      {children}
+    </button>
+  );
+}
 
 /** A column header with its explanation, reachable by keyboard. */
 function HeaderHint({ text, children }: { text: string; children: ReactNode }) {
@@ -1071,14 +1156,19 @@ function ModeCell({ device }: { device: Device }) {
 
 function EnforcementCell({ device }: { device: Device }) {
   if (device.Mode !== "enforce") {
-    return <span className="muted">{device.Mode}</span>;
+    return (
+      <StatusChip tone="neutral" dot={false} className="font-medium text-foreground-secondary [&_svg]:size-3.5">
+        {device.Mode === "monitor" ? <Eye aria-hidden="true" /> : null}
+        {device.Mode}
+      </StatusChip>
+    );
   }
   if (device.ShimHealthy) {
     return (
-      <Badge className="badge" data-tone="good">
-        <span className="badge-dot" aria-hidden="true" />
+      <StatusChip tone="success" dot={false} className="[&_svg]:size-3.5">
+        <Lock aria-hidden="true" />
         enforce
-      </Badge>
+      </StatusChip>
     );
   }
   return (
@@ -1396,13 +1486,26 @@ function DeviceDrawer({
  * is left out too.
  */
 function DevicesStatBand({
+  fleet,
   coverageGaps,
+  patches,
   notSeen,
 }: {
+  fleet?: FleetFigures;
   coverageGaps?: number;
+  patches?: PatchCompliance;
   notSeen?: number;
 }) {
   const cells: StatCell[] = [];
+  if (fleet !== undefined && fleet.fleet > 0)
+    cells.push({
+      key: "protected",
+      icon: <ShieldCheck aria-hidden="true" />,
+      tileTone: "emerald",
+      valueLabel: `${fleet.protected}/${fleet.fleet}`,
+      label: "protected",
+      hint: "Devices the server counts as protected, of the enrolled fleet with uninstalled devices left out; the Overview shows the same figure.",
+    });
   if (coverageGaps !== undefined)
     cells.push({
       key: "gaps",
@@ -1412,11 +1515,24 @@ function DevicesStatBand({
       label: "coverage gaps",
       hint: "Live devices with at least one coverage gap, the same count the Coverage gaps filter shows.",
     });
+  if (patches !== undefined && patches.total > 0)
+    cells.push({
+      key: "patches",
+      icon: <PackageCheck aria-hidden="true" />,
+      tileTone: "indigo",
+      value: patches.missing,
+      label:
+        patches.kev_outstanding > 0
+          ? `devices missing patches · ${patches.kev_outstanding} KEV`
+          : "devices missing patches",
+      hint: "Devices with a fresh inventory missing at least one approved patch, the Patches page's figure; KEV counts patches for a known-exploited flaw that some device still misses.",
+      to: "/patches",
+    });
   if (notSeen !== undefined)
     cells.push({
       key: "not-seen",
       icon: <Clock3 aria-hidden="true" />,
-      tileTone: "indigo",
+      tileTone: "sky",
       value: notSeen,
       label: `not seen in ${NOT_SEEN_DAYS} d`,
       hint: `Devices still in the fleet that have not checked in for ${NOT_SEEN_DAYS} days; they keep enforcing the policy they last received.`,
@@ -1427,7 +1543,15 @@ function DevicesStatBand({
       <StatBand
         cells={cells}
         // As many columns as cells, so no empty cell is drawn.
-        className={cells.length === 1 ? "grid-cols-1 lg:grid-cols-1" : "lg:grid-cols-2"}
+        className={
+          cells.length === 1
+            ? "grid-cols-1 lg:grid-cols-1"
+            : cells.length === 2
+              ? "lg:grid-cols-2"
+              : cells.length === 3
+                ? "lg:grid-cols-3"
+                : "lg:grid-cols-4"
+        }
       />
     </div>
   );
