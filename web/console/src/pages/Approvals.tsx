@@ -1268,7 +1268,13 @@ function RequestSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        className="rq-sheet"
+        className={cn(
+          "rq-sheet gap-0 bg-card",
+          // The mockup's inset panel: 8 px off the window's edges, half the
+          // window up to 760 px, 14 px radius.
+          "sm:!top-2 sm:!right-2 sm:!bottom-2 sm:!h-auto sm:!w-[min(760px,calc(50vw-8px))] sm:!max-w-none sm:rounded-[14px] sm:border",
+          "[&_.rq-sheet-section_h4]:!text-[12px] [&_.rq-sheet-section_h4]:!font-semibold [&_.rq-sheet-section_h4]:!tracking-[0.02em] [&_.rq-sheet-section_h4]:!normal-case",
+        )}
         onKeyDown={onKeyDown}
         aria-label={
           request
@@ -1279,10 +1285,11 @@ function RequestSheet({
         {request ? (
           <>
             <SheetHeader>
-              <div className="rq-sheet-head">
-                <span className="rq-sheet-tile" aria-hidden="true">
+              <div className="rq-sheet-head !flex-row items-start !gap-3.5">
+                <span className="rq-sheet-tile shrink-0" aria-hidden="true">
                   <UserRoundSearch size={16} />
                 </span>
+                <div className="flex min-w-0 flex-col gap-1">
                 <div className="rq-sheet-idline">
                   {request.id.slice(0, 8)} · asked{" "}
                   {relativeTime(request.requested_at)}
@@ -1306,6 +1313,7 @@ function RequestSheet({
                     <span className="muted">Approval</span>
                   )}
                 </div>
+                </div>
               </div>
             </SheetHeader>
 
@@ -1323,7 +1331,7 @@ function RequestSheet({
 
             <div className="rq-sheet-section">
               <h4>What they want to do</h4>
-              <dl className="rq-kv">
+              <dl className="rq-kv [&>div]:contents">
                 <div>
                   <dt>Channel</dt>
                   <dd>{channelLabel(request.channel)}</dd>
