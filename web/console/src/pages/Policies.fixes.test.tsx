@@ -355,6 +355,30 @@ describe("the publish tag beside a policy's name", () => {
   });
 });
 
+describe("the stage evidence under the stage control", () => {
+  it("is visible text again, not only a tooltip", async () => {
+    vi.mocked(api.policyEvidence).mockResolvedValue([
+      {
+        policy_id: "p-2",
+        stage: "simulate",
+        changed_at: "2026-11-20T09:00:00Z",
+        live_since: undefined,
+        matched: 0,
+        devices: 0,
+        users: 0,
+        overrides: 0,
+        declined: 0,
+        incidents: 0,
+      },
+    ] as never);
+    page();
+    const line = await screen.findByText("Not on devices yet: publish to start.");
+    expect(line.getAttribute("data-slot")).toBe("stage-evidence");
+    expect(line.className).not.toContain("sr-only");
+    expect(line.getAttribute("title")).toBe("Not on devices yet: publish to start.");
+  });
+});
+
 describe("New policy", () => {
   it("scrolls the inline editor into view when it opens", async () => {
     const scrolled = vi.fn();
