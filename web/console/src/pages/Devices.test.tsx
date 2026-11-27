@@ -225,3 +225,29 @@ describe("Header stat band", () => {
     expect(band.textContent).not.toContain("coverage gaps");
   });
 });
+
+describe("Header stat band, once the server answers", () => {
+  it("shows the server's protected count, never an estimate", async () => {
+    answers.home = {
+      devices: [],
+      counts: {
+        live: 2,
+        protected: 1,
+        enforcing: 0,
+        monitoring: 2,
+        offline: 1,
+        quarantined: 1,
+        no_policies: 0,
+        os_cannot_block: 0,
+        emergency_stop: 0,
+        uninstalled: 0,
+      },
+    };
+    renderPage();
+    const band = await screen.findByTestId("devices-stat-band");
+    await vi.waitFor(() => expect(band.textContent).toContain("1/3"));
+    expect(band.textContent).toContain("protected");
+    // Without Patcher on the plan there is no patch figure at all.
+    expect(band.textContent).not.toMatch(/patch/i);
+  });
+});
