@@ -226,3 +226,25 @@ describe("Compliance", () => {
     expect(m.dsarExport).toHaveBeenCalledWith("person@bank.example");
   });
 });
+
+describe("Compliance recorded history", () => {
+  it("says a failed read, with the server's message and Retry, not that nothing was recorded", async () => {
+    m.compliance.mockResolvedValue({
+      frameworks: [iso],
+      totals: iso.summary,
+    } as never);
+    m.complianceHistory.mockRejectedValueOnce(new Error("snapshot store offline"));
+    page();
+    const alert = await screen.findByRole("alert", {
+      name: "Couldn't load the recorded history",
+    });
+    expect(within(alert).getByText("snapshot store offline")).toBeTruthy();
+    expect(screen.queryByText("Nothing recorded yet.")).toBeNull();
+    m.complianceHistory.mockResolvedValueOnce([]);
+    fireEvent.click(within(alert).getByRole("button", { name: /Retry/ }));
+    expect(await screen.findByText("Nothing recorded yet.")).toBeTruthy();
+    expect(
+      screen.queryByRole("alert", { name: "Couldn't load the recorded history" }),
+    ).toBeNull();
+  });
+});
