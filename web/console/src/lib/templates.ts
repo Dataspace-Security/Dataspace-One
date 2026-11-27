@@ -9,7 +9,7 @@
  * clause, and the rule the server would store is exactly the rule the
  * form will write back.
  */
-import type { PolicyTemplate } from "./api";
+import type { PolicyDocument, PolicyTemplate } from "./api";
 import {
   emptyEditorState,
   stateFromDetail,
@@ -28,6 +28,20 @@ export function verdictBadge(verdict: string): string {
 }
 
 /**
+ * The template's rule with its employee message in place. The catalogue
+ * sends a template's message once, at the top level (`message`), and
+ * leaves the document's own action.message empty; a rule built from the
+ * document alone would show the employee nothing. The document's own
+ * message, when it has one, wins.
+ */
+export function templateDocument(tpl: PolicyTemplate): PolicyDocument {
+  const doc = tpl.document;
+  const action = doc?.action;
+  if (!tpl.message || !action || action.message) return doc;
+  return { ...doc, action: { ...action, message: tpl.message } };
+}
+
+/**
  * The editor state a card opens: the template's name, severity and document
  * through the form's own reader, so the card and the editor can never
  * disagree about the rule. The policy starts out of the bundle: the card
@@ -43,7 +57,7 @@ export function templateEditorState(
     Severity: tpl.severity,
     EvalOrder: evalOrder,
     Enabled: false,
-    document: tpl.document,
+    document: templateDocument(tpl),
   });
   // The form's reader leaves enabled at its stored value; a template is a
   // draft, and a draft is never switched on by a click.

@@ -44,7 +44,12 @@ import {
   emptyEditorState,
   type EditorState,
 } from "../lib/policyForm";
-import { nextEvalOrder, templateEditorState, verdictBadge } from "../lib/templates";
+import {
+  nextEvalOrder,
+  templateDocument,
+  templateEditorState,
+  verdictBadge,
+} from "../lib/templates";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "../components/ui";
 import { cn } from "@/lib/utils";
@@ -847,7 +852,7 @@ function PreviewSheet({
       .simulate({
         name: tpl.name,
         severity: tpl.severity,
-        document: tpl.document,
+        document: templateDocument(tpl),
         window_days: 7,
       })
       .then(
