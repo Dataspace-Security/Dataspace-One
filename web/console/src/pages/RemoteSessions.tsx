@@ -1,6 +1,15 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Clock, MonitorOff, Video, Users2 } from "lucide-react";
+import {
+  CalendarDays,
+  Clock,
+  Hand,
+  MonitorOff,
+  ScreenShare,
+  ScrollText,
+  Video,
+  VideoOff,
+} from "lucide-react";
 import { motion } from "motion/react";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import type { SessionInfo } from "../lib/api";
@@ -23,11 +32,11 @@ import { DataTable } from "../components/DataTable";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { IconTile } from "@/components/ui/icon-tile";
-import { cn } from "@/lib/utils";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
-import { LoadError, Notice } from "../components/ui";
+import { Avatar, LoadError, Notice } from "../components/ui";
+import { Button } from "@/components/ui/button";
 
 /**
  * Remote sessions: every session asked for, whatever became of it -- who,
@@ -131,16 +140,16 @@ export function RemoteSessions({
       },
       {
         key: "week",
-        icon: <Clock aria-hidden="true" />,
-        tileTone: "indigo",
+        icon: <CalendarDays aria-hidden="true" />,
+        tileTone: "sky",
         value: stats.week,
         label: "sessions this week",
         hint: "Sessions requested since Monday.",
       },
       {
         key: "avg",
-        icon: <Users2 aria-hidden="true" />,
-        tileTone: "sky",
+        icon: <Clock aria-hidden="true" />,
+        tileTone: "indigo",
         valueLabel: stats.avgMin !== undefined ? `${stats.avgMin} min` : "—",
         label: "average length",
         hint:
@@ -150,7 +159,7 @@ export function RemoteSessions({
     if (stats.week > 0)
       c.push({
         key: "consent",
-        icon: <Video aria-hidden="true" />,
+        icon: <Hand aria-hidden="true" />,
         tileTone: "emerald",
         valueLabel: `${stats.consented}/${stats.week}`,
         label: "needed the person's OK",
@@ -162,70 +171,75 @@ export function RemoteSessions({
   const columns = useMemo<LegacyColumnDef<RemoteSession>[]>(
     () => [
       {
-        id: "asked",
-        meta: { label: "Asked" },
-        header: "Asked",
+        // The device and the person signed in at it (remote-sessions.md).
+        id: "device",
+        meta: { label: "Device · person" },
+        header: "Device · person",
         cell: ({ row }) => {
           const s = row.original as RemoteSession;
-          const live = s.state === "active";
           return (
-            <span
-              className={cn(
-                "inline-flex items-center gap-2 tabular-nums",
-                live ? "bg-tone-danger-bg rounded-md px-2 py-1" : "text-foreground-secondary",
-              )}
-              title={absoluteTime(s.requested_at)}
-            >
-              {live ? (
-                <span
-                  aria-hidden="true"
-                  className="inline-block size-2 shrink-0 rounded-full bg-tone-danger-dot motion-safe:animate-pulse"
-                />
-              ) : null}
-              {relativeTime(s.requested_at)}
-            </span>
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold text-foreground">
+                {s.hostname}
+              </div>
+              <div className="truncate text-[12.5px] text-foreground-secondary">
+                {s.local_user || "No one signed in"}
+              </div>
+            </div>
           );
         },
       },
       {
-        id: "device",
-        meta: { label: "Device" },
-        header: "Device",
-        cell: ({ row }) => (
-          <span className="text-sm font-medium text-foreground">
-            {(row.original as RemoteSession).hostname}
-          </span>
-        ),
-      },
-      {
-        id: "technician",
-        meta: { label: "Technician" },
-        header: "Technician",
+        // Who asked, and when; a live session's time carries the red dot.
+        id: "asked",
+        meta: { label: "Started by" },
+        header: "Started by",
         cell: ({ row }) => {
           const s = row.original as RemoteSession;
-          return s.technician_name || s.technician_email;
+          const live = s.state === "active";
+          return (
+            <div className="flex min-w-0 items-center gap-2.5">
+              {s.technician_email ? (
+                <Avatar email={s.technician_email} />
+              ) : null}
+              <div className="min-w-0">
+                <div className="truncate text-[13.5px] text-foreground">
+                  {s.technician_name || s.technician_email}
+                </div>
+                <div
+                  className="inline-flex items-center gap-1.5 text-[12px] tabular-nums text-foreground-secondary"
+                  title={absoluteTime(s.requested_at)}
+                >
+                  {live ? (
+                    <span
+                      aria-hidden="true"
+                      className="inline-block size-2 shrink-0 rounded-full bg-tone-danger-dot motion-safe:animate-pulse"
+                    />
+                  ) : null}
+                  {relativeTime(s.requested_at)}
+                </div>
+              </div>
+            </div>
+          );
         },
       },
       {
         id: "why",
-        meta: { label: "Why" },
-        header: "Why",
+        meta: { label: "Reason" },
+        header: "Reason",
         cell: ({ row }) => {
           const s = row.original as RemoteSession;
           return (
-            <div className="max-w-[280px]">
-              <span className="line-clamp-1" title={s.reason}>
+            <div className="max-w-[300px]">
+              <span className="line-clamp-1 text-foreground" title={s.reason}>
                 {s.reason}
               </span>
-              {s.ticket ? (
-                <span className="mono text-[12px] text-foreground-secondary">
-                  {s.ticket}
-                </span>
-              ) : null}
-              {s.unattended ? (
-                <span className="text-[12.5px] text-foreground-secondary">
-                  {" "}· unattended
-                </span>
+              {s.ticket || s.unattended ? (
+                <div className="text-[12px] text-foreground-secondary">
+                  {s.ticket ? <span className="mono">{s.ticket}</span> : null}
+                  {s.ticket && s.unattended ? " · " : null}
+                  {s.unattended ? "unattended" : null}
+                </div>
               ) : null}
             </div>
           );
@@ -233,52 +247,73 @@ export function RemoteSessions({
       },
       {
         id: "answer",
-        meta: { label: "Answer" },
-        header: "Answer",
+        meta: { label: "Consent" },
+        header: "Consent",
         cell: ({ row }) => {
           const s = row.original as RemoteSession;
           return (
-            <span className="inline-flex flex-col gap-0.5">
-              <InfoTooltip
-                text={
-                  s.consent === "accepted"
-                    ? `${s.local_user || "The person"} allowed the session.`
-                    : s.consent === "unattended"
-                      ? "This device is tagged server or kiosk, so the remote policy allows sessions without asking."
-                      : s.consent === "denied"
-                        ? "The person declined; nothing was shared."
-                        : s.consent === "timed_out"
-                          ? "No answer in time, so the request expired and nothing was shared."
-                          : "The session was cancelled before it started."
-                }
-              >
-                <span>
-                  <StatusChip
-                    tone={statusToneOf(consentTone(s.consent))}
-                    tabIndex={0}
-                  >
-                    {CONSENT_LABEL[s.consent]}
-                  </StatusChip>
-                </span>
-              </InfoTooltip>
-              {s.local_user ? (
-                <span className="text-[12.5px] text-foreground-secondary">
-                  {s.local_user}
-                </span>
-              ) : null}
-            </span>
+            <InfoTooltip
+              text={
+                s.consent === "accepted"
+                  ? `${s.local_user || "The person"} allowed the session.`
+                  : s.consent === "unattended"
+                    ? "This device is tagged server or kiosk, so the remote policy allows sessions without asking."
+                    : s.consent === "denied"
+                      ? "The person declined; nothing was shared."
+                      : s.consent === "timed_out"
+                        ? "No answer in time, so the request expired and nothing was shared."
+                        : "The session was cancelled before it started."
+              }
+            >
+              <span>
+                <StatusChip
+                  tone={statusToneOf(consentTone(s.consent))}
+                  tabIndex={0}
+                >
+                  {CONSENT_LABEL[s.consent]}
+                </StatusChip>
+              </span>
+            </InfoTooltip>
           );
         },
       },
       {
-        id: "length",
-        meta: { label: "Length" },
-        header: "Length",
-        cell: ({ row }) => (
-          <span className="tabular-nums text-foreground-secondary">
-            {sessionLength(row.original as RemoteSession) || "—"}
-          </span>
-        ),
+        // Where the session is: live, or ended (with its length and who
+        // ended it), or the step it is waiting on.
+        id: "ended",
+        meta: { label: "Status" },
+        header: "Status",
+        cell: ({ row }) => {
+          const s = row.original as RemoteSession;
+          const length = sessionLength(s);
+          if (s.state === "active")
+            return (
+              <StatusChip tone="danger">Live</StatusChip>
+            );
+          if (s.ended_at)
+            return (
+              <div className="flex flex-col gap-0.5">
+                <span className="inline-flex items-center gap-2">
+                  <StatusChip tone="neutral">Ended</StatusChip>
+                  {length ? (
+                    <span className="text-[12.5px] tabular-nums text-foreground-secondary">
+                      {length}
+                    </span>
+                  ) : null}
+                </span>
+                {endedBy(s) ? (
+                  <span className="text-[12px] text-foreground-secondary">
+                    by {endedBy(s)}
+                  </span>
+                ) : null}
+              </div>
+            );
+          return (
+            <span className="block max-w-[220px] text-[12.5px] text-foreground-secondary">
+              {stateLine(s)}
+            </span>
+          );
+        },
       },
       {
         id: "used",
@@ -287,26 +322,56 @@ export function RemoteSessions({
         cell: ({ row }) => {
           const s = row.original as RemoteSession;
           return s.capabilities_used.length ? (
-            s.capabilities_used.join(", ")
+            <span className="text-[13px]">{s.capabilities_used.join(", ")}</span>
           ) : (
             <span className="text-foreground-secondary">—</span>
           );
         },
       },
       {
-        id: "ended",
-        meta: { label: "Ended by" },
-        header: "Ended by",
+        id: "recording",
+        meta: { label: "Recording" },
+        header: "Recording",
         cell: ({ row }) => {
           const s = row.original as RemoteSession;
-          return s.ended_at ? (
-            <span className="text-foreground-secondary">
-              {endedBy(s) || "—"}
+          return (
+            <span className="inline-flex items-center gap-1.5 text-[13px] text-foreground-secondary">
+              {s.recorded ? (
+                <Video
+                  size={14}
+                  aria-hidden="true"
+                  className="text-tone-danger-fg"
+                />
+              ) : (
+                <VideoOff size={14} aria-hidden="true" />
+              )}
+              {s.recorded ? "On" : "Off"}
             </span>
+          );
+        },
+      },
+      {
+        // The visible way into the session's page: rejoin or end a live
+        // one, or read the record (the whole row links there too).
+        id: "open",
+        meta: { label: "Open" },
+        header: () => <span className="sr-only">Open</span>,
+        cell: ({ row }) => {
+          const s = row.original as RemoteSession;
+          return s.state === "active" ? (
+            <Button size="sm" asChild>
+              <Link to={`/remote/${s.id}`}>
+                <ScreenShare aria-hidden="true" />
+                Open session
+              </Link>
+            </Button>
           ) : (
-            <span className="text-foreground-secondary">
-              {stateLine(s)}
-            </span>
+            <Button size="sm" intent="export" asChild>
+              <Link to={`/remote/${s.id}`}>
+                <ScrollText aria-hidden="true" />
+                View record
+              </Link>
+            </Button>
           );
         },
       },
@@ -315,7 +380,7 @@ export function RemoteSessions({
   );
 
   return (
-    <motion.div {...stagger} className="flex flex-col gap-4">
+    <motion.div {...stagger} className="flex flex-col gap-5">
       <motion.div variants={StaggerChildVariants}>
         <PageHeader
           title="Remote sessions"
@@ -360,11 +425,11 @@ export function RemoteSessions({
         </motion.div>
       ) : null}
 
-      <motion.div variants={StaggerChildVariants}>
-        {stats && !capabilityOff ? (
+      {stats && !capabilityOff ? (
+        <motion.div variants={StaggerChildVariants}>
           <StatBand cells={cells} loading={!rows} />
-        ) : null}
-      </motion.div>
+        </motion.div>
+      ) : null}
 
       <motion.div variants={StaggerChildVariants} className="min-w-0">
         {/* A failed refresh sits above the rows already on screen, which

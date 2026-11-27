@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Boxes, FolderCheck, Layers3, Package, Search } from "lucide-react";
+import {
+  Boxes,
+  Download,
+  FolderCheck,
+  Info,
+  Layers3,
+  Package,
+  Search,
+} from "lucide-react";
 import { motion } from "motion/react";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import { api, type SoftwareRow } from "../lib/api";
@@ -189,7 +197,7 @@ export function Software({
                 <Package aria-hidden="true" />
               </IconTile>
               <div className="min-w-0">
-                <div className="truncate text-sm font-medium text-foreground">
+                <div className="truncate text-sm font-semibold text-foreground">
                   {app.name}
                 </div>
                 <div className="truncate text-[12.5px] text-foreground-secondary">
@@ -207,34 +215,22 @@ export function Software({
         cell: ({ row }) => {
           const app = row.original as AppAgg;
           return (
-            <div className="flex flex-col gap-0.5">
-              {app.versions.map((v) => (
-                <span
-                  key={v.version}
-                  className="font-mono text-[12px] text-foreground-secondary tabular-nums"
-                >
-                  {v.version} · {v.count}
+            <div className="flex items-center gap-3">
+              {app.versions.length > 1 ? (
+                <span className="inline-flex h-[22px] shrink-0 items-center rounded-[6px] border border-border bg-card px-2 text-xs font-medium text-foreground-secondary">
+                  {app.versions.length} versions
                 </span>
-              ))}
-            </div>
-          );
-        },
-      },
-      {
-        // Every device that has the app, on screen without opening a menu,
-        // as the pre-revamp table listed every device row.
-        id: "where",
-        meta: { label: "Installed on" },
-        header: "Installed on",
-        cell: ({ row }) => {
-          const app = row.original as AppAgg;
-          return (
-            <div
-              className="min-w-[260px] py-1"
-              role="region"
-              aria-label={`Devices with ${app.name}`}
-            >
-              <AppDevices app={app} />
+              ) : null}
+              <div className="flex flex-col gap-0.5">
+                {app.versions.map((v) => (
+                  <span
+                    key={v.version}
+                    className="font-mono text-[12px] text-foreground-secondary tabular-nums"
+                  >
+                    {v.version} · {v.count}
+                  </span>
+                ))}
+              </div>
             </div>
           );
         },
@@ -246,10 +242,29 @@ export function Software({
         enableSorting: true,
         accessorFn: (row) => (row as unknown as AppAgg).deviceCount,
         cell: ({ row }) => (
-          <span className="tabular-nums">
+          <span className="text-sm font-medium tabular-nums">
             {(row.original as AppAgg).deviceCount}
           </span>
         ),
+      },
+      {
+        // Every device that has the app, on screen without opening a menu,
+        // as the pre-revamp table listed every device row.
+        id: "where",
+        meta: { label: "Installed on" },
+        header: "Installed on",
+        cell: ({ row }) => {
+          const app = row.original as AppAgg;
+          return (
+            <div
+              className="min-w-[300px]"
+              role="region"
+              aria-label={`Devices with ${app.name}`}
+            >
+              <AppDevices app={app} />
+            </div>
+          );
+        },
       },
     ],
     [],
@@ -284,11 +299,12 @@ export function Software({
     <motion.div {...stagger} className="flex flex-col gap-4">
       <motion.div variants={StaggerChildVariants}>
         <PageHeader
-          title="Software"
+          title="Software inventory"
           description="Every app installed across the fleet, from the agent's daily scan. Versions only; no usage is recorded."
           actions={
             <InfoTooltip text="Downloads every app, version and device as CSV.">
-              <Button intent="export" size="sm" onClick={download}>
+              <Button intent="export" onClick={download}>
+                <Download aria-hidden="true" />
                 Export
               </Button>
             </InfoTooltip>
@@ -304,7 +320,7 @@ export function Software({
         {/* The name search sits above the table rather than in its toolbar:
             it keeps its own accessible name, and stays usable while a load
             error stands in for the list (the server matches names only). */}
-        <div className="mb-3 relative w-full max-w-xs">
+        <div className="relative mb-3 w-full max-w-[280px]">
           <Search
             size={14}
             aria-hidden="true"
@@ -354,8 +370,8 @@ export function Software({
       </motion.div>
 
       <motion.div variants={StaggerChildVariants}>
-        <p className="flex items-start gap-2 text-[13px] text-foreground-secondary">
-          <FolderCheck className="mt-0.5 size-4 shrink-0 text-foreground-secondary" aria-hidden="true" />
+        <p className="m-0 flex items-start gap-2 rounded-[10px] bg-tone-info-bg px-4 py-3 text-[13px] leading-relaxed text-tone-info-fg">
+          <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           Unapproved, outdated and risk categories are not shown: the fleet has
           no software catalogue policy yet, so the page reports what the
           agents scan instead of rating it.
@@ -400,19 +416,28 @@ function AppDevices({ app }: { app: AppAgg }) {
   return (
     <ul className="m-0 list-none p-0">
       {app.devices.map((d, i) => (
-        <li key={i} className="py-1 text-[13px]" data-testid="software-device">
-          <Link to={`/devices?q=${encodeURIComponent(d.hostname)}`}>
+        <li
+          key={i}
+          className="flex flex-wrap items-baseline gap-x-2 py-0.5 text-[13px]"
+          data-testid="software-device"
+        >
+          <Link
+            to={`/devices?q=${encodeURIComponent(d.hostname)}`}
+            className="font-medium text-link hover:underline"
+          >
             {d.hostname}
           </Link>
-          <div className="flex flex-wrap gap-x-2 text-[12px] text-foreground-secondary">
+          <span className="flex flex-wrap gap-x-1.5 text-[12px] text-foreground-secondary">
             <span className="font-mono">{d.version}</span>
+            <span aria-hidden="true">·</span>
             <span title={absoluteTime(d.first_seen)}>
               first seen {relativeTime(d.first_seen)}
             </span>
+            <span aria-hidden="true">·</span>
             <span title={absoluteTime(d.last_seen)}>
               last seen {relativeTime(d.last_seen)}
             </span>
-          </div>
+          </span>
         </li>
       ))}
     </ul>

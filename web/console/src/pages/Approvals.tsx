@@ -1,9 +1,14 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  CalendarDays,
+  CheckCheck,
+  CirclePlus,
   Download,
+  Hourglass,
   MoreHorizontal,
   Search,
+  Timer,
   UserRoundSearch,
 } from "lucide-react";
 import { api, type ApprovalRequest, type SessionInfo } from "../lib/api";
@@ -29,10 +34,12 @@ import { useLayout } from "../lib/useMediaQuery";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
+  Avatar,
   ConfirmButton,
   LoadError,
   Notice,
 } from "../components/ui";
+import { ChannelIcon } from "../components/ChannelIcon";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
@@ -374,7 +381,7 @@ export function Approvals({
   };
 
   return (
-    <>
+    <div className="flex flex-col gap-5">
       <PageHeader
         title="Exception requests"
         description="People asked to go ahead with something a policy stopped. Approving lets that action through; the policy itself doesn't change."
@@ -430,7 +437,10 @@ export function Approvals({
       {error ? <Notice>{error}</Notice> : null}
 
       {(approvals.data ?? []).some(isException) ? (
-        <p className="tile-note" data-testid="exception-scope">
+        <p
+          className="m-0 text-[12.5px] leading-relaxed text-foreground-secondary"
+          data-testid="exception-scope"
+        >
           Approving an exception request lifts that policy for that person on
           their device, for the time you choose (as long as they asked or
           shorter) and, unless you untick it, only to the destination they
@@ -447,7 +457,7 @@ export function Approvals({
         cells={[
           {
             key: "pending",
-            icon: <UserRoundSearch size={16} />,
+            icon: <Hourglass size={16} />,
             tileTone: "orange",
             value: approvals.data ? approvals.data.length : 0,
             valueLabel: approvals.data ? undefined : "—",
@@ -460,7 +470,7 @@ export function Approvals({
           },
           {
             key: "decided",
-            icon: <UserRoundSearch size={16} />,
+            icon: <CheckCheck size={16} />,
             tileTone: "emerald",
             value: decidedThisWeek.length,
             label: "decided this week",
@@ -469,7 +479,7 @@ export function Approvals({
           },
           {
             key: "median",
-            icon: <UserRoundSearch size={16} />,
+            icon: <Timer size={16} />,
             tileTone: "sky",
             valueLabel:
               medianH !== undefined ? `${medianH.toFixed(1)} h` : "—",
@@ -482,9 +492,9 @@ export function Approvals({
 
       {/* The toolbar: which list, narrowed by person or file, by policy, by
           channel, over which window. */}
-      <div className="rq-toolbar">
+      <div className="flex flex-wrap items-center gap-2.5">
         <div
-          className="rq-segments"
+          className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-card p-[3px] shadow-sm"
           role="tablist"
           aria-label="Request status"
         >
@@ -500,18 +510,27 @@ export function Approvals({
               type="button"
               role="tab"
               aria-selected={status === id}
-              className={cn("rq-seg", status === id && "active")}
+              className={cn(
+                "inline-flex h-[30px] items-center gap-1.5 rounded-md px-3 text-[13px] font-medium text-foreground-secondary transition-colors hover:bg-muted hover:text-foreground",
+                status === id &&
+                  "bg-primary font-semibold text-primary-foreground shadow-sm hover:bg-primary hover:text-primary-foreground",
+              )}
               onClick={() => {
                 setStatus(id);
                 }}
             >
-              {label} <span className="rq-seg-count tabular-nums">{count}</span>
+              {label} <span className="tabular-nums opacity-85">{count}</span>
             </button>
           ))}
         </div>
-        <div className="rq-search">
-          <Search size={14} aria-hidden="true" />
+        <div className="relative flex min-w-[180px] max-w-[260px] flex-[1_1_220px] items-center">
+          <Search
+            size={14}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-2.5 text-muted-foreground"
+          />
           <Input
+            className="h-[34px] pl-8"
             aria-label="Filter by person or file"
             placeholder="Filter by person or file…"
             value={q}
@@ -520,8 +539,15 @@ export function Approvals({
             }}
           />
         </div>
-        <label className={cn("rq-facet", policy && "applied")}>
-          <span className="rq-facet-label">Policy</span>
+        <label
+          className={cn(
+            "inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-input bg-card px-2.5 text-[13px] font-medium text-foreground [&>select]:max-w-[130px] [&>select]:cursor-pointer [&>select]:border-0 [&>select]:bg-transparent [&>select]:text-[12.5px] [&>select]:font-normal [&>select]:text-foreground-secondary",
+            policy &&
+              "border-solid border-primary bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]",
+          )}
+        >
+          <CirclePlus size={14} aria-hidden="true" className="text-muted-foreground" />
+          <span>Policy</span>
           <select
             aria-label="Filter by policy"
             value={policy}
@@ -546,8 +572,15 @@ export function Approvals({
             ))}
           </select>
         </label>
-        <label className={cn("rq-facet", channel && "applied")}>
-          <span className="rq-facet-label">Channel</span>
+        <label
+          className={cn(
+            "inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-input bg-card px-2.5 text-[13px] font-medium text-foreground [&>select]:max-w-[130px] [&>select]:cursor-pointer [&>select]:border-0 [&>select]:bg-transparent [&>select]:text-[12.5px] [&>select]:font-normal [&>select]:text-foreground-secondary",
+            channel &&
+              "border-solid border-primary bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]",
+          )}
+        >
+          <CirclePlus size={14} aria-hidden="true" className="text-muted-foreground" />
+          <span>Channel</span>
           <select
             aria-label="Filter by channel"
             value={channel}
@@ -565,7 +598,11 @@ export function Approvals({
             )}
           </select>
         </label>
-        <label className="rq-facet rq-range" title="The window the decided history, the counts and the export cover.">
+        <label
+          className="ml-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-[12.5px] text-foreground [&>select]:cursor-pointer [&>select]:border-0 [&>select]:bg-transparent [&>select]:text-[12.5px]"
+          title="The window the decided history, the counts and the export cover."
+        >
+          <CalendarDays size={14} aria-hidden="true" className="text-muted-foreground" />
           <select
             aria-label="Time range"
             value={range}
@@ -652,7 +689,7 @@ export function Approvals({
         corporateNote={corpNote}
         pending={openRequest?.status === "pending"}
       />
-    </>
+    </div>
   );
 }
 
@@ -697,7 +734,7 @@ function PendingCard({
 }) {
   const openRow = openId ? rows.find((r) => r.id === openId) : undefined;
   return (
-    <div className="card card-flush rq-card">
+    <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
       {/* The pre-revamp loading and error states: a failed fetch never
           reads as "Nothing is waiting". */}
       {error && hasData ? (
@@ -732,14 +769,18 @@ function PendingCard({
         </div>
       ) : (
         <>
-          <div className="table-wrap">
+          <div className="overflow-x-auto">
             <table className="table-cards rq-table">
               <thead>
                 <tr>
                   <th scope="col">Person</th>
                   <th scope="col">Request</th>
                   <th scope="col">Expires</th>
-                  {canDecide ? <th scope="col">Decision</th> : null}
+                  {canDecide ? (
+                    <th scope="col" className="text-right">
+                      Decision
+                    </th>
+                  ) : null}
                 </tr>
               </thead>
               <tbody>
@@ -768,7 +809,7 @@ function PendingCard({
               {rows.length} pending
               {canDecide ? "" : " · your role can't decide requests"}
             </span>
-            <Link to="/policies?mode=warn" className="linklike">
+            <Link to="/policies?mode=warn" className="text-link hover:underline">
               Which policies allow requests?
             </Link>
           </div>
@@ -816,24 +857,19 @@ function ApprovalRow({
           onOpen();
       }}
     >
-      <td data-label="Person">
-        <div className="rq-person">
-          <UserName
-            className="path"
-            user={request.actor_user}
-            pseudonymous={request.user_pseudonymous}
-            max={28}
-          />
-        </div>
+      <td data-label="Person" className="align-top">
+        <PersonCell request={request} />
       </td>
-      <td data-label="Request" data-wide>
+      <td data-label="Request" data-wide className="align-top">
         <div className="rq-request">
-          <strong>
+          <strong className="text-[14px] font-semibold text-foreground">
             {full ? request.message : shortText(request.message, 72)}
           </strong>
-          <div className="muted rq-request-meta">
-            <span>{kindLabel(request)}</span>
-            <span>· {channelLabel(request.channel)}</span>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-foreground-secondary">
+            <span className="inline-flex items-center gap-1">
+              <ChannelIcon channel={request.channel} />
+              {channelLabel(request.channel)}
+            </span>
             {request.destination ? <span>· {request.destination}</span> : null}
             <span>· asked {relativeTime(request.requested_at)}</span>
           </div>
@@ -845,13 +881,15 @@ function ApprovalRow({
           <ExceptionDetail request={request} full={full} />
         </div>
       </td>
-      <td data-label="Expires">
+      <td data-label="Expires" className="align-top">
         {/* Request expiry is not built yet: no badge, no bar -- the ask-time
             is the only truthful figure. */}
-        <span className="muted">{relativeTime(request.requested_at)}</span>
+        <span className="text-[12.5px] text-foreground-secondary">
+          {relativeTime(request.requested_at)}
+        </span>
       </td>
       {canDecide ? (
-        <td data-label="Decision" data-wide>
+        <td data-label="Decision" data-wide className="w-[240px] align-top">
           <div className="approval-actions rq-actions">
             {exception ? (
               <>
@@ -897,7 +935,7 @@ function ApprovalRow({
               onChange={(e) => onNoteChange(e.target.value)}
             />
             <button
-              className={buttonVariants({ variant: "outline", size: "sm" })}
+              className={cn(buttonVariants({ size: "sm" }), "w-full")}
               data-decision="approve"
               title={approveTitle(request, duration, narrow)}
               onClick={(e) => {
@@ -908,7 +946,10 @@ function ApprovalRow({
               Approve
             </button>
             <button
-              className={buttonVariants({ variant: "outline", size: "sm" })}
+              className={cn(
+                buttonVariants({ intent: "danger", size: "sm" }),
+                "w-full",
+              )}
               data-decision="deny"
               title="Keeps the action blocked; the person sees your note."
               onClick={(e) => {
@@ -957,10 +998,10 @@ function DecidedCard({
   onSort: (k: "decided" | "time") => void;
 }) {
   return (
-    <div className="card card-flush rq-card">
-      <div className="rq-card-head">
-        <h2 className="card-title">Decided</h2>
-        <span className="muted">
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 className="m-0 text-[15px] font-semibold text-foreground">Decided</h2>
+        <span className="text-[12.5px] text-foreground-secondary">
           {loading || (error && !hasData)
             ? "What happened to a request once it left the queue, and who decided it."
             : total === 0
@@ -968,6 +1009,7 @@ function DecidedCard({
               : `${total} decision${total === 1 ? "" : "s"} in range`}
         </span>
       </div>
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
       {error && hasData ? (
         <div className="rq-pad">
           <LoadError message={error} onRetry={onRetry} stale />
@@ -989,7 +1031,7 @@ function DecidedCard({
         </div>
       ) : (
         <>
-          <div className="table-wrap">
+          <div className="overflow-x-auto">
             <table className="table-cards rq-table">
               <thead>
                 <tr>
@@ -1005,7 +1047,7 @@ function DecidedCard({
                   >
                     <button
                       type="button"
-                      className="rq-sort"
+                      className="rq-sort [color:inherit] [letter-spacing:inherit] [text-transform:inherit]"
                       onClick={() => onSort("decided")}
                     >
                       Decided
@@ -1028,7 +1070,7 @@ function DecidedCard({
                   >
                     <button
                       type="button"
-                      className="rq-sort"
+                      className="rq-sort [color:inherit] [letter-spacing:inherit] [text-transform:inherit]"
                       onClick={() => onSort("time")}
                     >
                       Time to decide
@@ -1063,22 +1105,18 @@ function DecidedCard({
                         : "—"}
                     </td>
                     <td data-label="Person">
-                      <UserName
-                        className="path"
-                        user={request.actor_user}
-                        pseudonymous={request.user_pseudonymous}
-                        max={28}
-                      />
+                      <PersonCell request={request} showKind={false} />
                     </td>
                     <td data-label="Kind">{kindLabel(request)}</td>
                     <td data-label="Request" data-wide title={request.message}>
                       <span
-                        className="rq-chan"
+                        className="mr-1 inline-flex align-[-2px]"
                         data-channel={request.channel}
+                        title={channelLabel(request.channel)}
                         aria-hidden="true"
                       >
-                        {channelLabel(request.channel)}
-                      </span>{" "}
+                        <ChannelIcon channel={request.channel} />
+                      </span>
                       <span className="sr-only">
                         {channelLabel(request.channel)}:{" "}
                       </span>
@@ -1100,7 +1138,7 @@ function DecidedCard({
                           : ""}
                       </StatusChip>
                     </td>
-                    <td data-label="By" className="muted">
+                    <td data-label="By" className="text-foreground">
                       {request.decided_by_email || "—"}
                     </td>
                     <td
@@ -1130,7 +1168,8 @@ function DecidedCard({
           </div>
         </>
       )}
-    </div>
+      </div>
+    </section>
   );
 }
 
@@ -1453,17 +1492,15 @@ function ActiveExceptions({
   onRevoke: (grant: ExceptionGrant) => void;
 }) {
   return (
-    <div
-      className="card card-flush rq-card"
-      data-testid="active-exceptions"
-    >
-      <div className="rq-card-head">
-        <h2 className="card-title">In force now</h2>
-        <span className="muted">
+    <section className="flex flex-col gap-3" data-testid="active-exceptions">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 className="m-0 text-[15px] font-semibold text-foreground">In force now</h2>
+        <span className="text-[12.5px] text-foreground-secondary">
           Each ends on its own at the time shown, on the device&rsquo;s clock,
           even if the device is offline.
         </span>
       </div>
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
       {loading && !grants ? (
         <div className="rq-pad">
           <BlockSkeleton label="Loading in-force exceptions" rows={2} size="sm" />
@@ -1477,7 +1514,7 @@ function ActiveExceptions({
           <EmptyState title="No exception is in force." />
         </div>
       ) : (
-        <div className="table-wrap">
+        <div className="overflow-x-auto">
           <table className="table-cards rq-table">
             <thead>
               <tr>
@@ -1506,7 +1543,7 @@ function ActiveExceptions({
                         armedLabel="Confirm revoke"
                         danger
                         className={buttonVariants({
-                          variant: "outline",
+                          intent: "danger",
                           size: "sm",
                         })}
                         onConfirm={() => onRevoke(g)}
@@ -1519,6 +1556,39 @@ function ActiveExceptions({
           </table>
         </div>
       )}
+      </div>
+    </section>
+  );
+}
+
+/** The person a request is from: initials, their name, and the kind of
+ *  request under it (requests.md §4.4). */
+function PersonCell({
+  request,
+  showKind = true,
+}: {
+  request: ApprovalRequest;
+  /** The decided table has its own Kind column. */
+  showKind?: boolean;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-2.5">
+      {request.actor_user && !request.user_pseudonymous ? (
+        <Avatar email={request.actor_user} />
+      ) : null}
+      <div className="flex min-w-0 flex-col">
+        <UserName
+          className="truncate text-[13.5px] font-medium text-foreground"
+          user={request.actor_user}
+          pseudonymous={request.user_pseudonymous}
+          max={28}
+        />
+        {showKind ? (
+          <span className="text-xs text-foreground-secondary">
+            {kindLabel(request)}
+          </span>
+        ) : null}
+      </div>
     </div>
   );
 }
