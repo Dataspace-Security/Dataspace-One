@@ -267,6 +267,20 @@ export function DataTable<T extends object>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [columnsProp, selectable, rowActions]);
 
+  // The page never sits past the last one: rows shrinking (a search or a
+  // filter) or a larger page size brings it back to the last page there is.
+  const lastPage = Math.max(
+    0,
+    Math.ceil(data.length / Math.max(1, pagination.pageSize)) - 1,
+  );
+  const page =
+    pagination.pageIndex > lastPage
+      ? { ...pagination, pageIndex: lastPage }
+      : pagination;
+  React.useEffect(() => {
+    if (page !== pagination) setPagination(page);
+  }, [page, pagination]);
+
   const table = useLegacyTable({
     data: data as unknown as AnyRow[],
     columns: cols,
@@ -275,7 +289,7 @@ export function DataTable<T extends object>({
     getSortedRowModel: getSortedRowModel(),
     ...(paginate ? { getPaginationRowModel: getPaginationRowModel() } : {}),
     state: paginate
-      ? { sorting, columnVisibility, rowSelection, pagination }
+      ? { sorting, columnVisibility, rowSelection, pagination: page }
       : { sorting, columnVisibility, rowSelection },
     onSortingChange: setSorting,
     onColumnVisibilityChange: setColumnVisibility,
@@ -585,11 +599,12 @@ export function DataTable<T extends object>({
             Rows per page
             <select
               value={pagination.pageSize}
+              // A new page size starts again at the first page.
               onChange={(e) =>
-                setPagination((p) => ({
-                  ...p,
+                setPagination({
+                  pageIndex: 0,
                   pageSize: Number(e.target.value),
-                }))
+                })
               }
               aria-label="Rows per page"
               className="h-[22px] rounded-[7px] border border-border bg-transparent px-1.5 text-xs font-medium text-foreground-secondary"
