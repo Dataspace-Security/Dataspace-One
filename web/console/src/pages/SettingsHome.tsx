@@ -233,7 +233,7 @@ export function SettingsHome({
             key: "legal-hold",
             title: "Legal hold",
             description: "Freeze deletion during a legal matter",
-            to: "/settings/retention#legal-hold",
+            to: "/settings/retention",
             icon: Gavel,
             tone: "orange",
             chip:
@@ -361,17 +361,22 @@ export function SettingsHome({
       : "Couldn't load the Outlook add-in state.",
     countUp: false,
   });
+  // The read resolves to null when there is no hold and to undefined when it
+  // failed (the catch above): a failed read is "—", never a reassuring "Off".
+  const holdUnknown = hold.data === undefined && !hold.loading;
   cells.push({
     key: "hold",
     icon: <Gavel size={20} />,
     tileTone: hold.data ? "orange" : "indigo",
-    valueLabel: hold.data ? "On" : "Off",
+    valueLabel: holdUnknown ? "—" : hold.data ? "On" : "Off",
     label: hold.data
       ? `on since ${new Date(hold.data.held_at).toLocaleDateString()}`
       : "legal hold",
-    hint: hold.data
-      ? "Deletion is frozen for this workspace until an owner releases the hold; the start is in the audit log."
-      : "No legal hold: retention and data requests run normally.",
+    hint: holdUnknown
+      ? "Couldn't load the legal hold state; Data retention shows it."
+      : hold.data
+        ? "Deletion is frozen for this workspace until an owner releases the hold; the start is in the audit log."
+        : "No legal hold: retention and data requests run normally.",
     countUp: false,
   });
   const statLoading =
