@@ -189,20 +189,6 @@ export function Onboarding({
     );
   }
 
-  if (!state.data && state.error) {
-    return (
-      <>
-        {header}
-        <div className="wl">
-          <div className="card ck">
-            <ErrorState what="your setup progress" onRetry={() => state.reload()} />
-          </div>
-          <aside className="wl-r">{staticRightColumn(notice.data)}</aside>
-        </div>
-      </>
-    );
-  }
-
   return (
     <>
       {header}
@@ -238,7 +224,22 @@ export function Onboarding({
             </div>
           </div>
 
-          {state.error ? <div className="ck-pad"><Notice>{state.error}</Notice></div> : null}
+          {/* A failed read says why (the server's message) and the steps
+              still render below it, so an admin can mint an install token
+              all the same, as before. */}
+          {state.error ? (
+            <div className="ck-pad">
+              {state.data ? (
+                <Notice>{state.error}</Notice>
+              ) : (
+                <ErrorState
+                  what="your setup progress"
+                  hint={state.error}
+                  onRetry={() => state.reload()}
+                />
+              )}
+            </div>
+          ) : null}
 
           <ol className="onboarding-steps ck-rows">
             {STEPS.map((s) => {
