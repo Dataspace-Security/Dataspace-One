@@ -67,3 +67,10 @@ describe("the crumb strip", () => {
     expect(crumbsFor("/welcome", "Acme")).toEqual(["Acme", "Get started"]);
   });
 });
+
+describe("leaf crumbs use the design's page names", () => {
+  it("calls Software 'Software inventory' and Publish & rollout 'Rollout'", () => {
+    expect(crumbsFor("/software", "Acme")).toEqual(["Acme", "Devices", "Software inventory"]);
+    expect(crumbsFor("/rollout", "Acme")).toEqual(["Acme", "Policies", "Rollout"]);
+  });
+});
