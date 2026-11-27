@@ -85,6 +85,7 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-foreground-secondary: var(--foreground-secondary);
+  --color-head: var(--head);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
@@ -221,6 +222,7 @@
   --popover: #f6fbfc;
   --popover-foreground: #0b1424;
   --muted: #dfeef1;
+  --head: #ebf5f7; /* table headers, sub-headers (DESIGN-SYSTEM §2) */
   --secondary: #f6fbfc;
   --secondary-foreground: #0b1424;
   --accent: #e6f5f8; /* sidebar hover / quiet interactive fills */
@@ -409,6 +411,7 @@
     --popover: #0e1628;
     --popover-foreground: #f2f6fc;
     --muted: #13203a;
+    --head: #0b1222;
     --secondary: #0e1628;
     --secondary-foreground: #f2f6fc;
     --accent: rgba(34, 195, 220, 0.08);
@@ -561,6 +564,7 @@
   --popover: #0e1628;
   --popover-foreground: #f2f6fc;
   --muted: #13203a;
+  --head: #0b1222;
   --secondary: #0e1628;
   --secondary-foreground: #f2f6fc;
   --accent: rgba(34, 195, 220, 0.08);
@@ -698,6 +702,45 @@
       rgba(169, 180, 255, 0.05),
       transparent 70%
     );
+}
+
+/*
+ * DataTable row ⋯ menus (DESIGN-SYSTEM §4): quiet until the row is
+ * hovered or keyboard-focused, so a full table of menus doesn't shout.
+ * The trigger stays focusable; only the resting opacity changes.
+ */
+.row-menu {
+  opacity: 0.45;
+}
+tr[data-slot="dt-row"]:hover .row-menu,
+tr[data-slot="dt-row"]:focus-within .row-menu {
+  opacity: 1;
+}
+
+/*
+ * Sparkline stroke draw (CHARTS-AND-MOTION §4: the 0.9 s draw, the fill
+ * fades in after). The element sets pathLength=1; the keyframe is off
+ * under reduced motion (ARIA-STANDARD: motion only when the user wants it).
+ */
+.sparkline-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: sparkline-draw 0.9s ease-out forwards;
+}
+@keyframes sparkline-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sparkline-draw {
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+    animation: none;
+  }
 }
 
 /* Base element styling so un-styled tags still look right. In the inset

@@ -7,13 +7,30 @@ import { Badge } from "./badge";
 afterEach(cleanup);
 
 describe("StatusChip", () => {
-  it("renders the tone's soft fill and a leading dot", () => {
+  it("renders the outline-with-dot workflow badge by default", () => {
     render(<StatusChip tone="success">Live</StatusChip>);
     const chip = screen.getByText("Live");
     expect(chip.dataset.tone).toBe("success");
+    expect(chip.dataset.variant).toBe("outline");
+    // Outline shape: card background + border, 24 px tall, a 7 px dot.
+    expect(chip.className).toContain("bg-card");
+    expect(chip.className).toContain("h-6");
+    const dot = chip.querySelector('[data-slot="chip-dot"]');
+    expect(dot).not.toBeNull();
+    expect(dot?.className).toContain("bg-tone-success-dot");
+  });
+
+  it("renders the tinted value shape without a dot", () => {
+    render(
+      <StatusChip tone="success" variant="tint">
+        No gaps
+      </StatusChip>,
+    );
+    const chip = screen.getByText("No gaps");
+    expect(chip.dataset.variant).toBe("tint");
     expect(chip.className).toContain("bg-tone-success-bg");
-    expect(chip.className).toContain("h-5");
-    expect(chip.querySelector('[data-slot="chip-dot"]')).not.toBeNull();
+    expect(chip.className).toContain("h-[22px]");
+    expect(chip.querySelector('[data-slot="chip-dot"]')).toBeNull();
   });
 
   it("maps the console's older tone names onto the five tones", () => {
@@ -26,11 +43,12 @@ describe("StatusChip", () => {
 });
 
 describe("SeverityChip", () => {
-  it("reads the word and the score", () => {
+  it("reads the word and the score, tinted without a dot", () => {
     render(<SeverityChip level="high" score={78} />);
     const chip = screen.getByText("High · 78");
     expect(chip.dataset.level).toBe("high");
     expect(chip.className).toContain("bg-sev-high-bg");
+    expect(chip.querySelector('[data-slot="chip-dot"]')).toBeNull();
   });
 
   it("gives medium and high different steps (C4)", () => {

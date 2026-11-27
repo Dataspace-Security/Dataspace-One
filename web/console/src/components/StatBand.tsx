@@ -1,0 +1,124 @@
+import * as React from "react";
+import { Link } from "react-router-dom";
+import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
+import { cn } from "@/lib/utils";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+import { useCountUp } from "@/lib/motion";
+import { InfoTooltip } from "./InfoTooltip";
+
+/**
+ * The stat band (DESIGN-SYSTEM §8.1, §3): one bordered card, 4 equal
+ * columns with hairline dividers and square inner segments — the card's
+ * 12 px radius lives only on the outside. 36 px icon tile, 22 px tabular
+ * number, 12.5 px label. 4 columns at ≥ 1024, 2 × 2 at 640–1023, a
+ * horizontal scroll-snap row of 70 %-width cards below 640
+ * (RESPONSIVE §2). Numbers count up on first paint (GSAP, off under
+ * reduced motion).
+ */
+export interface StatCell {
+  key: string;
+  /** The 36 px icon tile's content (an <lucide> icon). */
+  icon: React.ReactNode;
+  tileTone?: IconTileTone;
+  /** The big number; counts up on first paint when `countUp` (GSAP,
+   *  off under reduced motion). `valueLabel` is already-formatted
+   *  ("18 h", "9 / 14") and renders as-is. */
+  value?: number;
+  valueLabel?: string;
+  unit?: string;
+  /** Animate 0 → value on first paint. Default true for numeric values. */
+  countUp?: boolean;
+  label: string;
+  /** A truthful one-sentence tooltip on the cell. */
+  hint?: string;
+  /** Make the whole cell a link to its filtered view. */
+  to?: string;
+}
+
+export function StatBand({
+  cells,
+  loading = false,
+  className,
+}: {
+  cells: StatCell[];
+  /** Skeletons the size of the band while data loads. */
+  loading?: boolean;
+  className?: string;
+}) {
+  const snap = useMediaQuery("(max-width: 639.98px)");
+  return (
+    <div
+      data-slot="stat-band"
+      className={cn(
+        "rounded-lg border border-border bg-card shadow-sm",
+        snap
+          ? "flex snap-x snap-mandatory gap-3 overflow-x-auto p-3"
+          : "grid grid-cols-2 gap-px bg-border lg:grid-cols-4",
+        className,
+      )}
+      role="group"
+      aria-label="Page summary"
+    >
+      {cells.map((cell) => (
+        <StatCellView key={cell.key} cell={cell} loading={loading} snap={snap} />
+      ))}
+    </div>
+  );
+}
+
+function StatCellView({
+  cell,
+  loading,
+  snap,
+}: {
+  cell: StatCell;
+  loading: boolean;
+  snap: boolean;
+}) {
+  // `countUp` defaults on for a numeric value; the GSAP walk is held
+  // while loading and when the caller turns it off.
+  const shown = useCountUp(cell.value ?? 0, {
+    hold: loading || cell.countUp === false,
+  });
+  const body = (
+    <div
+      // A hint tooltip on a non-link cell needs a focusable control
+      // (ARIA-STANDARD: keyboard path to every tooltip).
+      tabIndex={cell.hint && !cell.to && !loading ? 0 : undefined}
+      className={cn(
+        "flex items-center gap-3 bg-card px-4 py-[22px]",
+        snap && "w-[70%] min-w-[240px] shrink-0 snap-start rounded-lg border border-border shadow-sm",
+        !loading && cell.to && "transition-colors hover:bg-muted/40",
+      )}
+    >
+      <IconTile tone={cell.tileTone ?? "indigo"}>
+        {loading ? <span className="block size-4 animate-pulse rounded bg-muted" /> : cell.icon}
+      </IconTile>
+      <div className="min-w-0">
+        <div
+          className="text-[22px] font-semibold leading-tight tracking-tight text-foreground tabular-nums"
+          aria-label={cell.label}
+        >
+          {loading ? (
+            <span className="inline-block h-5 w-10 animate-pulse rounded bg-muted align-middle" />
+          ) : cell.valueLabel !== undefined ? (
+            cell.valueLabel
+          ) : (
+            <>{shown}{cell.unit ? <span className="text-base text-foreground-secondary"> {cell.unit}</span> : null}</>
+          )}
+        </div>
+        <div className="text-[12.5px] text-foreground-secondary">{cell.label}</div>
+      </div>
+    </div>
+  );
+  const inner =
+    cell.hint && !loading ? <InfoTooltip text={cell.hint}>{body}</InfoTooltip> : body;
+  if (cell.to && !loading) {
+    return (
+      <Link to={cell.to} className="block focus-visible:outline-2 focus-visible:outline-ring">
+        {inner}
+      </Link>
+    );
+  }
+  return inner;
+}

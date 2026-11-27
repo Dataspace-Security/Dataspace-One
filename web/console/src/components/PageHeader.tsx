@@ -1,0 +1,79 @@
+import * as React from "react";
+import { MoreHorizontal } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+
+/**
+ * The compact page header (DESIGN-SYSTEM §8.1): h1 24 px/600 (20 px below
+ * 640) with a one-line description, actions on the right; optional tabs
+ * above. Below 768 the actions wrap to a full-width row; below 640 the
+ * secondary actions (`foldActions`) move into a "More actions" ⋯ menu,
+ * which is the only place they render there.
+ */
+export function PageHeader({
+  title,
+  description,
+  actions,
+  foldActions,
+  foldActionsLabel = "More actions",
+  tabs,
+  className,
+}: {
+  title: React.ReactNode;
+  description?: React.ReactNode;
+  /** Primary actions, always visible. */
+  actions?: React.ReactNode;
+  /** Secondary actions: inline at ≥ 640, in the ⋯ menu below. */
+  foldActions?: React.ReactNode;
+  foldActionsLabel?: string;
+  /** Page tabs that sit above the header (DESIGN-SYSTEM §5, §8.1). */
+  tabs?: React.ReactNode;
+  className?: string;
+}) {
+  const fold = useMediaQuery("(max-width: 639.98px)");
+  const foldable = foldActions != null;
+  return (
+    <header className={cn("flex flex-col gap-3", className)}>
+      {tabs ? <div className="page-tabs-slot">{tabs}</div> : null}
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-[20px] font-semibold tracking-tight text-foreground sm:text-2xl">
+            {title}
+          </h1>
+          {description ? (
+            <p className="mt-1 max-w-2xl text-sm text-foreground-secondary">
+              {description}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {actions}
+          {/* The responsive rule: one element, two placements. */}
+          {foldable && fold ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" aria-label={foldActionsLabel}>
+                  <MoreHorizontal aria-hidden="true" />
+                  {foldActionsLabel}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel>{foldActionsLabel}</DropdownMenuLabel>
+                {foldActions}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : foldable ? (
+            <span className="flex flex-wrap items-center gap-2">{foldActions}</span>
+          ) : null}
+        </div>
+      </div>
+    </header>
+  );
+}
