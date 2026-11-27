@@ -9709,3 +9709,58 @@ li[data-done="true"] > .get-started-n {
     height: 40px;
   }
 }
+
+/* Notifications' category tabs are the design's page tabs (as .section-tab):
+   39 px, 8 × 12 px, the --sel fill and teal bar on the current one, and a
+   count pill -- solid teal when current, muted otherwise. */
+.notif-tabs {
+  gap: 4px;
+  margin-bottom: 0;
+}
+.notif-tab {
+  min-height: 39px;
+  margin-bottom: -1px;
+  padding: 8px 12px;
+  border-radius: 8px 8px 0 0;
+  gap: 0;
+  font-size: 14px;
+  line-height: 21px;
+  font-weight: 500;
+  color: var(--foreground-secondary);
+}
+.notif-tab:hover {
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+  color: var(--foreground);
+}
+.notif-tab-active {
+  background: var(--selection);
+  color: var(--selection-foreground);
+  font-weight: 650;
+}
+.notif-tab-active::after {
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+.notif-tab-count {
+  min-width: 0;
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--muted);
+  color: var(--foreground-secondary);
+  font-size: 11px;
+  line-height: 16.5px;
+  font-weight: 500;
+}
+.notif-tab-active .notif-tab-count {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 650;
+}
+
+/* Page tabs sit 20 px above the title, as in the design (the header's own
+   gap is 12 px). */
+[data-slot="page-header"] > .page-tabs-slot {
+  margin-bottom: 8px;
+}
