@@ -265,6 +265,25 @@ describe("Scripts run form", () => {
   });
 });
 
+describe("Scripts run form device filter", () => {
+  it("says no devices match when the filter matches none", async () => {
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: /Run script/ }));
+    const form = await screen.findByRole("form", { name: "Run Restart spooler" });
+    await within(form).findByLabelText(/laptop-one/);
+    expect(within(form).queryByText(/No devices match/)).toBeNull();
+    fireEvent.change(within(form).getByPlaceholderText("Filter by name"), {
+      target: { value: "zzz" },
+    });
+    expect(within(form).getByText("No devices match “zzz”.")).toBeTruthy();
+    fireEvent.change(within(form).getByPlaceholderText("Filter by name"), {
+      target: { value: "laptop" },
+    });
+    expect(within(form).queryByText(/No devices match/)).toBeNull();
+    expect(within(form).getByLabelText(/laptop-one/)).toBeTruthy();
+  });
+});
+
 describe("the header's Run script", () => {
   it("is off, with the reason, when running scripts is blocked", async () => {
     vi.mocked(scriptsApi.library).mockResolvedValue({
