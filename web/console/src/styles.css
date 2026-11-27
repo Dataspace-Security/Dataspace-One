@@ -9040,17 +9040,19 @@ li[data-done="true"] > .get-started-n {
    the dark pair is the same hues one step brighter. */
 .grad-text {
   font-style: normal;
-  background: linear-gradient(90deg, var(--link), var(--ramp-3), var(--tone-success-dot));
+  background-image: linear-gradient(90deg, var(--link), var(--ramp-3), var(--tone-success-dot));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 :root[data-theme="dark"] .grad-text {
-  background: linear-gradient(90deg, var(--link), var(--ramp-2), var(--tone-success-fg));
+  /* background-image, not the shorthand: the shorthand would reset background-clip and paint a solid block */
+  background-image: linear-gradient(90deg, var(--link), var(--ramp-2), var(--tone-success-fg));
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .grad-text {
-    background: linear-gradient(90deg, var(--link), var(--ramp-2), var(--tone-success-fg));
+    /* background-image, not the shorthand: the shorthand would reset background-clip and paint a solid block */
+  background-image: linear-gradient(90deg, var(--link), var(--ramp-2), var(--tone-success-fg));
   }
 }
 .ovc-lede {
