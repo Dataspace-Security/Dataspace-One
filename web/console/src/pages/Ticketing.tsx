@@ -87,6 +87,10 @@ function credentialField(
   }
 }
 
+/** How many incidents GET /api/v1/incidents returns without a limit
+ *  (store ListIncidents' default), newest first. */
+const INCIDENT_PAGE = 100;
+
 export function Ticketing({
   session,
   onUnauthenticated,
@@ -122,6 +126,13 @@ export function Ticketing({
   const openIncidents = (allIncidents.data ?? []).filter(
     (i) => i.status !== "resolved",
   );
+  // GET /incidents returns the newest INCIDENT_PAGE (store ListIncidents'
+  // default); at that size the open figure is over those, and says so. A
+  // failed read shows a dash, never a 0.
+  const incidentsCapped = (allIncidents.data?.length ?? 0) >= INCIDENT_PAGE;
+  const incidentsFailed = !allIncidents.data && !!allIncidents.error;
+  // Only a destination with auto-file on files a ticket at the threshold.
+  const autoFileOn = destinations.some((d) => d.enabled && d.auto_file_ticket);
 
   const cells = [
     {
@@ -150,9 +161,15 @@ export function Ticketing({
       key: "open",
       icon: <CircleGauge aria-hidden="true" />,
       tileTone: "sky" as const,
-      value: openIncidents.length,
-      label: "open incidents",
-      hint: "The incidents this threshold can file for; a ticket opens per incident, never per event.",
+      ...(incidentsFailed
+        ? { valueLabel: "—" }
+        : { value: openIncidents.length }),
+      label: incidentsCapped
+        ? `open of the newest ${INCIDENT_PAGE} incidents`
+        : "open incidents",
+      hint: incidentsFailed
+        ? "Couldn't read the incidents just now."
+        : "The incidents this threshold can file for; a ticket opens per incident, never per event.",
     },
     {
       key: "contacts",
@@ -357,7 +374,9 @@ export function Ticketing({
         error={threshold.error}
         value={threshold.data?.threshold ?? null}
         onSaved={threshold.reload}
-        openIncidents={openIncidents}
+        openIncidents={incidentsFailed ? undefined : openIncidents}
+        incidentsCapped={incidentsCapped}
+        autoFileOn={autoFileOn}
       />
 
       <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
@@ -792,15 +811,23 @@ function RiskThresholdCard({
   error,
   value,
   onSaved,
-  openIncidents,
+  openIncidents: openRead,
+  incidentsCapped,
+  autoFileOn,
 }: {
   isAdmin: boolean;
   loading: boolean;
   error: string | undefined;
   value: number | null;
   onSaved: () => void;
-  openIncidents: { id: string; risk_score: number }[];
+  /** Undefined when the incidents could not be read. */
+  openIncidents: { id: string; risk_score: number }[] | undefined;
+  /** The read stopped at its page size, so the figure is over those. */
+  incidentsCapped: boolean;
+  /** Some enabled destination files tickets automatically. */
+  autoFileOn: boolean;
 }) {
+  const openIncidents = openRead ?? [];
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -959,16 +986,26 @@ function RiskThresholdCard({
               </span>
             </span>
           )}
-          {value !== null && openIncidents.length > 0 ? (
-            <InfoTooltip
-              text={`Based on the ${openIncidents.length} open incidents: ${aboveThreshold} at risk ${value} or above would get a ticket.`}
-            >
-              <span>
-                <StatusChip tone="info" variant="tint">
-                  {aboveThreshold} of {openIncidents.length} open incidents would get one
-                </StatusChip>
-              </span>
-            </InfoTooltip>
+          {value !== null && openRead && openIncidents.length > 0 ? (
+            autoFileOn ? (
+              <InfoTooltip
+                text={`Based on the ${openIncidents.length} open incidents${incidentsCapped ? ` among the newest ${INCIDENT_PAGE}` : ""}: ${aboveThreshold} at risk ${value} or above would get a ticket from the destinations with auto-file on.`}
+              >
+                <span>
+                  <StatusChip tone="info" variant="tint">
+                    {aboveThreshold} of {openIncidents.length} open incidents would get one
+                  </StatusChip>
+                </span>
+              </InfoTooltip>
+            ) : (
+              <InfoTooltip text="The threshold files a ticket only through a destination with auto-file on; none has it on, so no ticket opens on its own.">
+                <span>
+                  <StatusChip tone="neutral" variant="tint">
+                    Auto-file is off on every destination
+                  </StatusChip>
+                </span>
+              </InfoTooltip>
+            )
           ) : null}
           {isAdmin ? (
             <Button variant="outline" size="sm" onClick={startEditing} className="ml-auto">
