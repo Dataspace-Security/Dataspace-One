@@ -90,7 +90,7 @@ export const CARD =
  * stay underneath for their phone card layout and sticky action cell.
  */
 export const TABLE_CARD =
-  "table-wrap overflow-hidden rounded-lg border border-border bg-card shadow-sm [&_th]:h-[42px] [&_th]:bg-head [&_th]:text-xs [&_th]:font-semibold [&_th]:normal-case [&_th]:tracking-normal [&_th]:text-foreground-secondary [&_td]:h-[52px]";
+  "table-wrap overflow-hidden rounded-lg border border-border bg-card shadow-sm [&_th]:h-[42px] [&_th]:bg-head [&_th]:text-xs [&_th]:font-medium [&_th]:normal-case [&_th]:tracking-normal [&_th]:text-muted-foreground [&_td]:h-[54px]";
 
 /** A card's title (15 px / 600) and its one-line description. */
 export function CardHead({
