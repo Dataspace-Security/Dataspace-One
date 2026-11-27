@@ -382,7 +382,7 @@ export function Classifiers({
                                 <span key={u.id}>
                                   {i > 0 ? ", " : ""}
                                   <Link
-                                    to="/policies"
+                                    to={`/policies?edit=${encodeURIComponent(u.id)}`}
                                     className={
                                       u.enabled ? "text-link" : undefined
                                     }
@@ -500,7 +500,7 @@ export function Classifiers({
                                   <span key={u.id}>
                                     {i > 0 ? ", " : ""}
                                     <Link
-                                      to="/policies"
+                                      to={`/policies?edit=${encodeURIComponent(u.id)}`}
                                       className={
                                         u.enabled
                                           ? "text-link underline-offset-4 hover:underline"

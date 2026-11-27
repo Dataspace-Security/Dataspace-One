@@ -90,6 +90,18 @@ describe("Data types (all)", () => {
     ).toBeTruthy();
   });
 
+  it("links each policy under Used by to that policy, not to the list", async () => {
+    m.classifiers!.mockResolvedValue(entries);
+    render(
+      <MemoryRouter>
+        <Classifiers onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const links = await screen.findAllByRole("link", { name: "Aadhaar to USB" });
+    expect(links.length).toBeGreaterThan(0);
+    for (const a of links) expect(a.getAttribute("href")).toBe("/policies?edit=p1");
+  });
+
   it("narrows to unused data types and back with Reset", async () => {
     m.classifiers!.mockResolvedValue(entries);
     render(
