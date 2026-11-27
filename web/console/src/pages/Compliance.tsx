@@ -39,7 +39,6 @@ import {
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { FRAMEWORK_LABEL, Ring, ringPct } from "./frameworkUi";
 import { PageHeader } from "../components/PageHeader";
-import { IconTile } from "@/components/ui/icon-tile";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { DataTable } from "../components/DataTable";
 import { BlockSkeleton } from "../components/BlockSkeleton";
@@ -271,21 +270,24 @@ export function Compliance({
   const cells: StatCell[] = [
     {
       key: "evidenced",
-      icon: <IconTile tone="ok"><CircleCheck /></IconTile>,
+      icon: <CircleCheck />,
+      tileTone: "ok",
       valueLabel: totals ? `${totals.satisfied}/${totals.total}` : "—",
       label: "controls evidenced",
       hint: "Checked against this workspace's own data, not a setting anyone ticked.",
     },
     {
       key: "gaps",
-      icon: <IconTile tone="danger"><OctagonAlert /></IconTile>,
+      icon: <OctagonAlert />,
+      tileTone: "danger",
       value: totals?.gaps ?? 0,
       label: "gaps, worst first",
       hint: "One weakness can fail several controls at once; each is listed under What to fix.",
     },
     {
       key: "outside",
-      icon: <IconTile tone="c6"><FileSearch /></IconTile>,
+      icon: <FileSearch />,
+      tileTone: "c6",
       value: totals?.manual ?? 0,
       label: "need outside evidence",
       hint: "Controls this product cannot see; the evidence has to come from outside, or be filed in Report packs.",
@@ -294,7 +296,8 @@ export function Compliance({
       ? [
           {
             key: "unknown",
-            icon: <IconTile tone="warn"><CircleHelp /></IconTile>,
+            icon: <CircleHelp />,
+            tileTone: "warn" as const,
             value: totals.unknown,
             label: "could not check",
             hint: "Controls whose check failed to run this time; their evidence says why.",
@@ -304,14 +307,16 @@ export function Compliance({
     delta30 === undefined
       ? {
           key: "delta",
-          icon: <IconTile tone="ok"><TrendingUp /></IconTile>,
+          icon: <TrendingUp />,
+          tileTone: "ok",
           valueLabel: "—",
           label: "evidenced in 30 days",
           hint: "No daily snapshot inside the last 30 days, so there is no baseline to compare against.",
         }
       : {
           key: "delta",
-          icon: <IconTile tone="ok"><TrendingUp /></IconTile>,
+          icon: <TrendingUp />,
+          tileTone: "ok",
           valueLabel:
             delta30 === 0 ? "0" : delta30 > 0 ? `+${delta30}` : `−${Math.abs(delta30)}`,
           label: "evidenced in 30 days",

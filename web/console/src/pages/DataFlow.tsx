@@ -38,7 +38,6 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import { CHIP_TINT, STATUS_TONE_CLASS } from "@/components/ui/status-chip";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "../components/PageHeader";
-import { IconTile } from "@/components/ui/icon-tile";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { ErrorState } from "../components/ErrorState";
@@ -82,14 +81,16 @@ export function DataFlow({
   const cells: StatCell[] = [
     {
       key: "events",
-      icon: <IconTile tone="c1"><Split /></IconTile>,
+      icon: <Split />,
+      tileTone: "c1",
       value: totals.events,
       label: "events with labelled data",
       hint: "Every event in this window that a detector labelled, whatever the policy did with it.",
     },
     {
       key: "blocked",
-      icon: <IconTile tone="danger"><Ban /></IconTile>,
+      icon: <Ban />,
+      tileTone: "danger",
       value: totals.blocked,
       label: `blocked · ${
         totals.events > 0
@@ -100,16 +101,16 @@ export function DataFlow({
     },
     {
       key: "risk",
-      icon: (
-        <IconTile tone={totals.highestRisk >= 80 ? "danger" : "warn"}><Gauge /></IconTile>
-      ),
+      icon: <Gauge />,
+      tileTone: totals.highestRisk >= 80 ? "danger" : "warn",
       value: totals.highestRisk,
       label: "highest risk · out of 100",
       hint: "The single highest-scored event on any path in this window, not an average.",
     },
     {
       key: "paths",
-      icon: <IconTile tone="ok"><Route /></IconTile>,
+      icon: <Route />,
+      tileTone: "ok",
       value: totals.paths,
       label: "paths tracked",
       hint: "Distinct label, channel and destination-kind combinations with at least one event in this window.",

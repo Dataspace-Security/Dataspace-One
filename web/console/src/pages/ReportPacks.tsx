@@ -278,20 +278,23 @@ function statCells(
   return [
     {
       key: "frameworks",
-      icon: <IconTile tone="c1"><Files /></IconTile>,
+      icon: <Files />,
+      tileTone: "c1",
       value: frameworks.length,
       label: frameworks.length === 1 ? "framework you can generate" : "frameworks you can generate",
     },
     {
       key: "schedules",
-      icon: <IconTile tone="c2"><CalendarClock /></IconTile>,
+      icon: <CalendarClock />,
+      tileTone: "c2",
       value: enabled.length,
       label: enabled.length === 1 ? "schedule running" : "schedules running",
       hint: "Enabled schedules; a paused one is not counted.",
     },
     {
       key: "next",
-      icon: <IconTile tone="ok"><Send /></IconTile>,
+      icon: <Send />,
+      tileTone: "ok",
       valueLabel: next
         ? new Date(next).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
         : "—",
@@ -300,7 +303,8 @@ function statCells(
     },
     {
       key: "recent",
-      icon: <IconTile tone="slate"><History /></IconTile>,
+      icon: <History />,
+      tileTone: "slate",
       valueLabel: `${recent}${capped ? "+" : ""}`,
       label: "generated in 90 days",
     },
