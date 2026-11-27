@@ -144,6 +144,9 @@ export interface DataTableProps<T extends object> {
   emptyHint?: string;
   /** A polite live announcement (e.g. after a bulk action). */
   ariaLive?: string;
+  /** Optional text at the footer's left ("6 open · 4 overdue"). Absent,
+   *  the footer is exactly as before. */
+  footerText?: React.ReactNode;
   className?: string;
 }
 
@@ -171,6 +174,7 @@ export function DataTable<T extends object>({
   emptyTitle,
   emptyHint,
   ariaLive,
+  footerText,
   className,
 }: DataTableProps<T>) {
   const [sorting, setSorting] = React.useState<{ id: string; desc: boolean }[]>(
@@ -488,6 +492,11 @@ export function DataTable<T extends object>({
 
       {showFooter ? (
         <div className="flex flex-wrap items-center gap-2 border-t border-border p-3 text-[13px] text-foreground-secondary">
+          {footerText != null ? (
+            <span data-slot="dt-footer-text" className="tabular-nums">
+              {footerText}
+            </span>
+          ) : null}
           {selectable ? (
             <span aria-live="polite" className="tabular-nums">
               {selectedIds.length} of {m} row{m === 1 ? "" : "s"} selected
@@ -632,7 +641,7 @@ function FacetButton({ facet }: { facet: DataTableFacet }) {
 }
 
 /** The "View" column-visibility menu (the views family — the neutral teal
- *  intent per the no-pink rule, styled like the indigo export tiles):
+ *  intent, DESIGN-SYSTEM §4 "Neutral, or views and filters"):
  *  hides columns and brings them back (RESPONSIVE §4). */
 function ViewMenu({ table }: { table: any }) {
   const content = table
@@ -647,7 +656,7 @@ function ViewMenu({ table }: { table: any }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button intent="export" variant="secondary" size="sm">
+        <Button intent="neutral" variant="secondary" size="sm">
           <Eye size={14} aria-hidden="true" />
           View
         </Button>

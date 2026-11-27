@@ -31,6 +31,9 @@ export interface StatCell {
   /** Animate 0 → value on first paint. Default true for numeric values. */
   countUp?: boolean;
   label: string;
+  /** An optional short line under the label ("2 since yesterday"); shown
+   *  only when the cell provides it. It must be a fact the page has. */
+  note?: React.ReactNode;
   /** A truthful one-sentence tooltip on the cell. */
   hint?: string;
   /** Make the whole cell a link to its filtered view. */
@@ -154,6 +157,11 @@ function StatCellView({
           )}
         </div>
         <div className="text-[12.5px] text-foreground-secondary">{cell.label}</div>
+        {cell.note != null && !loading ? (
+          <div data-slot="stat-note" className="mt-0.5 text-xs text-muted-foreground">
+            {cell.note}
+          </div>
+        ) : null}
       </div>
     </div>
   );
