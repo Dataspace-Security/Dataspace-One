@@ -7,7 +7,19 @@
  * unauthenticate every request.
  */
 
-import { announceNavCountsChanged, changesNavCounts } from "./navCounts";
+import {
+  announceNavCountsChanged,
+  announceSettingsCountsChanged,
+  changesNavCounts,
+  changesSettingsCounts,
+} from "./navCounts";
+
+/** Tells the shell's live counts that a successful change may have moved
+ *  them: the sidebar's badges and the Settings tab counts. */
+function announceCounts(path: string, method: string | undefined): void {
+  if (changesNavCounts(path, method)) announceNavCountsChanged();
+  if (changesSettingsCounts(path, method)) announceSettingsCountsChanged();
+}
 
 /** What a person is told when the request never reached the server. */
 export const NETWORK_ERROR =
@@ -57,7 +69,7 @@ export async function request<T>(
 ): Promise<T> {
   try {
     const out = await send<T>(path, init, bearer, hookHeaders(bearer));
-    if (changesNavCounts(path, init.method)) announceNavCountsChanged();
+    announceCounts(path, init.method);
     return out;
   } catch (err) {
     if (bearer || !(err instanceof ApiError)) throw err;
@@ -69,7 +81,7 @@ export async function request<T>(
       );
       if (recovered) {
         const out = (await recovered) as T;
-        if (changesNavCounts(path, init.method)) announceNavCountsChanged();
+        announceCounts(path, init.method);
         return out;
       }
     }

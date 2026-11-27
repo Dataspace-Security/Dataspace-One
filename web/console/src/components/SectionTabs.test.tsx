@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/api", async () => {
@@ -20,6 +20,7 @@ vi.mock("../lib/integrations", async () => {
 
 import { api } from "../lib/api";
 import { integrationsApi } from "../lib/integrations";
+import { announceSettingsCountsChanged } from "../lib/navCounts";
 import { SectionTabs } from "./SectionTabs";
 import type { NavContext } from "../lib/nav";
 
@@ -148,6 +149,19 @@ describe("SectionTabs on the settings pages the design draws with tabs", () => {
     const invitations = within(row).getByRole("link", { name: /^Invitations/ });
     expect(await within(invitations).findByText("1")).toBeTruthy();
     expect(within(row).getByRole("link", { name: "Groups (SCIM)" })).toBeTruthy();
+  });
+
+  it("re-reads the counts after an invite or a playbook change, without a page change", async () => {
+    vi.mocked(api.members).mockResolvedValue(new Array(3).fill({}) as never);
+    vi.mocked(api.invitations).mockResolvedValue([] as never);
+    tabs("/members");
+    const invitations = screen.getByRole("link", { name: /^Invitations/ });
+    expect(await within(invitations).findByText("0")).toBeTruthy();
+    vi.mocked(api.invitations).mockResolvedValue([{}, {}] as never);
+    await act(async () => {
+      announceSettingsCountsChanged();
+    });
+    expect(await within(invitations).findByText("2")).toBeTruthy();
   });
 
   it("marks Invitations current on /members?tab=invited", async () => {

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ArrowLeft, Lock } from "lucide-react";
 import {
@@ -12,6 +13,7 @@ import { isDetailPath } from "../lib/shellLayout";
 import { api } from "../lib/api";
 import { integrationsApi } from "../lib/integrations";
 import { useAsync } from "../lib/useAsync";
+import { onSettingsCountsChanged } from "../lib/navCounts";
 
 /** A tab of a settings page the design draws as one page with tabs. */
 interface SettingsTab {
@@ -99,10 +101,15 @@ export function SectionTabs({
           set.some((t) => pathOf(t.to) === path),
         )
       : -1;
+  // Re-read on every page in the set, and at once after an invite, a
+  // revoke, a removal or a playbook change (lib/navCounts.ts), so a count
+  // never lags the list it counts.
+  const [changed, setChanged] = useState(0);
+  useEffect(() => onSettingsCountsChanged(() => setChanged((n) => n + 1)), []);
   const counts = useAsync(
     () =>
       tabSet < 0 ? Promise.resolve({}) : settingsCounts(tabSet),
-    [tabSet, path],
+    [tabSet, path, changed],
   );
   if (!section) return null;
   // A record's own page (one incident, one device, one remote session) has
