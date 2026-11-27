@@ -301,14 +301,14 @@ export function Events({
               <thead>
                 <tr className="bg-head dark:bg-transparent">
                   {phone ? null : (
-                    <Th className="w-[38px]">
+                    <Th className="w-[38px] min-[600px]:max-[1599.98px]:pr-0">
                       <span className="sr-only">Details</span>
                     </Th>
                   )}
                   <Th>When</Th>
                   <Th>Channel</Th>
                   <Th className="events-object">What</Th>
-                  <Th className="min-w-[150px]">Where to</Th>
+                  <Th>Where to</Th>
                   <Th>Found</Th>
                   <Th>Outcome</Th>
                   <Th>Risk</Th>
@@ -402,7 +402,7 @@ function Th({
     <th
       scope="col"
       className={cn(
-        "h-[42px] border-b border-border px-3 py-0 text-left align-middle text-xs font-medium whitespace-nowrap text-muted-foreground",
+        "h-[42px] border-b border-border px-3 py-0 text-left align-middle text-xs font-medium whitespace-nowrap text-muted-foreground min-[600px]:max-[1599.98px]:px-2.5",
         className,
       )}
     >
@@ -453,7 +453,9 @@ function EventLine({
   onSelectDevice: (q: { vid?: string; detail?: string }) => void;
 }) {
   const td = cn(
-    "border-b border-border/60 px-3",
+    // Ten columns (the design's nine and Label) fit a 1280-1599 px card
+    // only with 10 px gutters.
+    "border-b border-border/60 px-3 min-[600px]:max-[1599.98px]:px-2.5",
     phone ? "py-2 align-top" : "h-[54px] py-1.5 align-middle",
     open &&
       "border-b-[color-mix(in_srgb,var(--primary)_18%,var(--border))] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]",
@@ -486,7 +488,7 @@ function EventLine({
         <td
           className={cn(
             td,
-            "w-[38px] pr-0",
+            "w-[38px] pr-0 min-[600px]:max-[1599.98px]:pr-0",
             open && "shadow-[inset_3px_0_0_var(--primary)]",
           )}
         >
@@ -518,7 +520,10 @@ function EventLine({
       <td data-label="Channel" className={td} title={event.channel}>
         <ChannelChip channel={event.channel} />
       </td>
-      <td data-label="What" data-wide className={cn(td, "max-w-[300px]")}>
+      {/* The path is the cell that gives way: it takes a share of the row
+          and truncates (the full path is its title) rather than pushing the
+          table past the card. */}
+      <td data-label="What" data-wide className={cn(td, "min-[900px]:w-[18%] min-[900px]:max-w-0")}>
         {event.object_path ? (
           <span className="block min-w-0" title={event.object_path}>
             <b className="block truncate font-medium text-foreground">
@@ -541,14 +546,17 @@ function EventLine({
       </td>
       <td data-label="Found" data-wide className={td}>
         {found ? (
+          // One line, cut with the full list in its title: a long list of
+          // matches would otherwise widen the whole table past the card.
           <span
             className={cn(
               CHIP_TINT,
               STATUS_TONE_CLASS.neutral,
-              "whitespace-nowrap",
+              "max-w-[150px] whitespace-nowrap",
             )}
+            title={found.replace(/, /g, " · ")}
           >
-            {found.replace(/, /g, " · ")}
+            <span className="min-w-0 truncate">{found.replace(/, /g, " · ")}</span>
           </span>
         ) : (
           <span className="text-muted-foreground">—</span>
@@ -615,7 +623,13 @@ function EventLine({
         </Link>
       </td>
       <td data-label="Label" className={cn(td, "text-[13px]")}>
-        {event.label || <span className="text-muted-foreground">—</span>}
+        {event.label ? (
+          <span className="block max-w-[96px] truncate" title={event.label}>
+            {event.label}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
         {event.user_applied ? (
           <div
             className="mt-0.5 text-xs text-muted-foreground"
@@ -673,7 +687,7 @@ function EventDestination({
       ) : null}
       {detail ? (
         <span
-          className="block max-w-[220px] truncate text-xs text-muted-foreground"
+          className="block max-w-[110px] truncate text-xs text-muted-foreground"
           title={event.destination_detail}
         >
           {detail}
