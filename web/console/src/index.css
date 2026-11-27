@@ -301,15 +301,26 @@
   --ch-file: #a16207;
   --ch-other: #e0425a;
 
-  /* Icon tiles (styles.css aliases the legacy tile names onto these). */
-  --tile-indigo-bg: #e8eafd;
-  --tile-indigo-fg: #343aa6;
-  --tile-emerald-bg: #e4f5eb;
-  --tile-emerald-fg: #156a3b;
-  --tile-sky-bg: #e1f1fc;
-  --tile-sky-fg: #0a5a8a;
-  --tile-orange-bg: #fdeedf;
-  --tile-orange-fg: #8a3f0c;
+  /* Icon tiles (styles.css aliases the legacy tile names onto these). The
+     mockup's tile: the icon in the tone's colour on a 12 % wash of it, with
+     an 18 % inset ring (the ring is IconTile's). The four legacy tone names
+     sit on the mockup's chart ramp, as they were drawn from it: indigo is
+     c1 (teal), sky c2 (indigo), emerald c3 (green), orange c4 (amber). The
+     other tones are the mockup's status and accent colours. Each -bg is the
+     12 % wash of its -fg (see the block after .dark). */
+  --tile-indigo-fg: #0aa5bd; /* c1 teal */
+  --tile-teal-fg: #0aa5bd; /* c1 teal, by its own name */
+  --tile-sky-fg: #3e4ccb; /* c2 indigo */
+  --tile-emerald-fg: #0b9a72; /* c3 green */
+  --tile-orange-fg: #e0a030; /* c4 amber */
+  --tile-rose-fg: #e0425a; /* c5 */
+  --tile-violet-fg: #7c6cf0; /* c6 */
+  --tile-primary-fg: #0a7e93; /* --pri */
+  --tile-ok-fg: #16a34a;
+  --tile-warn-fg: #d97706;
+  --tile-danger-fg: #dc2626;
+  --tile-high-fg: #ea580c;
+  --tile-slate-fg: #5f6f86; /* --fg3 */
   --tile-windows-bg: #0078d4;
   --tile-windows-fg: #ffffff;
   --tile-macos-bg: #1f2937;
@@ -488,14 +499,19 @@
     --ch-file: #facc15;
     --ch-other: #ff6b81;
 
-    --tile-indigo-bg: rgba(62, 76, 204, 0.2);
-    --tile-indigo-fg: #a9b4ff;
-    --tile-emerald-bg: rgba(20, 120, 90, 0.25);
+    --tile-indigo-fg: #22c3dc;
+    --tile-teal-fg: #22c3dc;
+    --tile-sky-fg: #a9b4ff;
     --tile-emerald-fg: #6be8c8;
-    --tile-sky-bg: rgba(10, 90, 138, 0.25);
-    --tile-sky-fg: #9ed3f5;
-    --tile-orange-bg: rgba(138, 63, 12, 0.25);
-    --tile-orange-fg: #ffc078;
+    --tile-orange-fg: #f5b94a;
+    --tile-rose-fg: #ff6b81;
+    --tile-violet-fg: #c4a7ff;
+    --tile-primary-fg: #22c3dc;
+    --tile-ok-fg: #22c55e;
+    --tile-warn-fg: #f59e0b;
+    --tile-danger-fg: #ef4444;
+    --tile-high-fg: #ea580c;
+    --tile-slate-fg: #8797b2;
     --tile-macos-bg: #374151;
     --code-bg: #020617;
 
@@ -646,14 +662,19 @@
   --ch-file: #facc15;
   --ch-other: #ff6b81;
 
-  --tile-indigo-bg: rgba(62, 76, 204, 0.2);
-  --tile-indigo-fg: #a9b4ff;
-  --tile-emerald-bg: rgba(20, 120, 90, 0.25);
+  --tile-indigo-fg: #22c3dc;
+  --tile-teal-fg: #22c3dc;
+  --tile-sky-fg: #a9b4ff;
   --tile-emerald-fg: #6be8c8;
-  --tile-sky-bg: rgba(10, 90, 138, 0.25);
-  --tile-sky-fg: #9ed3f5;
-  --tile-orange-bg: rgba(138, 63, 12, 0.25);
-  --tile-orange-fg: #ffc078;
+  --tile-orange-fg: #f5b94a;
+  --tile-rose-fg: #ff6b81;
+  --tile-violet-fg: #c4a7ff;
+  --tile-primary-fg: #22c3dc;
+  --tile-ok-fg: #22c55e;
+  --tile-warn-fg: #f59e0b;
+  --tile-danger-fg: #ef4444;
+  --tile-high-fg: #ea580c;
+  --tile-slate-fg: #8797b2;
   --tile-macos-bg: #374151;
   --code-bg: #020617;
 
@@ -788,4 +809,22 @@ tr:hover .row-menu-trigger {
     background-color: var(--shell-canvas);
     color: var(--foreground);
   }
+}
+
+/* The icon tiles' wash: 12 % of each tone's colour (DESIGN mockup .pill > i),
+   resolved per theme because each -fg is set per theme on :root. */
+:root {
+  --tile-indigo-bg: color-mix(in srgb, var(--tile-indigo-fg) 12%, transparent);
+  --tile-teal-bg: color-mix(in srgb, var(--tile-teal-fg) 12%, transparent);
+  --tile-sky-bg: color-mix(in srgb, var(--tile-sky-fg) 12%, transparent);
+  --tile-emerald-bg: color-mix(in srgb, var(--tile-emerald-fg) 12%, transparent);
+  --tile-orange-bg: color-mix(in srgb, var(--tile-orange-fg) 12%, transparent);
+  --tile-rose-bg: color-mix(in srgb, var(--tile-rose-fg) 12%, transparent);
+  --tile-violet-bg: color-mix(in srgb, var(--tile-violet-fg) 12%, transparent);
+  --tile-primary-bg: color-mix(in srgb, var(--tile-primary-fg) 12%, transparent);
+  --tile-ok-bg: color-mix(in srgb, var(--tile-ok-fg) 12%, transparent);
+  --tile-warn-bg: color-mix(in srgb, var(--tile-warn-fg) 12%, transparent);
+  --tile-danger-bg: color-mix(in srgb, var(--tile-danger-fg) 12%, transparent);
+  --tile-high-bg: color-mix(in srgb, var(--tile-high-fg) 12%, transparent);
+  --tile-slate-bg: color-mix(in srgb, var(--tile-slate-fg) 12%, transparent);
 }
