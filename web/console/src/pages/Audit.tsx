@@ -598,7 +598,7 @@ function Actor({ actor }: { actor?: string }) {
 }
 
 const TH =
-  "h-[42px] px-3 text-left align-middle font-sans text-xs font-medium tracking-normal normal-case text-muted-foreground";
+  "h-[42px] px-3 text-left align-middle font-sans text-xs font-medium text-muted-foreground";
 
 type ChainCheck = { verified: boolean; rows_checked: number; detail?: string };
 
@@ -705,7 +705,7 @@ function AuditTable({
               <th
                 scope="colgroup"
                 colSpan={7}
-                className="h-[34px] border-y border-border bg-head px-3 text-left font-sans text-xs font-semibold tracking-normal normal-case text-foreground-secondary"
+                className="h-[34px] border-y border-border bg-head px-3 text-left font-sans text-xs font-semibold text-foreground-secondary"
               >
                 {g.day}
               </th>

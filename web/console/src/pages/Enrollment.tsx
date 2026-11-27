@@ -647,7 +647,7 @@ function TokenList({
           </EmptyState>
         </div>
       ) : (
-        <div className="table-wrap overflow-hidden rounded-lg border border-border bg-card shadow-sm [&_th]:bg-head [&_th]:text-xs [&_th]:font-semibold [&_th]:normal-case [&_th]:tracking-normal [&_th]:text-foreground-secondary">
+        <div className="table-wrap overflow-hidden rounded-lg border border-border bg-card shadow-sm [&_th]:bg-head [&_th]:text-xs [&_th]:font-semibold [&_th]:text-foreground-secondary">
           <table className="table-cards">
             <thead>
               <tr>

@@ -768,7 +768,7 @@ export function Devices({
             </EmptyState>
           ) : (
             <table
-              className="table-cards [&_td]:h-[54px] [&_td]:px-3 [&_td]:py-1.5 [&_th]:h-[42px] [&_th]:bg-head [&_th]:px-3 [&_th]:font-sans [&_th]:text-xs [&_th]:font-medium [&_th]:tracking-normal [&_th]:normal-case [&_th]:text-muted-foreground [&_td:first-child]:pl-4 [&_th:first-child]:pl-4 [&_td:last-child_button]:border-transparent [&_td:last-child_button]:bg-transparent [&_td:last-child_button]:shadow-none"
+              className="table-cards [&_td]:h-[54px] [&_td]:px-3 [&_td]:py-1.5 [&_th]:h-[42px] [&_th]:bg-head [&_th]:px-3 [&_th]:font-sans [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted-foreground [&_td:first-child]:pl-4 [&_th:first-child]:pl-4 [&_td:last-child_button]:border-transparent [&_td:last-child_button]:bg-transparent [&_td:last-child_button]:shadow-none"
               data-compact={allCols ? "false" : "true"}
             >
               <thead>

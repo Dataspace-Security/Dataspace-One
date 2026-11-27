@@ -93,7 +93,7 @@ const DEFAULT_STATUS: MemberStatus[] = ["active", "invited", "expired"];
 /** Table headers in sentence case and the text face (the legacy sheet sets
  *  every <th> in uppercase mono; this page follows the mockup). */
 const SENTENCE_TH =
-  "[&_th]:normal-case [&_th]:font-sans [&_th]:tracking-normal [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted-foreground [&_th_button]:font-medium [&_th_button]:text-muted-foreground [&_th]:whitespace-nowrap";
+ " [&_th]:font-sans [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted-foreground [&_th_button]:font-medium [&_th_button]:text-muted-foreground [&_th]:whitespace-nowrap";
 
 /**
  * Members and roles: who can open this workspace and what each may change.

@@ -529,7 +529,7 @@ const STATE_LABELS: Record<UsageQuota["state"], string> = {
 
 /** The data-table header cell (mockup `.dt-wrap .t th`). */
 const TH =
-  "h-[42px] px-3 text-left font-sans text-xs font-medium tracking-normal whitespace-nowrap text-muted-foreground normal-case";
+  "h-[42px] px-3 text-left font-sans text-xs font-medium whitespace-nowrap text-muted-foreground";
 
 function Quotas({ u }: { u: UsageReport }) {
   return (
