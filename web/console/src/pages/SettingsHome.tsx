@@ -415,7 +415,7 @@ export function SettingsHome({
           <div className="relative">
             <Search
               aria-hidden="true"
-              className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute left-[10px] top-1/2 size-[13px] -translate-y-1/2 text-foreground-secondary"
             />
             <input
               id="settings-search"
@@ -424,13 +424,13 @@ export function SettingsHome({
               placeholder="Find a setting"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="h-8 w-56 rounded-md border border-input bg-card pl-8 pr-3 text-[13px] text-foreground shadow-xs outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 sm:w-[260px]"
+              className="h-[34px] w-56 rounded-[8px] border border-input bg-card pl-[29px] pr-2.5 text-[13px] text-foreground outline-none transition-colors placeholder:text-foreground-secondary focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 sm:w-[260px]"
             />
           </div>
         }
       />
 
-      <div className="mt-4">
+      <div className="mt-[18px]">
         <StatBand cells={cells} loading={statLoading} />
       </div>
 
@@ -518,7 +518,7 @@ function SettingsGroup({
 }) {
   if (tiles.length === 0 && !signOut) return null;
   return (
-    <section className="mt-6" aria-label={heading}>
+    <section className="mt-5 [&+section]:mt-6" aria-label={heading}>
       <h2 className="mb-2.5 text-[13px] font-semibold text-foreground-secondary">
         {heading}
       </h2>
@@ -536,16 +536,16 @@ function SettingsGroup({
             type="button"
             aria-label={`Sign out (${signOut.email})`}
             onClick={signOut.onSignOut}
-            className="flex min-h-[100px] items-start gap-3 rounded-xl border border-border bg-card p-5 text-left shadow-sm transition-all hover:-translate-y-px hover:border-ring/40 focus-visible:outline-2 focus-visible:outline-ring"
+            className="flex min-h-[84px] items-start gap-3 rounded-[12px] border border-border bg-card p-5 text-left shadow-sm transition-all hover:-translate-y-px hover:border-ring/40 focus-visible:outline-2 focus-visible:outline-ring"
           >
             <SettingsTile tone="orange">
               <LogOut size={20} />
             </SettingsTile>
             <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold text-foreground">
+              <span className="block text-sm leading-[21px] font-semibold text-foreground">
                 Sign out
               </span>
-              <span className="block truncate text-[13px] text-muted-foreground">
+              <span className="block truncate text-[13px] leading-[1.5] text-foreground-secondary">
                 {signOut.email}
               </span>
             </span>
@@ -595,7 +595,7 @@ function SettingTile({
   onOpenSheet: (k: "domains" | "outlook" | "privacy") => void;
 }) {
   const Icon = tile.icon;
-  const cls = `group flex min-h-[100px] items-start gap-3 rounded-xl border p-5 text-left shadow-sm transition-all focus-visible:outline-2 focus-visible:outline-ring ${
+  const cls = `group flex min-h-[84px] items-start gap-3 rounded-[12px] border p-5 text-left shadow-sm transition-all focus-visible:outline-2 focus-visible:outline-ring ${
     tile.lockedText
       ? "border-dashed border-border bg-muted/40 opacity-70"
       : "border-border bg-card hover:-translate-y-px hover:border-ring/40"
@@ -608,18 +608,18 @@ function SettingTile({
       </SettingsTile>
       <span className="min-w-0 flex-1">
         <span
-          className={`block text-sm font-semibold ${
+          className={`block text-sm leading-[21px] font-semibold ${
             tile.lockedText ? "text-muted-foreground" : "text-foreground"
           }`}
         >
           {tile.title}
         </span>
-        <span className="mt-0.5 block text-[13px] leading-[1.5] text-muted-foreground">
+        <span className="block text-[13px] leading-[1.5] text-foreground-secondary">
           {tile.description}
         </span>
         {tile.chip ? (
           tile.chip.tone === "neutral" ? (
-            <span className="mt-1.5 inline-flex h-[18px] items-center rounded-[5px] border border-border bg-card px-1.5 text-[12px] font-medium text-foreground-secondary">
+            <span className="mt-1.5 inline-flex h-[18px] items-center rounded-[6px] border border-[rgba(71,85,105,0.22)] bg-[#f1f5f9] px-2 text-[12px] font-medium text-[#475569] dark:border-[rgba(180,194,216,0.22)] dark:bg-[rgba(148,170,210,0.12)] dark:text-[#b4c2d8]">
               {tile.chip.text}
             </span>
           ) : (
@@ -657,7 +657,7 @@ function SettingTile({
       {tile.lockedText ? null : (
         <ChevronRight
           aria-hidden="true"
-          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+          className="size-3.5 shrink-0 text-muted-foreground"
         />
       )}
     </>
