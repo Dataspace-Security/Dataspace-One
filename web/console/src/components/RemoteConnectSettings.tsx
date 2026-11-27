@@ -14,7 +14,7 @@ import { absoluteTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { LoadError, Notice, Switch } from "./ui";
 import { MonitorSmartphone } from "lucide-react";
-import { SettingsTile } from "./SettingsTile";
+import { ToneTile } from "./SettingsTile";
 import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
 import {
   Tooltip,
@@ -105,12 +105,12 @@ export function RemoteConnectSettings({
       className="rounded-xl border border-border bg-card shadow-sm"
     >
       <div className="flex items-start gap-4 px-5 py-4">
-      <SettingsTile tone="sky">
+      <ToneTile tone="primary">
         <MonitorSmartphone />
-      </SettingsTile>
+      </ToneTile>
       <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-sm font-semibold text-foreground">Remote connect</h2>
+        <h2 className="text-sm leading-[21px] font-semibold text-foreground">Remote connect</h2>
         {state ? (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -127,7 +127,7 @@ export function RemoteConnectSettings({
           </Tooltip>
         ) : null}
       </div>
-      <p className="mt-1 text-[13px] leading-[1.55] text-foreground-secondary">
+      <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
         Lets a technician see a device's screen to help its user — only after
         that person sees who is asking and why, and says yes. No answer in a
         minute means no. Control of the mouse and keyboard is a second question

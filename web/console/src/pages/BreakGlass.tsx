@@ -29,6 +29,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusChip } from "@/components/ui/status-chip";
 import { IconTile } from "@/components/ui/icon-tile";
+import { ToneTile, type ToneTileTone } from "../components/SettingsTile";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { DataTable } from "../components/DataTable";
@@ -541,7 +542,7 @@ export function BreakGlass({
           </p>
           <ul className="m-0 mt-3 flex list-none flex-col divide-y divide-border p-0">
             <SessionRow
-              tone="orange"
+              tone="warn"
               icon={<Gavel aria-hidden="true" />}
               title="You act with admin permissions"
               text="The holder gets the admin permission set until the time runs out or it is ended. It can't extend itself, and it can't grant the elevation to anyone else."
@@ -553,13 +554,13 @@ export function BreakGlass({
               text="The start and the end are break_glass rows in the Audit log, with your reason; every change made with the elevation carries the grant."
             />
             <SessionRow
-              tone="emerald"
+              tone="primary"
               icon={<BellRing aria-hidden="true" />}
               title="Everyone is told"
               text="Every owner is told when it starts and when it ends, and can end it early from this page."
             />
             <SessionRow
-              tone="sky"
+              tone="ok"
               icon={<Clock3 aria-hidden="true" />}
               title="It ends on time"
               text="After the time you picked (at most two hours, or the workspace's shorter limit). It can't be extended; start a new session with a new reason."
@@ -817,19 +818,16 @@ function SessionRow({
   title,
   text,
 }: {
-  tone: "orange" | "indigo" | "emerald" | "sky";
+  tone: ToneTileTone;
   icon: React.ReactNode;
   title: string;
   text: string;
 }) {
   return (
     <li className="flex items-start gap-3 py-3 first:pt-1">
-      <IconTile
-        className="size-8 rounded-[9px] [&_svg]:size-[17px]"
-        tone={tone === "orange" ? "orange" : tone === "emerald" ? "emerald" : tone === "sky" ? "sky" : "indigo"}
-      >
+      <ToneTile tone={tone} size="sm">
         {icon}
-      </IconTile>
+      </ToneTile>
       <div className="min-w-0">
         <div className="text-[13.5px] leading-[1.5] font-semibold">{title}</div>
         <div className="text-[13px] leading-[1.5] text-foreground-secondary">{text}</div>
