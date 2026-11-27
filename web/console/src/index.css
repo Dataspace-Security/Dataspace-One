@@ -377,6 +377,23 @@
   --sidebar-accent-foreground: #04505d;
   --sidebar-border: #cbe2e8;
   --sidebar-ring: #0fa9c2;
+
+  /* The inset-shell canvas: the body is the sidebar colour, so the panel's
+     8 px gutter reads as air around it (DESIGN-SYSTEM §7). */
+  --shell-canvas: var(--sidebar);
+  /* The active nav item's ring (DESIGN-SYSTEM §7): a teal inset halo. */
+  --sidebar-active-ring: rgba(34, 195, 220, 0.55);
+  /* The page glow, over the panel's --background (DESIGN-SYSTEM §2). */
+  --shell-glow: radial-gradient(
+      1200px 420px at 72% -140px,
+      rgba(34, 195, 220, 0.11),
+      transparent 70%
+    ),
+    radial-gradient(
+      900px 360px at 0% -160px,
+      rgba(169, 180, 255, 0.07),
+      transparent 70%
+    );
 }
 
 /* Dark: OS default when the app has not forced light. */
@@ -506,6 +523,29 @@
     --ramp-2: #4338ca;
     --ramp-3: #a9b4ff;
     --ramp-4: #c3caff;
+
+    /* The inset-shell sidebar (DESIGN-SYSTEM §7), dark under the OS scheme. */
+    --sidebar: #080d1a;
+    --sidebar-foreground: #f2f6fc;
+    --sidebar-primary: #22c3dc;
+    --sidebar-primary-foreground: #04141a;
+    --sidebar-accent: rgba(34, 195, 220, 0.24);
+    --sidebar-accent-foreground: #9eeaf7;
+    --sidebar-border: rgba(148, 170, 210, 0.18);
+    --sidebar-ring: #5fdcf0;
+    --shell-canvas: var(--sidebar);
+    --sidebar-active-ring: rgba(127, 208, 221, 0.45);
+    /* The page glow, quiet in the dark canvas (DESIGN-SYSTEM §2). */
+    --shell-glow: radial-gradient(
+        1200px 420px at 72% -140px,
+        rgba(34, 195, 220, 0.07),
+        transparent 70%
+      ),
+      radial-gradient(
+        900px 360px at 0% -160px,
+        rgba(169, 180, 255, 0.05),
+        transparent 70%
+      );
   }
 }
 
@@ -635,37 +675,8 @@
   --ramp-2: #4338ca;
   --ramp-3: #a9b4ff;
   --ramp-4: #c3caff;
-}
 
-/* Base element styling so un-styled tags still look right. The canvas is
- * the sidebar colour in the inset shell (S1 owns the .shell geometry). */
-@layer base {
-  * {
-    border-color: var(--border);
-  }
-  body {
-    background-color: var(--background);
-    color: var(--foreground);
-    /* The page glow: a quiet teal + indigo wash at the top of the panel
-       (DESIGN-SYSTEM §2 "Page glow"). S1 moves it onto the panel element;
-       on the body it is the no-JS / pre-shell fallback. */
-    background-image: radial-gradient(
-        1200px 420px at 72% -140px,
-        rgba(34, 195, 220, 0.11),
-        transparent 70%
-      ),
-      radial-gradient(
-        900px 360px at 0% -160px,
-        rgba(169, 180, 255, 0.07),
-        transparent 70%
-      );
-    background-attachment: fixed;
-  }
-}
-/*
- ---break---
- */
-.dark {
+  /* The inset-shell sidebar (DESIGN-SYSTEM §7), dark under the toggle. */
   --sidebar: #080d1a;
   --sidebar-foreground: #f2f6fc;
   --sidebar-primary: #22c3dc;
@@ -674,4 +685,30 @@
   --sidebar-accent-foreground: #9eeaf7;
   --sidebar-border: rgba(148, 170, 210, 0.18);
   --sidebar-ring: #5fdcf0;
+  --shell-canvas: var(--sidebar);
+  --sidebar-active-ring: rgba(127, 208, 221, 0.45);
+  /* The page glow, quiet in the dark canvas (DESIGN-SYSTEM §2). */
+  --shell-glow: radial-gradient(
+      1200px 420px at 72% -140px,
+      rgba(34, 195, 220, 0.07),
+      transparent 70%
+    ),
+    radial-gradient(
+      900px 360px at 0% -160px,
+      rgba(169, 180, 255, 0.05),
+      transparent 70%
+    );
+}
+
+/* Base element styling so un-styled tags still look right. In the inset
+ * shell the body is the canvas: the sidebar colour (S1 owns the .shell
+ * geometry and the panel's own --background + page glow). */
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background-color: var(--shell-canvas);
+    color: var(--foreground);
+  }
 }
