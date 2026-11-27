@@ -1270,7 +1270,7 @@ function RequestSheet({
                 </div>
                 <SheetTitle className="rq-sheet-title">
                   {request.actor_user
-                    ? `${request.actor_user} wants to ${request.message}`
+                    ? `${request.actor_user} asked to go ahead: ${request.message}`
                     : request.message}
                 </SheetTitle>
                 <div className="rq-sheet-badges">

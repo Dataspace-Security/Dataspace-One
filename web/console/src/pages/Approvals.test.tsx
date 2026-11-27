@@ -359,4 +359,22 @@ describe("Exception requests parity", () => {
     expect(line.textContent).toContain("Denied by lead@alpha.example");
     expect(line.textContent).toContain("Use the managed drive instead");
   });
+
+  it("titles the request sheet as a sentence that reads with any message", async () => {
+    vi.mocked(api.decidedApprovals).mockResolvedValue([
+      { ...decidedRow(0), actor_user: "sanjay", message: "Syncing branch-ledger.xlsx to Dropbox" },
+    ]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const row = await screen.findByTestId("decided-row");
+    fireEvent.click(row.querySelector("td")!);
+    expect(
+      await screen.findByRole("heading", {
+        name: "sanjay asked to go ahead: Syncing branch-ledger.xlsx to Dropbox",
+      }),
+    ).toBeTruthy();
+  });
 });
