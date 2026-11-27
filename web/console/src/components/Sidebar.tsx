@@ -53,6 +53,7 @@ import { useShellRail } from "../store/shellRail";
 import { useAsync } from "../lib/useAsync";
 import { unreadCount } from "../lib/status";
 import { fleetFigures } from "../lib/home";
+import { openCount } from "../lib/overview";
 import { onNavCountsChanged } from "../lib/navCounts";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -379,7 +380,9 @@ function useNavCounts(
     };
     api
       .summary()
-      .then((s) => set({ incidents: s.incidents_open }))
+      // "Open" as Overview and the Incidents band count it: new plus
+      // investigating (lib/overview openCount), not new alone.
+      .then((s) => set({ incidents: openCount(s) }))
       .catch(() => {});
     if (canDecide) {
       api
