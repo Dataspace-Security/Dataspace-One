@@ -129,6 +129,9 @@ export interface DataTableProps<T extends object> {
   /** The "Rows per page" options. */
   pageSizes?: number[];
   defaultPageSize?: number;
+  /** false: show every row with no pager, for lists that always showed
+   *  every row before the revamp (functional parity). Default true. */
+  paginate?: boolean;
   /** Six skeleton rows while the block loads. */
   loading?: boolean;
   /** "Couldn't load {error}" with a sky Retry. */
@@ -160,6 +163,7 @@ export function DataTable<T extends object>({
   renderRowCard,
   pageSizes = [10, 25, 50],
   defaultPageSize = 10,
+  paginate = true,
   loading = false,
   error,
   onRetry,
@@ -244,8 +248,10 @@ export function DataTable<T extends object>({
     getRowId: getRowId ? (r) => getRowId(r as unknown as T) : undefined,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    state: { sorting, columnVisibility, rowSelection, pagination },
+    ...(paginate ? { getPaginationRowModel: getPaginationRowModel() } : {}),
+    state: paginate
+      ? { sorting, columnVisibility, rowSelection, pagination }
+      : { sorting, columnVisibility, rowSelection },
     onSortingChange: setSorting,
     onColumnVisibilityChange: setColumnVisibility,
     onRowSelectionChange: setRowSelection,
@@ -494,7 +500,7 @@ export function DataTable<T extends object>({
           ) : null}
           {/* The desktop footer: the select + "n / m". Below 768 the
               paging collapses to "‹ Page n of m ›" (RESPONSIVE §4). */}
-          {phone ? (
+          {!paginate ? null : phone ? (
             <Pager table={table} mobile />
           ) : (
             <span className="ml-auto flex items-center gap-2">
