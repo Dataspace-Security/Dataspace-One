@@ -66,6 +66,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { IconTile } from "@/components/ui/icon-tile";
 import { StatusChip } from "@/components/ui/status-chip";
 import {
@@ -650,39 +651,34 @@ export function Scripts({
               rowActions={(row) => {
                 const { script } = row as unknown as LibraryRow;
                 const modes = modesFor(script.kind);
+                // Menu items, not buttons: DataTable's ⋯ is a Radix menu,
+                // so only menu items take the arrow keys and Enter.
                 return (
-                  <div className="flex w-40 flex-col gap-1 p-1">
+                  <>
                     {canRun &&
                       modes.map((m) => (
-                        <Button
+                        <DropdownMenuItem
                           key={m}
-                          variant="ghost"
-                          size="xs"
-                          intent="remote"
-                          className="justify-start"
                           disabled={Boolean(blocked)}
                           title={blocked}
-                          onClick={() => openRun(script, m)}
+                          onSelect={() => openRun(script, m)}
                         >
                           {m === "dry_run" ? "Dry run" : "Run"}
-                        </Button>
+                        </DropdownMenuItem>
                       ))}
                     {canWrite && (
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        className="justify-start"
-                        onClick={() => openEditor(script.kind, script)}
+                      <DropdownMenuItem
+                        onSelect={() => openEditor(script.kind, script)}
                       >
                         Edit
-                      </Button>
+                      </DropdownMenuItem>
                     )}
                     {canWrite && (
                       <ConfirmArchive
                         onConfirm={() => void archive(script)}
                       />
                     )}
-                  </div>
+                  </>
                 );
               }}
               // A filter that matches nothing is not an empty library.
@@ -780,30 +776,31 @@ export function Scripts({
   );
 }
 
-/* The two-stage archive button, the behavioural control the page keeps:
-   arm on the first click, blur or Escape disarms, the second click acts. */
+/* The two-stage archive item, the behavioural control the page keeps:
+   the first pick arms it and keeps the menu open, moving off it (focus
+   leaves) disarms, Escape closes the menu, and the second pick acts. */
 function ConfirmArchive({ onConfirm }: { onConfirm: () => void }) {
   const [armed, setArmed] = useState(false);
   return (
-    <Button
-      variant={armed ? "destructive" : "ghost"}
-      size="xs"
-      intent={armed ? "danger" : undefined}
-      className="justify-start"
-      title={armed ? "Click again to confirm. This cannot be undone." : undefined}
-      onClick={() => {
+    <DropdownMenuItem
+      variant="destructive"
+      className={armed ? "font-semibold" : undefined}
+      title={
+        armed ? "Choose again to confirm. This cannot be undone." : undefined
+      }
+      onSelect={(e) => {
         if (armed) {
           setArmed(false);
           onConfirm();
-        } else setArmed(true);
+        } else {
+          e.preventDefault();
+          setArmed(true);
+        }
       }}
       onBlur={() => setArmed(false)}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") setArmed(false);
-      }}
     >
       {armed ? "Confirm archive" : "Archive"}
-    </Button>
+    </DropdownMenuItem>
   );
 }
 
