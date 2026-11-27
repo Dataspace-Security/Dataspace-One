@@ -1,33 +1,74 @@
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ChevronRight,
-  Lock,
+  Crown,
+  Gavel,
+  KeyRound,
   LogOut,
+  Mail,
+  Search,
   UserCircle,
+  Lock,
   Building2,
 } from "lucide-react";
-import type { SessionInfo } from "../lib/api";
+import { api, type SessionInfo } from "../lib/api";
+import { planName } from "../lib/billing";
+import { mailAddinApi } from "../lib/mailAddin";
+import { supportAccessApi, supportStatus } from "../lib/supportAccess";
+import { identityApi } from "../lib/identity";
 import {
-  SETTINGS_GROUPS,
   groupsFor,
   itemState,
   type NavContext,
   type NavItem,
 } from "../lib/nav";
-import { PageHead } from "../components/ui";
+import { useAsync } from "../lib/useAsync";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
+import { EmptyState } from "../components/EmptyState";
+import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
+import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from "@/components/ui/sheet";
 import { CorporateDomainsCard } from "../components/CorporateDomains";
 import { OutlookAddinCard } from "../components/OutlookAddinCard";
 import { PrivacyCard } from "../components/PrivacyCard";
 
 /**
- * Settings, as one page: every setting under its heading (Members & roles,
- * Sign-in & SSO, Directory, Integrations, Change approvals & break-glass, API
- * & developers, Billing & usage), one click from here and two from anywhere.
+ * Settings, as one page: every setting under its heading, one click from
+ * here and two from anywhere.
  *
  * What a role is not listed is not shown; what the plan does not include is
- * shown greyed with the plan that does. Sign out is here too, because a
- * phone's top bar has no room for it.
+ * shown greyed with the plan that has it. Sign out stays here because a
+ * phone's top bar has no room for it. The stat band reads four live facts
+ * (plan, sign-in, add-in, legal hold) from the server; a fact the caller's
+ * role cannot read is omitted, and a failed read degrades its column to "—"
+ * with the reason while the tiles keep working.
  */
+
+type SettingsRole = SessionInfo["role"];
+
+/** One tile: a link to a route, or a right-hand sheet holding an inline card. */
+interface TileDef {
+  key: string;
+  title: string;
+  description: string;
+  to?: string;
+  sheet?: "domains" | "outlook" | "privacy";
+  icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
+  tone?: IconTileTone;
+  /** Locked tiles carry the plan that includes them. */
+  lockedText?: string;
+  /** A chip reflecting a live fact, only once its source has loaded. */
+  chip?: { tone: StatusTone; text: string };
+}
+
 export function SettingsHome({
   session,
   nav,
@@ -37,134 +78,581 @@ export function SettingsHome({
   nav: NavContext;
   onSignOut: () => void;
 }) {
-  const settings = groupsFor(session.role).find((s) => s.id === "settings");
-  const items = (settings?.items ?? []).filter(
-    (it) => itemState(it, nav) !== "hidden",
+  const role = session.role as SettingsRole;
+  const isOwner = role === "owner";
+  const canEdit = role === "owner" || role === "admin";
+
+  // The four stat-band facts, each read fault-tolerantly so one failure
+  // degrades its own column and never blanks the page or the tiles below.
+  const plan = useAsync(() => api.billing().catch(() => undefined), []);
+  // /api/v1/security/identity admits owners and admins only, so the SSO tile
+  // is offered to no one but them.
+  const sso = useAsync(
+    () =>
+      canEdit
+        ? identityApi.securityIdentity().catch(() => undefined)
+        : Promise.resolve(undefined),
+    [canEdit],
   );
-  const groups = SETTINGS_GROUPS.map((g) => ({
-    heading: g,
-    items: items.filter((it) => it.group === g),
-  })).filter((g) => g.items.length > 0);
-  const isOwner = session.role === "owner";
+  const addin = useAsync(() => mailAddinApi.get().catch(() => undefined), []);
+  const hold = useAsync(() => api.legalHold().catch(() => undefined), []);
+  const support = useAsync(
+    () => supportAccessApi.get().catch(() => undefined),
+    [],
+  );
+
+  // The nav's own matrix (roles + plan gates), re-grouped for the page; the
+  // sidebar and the section tabs keep their own grouping.
+  const byTo = useMemo(() => {
+    const settings = groupsFor(role).find((s) => s.id === "settings");
+    const all = (settings?.items ?? []).filter(
+      (it) => itemState(it, nav) !== "hidden",
+    );
+    return new Map(all.map((it) => [it.to, it]));
+  }, [role, nav]);
+
+  const visible = (to: string): NavItem | undefined => {
+    const it = byTo.get(to);
+    return it && itemState(it, nav) !== "hidden" ? it : undefined;
+  };
+
+  const linkTile = (
+    to: string,
+    title: string,
+    description: string,
+    tone: IconTileTone,
+  ): TileDef | null => {
+    const it = visible(to);
+    if (!it) return null;
+    const st = itemState(it, nav);
+    return {
+      key: to,
+      title,
+      description,
+      to: st === "locked" ? undefined : it.to,
+      icon: it.icon,
+      tone,
+      lockedText: st === "locked" ? it.locked : undefined,
+    };
+  };
+
+  const addinView = addin.data;
+  const supportState = support.data;
+  const holdData = hold.data;
+
+  const groups = useMemo(() => {
+    return [
+      {
+        heading: "Organisation",
+        tiles: [
+          {
+            key: "workspaces",
+            title: "Workspaces",
+            description: "Switch to, or create, another workspace",
+            to: "/workspaces",
+            icon: Building2,
+            tone: "indigo",
+          },
+          {
+            key: "domains-sheet",
+            title: "Email domains",
+            description: "Which accounts count as corporate",
+            sheet: "domains" as const,
+            icon: Mail,
+            tone: "sky" as const,
+          },
+          linkTile("/billing", "Billing & plan", "Plan, invoices and payment method", "emerald"),
+          linkTile("/usage", "Usage", "Devices, events and quotas against your limits", "indigo"),
+        ].filter((t): t is TileDef => !!t),
+      },
+      {
+        heading: "Sign-in & security",
+        tiles: [
+          linkTile("/settings/sign-in", "Sign-in & SSO", "Identity provider, require SSO, two-step", "indigo"),
+          linkTile("/settings/security", "Security controls", "Tamper protection, uninstall codes, risky capabilities", "orange"),
+          linkTile("/break-glass", "Break-glass", "Time-boxed emergency access", "orange"),
+          visible("/settings/sign-in")
+            ? {
+                key: "vendor-support",
+                title: "Vendor support access",
+                description: "Off until you grant it",
+                to: "/settings/sign-in",
+                icon: KeyRound,
+                tone: "sky" as const,
+                chip: supportState === undefined
+                  ? undefined
+                  : supportState.active
+                    ? ({ tone: "success", text: supportStatus(supportState) } as const)
+                    : ({ tone: "neutral", text: "Off" } as const),
+              }
+            : null,
+        ].filter((t): t is TileDef => !!t),
+      },
+      {
+        heading: "People",
+        tiles: [
+          linkTile("/members", "Members", "Who can sign in and what they may do", "indigo"),
+          linkTile("/roles", "Roles", "Built-in and custom roles", "indigo"),
+          linkTile("/scim-groups", "Directory (SCIM)", "Users and groups from your directory", "emerald"),
+          linkTile("/change-approvals", "Change approvals", "A second pair of eyes on risky changes", "orange"),
+        ].filter((t): t is TileDef => !!t),
+      },
+      {
+        heading: "Integrations",
+        tiles: [
+          linkTile("/siem", "SIEM", "Splunk, Sentinel or syslog", "sky"),
+          linkTile("/ticketing", "Ticketing", "ServiceNow, Jira or a webhook", "indigo"),
+          linkTile("/playbooks", "Playbooks", "When an incident matches: notify, ticket, tag", "orange"),
+          linkTile("/notifications", "Notifications", "Email, Slack, Teams and PagerDuty", "emerald"),
+          {
+            key: "outlook-sheet",
+            title: "Outlook add-in",
+            description: "Check mail as it is sent",
+            sheet: "outlook" as const,
+            icon: Mail,
+            tone: "indigo" as const,
+            chip:
+              addinView === undefined
+                ? undefined
+                : addinView.token
+                  ? { tone: "success", text: "Token issued" }
+                  : { tone: "neutral", text: "Token not issued" },
+          },
+          linkTile("/developers", "API & developers", "API keys and webhooks", "indigo"),
+        ].filter((t): t is TileDef => !!t),
+      },
+      {
+        heading: "Data & privacy",
+        tiles: [
+          linkTile("/settings/retention", "Data retention", "How long each kind of data is kept", "emerald"),
+          {
+            key: "legal-hold",
+            title: "Legal hold",
+            description: "Freeze deletion during a legal matter",
+            to: "/settings/retention#legal-hold",
+            icon: Gavel,
+            tone: "orange",
+            chip:
+              holdData === undefined
+                ? undefined
+                : holdData
+                  ? { tone: "danger", text: "On" }
+                  : { tone: "neutral", text: "Off" },
+          },
+          {
+            key: "privacy-sheet",
+            title: "Employee privacy",
+            description: "Pseudonyms until a case is opened",
+            sheet: "privacy" as const,
+            icon: KeyRound,
+            tone: "indigo",
+          },
+          linkTile("/settings/employee-notice", "Employee notice", "What employees are told on their device", "sky"),
+        ].filter((t): t is TileDef => !!t),
+      },
+    ];
+  }, [byTo, nav, addinView, supportState, holdData]);
+
+  // The "You" group, which the mockup omits but must stay (it is also where
+  // sign-out lives on phones).
+  const youTiles: TileDef[] = [
+    {
+      key: "my-activity",
+      title: "My activity",
+      description: "What this console recorded about your own actions",
+      to: "/my-activity",
+      icon: UserCircle,
+      tone: "indigo",
+    },
+    {
+      key: "workspaces",
+      title: "Workspaces",
+      description: "Switch to, or create, another workspace",
+      to: "/workspaces",
+      icon: Building2,
+      tone: "indigo",
+    },
+  ];
+
+  const [query, setQuery] = useState("");
+  const [sheet, setSheet] = useState<"domains" | "outlook" | "privacy" | undefined>();
+
+  // "Find a setting": `/` reaches the field (as on the mockup); it filters the
+  // tiles and hides empty groups, nothing else.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/") return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable))
+        return;
+      e.preventDefault();
+      document.querySelector<HTMLInputElement>("#settings-search")?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  const q = query.trim().toLowerCase();
+  const match = (t: TileDef) =>
+    !q ||
+    t.title.toLowerCase().includes(q) ||
+    t.description.toLowerCase().includes(q);
+
+  const shown = groups
+    .map((g) => ({ ...g, tiles: g.tiles.filter(match) }))
+    .filter((g) => g.tiles.length > 0);
+  const shownYou = youTiles.filter(match);
+  const nothing = shown.length === 0 && shownYou.length === 0;
+
+  const cells: StatCell[] = [];
+  if (role !== "analyst") {
+    cells.push({
+      key: "plan",
+      icon: <Crown size={20} />,
+      tileTone: "indigo",
+      valueLabel: plan.data ? planName(plan.data.plan, plan.data.plans) : "—",
+      label: plan.data
+        ? `plan · ${plan.data.seats.used} of ${plan.data.seats.limit} devices`
+        : "plan",
+      hint: plan.data
+        ? `Your plan is ${planName(plan.data.plan, plan.data.plans)}, with ${plan.data.seats.used} of ${plan.data.seats.limit} device seats in use.`
+        : "Couldn't load plan and seats from the billing read.",
+      countUp: false,
+    });
+  }
+  if (canEdit) {
+    cells.push({
+      key: "sso",
+      icon: <KeyRound size={20} />,
+      tileTone: sso.data && sso.data.sso_required ? "emerald" : "orange",
+      valueLabel: sso.data ? "SSO" : "—",
+      label: sso.data
+        ? sso.data.sso_required
+          ? "required"
+          : "not required yet"
+        : "sign-in SSO",
+      hint: sso.data
+        ? sso.data.sso_required
+          ? "Members must sign in through the identity provider; the emailed code is refused for them."
+          : "Members can still sign in with a code emailed to them; turning this on refuses the emailed code."
+        : "Couldn't load sign-in settings on this deployment.",
+      countUp: false,
+    });
+  }
+  cells.push({
+    key: "outlook",
+    icon: <Mail size={20} />,
+    tileTone: addin.data?.token ? "emerald" : "orange",
+    valueLabel: addin.data ? "Outlook" : "—",
+    label: addin.data
+      ? addin.data.token
+        ? "add-in token issued"
+        : "add-in token not issued"
+      : "outlook add-in",
+    hint: addin.data
+      ? addin.data.token
+        ? "The add-in token is issued; deploy the manifest through Microsoft 365 to check mail on send."
+        : "No add-in token is issued, so Outlook sends without checking it against the email policies."
+      : "Couldn't load the Outlook add-in state.",
+    countUp: false,
+  });
+  cells.push({
+    key: "hold",
+    icon: <Gavel size={20} />,
+    tileTone: hold.data ? "orange" : "indigo",
+    valueLabel: hold.data ? "On" : "Off",
+    label: hold.data
+      ? `on since ${new Date(hold.data.held_at).toLocaleDateString()}`
+      : "legal hold",
+    hint: hold.data
+      ? "Deletion is frozen for this workspace until an owner releases the hold; the start is in the audit log."
+      : "No legal hold: retention and data requests run normally.",
+    countUp: false,
+  });
+  const statLoading =
+    (role !== "analyst" && plan.loading && !plan.data) ||
+    (canEdit && sso.loading && !sso.data) ||
+    (addin.loading && !addin.data) ||
+    (hold.loading && !hold.data);
 
   return (
-    <>
-      <PageHead
+    <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6">
+      <PageHeader
         title="Settings"
-        subtitle="Everything about the workspace itself: who can sign in, what it connects to, and how changes are checked."
+        description="Your workspace: who can sign in, what it connects to, and how changes are checked."
+        actions={
+          <div className="relative">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <input
+              id="settings-search"
+              type="search"
+              aria-label="Find a setting"
+              placeholder="Find a setting"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="h-9 w-56 rounded-md border border-input bg-card pl-8 pr-3 text-sm text-foreground shadow-xs outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 sm:w-64"
+            />
+          </div>
+        }
       />
-      <div className="settings-grid">
-        {groups.map((g) => (
-          <section key={g.heading} className="card settings-group">
-            <h2 className="card-title">{g.heading}</h2>
-            <ul className="settings-links">
-              {g.items.map((it) => (
-                <SettingLink
-                  key={it.to}
-                  item={it}
-                  locked={itemState(it, nav) === "locked"}
-                  isOwner={isOwner}
-                />
-              ))}
-            </ul>
-          </section>
-        ))}
 
-        <CorporateDomainsCard
-          canEdit={session.role === "owner" || session.role === "admin"}
-        />
-
-        <OutlookAddinCard
-          canEdit={session.role === "owner" || session.role === "admin"}
-        />
-
-        <PrivacyCard role={session.role} />
-
-        <section className="card settings-group">
-          <h2 className="card-title">You</h2>
-          <ul className="settings-links">
-            <li>
-              <Link className="settings-link" to="/my-activity">
-                <UserCircle size={16} strokeWidth={2} aria-hidden="true" />
-                <span className="settings-link-text">
-                  <strong>My activity</strong>
-                  <span className="muted">
-                    What this console recorded about your own actions.
-                  </span>
-                </span>
-                <ChevronRight size={14} aria-hidden="true" />
-              </Link>
-            </li>
-            <li>
-              <Link className="settings-link" to="/workspaces">
-                <Building2 size={16} strokeWidth={2} aria-hidden="true" />
-                <span className="settings-link-text">
-                  <strong>Workspaces</strong>
-                  <span className="muted">
-                    Switch to, or create, another workspace.
-                  </span>
-                </span>
-                <ChevronRight size={14} aria-hidden="true" />
-              </Link>
-            </li>
-            <li>
-              <button
-                type="button"
-                className="settings-link"
-                onClick={onSignOut}
-              >
-                <LogOut size={16} strokeWidth={2} aria-hidden="true" />
-                <span className="settings-link-text">
-                  <strong>Sign out</strong>
-                  <span className="muted">{session.email}</span>
-                </span>
-              </button>
-            </li>
-          </ul>
-        </section>
+      <div className="mt-4">
+        <StatBand cells={cells} loading={statLoading} />
       </div>
+
+      {nothing ? (
+        <div className="mt-6">
+          <EmptyState
+            title={`No setting matches “${query.trim()}”.`}
+            hint="Try ⌘K to search devices and incidents too."
+          />
+        </div>
+      ) : (
+        <>
+          {shown.map((g) => (
+            <SettingsGroup
+              key={g.heading}
+              heading={g.heading}
+              tiles={g.tiles}
+              isOwner={isOwner}
+              onOpenSheet={setSheet}
+            />
+          ))}
+          <SettingsGroup
+            heading="You"
+            tiles={shownYou}
+            isOwner={isOwner}
+            onOpenSheet={setSheet}
+            signOut={q ? undefined : { email: session.email, onSignOut }}
+          />
+        </>
+      )}
+
+      <Sheet
+        open={sheet !== undefined}
+        onOpenChange={(o) => {
+          if (!o) setSheet(undefined);
+        }}
+      >
+        <SheetContent className="flex w-[440px] flex-col gap-0 overflow-y-auto p-0 sm:max-w-[440px]">
+          {sheet === "domains" ? (
+            <SheetShell
+              tone="sky"
+              icon={<Mail size={20} />}
+              title="Email domains"
+              subtitle="Which accounts count as corporate, for the personal-or-corporate rules."
+            >
+              <CorporateDomainsCard canEdit={canEdit} />
+            </SheetShell>
+          ) : sheet === "outlook" ? (
+            <SheetShell
+              tone="indigo"
+              icon={<Mail size={20} />}
+              title="Outlook add-in"
+              subtitle="Check mail against the email policies as it is sent."
+            >
+              <OutlookAddinCard canEdit={canEdit} />
+            </SheetShell>
+          ) : sheet === "privacy" ? (
+            <SheetShell
+              tone="indigo"
+              icon={<KeyRound size={20} />}
+              title="Employee privacy"
+              subtitle="How much of a person the console shows, and what a block or warn message tells the person."
+            >
+              <PrivacyCard role={role} />
+            </SheetShell>
+          ) : null}
+        </SheetContent>
+      </Sheet>
+    </div>
+  );
+}
+
+function SettingsGroup({
+  heading,
+  tiles,
+  isOwner,
+  onOpenSheet,
+  signOut,
+}: {
+  heading: string;
+  tiles: TileDef[];
+  isOwner: boolean;
+  onOpenSheet: (k: "domains" | "outlook" | "privacy") => void;
+  signOut?: { email: string; onSignOut: () => void };
+}) {
+  if (tiles.length === 0 && !signOut) return null;
+  return (
+    <section className="mt-6" aria-label={heading}>
+      <h2 className="mb-2.5 text-[13px] font-semibold text-foreground-secondary">
+        {heading}
+      </h2>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {tiles.map((t) => (
+          <SettingTile
+            key={t.key}
+            tile={t}
+            isOwner={isOwner}
+            onOpenSheet={onOpenSheet}
+          />
+        ))}
+        {signOut ? (
+          <button
+            type="button"
+            aria-label={`Sign out (${signOut.email})`}
+            onClick={signOut.onSignOut}
+            className="flex min-h-[84px] items-start gap-3 rounded-xl border border-border bg-card p-4 text-left shadow-sm transition-all hover:-translate-y-px hover:border-ring/40 focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <IconTile tone="orange">
+              <LogOut size={20} />
+            </IconTile>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-foreground">
+                Sign out
+              </span>
+              <span className="block truncate text-[13px] text-muted-foreground">
+                {signOut.email}
+              </span>
+            </span>
+          </button>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function SheetShell({
+  tone,
+  icon,
+  title,
+  subtitle,
+  children,
+}: {
+  tone: IconTileTone;
+  icon: React.ReactNode;
+  title: string;
+  subtitle: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <>
+      <SheetHeader className="border-b border-border px-5 py-4">
+        <SheetTitle>
+          <div className="flex items-center gap-2">
+            <IconTile tone={tone}>{icon}</IconTile>
+            {title}
+          </div>
+        </SheetTitle>
+        <SheetDescription>{subtitle}</SheetDescription>
+      </SheetHeader>
+      <div className="p-5">{children}</div>
     </>
   );
 }
 
-function SettingLink({
-  item,
-  locked,
+function SettingTile({
+  tile,
   isOwner,
+  onOpenSheet,
 }: {
-  item: NavItem;
-  locked: boolean;
+  tile: TileDef;
   isOwner: boolean;
+  onOpenSheet: (k: "domains" | "outlook" | "privacy") => void;
 }) {
-  if (locked) {
-    return (
-      <li>
-        <span
-          className="settings-link settings-link-locked"
-          aria-disabled="true"
-        >
-          <Lock size={16} strokeWidth={2} aria-hidden="true" />
-          <span className="settings-link-text">
-            <strong>{item.label}</strong>
-            <span className="muted">
-              {item.locked}.{" "}
-              {isOwner ? <Link to="/billing">See plans</Link> : null}
-            </span>
+  const Icon = tile.icon;
+  const cls = `group flex min-h-[84px] items-start gap-3 rounded-xl border p-4 text-left shadow-sm transition-all focus-visible:outline-2 focus-visible:outline-ring ${
+    tile.lockedText
+      ? "border-dashed border-border bg-muted/40 opacity-70"
+      : "border-border bg-card hover:-translate-y-px hover:border-ring/40"
+  }`;
+
+  const inner = (
+    <>
+      <IconTile tone={tile.tone ?? "indigo"}>
+        {tile.lockedText ? <Lock size={20} /> : <Icon size={20} />}
+      </IconTile>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <span
+            className={`block truncate text-sm font-semibold ${
+              tile.lockedText ? "text-muted-foreground" : "text-foreground"
+            }`}
+          >
+            {tile.title}
           </span>
+          {tile.chip ? (
+            <StatusChip tone={tile.chip.tone} variant="tint">
+              {tile.chip.text}
+            </StatusChip>
+          ) : null}
         </span>
-      </li>
+        <span className="block text-[13px] leading-snug text-muted-foreground">
+          {tile.description}
+        </span>
+        {tile.lockedText ? (
+          <span className="mt-1.5 block text-[12.5px] text-muted-foreground">
+            <StatusChip tone="neutral">{tile.lockedText}</StatusChip>
+            {isOwner ? (
+              <>
+                {" "}
+                <Link
+                  to="/billing"
+                  className="font-semibold text-link underline-offset-2 hover:underline"
+                >
+                  See plans
+                </Link>
+              </>
+            ) : null}
+          </span>
+        ) : null}
+      </span>
+      {tile.lockedText ? null : (
+        <ChevronRight
+          aria-hidden="true"
+          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+        />
+      )}
+    </>
+  );
+
+  const sheet = tile.sheet;
+  if (sheet) {
+    return (
+      <button
+        type="button"
+        aria-label={`${tile.title}: ${tile.description}`}
+        aria-haspopup="dialog"
+        onClick={() => onOpenSheet(sheet)}
+        className={cls}
+      >
+        {inner}
+      </button>
     );
   }
+  if (tile.lockedText) {
+    return (
+      <span
+        aria-disabled="true"
+        aria-label={`${tile.title}: ${tile.description}. ${tile.lockedText}.`}
+        className={cls}
+      >
+        {inner}
+      </span>
+    );
+  }
+  // The tile's own text already says its title and description, so it needs
+  // no tooltip of its own; the aria-label keeps it announced.
   return (
-    <li>
-      <Link className="settings-link" to={item.to}>
-        <item.icon size={16} strokeWidth={2} aria-hidden="true" />
-        <span className="settings-link-text">
-          <strong>{item.label}</strong>
-          {item.hint ? <span className="muted">{item.hint}</span> : null}
-        </span>
-        <ChevronRight size={14} aria-hidden="true" />
-      </Link>
-    </li>
+    <Link
+      to={tile.to ?? "/"}
+      className={cls}
+      aria-label={`${tile.title}: ${tile.description}`}
+    >
+      {inner}
+    </Link>
   );
 }
