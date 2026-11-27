@@ -1007,6 +1007,15 @@ export function Policies({
   const [historyFor, setHistoryFor] = useState<string | undefined>();
   const toggleHistory = (id: string) =>
     setHistoryFor((cur) => (cur === id ? undefined : id));
+  // New policy and Open in editor: bring the inline editor into view.
+  const editorOpen = editing.mode !== "closed";
+  const editorKey = editing.mode === "edit" ? editing.id : editing.mode;
+  useEffect(() => {
+    if (!editorOpen) return;
+    document
+      .getElementById("policy-editor-anchor")
+      ?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }, [editorOpen, editorKey]);
   // The table's history opens under the whole table, named for its policy;
   // bring it into view so the click visibly did something.
   useEffect(() => {
@@ -1829,6 +1838,10 @@ export function Policies({
         </Notice>
       ) : null}
 
+      {/* The editor opens below the rollout card and the publish bar, far
+          under the button that opened it: the anchor is scrolled to so the
+          click visibly does something, on a phone above all. */}
+      <div id="policy-editor-anchor" className="scroll-mt-20" aria-hidden="true" />
       {editing.mode === "new" ? (
         <PolicyEditor
           initial={emptyEditorState()}
