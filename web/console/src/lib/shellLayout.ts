@@ -183,8 +183,14 @@ const CHILD_TITLES: Readonly<Record<string, string>> = {
 
 type Item = NonNullable<ReturnType<typeof itemFor>>;
 
+/** The mockup's page names where the nav model's short label differs. */
+const PAGE_TITLES: Readonly<Record<string, string>> = {
+  "/software": "Software inventory",
+  "/rollout": "Rollout",
+};
+
 function itemName(item: Item): string {
-  return SIDEBAR_LABELS[item.to] ?? item.title ?? item.label;
+  return SIDEBAR_LABELS[item.to] ?? PAGE_TITLES[item.to] ?? item.title ?? item.label;
 }
 
 /** Whether `pathname` is the item's own page (its address or one of its

@@ -50,7 +50,7 @@ export function PageHeader({
             {title}
           </h1>
           {description ? (
-            <p className="mt-0.5 max-w-[900px] text-sm leading-[21px] text-foreground-secondary">
+            <p className="mt-0.5 text-sm leading-[21px] text-foreground-secondary">
               {description}
             </p>
           ) : null}

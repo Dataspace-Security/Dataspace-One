@@ -152,6 +152,8 @@ export interface DataTableProps<T extends object> {
   /** Optional text at the footer's left ("6 open · 4 overdue"). Absent,
    *  the footer is exactly as before. */
   footerText?: React.ReactNode;
+  /** Extra classes for a row (a live or highlighted row), from its data. */
+  getRowClassName?: (row: T) => string | undefined;
   /** The table sits inside another card: no card of its own, the toolbar
    *  and footer inside it with hairlines. Inferred from a caller's
    *  "border-0" when not given. */
@@ -185,6 +187,7 @@ export function DataTable<T extends object>({
   emptyHint,
   ariaLive,
   footerText,
+  getRowClassName,
   flush: flushProp,
   className,
 }: DataTableProps<T>) {
@@ -372,11 +375,16 @@ export function DataTable<T extends object>({
                       }
                       className={cn(
                         "h-[42px] border-b border-border px-3 text-left align-middle text-xs font-medium text-muted-foreground",
-                        !header.isPlaceholder && "min-w-16",
+                        col.id === "__select"
+                          ? "w-11"
+                          : col.id === "__actions"
+                            ? "w-12"
+                            : !header.isPlaceholder && "min-w-16",
+                        colMeta(col).align === "right" && "text-right",
                       )}
                       style={
-                        (col.columnDef.meta as { width?: string | number } | undefined)?.width !== undefined
-                          ? { width: (col.columnDef.meta as { width?: string | number }).width }
+                        colMeta(col).width !== undefined
+                          ? { width: colMeta(col).width }
                           : undefined
                       }
                     >
@@ -414,6 +422,7 @@ export function DataTable<T extends object>({
                 data-slot="dt-row"
                 data-selected={row.getIsSelected() || undefined}
                 className={cn(
+                  getRowClassName?.(row.original as unknown as T),
                   "group h-[54px] border-b border-border transition-colors last:border-0 hover:bg-[color-mix(in_srgb,var(--muted)_45%,transparent)]",
                   row.getIsSelected() &&
                     "bg-[color-mix(in_srgb,var(--primary)_7%,var(--card))] [&>td:first-child]:shadow-[inset_3px_0_0_0_var(--primary)]",
@@ -424,9 +433,9 @@ export function DataTable<T extends object>({
                     key={cell.id}
                     className={cn(
                       "px-3 align-middle",
-                      (cell.column.id === "__select" ||
-                        cell.column.id === "__actions") &&
-                        "w-11",
+                      cell.column.id === "__select" && "w-11",
+                      cell.column.id === "__actions" && "w-12",
+                      colMeta(cell.column).align === "right" && "text-right",
                     )}
                   >
                     {(() => {
@@ -587,6 +596,14 @@ export function DataTable<T extends object>({
       {flush ? null : footer}
     </div>
   );
+}
+
+/** A column's presentation options: `meta: { width, align: "right" }`. */
+function colMeta(col: { columnDef: { meta?: unknown } }): {
+  width?: string | number;
+  align?: "left" | "right";
+} {
+  return (col.columnDef.meta ?? {}) as { width?: string | number; align?: "left" | "right" };
 }
 
 /** One faceted-filter button: dashed until applied, then solid teal
