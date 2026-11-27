@@ -1716,7 +1716,10 @@ export function kpiStripCells(f: {
       label: "Sensitive events",
       value: s.events_day.toLocaleString(),
       foot: rangeLabel(s.range),
-      spark: s.events_series.length > 1 ? s.events_series : undefined,
+      spark:
+        s.events_series.length > 1 && s.events_series.some((v) => v > 0)
+          ? s.events_series
+          : undefined,
       to: "/events",
     },
     {
@@ -1745,7 +1748,7 @@ export function kpiStripCells(f: {
       unit: f.pending === undefined ? undefined : " pending",
       foot:
         decidedWeek === undefined ? "—" : `${decidedWeek} decided this week`,
-      spark: perDay,
+      spark: perDay?.some((v) => v > 0) ? perDay : undefined,
       to: "/approvals",
     },
   ];
