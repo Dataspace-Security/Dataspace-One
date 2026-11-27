@@ -30,6 +30,7 @@ import {
 import {
   POLL_FAST_MS,
   STEPS,
+  SIGN_IN_PATH,
   TEAM_PATH,
   doneCount,
   isLocked,
@@ -1015,10 +1016,11 @@ function TeamStep({ state }: { state: OnboardingState | undefined }) {
       </p>
       <div className="onboarding-row">
         <Button type="button" intent="share" asChild>
-          <Link to={TEAM_PATH}>Open sign-in settings</Link>
+          <Link to={SIGN_IN_PATH}>Open sign-in settings</Link>
         </Button>
         <span className="muted">
-          The user list, with each person's role, is on the same page.
+          The user list, with each person's role, is under{" "}
+          <Link to={TEAM_PATH}>Members</Link>.
         </span>
       </div>
     </div>

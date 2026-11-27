@@ -127,6 +127,24 @@ describe("each step keeps its own heading and explanation", () => {
   });
 });
 
+describe("the invite step's links", () => {
+  it("opens sign-in settings at /settings/sign-in and the people under Members", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(
+      state({ install_agent: true, publish_bundle: true, first_event: true }),
+    );
+    renderAt("invite");
+    await screen.findByRole("heading", { name: "Invite your team" });
+    expect(
+      screen
+        .getByRole("link", { name: "Open sign-in settings" })
+        .getAttribute("href"),
+    ).toBe("/settings/sign-in");
+    expect(
+      screen.getByRole("link", { name: "Members" }).getAttribute("href"),
+    ).toBe("/members");
+  });
+});
+
 describe("truthful tooltips", () => {
   it("Skip does not promise a way back from the checklist it hides", async () => {
     vi.mocked(api.onboarding).mockResolvedValue(state({}));
