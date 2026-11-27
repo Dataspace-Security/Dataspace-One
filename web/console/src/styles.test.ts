@@ -180,3 +180,33 @@ describe("UI revamp parity", () => {
     expect(css).not.toMatch(/integrations-tabs/);
   });
 });
+
+describe("stacked and card table rows size to their content", () => {
+  // Every table cell is 52 px (the design's row). A cell restyled as a
+  // block -- a phone or tablet card, a stacked row -- would be pinned at
+  // 52 px and spill into the row below, so those cells set height: auto.
+  it("lets a card cell grow with its content", () => {
+    expect(rule("td")).toMatch(/height:\s*52px/);
+    expect(rule(".table-cards td")).toMatch(/height:\s*auto/);
+  });
+
+  it("does not pin the stacked phone cells or the device cards", async () => {
+    const fs = await import("node:" + "fs");
+    const read = (p: string) =>
+      fs.readFileSync(new URL(p, import.meta.url), "utf8") as string;
+    // Compliance's What to fix and My activity's console actions stack below
+    // sm: each of their cells drops the row height there.
+    for (const page of ["./pages/Compliance.tsx", "./pages/MyActivity.tsx"]) {
+      const src = read(page);
+      const stackedRow = /max-sm:flex[^"]*max-sm:h-auto/.exec(src);
+      expect(stackedRow, page).not.toBeNull();
+      const after = src.slice(stackedRow!.index, stackedRow!.index + 2500);
+      const cells = after.match(/<td\b[^>]*className="[^"]*"/g)!.slice(0, 3);
+      expect(cells.length).toBe(3);
+      for (const td of cells) expect(td, page).toContain("max-sm:h-auto");
+    }
+    // Devices keeps its 54 px rows only while it is a table (from 900 px).
+    expect(read("./pages/Devices.tsx")).toContain("min-[900px]:[&_td]:h-[54px]");
+    expect(read("./pages/Devices.tsx")).not.toMatch(/table-cards \[&_td\]:h-\[54px\]/);
+  });
+});
