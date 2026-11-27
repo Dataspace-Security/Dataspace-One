@@ -96,7 +96,8 @@ const PROBE_FIX_MAP: Record<string, { to: string; label: string }> = {
   removable_media_policy: { to: "/device-control", label: "Device control" },
   fleet_reporting: { to: "/devices", label: "Devices" },
   fleet_delivery: { to: "/devices", label: "Devices" },
-  agent_versions_current: { to: "/patches", label: "Patches" },
+  // Agent versions are moved on with the agent rollout, not the OS patches.
+  agent_versions_current: { to: "/rollout", label: "Rollout" },
   siem_forwarding: { to: "/siem", label: "SIEM" },
   incident_response_active: { to: "/playbooks", label: "Playbooks" },
   data_inventory_current: { to: "/inventory", label: "Data at rest" },
@@ -290,7 +291,7 @@ export function Compliance({
       tileTone: "c6",
       value: totals?.manual ?? 0,
       label: "need outside evidence",
-      hint: "Controls this product cannot see; the evidence has to come from outside, or be filed in Report packs.",
+      hint: "Controls this product cannot see; the evidence for them has to come from outside the product.",
     },
     ...(totals && totals.unknown > 0
       ? [
@@ -962,7 +963,8 @@ function ControlAction({
       );
     return (
       <span className="text-[13px] leading-[18px] text-foreground-secondary">
-        {canEdit ? "No in-console fix" : "Record outside"}
+        {/* A gap is a failed in-product check, never outside evidence. */}
+        {!canEdit && target ? `An admin fixes this in ${target.label}` : "No in-console fix"}
       </span>
     );
   }

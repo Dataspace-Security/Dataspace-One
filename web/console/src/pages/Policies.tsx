@@ -1885,7 +1885,7 @@ export function Policies({
           <div className="rounded-lg border border-border bg-card shadow-sm">
             <EmptyState
               title="No policies yet"
-              hint="Start from a template; it begins in Monitor and blocks nothing until you publish it."
+              hint="Start from a template; it opens switched off in Simulate, which records what it would do and blocks nothing until you move it to Enforce."
               action={
                 isAdmin ? (
                   <div className="flex flex-wrap justify-center gap-2">

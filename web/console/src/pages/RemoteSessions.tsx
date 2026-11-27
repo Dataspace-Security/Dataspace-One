@@ -267,7 +267,13 @@ export function RemoteSessions({
                       ? "The person declined; nothing was shared."
                       : s.consent === "timed_out"
                         ? "No answer in time, so the request expired and nothing was shared."
-                        : "The session was cancelled before it started."
+                        : s.consent === "pending"
+                          ? "Waiting for the person at the device to answer; nothing is shared yet."
+                          : s.consent === "unavailable"
+                            ? "Nobody signed in at the device could be asked, so nothing was shared."
+                            : s.consent === "approval_denied"
+                              ? "The second person did not approve this unattended session, so nothing was shared."
+                              : "The session was cancelled before it started."
               }
             >
               <span>
@@ -396,7 +402,7 @@ export function RemoteSessions({
           }
           actions={
             <>
-              <InfoTooltip text="Opens Security controls, where the remote connect policy is set: unattended devices, recording and who may connect.">
+              <InfoTooltip text="Opens Security controls, where remote connect is switched on and off and unattended devices are allowed. Who may connect is set by roles.">
                 <Link
                   to="/settings/security"
                   className={buttonVariants({ intent: "configure" })}
@@ -584,7 +590,8 @@ function StartSessionCard() {
           </h2>
           <p className="text-[13px] text-foreground-secondary">
             The device must be online. Nothing is shared until the person
-            accepts.
+            accepts, unless the device is tagged server or kiosk and
+            unattended sessions are allowed.
           </p>
         </div>
         <Link to="/devices" className={buttonVariants({ variant: "default" })}>
@@ -595,7 +602,8 @@ function StartSessionCard() {
       <p className="mt-4 mb-0 rounded-[10px] bg-tone-info-bg px-4 py-3 text-[13px] leading-relaxed text-tone-info-fg">
         A session starts from its device: open the device and choose Remote
         control. The person sees a banner with your name and reason and must
-        accept; the banner stays on screen for the whole session and they can
+        accept (a server or kiosk device allowed unattended sessions does not
+        ask); the banner stays on screen for the whole session and they can
         end it at any time.
       </p>
     </section>

@@ -399,7 +399,7 @@ export function Notifications({
       value: sla.data ? sla.data.incidents_overdue : 0,
       valueLabel: sla.data ? undefined : "—",
       label: "incidents past SLA",
-      hint: "Open incidents older than the policy allows, over seven days.",
+      hint: "Open incidents past the time the policy allows for a response.",
       to: "/incidents?overdue=1",
     },
     isAdmin

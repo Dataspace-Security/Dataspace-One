@@ -545,7 +545,7 @@ export function Classifiers({
       >
         <SectionHead
           title="Test a sample"
-          description="Paste text to see what would match and why."
+          description="Where sample text can be tried today: on a custom detector, before it is saved."
         />
         <div className="grid overflow-hidden rounded-lg border border-border bg-card shadow-sm md:grid-cols-2">
           <div className="flex flex-col gap-2 p-4 md:px-[18px]">
