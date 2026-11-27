@@ -5,6 +5,7 @@ import {
   FileCode2,
   ListPlus,
   Play,
+  Plus,
   ScrollText,
   TerminalSquare,
   UserCheck,
@@ -258,7 +259,7 @@ export function Scripts({
                 <FileCode2 aria-hidden="true" />
               </IconTile>
               <div className="min-w-0">
-                <div className="truncate text-sm font-medium text-foreground">
+                <div className="truncate text-sm font-semibold text-foreground">
                   {script.name}
                 </div>
                 <div className="truncate text-[12.5px] text-foreground-secondary">
@@ -274,9 +275,9 @@ export function Scripts({
         meta: { label: "Language" },
         header: "Language",
         cell: ({ row }) => (
-          <span className="text-[13px] text-foreground-secondary">
+          <StatusChip variant="tint" tone="neutral">
             {SHELL_LABEL[(row.original as LibraryRow).script.current.shell]}
-          </span>
+          </StatusChip>
         ),
       },
       {
@@ -450,12 +451,17 @@ export function Scripts({
           title="Scripts"
           description="Approved scripts you can run on devices. Every run is logged with who ran it, where and what came back."
           actions={
+            <>
+            {data && canWrite && !editing ? (
+              <Button intent="approve" onClick={() => openEditor("single")}>
+                <Plus aria-hidden="true" />
+                New script
+              </Button>
+            ) : null}
             <InfoTooltip
               text="Opens the run form for a script; a high-tier script waits for a second approver before it starts."
             >
               <Button
-                intent="remote"
-                size="sm"
                 onClick={() => {
                   const first = libraryRows[0];
                   if (!first) return;
@@ -469,18 +475,7 @@ export function Scripts({
                 Run script
               </Button>
             </InfoTooltip>
-          }
-          foldActions={
-            data && canWrite ? (
-              <Button
-                intent="approve"
-                size="sm"
-                onClick={() => openEditor("detect_fix")}
-              >
-                <ListPlus aria-hidden="true" />
-                New detect and fix pair
-              </Button>
-            ) : null
+            </>
           }
         />
       </motion.div>
@@ -546,35 +541,31 @@ export function Scripts({
               title="Library"
               sub="High-tier scripts (an install, a delete or a network change) need a second approver before every run; the others run as soon as you give a reason."
             />
-            <details className="card mb-3 rounded-lg border border-border bg-card p-3 shadow-sm">
-              <summary className="cursor-pointer text-sm font-medium">
-                The library's rules
-              </summary>
-              <ul
-                style={{ margin: "8px 0 0", paddingLeft: 18 }}
-                className="text-[13px] text-foreground-secondary"
-              >
-                {data.rules.map((r) => (
-                  <li key={r}>{r}</li>
-                ))}
-              </ul>
-            </details>
-
-            {canWrite && !editing ? (
-              <div className="mb-3 flex flex-wrap items-center gap-2">
-                <Button intent="approve" size="sm" onClick={() => openEditor("single")}>
-                  <ListPlus aria-hidden="true" />
-                  New script
-                </Button>
+            <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+              <details className="min-w-0 text-[13px]">
+                <summary className="cursor-pointer font-medium text-link">
+                  The library's rules
+                </summary>
+                <ul
+                  style={{ margin: "6px 0 0", paddingLeft: 18 }}
+                  className="text-[13px] text-foreground-secondary"
+                >
+                  {data.rules.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              </details>
+              {canWrite && !editing ? (
                 <Button
                   intent="approve"
                   size="sm"
                   onClick={() => openEditor("detect_fix")}
                 >
+                  <ListPlus aria-hidden="true" />
                   New detect and fix pair
                 </Button>
-              </div>
-            ) : null}
+              ) : null}
+            </div>
 
             {editing ? (
               <ScriptEditor
@@ -677,13 +668,6 @@ export function Scripts({
             </motion.div>
           ) : null}
 
-          <motion.div variants={StaggerChildVariants} className="min-w-0">
-            <ScriptSettingsCard
-              settings={data.settings}
-              isOwner={data.is_owner}
-              onSaved={lib.reload}
-            />
-          </motion.div>
         </>
       ) : null}
 
@@ -722,6 +706,18 @@ export function Scripts({
           <HistoryTable runs={runs.data ?? []} />
         )}
       </motion.div>
+
+      {/* The library's settings sit under the run history: they govern who
+          may run and how long output is kept. */}
+      {data && !lib.error ? (
+        <motion.div variants={StaggerChildVariants} className="min-w-0">
+          <ScriptSettingsCard
+            settings={data.settings}
+            isOwner={data.is_owner}
+            onSaved={lib.reload}
+          />
+        </motion.div>
+      ) : null}
     </motion.div>
   );
 }
@@ -854,7 +850,7 @@ function HistoryTable({ runs }: { runs: RunSummary[] }) {
                         {relativeTime(any.created_at)}
                       </td>
                       <td className="px-3">
-                        <span className="text-sm font-medium">
+                        <span className="text-sm font-semibold">
                           {any.script_name}
                         </span>{" "}
                         <span className="text-foreground-secondary">
@@ -1564,7 +1560,7 @@ function ScriptSettingsCard({
   };
   return (
     <section
-      className="card mt-4 rounded-lg border border-border bg-card p-4 shadow-sm"
+      className="card rounded-lg border border-border bg-card p-4 shadow-sm"
       aria-label="Script settings"
     >
       <h3 className="text-[15px] font-semibold text-foreground">

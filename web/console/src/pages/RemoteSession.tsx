@@ -5,8 +5,13 @@ import {
   useState,
 } from "react";
 import {
+  Activity,
   ArrowLeft,
   Expand,
+  Eye,
+  Info,
+  Monitor,
+  Unplug,
   Mouse,
   ShieldCheck,
   Timer,
@@ -33,7 +38,6 @@ import {
 import { RemoteViewer } from "../lib/remoteViewer";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { LoadError, Notice } from "../components/ui";
-import { PageHeader } from "../components/PageHeader";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -266,94 +270,105 @@ export function RemoteSessionPage({
   };
 
   return (
-    <motion.div {...stagger} className="flex flex-col gap-4">
+    <motion.div {...stagger} className="flex flex-col gap-5">
+      {/* The header (remote-session.md): the device as the title with its
+          state chips beside it, the who/when/why line under it, and the way
+          back on the right. */}
       <motion.div variants={StaggerChildVariants}>
-        <PageHeader
-          title={`Remote session · ${sess.hostname}`}
-          description={
-            <>
-              <span className="tabular-nums">
-                {relativeTime(sess.requested_at)} ·{" "}
-              </span>
-              {sess.reason || sess.ticket || "No reason given"}
-              {sess.reason && sess.ticket ? ` · ${sess.ticket}` : ""}
-            </>
-          }
-          actions={
-            <div className="flex flex-wrap items-center gap-2">
-              {live ? (
-                <StatusChip tone="danger">
-                  Live
-                </StatusChip>
-              ) : null}
-              <InfoTooltip
-                text={
-                  sess.consent === "accepted"
-                    ? `${sess.local_user || "The person"} accepted this session.`
-                    : "How this session was consented."
-                }
-              >
-                <span>
-                  <StatusChip
-                    tone={statusToneOf(consentTone(sess.consent))}
-                    tabIndex={0}
-                  >
-                    {CONSENT_LABEL[sess.consent]}
-                  </StatusChip>
-                </span>
-              </InfoTooltip>
-              {sess.recorded ? (
+        <header className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+          <div className="flex min-w-0 items-start gap-3.5">
+            <span
+              aria-hidden="true"
+              className="hidden size-11 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground shadow-sm sm:inline-flex"
+            >
+              <Monitor className="size-5" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="m-0 text-[20px] font-semibold tracking-tight text-foreground sm:text-2xl">
+                  <span className="sr-only">Remote session · </span>
+                  {sess.hostname}
+                </h1>
+                {live ? <StatusChip tone="danger">Live</StatusChip> : null}
                 <InfoTooltip
                   text={
-                    // Retention is the workspace's setting (1 to 90 days),
-                    // so quote this recording's own expiry when the server
-                    // sends it rather than a fixed number.
-                    sess.recording_expires_at
-                      ? `The screen was recorded; the banner told the person, and the recording is kept until ${absoluteTime(sess.recording_expires_at)}.`
-                      : "The screen was recorded; the banner told the person, and the recording is kept for the workspace's recording retention, set under Security controls."
+                    sess.consent === "accepted"
+                      ? `${sess.local_user || "The person"} accepted this session.`
+                      : "How this session was consented."
                   }
                 >
                   <span>
-                    <StatusChip tone="neutral" variant="tint" dot>
-                      <Video aria-hidden="true" />
-                      Recorded
+                    <StatusChip
+                      tone={statusToneOf(consentTone(sess.consent))}
+                      tabIndex={0}
+                    >
+                      {CONSENT_LABEL[sess.consent]}
                     </StatusChip>
                   </span>
                 </InfoTooltip>
-              ) : (
-                <InfoTooltip
-                  text="This session is not being recorded; only the activity log is kept."
-                >
-                  <span>
-                    <StatusChip tone="neutral" variant="tint">
-                      <VideoOff aria-hidden="true" />
-                      Not recorded
-                    </StatusChip>
-                  </span>
-                </InfoTooltip>
-              )}
-              {live && (mine || me.role === "owner") ? (
-                <InfoTooltip text="Disconnects now and removes the banner from the person's screen; the log is kept.">
-                  <Button
-                    variant="destructive-outline"
-                    size="sm"
-                    onClick={end}
-                    disabled={busy}
+                {sess.recorded ? (
+                  <InfoTooltip
+                    text={
+                      // Retention is the workspace's setting (1 to 90 days),
+                      // so quote this recording's own expiry when the server
+                      // sends it rather than a fixed number.
+                      sess.recording_expires_at
+                        ? `The screen was recorded; the banner told the person, and the recording is kept until ${absoluteTime(sess.recording_expires_at)}.`
+                        : "The screen was recorded; the banner told the person, and the recording is kept for the workspace's recording retention, set under Security controls."
+                    }
                   >
-                    End session
-                  </Button>
-                </InfoTooltip>
-              ) : null}
-              <Link
-                className={buttonVariants({ variant: "outline", size: "sm" })}
-                to="/remote"
-              >
+                    <span>
+                      <StatusChip tone="neutral" variant="tint" dot>
+                        <Video aria-hidden="true" />
+                        Recorded
+                      </StatusChip>
+                    </span>
+                  </InfoTooltip>
+                ) : (
+                  <InfoTooltip
+                    text="This session is not being recorded; only the activity log is kept."
+                  >
+                    <span>
+                      <StatusChip tone="neutral" variant="outline">
+                        <VideoOff aria-hidden="true" />
+                        Not recorded
+                      </StatusChip>
+                    </span>
+                  </InfoTooltip>
+                )}
+              </div>
+              <p className="mt-1 text-sm text-foreground-secondary">
+                {sess.local_user ? `${sess.local_user} · ` : ""}
+                started by {mine ? "you" : sess.technician_name || sess.technician_email}{" "}
+                <span className="tabular-nums" title={absoluteTime(sess.requested_at)}>
+                  {relativeTime(sess.requested_at)} ·{" "}
+                </span>
+                <span>
+                  {sess.reason || sess.ticket || "No reason given"}
+                  {sess.reason && sess.ticket ? ` · ${sess.ticket}` : ""}
+                </span>
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* End session lives in the toolbar while the screen is up; in
+                every other live state it is here. */}
+            {live && (mine || me.role === "owner") && !(connected && hasToken) ? (
+              <InfoTooltip text="Disconnects now and removes the banner from the person's screen; the log is kept.">
+                <Button intent="danger" onClick={end} disabled={busy}>
+                  <Unplug aria-hidden="true" />
+                  End session
+                </Button>
+              </InfoTooltip>
+            ) : null}
+            <Button intent="neutral" asChild>
+              <Link to="/remote">
                 <ArrowLeft aria-hidden="true" />
                 All sessions
               </Link>
-            </div>
-          }
-        />
+            </Button>
+          </div>
+        </header>
       </motion.div>
 
       {error ? (
@@ -362,26 +377,29 @@ export function RemoteSessionPage({
         </motion.div>
       ) : null}
 
+      <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
       {/* The canvas: the toolbar, the screen, and the focus hint. */}
       <motion.div variants={StaggerChildVariants} className="min-w-0">
         <div
           ref={stage}
           className={cn(
-            "overflow-hidden rounded-lg border border-border bg-card shadow-sm",
+            connected && hasToken
+              ? "min-w-0"
+              : "overflow-hidden rounded-lg border border-border bg-card shadow-sm",
             fullscreen && "bg-black p-4",
           )}
         >
           {connected && hasToken ? (
             <div
-              className="flex flex-col gap-2 p-3"
+              className="flex flex-col gap-3"
               onContextMenu={(e) => controlling && e.preventDefault()}
             >
               <div
                 role="toolbar"
                 aria-label="Session controls"
-                className="flex flex-wrap items-center gap-2 rounded-md bg-muted/40 px-2.5 py-2"
+                className="flex min-h-[52px] flex-wrap items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2 shadow-sm"
               >
-                <span className="inline-flex items-center gap-1.5 text-sm">
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
                   <span
                     aria-hidden="true"
                     className="inline-block size-2 rounded-full bg-tone-danger-dot motion-safe:animate-pulse"
@@ -394,19 +412,20 @@ export function RemoteSessionPage({
                 </span>
                 <span aria-hidden="true" className="h-4 w-px bg-border" />
                 <div
-                  className="inline-flex items-center rounded-md bg-muted p-0.5"
+                  className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/50 p-[3px]"
                   role="group"
                   aria-label="Access level"
                 >
                   <span
                     aria-pressed={control !== "on"}
                     className={cn(
-                      "rounded px-2 py-0.5 text-xs",
+                      "inline-flex h-[30px] items-center gap-1.5 rounded-md px-3 text-[13px]",
                       control !== "on"
-                        ? "bg-card font-medium shadow-sm"
+                        ? "bg-primary font-semibold text-primary-foreground shadow-sm"
                         : "text-foreground-secondary",
                     )}
                   >
+                    <Eye aria-hidden="true" className="size-3.5" />
                     View only
                   </span>
                   {/* The capability gate, as before the revamp: control is
@@ -433,10 +452,10 @@ export function RemoteSessionPage({
                           setControl("asked");
                         }}
                         className={cn(
-                          "inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs disabled:opacity-60",
+                          "inline-flex h-[30px] items-center gap-1.5 rounded-md px-3 text-[13px] disabled:opacity-60",
                           controlling
-                            ? "bg-primary font-medium text-primary-foreground"
-                            : "text-foreground-secondary",
+                            ? "bg-primary font-semibold text-primary-foreground shadow-sm"
+                            : "text-foreground-secondary hover:bg-muted",
                         )}
                       >
                         <Mouse aria-hidden="true" className="size-3.5" />
@@ -457,7 +476,7 @@ export function RemoteSessionPage({
                   >
                     <Button
                       variant="outline"
-                      size="icon-xs"
+                      size="icon-sm"
                       intent="refresh"
                       onClick={toggleFullscreen}
                       aria-label="Toggle full screen"
@@ -469,11 +488,12 @@ export function RemoteSessionPage({
                     <InfoTooltip text="Disconnects now and removes the banner from the person's screen; the log is kept.">
                       <Button
                         variant="outline"
-                        size="xs"
+                        size="sm"
                         intent="danger"
                         onClick={end}
                         disabled={busy}
                       >
+                        <Unplug aria-hidden="true" />
                         End session
                       </Button>
                     </InfoTooltip>
@@ -484,7 +504,7 @@ export function RemoteSessionPage({
               {/* The remote screen: the JPEG frames, drawn onto the canvas.
                   When the canvas has focus the keyboard goes to the device. */}
               <div
-                className="relative overflow-hidden rounded-md bg-[#060a12]"
+                className="relative overflow-hidden rounded-xl border border-[#1e293b] bg-[#060a12] shadow-sm"
                 style={{ aspectRatio: "16 / 9" }}
                 role="img"
                 aria-label={`The screen of ${sess.hostname}`}
@@ -614,13 +634,18 @@ export function RemoteSessionPage({
         </div>
       </motion.div>
 
+      <div className="flex min-w-0 flex-col gap-5">
       {/* The status card: where the state machine's words land, announced. */}
       <motion.div variants={StaggerChildVariants} className="min-w-0">
         <section
           aria-live="polite"
-          className="rounded-lg border border-border bg-card p-4 shadow-sm"
+          className="rounded-lg border border-border bg-card px-5 py-4 shadow-sm"
         >
-          <p className="m-0 text-sm font-medium text-foreground">
+          <h2 className="m-0 mb-2 flex items-center gap-2 text-[15px] font-semibold text-foreground">
+            <Activity size={16} aria-hidden="true" className="text-link" />
+            Status
+          </h2>
+          <p className="m-0 text-sm text-foreground">
             {stateLine(sess)}
             {left !== undefined ? ` ${left} s left.` : ""}
           </p>
@@ -654,13 +679,18 @@ export function RemoteSessionPage({
       {/* The record: the same facts the history row shows, expanded. */}
       <motion.div variants={StaggerChildVariants} className="min-w-0">
         <section
-          className="rounded-lg border border-border bg-card shadow-sm"
+          className="rounded-lg border border-border bg-card px-5 py-4 shadow-sm"
           aria-label="Session record"
         >
-          <h2 className="border-b border-border px-4 py-3 text-sm font-semibold text-foreground">
-            Record
+          <h2 className="m-0 mb-3 flex items-center gap-2 text-[15px] font-semibold text-foreground">
+            <Info size={16} aria-hidden="true" className="text-link" />
+            Session
           </h2>
-          <dl className="device-fields">
+          <dl className="m-0 grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-[13.5px] [&_dd]:m-0 [&_dd]:min-w-0 [&_dd]:break-words [&_dd]:text-foreground [&_dt]:text-foreground-secondary [&>div]:contents">
+            <div>
+              <dt>Device</dt>
+              <dd>{sess.hostname}</dd>
+            </div>
             <div>
               <dt>Technician</dt>
               <dd>{sess.technician_name || sess.technician_email}</dd>
@@ -708,9 +738,15 @@ export function RemoteSessionPage({
               <dt>Used</dt>
               <dd>{sess.capabilities_used.join(", ") || "—"}</dd>
             </div>
+            <div>
+              <dt>Session ID</dt>
+              <dd className="mono text-[12.5px]">{sess.id}</dd>
+            </div>
           </dl>
         </section>
       </motion.div>
+      </div>
+      </div>
     </motion.div>
   );
 }
