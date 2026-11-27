@@ -37,7 +37,7 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { IconTile } from "@/components/ui/icon-tile";
-import { Hourglass } from "lucide-react";
+import { Hourglass, Mail } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 
 function message(err: unknown, fallback: string): string {
@@ -293,10 +293,13 @@ export function EscalateControl({
   incident,
   canTriage,
   onChanged,
+  stacked = false,
 }: {
   incident: Incident;
   canTriage: boolean;
   onChanged: () => void;
+  /** A full-width row with its mail icon (the detail page's Next steps). */
+  stacked?: boolean;
 }) {
   const state = useAsync(
     () => inboxApi.escalation(incident.id),
@@ -362,7 +365,11 @@ export function EscalateControl({
           </Button>
         </div>
       ) : (
-        <Button variant="outline" size="sm"
+        <Button
+          variant="outline"
+          size={stacked ? "default" : "sm"}
+          intent={stacked ? "share" : undefined}
+          className={stacked ? "w-full justify-start" : undefined}
           type="button"
           disabled={!s?.available || busy}
           title={
@@ -374,6 +381,7 @@ export function EscalateControl({
           }
           onClick={() => setOpen(true)}
         >
+          {stacked ? <Mail aria-hidden="true" /> : null}
           Escalate to manager
         </Button>
       )}
