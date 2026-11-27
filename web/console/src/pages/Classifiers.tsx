@@ -16,7 +16,7 @@ import {
 import { api, type ClassifierEntry } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { Notice } from "../components/ui";
@@ -31,6 +31,7 @@ import {
   SectionHead,
   TableCard,
   ToolbarSearch,
+  ResetButton,
 } from "./protectParts";
 
 /**
@@ -281,18 +282,14 @@ export function Classifiers({
                 onToggle={() => setUnused(!unused)}
                 hint="Shows only the data types no policy names."
               />
-              <Button
-                intent="neutral"
-                size="sm"
+              <ResetButton
                 disabled={kind === "all" && !query && !unused}
                 onClick={() => {
                   setKind("all");
                   setQuery("");
                   setUnused(false);
                 }}
-              >
-                Reset
-              </Button>
+              />
             </>
           }
           footer={

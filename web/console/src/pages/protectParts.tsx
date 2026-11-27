@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ChevronDown, CirclePlus, Search, X } from "lucide-react";
+import { CirclePlus, Search, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,17 +18,17 @@ import { cn } from "@/lib/utils";
  * and the muted footnote. Presentation only; no data or behaviour.
  */
 
-/** A flush table's header cell, as the shared DataTable draws it: 42 px
- *  on --head (the row carries `bg-head`), 12 px semibold muted. */
+/** A flush table's header cell, as the mockups' `.dt-wrap th`: 42 px on
+ *  --head (the row carries `bg-head`), 12 px medium in the muted colour. */
 export const TH =
-  "h-[42px] px-3 text-left align-middle text-xs font-semibold tracking-normal whitespace-nowrap normal-case text-foreground-secondary";
+  "h-[42px] px-3 py-0 text-left align-middle text-xs font-medium tracking-normal whitespace-nowrap normal-case text-muted-foreground";
 
-/** A flush table's body cell. */
-export const TD = "px-3 py-2 align-middle";
+/** A flush table's body cell: 12 px sides, the row sets the height. */
+export const TD = "px-3 py-1.5 align-middle";
 
-/** A flush table's body row: 54 px, a hairline, a muted hover (DataTable). */
+/** A flush table's body row: 54 px, a border-coloured rule, a muted hover. */
 export const TR =
-  "h-[54px] border-b border-border/60 transition-colors last:border-0 hover:bg-muted/60";
+  "h-[54px] border-b border-border transition-colors last:border-0 hover:bg-muted";
 
 /** The wrapper that lets a flush table scroll inside its card. */
 export function FlushTable({
@@ -209,7 +209,7 @@ export function ToolbarSearch({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={label}
-        className="h-9 w-56 max-w-full rounded-md border border-input bg-card pr-2.5 pl-8 text-sm text-foreground shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+        className="h-[34px] w-[280px] max-w-full rounded-md border border-input bg-card pr-2.5 pl-[30px] text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
       />
     </div>
   );
@@ -241,31 +241,32 @@ export function FacetToggle({
       title={hint}
       onClick={onToggle}
       className={cn(
-        "inline-flex h-[34px] items-center gap-1.5 rounded-md border px-2.5 text-[13px]",
+        "inline-flex h-[34px] items-center gap-1.5 rounded-md border px-2.5 text-[13px] font-medium text-foreground",
         on
-          ? "border-primary bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]"
-          : "border-dashed border-input bg-card hover:bg-muted/40",
+          ? "border-solid border-[color-mix(in_srgb,var(--primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]"
+          : "border-dashed border-input bg-card hover:bg-muted",
       )}
     >
       <CirclePlus
         size={14}
         aria-hidden="true"
-        className={on ? "text-primary" : "text-muted-foreground"}
+        className={on ? "text-primary" : "text-foreground"}
       />
-      <span
-        className={cn(
-          "font-medium",
-          on ? "text-foreground" : "text-foreground-secondary",
-        )}
-      >
-        {label}
-      </span>
-      {on ? (
-        <span className="rounded-[6px] bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] px-1.5 py-0.5 text-[12px] text-foreground">
-          {value}
-        </span>
-      ) : null}
+      {label}
+      {on ? <FacetValue>{value}</FacetValue> : null}
     </button>
+  );
+}
+
+/** An applied facet's value: after a hairline, a small selection-tinted
+ *  chip (the mockups' `.facet .sel`). */
+function FacetValue({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="ml-1 inline-flex border-l border-border pl-2">
+      <span className="rounded-[5px] bg-selection px-1.5 text-[11.5px] font-medium text-selection-foreground">
+        {children}
+      </span>
+    </span>
   );
 }
 
@@ -287,12 +288,12 @@ export function SectionHead({
       <div className="min-w-0">
         <h2
           id={id}
-          className="text-base font-semibold tracking-tight text-foreground"
+          className="text-base leading-normal font-semibold tracking-normal text-foreground"
         >
           {title}
         </h2>
         {description ? (
-          <div className="mt-0.5 text-[12.5px] text-foreground-secondary">
+          <div className="mt-0.5 text-[12.5px] leading-normal text-muted-foreground">
             {description}
           </div>
         ) : null}
@@ -326,7 +327,7 @@ export function SegmentFilter<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-lg border border-border bg-muted p-0.5"
+      className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-md border border-border bg-muted p-[3px]"
     >
       {options.map((o) => {
         const on = o.value === value;
@@ -337,15 +338,15 @@ export function SegmentFilter<T extends string>({
             aria-pressed={on}
             onClick={() => onChange(o.value)}
             className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium whitespace-nowrap transition-colors",
+              "inline-flex items-center gap-1.5 rounded-[6px] px-3 py-1 text-[13px] leading-normal whitespace-nowrap transition-colors",
               on
-                ? "bg-gradient-to-b from-primary to-primary-hover text-primary-foreground shadow-sm dark:from-primary-hover dark:to-primary"
-                : "text-foreground-secondary hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] hover:text-foreground",
+                ? "bg-gradient-to-b from-primary to-primary-hover font-semibold text-primary-foreground shadow-[0_1px_3px_color-mix(in_srgb,var(--primary)_40%,transparent)] dark:from-primary-hover dark:to-primary"
+                : "font-medium text-foreground-secondary hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] hover:text-foreground",
             )}
           >
             {o.label}
             {o.count !== undefined ? (
-              <span className="tabular-nums opacity-80">{o.count}</span>
+              <span className="tabular-nums">{o.count}</span>
             ) : null}
           </button>
         );
@@ -378,10 +379,10 @@ export function FacetSelect<T extends string>({
   return (
     <span
       className={cn(
-        "inline-flex h-[34px] items-center rounded-md border text-[13px]",
+        "inline-flex h-[34px] items-center rounded-md border text-[13px] font-medium text-foreground",
         applied
-          ? "border-primary bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]"
-          : "border-dashed border-input bg-card hover:bg-muted/40",
+          ? "border-solid border-[color-mix(in_srgb,var(--primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]"
+          : "border-dashed border-input bg-card hover:bg-muted",
       )}
     >
       <DropdownMenu>
@@ -394,22 +395,12 @@ export function FacetSelect<T extends string>({
             <CirclePlus
               size={14}
               aria-hidden="true"
-              className={applied ? "text-primary" : "text-muted-foreground"}
+              className={applied ? "text-primary" : "text-foreground"}
             />
-            <span
-              className={cn(
-                "font-medium",
-                applied ? "text-foreground" : "text-foreground-secondary",
-              )}
-            >
-              {label}
-            </span>
+            {label}
             {applied && current ? (
-              <span className="rounded-[6px] bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] px-1.5 py-0.5 text-[12px] text-foreground">
-                {current.label}
-              </span>
+              <FacetValue>{current.label}</FacetValue>
             ) : null}
-            <ChevronDown size={12} aria-hidden="true" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-56">
@@ -441,8 +432,9 @@ export function FacetSelect<T extends string>({
   );
 }
 
-/** The data-table card (the shared DataTable's frame): toolbar, body,
- *  footer, flush in one 12 px card. */
+/** The data-table frame (the mockups' `.dt-bar` / `.dt-wrap` /
+ *  `.dt-foot`): the toolbar on the page above the table, the table alone
+ *  in a 12 px card, and the footer line on the page under it. */
 export function TableCard({
   toolbar,
   footer,
@@ -454,24 +446,40 @@ export function TableCard({
   footer?: React.ReactNode;
 }) {
   return (
-    <div
-      className={cn(
-        "flex min-w-0 flex-col rounded-lg border border-border bg-card shadow-sm",
-        className,
-      )}
-      {...props}
-    >
+    <div className={cn("flex min-w-0 flex-col", className)} {...props}>
       {toolbar ? (
-        <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-          {toolbar}
-        </div>
+        <div className="mb-3 flex flex-wrap items-center gap-2">{toolbar}</div>
       ) : null}
-      {children}
+      <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+        {children}
+      </div>
       {footer ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2.5 text-[13px] text-foreground-secondary">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-3 text-[13px] text-muted-foreground">
           {footer}
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** The toolbar's "Reset ×" (the mockups' `.btn.sm.ghost` in a `.dt-bar`):
+ *  30 px, a faint teal fill, secondary text, the cross after the word. */
+export function ResetButton({
+  className,
+  children = "Reset",
+  ...props
+}: React.ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "inline-flex h-[30px] items-center gap-2 rounded-md border border-transparent bg-[color-mix(in_srgb,var(--primary)_9%,transparent)] px-2.5 text-[13px] font-medium whitespace-nowrap text-foreground-secondary transition-colors outline-none hover:bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
+        className,
+      )}
+      {...props}
+    >
+      {children}
+      <X size={14} aria-hidden="true" />
+    </button>
   );
 }
