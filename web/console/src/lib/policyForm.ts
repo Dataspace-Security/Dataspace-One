@@ -192,6 +192,14 @@ export const DESTINATION_KIND_LABELS: Record<string, string> = {
 export const REDACT_SAFE_CHANNELS = ["ai_prompt", "browser_upload"] as const;
 export const SANITIZE_SAFE_CHANNELS = ["browser_upload"] as const;
 export const APPROVE_SAFE_CHANNELS = ["browser_upload", "ai_prompt"] as const;
+/** Where a Warn notice or a Justify prompt can be shown (the server's
+ *  promptSafeChannels): the browser host and the webmail add-in. */
+export const PROMPT_SAFE_CHANNELS = [
+  "browser_upload",
+  "ai_prompt",
+  "ai_response",
+  "email",
+] as const;
 
 export interface DetectorRow {
   detector: string;

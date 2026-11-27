@@ -35,6 +35,7 @@ vi.mock("../lib/api", async () => {
 import { api, policyApi, type PolicyDocument } from "../lib/api";
 import { stateFromDetail } from "../lib/policyForm";
 import { PolicyEditor } from "./PolicyEditor";
+import { MemoryRouter } from "react-router-dom";
 
 /** A template's pre-fill, built the way the gallery builds it. */
 function templateState() {
@@ -318,5 +319,50 @@ describe("the three-step editor", () => {
       ).toBeTruthy(),
     );
     expect(policyApi.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("Warn and Justify outside the browser and email channels", () => {
+  const note = () =>
+    document.querySelector('[data-slot="prompt-channels-note"]');
+
+  it("says before Create that a Simulate trial of Warn on USB is refused, and goes when the trial is Block", () => {
+    render(
+      <PolicyEditor initial={templateState()} onSaved={() => {}} onCancel={() => {}} />,
+    );
+    goTo(/What happens/);
+    expect(rung("Simulate").getAttribute("aria-pressed")).toBe("true");
+    // The template's Block trial: nothing to say.
+    expect(note()).toBeNull();
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Trial of" })).getByRole("button", {
+        name: "Warn",
+      }),
+    );
+    expect(note()?.textContent).toMatch(/Warn shows the employee a notice, even as a trial,/);
+    expect(note()?.textContent).toMatch(/refuses it for any other channel, such as USB/);
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Trial of" })).getByRole("button", {
+        name: "Block",
+      }),
+    );
+    expect(note()).toBeNull();
+  });
+
+  it("says it for the Justify rung on USB, and not for Warn on Browser upload", () => {
+    render(
+      <MemoryRouter>
+        <PolicyEditor initial={templateState()} onSaved={() => {}} onCancel={() => {}} />
+      </MemoryRouter>,
+    );
+    goTo(/What happens/);
+    fireEvent.click(rung("Justify"));
+    expect(note()?.textContent).toMatch(/^Justify asks the employee why only on the Browser upload, AI prompt and Email channels/);
+    goTo(/Where/);
+    fireEvent.click(screen.getByRole("button", { name: "USB", pressed: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Browser upload", pressed: false }));
+    goTo(/What happens/);
+    fireEvent.click(rung("Warn"));
+    expect(note()).toBeNull();
   });
 });

@@ -50,6 +50,7 @@ import { cn } from "@/lib/utils";
 import { Hint } from "@/components/ui/hint";
 import {
   APPROVE_SAFE_CHANNELS,
+  PROMPT_SAFE_CHANNELS,
   CHANNEL_LABELS,
   DESTINATION_KIND_LABELS,
   DETECTORS,
@@ -1789,6 +1790,9 @@ function ThenStep({
   const redactAllowed = modifierAllowed(state, REDACT_SAFE_CHANNELS);
   const sanitizeAllowed = modifierAllowed(state, SANITIZE_SAFE_CHANNELS);
   const approveAllowed = modifierAllowed(state, APPROVE_SAFE_CHANNELS);
+  // Warn and Justify (also as a Simulate rule's trial verdict) need a
+  // screen to ask on; the server refuses them anywhere else.
+  const promptAllowed = modifierAllowed(state, PROMPT_SAFE_CHANNELS);
   const change = modeChangeSentence(startMode, mode, existing);
   const notify = notifyNote(mode);
   const ids = useId();
@@ -1890,6 +1894,21 @@ function ThenStep({
                 have” until you move the rule up to it.
               </p>
             </div>
+          ) : null}
+          {(mode.verdict === "warn" || mode.verdict === "justify") &&
+          !promptAllowed ? (
+            <p className={ATTENTION} data-slot="prompt-channels-note">
+              {mode.verdict === "warn"
+                ? "Warn shows the employee a notice"
+                : "Justify asks the employee why"}
+              {rung === "simulate" ? ", even as a trial," : ""} only on the{" "}
+              {mode.verdict === "warn"
+                ? "Browser upload, AI prompt, AI response and Email"
+                : "Browser upload, AI prompt and Email"}{" "}
+              channels; the server refuses it for any other channel, such as
+              USB or print. Scope the channels to those, or pick{" "}
+              {rung === "simulate" ? "Block as the trial" : "another mode"}.
+            </p>
           ) : null}
           {notify ? <p className={ATTENTION}>{notify}</p> : null}
           {change ? <p className={NOTE}>{change}</p> : null}
