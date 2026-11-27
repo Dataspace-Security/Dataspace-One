@@ -1225,8 +1225,6 @@ function ChangePlan({
       aria-label="Not included"
     />
   );
-  const days = (n: number) =>
-    n % 365 === 0 ? `${n / 365} year${n === 365 ? "" : "s"}` : `${n} days`;
 
   return (
     <section
@@ -1285,12 +1283,10 @@ function ChangePlan({
               ))}
             </tr>
             <tr>
-              <td className={cn(cell, first)}>Event retention</td>
+              <td className={cn(cell, first)}>Deletion cap</td>
               {b.plans.map((plan) => (
                 <td key={plan.key} className={cn(cell, cur(plan.key))}>
-                  {plan.retention_cap_days > 0
-                    ? `Up to ${days(plan.retention_cap_days)}`
-                    : "No cap"}
+                  {deletionCapLabel(plan)}
                 </td>
               ))}
             </tr>
@@ -1342,4 +1338,26 @@ function ChangePlan({
       </div>
     </section>
   );
+}
+
+/**
+ * The Compare plans "Deletion cap" cell. Only a capped plan deletes history
+ * past a limit (billing.RetentionCapDays); a plan's "1-year retention" is a
+ * promise of at least that much, not a cap, so it reads as such, taken
+ * from the plan's own feature list.
+ */
+export function deletionCapLabel(plan: {
+  retention_cap_days: number;
+  features: readonly string[];
+}): string {
+  const span = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+  if (plan.retention_cap_days > 0) {
+    const d = plan.retention_cap_days;
+    return d % 365 === 0 ? span(d / 365, "year") : span(d, "day");
+  }
+  for (const f of plan.features) {
+    const m = /(\d+)-(day|year) retention/i.exec(f);
+    if (m) return `None \u2014 keeps at least ${span(Number(m[1]), m[2]!.toLowerCase())}`;
+  }
+  return "None";
 }
