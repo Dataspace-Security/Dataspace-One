@@ -10,6 +10,12 @@ import {
   Activity,
   Check,
   ChevronsUpDown,
+  ClipboardList,
+  Fingerprint,
+  LayoutDashboard,
+  Package,
+  Usb,
+  UserSearch,
   LogOut,
   Megaphone,
   Plus,
@@ -157,7 +163,7 @@ function NavBody({
   const current = useLocation().pathname;
   const counts = useNavCounts(session, ctx);
   const posture = usePosture();
-  const ws = workspaceSummary(session, license ?? null, tenantName);
+  const ws = withMeta(workspaceSummary(session, license ?? null, tenantName), license);
 
   return (
     <nav
@@ -235,6 +241,22 @@ const GROUP_OF: Record<string, string> = {
 
 const GROUP_LABELS = ["Investigate", "Protect", "Fleet", "Govern"] as const;
 
+/** The row order inside each group, as the mockup lists them (Device
+ *  control before Data types). */
+const ROW_ORDER = Object.keys(GROUP_OF);
+
+/** The mockup's icon for each row, where the nav model's icon differs
+ *  (the model's icons stay for the section tabs and the palette). */
+const ROW_ICONS: Record<string, LucideIcon> = {
+  "/": LayoutDashboard,
+  "/approvals": UserSearch,
+  "/policies": ShieldCheck,
+  "/device-control": Usb,
+  "/data-types": Fingerprint,
+  "/patches/needed": Package,
+  "/compliance": ClipboardList,
+};
+
 /** Which live section a group's items are read from (the rows'
  *  data-section, which the section colours key on). */
 const SECTION_BY_GROUP: Record<(typeof GROUP_LABELS)[number], string> = {
@@ -273,7 +295,11 @@ function homeItemFor(role: string, ctx: NavContext): GroupItem | undefined {
     .find((s) => s.id === "home");
   const it = home?.items.find((i) => i.to === "/");
   if (!it || itemState(it, ctx) === "hidden") return undefined;
-  return { to: it.to, label: SIDEBAR_LABELS[it.to] ?? it.title ?? it.label, icon: it.icon };
+  return {
+    to: it.to,
+    label: SIDEBAR_LABELS[it.to] ?? it.title ?? it.label,
+    icon: ROW_ICONS[it.to] ?? it.icon,
+  };
 }
 
 function navGroupsFor(role: string, ctx: NavContext): GroupItem[][] {
@@ -288,7 +314,7 @@ function navGroupsFor(role: string, ctx: NavContext): GroupItem[][] {
       byKey.set(it.to, {
         to: it.to,
         label: SIDEBAR_LABELS[it.to] ?? it.title ?? it.label,
-        icon: it.icon,
+        icon: ROW_ICONS[it.to] ?? it.icon,
         locked: state === "locked" ? it.locked : undefined,
         countKey: count?.key,
         countTone: count?.tone,
@@ -300,7 +326,7 @@ function navGroupsFor(role: string, ctx: NavContext): GroupItem[][] {
     for (const [to, item] of byKey) {
       if (GROUP_OF[to] === label) items.push(item);
     }
-    return items;
+    return items.sort((a, b) => ROW_ORDER.indexOf(a.to) - ROW_ORDER.indexOf(b.to));
   }).filter((g) => g.length > 0);
 }
 
@@ -550,6 +576,25 @@ function NavRow({
   );
 }
 
+/** The workspace mark's two letters: the first letters of the first two
+ *  words ("Acme India" → "AI"), or the first two letters of one word. */
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return (words[0]![0]! + words[1]![0]!).toUpperCase();
+  return (words[0] ?? "").slice(0, 2).toUpperCase();
+}
+
+/** The card's second line: the licence's edition and seats, or, once the
+ *  licence has loaded and there is none, "Unlicensed" (the top bar's pill
+ *  says the same). */
+function withMeta(
+  ws: ReturnType<typeof workspaceSummary>,
+  license: LicenseState | null | undefined,
+): ReturnType<typeof workspaceSummary> {
+  if (ws.meta || !license || license.licensed) return ws;
+  return { ...ws, meta: "Unlicensed" };
+}
+
 /**
  * The workspace card: the tenant's name and licence line. One workspace, it
  * is a plain link to the page that lists it; more than one, it opens the
@@ -633,7 +678,7 @@ function WorkspaceSwitcher({
         />
       ) : (
         <span className="ws-avatar" data-hue={1} aria-hidden="true">
-          {ws.name.slice(0, 2).toUpperCase()}
+          {initials(ws.name)}
         </span>
       )}
       {!rail ? (
@@ -1008,7 +1053,7 @@ function NavSheet({
   const current = useLocation().pathname;
   const counts = useNavCounts(session, ctx);
   const posture = usePosture();
-  const ws = workspaceSummary(session, license ?? null, tenantName);
+  const ws = withMeta(workspaceSummary(session, license ?? null, tenantName), license);
 
   const signOut = () => {
     onOpenChange(false);
