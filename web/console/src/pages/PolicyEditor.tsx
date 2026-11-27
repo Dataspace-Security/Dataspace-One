@@ -197,7 +197,7 @@ function sameOperations(a: readonly string[], b: readonly string[]): boolean {
 /* --- Shared look (DESIGN-SYSTEM §3: cards 12 px, inner pieces 10 px) ------ */
 
 const CARD =
-  "min-w-0 rounded-xl border border-border bg-card p-5 shadow-sm";
+  "min-w-0 rounded-lg border border-border bg-card p-5 shadow-sm";
 const LABEL = "text-[13px] font-medium text-foreground";
 const NOTE = "m-0 text-[12.5px] leading-normal text-foreground-secondary";
 const ATTENTION =
@@ -712,12 +712,12 @@ export function PolicyEditor({
     >
       {/* Detail header (policy-editor.md §4.1): title, status, meta. */}
       <header className="flex min-w-0 flex-col gap-1">
-        <p className="m-0 text-[13px] text-foreground-secondary">
+        <p className="m-0 text-[13px] text-muted-foreground">
           {policyId ? "Edit policy" : "New policy"}
         </p>
         <h2
           id={headingId}
-          className="m-0 flex min-w-0 flex-wrap items-center gap-2.5 text-[24px] font-semibold tracking-tight text-foreground"
+          className="m-0 flex min-w-0 flex-wrap items-center gap-2.5 text-[24px] leading-normal font-semibold tracking-[-0.02em] text-foreground"
         >
           <span className="min-w-0 break-words">
             {state.name.trim() ||
@@ -763,7 +763,7 @@ export function PolicyEditor({
       <div
         role="tablist"
         aria-label="Policy editor steps"
-        className="grid grid-cols-5 overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+        className="grid grid-cols-5 overflow-hidden rounded-lg border border-border bg-card shadow-sm"
       >
         {UI_STEPS.map((s, i) => {
           const on = s === step;
@@ -950,7 +950,7 @@ export function PolicyEditor({
             className={cn(CARD, "group p-0")}
             open
           >
-            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-5 py-4 text-[15px] font-semibold hover:bg-muted/30 [&::-webkit-details-marker]:hidden">
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-5 py-4 text-[15px] font-semibold hover:bg-muted/30 [&::-webkit-details-marker]:hidden">
               <FileCode2 aria-hidden="true" className="size-4 text-primary" />
               <span className="flex-1">Generated rule (advanced)</span>
               <ChevronRight
@@ -973,7 +973,7 @@ export function PolicyEditor({
 
       {/* The footer bar (policy-editor.md §4.5), pinned to the bottom of the
           panel while the editor is on screen. */}
-      <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-[color-mix(in_srgb,var(--background)_90%,transparent)] px-4 py-3 shadow-sm backdrop-blur-md">
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-[color-mix(in_srgb,var(--background)_90%,transparent)] px-4 py-3 shadow-sm backdrop-blur-md">
         <span className="mr-auto inline-flex min-w-0 items-center gap-1.5 text-[13px] text-foreground-secondary">
           {changed ? (
             <span
@@ -1796,7 +1796,7 @@ function ThenStep({
                   aria-describedby={`${ids}-${r}`}
                   onClick={() => onMode(modeFor(r, mode))}
                   className={cn(
-                    "relative flex min-w-0 flex-col items-start gap-2 rounded-xl border p-3.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                    "relative flex min-w-0 flex-col items-start gap-2 rounded-[10px] border p-3.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
                     on
                       ? "border-primary bg-[color-mix(in_srgb,var(--primary)_5%,var(--card))] shadow-[0_0_0_1px_var(--primary)]"
                       : "border-border bg-card hover:border-input",
@@ -1983,7 +1983,7 @@ function ThenStep({
 
           {/* What the person reads, from the fields on the left. Each channel
               draws its own window, so this is the wording, not the frame. */}
-          <div className="min-w-0 rounded-xl border border-dashed border-input bg-muted/50 p-3.5">
+          <div className="min-w-0 rounded-lg border border-dashed border-input bg-muted/50 p-3.5">
             <p className="m-0 mb-2.5 text-xs text-foreground-secondary">
               The wording the person reads
             </p>
