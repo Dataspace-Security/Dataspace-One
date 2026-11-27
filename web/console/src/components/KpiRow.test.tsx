@@ -96,6 +96,18 @@ describe("KpiRow", () => {
     expect(screen.queryByText("218")).toBeNull();
   });
 
+  it("flags a cell that needs attention, as the old stat tile did", () => {
+    render(
+      <KpiRow
+        cells={[
+          { key: "o", icon: <ShieldCheck />, label: "Overdue", value: 3, attention: true },
+          { key: "q", icon: <ShieldCheck />, label: "Quarantined", value: 0 },
+        ]}
+      />,
+    );
+    expect(screen.getAllByText("Needs attention")).toHaveLength(1);
+  });
+
   it("below 400 px the sparkline hides", () => {
     viewport(["(max-width: 399.98px)"]);
     render(<KpiRow cells={cells} />);
