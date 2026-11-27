@@ -11,9 +11,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 /**
- * The compact page header (DESIGN-SYSTEM §8.1): h1 24 px/600 (20 px below
- * 640) with a one-line description, actions on the right; optional tabs
- * above. Below 768 the actions wrap to a full-width row; below 640 the
+ * The compact page header (DESIGN-SYSTEM §8.1): h1 24 px/600 on a 36 px
+ * line (20 px below 640) with a one-line 14 px description 2 px under it,
+ * actions on the right, centred on the title block; optional tabs above.
+ * A stat band right after it sits 18 px below (the CSS rule on
+ * [data-slot=page-header] in styles.css). Below 768 the actions wrap to a full-width row; below 640 the
  * secondary actions (`foldActions`) move into a "More actions" ⋯ menu,
  * which is the only place they render there.
  */
@@ -40,20 +42,22 @@ export function PageHeader({
   const fold = useMediaQuery("(max-width: 639.98px)");
   const foldable = foldActions != null;
   return (
-    <header className={cn("flex flex-col gap-3", className)}>
+    <header data-slot="page-header" className={cn("flex flex-col gap-3", className)}>
       {tabs ? <div className="page-tabs-slot">{tabs}</div> : null}
-      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-4">
         <div className="min-w-0">
-          <h1 className="text-[20px] font-semibold tracking-tight text-foreground sm:text-2xl">
+          <h1 className="text-[20px] leading-[1.5] font-semibold tracking-[-0.02em] text-foreground sm:text-[24px]">
             {title}
           </h1>
           {description ? (
-            <p className="mt-1 max-w-[900px] text-sm text-foreground-secondary">
+            <p className="mt-0.5 text-sm leading-[21px] text-foreground-secondary">
               {description}
             </p>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {/* The actions keep to one line and never shrink; a long
+            description wraps instead (md and up). */}
+        <div className="flex flex-wrap items-center gap-2 md:flex-none md:flex-nowrap">
           {actions}
           {/* The responsive rule: one element, two placements. */}
           {foldable && fold ? (

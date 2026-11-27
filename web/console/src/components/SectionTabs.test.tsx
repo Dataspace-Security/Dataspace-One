@@ -72,3 +72,21 @@ describe("SectionTabs", () => {
     ).toBe("page");
   });
 });
+
+describe("SectionTabs on a record's own page", () => {
+  it("is absent on one incident, one device and one remote session, as in the design", () => {
+    for (const path of ["/incidents/abc", "/devices/abc", "/remote/abc"]) {
+      const { container } = tabs(path);
+      expect(container.querySelector(".section-tabs")).toBeNull();
+      cleanup();
+    }
+    // The static Add devices page is not a record: its tabs stay.
+    const { container } = tabs("/devices/add");
+    expect(container.querySelector(".section-tabs")).not.toBeNull();
+  });
+
+  it("draws text-only tabs, as in the design", () => {
+    const { container } = tabs("/events");
+    expect(container.querySelector(".section-tab svg")).toBeNull();
+  });
+});
