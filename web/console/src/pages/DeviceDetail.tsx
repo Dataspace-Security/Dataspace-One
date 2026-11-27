@@ -17,6 +17,8 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
+  SquareTerminal,
+  Unplug,
 } from "lucide-react";
 import {
   ApiError,
@@ -36,6 +38,8 @@ import {
 } from "../lib/deviceActions";
 import {
   absoluteTime,
+  channelColor,
+  channelLabel,
   describeDestination,
   describeMatches,
   formatBytes,
@@ -62,6 +66,7 @@ import {
   RiskBadge,
 } from "../components/ui";
 import { DeviceProtection } from "../components/DeviceProtection";
+import { ChannelIcon } from "../components/ChannelIcon";
 import { DeviceAgentSecurity } from "../components/DeviceAgentSecurity";
 import { DeviceScriptRuns } from "../components/ScriptRunOutput";
 import { DeviceIsolation } from "../components/DeviceIsolation";
@@ -563,6 +568,52 @@ export function DeviceDetail({
                   </Button>
                 </span>
               </InfoTooltip>
+            ) : s && !retired ? (
+              // The button keeps its place; the tooltip says why it is off.
+              <InfoTooltip
+                text={
+                  !s.enabled
+                    ? "Remote connect is switched off for this workspace. An owner can switch it on in Settings, Security controls."
+                    : "Your role can't start a remote session."
+                }
+              >
+                <span className="inline-flex">
+                  <Button type="button" disabled>
+                    <ScreenShare aria-hidden="true" />
+                    Remote control
+                  </Button>
+                </span>
+              </InfoTooltip>
+            ) : null}
+            {!retired ? (
+              <InfoTooltip text="Scripts are run from the Scripts page.">
+                <Link
+                  to="/scripts"
+                  className={buttonVariants({ intent: "remote" })}
+                >
+                  <SquareTerminal aria-hidden="true" />
+                  Run script
+                </Link>
+              </InfoTooltip>
+            ) : null}
+            {!retired ? (
+              <InfoTooltip text="Opens this device's isolation controls on the Agent tab; isolating asks for a reason and a duration first.">
+                <Button
+                  type="button"
+                  intent="danger"
+                  onClick={() => {
+                    setTab("agent");
+                    requestAnimationFrame(() =>
+                      document
+                        .querySelector('section[aria-label="Isolation"]')
+                        ?.scrollIntoView({ behavior: "smooth", block: "center" }),
+                    );
+                  }}
+                >
+                  <Unplug aria-hidden="true" />
+                  Isolate…
+                </Button>
+              </InfoTooltip>
             ) : null}
             <MoreMenu
               items={actions}
@@ -609,7 +660,7 @@ export function DeviceDetail({
         retired={retired}
       />
 
-      <PageTabs value={tab} onValueChange={setTab} className="min-w-0">
+      <PageTabs value={tab} onValueChange={setTab} className="mt-1 min-w-0">
         <PageTabsList aria-label="Device">
           {tabs.map((t) => (
             <PageTabsTrigger key={t.id} value={t.id} count={t.count}>
@@ -618,7 +669,7 @@ export function DeviceDetail({
           ))}
         </PageTabsList>
 
-        <PageTabsContent value="overview" className="mt-4 min-w-0">
+        <PageTabsContent value="overview" className="mt-5 min-w-0">
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <div className="flex min-w-0 flex-col gap-4">
               <RecentActivity
@@ -640,7 +691,7 @@ export function DeviceDetail({
           </div>
         </PageTabsContent>
 
-        <PageTabsContent value="events" className="mt-4 min-w-0">
+        <PageTabsContent value="events" className="mt-5 min-w-0">
           <EventsTab
             events={events.data}
             error={events.error}
@@ -648,7 +699,7 @@ export function DeviceDetail({
           />
         </PageTabsContent>
 
-        <PageTabsContent value="incidents" className="mt-4 min-w-0">
+        <PageTabsContent value="incidents" className="mt-5 min-w-0">
           <IncidentsTab
             incidents={incidents.data}
             error={incidents.error}
@@ -657,7 +708,7 @@ export function DeviceDetail({
         </PageTabsContent>
 
         {holdsPatcher && !retired ? (
-          <PageTabsContent value="patches" className="mt-4 min-w-0">
+          <PageTabsContent value="patches" className="mt-5 min-w-0">
             <PatchesTab
               deviceId={device.ID}
               patches={patches.data}
@@ -667,11 +718,11 @@ export function DeviceDetail({
           </PageTabsContent>
         ) : null}
 
-        <PageTabsContent value="software" className="mt-4 min-w-0">
+        <PageTabsContent value="software" className="mt-5 min-w-0">
           <SoftwareTab deviceId={device.ID} onUnauthenticated={onUnauthenticated} />
         </PageTabsContent>
 
-        <PageTabsContent value="scripts" className="mt-4 min-w-0">
+        <PageTabsContent value="scripts" className="mt-5 min-w-0">
           <div className={CARD}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
@@ -698,18 +749,18 @@ export function DeviceDetail({
           </div>
         </PageTabsContent>
 
-        <PageTabsContent value="files" className="mt-4 min-w-0">
+        <PageTabsContent value="files" className="mt-5 min-w-0">
           <FilesTab deviceId={device.ID} onUnauthenticated={onUnauthenticated} />
         </PageTabsContent>
 
-        <PageTabsContent value="remote" className="mt-4 min-w-0">
+        <PageTabsContent value="remote" className="mt-5 min-w-0">
           <RemoteTab
             device={device}
             onUnauthenticated={onUnauthenticated}
           />
         </PageTabsContent>
 
-        <PageTabsContent value="agent" className="mt-4 min-w-0">
+        <PageTabsContent value="agent" className="mt-5 min-w-0">
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-4">
               <div className={cn(CARD, "[&>section]:!mt-0 [&_.card-title]:text-[15px]")}>
@@ -792,8 +843,31 @@ function DeviceHero({
   return (
     <section
       aria-label="Device"
-      className="rounded-lg border border-border bg-card bg-[linear-gradient(180deg,var(--selection),transparent_85%)] p-5 shadow-sm"
+      className="relative isolate overflow-hidden rounded-xl border border-border bg-card px-7 py-6 shadow-sm"
     >
+      {/* device.html's hero: a teal and indigo glow top-right over a faint
+          grid that fades out from the same corner. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10"
+        style={{
+          background:
+            "radial-gradient(520px 240px at 95% -20%, color-mix(in srgb, #22c3dc 18%, transparent), transparent 70%), radial-gradient(420px 220px at 65% 140%, color-mix(in srgb, #a9b4ff 14%, transparent), transparent 70%)",
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 opacity-45"
+        style={{
+          backgroundImage:
+            "linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px)",
+          backgroundSize: "28px 28px",
+          maskImage:
+            "radial-gradient(520px 220px at 90% 0%, #000, transparent 75%)",
+          WebkitMaskImage:
+            "radial-gradient(520px 220px at 90% 0%, #000, transparent 75%)",
+        }}
+      />
       <div className="flex flex-col gap-4 md:flex-row md:items-center">
         <IconTile
           tone={os.tone ?? "indigo"}
@@ -803,9 +877,12 @@ function DeviceHero({
         </IconTile>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="m-0 mr-1 text-2xl font-semibold tracking-tight break-all text-foreground">
+            <h1 className="m-0 text-2xl leading-9 font-semibold tracking-normal break-all text-foreground">
               {device.Hostname}
             </h1>
+            {!retired && !isUninstalled(device) && !quarantined ? (
+              <LastSeenChip device={device} />
+            ) : null}
             <ModeChip device={device} />
             {device.UserMode && !retired ? (
               <StatusChip
@@ -840,7 +917,7 @@ function DeviceHero({
               </StatusChip>
             ) : null}
           </div>
-          <p className="mt-1 text-sm text-foreground-secondary">
+          <p className="mt-1 text-sm leading-[21px] text-foreground-secondary">
             {meta.join(" · ")}
             {" · last seen "}
             <span title={absoluteTime(device.LastSeenAt)}>
@@ -862,6 +939,27 @@ function DeviceHero({
         <div className="flex flex-wrap items-center gap-2">{actions}</div>
       </div>
     </section>
+  );
+}
+
+/** Online (checked in within a day, as the Devices list reads it) or
+ *  offline, with how long ago. */
+function LastSeenChip({ device }: { device: Device }) {
+  const seen = device.LastSeenAt ? Date.parse(device.LastSeenAt) : NaN;
+  const online = Number.isFinite(seen) && Date.now() - seen < 24 * 60 * 60 * 1000;
+  return (
+    <InfoTooltip
+      text={
+        online
+          ? "Checked in within the last day, the window the Overview counts as reporting."
+          : "No check-in for more than a day; it keeps enforcing the policy it last received."
+      }
+    >
+      <StatusChip tone={online ? "success" : "neutral"} tabIndex={0}>
+        {online ? "Online" : "Offline"}
+        {device.LastSeenAt ? ` · ${relativeTime(device.LastSeenAt)}` : ""}
+      </StatusChip>
+    </InfoTooltip>
   );
 }
 
@@ -1296,6 +1394,17 @@ function RecentActivity({
                 >
                   {relativeTime(e.occurred_at)}
                 </span>
+                {/* The channel as a 28 px tile in its colour (device.html). */}
+                <span
+                  className="grid size-7 shrink-0 place-items-center rounded-[8px]"
+                  style={{
+                    background: `color-mix(in srgb, ${channelColor(e.channel)} 13%, transparent)`,
+                  }}
+                  title={channelLabel(e.channel)}
+                >
+                  <ChannelIcon channel={e.channel} className="size-[15px]" />
+                  <span className="sr-only">{channelLabel(e.channel)}</span>
+                </span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm">
                     <span className="font-medium">
@@ -1309,7 +1418,6 @@ function RecentActivity({
                     ) : null}
                   </div>
                   <div className="truncate text-xs text-muted-foreground">
-                    <ChannelTag channel={e.channel} />{" "}
                     {describeMatches(e.matches)}
                   </div>
                 </div>

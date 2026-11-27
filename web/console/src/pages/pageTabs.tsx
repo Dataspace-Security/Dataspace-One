@@ -43,7 +43,7 @@ export function PageTabsTrigger({
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        "group/pt relative inline-flex h-10 shrink-0 items-center gap-1.5 rounded-t-lg px-3 text-sm font-medium whitespace-nowrap text-foreground-secondary outline-none transition-colors",
+        "group/pt relative inline-flex h-[39px] shrink-0 items-center gap-1.5 rounded-t-[8px] px-3 text-sm font-medium whitespace-nowrap text-foreground-secondary outline-none transition-colors",
         "hover:bg-primary/[0.07] hover:text-foreground",
         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         "data-[state=active]:bg-selection data-[state=active]:font-[650] data-[state=active]:text-selection-foreground data-[state=active]:hover:bg-selection",
@@ -55,7 +55,7 @@ export function PageTabsTrigger({
     >
       {children}
       {count !== undefined ? (
-        <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-semibold tabular-nums text-foreground-secondary group-data-[state=active]/pt:bg-primary group-data-[state=active]/pt:text-primary-foreground">
+        <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-[10px] bg-muted px-1.5 text-[11px] font-medium tabular-nums text-foreground-secondary group-data-[state=active]/pt:bg-primary group-data-[state=active]/pt:text-primary-foreground">
           {count}
         </span>
       ) : null}
