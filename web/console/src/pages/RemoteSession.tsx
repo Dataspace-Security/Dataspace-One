@@ -276,6 +276,7 @@ export function RemoteSessionPage({
                 {relativeTime(sess.requested_at)} ·{" "}
               </span>
               {sess.reason || sess.ticket || "No reason given"}
+              {sess.reason && sess.ticket ? ` · ${sess.ticket}` : ""}
             </>
           }
           actions={
@@ -303,7 +304,14 @@ export function RemoteSessionPage({
               </InfoTooltip>
               {sess.recorded ? (
                 <InfoTooltip
-                  text="The screen was recorded; the banner told the person, and the recording is kept for 30 days."
+                  text={
+                    // Retention is the workspace's setting (1 to 90 days),
+                    // so quote this recording's own expiry when the server
+                    // sends it rather than a fixed number.
+                    sess.recording_expires_at
+                      ? `The screen was recorded; the banner told the person, and the recording is kept until ${absoluteTime(sess.recording_expires_at)}.`
+                      : "The screen was recorded; the banner told the person, and the recording is kept for the workspace's recording retention, set under Security controls."
+                  }
                 >
                   <span>
                     <StatusChip tone="neutral" variant="tint" dot>
@@ -401,32 +409,41 @@ export function RemoteSessionPage({
                   >
                     View only
                   </span>
-                  <InfoTooltip
-                    text={
-                      mayAskControl
-                        ? "Asks the person to let you drive the mouse and keyboard; they can take back control at any time."
-                        : "Control is granted when the person allows it during the session."
-                    }
-                  >
-                    <button
-                      type="button"
-                      aria-pressed={controlling}
-                      onClick={() => {
-                        if (control === "on") return;
-                        viewer.current?.requestControl();
-                        setControl("asked");
-                      }}
-                      className={cn(
-                        "inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs",
-                        controlling
-                          ? "bg-primary font-medium text-primary-foreground"
-                          : "text-foreground-secondary",
-                      )}
+                  {/* The capability gate, as before the revamp: control is
+                      offered only on a session that asked for it, and asked
+                      for only while it is off (mayAskControl), never again
+                      while a request is out or control is held. */}
+                  {sess.capabilities_requested.includes("control") ? (
+                    <InfoTooltip
+                      text={
+                        mayAskControl
+                          ? "Asks the person to let you drive the mouse and keyboard; they can take back control at any time."
+                          : control === "asked"
+                            ? "Control was asked for; it starts when the person allows it."
+                            : "You have control; the person can take it back at any time."
+                      }
                     >
-                      <Mouse aria-hidden="true" className="size-3.5" />
-                      Control
-                    </button>
-                  </InfoTooltip>
+                      <button
+                        type="button"
+                        aria-pressed={controlling}
+                        disabled={!mayAskControl && !controlling}
+                        onClick={() => {
+                          if (!mayAskControl) return;
+                          viewer.current?.requestControl();
+                          setControl("asked");
+                        }}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs disabled:opacity-60",
+                          controlling
+                            ? "bg-primary font-medium text-primary-foreground"
+                            : "text-foreground-secondary",
+                        )}
+                      >
+                        <Mouse aria-hidden="true" className="size-3.5" />
+                        Control
+                      </button>
+                    </InfoTooltip>
+                  ) : null}
                 </div>
                 <span aria-hidden="true" className="h-4 w-px bg-border" />
                 {control === "asked" ? (
