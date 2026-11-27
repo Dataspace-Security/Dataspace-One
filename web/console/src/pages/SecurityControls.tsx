@@ -90,11 +90,12 @@ export function SecurityControls({
   const caps = useAsync(() => itOpsApi.capabilities().catch(() => undefined), [], {
     onUnauthenticated,
   });
-  const updates = useAsync(() =>
-    agentUpdateApi.status().catch(() => undefined),
-    [],
-    { refreshMs: 30_000, onUnauthenticated },
-  );
+  // No catch: a failed read reaches the Agent updates card as an error
+  // with Try again (the band shows a dash), not a skeleton forever.
+  const updates = useAsync(() => agentUpdateApi.status(), [], {
+    refreshMs: 30_000,
+    onUnauthenticated,
+  });
   const pending = useAsync(() =>
     api.changeApprovals("pending").catch(() => undefined),
     [],
