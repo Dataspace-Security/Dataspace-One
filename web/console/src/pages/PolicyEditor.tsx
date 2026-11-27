@@ -3,6 +3,7 @@ import {
   Fragment,
   useEffect,
   useId,
+  useRef,
   useState,
   type KeyboardEvent,
   type ReactNode,
@@ -590,6 +591,9 @@ export function PolicyEditor({
     }
   };
 
+  // A new policy whose create went through but a later step did not: the
+  // next Save finishes that policy instead of creating another.
+  const createdId = useRef<string | undefined>(undefined);
   const save = async () => {
     if (!state.name.trim()) {
       setError("Give the policy a name.");
@@ -629,11 +633,24 @@ export function PolicyEditor({
           await writeRule();
           await writeStage();
         }
+      } else if (stage === "enforce") {
+        await policyApi.create(toInput(state));
       } else {
-        const created = await policyApi.create(toInput(state));
-        if (stage !== "enforce") {
-          await api.setPolicyStage(created.ID, stage, "new policy");
+        // Created switched off, moved to its stage, then switched on (as
+        // Device control does): never a moment where it is live in Enforce,
+        // and lowering the stage of a live Enforce policy is a step-up the
+        // create would trip over. A step that fails leaves it switched off;
+        // Save again resumes on the same policy rather than a second one.
+        const input = { ...toInput(state), enabled: false };
+        let id = createdId.current;
+        if (id) {
+          await policyApi.update(id, input);
+        } else {
+          id = (await policyApi.create(input)).ID;
+          createdId.current = id;
         }
+        await api.setPolicyStage(id, stage, "new policy");
+        if (state.enabled) await policyApi.setEnabled(id, true);
       }
       onSaved();
     } catch (err) {
