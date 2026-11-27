@@ -302,26 +302,37 @@
   --ch-file: #a16207;
   --ch-other: #e0425a;
 
-  /* Icon tiles (styles.css aliases the legacy tile names onto these). The
-     mockup's tile: the icon in the tone's colour on a 12 % wash of it, with
-     an 18 % inset ring (the ring is IconTile's). The four legacy tone names
-     sit on the mockup's chart ramp, as they were drawn from it: indigo is
-     c1 (teal), sky c2 (indigo), emerald c3 (green), orange c4 (amber). The
-     other tones are the mockup's status and accent colours. Each -bg is the
-     12 % wash of its -fg (see the block after .dark). */
-  --tile-indigo-fg: #0aa5bd; /* c1 teal */
-  --tile-teal-fg: #0aa5bd; /* c1 teal, by its own name */
-  --tile-sky-fg: #3e4ccb; /* c2 indigo */
-  --tile-emerald-fg: #0b9a72; /* c3 green */
-  --tile-orange-fg: #e0a030; /* c4 amber */
-  --tile-rose-fg: #e0425a; /* c5 */
-  --tile-violet-fg: #7c6cf0; /* c6 */
-  --tile-primary-fg: #0a7e93; /* --pri */
+  /* Icon tiles. Two families, as the mockup has two:
+     - the named tiles (.tile ti-indigo / emerald / sky / orange / violet /
+       rose): a flat tint and a coloured icon; "indigo" is the brand teal;
+     - the stat tiles (the stat band's .pill > i, coloured by var(--c1..c6),
+       --pri or a status dot): the icon's colour on a 12 % wash of it with
+       an 18 % inset ring (the ring is IconTile's; each wash is in the block
+       after .dark). */
+  --tile-indigo-bg: #e2f6fa;
+  --tile-indigo-fg: #076f80;
+  --tile-emerald-bg: #ecfdf5;
+  --tile-emerald-fg: #059669;
+  --tile-sky-bg: #f0f9ff;
+  --tile-sky-fg: #0284c7;
+  --tile-orange-bg: #fff7ed;
+  --tile-orange-fg: #ea580c;
+  --tile-violet-bg: #f5f3ff;
+  --tile-violet-fg: #7c3aed;
+  --tile-rose-bg: #fff1f2;
+  --tile-rose-fg: #e11d48;
+  --tile-c1-fg: #0aa5bd;
+  --tile-c2-fg: #3e4ccb;
+  --tile-c3-fg: #0b9a72;
+  --tile-c4-fg: #e0a030;
+  --tile-c5-fg: #e0425a;
+  --tile-c6-fg: #7c6cf0;
+  --tile-primary-fg: #0a7e93;
   --tile-ok-fg: #16a34a;
   --tile-warn-fg: #d97706;
   --tile-danger-fg: #dc2626;
   --tile-high-fg: #ea580c;
-  --tile-slate-fg: #5f6f86; /* --fg3 */
+  --tile-slate-fg: #5f6f86;
   --tile-windows-bg: #0078d4;
   --tile-windows-fg: #ffffff;
   --tile-macos-bg: #1f2937;
@@ -500,13 +511,24 @@
     --ch-file: #facc15;
     --ch-other: #ff6b81;
 
-    --tile-indigo-fg: #22c3dc;
-    --tile-teal-fg: #22c3dc;
-    --tile-sky-fg: #a9b4ff;
-    --tile-emerald-fg: #6be8c8;
-    --tile-orange-fg: #f5b94a;
-    --tile-rose-fg: #ff6b81;
-    --tile-violet-fg: #c4a7ff;
+    --tile-indigo-bg: rgba(34, 195, 220, 0.13);
+    --tile-indigo-fg: #5fdcf0;
+    --tile-emerald-bg: #052e1f;
+    --tile-emerald-fg: #6ee7b7;
+    --tile-sky-bg: #082f49;
+    --tile-sky-fg: #7dd3fc;
+    --tile-orange-bg: #431407;
+    --tile-orange-fg: #fdba74;
+    --tile-violet-bg: #2e1065;
+    --tile-violet-fg: #c4b5fd;
+    --tile-rose-bg: #4c0519;
+    --tile-rose-fg: #fda4af;
+    --tile-c1-fg: #22c3dc;
+    --tile-c2-fg: #a9b4ff;
+    --tile-c3-fg: #6be8c8;
+    --tile-c4-fg: #f5b94a;
+    --tile-c5-fg: #ff6b81;
+    --tile-c6-fg: #c4a7ff;
     --tile-primary-fg: #22c3dc;
     --tile-ok-fg: #22c55e;
     --tile-warn-fg: #f59e0b;
@@ -663,13 +685,24 @@
   --ch-file: #facc15;
   --ch-other: #ff6b81;
 
-  --tile-indigo-fg: #22c3dc;
-  --tile-teal-fg: #22c3dc;
-  --tile-sky-fg: #a9b4ff;
-  --tile-emerald-fg: #6be8c8;
-  --tile-orange-fg: #f5b94a;
-  --tile-rose-fg: #ff6b81;
-  --tile-violet-fg: #c4a7ff;
+  --tile-indigo-bg: rgba(34, 195, 220, 0.13);
+  --tile-indigo-fg: #5fdcf0;
+  --tile-emerald-bg: #052e1f;
+  --tile-emerald-fg: #6ee7b7;
+  --tile-sky-bg: #082f49;
+  --tile-sky-fg: #7dd3fc;
+  --tile-orange-bg: #431407;
+  --tile-orange-fg: #fdba74;
+  --tile-violet-bg: #2e1065;
+  --tile-violet-fg: #c4b5fd;
+  --tile-rose-bg: #4c0519;
+  --tile-rose-fg: #fda4af;
+  --tile-c1-fg: #22c3dc;
+  --tile-c2-fg: #a9b4ff;
+  --tile-c3-fg: #6be8c8;
+  --tile-c4-fg: #f5b94a;
+  --tile-c5-fg: #ff6b81;
+  --tile-c6-fg: #c4a7ff;
   --tile-primary-fg: #22c3dc;
   --tile-ok-fg: #22c55e;
   --tile-warn-fg: #f59e0b;
@@ -812,16 +845,15 @@ tr:hover .row-menu-trigger {
   }
 }
 
-/* The icon tiles' wash: 12 % of each tone's colour (DESIGN mockup .pill > i),
+/* The stat tiles' wash: 12 % of each tone's colour (the mockup's .pill > i),
    resolved per theme because each -fg is set per theme on :root. */
 :root {
-  --tile-indigo-bg: color-mix(in srgb, var(--tile-indigo-fg) 12%, transparent);
-  --tile-teal-bg: color-mix(in srgb, var(--tile-teal-fg) 12%, transparent);
-  --tile-sky-bg: color-mix(in srgb, var(--tile-sky-fg) 12%, transparent);
-  --tile-emerald-bg: color-mix(in srgb, var(--tile-emerald-fg) 12%, transparent);
-  --tile-orange-bg: color-mix(in srgb, var(--tile-orange-fg) 12%, transparent);
-  --tile-rose-bg: color-mix(in srgb, var(--tile-rose-fg) 12%, transparent);
-  --tile-violet-bg: color-mix(in srgb, var(--tile-violet-fg) 12%, transparent);
+  --tile-c1-bg: color-mix(in srgb, var(--tile-c1-fg) 12%, transparent);
+  --tile-c2-bg: color-mix(in srgb, var(--tile-c2-fg) 12%, transparent);
+  --tile-c3-bg: color-mix(in srgb, var(--tile-c3-fg) 12%, transparent);
+  --tile-c4-bg: color-mix(in srgb, var(--tile-c4-fg) 12%, transparent);
+  --tile-c5-bg: color-mix(in srgb, var(--tile-c5-fg) 12%, transparent);
+  --tile-c6-bg: color-mix(in srgb, var(--tile-c6-fg) 12%, transparent);
   --tile-primary-bg: color-mix(in srgb, var(--tile-primary-fg) 12%, transparent);
   --tile-ok-bg: color-mix(in srgb, var(--tile-ok-fg) 12%, transparent);
   --tile-warn-bg: color-mix(in srgb, var(--tile-warn-fg) 12%, transparent);
