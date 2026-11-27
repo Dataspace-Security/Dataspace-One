@@ -1,0 +1,200 @@
+// @vitest-environment jsdom
+// Policies bugs found in QA, pinned: the table's row "⋯" opens the real
+// menu on the first click.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { TooltipProvider } from "@/components/ui/tooltip";
+
+vi.mock("../lib/api", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      policies: vi.fn(),
+      bundlePending: vi.fn(),
+      bundles: vi.fn(),
+      deviceGroups: vi.fn(),
+      rolloutStatus: vi.fn(),
+      policyEvidence: vi.fn(),
+      home: vi.fn(),
+      summaryRange: vi.fn(),
+      exportPolicies: vi.fn(),
+    },
+    policyApi: {
+      ...actual.policyApi,
+      versions: vi.fn(),
+      setEnabled: vi.fn(),
+    },
+  };
+});
+vi.mock("sonner", () => ({ toast: vi.fn() }));
+vi.mock("./PolicyPublish", () => ({
+  ImpactPreview: () => null,
+  PendingBar: () => null,
+  PublishedVersions: () => null,
+  ReviewPublishSheet: () => null,
+  useImpactPreview: () => ({
+    preview: undefined,
+    busy: false,
+    error: undefined,
+    run: () => {},
+    clear: () => {},
+  }),
+}));
+vi.mock("./PolicyEditor", () => ({
+  PolicyEditor: () => null,
+  emptyEditorState: () => ({}),
+  stateFromDetail: () => ({}),
+}));
+vi.mock("./PolicyChannels", () => ({ PolicyChannels: () => null }));
+vi.mock("./PolicyCode", () => ({
+  downloadPolicies: () => Promise.resolve(),
+  ImportPoliciesSheet: () => null,
+}));
+
+import {
+  api,
+  policyApi,
+  type BundlePending,
+  type Policy,
+  type RolloutStatus,
+} from "../lib/api";
+import { toast } from "sonner";
+import { Policies } from "./Policies";
+
+const rows: Policy[] = [
+  {
+    ID: "p-1",
+    TenantID: "t",
+    Name: "Aadhaar to removable media",
+    Enabled: true,
+    Severity: "high",
+    EvalOrder: 10,
+    CurrentVersion: 4,
+  },
+  {
+    ID: "p-2",
+    TenantID: "t",
+    Name: "Print of confidential documents",
+    Enabled: true,
+    Severity: "low",
+    EvalOrder: 20,
+    CurrentVersion: 1,
+  },
+  {
+    ID: "p-3",
+    TenantID: "t",
+    Name: "Legacy rule",
+    Enabled: true,
+    Severity: "low",
+    EvalOrder: 30,
+    CurrentVersion: 1,
+  },
+];
+
+const pending = {
+  scope: { name: "All devices", pending: 1 },
+  scopes: [],
+  changes: [],
+  policy_count: 3,
+  classifier_count: 0,
+  can_publish: false,
+  own_bundle_groups: [],
+  policies: {
+    "p-1": { state: "changed", live_version: 9, in_bundle: 3 },
+    "p-2": { state: "live", live_version: 9, in_bundle: 1 },
+    "p-3": { state: "mystery" },
+  },
+} as unknown as BundlePending;
+
+function rollout(over: Partial<RolloutStatus> = {}): RolloutStatus {
+  return {
+    rings: [{ ring: 0, name: "pilot", devices: 2, pinned: 0 }],
+    recent: [],
+    enforcement: { disabled: false },
+    ...over,
+  };
+}
+
+function stubWide() {
+  vi.stubGlobal(
+    "matchMedia",
+    (query: string) =>
+      ({
+        matches: false,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList,
+  );
+}
+
+function page() {
+  return render(
+    <TooltipProvider>
+      <MemoryRouter initialEntries={["/policies"]}>
+        <Policies
+          session={{
+            user_id: "u",
+            tenant_id: "t",
+            email: "o@example.com",
+            role: "owner",
+            may_view_evidence: true,
+          }}
+          onUnauthenticated={() => {}}
+        />
+      </MemoryRouter>
+    </TooltipProvider>,
+  );
+}
+
+beforeEach(() => {
+  stubWide();
+  vi.mocked(api.policies).mockResolvedValue(rows);
+  vi.mocked(api.bundlePending).mockResolvedValue(pending);
+  vi.mocked(api.bundles).mockResolvedValue([]);
+  vi.mocked(api.deviceGroups).mockResolvedValue([]);
+  vi.mocked(api.rolloutStatus).mockResolvedValue(rollout());
+  vi.mocked(api.policyEvidence).mockResolvedValue([]);
+  vi.mocked(api.home).mockRejectedValue(new Error("offline"));
+  vi.mocked(api.summaryRange).mockRejectedValue(new Error("offline"));
+  vi.mocked(api.exportPolicies).mockRejectedValue(new Error("offline"));
+  vi.mocked(policyApi.versions).mockResolvedValue([]);
+  vi.mocked(policyApi.setEnabled).mockResolvedValue(undefined as never);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe("the table's row menu", () => {
+  it("opens the policy's actions on one click, and Delete still confirms", async () => {
+    page();
+    await screen.findByRole("table");
+    const triggers = screen.getAllByRole("button", { name: "Row actions" });
+    fireEvent.pointerDown(triggers[0]!, { button: 0, ctrlKey: false });
+    expect(
+      await screen.findByRole("menuitem", { name: "Open in editor" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Version history" })).toBeTruthy();
+    // No second trigger inside the menu.
+    expect(screen.queryByRole("button", { name: /More actions for/ })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "Delete “Aadhaar to removable media”?",
+      }),
+    ).toBeTruthy();
+  });
+});

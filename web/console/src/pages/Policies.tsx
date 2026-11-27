@@ -2,6 +2,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  type ComponentProps,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import {
@@ -696,17 +697,20 @@ function PolicyVersion({
  * outline button whose text had 1.1:1 contrast; here it is a menu item in
  * the danger text colour, and the filled red appears only in the confirm.
  */
-export function PolicyRowMenu({
-  name,
-  onDelete,
+/** The policy actions as bare menu items, for a menu someone else owns:
+ *  the table's row "⋯" (DataTable's RowMenu draws the trigger and the
+ *  content, so one click opens these) and the card list's PolicyRowMenu.
+ *  Delete only asks; the owner shows DeletePolicyConfirm, which outlives
+ *  the closed menu. */
+export function PolicyMenuItems({
+  onDeleteRequest,
   onEdit,
   onVersion,
   nextStageLabel,
   onNextStage,
   deviceControl = false,
 }: {
-  name: string;
-  onDelete: () => void;
+  onDeleteRequest: () => void;
   /** The editor link; omitted on the card list, where Edit is its own button. */
   onEdit?: () => void;
   /** Toggle the row's version history; omitted where a History button shows it. */
@@ -718,6 +722,82 @@ export function PolicyRowMenu({
   /** Device-control rules open in their own page, not the policy editor. */
   deviceControl?: boolean;
 }) {
+  return (
+    <>
+      {onEdit ? (
+        <DropdownMenuItem onSelect={() => onEdit()}>
+          {deviceControl ? "Open in Device control" : "Open in editor"}
+        </DropdownMenuItem>
+      ) : null}
+      {onVersion ? (
+        <DropdownMenuItem
+          onSelect={() => onVersion()}
+          title="Show every saved version of this policy, and which one devices run."
+        >
+          Version history
+        </DropdownMenuItem>
+      ) : null}
+      {nextStageLabel && onNextStage ? (
+        <DropdownMenuItem
+          onSelect={() => onNextStage()}
+          title="Moves the policy to the next trial stage; it takes effect when you publish."
+        >
+          Move to {nextStageLabel}
+        </DropdownMenuItem>
+      ) : null}
+      <DropdownMenuItem
+        variant="destructive"
+        title="Delete this policy. Devices keep enforcing it until the next publish."
+        onSelect={() => onDeleteRequest()}
+      >
+        Delete…
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+/** The delete confirm for one policy. */
+export function DeletePolicyConfirm({
+  name,
+  open,
+  onOpenChange,
+  onDelete,
+}: {
+  name: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDelete: () => void;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete “{name}”?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The policy is removed from this list now. Devices keep enforcing it
+            until the next publish.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onDelete}>
+            Delete policy
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** A complete "⋯" menu with its own trigger: the card list's. */
+export function PolicyRowMenu({
+  name,
+  onDelete,
+  ...items
+}: {
+  name: string;
+  onDelete: () => void;
+} & Omit<ComponentProps<typeof PolicyMenuItems>, "onDeleteRequest">) {
   const [confirming, setConfirming] = useState(false);
   return (
     <>
@@ -734,53 +814,18 @@ export function PolicyRowMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {onEdit ? (
-            <DropdownMenuItem onSelect={() => onEdit()}>
-              {deviceControl ? "Open in Device control" : "Open in editor"}
-            </DropdownMenuItem>
-          ) : null}
-          {onVersion ? (
-            <DropdownMenuItem
-              onSelect={() => onVersion()}
-              title="Show every version this policy has published."
-            >
-              Version history
-            </DropdownMenuItem>
-          ) : null}
-          {nextStageLabel && onNextStage ? (
-            <DropdownMenuItem
-              onSelect={() => onNextStage()}
-              title="Moves the policy to the next trial stage; it takes effect when you publish."
-            >
-              Move to {nextStageLabel}
-            </DropdownMenuItem>
-          ) : null}
-          <DropdownMenuItem
-            variant="destructive"
-            title="Delete this policy. Devices keep enforcing it until the next publish."
-            onSelect={() => setConfirming(true)}
-          >
-            Delete…
-          </DropdownMenuItem>
+          <PolicyMenuItems
+            {...items}
+            onDeleteRequest={() => setConfirming(true)}
+          />
         </DropdownMenuContent>
       </DropdownMenu>
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete “{name}”?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The policy is removed from this list now. Devices keep
-              enforcing it until the next publish.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={onDelete}>
-              Delete policy
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <DeletePolicyConfirm
+        name={name}
+        open={confirming}
+        onOpenChange={setConfirming}
+        onDelete={onDelete}
+      />
     </>
   );
 }
@@ -955,6 +1000,9 @@ export function Policies({
     evidence.reload();
   };
 
+  // The policy whose Delete was chosen from the table's row menu; the
+  // confirm lives here so it outlives the closed menu.
+  const [deleting, setDeleting] = useState<Policy | undefined>();
   const onPublished = (result: PublishOutcome, scope: string) => {
     setReviewing(false);
     setPublished({ result, scope });
@@ -1934,8 +1982,7 @@ export function Policies({
                             ? nextStage(evidenceFor.get(p.ID)?.stage ?? "enforce")
                             : undefined;
                           return (
-                            <PolicyRowMenu
-                              name={p.Name}
+                            <PolicyMenuItems
                               onEdit={() => void openEdit(p)}
                               onVersion={() => toggleHistory(p.ID)}
                               deviceControl={!!m?.document.device_control}
@@ -1945,7 +1992,7 @@ export function Policies({
                               onNextStage={() => {
                                 if (next) void setStage(p, next);
                               }}
-                              onDelete={() => void remove(p)}
+                              onDeleteRequest={() => setDeleting(p)}
                             />
                           );
                         }
@@ -1963,6 +2010,18 @@ export function Policies({
                       ? "Clear the search and facets to see the full list."
                       : undefined
                   }
+                />
+                <DeletePolicyConfirm
+                  name={deleting?.Name ?? ""}
+                  open={!!deleting}
+                  onOpenChange={(open) => {
+                    if (!open) setDeleting(undefined);
+                  }}
+                  onDelete={() => {
+                    const p = deleting;
+                    setDeleting(undefined);
+                    if (p) void remove(p);
+                  }}
                 />
                 {historyFor && rows.some((p) => p.ID === historyFor) ? (
                   <div
