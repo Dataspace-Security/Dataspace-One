@@ -1186,7 +1186,7 @@ function PreferencesCard({
         <span className="muted notif-small text-xs text-muted-foreground">{data.email}</span>
       </div>
       <div className="table-wrap notif-table-wrap !m-0 !rounded-none !border-x-0 !border-b-0">
-        <table className="[&_td]:py-2.5 [&_td:first-child]:pl-5 [&_th]:h-10 [&_th]:bg-head [&_th]:font-sans [&_th]:text-[12.5px] [&_th]:font-medium [&_th]:tracking-normal [&_th]:normal-case [&_th]:text-foreground-secondary [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5">
+        <table className="[&_td]:py-2.5 [&_td:first-child]:pl-5 [&_th]:h-10 [&_th]:bg-head [&_th]:font-sans [&_th]:text-[12.5px] [&_th]:font-medium [&_th]:text-foreground-secondary [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5">
           <thead>
             <tr>
               <th>Event</th>

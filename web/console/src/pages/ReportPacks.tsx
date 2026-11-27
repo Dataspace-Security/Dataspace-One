@@ -58,7 +58,7 @@ import { BlockSkeleton } from "../components/BlockSkeleton";
 type Framework = { id: string; name: string; authority: string };
 
 const TH =
-  "h-[42px] px-3 text-left align-middle font-sans text-xs font-semibold tracking-normal normal-case text-foreground-secondary";
+  "h-[42px] px-3 text-left align-middle font-sans text-xs font-semibold text-foreground-secondary";
 const ROW =
   "h-[54px] border-b border-border/60 transition-colors last:border-0 hover:bg-muted/60";
 const CARD = "rounded-lg border border-border bg-card shadow-sm";

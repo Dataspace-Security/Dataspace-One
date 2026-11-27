@@ -713,19 +713,19 @@ function GroupCard({
               <tr className="bg-head">
                 <th
                   scope="col"
-                  className="h-[38px] px-4 py-0 text-left text-xs font-medium tracking-normal whitespace-nowrap normal-case text-muted-foreground"
+                  className="h-[38px] px-4 py-0 text-left text-xs font-medium whitespace-nowrap text-muted-foreground"
                 >
                   Host
                 </th>
                 <th
                   scope="col"
-                  className="hidden h-[38px] px-4 py-0 text-left text-xs font-medium tracking-normal whitespace-nowrap normal-case text-muted-foreground sm:table-cell"
+                  className="hidden h-[38px] px-4 py-0 text-left text-xs font-medium whitespace-nowrap text-muted-foreground sm:table-cell"
                 >
                   Matched by
                 </th>
                 <th
                   scope="col"
-                  className="h-[38px] px-4 py-0 text-right text-xs font-medium tracking-normal whitespace-nowrap normal-case text-muted-foreground"
+                  className="h-[38px] px-4 py-0 text-right text-xs font-medium whitespace-nowrap text-muted-foreground"
                 >
                   Events · 7 d
                 </th>

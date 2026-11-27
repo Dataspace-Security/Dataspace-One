@@ -556,7 +556,7 @@ export function MyActivity({
                         <th
                           key={h}
                           scope="col"
-                          className="h-[42px] px-4 text-left align-middle font-sans text-xs font-semibold tracking-normal normal-case text-foreground-secondary"
+                          className="h-[42px] px-4 text-left align-middle font-sans text-xs font-semibold text-foreground-secondary"
                         >
                           {h}
                         </th>

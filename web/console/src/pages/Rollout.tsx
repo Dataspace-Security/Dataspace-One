@@ -419,7 +419,7 @@ function SectionHead({
   return (
     <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h2 className="m-0 text-base leading-normal font-semibold tracking-normal">
+        <h2 className="m-0 text-base leading-normal font-semibold">
           {title}
         </h2>
         {meta ? (
@@ -1504,7 +1504,7 @@ function ImpactTable({ impact }: { impact: RolloutImpact }) {
       </p>
     );
   const th =
-    "h-[42px] px-3 py-0 align-middle font-sans text-xs font-medium tracking-normal normal-case text-muted-foreground";
+    "h-[42px] px-3 py-0 align-middle font-sans text-xs font-medium text-muted-foreground";
   return (
     <>
       <div className="overflow-x-auto">
@@ -1589,7 +1589,7 @@ function statusTone(row: RolloutRow): StatusTone {
 function RolloutHistory({ data }: { data: RolloutStatus }) {
   const rows = data.recent ?? [];
   const th =
-    "h-[42px] px-3 py-0 text-left align-middle font-sans text-xs font-medium tracking-normal normal-case text-muted-foreground";
+    "h-[42px] px-3 py-0 text-left align-middle font-sans text-xs font-medium text-muted-foreground";
 
   return (
     <div className="flex flex-col gap-2.5">

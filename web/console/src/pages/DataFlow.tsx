@@ -458,7 +458,7 @@ function PathsTable({
           <div className="overflow-x-auto">
             <table className="w-full min-w-[860px] border-collapse text-sm">
               <thead>
-                <tr className="bg-head text-left font-sans text-xs font-medium tracking-normal normal-case text-muted-foreground [&>th]:font-sans [&>th]:font-medium [&>th]:tracking-normal [&>th]:normal-case">
+                <tr className="bg-head text-left font-sans text-xs font-medium text-muted-foreground [&>th]:font-sans [&>th]:font-medium">
                   <th scope="col" className="h-[42px] w-10 px-3 pl-4">#</th>
                   <th scope="col" className="h-[42px] px-3">Path</th>
                   <th scope="col" className="h-[42px] px-3">Events</th>

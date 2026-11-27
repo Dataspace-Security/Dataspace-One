@@ -1178,7 +1178,7 @@ function NewestIncidents({
           hint="Either the fleet is quiet or nothing is being detected — check that a bundle is published."
         />
       ) : (
-        <table className="table-cards w-full text-[13px] [&_td]:px-2.5 [&_td]:py-2.5 [&_th]:h-9 [&_th]:px-2.5 [&_th]:py-0 [&_th]:text-xs [&_th]:font-medium [&_th]:tracking-normal [&_th]:normal-case [&_th]:font-sans [&_th]:whitespace-nowrap [&_td:first-child]:pl-5 [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5">
+        <table className="table-cards w-full text-[13px] [&_td]:px-2.5 [&_td]:py-2.5 [&_th]:h-9 [&_th]:px-2.5 [&_th]:py-0 [&_th]:text-xs [&_th]:font-medium [&_th]:font-sans [&_th]:whitespace-nowrap [&_td:first-child]:pl-5 [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5">
           <thead>
             <tr>
               <th>Risk</th>

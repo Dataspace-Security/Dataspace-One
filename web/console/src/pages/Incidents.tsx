@@ -455,7 +455,7 @@ function Queue({
                   <thead>
                     <tr className="bg-head">
                       {canTriage ? (
-                        <th className="h-[50px] w-[44px] border-b border-border py-0 pr-0 pl-4 normal-case tracking-normal">
+                        <th className="h-[50px] w-[44px] border-b border-border py-0 pr-0 pl-4">
                           <input
                             type="checkbox"
                             aria-label="Select every incident shown"
@@ -541,7 +541,7 @@ function Th({
     <th
       scope="col"
       className={cn(
-        "h-[50px] border-b border-border px-3 py-0 text-left align-middle text-xs font-semibold normal-case tracking-normal text-foreground-secondary",
+        "h-[50px] border-b border-border px-3 py-0 text-left align-middle text-xs font-semibold text-foreground-secondary",
         className,
       )}
     >

@@ -385,7 +385,7 @@ function Th({
     <th
       scope="col"
       className={cn(
-        "h-[42px] border-b border-border px-3 py-0 text-left align-middle text-xs font-medium whitespace-nowrap normal-case tracking-normal text-muted-foreground",
+        "h-[42px] border-b border-border px-3 py-0 text-left align-middle text-xs font-medium whitespace-nowrap text-muted-foreground",
         className,
       )}
     >
@@ -908,7 +908,7 @@ function RemovableEstate({
     : ` · ${estateSummary(vendors.length, Boolean(anon))}`;
 
   const th =
-    "h-9 border-b border-border px-3 py-0 text-left text-xs font-semibold normal-case tracking-normal text-foreground-secondary";
+    "h-9 border-b border-border px-3 py-0 text-left text-xs font-semibold text-foreground-secondary";
   const td = "border-b border-border/60 px-3 py-2";
 
   return (
