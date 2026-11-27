@@ -1460,7 +1460,7 @@ function PatchPosture({
         <div className={SEC_H}>
           <h2 className={CARD_H}>Patch posture</h2>
         </div>
-        <ErrorState what="patch compliance" onRetry={onRetry} />
+        <ErrorState what="patch compliance" hint={error} onRetry={onRetry} />
       </div>
     );
   if (!compliance) return null;

@@ -316,7 +316,7 @@ export function Audit({
               </span>
             ) : null}
             {filtered || filters.actor ? (
-              <InfoTooltip text="Clears the action and who filters and shows all time.">
+              <InfoTooltip text="Clears the action, who and target filters and shows all time.">
                 <Button
                   variant="ghost"
                   size="sm"
@@ -916,7 +916,7 @@ function EntryDetail({
             </Button>
           </InfoTooltip>
           {e.target_type ? (
-            <InfoTooltip text="Shows every entry about this target.">
+            <InfoTooltip text="Narrows the list to the entries about this target, within the time window and filters already set.">
               <Button
                 variant="ghost"
                 size="sm"

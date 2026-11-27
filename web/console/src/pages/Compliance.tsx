@@ -312,7 +312,11 @@ export function Compliance({
           tileTone: "ok",
           valueLabel: "—",
           label: "evidenced in 30 days",
-          hint: "No daily snapshot inside the last 30 days, so there is no baseline to compare against.",
+          // A failed history read is not "no snapshot".
+          hint:
+            history.error && !history.data
+              ? `Couldn't read the daily snapshots: ${history.error}`
+              : "No daily snapshot inside the last 30 days, so there is no baseline to compare against.",
         }
       : {
           key: "delta",
