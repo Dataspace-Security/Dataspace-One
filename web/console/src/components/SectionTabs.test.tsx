@@ -1,19 +1,45 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+
+vi.mock("../lib/api", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: { members: vi.fn(), invitations: vi.fn() },
+  };
+});
+vi.mock("../lib/integrations", async () => {
+  const actual = await vi.importActual<typeof import("../lib/integrations")>(
+    "../lib/integrations",
+  );
+  return { ...actual, integrationsApi: { playbooks: vi.fn() } };
+});
+
+import { api } from "../lib/api";
+import { integrationsApi } from "../lib/integrations";
 import { SectionTabs } from "./SectionTabs";
 import type { NavContext } from "../lib/nav";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 const dlpOnly: NavContext = {
   products: { dlp: { core: true, siem: false, ticketing: false } },
 };
 
-function tabs(path: string, role = "owner", nav: NavContext = dlpOnly) {
+function tabs(
+  path: string,
+  role = "owner",
+  nav: NavContext = dlpOnly,
+  search = "",
+) {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path + search]}>
       <SectionTabs
         role={role}
         path={path}
@@ -88,5 +114,82 @@ describe("SectionTabs on a record's own page", () => {
   it("draws text-only tabs, as in the design", () => {
     const { container } = tabs("/events");
     expect(container.querySelector(".section-tab svg")).toBeNull();
+  });
+});
+
+describe("SectionTabs on the settings pages the design draws with tabs", () => {
+  const withIntegrations: NavContext = {
+    products: { dlp: { core: true, siem: true, ticketing: true } },
+  };
+
+  it("gives Members its four tabs with the member and invitation counts, and the way back", async () => {
+    vi.mocked(api.members).mockResolvedValue(new Array(9).fill({}) as never);
+    vi.mocked(api.invitations).mockResolvedValue([{}] as never);
+    tabs("/members");
+    const row = screen.getByRole("navigation", { name: "Settings pages" });
+    expect(
+      within(row).getByRole("link", { name: "All settings" }).getAttribute("href"),
+    ).toBe("/settings");
+    const names = within(row)
+      .getAllByRole("link")
+      .slice(1)
+      .map((a) => a.getAttribute("href"));
+    expect(names).toEqual([
+      "/members",
+      "/roles",
+      "/scim-groups",
+      "/members?tab=invited",
+    ]);
+    const members = within(row).getByRole("link", { name: /^Members/ });
+    expect(members.getAttribute("aria-current")).toBe("page");
+    expect((await within(members).findByText("9")).className).toBe(
+      "section-tab-count",
+    );
+    const invitations = within(row).getByRole("link", { name: /^Invitations/ });
+    expect(await within(invitations).findByText("1")).toBeTruthy();
+    expect(within(row).getByRole("link", { name: "Groups (SCIM)" })).toBeTruthy();
+  });
+
+  it("marks Invitations current on /members?tab=invited", async () => {
+    vi.mocked(api.members).mockResolvedValue([]);
+    vi.mocked(api.invitations).mockResolvedValue([]);
+    tabs("/members", "owner", dlpOnly, "?tab=invited");
+    expect(
+      screen
+        .getByRole("link", { name: /^Invitations/ })
+        .getAttribute("aria-current"),
+    ).toBe("page");
+    expect(
+      screen.getByRole("link", { name: /^Members/ }).getAttribute("aria-current"),
+    ).toBeNull();
+  });
+
+  it("shows no count when a list cannot be read", async () => {
+    vi.mocked(api.members).mockRejectedValue(new Error("403"));
+    vi.mocked(api.invitations).mockRejectedValue(new Error("403"));
+    const { container } = tabs("/roles");
+    await vi.waitFor(() => expect(api.invitations).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(container.querySelector(".section-tab-count")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Roles" }).getAttribute("aria-current"),
+    ).toBe("page");
+  });
+
+  it("gives the integrations SIEM, Ticketing and Playbooks with its count, then Notifications", async () => {
+    vi.mocked(integrationsApi.playbooks).mockResolvedValue(
+      new Array(4).fill({}) as never,
+    );
+    tabs("/siem", "owner", withIntegrations);
+    const row = screen.getByRole("navigation", { name: "Settings pages" });
+    expect(
+      within(row)
+        .getAllByRole("link")
+        .slice(1)
+        .map((a) => a.getAttribute("href")),
+    ).toEqual(["/siem", "/ticketing", "/playbooks", "/notifications"]);
+    const playbooks = within(row).getByRole("link", { name: /^Playbooks/ });
+    expect(await within(playbooks).findByText("4")).toBeTruthy();
+    expect(api.members).not.toHaveBeenCalled();
   });
 });

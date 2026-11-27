@@ -9700,6 +9700,23 @@ li[data-done="true"] > .get-started-n {
 .section-tab-row:not(.section-tab-row-sub) .section-tab-locked {
   color: var(--muted-foreground);
 }
+/* A settings tab's count (Members, Invitations, Playbooks): the design's
+   count pill, muted, and solid teal on the current tab (DESIGN-SYSTEM §5). */
+.section-tab-count {
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--muted);
+  color: var(--foreground-secondary);
+  font-size: 11px;
+  line-height: 16.5px;
+  font-weight: 500;
+}
+.section-tab.active .section-tab-count {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 650;
+}
 
 /* Touch widths: the top bar's controls are 40 px targets (QA, RESPONSIVE). */
 @media (max-width: 1023.98px) {

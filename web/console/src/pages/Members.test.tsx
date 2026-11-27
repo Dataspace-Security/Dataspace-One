@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter } from "react-router-dom";
 
 /*
  * The Members page after the restyle: the same calls, gates, inline
@@ -186,6 +186,24 @@ describe("the Members page", () => {
     // Clearing the Status filter brings the suspended back.
     fireEvent.click(screen.getByRole("button", { name: "Clear Status filter" }));
     expect(await screen.findByText("gone@acme.in")).toBeTruthy();
+  });
+
+  it("opens on the open invitations from Settings' Invitations tab, and back on Members", async () => {
+    render(
+      <MemoryRouter initialEntries={["/members?tab=invited"]}>
+        <Link to="/members">Members tab</Link>
+        <Members session={session("owner")} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("new@acme.in")).toBeTruthy();
+    // Only the invitation: no member rows.
+    expect(screen.queryByText("Owner One")).toBeNull();
+    expect(screen.queryByText("ana@acme.in")).toBeNull();
+    // The Members tab (same page, no query) opens on the usual rows again.
+    fireEvent.click(screen.getByRole("link", { name: "Members tab" }));
+    expect(await screen.findByText("Owner One")).toBeTruthy();
+    expect(screen.getByText("new@acme.in")).toBeTruthy();
+    expect(screen.queryByText("gone@acme.in")).toBeNull();
   });
 
   it("gives an analyst the list without admin reads or controls", async () => {
