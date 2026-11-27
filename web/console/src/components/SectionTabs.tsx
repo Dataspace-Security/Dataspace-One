@@ -38,6 +38,9 @@ export function SectionTabs({
   // A record's own page (one incident, one device, one remote session) has
   // no tab strip in the design; the page keeps its back link.
   if (isDetailPath(path) || /^\/remote\/[^/]+\/?$/.test(path)) return null;
+  // Notifications is a page of its own in the design (the bell's page, with
+  // its own category tabs); the Settings strip stays on its siblings.
+  if (path === "/notifications") return null;
   const mine = groupsFor(role).find((s) => s.id === section.id);
   if (!mine) return null;
 
