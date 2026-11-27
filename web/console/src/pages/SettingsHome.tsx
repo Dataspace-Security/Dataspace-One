@@ -67,6 +67,8 @@ interface TileDef {
   lockedText?: string;
   /** A chip reflecting a live fact, only once its source has loaded. */
   chip?: { tone: StatusTone; text: string };
+  /** While the chip's source is loading, a 40 px skeleton stands in for it. */
+  chipLoading?: boolean;
 }
 
 export function SettingsHome({
@@ -184,6 +186,7 @@ export function SettingsHome({
                   : supportState.active
                     ? ({ tone: "success", text: supportStatus(supportState) } as const)
                     : ({ tone: "neutral", text: "Off" } as const),
+                chipLoading: supportState === undefined && support.loading,
               }
             : null,
         ].filter((t): t is TileDef => !!t),
@@ -217,6 +220,7 @@ export function SettingsHome({
                 : addinView.token
                   ? { tone: "success", text: "Token issued" }
                   : { tone: "neutral", text: "Token not issued" },
+            chipLoading: addinView === undefined && addin.loading,
           },
           linkTile("/developers", "API & developers", "API keys and webhooks", "indigo"),
         ].filter((t): t is TileDef => !!t),
@@ -238,6 +242,7 @@ export function SettingsHome({
                 : holdData
                   ? { tone: "danger", text: "On" }
                   : { tone: "neutral", text: "Off" },
+            chipLoading: holdData === undefined && hold.loading,
           },
           {
             key: "privacy-sheet",
@@ -588,6 +593,11 @@ function SettingTile({
             <StatusChip tone={tile.chip.tone} variant="tint">
               {tile.chip.text}
             </StatusChip>
+          ) : tile.chipLoading ? (
+            <span
+              aria-hidden="true"
+              className="inline-block h-[18px] w-[40px] animate-pulse rounded bg-muted"
+            />
           ) : null}
         </span>
         <span className="block text-[13px] leading-snug text-muted-foreground">
