@@ -12,6 +12,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { api, type LicenseState, type WorkspaceRow } from "../lib/api";
 import { activeRowFor } from "../lib/shellLayout";
 import { Sidebar } from "./Sidebar";
+import { useShellRail } from "../store/shellRail";
 
 // Every other call fails quietly: the sidebar's counts are best effort.
 vi.stubGlobal(
@@ -165,5 +166,25 @@ describe("Sidebar", () => {
       within(menu).getByRole("link", { name: "Manage all workspaces" }),
     ).toHaveProperty("pathname", "/workspaces");
     expect(within(menu).getByTitle("3 open incidents").textContent).toBe("3");
+  });
+});
+
+describe("the collapsed rail's footer", () => {
+  afterEach(() => useShellRail.getState().setRail(false));
+
+  it("renders What changed and Status as centred icon items with names, not the wide version row", () => {
+    useShellRail.getState().setRail(true);
+    const { container } = renderAt("/");
+    const row = container.querySelector(".sidebar-version-row");
+    expect(row?.getAttribute("data-rail")).toBe("true");
+    // Both footer links are rail items like the nav rows above them…
+    const items = row!.querySelectorAll(".nav-item.sidebar-rail-item");
+    expect(items).toHaveLength(2);
+    // …named for a screen reader, with no visible version text to overflow.
+    expect(
+      within(row as HTMLElement).getByRole("button", { name: /What changed/ }),
+    ).toBeTruthy();
+    expect(within(row as HTMLElement).getByRole("link", { name: "Status" })).toBeTruthy();
+    expect(row!.textContent?.trim()).toBe("");
   });
 });

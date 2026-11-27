@@ -9593,3 +9593,52 @@ li[data-done="true"] > .get-started-n {
     max-width: 100%;
   }
 }
+
+/* === Shell fidelity (f1) ==================================================
+ * The sidebar's fixed blocks (brand, workspace card, footer) never scroll
+ * or shrink; only the nav list scrolls when the window is short, as in the
+ * mockup. In the 72 px rail the footer's What changed and Status links are
+ * centred 44 px icon items like the rows above them. */
+.sidebar {
+  overflow: hidden;
+}
+.sidebar > .nav-groups {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--input) transparent;
+}
+.sidebar.rail {
+  padding: 14px 10px 12px 12px;
+}
+.sidebar.rail > .nav-groups {
+  scrollbar-width: none;
+}
+.sidebar.rail > .nav-groups::-webkit-scrollbar {
+  display: none;
+}
+.sidebar.rail .sidebar-footer {
+  align-items: center;
+  width: 100%;
+}
+.sidebar.rail .sidebar-version-row {
+  flex-direction: column;
+  padding: 0;
+  gap: 2px;
+}
+.sidebar-rail-item {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+.sidebar-rail-item:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.sidebar-rail-item:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
