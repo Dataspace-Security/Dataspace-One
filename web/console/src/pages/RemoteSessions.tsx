@@ -3,8 +3,11 @@ import { Link, useSearchParams } from "react-router-dom";
 import {
   CalendarDays,
   Clock,
+  Download,
   Hand,
   MonitorOff,
+  MonitorSmartphone,
+  Settings2,
   ScreenShare,
   ScrollText,
   Video,
@@ -36,7 +39,7 @@ import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { Avatar, LoadError, Notice } from "../components/ui";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 
 /**
  * Remote sessions: every session asked for, whatever became of it -- who,
@@ -156,15 +159,17 @@ export function RemoteSessions({
           "The mean length of this week's ended sessions; — until one has ended.",
       },
     ];
-    if (stats.week > 0)
-      c.push({
-        key: "consent",
-        icon: <Hand aria-hidden="true" />,
-        tileTone: "emerald",
-        valueLabel: `${stats.consented}/${stats.week}`,
-        label: "needed the person's OK",
-        hint: "Sessions that asked the person first; the rest ran unattended by policy.",
-      });
+    c.push({
+      key: "consent",
+      icon: <Hand aria-hidden="true" />,
+      tileTone: "emerald",
+      valueLabel: stats.week > 0 ? `${stats.consented}/${stats.week}` : "—",
+      label: "needed the person's OK",
+      hint:
+        stats.week > 0
+          ? "Sessions that asked the person first; the rest ran unattended by policy."
+          : "No session this week yet, so there is no share to give.",
+    });
     return c;
   }, [stats]);
 
@@ -389,14 +394,31 @@ export function RemoteSessions({
               ? "Every remote connect session in this workspace, with the person's answer."
               : "Your remote connect sessions, with each person's answer."
           }
+          actions={
+            <>
+              <InfoTooltip text="Opens Security controls, where the remote connect policy is set: unattended devices, recording and who may connect.">
+                <Link
+                  to="/settings/security"
+                  className={buttonVariants({ intent: "configure" })}
+                >
+                  <Settings2 aria-hidden="true" />
+                  Remote policy
+                </Link>
+              </InfoTooltip>
+              <InfoTooltip text="Downloads the sessions listed below as a CSV file, with the filter applied.">
+                <Button
+                  intent="export"
+                  disabled={filtered.length === 0}
+                  onClick={() => downloadSessionsCsv(filtered)}
+                >
+                  <Download aria-hidden="true" />
+                  Export
+                </Button>
+              </InfoTooltip>
+            </>
+          }
         />
       </motion.div>
-
-      {capabilityOff ? (
-        <motion.div variants={StaggerChildVariants}>
-          <CapabilityOff owner={session.role === "owner"} />
-        </motion.div>
-      ) : null}
 
       {!capabilityOff && settings.data && !settings.data.enabled ? (
         <motion.div variants={StaggerChildVariants}>
@@ -425,11 +447,28 @@ export function RemoteSessions({
         </motion.div>
       ) : null}
 
-      {stats && !capabilityOff ? (
-        <motion.div variants={StaggerChildVariants}>
+      <motion.div variants={StaggerChildVariants}>
+        {stats && !capabilityOff ? (
           <StatBand cells={cells} loading={!rows} />
+        ) : (
+          // The band keeps its place: dashes while nothing is loaded or
+          // remote connect is off.
+          <StatBand
+            cells={DASH_CELLS}
+            loading={!capabilityOff && list.loading && !list.data}
+          />
+        )}
+      </motion.div>
+
+      {capabilityOff ? (
+        <motion.div variants={StaggerChildVariants}>
+          <CapabilityOff owner={session.role === "owner"} />
         </motion.div>
-      ) : null}
+      ) : (
+        <motion.div variants={StaggerChildVariants}>
+          <StartSessionCard />
+        </motion.div>
+      )}
 
       <motion.div variants={StaggerChildVariants} className="min-w-0">
         {/* A failed refresh sits above the rows already on screen, which
@@ -516,11 +555,110 @@ export function RemoteSessions({
   );
 }
 
+/** The band's four cells with no figures (remote connect off, or loading). */
+const DASH_CELLS: StatCell[] = [
+  { key: "active", icon: <Video aria-hidden="true" />, tileTone: "orange", valueLabel: "—", label: "live now" },
+  { key: "week", icon: <CalendarDays aria-hidden="true" />, tileTone: "sky", valueLabel: "—", label: "sessions this week" },
+  { key: "avg", icon: <Clock aria-hidden="true" />, tileTone: "indigo", valueLabel: "—", label: "average length" },
+  { key: "consent", icon: <Hand aria-hidden="true" />, tileTone: "emerald", valueLabel: "—", label: "needed the person's OK" },
+];
+
+/**
+ * remote-sessions.html's "Start a session" card. A session is requested
+ * from the device it is for (Device 360's Remote control), so the card says
+ * so and links to Devices rather than offering a second request form.
+ */
+function StartSessionCard() {
+  return (
+    <section
+      aria-label="Start a session"
+      className="rounded-xl border border-border bg-card p-5 shadow-sm"
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <IconTile tone="sky">
+          <MonitorSmartphone aria-hidden="true" />
+        </IconTile>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[15px] leading-[22.5px] font-semibold tracking-[-0.01em] text-foreground">
+            Start a session
+          </h2>
+          <p className="text-[13px] text-foreground-secondary">
+            The device must be online. Nothing is shared until the person
+            accepts.
+          </p>
+        </div>
+        <Link to="/devices" className={buttonVariants({ variant: "default" })}>
+          <ScreenShare aria-hidden="true" />
+          Choose a device
+        </Link>
+      </div>
+      <p className="mt-4 mb-0 rounded-[10px] bg-tone-info-bg px-4 py-3 text-[13px] leading-relaxed text-tone-info-fg">
+        A session starts from its device: open the device and choose Remote
+        control. The person sees a banner with your name and reason and must
+        accept; the banner stays on screen for the whole session and they can
+        end it at any time.
+      </p>
+    </section>
+  );
+}
+
+/** The sessions shown, as a CSV file the browser downloads. */
+function downloadSessionsCsv(rows: RemoteSession[]) {
+  const head = [
+    "device",
+    "person",
+    "started_by",
+    "requested_at",
+    "reason",
+    "ticket",
+    "consent",
+    "state",
+    "started_at",
+    "ended_at",
+    "recorded",
+    "session_id",
+  ];
+  const cell = (v: string | boolean | null | undefined) => {
+    const t = String(v ?? "");
+    return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const lines = [
+    head.join(","),
+    ...rows.map((r) =>
+      [
+        r.hostname,
+        r.local_user,
+        r.technician_email,
+        r.requested_at,
+        r.reason,
+        r.ticket,
+        r.consent,
+        r.state,
+        r.started_at,
+        r.ended_at,
+        r.recorded,
+        r.id,
+      ]
+        .map(cell)
+        .join(","),
+    ),
+  ];
+  const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "remote-sessions.csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 /** The empty state while the Remote connect capability is switched off. */
 function CapabilityOff({ owner }: { owner: boolean }) {
   return (
     <section
-      className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border bg-card p-8 text-center shadow-sm"
+      className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border bg-card p-8 text-center shadow-sm"
       role="status"
       aria-label="Remote connect is switched off"
     >

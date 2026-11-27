@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { motion } from "motion/react";
-import type { SessionInfo } from "../lib/api";
+import { ApiError, type SessionInfo } from "../lib/api";
 import {
   CONSENT_LABEL,
   consentTone,
@@ -38,6 +38,7 @@ import {
 import { RemoteViewer } from "../lib/remoteViewer";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { LoadError, Notice } from "../components/ui";
+import { EmptyState } from "../components/EmptyState";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -83,6 +84,13 @@ export function RemoteSessionPage({
   const viewer = useRef<RemoteViewer | undefined>(undefined);
   const [hasToken, setHasToken] = useState(() => tokenFor(id) !== undefined);
   const stagger = useStaggerContainer();
+  // An unknown, malformed or removed id: shown as such, never polled again.
+  const [notFound, setNotFound] = useState(false);
+  // Why the last read failed, and how many transient failures in a row.
+  const failure = useRef<"transient" | "refused" | undefined>(undefined);
+  const failures = useRef(0);
+  // Bumped by Try again to restart the polling loop.
+  const [attempt, setAttempt] = useState(0);
 
   // The session's state: every second while it is being decided, every few
   // once connected, not at all once it has finished.
@@ -91,6 +99,8 @@ export function RemoteSessionPage({
       const s = await remoteApi.get(id);
       setSess(s);
       setError(undefined);
+      failure.current = undefined;
+      failures.current = 0;
       return s;
     } catch (err) {
       if (
@@ -100,6 +110,20 @@ export function RemoteSessionPage({
         (err as { isUnauthenticated: boolean }).isUnauthenticated
       ) {
         onUnauthenticated();
+      }
+      const status = err instanceof ApiError ? err.status : undefined;
+      if (status === 404 || status === 400) {
+        // 404: no such session in this workspace; 400: not a session id.
+        setNotFound(true);
+        failure.current = "refused";
+        return undefined;
+      }
+      // A network failure or a server error may pass; anything else won't.
+      if (status === undefined || status >= 500) {
+        failure.current = "transient";
+        failures.current += 1;
+      } else {
+        failure.current = "refused";
       }
       setError(
         err instanceof Error ? err.message : "Could not load the session",
@@ -114,9 +138,15 @@ export function RemoteSessionPage({
     const loop = async () => {
       const s = await load();
       if (stop) return;
-      if (!s || isLive(s.state)) {
-        const fast = !s || s.state === "requested" || s.state === "prompted";
-        timer = setTimeout(loop, fast ? 1000 : 3000);
+      if (s) {
+        if (isLive(s.state)) {
+          const fast = s.state === "requested" || s.state === "prompted";
+          timer = setTimeout(loop, fast ? 1000 : 3000);
+        }
+      } else if (failure.current === "transient") {
+        // Back off: 2, 4, 8, 16, then every 30 seconds.
+        const wait = Math.min(30_000, 1000 * 2 ** Math.min(failures.current, 5));
+        timer = setTimeout(loop, wait);
       }
     };
     void loop();
@@ -124,7 +154,7 @@ export function RemoteSessionPage({
       stop = true;
       clearTimeout(timer);
     };
-  }, [load]);
+  }, [load, attempt]);
 
   // The countdown redraws every second on its own.
   useEffect(() => {
@@ -231,7 +261,25 @@ export function RemoteSessionPage({
     }
   };
 
-  if (!sess && error) return <LoadError message={error} onRetry={load} />;
+  if (notFound)
+    return (
+      <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+        <EmptyState
+          title="This session doesn't exist or was removed."
+          action={
+            <Link
+              to="/remote"
+              className={buttonVariants({ intent: "neutral", size: "sm" })}
+            >
+              <ArrowLeft aria-hidden="true" />
+              Back to Remote sessions
+            </Link>
+          }
+        />
+      </div>
+    );
+  if (!sess && error)
+    return <LoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!sess)
     return (
       <div className="flex flex-col gap-4">
@@ -385,7 +433,10 @@ export function RemoteSessionPage({
           className={cn(
             connected && hasToken
               ? "min-w-0"
-              : "overflow-hidden rounded-lg border border-border bg-card shadow-sm",
+              : live
+                ? // remote-session.html's screen frame, waiting for the screen.
+                  "overflow-hidden rounded-xl border border-[#1e293b] bg-[#060a12] shadow-sm [&_.text-foreground]:text-[#f1f5f9] [&_.text-foreground-secondary]:text-[#94a3b8]"
+                : "overflow-hidden rounded-xl border border-border bg-card shadow-sm",
             fullscreen && "bg-black p-4",
           )}
         >
@@ -584,7 +635,12 @@ export function RemoteSessionPage({
               ) : null}
             </div>
           ) : (
-            <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 p-6 text-center">
+            <div
+              className={cn(
+                "flex min-h-[200px] flex-col items-center justify-center gap-3 p-6 text-center",
+                live && "aspect-video",
+              )}
+            >
               <IconTile tone={sess.state === "ended" ? "orange" : "indigo"}>
                 {sess.state === "denied" ||
                 sess.state === "timed_out" ||
@@ -635,51 +691,10 @@ export function RemoteSessionPage({
       </motion.div>
 
       <div className="flex min-w-0 flex-col gap-5">
-      {/* The status card: where the state machine's words land, announced. */}
-      <motion.div variants={StaggerChildVariants} className="min-w-0">
-        <section
-          aria-live="polite"
-          className="rounded-lg border border-border bg-card px-5 py-4 shadow-sm"
-        >
-          <h2 className="m-0 mb-2 flex items-center gap-2 text-[15px] font-semibold text-foreground">
-            <Activity size={16} aria-hidden="true" className="text-link" />
-            Status
-          </h2>
-          <p className="m-0 text-sm text-foreground">
-            {stateLine(sess)}
-            {left !== undefined ? ` ${left} s left.` : ""}
-          </p>
-          {connected && status ? (
-            <p className="mt-1 text-[13px] text-foreground-secondary">
-              {status}
-              {closedWhy ? ` (${closedWhy.replace(/_/g, " ")})` : ""}
-            </p>
-          ) : null}
-          {live && mine && !hasToken && sess.dispatched_at ? (
-            <Notice tone="warning">
-              This session's key was kept only in the tab that started it, and
-              this page was reloaded. End this session and start a new one.
-            </Notice>
-          ) : null}
-          {sess.unattended && sess.consent === "pending" ? (
-            <p className="mt-1 text-[13px] text-foreground-secondary">
-              Waiting in{" "}
-              <Link
-                to="/change-approvals"
-                className="text-link hover:underline"
-              >
-                Change approvals
-              </Link>
-              .
-            </p>
-          ) : null}
-        </section>
-      </motion.div>
-
       {/* The record: the same facts the history row shows, expanded. */}
       <motion.div variants={StaggerChildVariants} className="min-w-0">
         <section
-          className="rounded-lg border border-border bg-card px-5 py-4 shadow-sm"
+          className="rounded-xl border border-border bg-card px-5 py-4 shadow-sm"
           aria-label="Session record"
         >
           <h2 className="m-0 mb-3 flex items-center gap-2 text-[15px] font-semibold text-foreground">
@@ -745,6 +760,49 @@ export function RemoteSessionPage({
           </dl>
         </section>
       </motion.div>
+
+      {/* The status card, below the mockup's Session card: where the state
+          machine's words land, announced. */}
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <section
+          aria-live="polite"
+          className="rounded-xl border border-border bg-card px-5 py-4 shadow-sm"
+        >
+          <h2 className="m-0 mb-2 flex items-center gap-2 text-[15px] font-semibold text-foreground">
+            <Activity size={16} aria-hidden="true" className="text-link" />
+            Status
+          </h2>
+          <p className="m-0 text-sm text-foreground">
+            {stateLine(sess)}
+            {left !== undefined ? ` ${left} s left.` : ""}
+          </p>
+          {connected && status ? (
+            <p className="mt-1 text-[13px] text-foreground-secondary">
+              {status}
+              {closedWhy ? ` (${closedWhy.replace(/_/g, " ")})` : ""}
+            </p>
+          ) : null}
+          {live && mine && !hasToken && sess.dispatched_at ? (
+            <Notice tone="warning">
+              This session's key was kept only in the tab that started it, and
+              this page was reloaded. End this session and start a new one.
+            </Notice>
+          ) : null}
+          {sess.unattended && sess.consent === "pending" ? (
+            <p className="mt-1 text-[13px] text-foreground-secondary">
+              Waiting in{" "}
+              <Link
+                to="/change-approvals"
+                className="text-link hover:underline"
+              >
+                Change approvals
+              </Link>
+              .
+            </p>
+          ) : null}
+        </section>
+      </motion.div>
+
       </div>
       </div>
     </motion.div>

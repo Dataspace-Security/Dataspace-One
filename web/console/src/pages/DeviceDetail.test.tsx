@@ -237,5 +237,9 @@ describe("Device 360", () => {
     expect((ev?.args[0] as { device_id: string }).device_id).toBe("d1");
     expect(screen.getAllByText("Would block").length).toBeGreaterThan(0);
     expect(screen.getByText("1 would have been blocked")).toBeTruthy();
+    // Events has no device filter: the link names what it opens.
+    const all = screen.getByRole("link", { name: /All events/ });
+    expect(all.getAttribute("href")).toBe("/events");
+    expect(screen.queryByText(/Open Events/)).toBeNull();
   });
 });

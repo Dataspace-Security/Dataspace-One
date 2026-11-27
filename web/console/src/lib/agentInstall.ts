@@ -16,6 +16,7 @@ import type { StatusTone } from "@/components/ui/status-chip";
 import {
   enrolmentUnavailable,
   fleetInstallCommand,
+  fleetScriptCommand,
   installCommands,
   manualInstallCommand,
 } from "./format";
@@ -63,6 +64,20 @@ const ARCH_LABEL: Record<OsId, Record<string, string>> = {
   macos: { arm64: "Apple silicon", amd64: "Intel" },
   linux: { amd64: "x64", arm64: "arm64", "386": "x86" },
 };
+
+/** The Windows MSI the fleet recipes push, as the agent folder names it. */
+export const AGENT_MSI = "DataspaceOneAgent-x64.msi";
+
+/**
+ * Whether a server's /downloads/agent/SHA256SUMS lists the Windows MSI. The
+ * fleet recipes that download or wrap it are offered only then: without it
+ * /downloads/agent/DataspaceOneAgent-x64.msi is a 404.
+ */
+export function sumsListMsi(text: string): boolean {
+  return text
+    .split("\n")
+    .some((line) => (line.trim().split(/\s+/)[1]?.replace(/^\*/, "") ?? "") === AGENT_MSI);
+}
 
 /** What the release build publishes, for when the server's list is unknown. */
 export const DEFAULT_ARCHES: Record<OsId, string[]> = {
@@ -174,43 +189,81 @@ export interface FleetRecipe {
   howTo: [string, string];
   /** The EXTENSION_UPDATE_URL note: Intune and Configuration Manager/GPO only. */
   extensionNote?: boolean;
+  /** A note shown above the command (the Windows tabs when there is no MSI). */
+  note?: string;
 }
+
+/** The Windows tabs' note on a server whose agent folder has no MSI. */
+export const NO_MSI_NOTE =
+  "This server doesn't host the Windows MSI; use the PowerShell one-liner (windows.ps1) or ask your admin to add the MSI to the agent folder.";
 
 /**
  * The commands for pushing the agent with a management tool, from a freshly
  * minted token. Empty when the server hosts no agent (the page then shows
  * the manual enrol command) or there is no code.
  */
-export function fleetRecipes(token: CreatedToken): FleetRecipe[] {
+export function fleetRecipes(
+  token: CreatedToken,
+  { msiHosted = false }: { msiHosted?: boolean } = {},
+): FleetRecipe[] {
   const commands = installCommands(token);
   const fleet = fleetInstallCommand(token);
   const msi = msiInstallLine(token);
+  const script = fleetScriptCommand(token);
   const mac = commandFor(commands, "macos");
   const linux = commandFor(commands, "linux");
   const code = token.enrolment_code;
-  if (!fleet || !msi || !mac || !linux || !code) return [];
+  if (!fleet || !msi || !script || !mac || !linux || !code) return [];
   const extension = fleet.includes("EXTENSION_UPDATE_URL");
+  // Without the MSI on this server, the Windows tabs push the windows.ps1
+  // one-liner instead: never a command that downloads a 404.
+  const windows: FleetRecipe[] = msiHosted
+    ? [
+        {
+          id: "intune",
+          label: "Intune",
+          code: msi,
+          howTo: [
+            "Wrap DataspaceOneAgent-x64.msi (from this server's /downloads/agent/) as a Win32 app and use this as its install command, install behaviour System.",
+            "It installs the agent as a service on Windows 10 and 11 x64 and enrols the device.",
+          ],
+          extensionNote: extension,
+        },
+        {
+          id: "gpo",
+          label: "Configuration Manager / GPO",
+          code: fleet,
+          howTo: [
+            "Run it as SYSTEM from a Configuration Manager package or a Group Policy computer startup script.",
+            "It downloads the MSI from this server and installs it silently.",
+          ],
+          extensionNote: extension,
+        },
+      ]
+    : [
+        {
+          id: "intune",
+          label: "Intune",
+          code: script,
+          note: NO_MSI_NOTE,
+          howTo: [
+            "Add it to Intune as a Windows PowerShell platform script, run with system credentials (not the signed-in user's) in 64-bit PowerShell.",
+            "It downloads the agent from this server, checks its SHA-256 and installs it as a service; DSSONE_REQUIRE_SYSTEM makes a run without administrator rights fail instead of installing for one user.",
+          ],
+        },
+        {
+          id: "gpo",
+          label: "Configuration Manager / GPO",
+          code: script,
+          note: NO_MSI_NOTE,
+          howTo: [
+            "Run it as SYSTEM from a Configuration Manager package or a Group Policy computer startup script.",
+            "It downloads the agent from this server, checks its SHA-256 and installs it as a service.",
+          ],
+        },
+      ];
   return [
-    {
-      id: "intune",
-      label: "Intune",
-      code: msi,
-      howTo: [
-        "Wrap DataspaceOneAgent-x64.msi (from this server's /downloads/agent/) as a Win32 app and use this as its install command, install behaviour System.",
-        "It installs the agent as a service on Windows 10 and 11 x64 and enrols the device.",
-      ],
-      extensionNote: extension,
-    },
-    {
-      id: "gpo",
-      label: "Configuration Manager / GPO",
-      code: fleet,
-      howTo: [
-        "Run it as SYSTEM from a Configuration Manager package or a Group Policy computer startup script.",
-        "It downloads the MSI from this server and installs it silently.",
-      ],
-      extensionNote: extension,
-    },
+    ...windows,
     {
       id: "jamf",
       label: "Jamf",
