@@ -155,6 +155,42 @@ describe("the API & developers page", () => {
     ).toBeTruthy();
   });
 
+  it("drops the Just created chip from a key revoked in the same visit", async () => {
+    const fresh = key({ id: "k2", name: "splunk-pull" });
+    m.createAPIKey.mockResolvedValue({
+      token: "dsdlp_sat_SECRETVALUE",
+      key: fresh,
+    } as never);
+    m.revokeAPIKey.mockResolvedValue(undefined as never);
+    show();
+    await screen.findByText("siem-export");
+    m.apiKeys.mockResolvedValue({ keys: [key(), fresh], scopes: [] } as never);
+    fireEvent.click(screen.getByRole("button", { name: /Create key/ }));
+    const name = screen.getByLabelText("Name");
+    fireEvent.change(name, { target: { value: "splunk-pull" } });
+    fireEvent.submit(name.closest("form")!);
+    await screen.findByText("Key created: splunk-pull");
+    // The token panel is still open: the new row carries the chip.
+    const row = (await screen.findByText("splunk-pull", { selector: "td *" })).closest("tr")!;
+    expect(within(row).getByText("Just created")).toBeTruthy();
+
+    m.apiKeys.mockResolvedValue({
+      keys: [key(), { ...fresh, revoked_at: "2026-11-28T00:00:00Z", usable: false }],
+      scopes: [],
+    } as never);
+    fireEvent.click(within(row).getByRole("button", { name: /Revoke/ }));
+    fireEvent.click(within(row).getByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(m.revokeAPIKey).toHaveBeenCalledWith("k2"));
+    await waitFor(() =>
+      expect(
+        screen.getByText("splunk-pull", { selector: "td *" }).closest("tr")!.textContent,
+      ).toContain("revoked"),
+    );
+    const after = screen.getByText("splunk-pull", { selector: "td *" }).closest("tr")!;
+    expect(within(after).queryByText("Just created")).toBeNull();
+    expect(after.getAttribute("data-new")).toBeNull();
+  });
+
   it("keeps a revoked key listed, with no Revoke button", async () => {
     m.apiKeys.mockResolvedValue({
       keys: [key({ revoked_at: "2026-11-01T00:00:00Z", usable: false })],

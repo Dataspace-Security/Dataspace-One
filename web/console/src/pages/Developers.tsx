@@ -640,7 +640,8 @@ function APIKeysTable({
                   <tbody>
                     {rows.map((k) => {
                       const isRevoked = k.revoked_at !== null;
-                      const isNew = k.id === justCreated;
+                      // "Just created" is for the key just made; once revoked it is just revoked.
+                      const isNew = k.id === justCreated && !isRevoked;
                       return (
                         <tr
                           key={k.id}
