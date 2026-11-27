@@ -1,5 +1,15 @@
 import { useState } from "react";
-import { Boxes, CircleGauge, Ticket as TicketIcon } from "lucide-react";
+import {
+  Boxes,
+  Check,
+  CircleGauge,
+  Mail,
+  Plus,
+  SquareKanban,
+  Ticket as TicketIcon,
+  Webhook,
+  X,
+} from "lucide-react";
 import {
   api,
   type EscalationContacts,
@@ -21,6 +31,17 @@ import { PageHeader } from "../components/PageHeader";
 import { StatBand } from "../components/StatBand";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { EmptyState } from "../components/EmptyState";
+import { cn } from "@/lib/utils";
+import {
+  CardHead,
+  INTEGRATIONS_DESCRIPTION,
+  INTEGRATIONS_TITLE,
+  IntCard,
+  KeyValues,
+  SentLine,
+  ToneTile,
+  type IntegrationTone,
+} from "./integrationsUi";
 
 /**
  * Ticketing.
@@ -132,6 +153,14 @@ export function Ticketing({
       label: "open incidents",
       hint: "The incidents this threshold can file for; a ticket opens per incident, never per event.",
     },
+    {
+      key: "contacts",
+      icon: <Mail aria-hidden="true" />,
+      tileTone: "orange" as const,
+      value: contacts.data?.emails.length ?? 0,
+      label: "escalation contacts",
+      hint: "Addresses emailed about an escalation beyond the incident's assignee.",
+    },
   ];
 
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -230,20 +259,32 @@ export function Ticketing({
     }
   };
 
+  const goToForm = () => {
+    const el = document.getElementById("ticketing-name");
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    el?.focus({ preventScroll: true });
+  };
+
   return (
     <>
       <PageHeader
-        title="Ticketing"
-        description="File an incident as a ticket in whatever tracker your team already uses."
+        title={INTEGRATIONS_TITLE}
+        description={INTEGRATIONS_DESCRIPTION}
+        actions={
+          isAdmin ? (
+            <InfoTooltip text="Goes to the destination form below; nothing is sent there until you save it.">
+              <Button type="button" onClick={goToForm}>
+                <Plus aria-hidden="true" />
+                Add destination
+              </Button>
+            </InfoTooltip>
+          ) : undefined
+        }
       />
       <PlanNotice feature="ticketing" />
 
       <div className="mt-4">
-        <StatBand
-          cells={cells}
-          className="lg:grid-cols-3"
-          loading={feed.loading && !feed.data}
-        />
+        <StatBand cells={cells} loading={feed.loading && !feed.data} />
       </div>
 
       {error ? (
@@ -257,28 +298,68 @@ export function Ticketing({
         </div>
       ) : null}
 
-      <section
-        className="mt-5 rounded-lg border border-border bg-card p-5 shadow-sm"
-        aria-label="How this works"
-      >
-        <h2 className="text-[13px] font-semibold text-foreground-secondary">How this works</h2>
-        <p className="mt-1 text-[13px] text-foreground-secondary">
-          <strong className="text-foreground">ServiceNow and Jira</strong> are
-          spoken to directly: DSS ONE creates the incident or issue, links it on the
-          incident, and every few minutes reads its state back — a record resolved there
-          adds a note here, or resolves the incident if you choose. Anything else takes
-          a <strong className="text-foreground">signed webhook</strong> (Jira
-          automation, a ServiceNow Flow Designer inbound webhook, or middleware such as
-          Tines or n8n).
-        </p>
-        <p className="text-[13px] text-foreground-secondary">
-          An analyst files a ticket from an incident's own page. What is sent: the
-          incident's severity, status, risk score, channel, a one-line summary, and who
-          requested it — never match evidence.
-        </p>
+      {feed.loading && !feed.data ? (
+        <div className="mt-4">
+          <BlockSkeleton rows={3} label="Loading destinations" />
+        </div>
+      ) : feed.error ? (
+        <IntCard className="mt-4 p-0">
+          <EmptyState
+            title="Couldn't load ticketing destinations."
+            hint={feed.error}
+            action={
+              <Button type="button" intent="refresh" size="sm" onClick={feed.reload}>
+                Retry
+              </Button>
+            }
+          />
+        </IntCard>
+      ) : destinations.length === 0 ? (
+        <IntCard className="mt-4 p-0">
+          <EmptyState
+            title="No ticketing destination configured."
+            hint="An incident's “Create ticket” action has nowhere to send one until you add one."
+          />
+        </IntCard>
+      ) : (
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {destinations.map((d) => (
+            <TicketDestinationCard
+              key={d.id}
+              d={d}
+              isAdmin={isAdmin}
+              flipping={flippingID === d.id}
+              testing={testingName === d.name}
+              testBusy={testingName !== undefined}
+              onToggle={(next) => toggleAutoFile(d, next)}
+              onTest={() => void testConnection(d.name)}
+              onDelete={() => remove(d.name)}
+            />
+          ))}
+        </div>
+      )}
 
-        {isAdmin ? (
-          <form onSubmit={save} className="mt-4 flex flex-col gap-4">
+      <RiskThresholdCard
+        isAdmin={isAdmin}
+        loading={threshold.loading && !threshold.data}
+        error={threshold.error}
+        value={threshold.data?.threshold ?? null}
+        onSaved={threshold.reload}
+        openIncidents={openIncidents}
+      />
+
+      <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <IntCard aria-label="Add a destination">
+          <CardHead
+            title="Add a destination"
+            sub={
+              isAdmin
+                ? "Saving under a destination's name changes that destination."
+                : undefined
+            }
+          />
+          {isAdmin ? (
+            <form onSubmit={save} className="flex flex-col gap-4">
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="ticketing-name">Name</Label>
@@ -393,7 +474,7 @@ export function Ticketing({
                   placeholder={credentialField(kind, snAuth).hint}
                 />
               </div>
-              <Button type="submit" disabled={busy} intent="approve">
+              <Button type="submit" disabled={busy}>
                 {busy ? "Saving…" : "Save destination"}
               </Button>
             </div>
@@ -469,138 +550,172 @@ export function Ticketing({
               your pseudonym setting shows them.
             </p>
           </form>
-        ) : (
-          <p className="mt-3 text-[13px] font-medium text-tone-danger-fg">
-            Changing where tickets are sent requires an admin role.
-          </p>
-        )}
-      </section>
+          ) : (
+            <p className="text-[13px] font-medium text-tone-danger-fg">
+              Changing where tickets are sent requires an admin role.
+            </p>
+          )}
+        </IntCard>
 
-      <RiskThresholdCard
-        isAdmin={isAdmin}
-        loading={threshold.loading && !threshold.data}
-        error={threshold.error}
-        value={threshold.data?.threshold ?? null}
-        onSaved={threshold.reload}
-        openIncidents={openIncidents}
-      />
+        <div className="flex min-w-0 flex-col gap-4">
+          <IntCard aria-label="How this works">
+            <CardHead title="How this works" />
+            <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+              <SentLine icon={<Check />}>
+                <strong className="text-foreground">ServiceNow and Jira</strong> are
+                spoken to directly: DSS ONE creates the incident or issue, links it on the
+                incident, and every few minutes reads its state back — a record resolved there
+                adds a note here, or resolves the incident if you choose. Anything else takes
+                a <strong className="text-foreground">signed webhook</strong> (Jira
+                automation, a ServiceNow Flow Designer inbound webhook, or middleware such as
+                Tines or n8n).
+              </SentLine>
+              <SentLine icon={<X />} muted>
+                An analyst files a ticket from an incident's own page. What is sent: the
+                incident's severity, status, risk score, channel, a one-line summary, and who
+                requested it — never match evidence.
+              </SentLine>
+            </ul>
+          </IntCard>
 
-      <EscalationContactsCard
-        isAdmin={isAdmin}
-        loading={contacts.loading && !contacts.data}
-        error={contacts.error}
-        value={contacts.data ?? { emails: [] }}
-        onSaved={contacts.reload}
-      />
-
-      {feed.loading && !feed.data ? (
-        <div className="mt-5">
-          <BlockSkeleton rows={3} label="Loading destinations" />
-        </div>
-      ) : feed.error ? (
-        <div className="mt-5 rounded-lg border border-border bg-card shadow-sm">
-          <EmptyState
-            title="Couldn't load ticketing destinations."
-            hint={feed.error}
-            action={
-              <Button type="button" intent="refresh" size="sm" onClick={feed.reload}>
-                Retry
-              </Button>
-            }
+          <EscalationContactsCard
+            isAdmin={isAdmin}
+            loading={contacts.loading && !contacts.data}
+            error={contacts.error}
+            value={contacts.data ?? { emails: [] }}
+            onSaved={contacts.reload}
           />
         </div>
-      ) : (
-        <div className="mt-5">
-          {destinations.length === 0 ? (
-            <div className="rounded-lg border border-border bg-card shadow-sm">
-              <EmptyState
-                title="No ticketing destination configured."
-                hint="An incident's “Create ticket” action has nowhere to send one until you add one."
-              />
-            </div>
-          ) : (
-            <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-              <table className="w-full border-collapse text-sm">
-                <thead className="border-b border-border bg-muted/40 text-left text-[12.5px] text-foreground-secondary">
-                  <tr>
-                    <th className="px-4 py-2.5 font-medium">Name</th>
-                    <th className="px-4 py-2.5 font-medium">URL</th>
-                    <th className="px-4 py-2.5 font-medium">Health</th>
-                    <th className="px-4 py-2.5 font-medium">Tickets created</th>
-                    <th className="px-4 py-2.5 font-medium">File on escalation</th>
-                    {isAdmin ? <th className="px-4 py-2.5" /> : null}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {destinations.map((d) => (
-                    <tr key={d.id}>
-                      <td className="px-4 py-3">
-                        <strong>{d.name}</strong>
-                        <div className="text-[12.5px] text-muted-foreground">
-                          {kindLabel(d.kind)}
-                          {d.enabled ? "" : " · disabled"}
-                          {d.auto_create
-                            ? ` · opens a record for ${d.min_severity}+ incidents${d.min_risk ? `, risk ${d.min_risk}+` : ""}`
-                            : ""}
-                          {d.kind && d.kind !== "webhook"
-                            ? d.on_external_resolve === "resolve"
-                              ? " · resolved there resolves here"
-                              : " · resolved there adds a note"
-                            : ""}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-[12.5px] break-all">{d.url}</td>
-                      <td className="px-4 py-3">
-                        <Health destination={d} />
-                      </td>
-                      <td className="px-4 py-3 tabular-nums">{d.tickets_created.toLocaleString()}</td>
-                      <td className="px-4 py-3">
-                        {isAdmin ? (
-                          <Switch
-                            checked={d.auto_file_ticket}
-                            disabled={flippingID === d.id}
-                            onChange={(next) => toggleAutoFile(d, next)}
-                            label={d.auto_file_ticket ? "On" : "Off"}
-                          />
-                        ) : d.auto_file_ticket ? (
-                          "On"
-                        ) : (
-                          "Off"
-                        )}
-                      </td>
-                      {isAdmin ? (
-                        <td className="px-4 py-3 text-right" style={{ whiteSpace: "nowrap" }}>
-                          {canTestConnection(d) ? (
-                            <InfoTooltip text="Reads from the instance with the saved credential. Nothing is created.">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                intent="refresh"
-                                disabled={testingName !== undefined}
-                                onClick={() => void testConnection(d.name)}
-                                className="mr-1.5"
-                              >
-                                {testingName === d.name ? "Testing…" : "Test connection"}
-                              </Button>
-                            </InfoTooltip>
-                          ) : null}
-                          <ConfirmButton
-                            label="Delete"
-                            danger
-                            onConfirm={() => remove(d.name)}
-                          />
-                        </td>
-                      ) : null}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
+      </div>
     </>
+  );
+}
+
+/** The tone tile and icon for a ticketing kind. */
+function kindLook(kind?: TicketingKind): { tone: IntegrationTone; icon: React.ReactNode } {
+  switch (kind) {
+    case "servicenow":
+      return { tone: "emerald", icon: <TicketIcon /> };
+    case "jira_cloud":
+    case "jira_dc":
+      return { tone: "indigo", icon: <SquareKanban /> };
+    default:
+      return { tone: "violet", icon: <Webhook /> };
+  }
+}
+
+/** One destination as a card: kind, numbers, delivery and status-read health, actions. */
+function TicketDestinationCard({
+  d,
+  isAdmin,
+  flipping,
+  testing,
+  testBusy,
+  onToggle,
+  onTest,
+  onDelete,
+}: {
+  d: TicketingDestination;
+  isAdmin: boolean;
+  flipping: boolean;
+  testing: boolean;
+  testBusy: boolean;
+  onToggle: (next: boolean) => void;
+  onTest: () => void;
+  onDelete: () => void;
+}) {
+  const look = kindLook(d.kind);
+  const nativeKind = !!d.kind && d.kind !== "webhook";
+  const delivering = !d.last_error && !!d.last_ok_at;
+  const opens = d.auto_create
+    ? `${d.min_severity}+${d.min_risk ? ` · ${d.min_risk}+` : ""}`
+    : "off";
+  return (
+    <article
+      aria-label={d.name}
+      className={cn(
+        "flex flex-col gap-3.5 rounded-xl border bg-card p-5 shadow-sm",
+        delivering
+          ? "border-[color-mix(in_srgb,var(--primary)_35%,var(--border))]"
+          : d.last_error
+            ? "border-[color-mix(in_srgb,var(--tone-danger-dot)_40%,var(--border))]"
+            : "border-border",
+      )}
+    >
+      <div className="flex items-start gap-3">
+        <ToneTile tone={look.tone}>{look.icon}</ToneTile>
+        <div className="min-w-0">
+          <strong className="block text-[15px] font-semibold">{d.name}</strong>
+          <span className="block truncate text-[13px] text-muted-foreground">
+            {kindLabel(d.kind)}
+            {d.enabled ? "" : " · disabled"}
+          </span>
+        </div>
+      </div>
+      <div className="truncate font-mono text-[12.5px] text-foreground-secondary" title={d.url}>
+        {d.url}
+      </div>
+      <KeyValues
+        items={[
+          { label: "Tickets created", value: d.tickets_created.toLocaleString() },
+          {
+            label: "Opens a record",
+            value: nativeKind ? opens : "—",
+            title: nativeKind
+              ? d.auto_create
+                ? `Opens a record for ${d.min_severity}+ incidents${d.min_risk ? `, risk ${d.min_risk}+` : ""}`
+                : "Does not open a record when an incident opens"
+              : undefined,
+          },
+          {
+            label: "Resolved there",
+            value: nativeKind
+              ? d.on_external_resolve === "resolve"
+                ? "resolves here"
+                : "adds a note"
+              : "—",
+          },
+        ]}
+      />
+      <Health destination={d} />
+      <div className="flex items-center justify-between gap-3 border-t border-border pt-3 text-[13px]">
+        <span className="text-foreground-secondary">File on escalation</span>
+        {isAdmin ? (
+          <Switch
+            checked={d.auto_file_ticket}
+            disabled={flipping}
+            onChange={(next) => onToggle(next)}
+            label={d.auto_file_ticket ? "On" : "Off"}
+          />
+        ) : (
+          <span className="font-medium">{d.auto_file_ticket ? "On" : "Off"}</span>
+        )}
+      </div>
+      <div className="mt-auto flex flex-wrap items-center gap-2">
+        {isAdmin ? (
+          <>
+            {canTestConnection(d) ? (
+              <InfoTooltip text="Reads from the instance with the saved credential. Nothing is created.">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  intent="refresh"
+                  disabled={testBusy}
+                  onClick={onTest}
+                >
+                  {testing ? "Testing…" : "Test connection"}
+                </Button>
+              </InfoTooltip>
+            ) : null}
+            <ConfirmButton label="Delete" danger onConfirm={onDelete} />
+          </>
+        ) : null}
+        <span className="ml-auto">
+          <DeliveryChip destination={d} />
+        </span>
+      </div>
+    </article>
   );
 }
 
@@ -667,35 +782,31 @@ function RiskThresholdCard({
     }
   };
 
+  const stepButton =
+    "inline-flex h-full w-[30px] items-center justify-center bg-muted text-foreground-secondary hover:text-foreground";
+
   return (
-    <section
-      className="mt-5 rounded-lg border border-border bg-card p-5 shadow-sm"
-      aria-label="Auto-file on risk score"
-    >
-      <h2 className="text-[13px] font-semibold text-foreground-secondary">Auto-file on risk score</h2>
-      <p className="mt-0.5 text-[13px] text-foreground-secondary">
-        One ticket per incident, never per event. The moment an incident's risk
-        reaches the threshold, every destination with auto-file on gets a ticket
-        for it — independent of, and in addition to, an SLA breach.
-      </p>
+    <IntCard className="mt-4" aria-label="Auto-file on risk score">
+      <CardHead
+        title="Auto-file on risk score"
+        sub="One ticket per incident, never per event. The moment an incident's risk reaches the threshold, every destination with auto-file on gets a ticket for it — independent of, and in addition to, an SLA breach."
+      />
 
       {error ? (
-        <div className="mt-2">
+        <div className="mb-2">
           <Notice>{error}</Notice>
         </div>
       ) : null}
       {saveError ? (
-        <div className="mt-2">
+        <div className="mb-2">
           <Notice>{saveError}</Notice>
         </div>
       ) : null}
 
       {loading ? (
-        <div className="mt-3">
-          <BlockSkeleton rows={1} size="sm" />
-        </div>
+        <BlockSkeleton rows={1} size="sm" />
       ) : editing ? (
-        <form onSubmit={save} className="mt-3 flex flex-wrap items-end gap-2">
+        <form onSubmit={save} className="flex flex-wrap items-end gap-2">
           <Button
             type="button"
             variant="outline"
@@ -745,116 +856,138 @@ function RiskThresholdCard({
           </Button>
         </form>
       ) : (
-        <div className="mt-3 flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-[18px] gap-y-3">
           {value === null ? (
-            <StatusChip tone="neutral" dot>
-              Off
-            </StatusChip>
+            <span className="flex items-center gap-2 text-[15px]">
+              Auto-file on risk score is
+              <StatusChip tone="neutral" dot>
+                Off
+              </StatusChip>
+            </span>
           ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              {isAdmin ? (
-                <InfoTooltip text="Opens the threshold for editing 5 lower; nothing changes until you save.">
-                  <button
-                    type="button"
-                    className="inline-flex size-7 items-center justify-center rounded-full border border-border bg-card text-sm text-foreground-secondary hover:bg-muted"
-                    aria-label="Lower the threshold by 5"
-                    onClick={() => step(-5)}
-                  >
-                    −
-                  </button>
-                </InfoTooltip>
-              ) : null}
-              <span className="text-[22px] font-semibold tabular-nums text-foreground">
-                {value}
+            <span className="flex flex-wrap items-center gap-1 text-[15px]">
+              An incident gets a ticket when its risk reaches
+              <span className="mx-1 inline-flex h-[34px] items-center overflow-hidden rounded-[9px] border border-border bg-card align-middle">
+                {isAdmin ? (
+                  <InfoTooltip text="Opens the threshold for editing 5 lower; nothing changes until you save.">
+                    <button
+                      type="button"
+                      className={stepButton}
+                      aria-label="Lower the threshold by 5"
+                      onClick={() => step(-5)}
+                    >
+                      −
+                    </button>
+                  </InfoTooltip>
+                ) : null}
+                <span className="px-3 font-semibold tabular-nums text-foreground">{value}</span>
+                {isAdmin ? (
+                  <InfoTooltip text="Opens the threshold for editing 5 higher; nothing changes until you save.">
+                    <button
+                      type="button"
+                      className={stepButton}
+                      aria-label="Raise the threshold by 5"
+                      onClick={() => step(5)}
+                    >
+                      +
+                    </button>
+                  </InfoTooltip>
+                ) : null}
               </span>
-              {isAdmin ? (
-                <InfoTooltip text="Opens the threshold for editing 5 higher; nothing changes until you save.">
-                  <button
-                    type="button"
-                    className="inline-flex size-7 items-center justify-center rounded-full border border-border bg-card text-sm text-foreground-secondary hover:bg-muted"
-                    aria-label="Raise the threshold by 5"
-                    onClick={() => step(5)}
-                  >
-                    +
-                  </button>
-                </InfoTooltip>
-              ) : null}
-              {openIncidents.length > 0 ? (
-                <InfoTooltip
-                  text={`Based on the ${openIncidents.length} open incidents: ${aboveThreshold} at risk ${value} or above would get a ticket.`}
-                >
-                  <span>
-                    <StatusChip tone="info" variant="tint">
-                      {aboveThreshold} of {openIncidents.length} open incidents would get one
-                    </StatusChip>
-                  </span>
-                </InfoTooltip>
-              ) : null}
-            </div>
+            </span>
           )}
+          {value !== null && openIncidents.length > 0 ? (
+            <InfoTooltip
+              text={`Based on the ${openIncidents.length} open incidents: ${aboveThreshold} at risk ${value} or above would get a ticket.`}
+            >
+              <span>
+                <StatusChip tone="info" variant="tint">
+                  {aboveThreshold} of {openIncidents.length} open incidents would get one
+                </StatusChip>
+              </span>
+            </InfoTooltip>
+          ) : null}
           {isAdmin ? (
-            <Button variant="outline" size="sm" onClick={startEditing}>
+            <Button variant="outline" size="sm" onClick={startEditing} className="ml-auto">
               {value === null ? "Turn on" : "Change"}
             </Button>
           ) : null}
-
-          {openIncidents.length > 0 ? (
-            <div className="w-full">
-              {/* The scale: zone tints, a dot per open incident, the knob at the threshold. */}
-              <div
-                aria-hidden="true"
-                className="relative h-2 w-full overflow-hidden rounded-full bg-muted"
-                style={{
-                  backgroundImage:
-                    "linear-gradient(to right, transparent 0%, transparent 40%, color-mix(in srgb, var(--tone-warning-dot) 35%, transparent) 40%, color-mix(in srgb, var(--tone-warning-dot) 35%, transparent) 70%, color-mix(in srgb, var(--tone-danger-dot) 35%, transparent) 70%, color-mix(in srgb, var(--tone-danger-dot) 35%, transparent) 90%, var(--tone-danger-dot) 90%, var(--tone-danger-dot) 100%)",
-                }}
-              >
-                {openIncidents.map((i) => (
-                  <span
-                    key={i.id}
-                    title={`risk ${i.risk_score}`}
-                    className="absolute top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-foreground/60"
-                    style={{ left: `calc(${i.risk_score}% - 3px)` }}
-                  />
-                ))}
-                {value !== null ? (
-                  <span
-                    className="absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-primary bg-card"
-                    style={{ left: `${value}%` }}
-                  />
-                ) : null}
-              </div>
-              <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
-                <span>0 · Low</span>
-                <span>40 · Medium</span>
-                <span>70 · High</span>
-                <span>90 · Critical</span>
-                <span>100</span>
-              </div>
-            </div>
-          ) : null}
         </div>
       )}
-    </section>
+
+      {!loading && !editing && openIncidents.length > 0 ? (
+        <div className="mt-6">
+          {/* The scale: zone tints, a dot per open incident, the knob at the threshold. */}
+          <div
+            aria-hidden="true"
+            className="relative h-2 w-full rounded-full"
+            style={{
+              background:
+                "linear-gradient(90deg, var(--muted) 0 40%, color-mix(in srgb, var(--tone-warning-dot) 45%, var(--muted)) 40% 70%, color-mix(in srgb, var(--tone-danger-dot) 45%, var(--muted)) 70% 90%, color-mix(in srgb, var(--tone-danger-dot) 75%, var(--muted)) 90%)",
+            }}
+          >
+            {openIncidents.map((i) => (
+              <span
+                key={i.id}
+                title={`risk ${i.risk_score}`}
+                className="absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground opacity-65"
+                style={{ left: `${i.risk_score}%` }}
+              />
+            ))}
+            {value !== null ? (
+              <span
+                className="absolute top-1/2 size-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-primary bg-card shadow-sm"
+                style={{ left: `${value}%` }}
+              />
+            ) : null}
+          </div>
+          <div className="mt-2 flex justify-between text-[11.5px] text-muted-foreground">
+            <span>0 · Low</span>
+            <span>40 · Medium</span>
+            <span>70 · High</span>
+            <span>90 · Critical</span>
+            <span>100</span>
+          </div>
+        </div>
+      ) : null}
+    </IntCard>
   );
 }
 
 /**
  * Delivery health and the status-read (sync) state, side by side: a standing
  * error outranks a past success, and a destination that has never filed a
- * ticket is "Waiting", not "Delivering".
+ * ticket is "Waiting", not "Delivering". The state chip sits in the card's
+ * footer (DeliveryChip); these are its detail lines.
  */
 function Health({ destination }: { destination: TicketingDestination }) {
   return (
     <div className="flex flex-col gap-1">
-      <DeliveryHealth destination={destination} />
+      {destination.last_error ? (
+        <p
+          className="rounded-md bg-tone-danger-bg px-2.5 py-1.5 text-[12.5px] text-tone-danger-fg"
+          title={destination.last_error_at ? absoluteTime(destination.last_error_at) : undefined}
+        >
+          {destination.last_error_at ? relativeTime(destination.last_error_at) + " — " : ""}
+          {destination.last_error}
+        </p>
+      ) : destination.last_ok_at ? (
+        <span
+          className="text-[12.5px] text-muted-foreground"
+          title={absoluteTime(destination.last_ok_at)}
+        >
+          last {relativeTime(destination.last_ok_at)}
+        </span>
+      ) : (
+        <span className="text-[12.5px] text-muted-foreground">no ticket filed yet</span>
+      )}
       {destination.last_sync_error ? (
-        <span className="text-[12px] font-medium text-tone-warning-fg">
+        <span className="text-[12.5px] font-medium text-tone-warning-fg">
           Status read failing: {destination.last_sync_error}
         </span>
       ) : destination.last_sync_at ? (
         <span
-          className="text-[12px] text-muted-foreground"
+          className="text-[12.5px] text-muted-foreground"
           title={absoluteTime(destination.last_sync_at)}
         >
           status read {relativeTime(destination.last_sync_at)}
@@ -864,45 +997,23 @@ function Health({ destination }: { destination: TicketingDestination }) {
   );
 }
 
-function DeliveryHealth({ destination }: { destination: TicketingDestination }) {
-  if (destination.last_error) {
+function DeliveryChip({ destination }: { destination: TicketingDestination }) {
+  if (destination.last_error)
     return (
-      <>
-        <StatusChip tone="danger" dot>
-          Failing
-        </StatusChip>
-        <span
-          className="text-[12px] text-muted-foreground"
-          title={destination.last_error_at ? absoluteTime(destination.last_error_at) : undefined}
-        >
-          {destination.last_error_at ? relativeTime(destination.last_error_at) + " — " : ""}
-          {destination.last_error}
-        </span>
-      </>
-    );
-  }
-  if (destination.last_ok_at) {
-    return (
-      <>
-        <StatusChip tone="success" dot>
-          Delivering
-        </StatusChip>
-        <span
-          className="text-[12px] text-muted-foreground"
-          title={absoluteTime(destination.last_ok_at)}
-        >
-          last {relativeTime(destination.last_ok_at)}
-        </span>
-      </>
-    );
-  }
-  return (
-    <>
-      <StatusChip tone="neutral" dot>
-        Waiting
+      <StatusChip tone="danger" dot>
+        Failing
       </StatusChip>
-      <span className="text-[12px] text-muted-foreground">no ticket filed yet</span>
-    </>
+    );
+  if (destination.last_ok_at)
+    return (
+      <StatusChip tone="success" dot>
+        Delivering
+      </StatusChip>
+    );
+  return (
+    <StatusChip tone="neutral" dot>
+      Waiting
+    </StatusChip>
   );
 }
 
@@ -963,17 +1074,11 @@ function EscalationContactsCard({
   };
 
   return (
-    <section
-      className="mt-5 rounded-lg border border-border bg-card p-5 shadow-sm"
-      aria-label="Escalation contacts"
-    >
-      <h2 className="text-[13px] font-semibold text-foreground-secondary">Escalation contacts</h2>
-      <p className="mt-0.5 text-[13px] text-foreground-secondary">
-        A manager or an on-call rotation to notify in addition to whoever an
-        overdue incident is assigned to — and, for a risk-threshold breach
-        above, the only recipient, since that trigger has no per-incident owner
-        of its own.
-      </p>
+    <IntCard aria-label="Escalation contacts">
+      <CardHead
+        title="Escalation contacts"
+        sub="A manager or an on-call rotation to notify in addition to whoever an overdue incident is assigned to — and, for a risk-threshold breach above, the only recipient, since that trigger has no per-incident owner of its own."
+      />
 
       {error ? (
         <div className="mt-2">
@@ -1000,7 +1105,10 @@ function EscalationContactsCard({
               </span>
             ) : (
               value.emails.map((email) => (
-                <div key={email} className="flex items-center gap-2 text-[13px]">
+                <div
+                  key={email}
+                  className="flex items-center gap-2 border-t border-border pt-2 text-[13px] first:border-t-0 first:pt-0"
+                >
                   <span className="min-w-0 flex-1 truncate">{email}</span>
                   {isAdmin ? (
                     <Button
@@ -1042,6 +1150,6 @@ function EscalationContactsCard({
           ) : null}
         </div>
       )}
-    </section>
+    </IntCard>
   );
 }
