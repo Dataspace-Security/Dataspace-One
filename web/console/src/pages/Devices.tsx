@@ -854,7 +854,7 @@ export function Devices({
             className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
           />
           <Input
-            className="h-[34px] rounded-lg border-input bg-card pl-8 text-[13px] shadow-none"
+            className="h-[34px] rounded-md border-input bg-card pl-8 text-[13px] shadow-none"
             type="search"
             value={query_}
             onChange={(e) => {
@@ -935,7 +935,7 @@ export function Devices({
         {anyFilter ? (
           <button
             type="button"
-            className="inline-flex h-[30px] cursor-pointer items-center gap-2 rounded-lg border border-transparent bg-primary/10 px-2.5 text-[13px] font-medium text-link hover:bg-primary/15 [&_svg]:size-3.5"
+            className="inline-flex h-[30px] cursor-pointer items-center gap-2 rounded-md border border-transparent bg-primary/10 px-2.5 text-[13px] font-medium text-link hover:bg-primary/15 [&_svg]:size-3.5"
             onClick={() => {
               setQuery("");
               setActiveOnly(false);
@@ -1533,7 +1533,7 @@ function Facet({
       onClick={onClick}
       title={title}
       className={cn(
-        "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium whitespace-nowrap transition-colors [&_svg]:size-3.5",
+        "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-[13px] font-medium whitespace-nowrap transition-colors [&_svg]:size-3.5",
         on
           ? "border-primary/40 bg-primary/10 text-link"
           : "border-dashed border-input bg-card text-foreground hover:bg-muted",
@@ -1576,7 +1576,7 @@ function PickFacet<V extends string>({
           <button
             type="button"
             className={cn(
-              "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium whitespace-nowrap transition-colors [&_svg]:size-3.5",
+              "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-[13px] font-medium whitespace-nowrap transition-colors [&_svg]:size-3.5",
               on
                 ? "border-primary/55 bg-primary/[0.06] text-foreground [&>svg]:text-primary"
                 : "border-dashed border-input bg-card text-foreground hover:bg-muted",
@@ -1803,7 +1803,7 @@ function TableFooter({
   onPageSize: (n: number) => void;
 }) {
   const iconBtn =
-    "inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-input bg-card text-foreground-secondary hover:bg-muted disabled:cursor-default disabled:opacity-40 [&_svg]:size-4";
+    "inline-flex size-8 cursor-pointer items-center justify-center rounded-md border border-input bg-card text-foreground-secondary hover:bg-muted disabled:cursor-default disabled:opacity-40 [&_svg]:size-4";
   return (
     <div className="mt-3 flex flex-wrap items-center justify-between gap-3 px-1 text-[13px] text-muted-foreground">
       <span aria-live="polite">
@@ -1818,7 +1818,7 @@ function TableFooter({
           <label className="inline-flex items-center gap-2">
             Rows per page
             <select
-              className="h-8 rounded-lg border border-input bg-card px-2 text-[13px] text-foreground"
+              className="h-8 rounded-md border border-input bg-card px-2 text-[13px] text-foreground"
               value={pageSize}
               onChange={(e) => onPageSize(Number(e.target.value))}
             >

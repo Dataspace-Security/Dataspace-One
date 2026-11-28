@@ -212,7 +212,7 @@ export function Incidents({
 
 /** The bordered 34 px filter control of the mockup's filter row. */
 const FSEL =
-  "relative inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-input bg-card px-2.5 text-[13px] text-foreground-secondary";
+  "relative inline-flex h-[34px] items-center gap-1.5 rounded-md border border-input bg-card px-2.5 text-[13px] text-foreground-secondary";
 
 /** The status segments: Open (every status but resolved) ahead of the
  *  queue's own tabs, which still open on New. */

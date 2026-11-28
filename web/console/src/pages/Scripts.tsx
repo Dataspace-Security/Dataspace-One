@@ -1042,7 +1042,7 @@ function HistoryTable({
           aria-label="Previous page"
           disabled={pageNow === 0}
           onClick={() => setPage(pageNow - 1)}
-          className="inline-flex size-8 items-center justify-center rounded-lg border border-input bg-card hover:bg-muted disabled:opacity-40"
+          className="inline-flex size-8 items-center justify-center rounded-md border border-input bg-card hover:bg-muted disabled:opacity-40"
         >
           <ChevronLeft className="size-4" aria-hidden="true" />
         </button>
@@ -1051,7 +1051,7 @@ function HistoryTable({
           aria-label="Next page"
           disabled={pageNow >= pages - 1}
           onClick={() => setPage(pageNow + 1)}
-          className="inline-flex size-8 items-center justify-center rounded-lg border border-input bg-card hover:bg-muted disabled:opacity-40"
+          className="inline-flex size-8 items-center justify-center rounded-md border border-input bg-card hover:bg-muted disabled:opacity-40"
         >
           <ChevronRight className="size-4" aria-hidden="true" />
         </button>
