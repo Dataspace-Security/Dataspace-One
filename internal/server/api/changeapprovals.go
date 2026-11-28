@@ -402,7 +402,9 @@ func (s *Server) changeError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, changeapproval.ErrExpired):
 		writeError(w, r, http.StatusConflict, "this request expired; ask again")
 	case errors.Is(err, changeapproval.ErrApplyFailed):
-		writeError(w, r, http.StatusBadGateway, "approved, but the change could not be applied: "+err.Error())
+		// err reads "<ErrApplyFailed>: <why>"; say it once.
+		why := strings.TrimPrefix(err.Error(), changeapproval.ErrApplyFailed.Error()+": ")
+		writeError(w, r, http.StatusBadGateway, "Approved, but the change could not be applied: "+why)
 	default:
 		s.fail(w, r, err)
 	}
@@ -447,7 +449,23 @@ func (s *Server) handleListChangeApprovals(w http.ResponseWriter, r *http.Reques
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": rows})
+	// Whether the caller may approve each pending one, and if not why, so
+	// the console offers Approve only to those who can (N6).
+	set, _, err := s.effectivePermissions(r.Context(), p)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	views := make([]changeApprovalView, 0, len(rows))
+	for _, a := range rows {
+		v := changeApprovalView{ChangeApproval: a}
+		if a.Status == store.ChangeStatusPending {
+			v.WhyNotApprove = s.approveBlocker(r.Context(), p, a, set)
+			v.MayApprove = v.WhyNotApprove == ""
+		}
+		views = append(views, v)
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": views})
 }
 
 type changeDecisionBody struct {
@@ -511,6 +529,20 @@ func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bo
 				s.auditOn(r, p, "authz.denied", "permission", string(perm), map[string]any{"permission": string(perm), "approval": id.String()})
 				writeError(w, r, http.StatusForbidden,
 					"approving this change needs the permission to make it ("+string(perm)+"); you can deny it instead")
+				return
+			}
+		}
+		// An Owner/Admin grant: never by the person it elevates, and only
+		// while its authority still holds (role_grant_authority.go).
+		if pending.Action == store.ChangeActionRoleGrantAdmin {
+			v, err := s.roleGrantViewOf(r.Context(), p.TenantID, pending)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if why := s.roleGrantBlocker(p, pending, v); why != "" {
+				s.auditOn(r, p, "authz.denied", "change_approval", id.String(), map[string]any{"reason": why})
+				writeErrorCode(w, r, http.StatusForbidden, "cannot_approve", "You can't approve this: "+why+".", nil)
 				return
 			}
 		}

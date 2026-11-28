@@ -361,7 +361,14 @@ func (s *Server) registerReplayExecutor(action string) {
 			for k, v := range rp.PathValues {
 				path = strings.ReplaceAll(path, "{"+k+"}", v)
 			}
-			ctx = context.WithValue(tenancy.WithPrincipal(ctx, approver), replayKey{}, true)
+			// An Owner/Admin grant applies with its requester's authority
+			// unless it was held from a sign-in (replayAuthority); anything
+			// else as the approver.
+			authority, err := s.replayAuthority(ctx, approver, a)
+			if err != nil {
+				return err
+			}
+			ctx = context.WithValue(tenancy.WithPrincipal(ctx, authority), replayKey{}, true)
 			req, err := http.NewRequestWithContext(ctx, route.method, path, bytes.NewReader(body))
 			if err != nil {
 				return err

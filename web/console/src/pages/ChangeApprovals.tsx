@@ -446,7 +446,13 @@ function PendingCard({
 }) {
   const mine = a.requested_by === session.user_id;
   const actionable = canDecide && !mine;
-  const mayApprove = mayApproveAction(session.role, a.action);
+  // The server says whether this caller may approve (N6); a row from an
+  // older server falls back to the role rule.
+  const mayApprove =
+    a.may_approve ?? mayApproveAction(session.role, a.action);
+  const whyNot = a.why_not_approve
+    ? `You can't approve this: ${a.why_not_approve}. You can reject it.`
+    : "Approving applies the change, so it needs the permission to make it. You can reject it.";
   const decidable = isDecidable(a);
   const [busy, setBusy] = useState(false);
 
@@ -630,7 +636,7 @@ function PendingCard({
                   <InfoTooltip
                     text={
                       !mayApprove
-                        ? "Approving applies the change, so it needs the permission to make it. You can reject it."
+                        ? whyNot
                         : "Applies the change now; your note and name are recorded in the Audit log."
                     }
                   >
@@ -649,6 +655,11 @@ function PendingCard({
                     </span>
                   </InfoTooltip>
                 </div>
+                {!mayApprove && a.why_not_approve ? (
+                  <p className="text-[12.5px] text-muted-foreground sm:col-span-2" role="note">
+                    {whyNot}
+                  </p>
+                ) : null}
               </div>
             ) : (
               <p className="text-[13px] text-foreground-secondary">
