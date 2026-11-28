@@ -468,6 +468,22 @@ type Bundle struct {
 	// control plane cannot use them to blind the fleet.
 	CustomDetectors []detection.PatternSpec `json:"custom_detectors,omitempty"`
 
+	// DisabledDetectors are the built-in detectors the tenant switched off
+	// (Data types in the console), by id. The endpoint leaves them out of
+	// its detector set (detection.Registry.Without), so they neither match
+	// nor corroborate; a custom detector's id here is ignored.
+	//
+	// Tenant-authored and signed with the bundle like the policies, not by
+	// the vendor. That is a weaker guarantee than the content pack's, and on
+	// purpose a visible one: each id is an entry in the bundle manifest (so
+	// a publish lists it as a change and a reviewer sees it), the switch is
+	// admin-only, step-up gated while a policy that is on uses the
+	// detector, and audited. A blinded detector is the thing the content
+	// pack's own signature exists to prevent being done silently; this list
+	// can only do it loudly. omitempty so a bundle with nothing switched off
+	// is byte-identical to one cut before this field existed.
+	DisabledDetectors []string `json:"disabled_detectors,omitempty"`
+
 	// Labels are the tenant's own custom classification levels, beyond the
 	// four built-in ones detection.Label ships with -- the hierarchy that
 	// struct's own doc comment has always promised a tenant could define
