@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { crumbsFor, isDetailPath } from "./shellLayout";
+import { crumbsFor, crumbTrailFor, isDetailPath } from "./shellLayout";
 
 describe("detail crumbs", () => {
   it("knows the record pages, not the static Add devices page", () => {
@@ -72,5 +72,36 @@ describe("leaf crumbs use the design's page names", () => {
   it("calls Software 'Software inventory' and Publish & rollout 'Rollout'", () => {
     expect(crumbsFor("/software", "Acme")).toEqual(["Acme", "Devices", "Software inventory"]);
     expect(crumbsFor("/rollout", "Acme")).toEqual(["Acme", "Policies", "Rollout"]);
+  });
+});
+
+describe("crumbTrailFor: ancestor crumbs open their pages", () => {
+  it("links the tenant to Workspaces and leaves the page itself plain", () => {
+    expect(crumbTrailFor("/events", "Acme")).toEqual([
+      { label: "Acme", to: "/workspaces" },
+      { label: "Events" },
+    ]);
+  });
+  it("links a parent page and a section landing to their routes", () => {
+    expect(crumbTrailFor("/devices/add", "Acme")).toEqual([
+      { label: "Acme", to: "/workspaces" },
+      { label: "Devices", to: "/devices" },
+      { label: "Add devices" },
+    ]);
+    expect(crumbTrailFor("/policy-templates", "Acme")).toEqual([
+      { label: "Acme", to: "/workspaces" },
+      { label: "Policies", to: "/policies" },
+      { label: "Templates" },
+    ]);
+  });
+  it("names the record last, unlinked, under a linked list page", () => {
+    expect(crumbTrailFor("/devices/abc", "Acme", "ACME-BLR-005")).toEqual([
+      { label: "Acme", to: "/workspaces" },
+      { label: "Devices", to: "/devices" },
+      { label: "ACME-BLR-005" },
+    ]);
+  });
+  it("never links the last crumb, even with no tenant", () => {
+    expect(crumbTrailFor("/settings")).toEqual([{ label: "Settings" }]);
   });
 });
