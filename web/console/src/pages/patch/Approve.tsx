@@ -251,9 +251,9 @@ function PackageRows({
               >
                 {relativeTime(p.state_at || p.created_at)}
               </td>
-              <td data-label="Actions">
+              <td data-label="Actions" data-wide>
                 {isAdmin ? (
-                  <div className="flex flex-wrap justify-end gap-1.5">
+                  <div className="flex flex-wrap justify-start gap-1.5 min-[900px]:justify-end">
                     {actions.map(([action, text]) => (
                       <Button
                         key={action}
@@ -324,9 +324,9 @@ function DeploymentRows({
               <td data-label="Created by" className="text-foreground-secondary">
                 {d.created_by}
               </td>
-              <td data-label="Actions">
+              <td data-label="Actions" data-wide>
                 {isAdmin ? (
-                  <div className="flex flex-wrap justify-end gap-1.5">
+                  <div className="flex flex-wrap justify-start gap-1.5 min-[900px]:justify-end">
                     <Button
                       type="button"
                       size="sm"

@@ -662,8 +662,8 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                         {statusDetail(r)}
                       </div>
                     </td>
-                    <td data-label="Actions">
-                      <div className="flex flex-wrap justify-end gap-1.5 2xl:flex-nowrap">
+                    <td data-label="Actions" data-wide>
+                      <div className="flex flex-wrap justify-start gap-1.5 min-[900px]:justify-end 2xl:flex-nowrap">
                         {rowActions(r, can).map((a) => (
                           <Button
                             key={a}
