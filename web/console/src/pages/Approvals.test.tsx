@@ -56,7 +56,7 @@ import { requestsApi } from "../lib/api-p3";
 import { exceptionsApi } from "../lib/exceptions";
 import { fireEvent } from "@testing-library/react";
 import { rungOf } from "../lib/modeLadder";
-import { Approvals } from "./Approvals";
+import { Approvals, decidedSummary } from "./Approvals";
 
 const session = {
   user_id: "u-1",
@@ -458,6 +458,22 @@ describe("Exception requests parity", () => {
     );
     const line = await screen.findByTestId("sheet-decision");
     expect(line.textContent).toContain("Withdrawn by the person who asked");
+  });
+
+  it("counts only approved and denied as decisions; expired and withdrawn apart", async () => {
+    vi.mocked(api.decidedApprovals).mockResolvedValue([
+      decidedRow(0),
+      decidedRow(1),
+      { ...decidedRow(2), status: "expired", decided_by_email: undefined },
+      { ...decidedRow(3), status: "withdrawn", decided_by_email: undefined },
+    ]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("2 decisions in range · 1 expired · 1 withdrawn")).toBeTruthy();
+    expect(decidedSummary([{ status: "expired" }])).toBe("0 decisions in range · 1 expired");
   });
 
   it("titles the request sheet as a sentence that reads with any message", async () => {
