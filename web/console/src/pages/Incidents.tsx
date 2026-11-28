@@ -176,6 +176,7 @@ function IncidentsPage({
                     type="button"
                     variant="outline"
                     intent="help"
+                    className="[@media(pointer:coarse)]:hidden"
                     onClick={() => setShortcutsOpen(true)}
                   >
                     <Keyboard aria-hidden="true" />
