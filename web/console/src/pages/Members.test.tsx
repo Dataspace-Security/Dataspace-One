@@ -353,6 +353,39 @@ describe("the Members page", () => {
     });
   });
 
+  it("says on the row when an Owner or Admin grant from SAML is waiting", async () => {
+    m.members.mockResolvedValue([
+      ...members,
+      {
+        id: "u-new",
+        email: "neha@acme.in",
+        role: "analyst",
+        may_view_evidence: false,
+        disabled: false,
+        auth: "sso",
+        pending_role: { approval_id: "a-9", role: "admin", via: "saml", expires_at: "2026-11-29T09:00:00Z" },
+      },
+    ]);
+    view();
+    await screen.findByText("Owner One");
+    const chips = await screen.findAllByText("Admin pending");
+    expect(chips.length).toBeGreaterThan(0);
+    const links = screen.getAllByRole("link", { name: /Making them an Admin \(from SAML\) is waiting for a second Owner or Admin/ });
+    expect(links[0]?.getAttribute("href")).toBe("/change-approvals");
+    // Nobody else's row says anything is waiting.
+    expect(screen.getAllByText("Admin pending")).toHaveLength(chips.length);
+  });
+
+  it("says a role change waits for a second person instead of claiming it applied", async () => {
+    m.changeRole.mockResolvedValue({ approval_id: "a-1", status: "pending" });
+    view();
+    await screen.findByText("Owner One");
+    const select = (screen.getAllByLabelText("Role") as HTMLSelectElement[]).find((s) => s.value === "analyst")!;
+    fireEvent.change(select, { target: { value: "admin" } });
+    expect(await screen.findByText(/waits for a second Owner or Admin/)).toBeTruthy();
+    expect(screen.queryByText(/is now Admin/)).toBeNull();
+  });
+
   it("shows the server's message when the list fails to load", async () => {
     m.members.mockRejectedValue(new Error("database is down"));
     view();

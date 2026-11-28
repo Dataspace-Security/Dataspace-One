@@ -57,6 +57,8 @@ import {
   memberActions,
   outsideDomain,
   parseEmails,
+  pendingRoleChip,
+  pendingRoleText,
   sendLabel,
   statusOf,
   tabCounts,
@@ -932,7 +934,29 @@ function MemberCell({
   );
 }
 
-function RoleCell({
+/** The role control, and beside it any Owner or Admin grant waiting for a
+ *  second person (from this page, SSO, SAML or SCIM), said as it is. */
+function RoleCell(props: {
+  row: MemberRow;
+  actor: { id: string; role: string };
+  busy: boolean;
+  onChange: (role: string) => void;
+}) {
+  const pending = props.row.pendingRole;
+  if (!pending) return <RoleControl {...props} />;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <RoleControl {...props} />
+      <InfoTooltip text={pendingRoleText(pending, props.row.role)}>
+        <Link to="/change-approvals" className="no-underline" aria-label={pendingRoleText(pending, props.row.role)}>
+          <StatusChip tone="warning">{pendingRoleChip(pending)}</StatusChip>
+        </Link>
+      </InfoTooltip>
+    </span>
+  );
+}
+
+function RoleControl({
   row,
   actor,
   busy,

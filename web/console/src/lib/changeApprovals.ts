@@ -102,6 +102,27 @@ export function paramsLine(a: ChangeApproval): string {
   return JSON.stringify(p);
 }
 
+const VIA_PHRASE: Record<string, string> = {
+  oidc: "their SSO sign-in",
+  saml: "their SAML sign-in",
+  scim: "the identity provider's SCIM push",
+};
+
+/**
+ * M1: an Owner or Admin grant nobody typed -- filed in the person's own name
+ * when an SSO sign-in or a SCIM push would have made them one. The row reads
+ * "<person> would become an Admin through their SAML sign-in", not "<person>
+ * wants to ...": they did not ask, and they can never approve it themselves.
+ * Undefined for every other request.
+ */
+export function autoElevationLine(a: ChangeApproval, mine = false): string | undefined {
+  if (a.action !== "role.grant_admin") return undefined;
+  const p = a.params as Record<string, unknown> | undefined;
+  if (!p || p.route !== "user.role" || typeof p.via !== "string") return undefined;
+  const role = p.role === "owner" ? "an Owner" : "an Admin";
+  return `would become ${role} through ${VIA_PHRASE[p.via] ?? p.via}. Filed automatically; until someone else approves, ${mine ? "you keep" : "they keep"} a lower role.`;
+}
+
 /** The three terminal-plus statuses the "recently decided" list shows. */
 export const DECIDED_STATUSES: readonly ChangeApprovalStatus[] = [
   "approved",
