@@ -79,6 +79,9 @@ type TokenVerifier interface {
 type Server struct {
 	db   *store.DB
 	auth TokenVerifier
+	// lookupTXT resolves DNS TXT records for email-domain verification
+	// (gaps_p3.go); net.DefaultResolver unless Options.LookupTXT is set.
+	lookupTXT func(ctx context.Context, name string) ([]string, error)
 	// enrollment and bundles may be nil, in which case the endpoints that need
 	// them report that the feature is not configured rather than panicking.
 	enrollment *enrollment.Service
@@ -260,6 +263,9 @@ type Server struct {
 // missing dependency makes its endpoints report themselves unconfigured rather
 // than panicking.
 type Options struct {
+	// LookupTXT resolves DNS TXT records for email-domain verification. Nil
+	// uses the system resolver; tests pass a fake.
+	LookupTXT func(ctx context.Context, name string) ([]string, error)
 	// SingleTenant is the private edition: one organisation per deployment, so
 	// the sign-in page can resolve it instead of asking which one. Left false in
 	// the multi-tenant service even while only one organisation exists yet --
@@ -417,7 +423,8 @@ func New(db *store.DB, opt Options) *Server {
 		log = slog.Default()
 	}
 	s := &Server{
-		db: db, auth: opt.Auth, enrollment: opt.Enrollment, bundles: opt.Bundles,
+		lookupTXT: opt.LookupTXT,
+		db:        db, auth: opt.Auth, enrollment: opt.Enrollment, bundles: opt.Bundles,
 		commands: opt.Commands,
 		oidc:     opt.OIDC, mailer: opt.Mailer, simulate: opt.Simulate, rollouts: opt.Rollouts,
 		datasets:        opt.Datasets,
@@ -1106,6 +1113,15 @@ func (s *Server) routes() {
 
 	// Remote connect: helping a user at a device, with consent (remote.go).
 	s.remoteRoutes()
+
+	// --- gaps-p3 ---
+	// Requests (expiry settings), verified email domains (gaps_p3.go).
+	s.mux.Handle("GET /api/v1/approvals/settings", s.authenticated(s.handleGetApprovalSettings))
+	s.mux.Handle("PUT /api/v1/approvals/settings", s.authenticated(s.handlePutApprovalSettings))
+	s.mux.Handle("GET /api/v1/domains", s.authenticated(s.handleListDomains))
+	s.mux.Handle("POST /api/v1/domains", s.authenticated(s.handleAddDomain))
+	s.mux.Handle("POST /api/v1/domains/{id}/verify", s.authenticated(s.handleVerifyDomain))
+	s.mux.Handle("DELETE /api/v1/domains/{id}", s.authenticated(s.handleDeleteDomain))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

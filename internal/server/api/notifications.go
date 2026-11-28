@@ -330,11 +330,17 @@ func (s *Server) handleListNotifications(w http.ResponseWriter, r *http.Request)
 	q := r.URL.Query()
 	unreadOnly := q.Get("unread") == "1" || q.Get("unread") == "true"
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	rows, unread, err := s.db.ListNotifications(r.Context(), p.TenantID, p.UserID, unreadOnly, limit)
+	// Filters and per-tab counts (gaps-p3, GA4): kind, category, since, before.
+	filter, ok := notificationFilterOf(w, r, unreadOnly, limit)
+	if !ok {
+		return
+	}
+	feed, err := s.db.FilteredNotifications(r.Context(), p.TenantID, p.UserID, filter)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	rows, unread := feed.Rows, feed.Unread
 	out := make([]notificationJSON, 0, len(rows))
 	for _, n := range rows {
 		out = append(out, notificationJSON{
@@ -342,7 +348,10 @@ func (s *Server) handleListNotifications(w http.ResponseWriter, r *http.Request)
 			CreatedAt: n.CreatedAt, ReadAt: n.ReadAt,
 		})
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"notifications": out, "unread": unread})
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"notifications": out, "unread": unread,
+		"unread_by_category": unreadByCategory(feed.UnreadByKind), "matching": feed.Matching,
+	})
 }
 
 // POST /api/v1/me/notifications/read  {"ids": [...]} or {"all": true}
