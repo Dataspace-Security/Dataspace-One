@@ -1106,6 +1106,12 @@ func (s *Server) routes() {
 
 	// Remote connect: helping a user at a device, with consent (remote.go).
 	s.remoteRoutes()
+
+	// --- gaps-p2 ---
+	// Incidents and events: the single-incident read with its timeline,
+	// grouped and totalled events, the CSV export and "Not sensitive?"
+	// (gaps_p2.go).
+	s.registerGapsP2()
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.
