@@ -8690,16 +8690,6 @@ td.cell-text {
 .section-tab.active svg {
   color: var(--tint);
 }
-.section-tab-row:not(.section-tab-row-sub) .section-tab.active::after {
-  content: "";
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: -9px;
-  height: 3px;
-  border-radius: 3px 3px 0 0;
-  background: var(--tint);
-}
 .section-tab-row-sub .section-tab {
   min-height: 28px;
   font-size: 12.5px;
@@ -9937,11 +9927,15 @@ li[data-done="true"] > .get-started-n {
 .section-tab-row {
   gap: 4px;
   padding: 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 0;
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+.section-tab-row-sub {
+  box-shadow: none;
 }
 .section-tab-row:not(.section-tab-row-sub) .section-tab {
   min-height: 39px;
-  margin-bottom: -1px;
+  margin-bottom: 0;
   padding: 8px 12px;
   border-radius: 8px 8px 0 0;
   font-size: 14px;
@@ -9958,14 +9952,10 @@ li[data-done="true"] > .get-started-n {
   color: var(--selection-foreground);
   font-weight: 650;
 }
-.section-tab-row:not(.section-tab-row-sub) .section-tab.active::after {
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--primary);
-}
+/* The active tab's 3 px ink is SectionTabs' TabInk (it glides between
+   tabs); it sits on the hairline, which is an inset shadow so the ink
+   covers it as in the mockup (bottom:-1px) and a scrolling row cannot
+   clip it. */
 .section-tab-row:not(.section-tab-row-sub) .section-tab-locked {
   color: var(--muted-foreground);
 }
