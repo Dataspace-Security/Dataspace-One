@@ -612,7 +612,9 @@ function EndpointRow({
     if (e.last_status != null) last += ` · ${e.last_status}`;
   }
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 border-t border-border px-5 py-3.5 md:grid-cols-[minmax(0,1fr)_170px_210px]">
+    // The secret column fits its four buttons on one row (MOCK-AUDIT-E
+    // NEW 5: Deliveries wrapped under Send test / Rotate at 1440).
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 border-t border-border px-5 py-3.5 md:grid-cols-[minmax(0,1fr)_170px_max-content]">
       <div className="min-w-0">
         <div
           className="font-mono text-[12.5px] font-medium break-all text-foreground"
@@ -654,7 +656,7 @@ function EndpointRow({
             Old secret valid until {absoluteTime(e.previous_valid_until)}
           </StatusChip>
         ) : null}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 md:flex-nowrap">
           <InfoTooltip text="Sends a test delivery to this address now and reports the response code.">
             <Button
               variant="outline"
