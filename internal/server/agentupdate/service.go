@@ -232,7 +232,7 @@ func (s *Service) Assess(ctx context.Context, u store.AgentUpdateRollout) (Asses
 		a.Soaked, a.Promote, a.Skipped = true, true, true
 		a.Reason = fmt.Sprintf("no devices in the %s ring, so there is nothing to soak", rollout.RingName(u.Ring))
 	case !a.Soaked:
-		a.Reason = fmt.Sprintf("soaking for another %s", (soak - now.Sub(u.RingEnteredAt)).Round(time.Minute))
+		a.Reason = "soaking for another " + rollout.SoakWords(soak-now.Sub(u.RingEnteredAt))
 		return a, nil
 	case u.Speed != rollout.SpeedEmergency && h.Reporting < floor:
 		// The policy rollout's reporting floor: a ring widens on its own
