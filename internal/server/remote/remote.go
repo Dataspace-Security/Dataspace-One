@@ -892,7 +892,7 @@ func (s *Service) DeviceReport(ctx context.Context, tenantID, deviceID, sessionI
 		s.notify.Emit(context.WithoutCancel(ctx), tenantID, notify.RemoteUnattended, notify.Payload{
 			Title: "Unattended remote session on " + out.Hostname,
 			Body:  out.TechnicianEmail + " connected without anyone at the device to ask. Reason: " + reasonLine(out),
-			Link:  "/remote?session=" + out.ID.String(),
+			Link:  "/remote/" + out.ID.String(),
 		})
 	}
 	return out, nil
