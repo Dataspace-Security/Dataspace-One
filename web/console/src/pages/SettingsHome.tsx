@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import {
   BellRing,
   Building2,
-  ChartPie,
+  Radio,
   ChevronRight,
   Code,
   Crown,
@@ -19,7 +19,6 @@ import {
   Mail,
   Megaphone,
   Network,
-  RadioTower,
   Receipt,
   Search,
   ShieldHalf,
@@ -27,7 +26,6 @@ import {
   Ticket,
   UserCircle,
   Users,
-  VenetianMask,
   Zap,
 } from "lucide-react";
 import { api, type SessionInfo } from "../lib/api";
@@ -187,7 +185,7 @@ export function SettingsHome({
             tone: "sky" as const,
           },
           linkTile("/billing", "Billing & plan", "Plan, invoices and payment method", "emerald", Receipt),
-          linkTile("/usage", "Usage", "Devices, events and quotas against your limits", "violet", ChartPie),
+          linkTile("/usage", "Usage", "Devices, events and quotas against your limits", "violet", DonutIcon),
         ].filter((t): t is TileDef => !!t),
       },
       {
@@ -226,7 +224,7 @@ export function SettingsHome({
       {
         heading: "Integrations",
         tiles: [
-          linkTile("/siem", "SIEM", "Splunk, Sentinel or syslog", "sky", RadioTower),
+          linkTile("/siem", "SIEM", "Splunk, Sentinel or syslog", "sky", Radio),
           linkTile("/ticketing", "Ticketing", "ServiceNow, Jira or a webhook", "indigo", Ticket),
           linkTile("/playbooks", "Playbooks", "When an incident matches: notify, ticket, tag", "orange", Zap),
           linkTile(
@@ -279,7 +277,7 @@ export function SettingsHome({
             title: "Employee privacy",
             description: "Pseudonyms until a case is opened",
             sheet: "privacy" as const,
-            icon: VenetianMask,
+            icon: MaskIcon,
             tone: "violet",
           },
           linkTile("/settings/employee-notice", "Employee notice", "What employees are told on their device", "sky", Megaphone),
@@ -299,14 +297,8 @@ export function SettingsHome({
       icon: UserCircle,
       tone: "indigo",
     },
-    {
-      key: "workspaces",
-      title: "Workspaces",
-      description: "Switch to, or create, another workspace",
-      to: "/workspaces",
-      icon: Building2,
-      tone: "indigo",
-    },
+    // Workspaces lives in the Organisation group (the mockup's slot), so it
+    // is not repeated here.
   ];
 
   const [query, setQuery] = useState("");
@@ -344,7 +336,7 @@ export function SettingsHome({
     cells.push({
       key: "plan",
       icon: <Crown size={20} />,
-      tileTone: "indigo",
+      tileTone: "c6",
       valueLabel: plan.data ? planName(plan.data.plan, plan.data.plans) : "—",
       label: plan.data
         ? `plan · ${plan.data.seats.used} of ${plan.data.seats.limit} devices`
@@ -359,7 +351,7 @@ export function SettingsHome({
     cells.push({
       key: "sso",
       icon: <KeyRound size={20} />,
-      tileTone: sso.data && sso.data.sso_required ? "emerald" : "orange",
+      tileTone: sso.data && sso.data.sso_required ? "ok" : "warn",
       valueLabel: sso.data ? "SSO" : "—",
       label: sso.data
         ? sso.data.sso_required
@@ -377,7 +369,7 @@ export function SettingsHome({
   cells.push({
     key: "outlook",
     icon: <Mail size={20} />,
-    tileTone: addin.data?.token ? "emerald" : "orange",
+    tileTone: addin.data?.token ? "ok" : "warn",
     valueLabel: addin.data ? "Outlook" : "—",
     label: addin.data
       ? addin.data.token
@@ -397,7 +389,7 @@ export function SettingsHome({
   cells.push({
     key: "hold",
     icon: <Gavel size={20} />,
-    tileTone: hold.data ? "orange" : "indigo",
+    tileTone: hold.data ? "warn" : "neutral",
     valueLabel: holdUnknown || hold.loading ? "—" : "Legal hold",
     label: holdUnknown || hold.loading
       ? "legal hold"
@@ -423,7 +415,7 @@ export function SettingsHome({
         title="Settings"
         description="Your workspace: who can sign in, what it connects to, and how changes are checked."
         actions={
-          <div className="relative">
+          <div className="relative w-full md:w-auto">
             <Search
               aria-hidden="true"
               className="pointer-events-none absolute left-[10px] top-1/2 size-[13px] -translate-y-1/2 text-foreground-secondary"
@@ -435,7 +427,7 @@ export function SettingsHome({
               placeholder="Find a setting"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="h-[34px] w-56 rounded-[8px] border border-input bg-card pl-[29px] pr-2.5 text-[13px] text-foreground outline-none transition-colors placeholder:text-foreground-secondary focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 sm:w-[260px]"
+              className="h-[34px] w-full rounded-[8px] border border-input bg-card pl-[29px] pr-2.5 text-[13px] text-foreground outline-none transition-colors placeholder:text-foreground-secondary focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 md:w-[260px]"
             />
           </div>
         }
@@ -501,7 +493,7 @@ export function SettingsHome({
           ) : sheet === "privacy" ? (
             <SheetShell
               tone="indigo"
-              icon={<VenetianMask size={20} />}
+              icon={<MaskIcon size={20} />}
               title="Employee privacy"
               subtitle="How much of a person the console shows, and what a block or warn message tells the person."
             >
@@ -511,6 +503,27 @@ export function SettingsHome({
         </SheetContent>
       </Sheet>
     </div>
+  );
+}
+
+/** The mockup's Tabler glyphs lucide has no match for, drawn the same way
+ *  (24 px box, 2 px stroke): a mask (a square with a circle cut in it) and
+ *  a donut chart. */
+function MaskIcon({ size = 24, strokeWidth = 2 }: { size?: number; strokeWidth?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" />
+      <path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" />
+    </svg>
+  );
+}
+
+function DonutIcon({ size = 24, strokeWidth = 2 }: { size?: number; strokeWidth?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10 3.2a9 9 0 1 0 10.8 10.8a1 1 0 0 0 -1 -1h-3.8a4.1 4.1 0 1 1 -5 -5v-4a.9 .9 0 0 0 -1 -.8" />
+      <path d="M15 3.5a9 9 0 0 1 5.5 5.5h-4.5a9 9 0 0 0 -1 -1v-4.5" />
+    </svg>
   );
 }
 
