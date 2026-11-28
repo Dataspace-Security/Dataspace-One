@@ -428,7 +428,7 @@ export function PolicyTemplates({
       <div className="flex min-w-0 flex-col gap-2">
         <div
           id="template-editor-anchor"
-          className="scroll-mt-20"
+          className="scroll-mt-40"
           aria-hidden="true"
         />
         <PolicyEditor
