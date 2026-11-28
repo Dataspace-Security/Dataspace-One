@@ -229,6 +229,12 @@ type replayParams struct {
 	// Via is where an Owner or Admin grant came from when it was not asked
 	// for in the console: "oidc", "saml" or "scim" (M1).
 	Via string `json:"via,omitempty"`
+	// Basis fingerprints the facts that led a sign-in or SCIM push to file
+	// an Owner or Admin grant (which group membership, since when), so a
+	// refused request is not filed again for the same facts until they
+	// change or a cool-off passes (final review 2, NEW-M1). Empty for a
+	// change asked for in the console.
+	Basis string `json:"basis,omitempty"`
 }
 
 type replayKey struct{}

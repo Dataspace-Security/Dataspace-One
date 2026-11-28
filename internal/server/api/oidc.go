@@ -282,6 +282,11 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 			"email": user.Email, "role": user.Role, "wanted_role": prov.Wanted, "via": "oidc",
 		})
 		s.afterSSOProvision(r.Context(), user, prov.Wanted, "oidc", "the workspace's OIDC default role")
+	} else if cfg, err := s.db.OIDCConfigByTenant(r.Context(), user.TenantID); err == nil {
+		// L-5: a grant held at provisioning that expired unanswered is
+		// asked for again on the next sign-in, while the default role
+		// still asks for it.
+		s.refileHeldElevation(r.Context(), user, cfg.DefaultRole, "oidc", "", "the workspace's OIDC default role, at a later sign-in", nil)
 	}
 	// The suspension and IP allow-list checks, the session recording that
 	// it came through OIDC -- and, when the IdP asserted MFA and the

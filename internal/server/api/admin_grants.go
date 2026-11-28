@@ -142,13 +142,33 @@ type elevationTarget struct {
 	Role  string // the role they hold now
 }
 
+// elevationRefusalCooldown is how long a refused Owner or Admin grant from
+// a sign-in or SCIM push stays refused when the facts behind it have not
+// changed (NEW-M1): the identity provider keeps pushing the same mapping,
+// and a denial that is filed again on the next push means nothing.
+const elevationRefusalCooldown = 7 * 24 * time.Hour
+
 // holdElevation files "make <person> an Admin (from SAML)" for a person
 // whose sign-in or SCIM push would have made them one, and audits that it
 // was held. actor is who made the push (the SCIM key), or nil for a
 // sign-in. A request for the same person and role already waiting is not
-// filed again.
-func (s *Server) holdElevation(ctx context.Context, tenantID uuid.UUID, target elevationTarget, wanted, via, note string, actor *tenancy.Principal) (uuid.UUID, error) {
+// filed again. Nor is one a second person refused within the cool-off for
+// the same reasons (basis): denied, or -- for SCIM, which pushes on its own
+// schedule -- left to expire. Then nothing is filed, nobody is notified and
+// no row is written: the refusal already is the record. A sign-in after an
+// expiry does file again (L-5): the person is asking, once per sign-in at
+// most, and the pending check keeps it to one request.
+func (s *Server) holdElevation(ctx context.Context, tenantID uuid.UUID, target elevationTarget, wanted, via, basis, note string, actor *tenancy.Principal) (uuid.UUID, error) {
 	body, _ := json.Marshal(map[string]string{"role": wanted})
+	pathValues := map[string]string{"id": target.ID.String()}
+	if id, refused, err := s.db.RecentlyRefusedReplay(ctx, tenantID, store.ChangeActionRoleGrantAdmin, "user.role",
+		pathValues, body, via, basis, time.Now().Add(-elevationRefusalCooldown), via == "scim"); err != nil {
+		return uuid.Nil, err
+	} else if refused {
+		s.log.Debug("held elevation not filed again: a second person refused it recently",
+			"tenant", tenantID, "user", target.ID, "via", via, "approval", id)
+		return id, nil
+	}
 	summary := fmt.Sprintf("make %s %s (from %s)", target.Email, roleTitle(wanted), viaTitle(via))
 	var how string
 	switch via {
@@ -166,9 +186,15 @@ func (s *Server) holdElevation(ctx context.Context, tenantID uuid.UUID, target e
 	// In the person's own name: the requester can never approve, so the
 	// person being elevated is the one person who cannot release it.
 	requester := tenancy.Principal{UserID: target.ID, TenantID: tenantID, Email: target.Email, Role: target.Role}
+	// And a push made with a token is its minter's too (NEW-H1): whoever
+	// holds the SCIM key can push any account, so the person who minted it
+	// is not the second person on what it pushes.
+	if actor != nil && actor.ServiceAccountTokenID != uuid.Nil {
+		requester.ServiceAccountTokenID, requester.TokenMintedBy = actor.ServiceAccountTokenID, actor.TokenMintedBy
+	}
 	id, dedup, err := s.requestPlainReplay(ctx, requester, replayParams{
-		Route: "user.role", PathValues: map[string]string{"id": target.ID.String()},
-		Plain: body, Summary: summary, Role: wanted, Via: via,
+		Route: "user.role", PathValues: pathValues,
+		Plain: body, Summary: summary, Role: wanted, Via: via, Basis: basis,
 	}, reason)
 	if err != nil {
 		return uuid.Nil, err
@@ -224,9 +250,44 @@ func (s *Server) afterSSOProvision(ctx context.Context, user store.User, wanted,
 		return
 	}
 	if _, err := s.holdElevation(ctx, user.TenantID, elevationTarget{ID: user.ID, Email: user.Email, Role: user.Role},
-		wanted, via, note, nil); err != nil {
+		wanted, via, "", note, nil); err != nil {
 		s.log.Error("could not file the approval for an SSO account's role; it keeps the lower role",
 			"tenant", user.TenantID, "email", user.Email, "via", via, "err", err)
+	}
+}
+
+// refileHeldElevation asks again, on a later sign-in or a SCIM
+// re-activation, for an Owner or Admin grant a sign-in or SCIM push once
+// held for this person and that nobody granted (L-5): JIT runs only when the
+// account is created, so a request that expired unanswered left the person
+// at the lower role with nothing waiting. Only for someone a grant was held
+// for this way before -- an account made on the Members page is never
+// raised by its sign-in -- who is still below the role their mapping wants
+// now. holdElevation keeps it to one waiting request and honours a recent
+// denial.
+func (s *Server) refileHeldElevation(ctx context.Context, user store.User, wanted, via, basis, note string, actor *tenancy.Principal) {
+	if user.Disabled || !adminRole(wanted) || roleRank(user.Role) >= roleRank(wanted) {
+		return
+	}
+	held, err := s.adminGrantHeld(ctx, user.TenantID)
+	if err != nil || !held {
+		return
+	}
+	status, _, ok, err := s.db.LastElevationRequest(ctx, user.TenantID, user.ID, via)
+	if err != nil {
+		s.log.Error("could not read a held elevation; the person keeps the lower role", "tenant", user.TenantID, "user", user.ID, "err", err)
+		return
+	}
+	if !ok || status == store.ChangeStatusApproved || status == store.ChangeStatusApprovedApplyFail ||
+		status == store.ChangeStatusCancelled {
+		// Never held this way, or decided for good: an approved grant
+		// later taken away is not asked for again by a sign-in.
+		return
+	}
+	if _, err := s.holdElevation(ctx, user.TenantID, elevationTarget{ID: user.ID, Email: user.Email, Role: user.Role},
+		wanted, via, basis, note, actor); err != nil {
+		s.log.Error("could not file the approval for a held elevation; the person keeps the lower role",
+			"tenant", user.TenantID, "user", user.ID, "via", via, "err", err)
 	}
 }
 
@@ -386,15 +447,28 @@ func (s *Server) auditPromoted(ctx context.Context, tenantID uuid.UUID, actor *t
 // afterGroupRecompute deals with what a SCIM group write did to roles: each
 // person held back from Admin gets their request, each person made an
 // Admin is audited.
-func (s *Server) afterGroupRecompute(ctx context.Context, p tenancy.Principal, group string, hold *store.AdminHold) {
+//
+// The basis of each request is the group and when the person joined it, so
+// a push that changes nothing does not file a refused request again, and
+// leaving and re-joining the group (a real change) does (NEW-M1).
+func (s *Server) afterGroupRecompute(ctx context.Context, p tenancy.Principal, groupID uuid.UUID, group string, hold *store.AdminHold) {
 	s.auditPromoted(ctx, p.TenantID, &p, group, hold.Promoted)
 	for _, id := range hold.Held {
 		m, err := s.db.GetMember(ctx, p.TenantID, id)
 		if err != nil || m.Disabled {
 			continue
 		}
+		joined, err := s.db.SCIMMemberAddedAt(ctx, p.TenantID, groupID, id)
+		if err != nil {
+			s.log.Error("could not read a SCIM membership; the member keeps the lower role", "tenant", p.TenantID, "user", id, "err", err)
+			continue
+		}
+		basis := "scim-group:" + groupID.String()
+		if !joined.IsZero() {
+			basis += ":" + joined.UTC().Format(time.RFC3339Nano)
+		}
 		if _, err := s.holdElevation(ctx, p.TenantID, elevationTarget{ID: m.ID, Email: m.Email, Role: m.Role},
-			"admin", "scim", fmt.Sprintf("member of group %q", group), &p); err != nil {
+			"admin", "scim", basis, fmt.Sprintf("member of group %q", group), &p); err != nil {
 			s.log.Error("could not file the approval for a SCIM group's Admin role; the member keeps the lower role",
 				"tenant", p.TenantID, "user", id, "err", err)
 		}

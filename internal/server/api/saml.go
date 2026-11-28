@@ -119,6 +119,14 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 		s.failSignIn(w, r, "You do not have access to this console. Ask an administrator to add your account.")
 		return
 	case err == nil:
+		// L-5: a grant held at provisioning that expired unanswered is
+		// asked for again on the next sign-in, while the mapping still
+		// asks for it.
+		wanted := samlsp.GroupRole(identity.Groups, cfg.GroupRoles)
+		if wanted == "" {
+			wanted = cfg.DefaultRole
+		}
+		s.refileHeldElevation(r.Context(), user, wanted, "saml", "", "the workspace's SAML role mapping, at a later sign-in", nil)
 	case !cfg.ProvisionUsers:
 		s.log.Warn("no console account for a verified SAML identity", "email", identity.Email, "tenant", identity.TenantID)
 		s.failSignIn(w, r, "You do not have access to this console. Ask an administrator to add your account.")
