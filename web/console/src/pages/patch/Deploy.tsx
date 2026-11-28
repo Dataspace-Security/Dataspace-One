@@ -66,10 +66,13 @@ export function DeploymentsPanel({
   session,
   onUnauthenticated,
   deployFor,
+  onDeployHandled,
   onChanged,
 }: PatchPageProps & {
   /** A package the list asked to deploy: opens the form with it chosen. */
   deployFor?: string;
+  /** The form for `deployFor` was created or closed: drop the hand-off. */
+  onDeployHandled?: () => void;
   /** Something changed that the patch list should re-read. */
   onChanged?: () => void;
 }) {
@@ -104,7 +107,10 @@ export function DeploymentsPanel({
             <Button
               type="button"
               intent={creating ? "neutral" : "primary"}
-              onClick={() => setCreating((v) => !v)}
+              onClick={() => {
+                if (creating && deployFor) onDeployHandled?.();
+                setCreating((v) => !v);
+              }}
             >
               {creating ? "Close form" : "New deployment"}
             </Button>
@@ -118,6 +124,7 @@ export function DeploymentsPanel({
           initialPackageId={deployFor}
           onCreated={(d) => {
             setCreating(false);
+            if (deployFor) onDeployHandled?.();
             setNotice(
               `Deployment ${d.name} created. It waits for approval before any device is told to download.`,
             );

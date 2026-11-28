@@ -6,18 +6,22 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  CircleCheck,
   CircleHelp,
+  OctagonAlert,
   Package,
-  PackageCheck,
+  PlusCircle,
   RefreshCw,
   X,
   RotateCw,
   Search,
-  ShieldAlert,
-  ShieldCheck,
+  SlidersHorizontal,
 } from "lucide-react";
-import type { ReactNode } from "react";
 import { api } from "../../lib/api";
 import { absoluteTime, relativeTime } from "../../lib/format";
 import { SEVERITIES, severityLabel, severityTone } from "../../lib/patchNeeded";
@@ -44,6 +48,30 @@ import {
   type UpdateFilter,
 } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
+import {
+  countsSummary,
+  deploymentStateLabel,
+  deploymentStateTone,
+} from "../../lib/patch";
+import {
+  devicesByPackage,
+  patchesDescription,
+  sortUpdates,
+  vendorCounts,
+  type PatchSortDir,
+  type PatchSortKey,
+} from "../../lib/patchTable";
+import { StatBand, type StatCell } from "../../components/StatBand";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -61,8 +89,7 @@ import {
 } from "../../components/ui";
 import { PageHeader } from "../../components/PageHeader";
 import { Hint } from "@/components/ui/hint";
-import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
-import { StatusChip } from "@/components/ui/status-chip";
+import { IconTile } from "@/components/ui/icon-tile";
 import { cn } from "@/lib/utils";
 import {
   PageTabs,
@@ -144,8 +171,14 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
     : undefined;
   // The query string (the Needed filter, the device group the header counts)
   // goes with the reader from tab to tab.
-  const goTab = (t: PatchTab) =>
-    navigate({ pathname: `/patches/${t}`, search: location.search });
+  // `?deploy=` is a one-time hand-off to the Deployments form, not a filter:
+  // it does not travel to the other tabs.
+  const goTab = (t: PatchTab) => {
+    const q = new URLSearchParams(location.search);
+    q.delete("deploy");
+    const search = q.toString();
+    navigate({ pathname: `/patches/${t}`, search: search ? `?${search}` : "" });
+  };
   const [params, setParams] = useSearchParams();
   const filter = filterFromQuery(params);
   const setFilter = (f: Partial<UpdateFilter>) =>
@@ -159,7 +192,10 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
       onUnauthenticated,
     },
   );
-  const [deployFor, setDeployFor] = useState<string | undefined>();
+  // A row's Deploy hands its package to the Deployments tab in the address
+  // (`?deploy=<package id>`): the tab change remounts the page (App.tsx keys
+  // the route on its path), so page state would not survive it.
+  const deployFor = params.get("deploy") || undefined;
   const [pending, setPending] = useState<
     { action: RowAction; row: PatchUpdate } | undefined
   >();
@@ -169,23 +205,48 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
   const [notice, setNotice] = useState<string | undefined>();
   const [failure, setFailure] = useState<string | undefined>();
 
+  // Which devices miss each package (the Devices cell's names), and the
+  // deployments behind the tab count and the "Running now" card.
+  const needed = useAsync(() => api.patchNeeded(), [], {
+    refreshMs: 60_000,
+    onUnauthenticated,
+  });
+  const deployments = useAsync(() => api.patchDeployments(), [], {
+    refreshMs: 30_000,
+    onUnauthenticated,
+  });
   const rows = useMemo(() => data.data?.updates ?? [], [data.data]);
   const counts = useMemo(() => statusCounts(rows), [rows]);
   // The design's search box: it narrows the rows already loaded (no new
   // request); the filters beside it keep their meaning and their address.
   const [query, setQuery] = useState("");
+  const [vendors, setVendors] = useState<string[]>([]);
+  const [sort, setSort] = useState<
+    { key: PatchSortKey; dir: PatchSortDir } | undefined
+  >();
+  // Released is hidden below 1024 to fit; View brings it back.
+  const [showReleased, setShowReleased] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulk, setBulk] = useState<"approve" | "defer" | undefined>();
   const shown = useMemo(
-    () => searchUpdates(filterUpdates(rows, filter), query),
-    [rows, filter, query],
+    () =>
+      sortUpdates(
+        searchUpdates(filterUpdates(rows, filter), query).filter(
+          (r) => vendors.length === 0 || vendors.includes(r.vendor),
+        ),
+        sort?.key,
+        sort?.dir ?? "asc",
+      ),
+    [rows, filter, query, vendors, sort],
+  );
+  const missingOn = useMemo(
+    () => devicesByPackage(needed.data ?? undefined),
+    [needed.data],
   );
   const can = { approve: isAdmin, deploy: isAdmin };
 
-  const head = (
-    <PageHeader
-      title="Patches"
-      description="Which approved patches every device has, and what is left to do about the rest."
-    />
-  );
+  const description = patchesDescription(data.data?.compliance.total ?? 0);
+  const head = <PageHeader title="Patches" description={description} />;
   if (!tab) {
     // An unknown tab, or Automation for someone who may not change it.
     return (
@@ -265,8 +326,9 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
 
   const start = (action: RowAction, row: PatchUpdate) => {
     if (action === "deploy") {
-      setDeployFor(row.package_id);
-      goTab("deployments");
+      const q = new URLSearchParams(location.search);
+      q.set("deploy", row.package_id);
+      navigate({ pathname: "/patches/deployments", search: `?${q.toString()}` });
       return;
     }
     setPending({ action, row });
@@ -275,64 +337,146 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
   const groups = data.data.groups;
   const classes = data.data.classifications;
 
-  const stats: PatchStat[] = [
-    {
-      key: "compliance",
-      label: filter.group
-        ? `Patch compliance · ${filter.group}`
-        : "Patch compliance",
-      value: kpi.value,
-      note: kpi.note,
-      attention: complianceTone(c) === "critical",
-      icon: <ShieldCheck aria-hidden="true" />,
-      tone: "emerald",
-    },
+  // A figure's "Needs attention" flag, kept on the line under it.
+  const flag = (on: boolean | undefined) =>
+    on ? (
+      <span className="font-medium text-tone-warning-fg"> · needs attention</span>
+    ) : null;
+  const noCatalogue = c.total === 0 || c.approved_packages === 0;
+  // patches.html's band: fully patched (with the compliance figure it is),
+  // devices missing updates, known exploited, then the page's own not
+  // confirmed and restart pending.
+  const stats: StatCell[] = [
     {
       key: "patched",
-      label: "Fully patched",
-      value:
-        c.total === 0 || c.approved_packages === 0
-          ? "—"
-          : `${c.compliant}/${c.total}`,
-      note:
-        c.approved_packages === 0
-          ? "No approved patch yet"
-          : `against ${c.approved_packages} approved patch${c.approved_packages === 1 ? "" : "es"}`,
-      icon: <PackageCheck aria-hidden="true" />,
-      tone: "indigo",
+      icon: <CircleCheck aria-hidden="true" />,
+      tileTone: "ok",
+      valueLabel: noCatalogue ? "—" : `${c.compliant}/${c.total}`,
+      label: filter.group ? `fully patched · ${filter.group}` : "fully patched",
+      note: (
+        <>
+          {noCatalogue
+            ? kpi.note
+            : `${kpi.value} patch compliance · against ${c.approved_packages} approved patch${c.approved_packages === 1 ? "" : "es"}`}
+          {flag(complianceTone(c) === "critical")}
+        </>
+      ),
+      hint: "Devices with every approved patch that applies to them, of the live fleet; the compliance figure the Overview shows.",
     },
     {
-      key: "unknown",
-      label: "Not confirmed",
-      value: c.unknown,
-      note: `no inventory in ${Math.round(c.freshness_hours / 24)} days, or never reported`,
-      attention: c.unknown > 0,
-      icon: <CircleHelp aria-hidden="true" />,
-      tone: "sky",
+      key: "missing",
+      icon: <Package aria-hidden="true" />,
+      tileTone: "warn",
+      ...(noCatalogue ? { valueLabel: "—" } : { value: c.missing }),
+      label: "devices missing updates",
+      hint: "Live devices with a fresh inventory that are missing at least one approved patch.",
     },
     {
       key: "kev",
-      label: "Known exploited, still missing",
+      icon: <OctagonAlert aria-hidden="true" />,
+      tileTone: "danger",
       value: c.kev_outstanding,
-      note: data.data.kev_import
-        ? `KEV list ${data.data.kev_import.catalog_version || ""} imported ${relativeTime(data.data.kev_import.imported_at)}`
-        : "no KEV list imported yet",
-      attention: c.kev_outstanding > 0,
-      icon: <ShieldAlert aria-hidden="true" />,
-      tone: "orange",
+      label: "known exploited (KEV), still missing",
+      note: (
+        <>
+          {data.data.kev_import
+            ? `KEV list ${data.data.kev_import.catalog_version || ""} imported ${relativeTime(data.data.kev_import.imported_at)}`
+            : "no KEV list imported yet"}
+          {flag(c.kev_outstanding > 0)}
+        </>
+      ),
+      hint: "Approved patches for a flaw CISA lists as exploited in the wild that some device still misses; they are ranked first.",
+    },
+    {
+      key: "unknown",
+      icon: <CircleHelp aria-hidden="true" />,
+      tileTone: "slate",
+      value: c.unknown,
+      label: "not confirmed",
+      note: (
+        <>
+          {`no inventory in ${Math.round(c.freshness_hours / 24)} days, or never reported`}
+          {flag(c.unknown > 0)}
+        </>
+      ),
+      hint: "Devices whose software inventory is too old, or missing, to say either way.",
     },
     {
       key: "restart",
-      label: "Restart pending",
+      icon: <RotateCw aria-hidden="true" />,
+      tileTone: "c2",
       value: c.reboot_pending,
+      label: "restart pending",
       note:
         c.reboot_pending === 1
           ? "device waiting to restart"
           : "devices waiting to restart",
-      icon: <RotateCw aria-hidden="true" />,
-      tone: "indigo",
+      hint: "Devices that installed an update and wait to restart to finish it.",
     },
   ];
+  const running = (deployments.data?.deployments ?? []).filter(
+    (d) => d.state === "active" || d.state === "paused",
+  );
+  const neededCount = counts.needed ?? 0;
+  const tabCount = (t: PatchTab): number | undefined =>
+    t === "needed"
+      ? neededCount
+      : t === "deployments" && deployments.data
+        ? running.length
+        : undefined;
+  // The bulk bar: the row actions a whole selection can share.
+  const pickedRows = shown.filter((r) => picked.has(r.package_id));
+  const bulkTargets = (a: "approve" | "defer") =>
+    pickedRows.filter((r) => rowActions(r, can).includes(a));
+  const anyFilter =
+    !!query ||
+    vendors.length > 0 ||
+    filter.status !== "needed" ||
+    !!filter.severity ||
+    !!filter.classification ||
+    !!filter.group;
+  const toggleSort = (key: PatchSortKey) =>
+    setSort((cur) =>
+      !cur || cur.key !== key
+        ? { key, dir: key === "package" ? "asc" : "desc" }
+        : cur.dir === (key === "package" ? "asc" : "desc")
+          ? { key, dir: key === "package" ? "desc" : "asc" }
+          : undefined,
+    );
+  const runBulk = async (a: "approve" | "defer", reason: string) => {
+    setBusy(true);
+    setFailure(undefined);
+    setNotice(undefined);
+    const targets = bulkTargets(a);
+    let done = 0;
+    const failed: string[] = [];
+    for (const r of targets) {
+      try {
+        if (a === "approve")
+          await api.patchPackageAction(r.package_id, "approve", reason);
+        else
+          await patchLiveApi.defer(
+            r.package_id,
+            new Date(Date.now() + deferDays * 86_400_000).toISOString(),
+            reason,
+          );
+        done++;
+      } catch (err) {
+        failed.push(`${r.title}: ${err instanceof Error ? err.message : "failed"}`);
+      }
+    }
+    setBusy(false);
+    setBulk(undefined);
+    setPicked(new Set());
+    data.reload();
+    if (done)
+      setNotice(
+        a === "approve"
+          ? `Your approval of ${done} patch${done === 1 ? "" : "es"} is recorded; a patch that needs more people at its severity waits for them.`
+          : `${done} patch${done === 1 ? "" : "es"} deferred for ${deferDays} days.`,
+      );
+    if (failed.length) setFailure(failed.join("; "));
+  };
 
   return (
     <PageTabs
@@ -345,7 +489,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
       ) : null}
       <PageHeader
         title="Patches"
-        description="Which approved patches every device has, and what is left to do about the rest."
+        description={description}
         actions={
           <>
             <span
@@ -371,7 +515,9 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
             {tabs.map((t) => (
               <Tooltip key={t.value}>
                 <TooltipTrigger asChild>
-                  <PageTabsTrigger value={t.value}>{t.label}</PageTabsTrigger>
+                  <PageTabsTrigger value={t.value} count={tabCount(t.value)}>
+                    {t.label}
+                  </PageTabsTrigger>
                 </TooltipTrigger>
                 <TooltipContent>{t.hint}</TooltipContent>
               </Tooltip>
@@ -380,7 +526,13 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
         }
       />
 
-      <PatchStatBand stats={stats} />
+      <div role="group" aria-label="Patch compliance" data-testid="patch-stat-band">
+        <StatBand cells={stats} />
+      </div>
+
+      {tab === "needed" && running.length > 0 ? (
+        <RunningNow deployments={running} onOpen={() => goTab("deployments")} />
+      ) : null}
 
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {failure ? <Notice>{failure}</Notice> : null}
@@ -462,16 +614,21 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
               </option>
             ))}
           </select>
-          {query ||
-          filter.status !== "needed" ||
-          filter.severity ||
-          filter.classification ||
-          filter.group ? (
+          <VendorFacet
+            counts={vendorCounts(rows)}
+            applied={vendors}
+            onToggle={(v) =>
+              setVendors((l) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]))
+            }
+            onClear={() => setVendors([])}
+          />
+          {anyFilter ? (
             <button
               type="button"
               className="inline-flex h-[30px] cursor-pointer items-center gap-2 rounded-lg border border-transparent bg-primary/10 px-2.5 text-[13px] font-medium text-link hover:bg-primary/15 [&_svg]:size-3.5"
               onClick={() => {
                 setQuery("");
+                setVendors([]);
                 setFilter({
                   status: "needed",
                   severity: "",
@@ -484,7 +641,109 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
               <X aria-hidden="true" />
             </button>
           ) : null}
+          <span className="ml-auto lg:hidden">
+            <Hint text="Shows the Released column, which is hidden on narrow screens to fit.">
+              <button
+                type="button"
+                aria-pressed={showReleased}
+                onClick={() => setShowReleased((v) => !v)}
+                className={cn(
+                  buttonVariants({ intent: "neutral", size: "sm" }),
+                  "aria-pressed:ring-2 aria-pressed:ring-ring/40",
+                )}
+              >
+                <SlidersHorizontal aria-hidden="true" />
+                View
+              </button>
+            </Hint>
+          </span>
         </div>
+
+        {isAdmin && pickedRows.length > 0 ? (
+          <div
+            className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/[0.06] px-3 py-2 text-[13px]"
+            role="group"
+            aria-label="Bulk actions"
+          >
+            <span className="font-medium text-foreground">
+              {pickedRows.length} selected
+            </span>
+            <Hint text="Approves every selected patch that waits for approval, with one reason for the audit log.">
+              <span className="inline-flex">
+                <Button
+                  type="button"
+                  size="sm"
+                  intent="approve"
+                  disabled={busy || bulkTargets("approve").length === 0}
+                  onClick={() => setBulk("approve")}
+                >
+                  Approve…
+                </Button>
+              </span>
+            </Hint>
+            <Hint text="Defers every selected patch that can be deferred, for the days you choose, with one reason for the audit log.">
+              <span className="inline-flex">
+                <Button
+                  type="button"
+                  size="sm"
+                  intent="undo"
+                  disabled={busy || bulkTargets("defer").length === 0}
+                  onClick={() => setBulk("defer")}
+                >
+                  Defer…
+                </Button>
+              </span>
+            </Hint>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setPicked(new Set())}
+            >
+              Clear selection
+            </Button>
+          </div>
+        ) : null}
+
+        {bulk ? (
+          <ConfirmReason
+            title={
+              bulk === "approve"
+                ? `Approve ${bulkTargets("approve").length} patch${bulkTargets("approve").length === 1 ? "" : "es"}?`
+                : `Defer ${bulkTargets("defer").length} patch${bulkTargets("defer").length === 1 ? "" : "es"}?`
+            }
+            body={
+              <>
+                {bulkTargets(bulk)
+                  .map((r) => r.title)
+                  .join(", ")}
+                {". "}
+                {actionBody(bulk, bulkTargets(bulk)[0]!)}
+                {bulk === "defer" ? (
+                  <label style={{ display: "block", marginTop: 6 }}>
+                    For{" "}
+                    <select
+                      className="select"
+                      aria-label="Defer for"
+                      value={deferDays}
+                      onChange={(e) => setDeferDays(Number(e.target.value))}
+                    >
+                      {[1, 3, 7, 14, 30, 60, 90].map((d) => (
+                        <option key={d} value={d}>
+                          {d} day{d === 1 ? "" : "s"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+              </>
+            }
+            confirmLabel={bulk === "approve" ? "Approve" : "Defer"}
+            busy={busy}
+            onConfirm={(reason) => void runBulk(bulk, reason)}
+            onCancel={() => setBulk(undefined)}
+          />
+        ) : null}
 
         {pending ? (
           <ConfirmReason
@@ -535,20 +794,49 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           <EmptyState>
             {rows.length === 0
               ? "No patches in the catalogue yet. Upload a signed bundle, or let an acquisition host send one."
-              : filter.status === "needed"
-                ? "Nothing needed matches these filters."
-                : "No patch matches these filters."}
+              : filter.status === "needed" && !anyFilter
+                ? "Every device is up to date."
+                : filter.status === "needed"
+                  ? "Nothing needed matches these filters."
+                  : "No patch matches these filters."}
           </EmptyState>
         ) : (
           <div className={TABLE_CARD}>
             <table className="table-cards">
               <thead>
                 <tr>
-                  <th>Package</th>
-                  <th>Severity</th>
+                  {isAdmin ? (
+                    <th className="w-11">
+                      <Checkbox
+                        aria-label="Select every patch shown"
+                        checked={
+                          shown.length > 0 && shown.every((r) => picked.has(r.package_id))
+                            ? true
+                            : pickedRows.length > 0
+                              ? "indeterminate"
+                              : false
+                        }
+                        onCheckedChange={() =>
+                          setPicked(
+                            shown.every((r) => picked.has(r.package_id))
+                              ? new Set()
+                              : new Set(shown.map((r) => r.package_id)),
+                          )
+                        }
+                      />
+                    </th>
+                  ) : null}
+                  <SortTh label="Package" k="package" sort={sort} onSort={toggleSort} />
+                  <SortTh label="Severity" k="severity" sort={sort} onSort={toggleSort} />
                   <th className="max-[1439.98px]:hidden">CVEs</th>
                   <th>Devices</th>
-                  <th className="max-lg:hidden">Released</th>
+                  <SortTh
+                    label="Released"
+                    k="released"
+                    sort={sort}
+                    onSort={toggleSort}
+                    className={showReleased ? undefined : "max-lg:hidden"}
+                  />
                   <th>Status</th>
                   <th>
                     <span className="sr-only">Actions</span>
@@ -557,7 +845,27 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
               </thead>
               <tbody>
                 {shown.map((r) => (
-                  <tr key={r.package_id} data-kev={r.kev.length > 0 ? "true" : undefined}>
+                  <tr
+                    key={r.package_id}
+                    data-kev={r.kev.length > 0 ? "true" : undefined}
+                    className={picked.has(r.package_id) ? "bg-primary/[0.07]" : undefined}
+                  >
+                    {isAdmin ? (
+                      <td className="w-11" data-label="">
+                        <Checkbox
+                          aria-label={`Select ${r.title}`}
+                          checked={picked.has(r.package_id)}
+                          onCheckedChange={() =>
+                            setPicked((cur) => {
+                              const next = new Set(cur);
+                              if (next.has(r.package_id)) next.delete(r.package_id);
+                              else next.add(r.package_id);
+                              return next;
+                            })
+                          }
+                        />
+                      </td>
+                    ) : null}
                     <td
                       data-label="Package"
                       // Known-exploited rows carry a 3 px red edge (patches.md §4.2).
@@ -566,17 +874,20 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                           "shadow-[inset_3px_0_0_var(--tone-danger-dot)]",
                       )}
                     >
-                      <div className="flex items-center gap-2.5">
-                        <IconTile tone="sky" size="sm">
+                      <div className="flex items-center gap-3">
+                        <IconTile tone="slate" size="sm" className="bg-muted shadow-none">
                           <Package aria-hidden="true" />
                         </IconTile>
                         <div className="min-w-0">
-                          <div className="text-sm leading-[21px] font-semibold 2xl:whitespace-nowrap">
+                          <div
+                            className="text-sm leading-[21px] font-semibold min-[900px]:max-w-[340px] min-[900px]:truncate"
+                            title={r.title}
+                          >
                             {r.title}
                           </div>
                           {/* KB, vendor, classification and version, visible
                               at every width as before. */}
-                          <div className="text-xs leading-[18px] text-muted-foreground">
+                          <div className="font-mono text-xs leading-[18px] text-muted-foreground min-[900px]:max-w-[340px] min-[900px]:truncate">
                             {[
                               r.kb,
                               r.vendor,
@@ -600,10 +911,11 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                       </div>
                     </td>
                     <td data-label="Severity">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-nowrap items-center gap-1.5">
                         {r.kev.length > 0 ? (
                           <ToneBadge tone="critical" variant="tint" title={kevLine(r)}>
-                            Known exploited
+                            <span aria-hidden="true">KEV</span>
+                            <span className="sr-only">Known exploited</span>
                           </ToneBadge>
                         ) : null}
                         <ToneBadge tone={severityTone(r.severity)} variant="tint">
@@ -613,11 +925,15 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                     </td>
                     <td data-label="CVEs" className="max-[1439.98px]:hidden">
                       {r.cves.length > 0 ? (
-                        <span
-                          className="font-mono text-xs"
-                          title={r.cves.join(", ")}
-                        >
-                          {cveLine(r.cves)}
+                        <span className="whitespace-nowrap" title={r.cves.join(", ")}>
+                          <span className="font-mono text-xs text-foreground-secondary">
+                            {r.cves[0]}
+                          </span>
+                          {r.cves.length > 1 ? (
+                            <span className="text-xs text-muted-foreground">
+                              {" "}+{r.cves.length - 1} more
+                            </span>
+                          ) : null}
                         </span>
                       ) : (
                         <span className="text-muted-foreground">—</span>
@@ -625,13 +941,17 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                     </td>
                     <td data-label="Devices" className="text-[13px] lg:min-w-[120px]">
                       {coverageLine(r)}
+                      <DeviceNames list={missingOn.get(r.package_id)} />
                       {r.groups.length > 0 ? (
                         <div className="text-xs text-muted-foreground">
                           {r.groups.join(", ")}
                         </div>
                       ) : null}
                     </td>
-                    <td data-label="Released" className="max-lg:hidden">
+                    <td
+                      data-label="Released"
+                      className={showReleased ? undefined : "max-lg:hidden"}
+                    >
                       {r.release_date ? (
                         <>
                           <div className="text-[13px] whitespace-nowrap">
@@ -706,6 +1026,13 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
             </table>
           </div>
         )}
+        {shown.length > 0 ? (
+          <p className="m-0 px-1 text-[13px] text-muted-foreground" aria-live="polite">
+            {isAdmin ? `${pickedRows.length} of ${shown.length} selected · ` : ""}
+            Showing {shown.length} of {rows.length} patch
+            {rows.length === 1 ? "" : "es"}
+          </p>
+        ) : null}
       </PageTabsContent>
 
       <PageTabsContent value="deployments" className="min-w-0">
@@ -713,6 +1040,11 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           session={session}
           onUnauthenticated={onUnauthenticated}
           deployFor={deployFor}
+          onDeployHandled={() => {
+            const q = new URLSearchParams(params);
+            q.delete("deploy");
+            setParams(q, { replace: true });
+          }}
           onChanged={data.reload}
         />
       </PageTabsContent>
@@ -778,71 +1110,6 @@ function rowIntent(
     case "expedite":
       return "danger";
   }
-}
-
-interface PatchStat {
-  key: string;
-  label: string;
-  value: ReactNode;
-  note?: string;
-  attention?: boolean;
-  icon: ReactNode;
-  tone: IconTileTone;
-}
-
-/**
- * The header's stat band (DESIGN-SYSTEM §8.1): one card, hairline-divided
- * cells, a 36 px icon tile, the 22 px figure and its label, plus the line
- * each figure always carried under it and its "Needs attention" flag. Five
- * cells on one row from 1024 px, two per row below.
- */
-function PatchStatBand({ stats }: { stats: PatchStat[] }) {
-  return (
-    <div
-      role="group"
-      aria-label="Patch compliance"
-      data-testid="patch-stat-band"
-      className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-sm lg:grid-cols-5"
-    >
-      {stats.map((st, i) => (
-        <div
-          key={st.key}
-          data-slot="stat-cell"
-          data-attention={st.attention ? "true" : undefined}
-          className={cn(
-            "flex min-w-0 items-start gap-3 bg-card px-4 py-[18px]",
-            i === stats.length - 1 && stats.length % 2 === 1 && "col-span-2 lg:col-span-1",
-          )}
-        >
-          <IconTile tone={st.tone}>{st.icon}</IconTile>
-          <div className="min-w-0">
-            <div className="text-[22px] leading-tight font-semibold tracking-tight text-foreground tabular-nums">
-              {st.value}
-            </div>
-            <div className="text-[12.5px] text-foreground-secondary">
-              {st.label}
-            </div>
-            {st.note ? (
-              <div className="mt-0.5 text-xs text-muted-foreground">
-                {st.note}
-              </div>
-            ) : null}
-            {st.attention ? (
-              <StatusChip
-                tone="warning"
-                // Wraps inside its cell rather than running past it in the
-                // phone's two-column band.
-                className="mt-1.5 h-auto min-h-6 max-w-full py-1 leading-tight whitespace-normal"
-                title="Something behind this number wants someone to look at it."
-              >
-                Needs attention
-              </StatusChip>
-            ) : null}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 function actionLabel(a: RowAction): string {
@@ -972,5 +1239,183 @@ function MetaEditor({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** The Vendor facet (patches.html): the vendors in the loaded rows. */
+function VendorFacet({
+  counts,
+  applied,
+  onToggle,
+  onClear,
+}: {
+  counts: Record<string, number>;
+  applied: string[];
+  onToggle: (v: string) => void;
+  onClear: () => void;
+}) {
+  const on = applied.length > 0;
+  return (
+    <DropdownMenu>
+      <Hint text="Shows only patches from the chosen vendors.">
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className={cn(
+              "inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium whitespace-nowrap text-foreground [&_svg]:size-3.5",
+              on
+                ? "border-primary/55 bg-primary/[0.06] [&>svg]:text-primary"
+                : "border-dashed border-input bg-card hover:bg-muted",
+            )}
+          >
+            <PlusCircle aria-hidden="true" />
+            Vendor
+            {on ? (
+              <span className="ml-1 border-l border-border pl-2">
+                <span className="rounded-[4px] bg-selection px-1.5 text-xs text-selection-foreground">
+                  {applied.length > 2 ? `${applied.length} selected` : applied.join(", ")}
+                </span>
+              </span>
+            ) : null}
+          </button>
+        </DropdownMenuTrigger>
+      </Hint>
+      <DropdownMenuContent align="start" collisionPadding={8} className="min-w-52">
+        <DropdownMenuLabel>Vendor</DropdownMenuLabel>
+        {Object.keys(counts).length === 0 ? (
+          <DropdownMenuItem disabled>No vendors in the list</DropdownMenuItem>
+        ) : null}
+        {Object.entries(counts).map(([v, n]) => (
+          <DropdownMenuCheckboxItem
+            key={v}
+            checked={applied.includes(v)}
+            onSelect={(e) => e.preventDefault()}
+            onCheckedChange={() => onToggle(v)}
+          >
+            <span className="flex-1">{v}</span>
+            <span className="ml-3 text-xs text-muted-foreground tabular-nums">{n}</span>
+          </DropdownMenuCheckboxItem>
+        ))}
+        {on ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={onClear}>Clear filter</DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** A sortable header (patches.html `th span.sort`), with aria-sort. */
+function SortTh({
+  label,
+  k,
+  sort,
+  onSort,
+  className,
+}: {
+  label: string;
+  k: PatchSortKey;
+  sort?: { key: PatchSortKey; dir: PatchSortDir };
+  onSort: (k: PatchSortKey) => void;
+  className?: string;
+}) {
+  const active = sort?.key === k;
+  const Icon = !active ? ArrowUpDown : sort.dir === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <th
+      className={className}
+      aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(k)}
+        className={cn(
+          "-ml-1.5 inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 text-xs font-medium hover:bg-muted hover:text-foreground",
+          active ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        {label}
+        <Icon aria-hidden="true" className="size-3.5" />
+      </button>
+    </th>
+  );
+}
+
+/** The devices missing a patch, by name, each a link to its Device 360. */
+function DeviceNames({ list }: { list?: { id: string; hostname: string }[] }) {
+  if (!list || list.length === 0) return null;
+  return (
+    <div className="text-xs whitespace-nowrap text-muted-foreground">
+      {list.slice(0, 2).map((d, i) => (
+        <span key={d.id}>
+          {i > 0 ? ", " : ""}
+          <Link
+            to={`/devices/${encodeURIComponent(d.id)}?tab=patches`}
+            className="font-medium text-link hover:underline"
+          >
+            {d.hostname}
+          </Link>
+        </span>
+      ))}
+      {list.length > 2 ? ` +${list.length - 2} more` : ""}
+    </div>
+  );
+}
+
+/**
+ * "Running now" (patches.html): the deployments rolling out, with the ring
+ * each is in and its install counts; the Deployments tab has their controls.
+ */
+function RunningNow({
+  deployments,
+  onOpen,
+}: {
+  deployments: {
+    deployment_id: string;
+    name: string;
+    state: string;
+    current_ring: number;
+    rings: { name: string }[];
+    counts: Record<string, number>;
+    state_reason: string;
+  }[];
+  onOpen: () => void;
+}) {
+  return (
+    <section className={CARD} aria-label="Running now">
+      <div className="mb-2 flex flex-wrap items-end gap-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="m-0 text-[15px] font-semibold tracking-tight">Running now</h3>
+          <p className="mt-0.5 text-[13px] text-foreground-secondary">
+            Deployments rolling out ring by ring; pause, promote or cancel them on Deployments.
+          </p>
+        </div>
+        <button type="button" className="linklike text-[13px]" onClick={onOpen}>
+          All deployments
+        </button>
+      </div>
+      <ul className="m-0 list-none p-0">
+        {deployments.map((d) => (
+          <li
+            key={d.deployment_id}
+            className="flex flex-wrap items-center gap-3 border-t border-border py-2.5 first:border-t-0"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-medium">{d.name}</div>
+              <div className="truncate text-xs text-muted-foreground">
+                {d.rings[d.current_ring]?.name ?? `ring ${d.current_ring + 1}`} (
+                {d.current_ring + 1} of {d.rings.length})
+                {countsSummary(d.counts) ? ` · ${countsSummary(d.counts)}` : ""}
+              </div>
+            </div>
+            <ToneBadge tone={deploymentStateTone(d.state)} title={d.state_reason}>
+              {deploymentStateLabel(d.state)}
+            </ToneBadge>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
