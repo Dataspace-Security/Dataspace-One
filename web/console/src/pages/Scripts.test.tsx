@@ -196,7 +196,7 @@ describe("Scripts run history", () => {
     // No run is shown as waiting; the band's approval figure counts change
     // approvals only (none here).
     expect(screen.queryByText(/Waiting for approval/)).toBeNull();
-    const cell = screen.getByText("runs waiting for approval").parentElement!;
+    const cell = screen.getByText("runs awaiting approval").parentElement!;
     expect(cell.textContent).toContain("0");
     expect(screen.getByText(/1 waiting/)).toBeTruthy();
   });
@@ -439,7 +439,8 @@ describe("Scripts as scripts.html draws it", () => {
       } as never,
     ]);
     page();
-    expect(await screen.findByText("run waiting for approval")).toBeTruthy();
+    const label = await screen.findByText("runs awaiting approval");
+    await waitFor(() => expect(label.parentElement!.textContent).toContain("1"), { timeout: 3000 });
     expect(screen.getByText("Waiting for approval")).toBeTruthy();
     expect(screen.getByText("run Install agent v1 on 2 devices")).toBeTruthy();
   });

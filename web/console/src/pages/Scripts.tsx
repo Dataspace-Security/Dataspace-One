@@ -297,7 +297,7 @@ export function Scripts({
         icon: <UserCheck aria-hidden="true" />,
         tileTone: "warn",
         value: waiting.length,
-        label: waiting.length === 1 ? "run waiting for approval" : "runs waiting for approval",
+        label: "runs awaiting approval",
         hint: "High-tier script runs waiting for a second person under Change approvals; they start once approved.",
         to: "/change-approvals",
       });
@@ -306,7 +306,7 @@ export function Scripts({
       icon: <TerminalSquare aria-hidden="true" />,
       tileTone: "slate",
       value: stats.awaitingDevices,
-      label: "runs · devices still to report",
+      label: "runs still reporting",
       hint: `Runs from the last 7 days where at least one target device has not reported a result yet.${capNote}`,
     });
     return c;
@@ -345,8 +345,13 @@ export function Scripts({
                 <div className="truncate text-sm font-semibold text-foreground">
                   {script.name}
                 </div>
-                <div className="truncate text-[12.5px] text-foreground-secondary">
-                  {script.description || SHELL_LABEL[script.current.shell]}
+                {/* Version and kind, the old table's columns, on the meta line. */}
+                <div
+                  className="truncate text-[12.5px] text-foreground-secondary"
+                  title={absoluteTime(script.updated_at)}
+                >
+                  {script.description || SHELL_LABEL[script.current.shell]} · v
+                  {script.current_version} · {KIND_LABEL[script.kind]}
                 </div>
               </div>
             </div>
@@ -439,59 +444,33 @@ export function Scripts({
           const tier = (row.original as LibraryRow).script.current.tier;
           // A second approver is the server's rule for the high tier only;
           // read-only and change run as soon as a reason is given
-          // (lib/scripts runRequirement).
+          // (lib/scripts runRequirement). The tier (the old Tier column)
+          // leads the cell.
           if (tier === "high") {
             return (
-              <InfoTooltip
-                text="Each run that is not a dry run asks you for a fresh second factor and waits for another person to approve it."
-              >
-                <span>
-                  <StatusChip tone="warning" variant="tint">
-                    Second approver
-                  </StatusChip>
-                </span>
-              </InfoTooltip>
+              <span className="flex flex-wrap items-center gap-1.5">
+                <TierBadge tier={tier} />
+                <InfoTooltip
+                  text="Each run that is not a dry run asks you for a fresh second factor and waits for another person to approve it."
+                >
+                  <span>
+                    <StatusChip tone="warning" variant="tint">
+                      Second approver
+                    </StatusChip>
+                  </span>
+                </InfoTooltip>
+              </span>
             );
           }
           return (
-            <span className="text-[13px] text-foreground-secondary">
-              Not needed
+            <span className="flex flex-wrap items-center gap-1.5">
+              <TierBadge tier={tier} />
+              <span className="text-[13px] text-foreground-secondary">
+                Not needed
+              </span>
             </span>
           );
         },
-      },
-      {
-        id: "version",
-        meta: { label: "Version" },
-        header: "Version",
-        cell: ({ row }) => (
-          <span
-            className="font-mono text-[12.5px] text-foreground-secondary"
-            title={absoluteTime(
-              (row.original as LibraryRow).script.updated_at,
-            )}
-          >
-            v{(row.original as LibraryRow).script.current_version}
-          </span>
-        ),
-      },
-      {
-        id: "kind",
-        meta: { label: "Kind" },
-        header: "Kind",
-        cell: ({ row }) => (
-          <span className="text-[13px] text-foreground-secondary">
-            {KIND_LABEL[(row.original as LibraryRow).script.kind]}
-          </span>
-        ),
-      },
-      {
-        id: "tier",
-        meta: { label: "Tier" },
-        header: "Tier",
-        cell: ({ row }) => (
-          <TierBadge tier={(row.original as LibraryRow).script.current.tier} />
-        ),
       },
       {
         // scripts.html's visible "Run…" on every row; Dry run, Edit and
