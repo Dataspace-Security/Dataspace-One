@@ -52,6 +52,8 @@ var tenantScopedTables = []string{
 	"invoice_lines",
 	// gaps-p8 (0210): the record of audit chain checks.
 	"audit_verifications",
+	// gaps-p8 (0211): technician notes on a remote session.
+	"remote_session_notes",
 	// Superadmin plane (0073-0074). platform_audit (0073) and
 	// feature_kill_switches (0074) are deployment-wide: they have no tenant_id
 	// and no RLS, so they are deliberately absent here, like deployment_key,
