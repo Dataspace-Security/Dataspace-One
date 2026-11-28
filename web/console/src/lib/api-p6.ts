@@ -6,6 +6,9 @@ import { request } from "./api";
 
 export type StatsRange = "7d" | "30d";
 
+/** Data flow also keeps the page's two wider windows. */
+export type DataFlowRange = StatsRange | "90d" | "all";
+
 /* --- Data types -------------------------------------------------------------- */
 
 /** detection.Info: product copy about one built-in detector. */
@@ -117,7 +120,7 @@ export interface GroupFlow {
 }
 
 export interface DataFlowByGroup {
-  range: StatsRange;
+  range: DataFlowRange;
   since: string;
   total: number;
   outcomes: {
@@ -152,11 +155,11 @@ export const p6Api = {
       since: string;
       devices: RemovableSeenRow[] | null;
     }>(`/api/v1/device-control/seen?days=${days}`).then((r) => r.devices ?? []),
-  dataFlowByGroup: (range: StatsRange = "7d") =>
+  dataFlowByGroup: (range: DataFlowRange = "7d") =>
     request<DataFlowByGroup>(
       `/api/v1/analytics/data-flow?by=group&range=${range}`,
     ),
   /** The server CSV of the same counts; the download is audited. */
-  dataFlowCsvUrl: (range: StatsRange) =>
+  dataFlowCsvUrl: (range: DataFlowRange) =>
     `/api/v1/analytics/data-flow.csv?range=${range}`,
 };
