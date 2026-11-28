@@ -64,6 +64,10 @@ type ApprovalRequest struct {
 	// approver granted, never longer than Duration.
 	Destination     string `json:"destination,omitempty"`
 	GrantedDuration string `json:"granted_duration,omitempty"`
+	// Details are notes the requester added after filing it, oldest first
+	// (0171, selfservice.go). Filled by the list reads that show a request to
+	// an approver or to its requester; nil elsewhere.
+	Details []RequestDetail `json:"details,omitempty"`
 
 	// Deduped is true when CreateApprovalRequest returned an already-pending
 	// request instead of filing a new one. Not part of the wire shape: it

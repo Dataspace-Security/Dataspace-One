@@ -413,13 +413,15 @@ func (db *DB) ExceptionDocumentFor(ctx context.Context, tenantID, deviceID uuid.
 			return err
 		}
 
+		// A request its own requester withdrew (0171) is not news to them,
+		// and the agent words anything but "approved" as a decline.
 		rows, err = tx.Query(ctx, `
 			select a.id, a.status, coalesce(g.policy_name, p.name, ''), coalesce(a.note, ''), a.decided_at, g.expires_at
 			from approval_requests a
 			left join exception_grants g on g.tenant_id = a.tenant_id and g.approval_id = a.id
 			left join policies p on p.tenant_id = a.tenant_id and p.id = a.policy_id
 			where a.tenant_id = $1 and a.device_id = $2 and a.kind = 'exception'
-			  and a.status <> 'pending' and a.decided_at > $3
+			  and a.status not in ('pending', 'withdrawn') and a.decided_at > $3
 			order by a.decided_at desc
 			limit 20`, tenantID, deviceID, now.Add(-decisionWindow))
 		if err != nil {
