@@ -263,6 +263,12 @@ func TestGetIncidentTimelineAndNumbers(t *testing.T) {
 	if inc["event_count"].(float64) != 4 {
 		t.Errorf("event_count = %v", inc["event_count"])
 	}
+	// The queue's sentence source: the top event in brief.
+	sum, _ := inc["summary"].(map[string]any)
+	if sum == nil || sum["destination_kind"] != "removable" || sum["destination_account"] != "personal" ||
+		!strings.HasSuffix(sum["object_path"].(string), "branch-ledger.xlsx") {
+		t.Errorf("summary = %v", inc["summary"])
+	}
 	kinds := []string{}
 	var events map[string]any
 	for _, it := range body["timeline"].([]any) {
