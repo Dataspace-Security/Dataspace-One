@@ -444,8 +444,8 @@ func TestTheUnverifiedMailboxReachesTheSIEMAsItsOwnField(t *testing.T) {
 		EventID: "addin-only", DeviceID: f.device, OccurredAt: time.Now().Add(-time.Hour),
 		Channel: "email", Operation: "send",
 		UnverifiedMailbox: "josef.k@example.com",
-		Verdict: "block", Enforced: true,
-		CreateIncident:   true,
+		Verdict:           "block", Enforced: true,
+		CreateIncident: true,
 	}, func(int) (int, json.RawMessage) { return 80, nil })
 	if err != nil {
 		t.Fatalf("ingest: %v", err)

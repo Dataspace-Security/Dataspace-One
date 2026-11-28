@@ -260,7 +260,7 @@ func TestTheAddInEnforcesTheRolloutGatedBundle(t *testing.T) {
 		CorporateDomains: []string{"bank.example"}}
 	strict := &policy.Bundle{Version: 9, DefaultVerdict: policy.Log,
 		CorporateDomains: []string{"bank.example"},
-		Policies: []policy.Policy{rule("ext", policy.Block, "external")}}
+		Policies:         []policy.Policy{rule("ext", policy.Block, "external")}}
 
 	s := New(
 		fakeBundles{gate: func(ring int16) *policy.Bundle {

@@ -267,12 +267,12 @@ func isRetrievalDenied(dataDir string, paths []string) string {
 	// code key sits in exceptions.json beside the exceptions store, and the
 	// spool key guards the event spool.
 	denied := map[string]string{
-		filepath.Join(dataDir, "identity.json"):  "the device key and certificate",
-		filepath.Join(dataDir, "spool.key"):      "the spool encryption key",
-		filepath.Join(dataDir, "exceptions.json"): "the offline-code key and exceptions",
+		filepath.Join(dataDir, "identity.json"):       "the device key and certificate",
+		filepath.Join(dataDir, "spool.key"):           "the spool encryption key",
+		filepath.Join(dataDir, "exceptions.json"):     "the offline-code key and exceptions",
 		filepath.Join(dataDir, "exceptions.json.tmp"): "the offline-code key and exceptions",
-		filepath.Join(dataDir, "config.json"):    "the agent configuration",
-		filepath.Join(dataDir, "config.json.tmp"): "the agent configuration",
+		filepath.Join(dataDir, "config.json"):         "the agent configuration",
+		filepath.Join(dataDir, "config.json.tmp"):     "the agent configuration",
 	}
 	for _, p := range paths {
 		// Refuse the path itself and anything beneath the agent's data

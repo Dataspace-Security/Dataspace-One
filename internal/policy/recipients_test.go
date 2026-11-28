@@ -27,7 +27,7 @@ func TestClassifyRecipients(t *testing.T) {
 		{"nothing known", []string{"other.example"}, "", nil, "external", "", "other.example"},
 		{"addresses are cut to domains", []string{"Someone@Partner.Example"}, "", corp, "external", AccountPersonal, "partner.example"},
 		{"junk dropped", []string{"not a domain", "<script>"}, "", corp, "external", "", ""},
-	{"the cap does not call it internal", corporateCapAndGmail(corp), "", corp, "external", AccountPersonal, ""},
+		{"the cap does not call it internal", corporateCapAndGmail(corp), "", corp, "external", AccountPersonal, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

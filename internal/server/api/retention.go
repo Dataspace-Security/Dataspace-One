@@ -245,9 +245,9 @@ func (s *Server) handleSetLegalHold(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditOn(r, p, "retention.legal_hold", "tenant", p.TenantID.String(), map[string]any{
-		"reason":     hold.Reason,
-		"held_at":    hold.HeldAt,
-		"incidents":  "deletion frozen for all incidents, open and resolved",
+		"reason":    hold.Reason,
+		"held_at":   hold.HeldAt,
+		"incidents": "deletion frozen for all incidents, open and resolved",
 	})
 	writeJSON(w, r, http.StatusOK, map[string]any{"legal_hold": hold})
 }

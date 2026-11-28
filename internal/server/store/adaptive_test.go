@@ -155,7 +155,7 @@ func TestRepeatCandidatesDoNotCountPlaceholderActors(t *testing.T) {
 	// under each placeholder actor. A real actor on the same policy must not
 	// be affected: it is excluded only when it is a placeholder.
 	actors := map[string]string{
-		"real":  "real-actor",
+		"real":   "real-actor",
 		"erased": store.ErasedPlaceholder,
 		"hidden": "User (hidden)",
 	}

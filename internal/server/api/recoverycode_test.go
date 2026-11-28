@@ -151,8 +151,7 @@ func TestTheOIDCSaveStillMintsTheWorkspaceCode(t *testing.T) {
 	if rec := f.ssoAdminSave(t); rec.Code != http.StatusForbidden {
 		t.Errorf("admin save = %d %s, want 403", rec.Code, rec.Body)
 	}
-	if rec := f.idReq(t, http.MethodGet, "/api/v1/security/recovery-code", f.signIn(t, "token-a"), nil, nil);
-		decode(t, rec.Body)["set"] != true {
+	if rec := f.idReq(t, http.MethodGet, "/api/v1/security/recovery-code", f.signIn(t, "token-a"), nil, nil); decode(t, rec.Body)["set"] != true {
 		t.Errorf("after an admin save: %s, want the owner's code kept", rec.Body)
 	}
 	f2 := newFixture(t)
@@ -161,8 +160,7 @@ func TestTheOIDCSaveStillMintsTheWorkspaceCode(t *testing.T) {
 	if adminOnly.Code != http.StatusForbidden || strings.Contains(adminOnly.Body.String(), "recovery_code") {
 		t.Fatalf("admin save on a fresh workspace = %d %s, want 403 and no recovery code", adminOnly.Code, adminOnly.Body)
 	}
-	if rec := f2.idReq(t, http.MethodGet, "/api/v1/security/recovery-code", f2.signIn(t, "token-a"), nil, nil);
-		decode(t, rec.Body)["set"] != false {
+	if rec := f2.idReq(t, http.MethodGet, "/api/v1/security/recovery-code", f2.signIn(t, "token-a"), nil, nil); decode(t, rec.Body)["set"] != false {
 		t.Errorf("after an admin-only save: %s, want no code set", rec.Body)
 	}
 }
