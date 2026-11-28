@@ -77,6 +77,21 @@ func (db *DB) PutOIDCConfigWithRecoveryCode(ctx context.Context, cfg OIDCConfig,
 	return nil
 }
 
+// DeleteOIDCConfig removes a tenant's identity provider, reporting whether
+// there was one. Sign-in falls back to email codes, passkeys and SAML.
+func (db *DB) DeleteOIDCConfig(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	var removed bool
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `delete from tenant_oidc where tenant_id = $1`, tenantID)
+		removed = tag.RowsAffected() > 0
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("store: delete oidc config: %w", err)
+	}
+	return removed, nil
+}
+
 func putOIDCConfigTx(ctx context.Context, tx pgx.Tx, cfg OIDCConfig) error {
 	if cfg.DefaultRole == "" {
 		cfg.DefaultRole = "analyst"

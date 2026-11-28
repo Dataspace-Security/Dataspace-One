@@ -559,6 +559,7 @@ func (s *Server) routes() {
 
 	s.mux.Handle("GET /api/v1/auth/oidc/config", s.authenticated(s.handleGetOIDCConfig))
 	s.mux.Handle("PUT /api/v1/auth/oidc/config", s.authenticated(s.handlePutOIDCConfig))
+	s.mux.Handle("DELETE /api/v1/auth/oidc/config", s.authenticated(s.handleDeleteOIDCConfig))
 
 	s.mux.Handle("GET /api/v1/session", s.authenticated(s.handleGetSession))
 	s.mux.Handle("DELETE /api/v1/session", s.authenticated(s.handleDeleteSession))

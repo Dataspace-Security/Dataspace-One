@@ -2135,6 +2135,11 @@ export const api = {
       body: JSON.stringify(cfg),
     }),
 
+  /** Remove the workspace's OIDC identity provider: owner-only, step-up,
+   *  audited, as removing SAML is. */
+  deleteOIDCConfig: () =>
+    request<{ removed: boolean }>("/api/v1/auth/oidc/config", { method: "DELETE" }),
+
   summary: () => request<Summary>("/api/v1/summary"),
   home: () => request<Home>("/api/v1/home"),
 
