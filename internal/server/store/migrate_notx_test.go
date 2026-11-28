@@ -39,7 +39,7 @@ func TestNoTransactionMigrations(t *testing.T) {
 		}
 	}
 	if found == 0 {
-		t.Fatal("expected at least one no-transaction migration (0225)")
+		t.Fatal("expected at least one no-transaction migration (0228)")
 	}
 }
 
