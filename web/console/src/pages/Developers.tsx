@@ -752,7 +752,7 @@ function APIKeysTable({
                               relativeTime(k.last_used_at)
                             )}
                           </td>
-                          <td data-label="Expires" className="px-3 py-2 align-middle whitespace-nowrap">
+                          <td data-label="Expires" className="px-3 py-2 align-middle min-[900px]:whitespace-nowrap">
                             <ExpiresCell k={k} />
                           </td>
                           <td data-wide className="px-3 py-2 text-right align-middle whitespace-nowrap">

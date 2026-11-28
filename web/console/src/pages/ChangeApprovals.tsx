@@ -681,7 +681,7 @@ function DiffBox({ a }: { a: ChangeApproval }) {
             <li
               key={`${l.field}-${i}`}
               className={cn(
-                "grid grid-cols-[20px_72px_minmax(0,1fr)] py-1 pr-3 leading-[1.55] sm:grid-cols-[22px_92px_minmax(0,1fr)]",
+                "grid grid-cols-[20px_84px_minmax(0,1fr)] py-1 pr-3 leading-[1.55] sm:grid-cols-[22px_120px_minmax(0,1fr)]",
                 l.sign === "+" && "bg-tone-success-bg text-tone-success-fg",
               )}
             >
