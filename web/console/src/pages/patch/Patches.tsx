@@ -550,7 +550,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter by package, KB or CVE…"
               aria-label="Search patches"
-              className="h-[34px] w-[280px] max-w-full bg-card pl-8 text-[13px]"
+              className="h-[34px] w-[280px] max-w-full rounded-[8px] bg-card pl-8 text-[13px] md:text-[13px]"
             />
           </div>
           {/* A select like the three beside it, not a second segmented
@@ -1086,7 +1086,7 @@ function cveLine(cves: readonly string[]): string {
 
 function facetClass(applied: boolean): string {
   return cn(
-    "h-[34px] max-w-full cursor-pointer rounded-lg border bg-card px-2.5 text-[13px] font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    "h-[34px] max-w-full cursor-pointer rounded-[8px] border bg-card px-2.5 text-[13px] font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
     applied
       ? "border-primary/55 bg-primary/[0.06]"
       : "border-dashed border-input hover:bg-muted",
@@ -1262,7 +1262,7 @@ function VendorFacet({
           <button
             type="button"
             className={cn(
-              "inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium whitespace-nowrap text-foreground [&_svg]:size-3.5",
+              "inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-[8px] border px-2.5 text-[13px] font-medium whitespace-nowrap text-foreground [&_svg]:size-3.5",
               on
                 ? "border-primary/55 bg-primary/[0.06] [&>svg]:text-primary"
                 : "border-dashed border-input bg-card hover:bg-muted",
