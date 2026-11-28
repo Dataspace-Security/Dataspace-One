@@ -130,10 +130,10 @@ describe("deliveryChannels", () => {
     ],
   }) as unknown as Parameters<typeof deliveryChannels>[0];
 
-  it("neither counts nor switches on an email channel the deployment does not offer", () => {
+  it("never switches on an email channel the deployment does not offer, and counts its row as off", () => {
     expect(deliveryChannels(prefs(false), [])).toEqual({
       on: 0,
-      total: 0,
+      total: 1,
       emailAvailable: false,
       emailOn: false,
     });
@@ -141,6 +141,68 @@ describe("deliveryChannels", () => {
 
   it("counts email when it is offered", () => {
     expect(deliveryChannels(prefs(true), [])).toMatchObject({ on: 1, total: 1, emailOn: true });
+  });
+
+  it("counts over the four rows an admin sees, connected or not", () => {
+    const route = (kind: string, over: object = {}) =>
+      ({ id: kind, kind, destination: "#sec", enabled: true, events: [], ...over }) as never;
+    // Nothing connected and no email relay: 0 of the 4 rows shown.
+    expect(deliveryChannels(prefs(false), [], true)).toMatchObject({ on: 0, total: 4 });
+    // Slack on, Teams paused, PagerDuty failing: only Slack delivers.
+    expect(
+      deliveryChannels(
+        prefs(true),
+        [route("slack"), route("teams", { enabled: false }), route("pagerduty", { failing: true })],
+        true,
+      ),
+    ).toMatchObject({ on: 2, total: 4 });
+  });
+});
+
+describe("the inbox's counts and words", () => {
+  const renderAt = (path: string, role = "owner") =>
+    render(
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <Notifications session={{ ...session, role }} onUnauthenticated={() => {}} />
+        </MemoryRouter>
+      </TooltipProvider>,
+    );
+
+  it("counts the footer's unread over the tab's own rows", async () => {
+    const at = new Date().toISOString();
+    vi.mocked(api.notifications).mockResolvedValue({
+      notifications: [
+        { ...row("i1", at), kind: "incident.high" },
+        { ...row("i2", at), kind: "incident.high", read_at: at },
+        { ...row("f1", at), kind: "device.isolated" },
+        { ...row("f2", at), kind: "device.isolated" },
+      ],
+      // The workspace total, more than any one tab holds.
+      unread: 13,
+    });
+    renderAt("/notifications?tab=incidents");
+    await screen.findByText("Notice i1");
+    const foot = document.querySelector(".notif-foot")!;
+    expect(foot.textContent).toContain("2 notifications · 1 unread");
+    expect(foot.textContent).not.toContain("13");
+  });
+
+  it("pluralises the requests waiting on you", async () => {
+    vi.mocked(api.notifications).mockResolvedValue({ notifications: [], unread: 0 });
+    vi.mocked(api.approvals).mockResolvedValueOnce([]);
+    renderAt("/notifications");
+    expect(await screen.findByText("requests waiting on you")).toBeTruthy();
+    cleanup();
+    vi.mocked(api.approvals).mockResolvedValueOnce([{ id: "a" }] as never);
+    renderAt("/notifications");
+    expect(await screen.findByText("request waiting on you")).toBeTruthy();
+  });
+
+  it("names a tab's empty state in good English", async () => {
+    vi.mocked(api.notifications).mockResolvedValue({ notifications: [], unread: 0 });
+    renderAt("/notifications?tab=requests");
+    expect(await screen.findByText("No request notifications yet.")).toBeTruthy();
   });
 });
 
@@ -190,3 +252,4 @@ describe("the Delivery card's Email switch", () => {
     expect(sent.find((p) => p.kind === "incident.assigned")!.email).toBe(true);
   });
 });
+

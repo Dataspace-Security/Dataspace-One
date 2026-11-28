@@ -115,12 +115,12 @@ const TIMEZONES = [
  * (the catalogue grows) lands in "All" only -- never faked under a
  * category, and the tab's count says how many of the rows shown are unread.
  */
-const TABS: readonly { id: string; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "incidents", label: "Incidents" },
-  { id: "requests", label: "Requests" },
-  { id: "fleet", label: "Fleet" },
-  { id: "system", label: "System" },
+const TABS: readonly { id: string; label: string; noun: string }[] = [
+  { id: "all", label: "All", noun: "" },
+  { id: "incidents", label: "Incidents", noun: "incident" },
+  { id: "requests", label: "Requests", noun: "request" },
+  { id: "fleet", label: "Fleet", noun: "fleet" },
+  { id: "system", label: "System", noun: "system" },
 ];
 
 const TAB_KINDS: Record<string, string[]> = {
@@ -367,6 +367,7 @@ export function Notifications({
   } = deliveryChannels(
     prefs.data,
     routes.data?.routes,
+    isAdmin,
   );
 
   const bandCells = [
@@ -387,7 +388,10 @@ export function Notifications({
           tileTone: "warn" as const,
           value: pending.data ? pending.data.length : 0,
           valueLabel: pending.data ? undefined : "—",
-          label: "request waiting on you",
+          label:
+            pending.data?.length === 1
+              ? "request waiting on you"
+              : "requests waiting on you",
           hint: "Exception requests open on the Requests page.",
           to: "/approvals",
         }]
@@ -409,10 +413,10 @@ export function Notifications({
           tileTone: "ok" as const,
           valueLabel:
             prefs.data || routes.data
-              ? `${channelsOn}/${channelTotal}`
+              ? `${channelsOn} of ${channelTotal}`
               : "—",
           label: "delivery channels on",
-          hint: "The delivery rows shown beside the list: how many are switched on.",
+          hint: "Of the delivery rows beside the list, how many are on and delivering; one not connected, not offered on this deployment, or failing counts as off.",
           to: "/notifications/settings",
         }
       : {
@@ -438,7 +442,7 @@ export function Notifications({
       ? "You're all caught up."
       : tab === "all"
         ? "Nothing yet. Incidents, approvals and fleet notices land here as they happen."
-        : `No ${TABS.find((t) => t.id === tab)?.label.toLowerCase()} notifications${atLimit ? ` among your ${FEED_LIMIT} most recent` : " yet"}.`;
+        : `No ${TABS.find((t) => t.id === tab)?.noun ?? "matching"} notifications${atLimit ? ` among your ${FEED_LIMIT} most recent` : " yet"}.`;
 
   return (
     <>
@@ -663,9 +667,11 @@ export function Notifications({
                 ))}
                 <div className="notif-foot !m-0 flex items-center justify-between border-t border-border !px-3 !py-3 text-[13px] text-muted-foreground">
                   <span>
+                    {/* Both figures are over the rows this tab shows: the
+                        workspace-wide unread count is the band's first cell. */}
                     {visible.length} notification
                     {visible.length === 1 ? "" : "s"} ·{" "}
-                    {feed.data ? unreadLabel(feed.data.unread) : ""}
+                    {unreadLabel(visible.filter((n) => !n.read_at).length)}
                   </span>
                   {atLimit ? (
                     <span>Your {FEED_LIMIT} most recent notices</span>
@@ -729,26 +735,41 @@ const CATEGORY_ICON: Record<string, React.ReactNode> = {
   system: <Settings aria-hidden="true" />,
 };
 
+/** The workspace route kinds the Delivery card shows a row for. */
+const DELIVERY_ROUTE_KINDS: readonly NotificationRouteKind[] = [
+  "slack",
+  "teams",
+  "pagerduty",
+];
+
 /**
- * Delivery channels on, over the rows the Delivery card shows: the personal
- * email channel (any unlocked kind switched on) plus the workspace routes
- * the admin set up. A channel this deployment does not offer (the server's
- * `available: false`, e.g. no mail relay) is neither on nor counted.
+ * Delivery channels on, over exactly the rows the Delivery card shows: the
+ * personal email row, and -- for an admin -- one row per workspace route
+ * kind (Slack, Teams, PagerDuty), connected or not. `total` is that row
+ * count; `on` counts the rows that deliver: email switched on (any unlocked
+ * kind) and offered by the deployment, and a route connected, enabled and
+ * not failing. A row that is not offered, not connected or failing is
+ * counted, as off.
  */
 export function deliveryChannels(
   prefs: NotificationPreferences | undefined,
   routes: readonly NotificationRoute[] | undefined,
+  showsRoutes = false,
 ): { on: number; total: number; emailAvailable: boolean; emailOn: boolean } {
   const emailAvailable = prefs?.channels.email.available ?? false;
   const emailOn =
     emailAvailable &&
     (prefs?.preferences.some((p) => p.email && !p.locked) ?? false);
-  const routeRows = (routes ?? []).filter((r) =>
-    ["slack", "teams", "pagerduty"].includes(r.kind),
-  );
+  // The card shows the first route of each kind; so does the count.
+  const routeOn = showsRoutes
+    ? DELIVERY_ROUTE_KINDS.filter((kind) => {
+        const r = (routes ?? []).find((x) => x.kind === kind);
+        return Boolean(r && r.enabled && !r.failing);
+      }).length
+    : 0;
   return {
-    on: (emailOn ? 1 : 0) + routeRows.filter((r) => r.enabled && !r.failing).length,
-    total: (emailAvailable ? 1 : 0) + routeRows.length,
+    on: (emailOn ? 1 : 0) + routeOn,
+    total: 1 + (showsRoutes ? DELIVERY_ROUTE_KINDS.length : 0),
     emailAvailable,
     emailOn,
   };
@@ -872,7 +893,7 @@ function DeliveryCard({
       </div>
 
       {isAdmin ? (
-        (["slack", "teams", "pagerduty"] as NotificationRouteKind[]).map(
+        DELIVERY_ROUTE_KINDS.map(
           (kind) => {
             const r = routes.find((x) => x.kind === kind);
             const connected = Boolean(r);
@@ -896,6 +917,7 @@ function DeliveryCard({
                   <span className="muted notif-small block truncate text-xs text-muted-foreground">
                     {r ? r.destination : "Not connected"}
                     {highPlus ? " · High+ incidents only" : ""}
+                    {r?.failing ? " · failing, not delivering" : ""}
                   </span>
                 </span>
                 <RouteSwitch
