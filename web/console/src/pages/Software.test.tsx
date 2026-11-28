@@ -1,22 +1,29 @@
 // @vitest-environment jsdom
-// The pre-revamp Software behaviour the revamp must keep: the name search
-// (named for what the server matches), each device's last seen, the devices
-// for each app on a phone, and the server's message on a failed load.
+// The pre-revamp Software behaviour the revamp must keep (each device's
+// first and last seen, the devices for each app on a phone, the server's
+// message on a failed load), now from the server's per-app summary (GB5),
+// with the search matching names and publishers (SW-4).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-vi.mock("../lib/api", async () => {
+vi.mock("../lib/api-p7", async () => {
   const actual =
-    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+    await vi.importActual<typeof import("../lib/api-p7")>("../lib/api-p7");
   return {
     ...actual,
-    api: { ...actual.api, software: vi.fn(), devices: vi.fn() },
+    fleetApi: {
+      ...actual.fleetApi,
+      softwareSummary: vi.fn(),
+      softwarePolicy: vi.fn(),
+      putSoftwarePolicy: vi.fn(),
+    },
   };
 });
 
-import { api, type SoftwareRow } from "../lib/api";
+import type { SoftwareRow } from "../lib/api";
+import { fleetApi, type SoftwareApp, type SoftwareSummary } from "../lib/api-p7";
 import { Software, scannedToday } from "./Software";
 
 const now = Date.now();
@@ -56,22 +63,42 @@ function viewport(phone: boolean) {
   );
 }
 
-function page() {
+/** The server's summary of per-device rows, as GET /software/summary. */
+function summaryOf(list: SoftwareRow[], os: Record<string, string> = { d1: "windows", d2: "linux" }): SoftwareSummary {
+  const apps = new Map<string, SoftwareApp>();
+  for (const r of list) {
+    const k = `${r.name}|${r.publisher}`;
+    let a = apps.get(k);
+    if (!a) {
+      a = { name: r.name, publisher: r.publisher ?? "", devices: 0, versions: [], newest: "", outdated: 0,
+        oses: [], first_seen: r.first_seen, installs: [] };
+      apps.set(k, a);
+    }
+    a.devices++;
+    const v = a.versions.find((x) => x.version === r.version);
+    if (v) v.devices++;
+    else a.versions.push({ version: r.version ?? "", devices: 1 });
+    const fam = os[r.device_id] ?? "windows";
+    if (!a.oses.includes(fam)) a.oses.push(fam);
+    a.installs.push({ device_id: r.device_id, hostname: r.hostname ?? "", os: fam, version: r.version ?? "",
+      first_seen: r.first_seen, last_seen: r.last_seen });
+  }
+  return { apps: [...apps.values()], scan: { live: 2, reporting: 2, recent: 1 } };
+}
+
+function page(canEdit = false) {
   return render(
     <TooltipProvider>
       <MemoryRouter>
-        <Software onUnauthenticated={() => {}} />
+        <Software onUnauthenticated={() => {}} canEdit={canEdit} />
       </MemoryRouter>
     </TooltipProvider>,
   );
 }
 
 beforeEach(() => {
-  vi.mocked(api.software).mockResolvedValue(rows);
-  vi.mocked(api.devices).mockResolvedValue([
-    { ID: "d1", OS: "windows" },
-    { ID: "d2", OS: "linux" },
-  ] as never);
+  vi.mocked(fleetApi.softwareSummary).mockResolvedValue(summaryOf(rows));
+  vi.mocked(fleetApi.softwarePolicy).mockResolvedValue([]);
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -89,13 +116,17 @@ afterEach(() => {
 });
 
 describe("Software", () => {
-  it("searches by name only, and says so", async () => {
+  it("searches names and publishers on the server, and says so", async () => {
     viewport(false);
     page();
     const box = await screen.findByRole("searchbox", {
-      name: "Search installed software by name",
+      name: "Search installed software by name or publisher",
     });
-    expect(box.getAttribute("placeholder") ?? "").not.toMatch(/publisher/i);
+    expect(box.getAttribute("placeholder") ?? "").toMatch(/publisher/i);
+    fireEvent.change(box, { target: { value: "google" } });
+    await vi.waitFor(() =>
+      expect(vi.mocked(fleetApi.softwareSummary)).toHaveBeenLastCalledWith("google"),
+    );
   });
 
   it("lists every device with version, first and last seen on desktop, with no menu to open", async () => {
@@ -122,12 +153,12 @@ describe("Software", () => {
 
   it("shows the server's message when the inventory fails to load", async () => {
     viewport(false);
-    vi.mocked(api.software).mockRejectedValue(new Error("inventory offline"));
+    vi.mocked(fleetApi.softwareSummary).mockRejectedValue(new Error("inventory offline"));
     page();
     expect(await screen.findByText("inventory offline")).toBeTruthy();
     // The search stays usable while the error stands.
     expect(
-      screen.getByRole("searchbox", { name: "Search installed software by name" }),
+      screen.getByRole("searchbox", { name: "Search installed software by name or publisher" }),
     ).toBeTruthy();
   });
 });
@@ -141,7 +172,7 @@ describe("Software (software.html)", () => {
       device_id: `x${i}`,
       hostname: h,
     }));
-    vi.mocked(api.software).mockResolvedValue(many);
+    vi.mocked(fleetApi.softwareSummary).mockResolvedValue(summaryOf(many));
     page();
     const first = await screen.findAllByTestId("software-device");
     expect(first).toHaveLength(2);
@@ -154,10 +185,9 @@ describe("Software (software.html)", () => {
 
   it("filters apps by the OS of the devices they are on", async () => {
     viewport(false);
-    vi.mocked(api.software).mockResolvedValue([
-      rows[0]!,
-      { ...rows[1]!, id: "3", name: "Zoom Workplace", publisher: "Zoom" },
-    ]);
+    vi.mocked(fleetApi.softwareSummary).mockResolvedValue(
+      summaryOf([rows[0]!, { ...rows[1]!, id: "3", name: "Zoom Workplace", publisher: "Zoom" }]),
+    );
     page();
     await screen.findByText("Zoom Workplace");
     fireEvent.pointerDown(screen.getByRole("button", { name: /^OS/ }), { button: 0, ctrlKey: false });
@@ -177,5 +207,46 @@ describe("Software (software.html)", () => {
         now,
       ).size,
     ).toBe(1);
+  });
+});
+
+describe("Software catalogue policy (GB5)", () => {
+  it("shows unapproved apps on the card and in Status, and an admin can approve one", async () => {
+    viewport(false);
+    const sum = summaryOf([
+      rows[0]!,
+      { ...rows[1]!, id: "9", name: "AnyDesk", publisher: "AnyDesk Software GmbH", version: "8.1.0" },
+    ]);
+    sum.apps[1]!.policy = {
+      id: "p1", name: "AnyDesk", publisher: "AnyDesk Software GmbH", status: "blocked",
+      category: "Remote access", risk: "high", note: "Remote-access tools can move files outside DSS ONE's channels.",
+      updated_by_email: "admin@acme.in", updated_at: new Date().toISOString(),
+    };
+    vi.mocked(fleetApi.softwareSummary).mockResolvedValue(sum);
+    vi.mocked(fleetApi.putSoftwarePolicy).mockResolvedValue({} as never);
+    page(true);
+    const card = await screen.findByRole("region", { name: "Unapproved software" });
+    await within(card).findByText("AnyDesk 8.1.0");
+    expect(within(card).getByText(/Remote-access tools/)).toBeTruthy();
+    expect(within(card).getByText(/reported, not removed/)).toBeTruthy();
+    expect(screen.getAllByText("Unapproved").length).toBeGreaterThan(0);
+    fireEvent.click(within(card).getByRole("button", { name: /Approve/ }));
+    await vi.waitFor(() =>
+      expect(vi.mocked(fleetApi.putSoftwarePolicy)).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "AnyDesk", status: "approved" }),
+      ),
+    );
+  });
+
+  it("offers no approve button to a role that cannot change the list", async () => {
+    viewport(false);
+    const sum = summaryOf([rows[0]!]);
+    sum.apps[0]!.policy = { id: "p1", name: "Chrome", publisher: "Google", status: "blocked", category: "",
+      risk: "", note: "", updated_by_email: "", updated_at: new Date().toISOString() };
+    vi.mocked(fleetApi.softwareSummary).mockResolvedValue(sum);
+    page(false);
+    const card = await screen.findByRole("region", { name: "Unapproved software" });
+    await within(card).findByText(/Chrome/);
+    expect(within(card).queryByRole("button", { name: /Approve/ })).toBeNull();
   });
 });
