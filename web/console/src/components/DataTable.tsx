@@ -117,6 +117,9 @@ export interface DataTableProps<T extends object> {
   facets?: DataTableFacet[];
   /** "Reset" clears every facet and the search (the caller wires it). */
   onReset?: () => void;
+  /** Extra controls at the toolbar's right, before View (a date-range
+   *  chip). Absent, the toolbar is exactly as before. */
+  toolbarEnd?: React.ReactNode;
   /** Show the "View" column-visibility menu; default true. */
   viewMenu?: boolean;
   /** Selection: the header checkbox and the footer count are enabled. */
@@ -174,6 +177,7 @@ export function DataTable<T extends object>({
   search,
   facets = [],
   onReset,
+  toolbarEnd,
   viewMenu = true,
   selectable = false,
   onSelected,
@@ -521,7 +525,7 @@ export function DataTable<T extends object>({
   // keeps its toolbar and footer inside, divided by hairlines.
   const flush = flushProp ?? /(^|\s)border-0(\s|$)/.test(className ?? "");
   const toolbar =
-    search || facets.length > 0 || onReset || viewMenu ? (
+    search || facets.length > 0 || onReset || viewMenu || toolbarEnd ? (
       <div
         data-slot="dt-bar"
         className={cn(
@@ -561,6 +565,7 @@ export function DataTable<T extends object>({
           </Button>
         ) : null}
         <span className="ml-auto" aria-hidden="true" />
+        {toolbarEnd}
         {viewMenu ? <ViewMenu table={table} /> : null}
       </div>
     ) : null;
@@ -655,7 +660,7 @@ function colMeta(col: { columnDef: { meta?: unknown } }): {
  *  (both directions — the caller owns the state), and the menu stays open
  *  so several values can be picked. The × is the menu button's sibling,
  *  not inside it, so it clears the facet instead of opening the menu. */
-function FacetButton({ facet }: { facet: DataTableFacet }) {
+export function FacetButton({ facet }: { facet: DataTableFacet }) {
   const applied = (facet.appliedValues?.length ?? 0) > 0;
   const nameOf = (v: string) => facet.valueLabels?.[v] ?? v;
   const trigger = React.useRef<HTMLButtonElement>(null);
@@ -727,6 +732,7 @@ function FacetButton({ facet }: { facet: DataTableFacet }) {
     <span
       data-facet={facet.id}
       data-applied={applied || undefined}
+      title={facet.hint}
       className={classes}
     >
       <DropdownMenu>
