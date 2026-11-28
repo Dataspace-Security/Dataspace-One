@@ -837,14 +837,17 @@ function ShownBand({
     <InfoTooltip key={k} text={hint}>
       <div
         tabIndex={0}
-        className="flex items-center gap-3.5 bg-card px-[22px] py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex items-center gap-3 bg-card px-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-3.5 sm:px-[22px]"
       >
         <IconTile tone={tone}>{icon}</IconTile>
         <div className="flex min-w-0 flex-col gap-1">
           <div className="text-[22px] leading-[1.1] font-[650] tracking-[-0.025em] text-foreground tabular-nums">
             {value.toLocaleString()}
           </div>
-          <div className="truncate text-[12.5px] text-foreground-secondary">{label}</div>
+          {/* Wraps rather than cutting off: the label is the figure's meaning. */}
+          <div className="text-[12.5px] leading-[1.35] text-pretty text-foreground-secondary">
+            {label}
+          </div>
         </div>
       </div>
     </InfoTooltip>
@@ -880,10 +883,10 @@ function ShownBand({
         <TriangleAlert size={18} />,
         "warn",
         warned,
-        `warned or asked · ${gaveReason} gave a reason`,
-        `Warn and justify verdicts ${scope}, and how many events carry a reason the person gave.`,
+        `warned · ${gaveReason} gave a reason`,
+        `Warn and justify (asked for a reason) verdicts ${scope}, and how many events carry a reason the person gave.`,
       )}
-      <div className="flex flex-col justify-center gap-1.5 bg-card px-[22px] py-4">
+      <div className="flex min-w-0 flex-col justify-center gap-1.5 bg-card px-4 py-4 sm:px-[22px]">
         <div className="text-[12.5px] text-foreground-secondary">
           by channel · {scope}
         </div>
@@ -906,7 +909,7 @@ function ShownBand({
                 />
               ))}
             </div>
-            <div className="truncate text-xs text-muted-foreground">
+            <div className="text-xs leading-[1.35] text-muted-foreground">
               {channels
                 .slice(0, 3)
                 .map(([c, n]) => `${channelLabel(c)} ${n}`)
