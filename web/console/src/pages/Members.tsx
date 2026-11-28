@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { waitingForApproval } from "../lib/api-p8-security";
 import { Link, useSearchParams } from "react-router-dom";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import {
@@ -277,8 +278,11 @@ export function Members({
 
   const changeRole = (row: MemberRow, role: string) =>
     run(row, "success", async () => {
-      await api.changeRole(row.id, role);
-      return `${row.email} is now ${ROLE_LABEL[role] ?? role}. Takes effect at their next request.`;
+      const r = await api.changeRole(row.id, role);
+      return (
+        waitingForApproval(r) ??
+        `${row.email} is now ${ROLE_LABEL[role] ?? role}. Takes effect at their next request.`
+      );
     });
 
   const resend = (row: MemberRow) =>
@@ -1160,6 +1164,11 @@ function InviteSheet({
     setError(undefined);
     try {
       const r = await api.createInvitations(emails, role);
+      const waiting = waitingForApproval(r);
+      if (waiting) {
+        onSent(waiting, "warning");
+        return;
+      }
       const n = r.invitations.length;
       const parts = [
         n > 0
