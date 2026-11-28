@@ -232,3 +232,20 @@ func TestRemotePermissionsAreOwnerOnlyAndNeverElevated(t *testing.T) {
 		t.Errorf("help-desk custom role = %v", helpdesk.Slice())
 	}
 }
+
+// N7: which permissions make a custom role an Owner/Admin grant.
+func TestAdminLevelPermissions(t *testing.T) {
+	for _, p := range []rbac.Permission{rbac.RBACManage, rbac.BillingChange, rbac.ApprovalConfigure, rbac.PolicyPublish, rbac.EnforcementKillSw, rbac.RetentionChange, rbac.SCIMManage, rbac.BreakglassRevoke} {
+		if !rbac.AdminLevel(p) {
+			t.Errorf("%s is not admin-level", p)
+		}
+	}
+	for _, p := range []rbac.Permission{rbac.IncidentTriage, rbac.ApprovalDecide, rbac.ExportRead, rbac.BreakglassView, rbac.BreakglassRequest, rbac.PeopleIdentify, rbac.RemoteShell, rbac.ScriptRun, rbac.FIMView} {
+		if rbac.AdminLevel(p) {
+			t.Errorf("%s is admin-level", p)
+		}
+	}
+	if got := rbac.AdminLevelIn([]string{"export.read", "rbac.manage", "incident.triage", "billing.change"}); len(got) != 2 || got[0] != "rbac.manage" || got[1] != "billing.change" {
+		t.Errorf("rbac.AdminLevelIn = %v", got)
+	}
+}

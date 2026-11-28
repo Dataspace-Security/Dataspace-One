@@ -164,6 +164,20 @@ func (s *Server) applyGroupExt(r *http.Request, p tenancy.Principal, ext scimGro
 					return errors.New("rbacRole grants a role that includes " + perm + ", which this key does not hold")
 				}
 			}
+			// A custom role with admin-level permissions makes the group's
+			// members Owner/Admin-equivalent. While that needs a second
+			// person, a push cannot hand it out: it is refused, and the role
+			// is given in the console, where it waits for approval (N7).
+			if elevating := rbac.AdminLevelIn(role.Permissions); len(elevating) > 0 {
+				held, err := s.adminGrantHeld(r.Context(), p.TenantID)
+				if err != nil {
+					return err
+				}
+				if held {
+					return errors.New("rbacRole grants a role that includes " + strings.Join(elevating, ", ") +
+						", which makes members Owner- or Admin-equivalent; while that needs a second person, give it in the console")
+				}
+			}
 		}
 		ch.SetRBACRole, ch.RBACRole = true, name
 	}

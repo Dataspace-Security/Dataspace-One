@@ -210,6 +210,10 @@ var replayRoutes = map[string]replayRoute{
 	"oidc.default_role":      {http.MethodPut, "/api/v1/auth/oidc/default-role", func(s *Server) http.HandlerFunc { return s.handleApplyOIDCDefaultRole }},
 	"saml.roles":             {http.MethodPut, "/api/v1/auth/saml/roles", func(s *Server) http.HandlerFunc { return s.handleApplySAMLRoles }},
 	"scim.group_role":        {http.MethodPut, "/scim/v2/Groups/{id}/role", func(s *Server) http.HandlerFunc { return s.handleApplySCIMGroupRole }},
+	// N7: a custom role with admin-level permissions, given to someone below
+	// Admin, directly or by adding the permissions to a role they hold.
+	"rbac.user_roles":  {http.MethodPut, "/api/v1/rbac/users/{id}/roles", func(s *Server) http.HandlerFunc { return s.handleSetUserRBACRoles }},
+	"rbac.role_update": {http.MethodPut, "/api/v1/rbac/roles/{name}", func(s *Server) http.HandlerFunc { return s.handleUpdateRBACRole }},
 }
 
 // replayParams is a gated request, stored to be replayed.
