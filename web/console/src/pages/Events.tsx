@@ -75,6 +75,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -1285,8 +1286,56 @@ function NotSensitive({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
+  // The detector this report names: the one picked here, or the only one.
+  // With several, a reload knows only that a report exists, not which.
+  const [picked, setPicked] = useState<string | undefined>();
   const detectors = Object.entries(event.matches ?? {}).sort(([, a], [, b]) => b.count - a.count);
-  const top = detectors[0]?.[0] ?? "";
+  const only = detectors.length === 1 ? detectors[0]![0] : undefined;
+  const named = picked ?? only;
+  const send = async (detector?: string) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      if (reported) await p2Api.withdrawNotSensitive(event.id);
+      else await p2Api.reportNotSensitive(event.id, detector ?? "");
+      setPicked(reported ? undefined : detector);
+      onReported(!reported);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not record that");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const label = reported
+    ? named
+      ? `Reported: ${detectorShort(named)} not sensitive`
+      : "Reported: not sensitive"
+    : "Not sensitive?";
+  // Several detectors matched: ask which one misfired, so Tuning blames the
+  // right one (it used to report the top one silently).
+  if (!reported && detectors.length > 1)
+    return (
+      <span className="inline-flex flex-col">
+        <DropdownMenu>
+          <InfoTooltip text="Choose which detector matched data that is not sensitive, so that detector can be tuned.">
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" size="sm" className="text-link" disabled={busy}>
+                {label}
+              </Button>
+            </DropdownMenuTrigger>
+          </InfoTooltip>
+          <DropdownMenuContent align="start" collisionPadding={8}>
+            <DropdownMenuLabel>Which match is not sensitive?</DropdownMenuLabel>
+            {detectors.map(([d, m]) => (
+              <DropdownMenuItem key={d} onSelect={() => void send(d)}>
+                {detectorShort(d)} ×{m.count}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {error ? <span className="text-xs text-destructive">{error}</span> : null}
+      </span>
+    );
   return (
     <InfoTooltip
       text={
@@ -1303,21 +1352,9 @@ function NotSensitive({
           className="text-link"
           aria-pressed={reported}
           disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            setError(undefined);
-            try {
-              if (reported) await p2Api.withdrawNotSensitive(event.id);
-              else await p2Api.reportNotSensitive(event.id, top);
-              onReported(!reported);
-            } catch (err) {
-              setError(err instanceof Error ? err.message : "Could not record that");
-            } finally {
-              setBusy(false);
-            }
-          }}
+          onClick={() => void send(only)}
         >
-          {reported ? `Reported: ${detectorShort(top)} not sensitive` : "Not sensitive?"}
+          {label}
         </Button>
         {error ? <span className="text-xs text-destructive">{error}</span> : null}
       </span>
@@ -1658,7 +1695,7 @@ function Toolbar({
           <Input
             type="search"
             value={pathDraft}
-            placeholder="Filter by file, person or device…"
+            placeholder="Filter by file path, or pick a person or device…"
             className="h-[34px] pl-8"
             onChange={(e) => onPathChange(e.target.value)}
           />
