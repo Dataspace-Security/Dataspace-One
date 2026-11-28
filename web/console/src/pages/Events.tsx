@@ -92,6 +92,11 @@ function windowFromRange(range: string | null): number | undefined {
   return range ? RANGE_HOURS[range] : undefined;
 }
 
+/** Now, to the minute: the window's anchor (see Events). */
+function minuteNow(): number {
+  return Math.floor(Date.now() / 60_000) * 60_000;
+}
+
 export function Events({
   session,
   onUnauthenticated,
@@ -128,19 +133,37 @@ export function Events({
     return () => clearTimeout(t);
   }, [pathDraft]);
 
-  // Anchored to the minute, not the millisecond. Computed from a raw
-  // Date.now() this changed on every render, which changed the query key,
-  // which refetched, which re-rendered: the page sat in a request loop for as
-  // long as it was open. A window that slides once a minute is what an analyst
-  // expects anyway, and the 20-second poll keeps the rows themselves fresh.
-  const minute = Math.floor(Date.now() / 60_000) * 60_000;
+  // The window's lower bound is anchored once -- to the minute the page
+  // opened, or the user last changed the window or a filter or pressed
+  // Refresh -- and then held. Computed from a raw Date.now() it changed on
+  // every render (a request loop); recomputed per minute it still changed
+  // the query key whenever the clock rolled over, and a key change discards
+  // the pages the analyst had loaded (35 rows dropped back to 10 and Load
+  // more vanished). The 20-second poll keeps the newest rows fresh anyway:
+  // the window has no upper bound.
+  const scopeKey = JSON.stringify({ filters, windowHours, pageSize });
+  const [anchor, setAnchor] = useState(() => ({
+    scope: scopeKey,
+    at: minuteNow(),
+    rev: 0,
+  }));
+  if (anchor.scope !== scopeKey) {
+    // Adjusting state while rendering: React re-renders at once with the new
+    // anchor, so the changed scope fetches once, not twice.
+    setAnchor((a) => ({ scope: scopeKey, at: minuteNow(), rev: a.rev }));
+  }
   const since =
     windowHours > 0
-      ? new Date(minute - windowHours * 3600_000).toISOString()
+      ? new Date(anchor.at - windowHours * 3600_000).toISOString()
       : undefined;
 
   const query: EventQuery = { ...filters, since, limit: pageSize };
-  const key = JSON.stringify(query);
+  // `rev` makes Refresh a new query even within the same minute.
+  const key = `${JSON.stringify(query)}#${anchor.rev}`;
+  /** Refresh: re-anchor the window to now and start again from the newest
+   *  page (the pages loaded under the old anchor are dropped with it). */
+  const refresh = () =>
+    setAnchor((a) => ({ scope: a.scope, at: minuteNow(), rev: a.rev + 1 }));
 
   const events = useAsync(() => api.events(query), [key], {
     // Polling is paused once the analyst has paged: a refresh that silently
@@ -203,12 +226,12 @@ export function Events({
         </>
       }
       actions={
-        <InfoTooltip text="Load the newest events now. The list also refreshes every 20 seconds until you load more.">
+        <InfoTooltip text="Load the newest events now and start the list again from the top. The list also refreshes every 20 seconds until you load more.">
           <Button
             type="button"
             variant="outline"
             intent="refresh"
-            onClick={events.reload}
+            onClick={refresh}
           >
             <RefreshCw aria-hidden="true" />
             Refresh
