@@ -179,6 +179,13 @@ func fleetReason(raw string) (string, bool) {
 // handleSetDeviceGroup moves a device between device groups: which bundle
 // it runs when a group has its own, and which group-scoped settings apply.
 // Admin-only, like creating a group; a reason is required and audited.
+//
+// Bundles are per group, so a move can put a device under a weaker bundle
+// -- relaxing its enforcement as surely as lowering a policy's stage or
+// switching a policy off. It asks for the same step-up those do (gaps
+// security M3). No change-approval setting covers it: bundle.publish gates
+// publishing, and the bundle a device moves onto has already been through
+// that gate.
 func (s *Server) handleSetDeviceGroup(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.adminOr403(w, r)
 	if !ok {
@@ -196,6 +203,9 @@ func (s *Server) handleSetDeviceGroup(w http.ResponseWriter, r *http.Request) {
 	reason, ok := fleetReason(req.Reason)
 	if !ok {
 		writeError(w, r, http.StatusBadRequest, "a reason of 4 to 500 characters is required; it goes in the audit log")
+		return
+	}
+	if !s.requireStepUp(w, r, p, "device.change_group") {
 		return
 	}
 	ch, err := s.db.SetDeviceGroup(r.Context(), p.TenantID, deviceID, req.GroupID)
