@@ -1140,7 +1140,7 @@ export function Devices({
                       aria-selected={selectedId === device.ID}
                       className={
                         cardRows
-                          ? "cursor-pointer !grid-cols-[minmax(0,1fr)_auto] items-start"
+                          ? "cursor-pointer !grid-cols-[minmax(0,1fr)_auto] items-start [&>td.row-actions]:![grid-column:2] [&>td.row-actions]:!row-start-1 [&>td.row-actions]:!w-auto [&>td]:!px-0 [&>td]:!py-0"
                           : undefined
                       }
                       onClick={

@@ -859,6 +859,8 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                             "shadow-[inset_3px_0_0_var(--tone-danger-dot)]",
                         )}
                         data-label=""
+                        // Its own short line on a phone card, not half of it.
+                        data-wide
                       >
                         <Checkbox
                           aria-label={`Select ${r.title}`}
@@ -876,6 +878,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                     ) : null}
                     <td
                       data-label="Package"
+                      data-wide
                       // Known-exploited rows carry a 3 px red edge (patches.md §4.2).
                       className={cn(
                         r.kev.length > 0 &&

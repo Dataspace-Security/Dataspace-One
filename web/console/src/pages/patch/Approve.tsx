@@ -234,7 +234,11 @@ function PackageRows({
                   {p.kb ? ` · ${p.kb}` : ""}
                 </div>
               </td>
-              <td data-label="Vendor signature">
+              <td
+                data-label="Vendor signature"
+                data-wide
+                className="[&_[data-slot=status-chip]]:max-w-full [&_[data-slot=status-chip]]:overflow-hidden"
+              >
                 <ToneBadge
                   tone={vendorSignatureTone(p.vendor_signature.status)}
                 >
