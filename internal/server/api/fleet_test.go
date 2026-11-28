@@ -574,3 +574,68 @@ func TestScriptRunByRingResolvesLiveDevicesAndKeepsTheTiers(t *testing.T) {
 		t.Fatalf("high-tier by ring = %d %s", rec.Code, rec.Body)
 	}
 }
+
+// gaps security L6: a high-tier run by ring is approved for the devices the
+// ring held when it was asked for, but rings are resolved again when it
+// starts. If the ring has grown, the run is refused, nothing is sent, and
+// the approver is told to have it asked for again.
+func TestAnApprovedRunByRingIsRefusedWhenTheRingHasGrown(t *testing.T) {
+	az := newAuthzFixture(t)
+	scriptsOn(az)
+	first := az.firstDevice(t)
+	az.execIn(t, az.tenantA.ID, `update devices set rollout_ring = 3, ring_pinned = true where id = $1`, first)
+	high, code := createScript(t, az, map[string]any{
+		"name": "Clear the old installer cache", "shell": "powershell", "tier": "high",
+		"body": "Remove-Item -Recurse -Force C:\\ProgramData\\OldInstallers",
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create high = %d", code)
+	}
+	ask := func() string {
+		rec := az.sendJSON(t, http.MethodPost, "/api/v1/scripts/"+scriptID(t, high)+"/runs", "token-a-owner",
+			map[string]any{"rings": []int{3}, "reason": "the old installers fill the system drive"})
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("high-tier by ring = %d %s", rec.Code, rec.Body)
+		}
+		return approvalID(t, rec, rec.Body.Bytes())
+	}
+	id := ask()
+
+	// A second device joins ring 3 before anyone approves.
+	ctx := context.Background()
+	second, err := az.env.DB.EnrollDevice(ctx, store.Device{
+		TenantID: az.tenantA.ID, MachineID: "RING3-NEW", Hostname: "ring3-new", OS: "windows",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := az.env.DB.Heartbeat(ctx, az.tenantA.ID, second.ID, time.Now(), 1, store.DeviceHealth{}); err != nil {
+		t.Fatal(err)
+	}
+	az.execIn(t, az.tenantA.ID, `update devices set rollout_ring = 3, ring_pinned = true where id = $1`, second.ID)
+
+	rec := az.sendJSON(t, http.MethodPost, changeBackend+"/"+id+"/approve", "token-a", map[string]any{"note": "checked"})
+	if rec.Code == http.StatusOK {
+		t.Fatalf("an approval for 1 device started a run on 2: %s", rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), "more than the 1 it was approved for") {
+		t.Errorf("refusal does not say why: %d %s", rec.Code, rec.Body)
+	}
+	for _, dev := range []uuid.UUID{first, second.ID} {
+		if cmds, _ := az.env.DB.PendingCommands(ctx, az.tenantA.ID, dev, time.Time{}); len(cmds) != 0 {
+			t.Errorf("device %s was sent %d commands", dev, len(cmds))
+		}
+	}
+	if n := len(az.auditActions(t, az.tenantA.ID, "script.run")); n != 0 {
+		t.Errorf("script.run audited %d times, want none", n)
+	}
+
+	// Asked for again, the approval covers both, and the run starts.
+	id = ask()
+	approve(t, az.fixture, id, "token-a")
+	for _, dev := range []uuid.UUID{first, second.ID} {
+		if cmds, _ := az.env.DB.PendingCommands(ctx, az.tenantA.ID, dev, time.Time{}); len(cmds) != 1 {
+			t.Errorf("device %s has %d commands after the new approval, want 1", dev, len(cmds))
+		}
+	}
+}
