@@ -281,6 +281,13 @@ type DirectoryGroup struct {
 	ID      uuid.UUID `json:"id"`
 	Name    string    `json:"name"`
 	Members int       `json:"members"`
+	// Unmatched counts the members no device has reported as its signed-in
+	// user under a form policy.IdentityMatches ties to their address (the
+	// address itself, DOMAIN\name or a bare login equal to its prefix). A
+	// rule scoped to the group cannot be enforced for them on any device
+	// seen so far, and the policy editor says so rather than fail open in
+	// silence.
+	Unmatched int `json:"unmatched"`
 }
 
 // ListDirectoryGroups lists the tenant's live directory groups with how many
@@ -292,7 +299,14 @@ func (db *DB) ListDirectoryGroups(ctx context.Context, tenantID uuid.UUID) ([]Di
 			select g.id, g.display_name,
 			       (select count(*) from scim_group_members m
 			        join users u on u.id = m.user_id and u.tenant_id = m.tenant_id
-			        where m.group_id = g.id and m.tenant_id = g.tenant_id and u.removed_at is null)::integer
+			        where m.group_id = g.id and m.tenant_id = g.tenant_id and u.removed_at is null)::integer,
+			       (select count(*) from scim_group_members m
+			        join users u on u.id = m.user_id and u.tenant_id = m.tenant_id
+			        where m.group_id = g.id and m.tenant_id = g.tenant_id and u.removed_at is null
+			          and not exists (
+			              select 1 from device_facts f
+			              where f.tenant_id = g.tenant_id and f.primary_user <> ''
+			                and `+identityMatchSQL("u.email", "f.primary_user")+`))::integer
 			from scim_groups g
 			where g.removed_at is null
 			order by lower(g.display_name)`)
@@ -302,7 +316,7 @@ func (db *DB) ListDirectoryGroups(ctx context.Context, tenantID uuid.UUID) ([]Di
 		defer rows.Close()
 		for rows.Next() {
 			var g DirectoryGroup
-			if err := rows.Scan(&g.ID, &g.Name, &g.Members); err != nil {
+			if err := rows.Scan(&g.ID, &g.Name, &g.Members, &g.Unmatched); err != nil {
 				return err
 			}
 			out = append(out, g)
@@ -310,6 +324,18 @@ func (db *DB) ListDirectoryGroups(ctx context.Context, tenantID uuid.UUID) ([]Di
 		return rows.Err()
 	})
 	return out, err
+}
+
+// identityMatchSQL is policy.IdentityMatches for an address (email) against
+// an endpoint-reported user, in SQL: equal as written, or -- unless the
+// reported user is itself an address (no "\", has "@") -- its sign-in name
+// (after the last "\", or the whole bare login) equals the address's prefix.
+// TestADirectoryGroupScopesAPolicyAndExpandsAtPublish (api) checks the two
+// agree.
+func identityMatchSQL(email, reported string) string {
+	return `(lower(` + reported + `) = lower(` + email + `)
+		or ((position('\' in ` + reported + `) > 0 or position('@' in ` + reported + `) = 0)
+		    and lower(regexp_replace(` + reported + `, '^.*\\', '')) = lower(split_part(` + email + `, '@', 1))))`
 }
 
 // DirectoryGroupMembers maps each named directory group id to its active

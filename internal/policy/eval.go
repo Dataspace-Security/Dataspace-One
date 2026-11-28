@@ -508,7 +508,9 @@ func (s *Subject) empty() bool {
 }
 
 func (s Subject) matches(in Input) bool {
-	if containsFold(s.Users, in.User) {
+	// The forms an endpoint reports (DOMAIN\name, a bare login,
+	// name@domain) against addresses: see IdentityMatches.
+	if usersMatch(s.Users, in.User) {
 		return true
 	}
 	for _, g := range in.Groups {

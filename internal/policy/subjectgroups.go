@@ -6,8 +6,11 @@ package policy
 // groups, so subject.groups cannot be evaluated where the rule runs. Like a
 // device group (ExpandDeviceGroups) or a destination group, it is a server-side
 // reference: the bundle compiler and the simulator replace each group id with
-// the email addresses of the group's current members -- the user an endpoint
-// reports, which subject.users matches -- and clear the reference. Membership
+// the email addresses of the group's current members, and clears the
+// reference. subject.users matches an address against the forms an endpoint
+// actually reports -- DOMAIN\name, a bare login, name@domain -- by sign-in
+// name (IdentityMatches); the console counts the members no device has
+// reported under a matching form (store.DirectoryGroup.Unmatched). Membership
 // is read at compile time, so a person who joins the group is covered from the
 // next publish. A group that was removed or is empty contributes nobody, so a
 // subject that named only it matches no one: the same fail-open stance a
