@@ -73,7 +73,8 @@ func (s *Server) auditChange(r *http.Request, p tenancy.Principal, action, targe
 		Action: action, TargetType: targetType, TargetID: target, Detail: body,
 		Before: marshal(before), After: marshal(after),
 	}); err != nil {
-		s.log.Warn("could not write audit entry", "action", action, "err", err)
+		s.log.Error("audit entry lost: the change was made but its audit row was not written",
+			"action", action, "tenant", p.TenantID, "request_id", RequestIDFrom(r.Context()), "err", err)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -134,12 +135,40 @@ func canonicalJSON(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, errors.New("audit detail contains trailing content")
 	}
 
+	// A NUL inside a string marshals to \u0000, which the column's jsonb
+	// check refuses; an audit row must never be refusable by what a client
+	// typed, so it is stored as U+FFFD. (Invalid UTF-8 already decodes to
+	// U+FFFD.) No stored row can hold \u0000, so verification, which runs
+	// stored details back through here, is unaffected.
+	v = stripJSONNul(v)
+
 	// encoding/json sorts map keys, which is the property being relied on here.
 	out, err := json.Marshal(v)
 	if err != nil {
 		return nil, fmt.Errorf("canonicalise audit detail: %w", err)
 	}
 	return out, nil
+}
+
+// stripJSONNul replaces NUL characters in every string and key of a decoded
+// JSON value.
+func stripJSONNul(v any) any {
+	switch t := v.(type) {
+	case string:
+		return strings.ReplaceAll(t, "\x00", "\uFFFD")
+	case []any:
+		for i := range t {
+			t[i] = stripJSONNul(t[i])
+		}
+		return t
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, val := range t {
+			out[strings.ReplaceAll(k, "\x00", "\uFFFD")] = stripJSONNul(val)
+		}
+		return out
+	}
+	return v
 }
 
 // auditRowHash computes a row's hash over its predecessor and its own fields.
@@ -334,10 +363,19 @@ func enrichAudit(ctx context.Context, e *AuditEntry) error {
 			e.UserAgent = ac.UserAgent
 		}
 	}
-	// A user agent is a header the client chose; keep the column bounded.
-	if len(e.UserAgent) > 512 {
-		e.UserAgent = e.UserAgent[:512]
-	}
+	// The user agent and the forwarded address are headers the client
+	// chose, and the target can come from a URL path: any of them can hold
+	// bytes that are not UTF-8, or a NUL, which PostgreSQL's text type
+	// refuses -- and a refused insert would lose the row for a change that
+	// was already made. Make every text field storable, and keep the
+	// header-derived ones bounded, cut on a character boundary.
+	e.ActorEmail = auditText(e.ActorEmail, 0)
+	e.Action = auditText(e.Action, 0)
+	e.TargetType = auditText(e.TargetType, 0)
+	e.TargetID = auditText(e.TargetID, 0)
+	e.ActorRole = auditText(e.ActorRole, 0)
+	e.IP = auditText(e.IP, maxAuditIP)
+	e.UserAgent = auditText(e.UserAgent, maxAuditUserAgent)
 	if e.Result == "" {
 		e.Result = AuditResultFor(e.Action)
 	}
@@ -361,6 +399,28 @@ func enrichAudit(ctx context.Context, e *AuditEntry) error {
 		*b = c
 	}
 	return nil
+}
+
+// Bounds, in bytes, on the header-derived audit fields.
+const (
+	maxAuditUserAgent = 512
+	maxAuditIP        = 128
+)
+
+// auditText makes s storable in a PostgreSQL text column: invalid UTF-8
+// becomes U+FFFD, a NUL becomes U+FFFD, and when max > 0 the result is cut
+// to at most max bytes without splitting a character.
+func auditText(s string, max int) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	s = strings.ReplaceAll(s, "\x00", "\uFFFD")
+	if max > 0 && len(s) > max {
+		cut := max
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = s[:cut]
+	}
+	return s
 }
 
 // AuditResultFor derives an entry's result from its action name, for writers

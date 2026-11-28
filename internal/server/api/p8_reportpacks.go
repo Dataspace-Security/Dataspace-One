@@ -171,7 +171,11 @@ func (s *Server) handleRedeemReportPackLink(w http.ResponseWriter, r *http.Reque
 		TenantID: tenantID, Action: "report_pack.link_download", TargetType: "report_pack",
 		TargetID: pack.ID.String(), Detail: detail, IP: clientIP(r), UserAgent: r.UserAgent(),
 	}); err != nil {
-		s.log.Warn("report pack link audit failed", "err", err)
+		// The download is the audited act: with no record of it, the file
+		// is not served.
+		s.log.Error("report pack link audit failed; not serving the file", "err", err)
+		http.Error(w, "Something went wrong. Try again later.", http.StatusInternalServerError)
+		return
 	}
 	w.Header().Set("Content-Type", reportpack.PackContentType(pack.Format))
 	w.Header().Set("Content-Disposition", `attachment; filename="`+reportpack.PackFilename(pack)+`"`)
