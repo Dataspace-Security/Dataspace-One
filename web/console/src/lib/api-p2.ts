@@ -60,6 +60,8 @@ export interface EventCounts {
   events: number;
   /** block and quarantine verdicts, enforced or not. */
   blocked: number;
+  /** how many of `blocked` a device actually stopped. */
+  blocked_enforced: number;
   /** warn and justify verdicts. */
   warned: number;
   /** events carrying a reason the person gave. */

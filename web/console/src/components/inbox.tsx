@@ -1,3 +1,4 @@
+import { AnalystFeedbackCard } from "./AnalystFeedback";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -747,6 +748,8 @@ export function TuningView({
           </ol>
         )}
       </Card>
+
+      <AnalystFeedbackCard days={days} />
 
       <div className="grid-2" style={{ marginTop: 14 }}>
         <Card className="card">
