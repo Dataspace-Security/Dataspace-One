@@ -549,7 +549,12 @@ describe("seen in the fleet", () => {
     };
     expect(seenStatus(row)).toBe("not_allowed");
     expect(seenStatus({ ...row, serial: "" })).toBe("no_serial");
-    expect(seenStatus({ ...row, allowed_rule_id: "p" })).toBe("allowed");
+    expect(seenStatus({ ...row, allowed_rule_id: "p" })).toBe(
+      "allowed_pending",
+    );
+    expect(
+      seenStatus({ ...row, allowed_rule_id: "p", allowed_enforcing: true }),
+    ).toBe("allowed");
     expect(seenModel(row)).toBe("USB 0781:5583");
     expect(seenModel({ ...row, vid: undefined })).toBe("USB device");
     expect(seenOutcome(row)).toEqual({

@@ -45,12 +45,31 @@ import {
 
 const STATUS: Record<
   SeenStatus,
-  { label: string; tone: "danger" | "success" | "warning" }
+  { label: string; tone: "danger" | "success" | "warning"; hint?: string }
 > = {
   not_allowed: { label: "Not allowed", tone: "danger" },
   allowed: { label: "Allowed", tone: "success" },
+  allowed_pending: {
+    label: "Allowed, not enforcing",
+    tone: "warning",
+    hint: "Its allow rule is in Simulate or Notify, so the rules below it still apply to this device until the rule is moved to Enforce.",
+  },
   no_serial: { label: "No serial", tone: "warning" },
 };
+
+function StatusBadge({ status }: { status: SeenStatus }) {
+  const st = STATUS[status];
+  const chip = <StatusChip tone={st.tone}>{st.label}</StatusChip>;
+  return st.hint ? (
+    <InfoTooltip text={st.hint}>
+      <span tabIndex={0} className="inline-flex">
+        {chip}
+      </span>
+    </InfoTooltip>
+  ) : (
+    chip
+  );
+}
 
 const NO_SERIAL_HINT =
   "This device reports no serial number, so it can only be allowed by vendor and model, which also allows every identical drive.";
@@ -116,7 +135,7 @@ export function SeenInFleet({
 
   const action = (d: RemovableSeenRow, full?: boolean) => {
     const st = seenStatus(d);
-    if (st === "allowed" && d.allowed_rule_id) {
+    if ((st === "allowed" || st === "allowed_pending") && d.allowed_rule_id) {
       const id = d.allowed_rule_id;
       return (
         <InfoTooltip
@@ -216,6 +235,11 @@ export function SeenInFleet({
               },
               { value: "allowed", label: "Allowed", count: count("allowed") },
               {
+                value: "allowed_pending",
+                label: "Allowed, not enforcing",
+                count: count("allowed_pending"),
+              },
+              {
                 value: "no_serial",
                 label: "No serial",
                 count: count("no_serial"),
@@ -307,7 +331,6 @@ export function SeenInFleet({
           {/* Phones: one card per device (RESPONSIVE §4). */}
           <ul className="m-0 list-none divide-y divide-border/60 p-0 md:hidden">
             {slice.map((d) => {
-              const st = STATUS[seenStatus(d)];
               return (
                 <li
                   key={`${d.device_id}-${d.vid}-${d.pid}-${d.serial}`}
@@ -317,7 +340,7 @@ export function SeenInFleet({
                     <span className="min-w-0 flex-1 font-semibold text-foreground">
                       {seenModel(d)}
                     </span>
-                    <StatusChip tone={st.tone}>{st.label}</StatusChip>
+                    <StatusBadge status={seenStatus(d)} />
                   </div>
                   <div className="flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-foreground-secondary">
                     {host(d)}
@@ -360,7 +383,6 @@ export function SeenInFleet({
               </thead>
               <tbody>
                 {slice.map((d) => {
-                  const st = STATUS[seenStatus(d)];
                   return (
                     <tr
                       key={`${d.device_id}-${d.vid}-${d.pid}-${d.serial}`}
@@ -405,7 +427,7 @@ export function SeenInFleet({
                       </td>
                       <td className={TD}>{last7(d)}</td>
                       <td className={TD}>
-                        <StatusChip tone={st.tone}>{st.label}</StatusChip>
+                        <StatusBadge status={seenStatus(d)} />
                       </td>
                       <td className={`${TD} text-right whitespace-nowrap`}>
                         {action(d)}

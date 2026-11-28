@@ -829,12 +829,17 @@ export interface SeenDevice {
   would_block_7d: number;
   copies_7d: number;
   allowed_rule_id?: string;
+  allowed_enforcing?: boolean;
 }
 
-export type SeenStatus = "allowed" | "no_serial" | "not_allowed";
+export type SeenStatus =
+  "allowed" | "allowed_pending" | "no_serial" | "not_allowed";
 
+/** Allowed only while the allow rule enforces: in Simulate or Notify it
+ *  lists the device without taking it away from the rules below it. */
 export function seenStatus(d: SeenDevice): SeenStatus {
-  if (d.allowed_rule_id) return "allowed";
+  if (d.allowed_rule_id)
+    return d.allowed_enforcing ? "allowed" : "allowed_pending";
   return d.serial ? "not_allowed" : "no_serial";
 }
 

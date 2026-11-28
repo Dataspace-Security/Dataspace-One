@@ -347,6 +347,12 @@ func TestRemovableMediaSeenPerDeviceAndSerial(t *testing.T) {
 		t.Fatalf("allow rule = %d %s", rec.Code, rec.Body)
 	}
 	ruleID := decode(t, rec.Body)["ID"].(string)
+	// In Simulate the allow lists the stick without exempting it yet.
+	if rec := f.postJSON(t, "/api/v1/policies/"+ruleID+"/stage", "token-a", map[string]any{
+		"stage": "simulate", "note": "try it first",
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("stage simulate = %d %s", rec.Code, rec.Body)
+	}
 
 	read := func(token string) []map[string]any {
 		rec := f.do(t, http.MethodGet, "/api/v1/device-control/seen?days=30", token)
@@ -373,8 +379,19 @@ func TestRemovableMediaSeenPerDeviceAndSerial(t *testing.T) {
 	}
 	if serialRow == nil || serialRow["events"] != float64(3) || serialRow["would_block_7d"] != float64(2) ||
 		serialRow["copies_7d"] != float64(2) || serialRow["top_label"] != "aadhaar" ||
-		serialRow["user_ref"] != "ACME\\ravi.k" || serialRow["allowed_rule_id"] != ruleID {
+		serialRow["user_ref"] != "ACME\\ravi.k" || serialRow["allowed_rule_id"] != ruleID ||
+		serialRow["allowed_enforcing"] != nil {
 		t.Fatalf("serial row = %v", serialRow)
+	}
+	if rec := f.postJSON(t, "/api/v1/policies/"+ruleID+"/stage", "token-a", map[string]any{
+		"stage": "enforce", "note": "allow it for real",
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("stage = %d %s", rec.Code, rec.Body)
+	}
+	for _, r := range read("token-a") {
+		if r["serial"] == "SER-001" && r["allowed_enforcing"] != true {
+			t.Fatalf("after Enforce, allowed_enforcing = %v", r["allowed_enforcing"])
+		}
 	}
 	if bare == nil || bare["serial"] != nil || bare["vid"] != "090c" || bare["allowed_rule_id"] != nil {
 		t.Fatalf("no-serial row = %v", bare)

@@ -102,6 +102,8 @@ export interface RemovableSeenRow {
   copies_7d: number;
   top_label?: string;
   allowed_rule_id?: string;
+  /** The allow rule is in Enforce, so it exempts the device. */
+  allowed_enforcing?: boolean;
 }
 
 /* --- Data flow ---------------------------------------------------------------- */
