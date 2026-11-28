@@ -8,8 +8,8 @@ import (
 )
 
 // The CHECKs 0152 and 0210 add as NOT VALID (so their migrations do not scan
-// events or audit_log under ACCESS EXCLUSIVE) end validated by 0224, and the
-// audit_log index 0225 builds CONCURRENTLY, outside a transaction, ends valid
+// events or audit_log under ACCESS EXCLUSIVE) end validated by 0227, and the
+// audit_log index 0228 builds CONCURRENTLY, outside a transaction, ends valid
 // and recorded.
 func TestLockFriendlyMigrationsEndValid(t *testing.T) {
 	env := storetest.Start(t)

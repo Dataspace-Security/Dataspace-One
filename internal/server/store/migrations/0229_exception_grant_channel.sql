@@ -1,4 +1,4 @@
--- 0226: the channel a single-use exception grant is for.
+-- 0229: the channel a single-use exception grant is for.
 --
 -- "Approve once" (0160) granted one use of the policy anywhere on the device,
 -- so the first operation the policy matched spent it -- a paste on the same
