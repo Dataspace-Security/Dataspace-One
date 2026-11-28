@@ -285,13 +285,20 @@ func (s *Service) probeSignIn(ctx context.Context) Component {
 			unreachable++
 		}
 	}
+	// Each issuer is a workspace's own identity provider, as SIEM
+	// destinations are their own collectors (probeSinks): one workspace
+	// whose IdP is down, or whose issuer URL is mistyped, is not a platform
+	// sign-in fault, and with few workspaces on a deployment it used to turn
+	// the public page -- and every user's banner -- to "outage". Several
+	// failing together points at the platform's own egress: degraded, never
+	// outage, since email codes still sign everyone in.
 	switch {
 	case unreachable == 0:
 		c.Note = "identity · all identity providers reachable"
-	case unreachable == len(issuers):
-		c.Status, c.Note = store.StatusOutage, "no identity provider is reachable; email codes still work"
+	case unreachable < 2:
+		c.Note = "identity · an identity provider's problems are reported to the workspace that owns it"
 	default:
-		c.Status, c.Note = store.StatusDegraded, "identity · some identity providers unreachable"
+		c.Status, c.Note = store.StatusDegraded, "identity · identity providers unreachable for several workspaces; email codes still work"
 	}
 	return c
 }
