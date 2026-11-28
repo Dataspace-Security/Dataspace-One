@@ -31,7 +31,7 @@ export function Facet({
   return (
     <label
       className={cn(
-        "relative inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium",
+        "relative inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-[13px] font-medium",
         on
           ? "border-solid border-[color-mix(in_srgb,var(--primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] text-foreground"
           : "border-dashed border-input bg-card text-foreground",

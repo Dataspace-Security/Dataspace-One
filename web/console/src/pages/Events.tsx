@@ -1614,7 +1614,7 @@ function Toolbar({
       />
       <label
         className={cn(
-          "inline-flex h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium",
+          "inline-flex h-[34px] items-center gap-1.5 rounded-md border px-2.5 text-[13px] font-medium",
           filters.actor
             ? "border-solid border-[color-mix(in_srgb,var(--primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]"
             : "border-dashed border-input bg-card",
@@ -1641,7 +1641,7 @@ function Toolbar({
           screen naming it. "2 filters active" and one result, and the only
           way to find out why is to clear everything and start again. */}
       {deviceFilterLabel(filters) ? (
-        <span className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] px-2.5 text-[13px] font-medium">
+        <span className="inline-flex h-[34px] items-center gap-1.5 rounded-md border border-[color-mix(in_srgb,var(--primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] px-2.5 text-[13px] font-medium">
           Device
           <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
           <span className="path rounded-[6px] bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] px-1.5 py-0.5 text-xs">
@@ -1664,7 +1664,7 @@ function Toolbar({
       ) : null}
 
       {filters.device_id ? (
-        <span className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] px-2.5 text-[13px] font-medium">
+        <span className="inline-flex h-[34px] items-center gap-1.5 rounded-md border border-[color-mix(in_srgb,var(--primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] px-2.5 text-[13px] font-medium">
           Device
           <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
           <span className="rounded-[6px] bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] px-1.5 py-0.5 text-xs">

@@ -872,7 +872,7 @@ function RoleCell({
       <span
         tabIndex={roleEdit.reason ? 0 : undefined}
         aria-label={`Role: ${ROLE_LABEL[row.role] ?? row.role}`}
-        className="inline-flex h-[30px] items-center gap-1.5 rounded-lg bg-muted px-2.5 text-[13px] font-medium whitespace-nowrap text-foreground"
+        className="inline-flex h-[30px] items-center gap-1.5 rounded-md bg-muted px-2.5 text-[13px] font-medium whitespace-nowrap text-foreground"
       >
         {row.role === "owner" ? (
           <Crown
@@ -892,7 +892,7 @@ function RoleCell({
   return (
     <span className="relative inline-flex">
       <select
-        className="h-[30px] appearance-none rounded-lg border border-input bg-card py-0 pr-7 pl-2.5 text-[13px] font-medium text-foreground hover:bg-muted disabled:opacity-60"
+        className="h-[30px] appearance-none rounded-md border border-input bg-card py-0 pr-7 pl-2.5 text-[13px] font-medium text-foreground hover:bg-muted disabled:opacity-60"
         aria-label="Role"
         value={row.role}
         disabled={busy}

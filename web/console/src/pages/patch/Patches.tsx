@@ -626,7 +626,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           {anyFilter ? (
             <button
               type="button"
-              className="inline-flex h-[30px] cursor-pointer items-center gap-2 rounded-lg border border-transparent bg-primary/10 px-2.5 text-[13px] font-medium text-link hover:bg-primary/15 [&_svg]:size-3.5"
+              className="inline-flex h-[30px] cursor-pointer items-center gap-2 rounded-md border border-transparent bg-primary/10 px-2.5 text-[13px] font-medium text-link hover:bg-primary/15 [&_svg]:size-3.5"
               onClick={() => {
                 setQuery("");
                 setVendors([]);
