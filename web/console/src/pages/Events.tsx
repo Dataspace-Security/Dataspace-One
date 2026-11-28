@@ -619,7 +619,7 @@ export function Events({
  *  names are not cut; the fixed layout keeps the table inside its card. */
 const COLUMN_WIDTH: Record<ColumnId, string> = {
   when: "w-[88px]",
-  channel: "w-[128px]",
+  channel: "w-[146px]",
   what: "events-object",
   where: "w-[150px]",
   found: "w-[150px] max-[1439.98px]:w-[128px]",

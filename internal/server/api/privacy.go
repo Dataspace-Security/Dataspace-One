@@ -165,6 +165,7 @@ func (s *Server) eventRows(r *http.Request, events []store.Event) ([]eventRow, e
 		// it is hidden the same way.
 		row.UnverifiedMailbox, _ = view.User(e.UnverifiedMailbox, open)
 		row.ObjectPath = view.Path(e.ObjectPath, open)
+		row.RiskFactors = truthfulFactors(e.RiskFactors, e.Enforced)
 		row.DestinationDetail = view.Path(e.DestinationDetail, open)
 		out[i] = row
 	}
