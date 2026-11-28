@@ -266,6 +266,7 @@ function Queue({
   const filters = readQueueUrl(params);
   const { status: tab, overdue: overdueOnly, tag, assignee, channel, sort } = filters;
   const floor = riskFloor(filters.risk);
+  const user = filters.user ?? "";
   const setFilters = (patch: Partial<QueueUrlState>) =>
     setParams(writeQueueUrl(params, { ...filters, ...patch }), { replace: true });
 
@@ -322,6 +323,7 @@ function Queue({
       assignee,
       selfId: session.user_id,
       channel,
+      user,
     }).filter((i) => floor === undefined || i.risk_score >= floor),
     sort,
   );
@@ -614,6 +616,20 @@ function Queue({
             {overdueOnly ? <X size={13} aria-hidden="true" /> : null}
           </button>
         </InfoTooltip>
+        {user ? (
+          // From the Overview's "People with the most risk": the incidents
+          // of the one person a row named, matched on the name as shown.
+          <button
+            type="button"
+            aria-pressed="true"
+            title="Showing this person's incidents only. Click to show everyone."
+            onClick={() => setFilters({ user: "" })}
+            className="inline-flex items-center gap-1.5 rounded-full border border-ring bg-selection px-2.5 py-1 text-xs font-medium text-selection-foreground"
+          >
+            Person: {user}
+            <X size={13} aria-hidden="true" />
+          </button>
+        ) : null}
         {anyFilter ? (
           <button
             type="button"
@@ -625,6 +641,7 @@ function Queue({
                 tag: "",
                 assignee: "",
                 channel: "",
+                user: "",
               })
             }
           >

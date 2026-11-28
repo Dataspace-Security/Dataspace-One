@@ -8,8 +8,12 @@ import {
 import { Link, useLocation } from "react-router-dom";
 import {
   Activity,
+  BookOpen,
   Check,
   ChevronsUpDown,
+  CircleHelp,
+  ExternalLink,
+  Rocket,
   Fingerprint,
   LayoutDashboard,
   Package,
@@ -36,7 +40,19 @@ import {
   type NavContext,
 } from "../lib/nav";
 import { workspaceSummary } from "../lib/workspace";
-import { filterByQuery, switcherMeta } from "../lib/workspaces";
+import { capitalize, filterByQuery, switcherMeta } from "../lib/workspaces";
+import { regionLabel } from "../lib/billing";
+import { p1Api, type Posture } from "../lib/api-p1";
+import { postureCaption } from "../lib/postureView";
+import { DOCS_URL } from "../lib/docs";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import "./shell-p1.css";
 import { WorkspaceMark } from "../pages/Workspaces";
 import { phoneTabsFor } from "../lib/responsive";
 import {
@@ -199,7 +215,7 @@ function NavBody({
       <div className="sidebar-footer">
         <PostureCard posture={posture} rail={rail} />
         <SettingsRow current={current} rail={rail} />
-        <VersionRow rail={rail} />
+        <HelpRow rail={rail} isAdmin={isAdminRole(session.role)} />
       </div>
     </nav>
   );
@@ -426,9 +442,29 @@ function useNavCounts(
  *  from the home counts -- the Overview hero's own numerator and
  *  denominator (lib/home fleetFigures) -- or "no data yet" when nothing is
  *  enrolled. */
-function usePosture() {
+function usePosture(): PostureState {
   const [home, setHome] = useState<Home | undefined>();
+  const [score, setScore] = useState<Posture | undefined>();
+  const [scoreFailed, setScoreFailed] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    // G2: the posture score, the Overview gauge's own figure.
+    p1Api
+      .posture()
+      .then((p) => {
+        if (!cancelled) setScore(p);
+      })
+      .catch(() => {
+        if (!cancelled) setScoreFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  useEffect(() => {
+    // The fallback, only when the score cannot be read: protected of the
+    // fleet, from the home counts.
+    if (!scoreFailed) return;
     let cancelled = false;
     api
       .home()
@@ -439,7 +475,8 @@ function usePosture() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [scoreFailed]);
+  if (score) return { score };
   if (!home) return undefined;
   // Live plus offline, uninstalled left out: a fleet whose devices have all
   // stopped reporting is "0 of 14 protected", not "no data yet".
@@ -451,6 +488,18 @@ function usePosture() {
     fleet,
   };
 }
+
+type PostureState =
+  | { score: Posture }
+  | { percent: number; protectedCount: number; fleet: number }
+  | undefined;
+
+const isAdminRole = (role: string) => role === "owner" || role === "admin";
+
+/** The rail tooltip's look (GLOBAL-LOOK M2): 14 px / 600 on the mockup's
+ *  navy, its shadow, 6 × 10 padding and no arrow. */
+const RAIL_TIP =
+  "rail-tip !rounded-lg !bg-[#0b1424] !px-2.5 !py-1.5 !text-sm !font-semibold !text-[#f2f6fc] shadow-[0_6px_20px_rgba(2,6,23,.25)] [&>span:last-child]:!hidden";
 
 /**
  * Which ends of a scrolling box have more content past them: "top",
@@ -585,10 +634,16 @@ function NavRow({
         {count}
       </span>
     ) : null;
+  // The rail tooltip (DESIGN-SYSTEM §5): the label at 14 px / 600 and the
+  // count as its red or amber pill, as the mockup draws it.
   const tooltipBody = (
     <span className="rail-tip-line">
       {item.label}
-      {count !== undefined && count > 0 ? ` · ${count}` : ""}
+      {count !== undefined && count > 0 ? (
+        <span className="rail-tip-count" data-tone={item.countTone ?? "neutral"}>
+          {count}
+        </span>
+      ) : null}
       {item.locked ? ` · ${item.locked}` : ""}
     </span>
   );
@@ -631,7 +686,9 @@ function NavRow({
     <li>
       <Tooltip>
         <TooltipTrigger asChild>{row}</TooltipTrigger>
-        <TooltipContent side="right">{tooltipBody}</TooltipContent>
+        <TooltipContent side="right" sideOffset={10} className={RAIL_TIP}>
+          {tooltipBody}
+        </TooltipContent>
       </Tooltip>
     </li>
   );
@@ -714,6 +771,17 @@ function WorkspaceSwitcher({
 
   const rows = filterByQuery(workspaces, q);
   const many = workspaces.length > 1;
+  // The card's second line, as the mockup draws it: the plan and the
+  // region of this workspace ("Enterprise · India"), from the workspace
+  // list; the licence line where there is no such row.
+  const here =
+    workspaces.find((w) => w.current) ??
+    (workspaces.length === 1 ? workspaces[0] : undefined);
+  const meta = here
+    ? [capitalize(here.plan), here.region ? regionLabel(here.region).name : ""]
+        .filter(Boolean)
+        .join(" · ")
+    : ws.meta;
   const currentMark = many
     ? (workspaces.find((w) => w.current) ?? workspaces[0])
     : undefined;
@@ -735,10 +803,10 @@ function WorkspaceSwitcher({
         <>
           <span className="ws-switcher-text">
             <span className="ws-switcher-name">{ws.name}</span>
-            {ws.meta ? <span className="ws-switcher-meta">{ws.meta}</span> : null}
+            {meta ? <span className="ws-switcher-meta">{meta}</span> : null}
           </span>
           <span className="ws-switcher-chevron" aria-hidden="true">
-            {many ? <ChevronsUpDown size={14} strokeWidth={2.25} /> : null}
+            <ChevronsUpDown size={14} strokeWidth={2.25} />
           </span>
         </>
       ) : null}
@@ -870,13 +938,14 @@ function SettingsRow({ current, rail }: { current: string; rail: boolean }) {
 }
 
 /**
- * The footer's version link ("What changed") and the Status link, as before
- * S1; the person's row is gone -- the avatar is in the top bar now. In the
- * 72 px rail both become centred 44 px icon items like the rows above them,
- * each with a dark tooltip on the right: the version and any unread count
- * move into the What changed tooltip, and an unread release shows as a dot.
+ * "Help & docs", the footer's last row as in the mockup: a menu with the
+ * product documentation on the website (DOCS_URL), the first-run checklist
+ * for owners and admins (the Skip tooltip on Get started promises it is
+ * here), the release notes with this build's version, and the public status
+ * page. The version and Status links lived in their own footer rows before;
+ * they moved in here, so the rail fits a 900 px window.
  */
-function VersionRow({ rail = false }: { rail?: boolean }) {
+function HelpRow({ rail, isAdmin }: { rail: boolean; isAdmin: boolean }) {
   const releases = useAsync(() => api.releases(), []);
   const seen = useAsync(() => api.releasesSeen(), []);
   // The server's marker, overridden locally once "Mark all read" succeeds
@@ -886,17 +955,7 @@ function VersionRow({ rail = false }: { rail?: boolean }) {
     if (seen.data) setLastSeen(seen.data.last_seen_release);
   }, [seen.data]);
   const [open, setOpen] = useState(false);
-  // Closing the notes hands focus back to the rail's button (useModalFocus);
-  // that programmatic focus must not pop its tooltip open over the page. The
-  // label is still the button's aria-label, and the next hover or keyboard
-  // focus shows the tooltip as usual.
-  const suppressTipUntil = useRef(0);
-  const [tipOpen, setTipOpen] = useState(false);
-  const close = useCallback(() => {
-    suppressTipUntil.current = Date.now() + 500;
-    setTipOpen(false);
-    setOpen(false);
-  }, []);
+  const close = useCallback(() => setOpen(false), []);
 
   const entries = releases.data?.releases ?? [];
   const current = releases.data?.current ?? "";
@@ -908,152 +967,139 @@ function VersionRow({ rail = false }: { rail?: boolean }) {
     setLastSeen(current);
   };
 
-  const whatChanged =
-    unread > 0
-      ? `What changed — ${unread} unread`
-      : "What changed in this release";
-  const notes =
-    open && releases.data ? (
-      <ReleaseNotes
-        releases={entries}
-        lastSeen={lastSeen ?? ""}
-        onMarkRead={markRead}
-        onClose={close}
-      />
-    ) : null;
-
-  if (rail) {
-    return (
-      <div className="sidebar-footer-row sidebar-version-row" data-rail="true">
-        <ul className="nav-group-items">
-          <li>
-            <Tooltip
-              open={tipOpen}
-              onOpenChange={(next) => {
-                if (next && Date.now() < suppressTipUntil.current) return;
-                setTipOpen(next);
-              }}
-            >
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  className="nav-item sidebar-rail-item"
-                  onClick={() => setOpen(true)}
-                  disabled={!releases.data}
-                  aria-haspopup="dialog"
-                  aria-expanded={open}
-                  aria-label={
-                    unread > 0
-                      ? `What changed, ${unread} unread`
-                      : "What changed in this release"
-                  }
-                >
-                  <Megaphone size={20} strokeWidth={2} aria-hidden="true" />
-                  {unread > 0 ? (
-                    <span
-                      className="nav-count"
-                      data-tone="neutral"
-                      data-unread="true"
-                      role="img"
-                      aria-label={`${unread} unread release notes`}
-                    />
-                  ) : null}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="right">
-                <span className="rail-tip-line">
-                  {current ? `${whatChanged} · ${current}` : whatChanged}
-                </span>
-              </TooltipContent>
-            </Tooltip>
-          </li>
-          <li>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Link
-                  className="nav-item sidebar-rail-item"
-                  to="/status"
-                  aria-label="Status"
-                >
-                  <Activity size={20} strokeWidth={2} aria-hidden="true" />
-                </Link>
-              </TooltipTrigger>
-              <TooltipContent side="right">
-                <span className="rail-tip-line">
-                  Platform status — public, no sign-in needed
-                </span>
-              </TooltipContent>
-            </Tooltip>
-          </li>
-        </ul>
-        {notes}
-      </div>
-    );
-  }
+  const trigger = (
+    <button
+      type="button"
+      className={cn("nav-item", "sidebar-help", rail && "sidebar-rail-item")}
+      data-section="settings"
+      aria-label={rail ? "Help & docs" : undefined}
+    >
+      <CircleHelp size={20} strokeWidth={2} aria-hidden="true" />
+      {!rail ? <span className="nav-label">Help &amp; docs</span> : null}
+      {unread > 0 ? (
+        <span
+          className={rail ? "nav-count" : "sidebar-unread"}
+          data-tone="neutral"
+          data-unread="true"
+          role="img"
+          aria-label={`${unread} unread release notes`}
+        />
+      ) : null}
+    </button>
+  );
 
   return (
-    <div className="sidebar-footer-row sidebar-version-row">
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            className={cn(
-              buttonVariants({ variant: "ghost", size: "sm" }),
-              "-ml-2 px-2 text-foreground",
-            )}
-            onClick={() => setOpen(true)}
-            disabled={!releases.data}
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            aria-label={
-              unread > 0
-                ? `What changed, ${unread} unread`
-                : "What changed in this release"
-            }
+    <ul className="nav-group-items">
+      <li>
+        <DropdownMenu>
+          {rail ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent side="right" sideOffset={10} className={RAIL_TIP}>
+                <span className="rail-tip-line">Help &amp; docs</span>
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+          )}
+          <DropdownMenuContent
+            side={rail ? "right" : "top"}
+            align="start"
+            className="w-72 [&_a]:text-foreground [&_a]:no-underline [&_[role=menuitem]]:whitespace-nowrap"
           >
-            {unread > 0 ? (
-              <span
-                className="sidebar-unread"
-                role="img"
-                aria-label={`${unread} unread release notes`}
-              />
+            <DropdownMenuItem asChild>
+              <a href={DOCS_URL} target="_blank" rel="noopener noreferrer">
+                <BookOpen aria-hidden="true" /> Documentation
+                <ExternalLink aria-hidden="true" className="ml-auto !size-3.5 opacity-60" />
+                <span className="sr-only"> (opens the website in a new tab)</span>
+              </a>
+            </DropdownMenuItem>
+            {isAdmin ? (
+              <DropdownMenuItem asChild>
+                <Link to="/welcome" title="The first-run checklist, even after you skipped it">
+                  <Rocket aria-hidden="true" /> Get started
+                </Link>
+              </DropdownMenuItem>
             ) : null}
-            <Badge variant="neutral" className="font-mono">
-              {current || "—"}
-            </Badge>
-          </button>
-        </TooltipTrigger>
-        <TooltipContent>{whatChanged}</TooltipContent>
-      </Tooltip>
-      <Link
-        className="sidebar-footer-link"
-        to="/status"
-        title="Platform status — public, no sign-in needed"
-      >
-        <Activity size={12} strokeWidth={2.25} aria-hidden="true" />
-        Status
-      </Link>
-      {notes}
-    </div>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => setOpen(true)}
+              disabled={!releases.data}
+              aria-label={
+                unread > 0
+                  ? `What changed, ${unread} unread`
+                  : "What changed in this release"
+              }
+            >
+              <Megaphone aria-hidden="true" /> What changed
+              <Badge variant="neutral" className="ml-auto font-mono">
+                {current || "—"}
+              </Badge>
+              {unread > 0 ? (
+                <span className="avatar-menu-unread" aria-hidden="true">
+                  {unread}
+                </span>
+              ) : null}
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link to="/status" title="Platform status — public, no sign-in needed">
+                <Activity aria-hidden="true" /> Platform status
+              </Link>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {open && releases.data ? (
+          <ReleaseNotes
+            releases={entries}
+            lastSeen={lastSeen ?? ""}
+            onMarkRead={markRead}
+            onClose={close}
+          />
+        ) : null}
+      </li>
+    </ul>
   );
 }
 
-/** The Posture card: a 40px ring, protected ÷ the enrolled fleet (usePosture). */
+/**
+ * The Posture card (index.html's footer card): the posture score out of 100
+ * in a 40 px ring, "Posture 72" and "+6 this week · 2 quick wins" (G2), the
+ * formula as its title. Without the score it falls back to protected of the
+ * enrolled fleet, as before.
+ */
 function PostureCard({
   posture,
   rail,
 }: {
-  posture:
-    | { percent: number; protectedCount: number; fleet: number }
-    | undefined;
+  posture: PostureState;
   rail: boolean;
 }) {
   const r = 16;
   const c = 2 * Math.PI * r;
-  const filled = posture ? c * (posture.percent / 100) : 0;
-  const postureText = posture
-    ? `Posture: ${posture.protectedCount} of ${posture.fleet} devices protected`
-    : "Posture: no data yet";
+  const score = posture && "score" in posture ? posture.score : undefined;
+  const fb = posture && !("score" in posture) ? posture : undefined;
+  const percent = score
+    ? score.max > 0
+      ? (score.score / score.max) * 100
+      : 0
+    : fb
+      ? fb.percent
+      : 0;
+  const filled = c * (Math.min(100, Math.max(0, percent)) / 100);
+  const big = score ? `${score.score}` : fb ? `${fb.percent}` : "–";
+  const line = score
+    ? postureCaption(score)
+    : fb
+      ? `${fb.protectedCount} of ${fb.fleet} devices protected`
+      : "no data yet";
+  const head = score ? `Posture ${score.score}` : "Posture";
+  const postureText = score
+    ? `Posture score ${score.score} out of ${score.max}: ${line}. ${score.formula}`
+    : fb
+      ? `Posture: ${fb.protectedCount} of ${fb.fleet} devices protected`
+      : "Posture: no data yet";
   return (
     <Link
       className="sidebar-posture"
@@ -1079,16 +1125,12 @@ function PostureCard({
             strokeDashoffset={c - filled}
           />
         </svg>
-        <b>{posture ? `${posture.percent}` : "–"}</b>
+        <b>{big}</b>
       </span>
       {!rail ? (
         <span className="posture-text">
-          <b>Posture</b>
-          <span>
-            {posture
-              ? `${posture.protectedCount} of ${posture.fleet} devices protected`
-              : "no data yet"}
-          </span>
+          <b>{head}</b>
+          <span>{line}</span>
         </span>
       ) : null}
     </Link>
@@ -1156,7 +1198,7 @@ function NavSheet({
           <div className="sidebar-footer">
             <PostureCard posture={posture} rail={false} />
             <SettingsRow current={current} rail={false} />
-            <VersionRow />
+            <HelpRow rail={false} isAdmin={isAdminRole(session.role)} />
             <button
               type="button"
               className={cn(

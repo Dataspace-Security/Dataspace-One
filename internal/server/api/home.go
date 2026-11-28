@@ -1,12 +1,14 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/home"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/google/uuid"
 )
 
 // handleHome is the one place "how protected is this tenant, and why not"
@@ -24,28 +26,33 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
-	ctx := r.Context()
-	now := time.Now()
-
-	devices, err := s.db.DeviceCoverageStates(ctx, tenantID, nil)
+	h, err := s.computeHome(r.Context(), tenantID, time.Now())
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	writeJSON(w, r, http.StatusOK, h)
+}
+
+// computeHome gathers the facts and runs home.Compute. Shared with the
+// posture score (overview_p1.go), whose "Devices protected" part must be the
+// very figure Home shows.
+func (s *Server) computeHome(ctx context.Context, tenantID uuid.UUID, now time.Time) (home.Home, error) {
+	devices, err := s.db.DeviceCoverageStates(ctx, tenantID, nil)
+	if err != nil {
+		return home.Home{}, err
 	}
 	stop, err := s.db.Enforcement(ctx, tenantID)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return home.Home{}, err
 	}
 	summary, err := s.db.GetSummary(ctx, tenantID, now)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return home.Home{}, err
 	}
 	heads, err := s.db.LatestBundlePerScope(ctx, tenantID)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return home.Home{}, err
 	}
 
 	// A scope is "live" when its newest bundle carries at least one enabled
@@ -86,5 +93,5 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 			Uninstalled: d.Uninstalled, Quarantined: d.Quarantined,
 		})
 	}
-	writeJSON(w, r, http.StatusOK, home.Compute(in))
+	return home.Compute(in), nil
 }

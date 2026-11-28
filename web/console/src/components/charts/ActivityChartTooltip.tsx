@@ -117,7 +117,7 @@ export function seriesColor(key: SeriesKey): string {
 }
 
 function channelIndex(key: SeriesKey): number {
-  const all: SeriesKey[] = ["browser", "email", "usb", "cloud", "ai"];
+  const all: SeriesKey[] = ["browser", "email", "usb", "cloud", "ai", "other"];
   return all.indexOf(key);
 }
 

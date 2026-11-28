@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
+  ArrowRight,
   Check,
   Eye,
   Home,
@@ -58,6 +59,7 @@ import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { StatusChip } from "@/components/ui/status-chip";
 import { cn } from "@/lib/utils";
+import { DOCS_URL } from "../lib/docs";
 
 /**
  * The first-run checklist, at /welcome.
@@ -362,11 +364,25 @@ export function Onboarding({
           </ol>
 
           <div className="ck-foot">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span className="ck-lock">
               <Lock size={14} aria-hidden="true" />
               File contents stay on each device. DSS ONE receives only what
               was found and where it was going.
             </span>
+            {/* welcome.html's footer link: the product documentation on the
+                website (DOCS_URL, the one constant the sidebar's Help & docs
+                uses too). */}
+            <a
+              className="ck-guide ml-auto inline-flex items-center gap-1 text-[13px] font-medium whitespace-nowrap"
+              href={DOCS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="The set-up guide on the DSS ONE website (opens in a new tab)"
+            >
+              Setup guide <ArrowRight size={14} aria-hidden="true" />
+            </a>
+            </div>
             <dl className="onboarding-facts ck-facts">
               <div>
                 <dt>Enforcement</dt>
