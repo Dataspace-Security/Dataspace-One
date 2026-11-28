@@ -62,7 +62,7 @@ import {
   certStatHint,
   daysUntil,
   type AgentSecurityDetail,
-} from "../lib/api-p8-security";
+} from "../lib/api-p8";
 import { CertificatesGroup, ScopedRotate, UpdateModeControl } from "./securityExtras";
 
 /**

@@ -24,8 +24,8 @@ vi.mock("../lib/api", async () => {
   };
 });
 
-vi.mock("../lib/api-p8-compliance", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api-p8-compliance")>("../lib/api-p8-compliance");
+vi.mock("../lib/api-p8", async () => {
+  const actual = await vi.importActual<typeof import("../lib/api-p8")>("../lib/api-p8");
   return {
     ...actual,
     complianceExtrasApi: {
@@ -38,7 +38,7 @@ vi.mock("../lib/api-p8-compliance", async () => {
 });
 
 import { api, type ComplianceFramework } from "../lib/api";
-import { complianceExtrasApi } from "../lib/api-p8-compliance";
+import { complianceExtrasApi } from "../lib/api-p8";
 import { Compliance } from "./Compliance";
 
 const m = vi.mocked(api);

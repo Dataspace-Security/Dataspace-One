@@ -6,7 +6,7 @@ import {
   type AgentSecurityDetail,
   type AgentUpdateMode,
   type RotateScope,
-} from "../lib/api-p8-security";
+} from "../lib/api-p8";
 import { gatedReasonProblem, isPendingChange } from "../lib/changeApprovals";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { Segmented, Switch } from "../components/ui";

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { waitingForApproval } from "../lib/api-p8-security";
+import { waitingForApproval } from "../lib/api-p8";
 import {
   Check,
   Clock4,

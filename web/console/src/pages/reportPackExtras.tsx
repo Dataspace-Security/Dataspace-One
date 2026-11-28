@@ -9,7 +9,7 @@ import {
   PACK_KEEP_CHOICES,
   reportPackExtrasApi,
   type ReportPackSettings,
-} from "../lib/api-p8-compliance";
+} from "../lib/api-p8";
 import { useAsync } from "../lib/useAsync";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";

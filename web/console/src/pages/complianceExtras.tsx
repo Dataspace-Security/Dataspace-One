@@ -18,7 +18,7 @@ import {
   type ComplianceExtras,
   type ControlEvidenceDoc,
   type ControlOwner,
-} from "../lib/api-p8-compliance";
+} from "../lib/api-p8";
 import { formatBytes } from "../lib/format";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { Button, buttonVariants } from "@/components/ui/button";

@@ -68,7 +68,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { SeverityChip, StatusChip } from "@/components/ui/status-chip";
 import { Notice } from "../components/ui";
-import { complianceExtrasApi, controlKey } from "../lib/api-p8-compliance";
+import { complianceExtrasApi, controlKey } from "../lib/api-p8";
 import {
   ControlExtrasContext,
   OutsideDocsLine,

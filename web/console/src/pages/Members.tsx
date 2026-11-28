@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { waitingForApproval } from "../lib/api-p8-security";
+import { waitingForApproval } from "../lib/api-p8";
 import { Link, useSearchParams } from "react-router-dom";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import {

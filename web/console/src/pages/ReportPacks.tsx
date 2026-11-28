@@ -67,7 +67,7 @@ import {
   reportPackExtrasApi,
   type PackFormat,
   type ReportPackLink,
-} from "../lib/api-p8-compliance";
+} from "../lib/api-p8";
 import { FormatMark, formatWord, PackSettingsDialog, PreviewSheet } from "./reportPackExtras";
 
 /** History's range chip; "All time" (every pack loaded) by default. */
