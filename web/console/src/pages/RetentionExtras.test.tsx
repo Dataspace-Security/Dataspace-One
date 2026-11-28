@@ -33,7 +33,7 @@ vi.mock("../lib/api", async () => {
     },
   };
 });
-vi.mock("../lib/api-p8-retention", () => ({
+vi.mock("../lib/api-p8", () => ({
   retentionExtrasApi: {
     extras: vi.fn(),
     deletionLog: vi.fn(),
@@ -45,7 +45,7 @@ vi.mock("../lib/api-p8-retention", () => ({
 }));
 
 import { api } from "../lib/api";
-import { retentionExtrasApi } from "../lib/api-p8-retention";
+import { retentionExtrasApi } from "../lib/api-p8";
 import { RetentionSettings } from "./RetentionSettings";
 
 globalThis.ResizeObserver ??= class {

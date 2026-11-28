@@ -5,7 +5,7 @@ import {
   retentionExtrasApi,
   type DsarRequest,
   type RetentionRun,
-} from "../lib/api-p8-retention";
+} from "../lib/api-p8";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "./ui";
 import { InfoTooltip } from "./InfoTooltip";

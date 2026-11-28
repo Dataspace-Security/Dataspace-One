@@ -7,7 +7,7 @@ import {
   waitingForApproval,
   type AgentSecurityDetail,
   type ChangePolicyRead,
-} from "./api-p8-security";
+} from "./api-p8";
 import { actionLabel, paramsLine } from "./changeApprovals";
 import type { ChangeApproval } from "./api";
 

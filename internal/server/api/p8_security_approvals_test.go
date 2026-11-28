@@ -430,4 +430,3 @@ func TestPublishBeyondPilotStartsOnPilotAndWideningWaits(t *testing.T) {
 		t.Fatalf("after approval ring=%d auto=%v, want canary and walking on its own", ring, auto)
 	}
 }
-

@@ -4228,6 +4228,17 @@ export interface AuditEntry {
   /** Hex SHA-256. Lets a reader re-derive the chain with nothing but a hash
    *  implementation, which is why the column it covers is stored as text. */
   row_hash: string;
+  /* gaps-p8 (GC2) enrichment, present on servers that have it. Entries
+   * written before it (hash_version 1) have no role, address or client. */
+  prev_hash?: string;
+  hash_version?: number;
+  actor_role?: string;
+  ip?: string;
+  user_agent?: string;
+  result?: "success" | "denied" | "failed";
+  sensitive?: boolean;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
 }
 
 export interface AuditQuery {

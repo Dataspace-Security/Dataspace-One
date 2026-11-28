@@ -52,7 +52,7 @@ import {
   changePolicyApi,
   expiryLabel,
   type ChangePolicyRead,
-} from "../lib/api-p8-security";
+} from "../lib/api-p8";
 
 /**
  * Two-person change approval: a tenant can require a second, different

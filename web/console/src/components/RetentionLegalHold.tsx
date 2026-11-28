@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Crown, Gavel, Pause, UserX, Users } from "lucide-react";
 import { api, type Device, type LegalHold } from "../lib/api";
-import { retentionExtrasApi, type LegalHoldScopeKind } from "../lib/api-p8-retention";
+import { retentionExtrasApi, type LegalHoldScopeKind } from "../lib/api-p8";
 import {
   LEGAL_HOLD_CONFIRM_HINT,
   LEGAL_HOLD_COVERS,

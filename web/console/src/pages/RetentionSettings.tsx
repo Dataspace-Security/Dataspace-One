@@ -51,7 +51,7 @@ import { capNote, DataSubjectRequests } from "./Compliance";
 import { EmployeeNoticeCard } from "./EmployeeNotice";
 import { LegalHoldNotice } from "../components/LegalHold";
 import { DeletionLogButton, DsarRequestLog, dayTime } from "../components/RetentionExtras";
-import { retentionExtrasApi, type RetentionExtras } from "../lib/api-p8-retention";
+import { retentionExtrasApi, type RetentionExtras } from "../lib/api-p8";
 
 type Field = keyof RetentionWindows;
 

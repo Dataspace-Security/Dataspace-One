@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusChip } from "@/components/ui/status-chip";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { looksLikeEmail } from "../lib/signup";
-import { retentionExtrasApi } from "../lib/api-p8-retention";
+import { retentionExtrasApi } from "../lib/api-p8";
 
 const MAX_TEXT = 1000;
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { waitingForApproval } from "../lib/api-p8-security";
+import { waitingForApproval } from "../lib/api-p8";
 import { Link } from "react-router-dom";
 import { Plus, Search, Zap } from "lucide-react";
 import { api, type SessionInfo } from "../lib/api";
