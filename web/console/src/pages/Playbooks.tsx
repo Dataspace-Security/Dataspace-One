@@ -6,7 +6,7 @@ import { absoluteTime, relativeTime } from "../lib/format";
 import {
   STEP_LABELS,
   blankStep,
-  describeConditions,
+  describeConditionParts,
   describeStep,
   integrationsApi,
   stepProblem,
@@ -515,7 +515,18 @@ function PlaybookRow({
             p.enabled ? "text-foreground" : "text-foreground-secondary",
           )}
         >
-          {describeConditions(p)}
+          {describeConditionParts(p).map((part, i) =>
+            part.key ? (
+              <span
+                key={i}
+                className="rounded-[5px] bg-muted px-1.5 py-px font-semibold whitespace-nowrap text-foreground"
+              >
+                {part.text}
+              </span>
+            ) : (
+              <span key={i}>{part.text}</span>
+            ),
+          )}
           <span aria-hidden="true" className="mx-1.5 font-normal text-muted-foreground">
             →
           </span>
