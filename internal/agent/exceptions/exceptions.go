@@ -211,7 +211,10 @@ func (s *Store) Grants(now time.Time) []policy.Grant {
 		for _, g := range s.doc.Grants {
 			pg := policy.Grant{
 				ID: g.ID, PolicyID: g.PolicyID, Users: g.Users, Domains: g.Domains,
-				Devices: []string{s.opt.DeviceID}, Expires: g.Expires,
+				Devices: []string{s.opt.DeviceID}, Expires: g.Expires, Once: g.Once,
+			}
+			if _, spent := s.used[onceKey(g.ID)]; g.Once && spent {
+				continue
 			}
 			if pg.ActiveAt(now) {
 				out = append(out, pg)
@@ -377,4 +380,38 @@ func (s *Store) saveLocked() error {
 		return fmt.Errorf("exceptions: commit state: %w", err)
 	}
 	return nil
+}
+
+// onceKey is where a spent single-use grant is remembered in Store.used,
+// beside redeemed codes' keys.
+func onceKey(grantID string) string { return "once:" + grantID }
+
+// ConsumeOnce records that a decision was waived by the grant id names and,
+// when that grant is single-use, spends it: Grants stops returning it, across
+// restarts, until it would have expired anyway. Reports whether a grant was
+// spent. Any other id -- a time-boxed grant, a code -- is left alone.
+//
+// Editing the state file to forget a spent grant revives it at most until its
+// expiry, the same exposure a time-boxed grant has by design; the server's
+// record of the approval says it was given once.
+func (s *Store) ConsumeOnce(grantID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.doc == nil || grantID == "" {
+		return false
+	}
+	for _, g := range s.doc.Grants {
+		if g.ID != grantID || !g.Once {
+			continue
+		}
+		if _, spent := s.used[onceKey(g.ID)]; spent {
+			return false
+		}
+		s.used[onceKey(g.ID)] = g.Expires
+		if err := s.saveLocked(); err != nil {
+			s.opt.Log.Warn("exceptions: could not save a spent single-use grant; it stays spent until restart", "err", err)
+		}
+		return true
+	}
+	return false
 }

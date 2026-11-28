@@ -11,6 +11,9 @@ const (
 	ApprovalStatusPending  = "pending"
 	ApprovalStatusApproved = "approved"
 	ApprovalStatusDenied   = "denied"
+	// ApprovalStatusExpired is a request nobody decided in time. The
+	// operation stays held; the agent treats it as not approved.
+	ApprovalStatusExpired = "expired"
 )
 
 // ApprovalRequest is what the agent posts to file a remote-approval request
@@ -48,6 +51,10 @@ type ApprovalRequest struct {
 	// Destination is the host the stopped operation was going to, so an
 	// approver can narrow the exception to it. A hostname, never a URL.
 	Destination string `json:"destination,omitempty"`
+	// EventID is the id of the event the agent recorded when the person was
+	// stopped (Event.EventID), so the approver sees the file, detections and
+	// risk that event carries. Empty when nothing was recorded.
+	EventID string `json:"event_id,omitempty"`
 }
 
 // Request kinds.
