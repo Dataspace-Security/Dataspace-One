@@ -98,6 +98,9 @@ export interface SamlConfig {
   sp_metadata_url: string;
   /** Only in the response to a save: the owner recovery code, shown once. */
   recovery_code?: string;
+  /** Only in the response to a save that held its Owner or Admin mappings
+   *  for a second person (M1); see heldPartMessage. */
+  pending_approval?: { approval_id?: string; message?: string; error?: string };
 }
 
 /** Whether the workspace holds an unspent owner recovery code; never the code. */

@@ -1,7 +1,9 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -239,6 +242,18 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		expiresAt = &t
 	}
 
+	// M1: these scopes need an Admin-level account behind the key. Creating
+	// one is an Admin grant, and waits for a second person when the
+	// workspace asks for one; a key on an account that already exists at
+	// that level is not a new grant and is minted as before. The token is
+	// shown only to whoever mints it, so the approval creates the account
+	// and the key is minted by asking again.
+	if role := apiKeyRole(scopes); adminRole(role) && !replaying(r.Context()) {
+		if s.holdAPIKeyAccount(w, r, p, req.Name, role) {
+			return
+		}
+	}
+
 	account, err := s.db.EnsureAPIKeyAccount(r.Context(), p.TenantID, req.Name, apiKeyAccountEmail(req.Name), apiKeyRole(scopes))
 	if err != nil {
 		if errors.Is(err, store.ErrAPIKeyAccountMismatch) {
@@ -361,4 +376,41 @@ func (s *Server) handleAPIKeyLimits(w http.ResponseWriter, r *http.Request) {
 			"note":           "The budget is per key or user, not per workspace, and the limiter keeps no readable running total.",
 		},
 	})
+}
+
+// holdAPIKeyAccount answers 202 when the key needs an Admin-level account
+// that does not exist yet and the workspace wants a second person for
+// Admin grants. It returns true when it has answered.
+func (s *Server) holdAPIKeyAccount(w http.ResponseWriter, r *http.Request, p tenancy.Principal, name, role string) bool {
+	held, err := s.adminGrantHeld(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return true
+	}
+	if !held {
+		return false
+	}
+	if _, found, err := s.db.ServiceAccountRoleByEmail(r.Context(), p.TenantID, apiKeyAccountEmail(name)); err != nil {
+		s.fail(w, r, err)
+		return true
+	} else if found {
+		// Already there: at this level the key is minted on it, at another
+		// EnsureAPIKeyAccount refuses it, exactly as before.
+		return false
+	}
+	body, _ := json.Marshal(map[string]string{"name": name, "role": role})
+	summary := fmt.Sprintf("create the %s-level account behind API key %q", roleTitleBare(role), name)
+	id, _, err := s.requestPlainReplay(r.Context(), p, replayParams{
+		Route: "api_key.account", Plain: body, Summary: summary, Role: role,
+	}, changeReason(r, summary))
+	if err != nil {
+		s.changeError(w, r, err)
+		return true
+	}
+	writeJSON(w, r, http.StatusAccepted, map[string]any{
+		"approval_id": id, "status": store.ChangeStatusPending, "action": store.ChangeActionRoleGrantAdmin,
+		"message": "A key with these scopes acts as an Admin, and creating that Admin-level account needs a second Owner or Admin. " +
+			"Nothing was created. Once they approve it in Change approvals, create the key again to get its token.",
+	})
+	return true
 }

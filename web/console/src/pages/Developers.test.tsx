@@ -145,6 +145,20 @@ describe("the API & developers page", () => {
     expect(screen.queryByText("dsdlp_sat_SECRETVALUE_0123456789")).toBeNull();
   });
 
+  it("says an Admin-level key waits for a second person, and shows no token", async () => {
+    const msg =
+      "A key with these scopes acts as an Admin, and creating that Admin-level account needs a second Owner or Admin. Nothing was created. Once they approve it in Change approvals, create the key again to get its token.";
+    m.createAPIKey.mockResolvedValue({ approval_id: "a-1", status: "pending", message: msg } as never);
+    show();
+    await screen.findByText("siem-export");
+    fireEvent.click(screen.getByRole("button", { name: /Create key/ }));
+    const name = screen.getByLabelText("Name");
+    fireEvent.change(name, { target: { value: "okta-scim" } });
+    fireEvent.submit(name.closest("form")!);
+    expect(await screen.findByText(msg)).toBeTruthy();
+    expect(screen.queryByText(/Key created/)).toBeNull();
+  });
+
   it("names who created a key, and lays keys out as cards on a phone", async () => {
     m.apiKeys.mockResolvedValue({ keys: [key({ created_by: "u-9" })], scopes: [] } as never);
     m.members.mockResolvedValue([{ id: "u-9", email: "anita.m@acme.in", role: "admin" }] as never);

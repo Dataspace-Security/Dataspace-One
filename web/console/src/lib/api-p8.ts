@@ -650,3 +650,34 @@ export function waitingForApproval(result: unknown): string | undefined {
   }
   return undefined;
 }
+
+/**
+ * The sentence for a save that applied except for its Owner or Admin part
+ * (M1): an SSO or SAML save whose default role or group mapping would make
+ * people Owners or Admins answers 200 with `pending_approval`, holding that
+ * part for a second person. Undefined when nothing was held. The server
+ * writes the sentence (it knows which role was kept); a failure to queue
+ * it comes back as `error`.
+ */
+export function heldPartMessage(result: unknown): string | undefined {
+  if (!result || typeof result !== "object") return undefined;
+  const p = (result as { pending_approval?: unknown }).pending_approval;
+  if (!p || typeof p !== "object") return undefined;
+  const { message, error } = p as { message?: unknown; error?: unknown };
+  if (typeof error === "string" && error) return error;
+  if (typeof message === "string" && message) return message;
+  return "Saved. The part that makes people Owners or Admins waits for a second Owner or Admin in Change approvals.";
+}
+
+/**
+ * The sentence for an API key or service account whose Owner or Admin level
+ * waits for a second person (202). The server's own message says what
+ * happens next (for a key: ask again once approved, to get the token).
+ */
+export function heldAccountMessage(result: unknown): string | undefined {
+  if (!result || typeof result !== "object" || !("approval_id" in result)) return undefined;
+  const m = (result as { message?: unknown }).message;
+  return typeof m === "string" && m
+    ? m
+    : "This waits for a second Owner or Admin to approve it in Change approvals; nothing was created yet.";
+}

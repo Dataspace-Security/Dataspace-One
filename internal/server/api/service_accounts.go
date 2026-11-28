@@ -1,7 +1,9 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"time"
@@ -89,6 +91,19 @@ func (s *Server) handleCreateServiceAccount(w http.ResponseWriter, r *http.Reque
 			map[string]any{"role": req.Role, "email": req.Email})
 		writeError(w, r, http.StatusForbidden, "only the workspace owner can create an owner-role service account")
 		return
+	}
+
+	// M1: an Owner- or Admin-level machine identity is an Owner or Admin
+	// grant like any other, and waits for a second person when the
+	// workspace asks for one.
+	if adminRole(req.Role) {
+		body, _ := json.Marshal(req)
+		if s.p8GateReplayParams(w, r, p, store.ChangeActionRoleGrantAdmin, replayParams{
+			Route: "service_account.create", Role: req.Role,
+			Summary: fmt.Sprintf("create the %s service account %s", roleTitleBare(req.Role), req.Email),
+		}, body) {
+			return
+		}
 	}
 
 	sa, err := s.db.CreateServiceAccount(r.Context(), p.TenantID, req.Email, req.DisplayName, req.Role)
