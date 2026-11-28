@@ -56,7 +56,9 @@ func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
 // Everything else is the console's, so its router can resolve deep links. A
 // new top-level API path that is missing here is served the page shell with
 // a 200 -- which a script reads as success.
-var apiPrefixes = []string{"/api/", "/scim/", "/healthz", "/readyz", "/public/status", "/public/trust", "/public/trust/", "/notice/"}
+var apiPrefixes = []string{"/api/", "/scim/", "/healthz", "/readyz", "/public/status", "/public/trust", "/public/trust/", "/notice/",
+	// gaps-p8 (GC3): emailed report-pack links.
+	"/public/report-packs/"}
 
 // WithConsole puts the API and the built console on one origin.
 func WithConsole(apiHandler, console http.Handler) http.Handler {

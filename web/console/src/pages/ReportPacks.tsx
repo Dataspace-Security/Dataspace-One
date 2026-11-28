@@ -12,6 +12,7 @@ import {
   FileBadge,
   FileText,
   Files,
+  FileSpreadsheet,
   History,
   Info,
   Pencil,
@@ -35,7 +36,6 @@ import {
   generateProblem,
   packAuthor,
   packDelivery,
-  packDownloadURL,
   parseRecipients,
   scheduleProblem,
 } from "../lib/reportPacks";
@@ -61,6 +61,14 @@ import { EmptyState } from "../components/EmptyState";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { FacetButton } from "../components/DataTable";
 import { SearchBox, WindowChip, withinHours, type WindowOption } from "./govParts";
+import {
+  keepLabel,
+  packFileURL,
+  reportPackExtrasApi,
+  type PackFormat,
+  type ReportPackLink,
+} from "../lib/api-p8-compliance";
+import { FormatMark, formatWord, PackSettingsDialog, PreviewSheet } from "./reportPackExtras";
 
 /** History's range chip; "All time" (every pack loaded) by default. */
 const HISTORY_RANGES: WindowOption[] = [
@@ -77,7 +85,7 @@ const PACKS_CAP = 100;
  *  author), the frameworks ticked and the range. */
 export function filterPacks(
   packs: ReportPack[],
-  f: { q: string; frameworks: string[]; hours: number },
+  f: { q: string; frameworks: string[]; hours: number; formats?: string[] },
   now = Date.now(),
 ): ReportPack[] {
   const needle = f.q.trim().toLowerCase();
@@ -95,11 +103,17 @@ export function filterPacks(
           .toLowerCase()
           .includes(needle)) &&
       (f.frameworks.length === 0 || f.frameworks.includes(p.framework_id)) &&
+      (!f.formats || f.formats.length === 0 || f.formats.includes(p.format ?? "pdf")) &&
       withinHours(p.generated_at, f.hours, now),
   );
 }
 
-type Framework = { id: string; name: string; authority: string };
+type Framework = {
+  id: string;
+  name: string;
+  authority: string;
+  contents?: { ref: string; title: string; status: ComplianceFramework["controls"][number]["status"]; covered: boolean; outside_docs?: number }[];
+};
 
 const TH =
   "h-[42px] px-3 text-left align-middle font-sans text-xs font-semibold text-foreground-secondary";
@@ -142,6 +156,10 @@ export function ReportPacks({
   // the same controls a pack is built from. Optional -- if it cannot be
   // read, the cards simply leave both out.
   const compliance = useAsync(() => api.compliance(), [], {});
+  // gaps-p8 (GC3): the file keep period and the links sent, for History.
+  const settings = useAsync(() => reportPackExtrasApi.settings(), [], {});
+  const links = useAsync(() => reportPackExtrasApi.links(), [], {});
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const canSchedule = session.role === "owner" || session.role === "admin";
   const stagger = useStaggerContainer();
 
@@ -182,7 +200,7 @@ export function ReportPacks({
       description="Ready-made evidence for auditors, built from this workspace's own records. Every file carries a SHA-256 hash."
       actions={
         canSchedule && m && editing === undefined ? (
-          <InfoTooltip text="Opens the schedule form: a recurring pack, emailed to the recipients you choose or kept here for download.">
+          <InfoTooltip text="Sets up a recurring pack, emailed as a file or as a link that expires, or kept here for download.">
             <Button variant="outline" intent="share" className="px-3.5" onClick={() => openSchedule()}>
               <CalendarPlus aria-hidden="true" />
               New schedule
@@ -246,6 +264,7 @@ export function ReportPacks({
           packs={packs.data ?? []}
           schedules={schedules.data ?? []}
           onDone={() => packs.reload()}
+          linkDays={settings.data?.link_days}
           onSetUp={
             canSchedule && editing === undefined
               ? (id) => openSchedule(undefined, id)
@@ -261,6 +280,8 @@ export function ReportPacks({
           names={names}
           cadences={m.cadences}
           mailConfigured={m.mail_configured}
+          linkReady={m.link_ready ?? false}
+          linkDays={settings.data?.link_days}
           canEdit={canSchedule}
           editing={editing}
           setEditing={setEditing}
@@ -281,8 +302,32 @@ export function ReportPacks({
         <SectionHead
           id="history-title"
           title="History"
-          sub="Each pack is kept three years, then deleted, so this list hands back the very file that was sent; downloads are recorded in the audit log."
+          sub={
+            settings.data
+              ? `Files are kept for ${keepLabel(settings.data.keep_days)} · downloads and link downloads are logged in the audit log`
+              : "Downloads and link downloads are logged in the audit log"
+          }
+          action={
+            canSchedule && settings.data ? (
+              <InfoTooltip text="Sets how long generated files are kept and how long an emailed link works; the change is in the audit log.">
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  className="text-xs font-medium text-link underline-offset-2 hover:underline"
+                >
+                  Change
+                </button>
+              </InfoTooltip>
+            ) : null
+          }
         />
+        {settingsOpen && settings.data ? (
+          <PackSettingsDialog
+            current={settings.data}
+            onClose={() => setSettingsOpen(false)}
+            onSaved={() => settings.reload()}
+          />
+        ) : null}
         {packs.error ? (
           <div className={CARD}>
             <ErrorState what="pack history" onRetry={packs.reload} hint={packs.error} />
@@ -292,7 +337,7 @@ export function ReportPacks({
             <EmptyState title="No packs yet." hint="Generate one above." />
           </div>
         ) : packs.data && packs.data.length > 0 ? (
-          <PackHistory packs={packs.data} />
+          <PackHistory packs={packs.data} links={links.data ?? []} />
         ) : (
           <BlockSkeleton rows={6} />
         )}
@@ -327,7 +372,8 @@ function statCells(
     .filter((s) => s.next_run_at)
     .sort((a, b) => a.next_run_at!.localeCompare(b.next_run_at!))[0];
   const emailed =
-    nextSchedule?.delivery === "email" && nextSchedule.recipients.length > 0;
+    (nextSchedule?.delivery === "email" || nextSchedule?.delivery === "link") &&
+    nextSchedule.recipients.length > 0;
   return [
     {
       key: "frameworks",
@@ -406,6 +452,7 @@ function Generate({
   schedules,
   onDone,
   onSetUp,
+  linkDays,
 }: {
   frameworks: Framework[];
   compliance?: ComplianceFramework[];
@@ -413,6 +460,7 @@ function Generate({
   schedules: ReportSchedule[];
   onDone: () => void;
   onSetUp?: (frameworkId: string) => void;
+  linkDays?: number;
 }) {
   const initial = defaultPeriod();
   const [chosen, setChosen] = useState<string[]>([]);
@@ -422,17 +470,18 @@ function Generate({
   const [busy, setBusy] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [made, setMade] = useState<ReportPack[] | undefined>();
+  const [previewing, setPreviewing] = useState<Framework | undefined>();
 
   const problem = generateProblem(chosen, from, to);
   const toggle = (id: string, on: boolean) =>
     setChosen((c) => (on ? [...c, id] : c.filter((x) => x !== id)));
 
-  const run = async (ids: string[], what: string) => {
+  const run = async (ids: string[], what: string, format: PackFormat = "pdf") => {
     setBusy(what);
     setError(undefined);
     setMade(undefined);
     try {
-      setMade(await api.generateReportPacks({ framework_ids: ids, from, to }));
+      setMade(await api.generateReportPacks({ framework_ids: ids, from, to, format }));
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not generate");
@@ -457,8 +506,8 @@ function Generate({
           {made.map((p, i) => (
             <span key={p.id}>
               {i > 0 ? ", " : null}
-              <a className="text-link underline-offset-4 hover:underline" href={packDownloadURL(p.id)}>
-                {p.framework_name} (PDF)
+              <a className="text-link underline-offset-4 hover:underline" href={packFileURL(p.id)}>
+                {p.framework_name} ({formatWord(p.format)})
               </a>
             </span>
           ))}
@@ -480,14 +529,27 @@ function Generate({
               schedules={schedules.filter((s) => s.framework_ids.includes(f.id))}
               period={`${from} to ${to}`}
               generating={busy === f.id}
+              generatingCSV={busy === `${f.id}:csv`}
               disabled={busy !== undefined || generateProblem([f.id], from, to) !== undefined}
               disabledWhy={generateProblem([f.id], from, to)}
               onGenerate={() => void run([f.id], f.id)}
+              onGenerateCSV={() => void run([f.id], `${f.id}:csv`, "csv_zip")}
+              onPreview={() => setPreviewing(f)}
               onSetUp={onSetUp ? () => onSetUp(f.id) : undefined}
+              linkDays={linkDays}
             />
           ))}
         </div>
       </fieldset>
+      {previewing ? (
+        <PreviewSheet
+          frameworkId={previewing.id}
+          title={FRAMEWORK_LABEL[previewing.id]?.short ?? previewing.name}
+          from={from}
+          to={to}
+          onClose={() => setPreviewing(undefined)}
+        />
+      ) : null}
       {/* Product features beyond the mockup -- a period of your own and
           several frameworks at once -- in one bar under the cards. */}
       <div className={cn(CARD, "flex flex-wrap items-end gap-3 p-4")}>
@@ -542,9 +604,19 @@ function Generate({
 
 /** "What's included": the framework's controls as the pack carries them,
  *  covered ones first, six at most. */
-function Included({ fw }: { fw: ComplianceFramework }) {
+function Included({
+  fw,
+  contents,
+}: {
+  fw?: ComplianceFramework;
+  contents?: Framework["contents"];
+}) {
   const order = { satisfied: 0, gap: 1, manual: 2, unknown: 3 } as const;
-  const controls = [...fw.controls].sort((a, b) => order[a.status] - order[b.status]);
+  // gaps-p8 (GC3): the server's contents[] when it sent them (the pack's
+  // own list, with outside documents counted); else today's status.
+  const source: { ref: string; title: string; status: keyof typeof order; outside_docs?: number }[] =
+    contents ?? fw?.controls ?? [];
+  const controls = [...source].sort((a, b) => order[a.status] - order[b.status]);
   const shown = controls.slice(0, 6);
   const rest = controls.length - shown.length;
   if (controls.length === 0) return null;
@@ -562,7 +634,9 @@ function Included({ fw }: { fw: ComplianceFramework }) {
             )}
             <span>
               {c.title}
-              {note[c.status]}
+              {c.status === "manual" && (c.outside_docs ?? 0) > 0
+                ? `: not covered, ${c.outside_docs} outside ${c.outside_docs === 1 ? "document" : "documents"} listed`
+                : note[c.status]}
             </span>
           </li>
         ))}
@@ -586,10 +660,14 @@ function FrameworkCard({
   schedules,
   period,
   generating,
+  generatingCSV,
   disabled,
   disabledWhy,
   onGenerate,
+  onGenerateCSV,
+  onPreview,
   onSetUp,
+  linkDays,
 }: {
   framework: Framework;
   status?: ComplianceFramework;
@@ -600,10 +678,14 @@ function FrameworkCard({
   schedules: ReportSchedule[];
   period: string;
   generating: boolean;
+  generatingCSV: boolean;
   disabled: boolean;
   disabledWhy?: string;
   onGenerate: () => void;
+  onGenerateCSV: () => void;
+  onPreview: () => void;
   onSetUp?: () => void;
+  linkDays?: number;
 }) {
   const id = `gen-${f.id}`;
   const label = FRAMEWORK_LABEL[f.id];
@@ -655,7 +737,7 @@ function FrameworkCard({
           />
         ) : null}
       </div>
-      {status ? <Included fw={status} /> : null}
+      {status || f.contents ? <Included fw={status} contents={f.contents} /> : null}
       <dl className="grid gap-3 rounded-[10px] bg-muted/60 px-3.5 py-3 text-[13px] sm:grid-cols-2">
         <div className="min-w-0">
           <dt className="text-[12px] text-foreground-secondary">Last generated</dt>
@@ -699,9 +781,10 @@ function FrameworkCard({
               schedules.map((s) => (
                 <div key={s.id}>
                   {CADENCE_LABEL[s.cadence] ?? s.cadence}
-                  {s.delivery === "email" && s.recipients.length > 0
-                    ? ` → ${s.recipients.join(", ")}`
+                  {(s.delivery === "email" || s.delivery === "link") && s.recipients.length > 0
+                    ? ` → ${s.recipients.join(", ")}${s.delivery === "link" ? ` (link, ${linkDays ?? 7} days)` : ""}`
                     : " · saved for download"}
+                  {s.format === "csv_zip" ? " · CSV" : ""}
                   {!s.enabled ? (
                     <span className="text-foreground-secondary"> (paused)</span>
                   ) : null}
@@ -724,7 +807,31 @@ function FrameworkCard({
             {generating ? "Generating…" : "Generate PDF"}
           </Button>
         </InfoTooltip>
+        <InfoTooltip text={`Builds the same evidence as CSV files in a ZIP for ${period}, for the auditor's own tools; it is added to History and nothing is sent.`}>
+          <Button
+            size="sm"
+            variant="outline"
+            intent="export"
+            className="h-[30px] px-2.5 text-[13px]"
+            onClick={onGenerateCSV}
+            disabled={disabled}
+            title={disabledWhy}
+          >
+            <FileSpreadsheet aria-hidden="true" />
+            {generatingCSV ? "Generating…" : "CSV"}
+          </Button>
+        </InfoTooltip>
         <span className="flex-1" aria-hidden="true" />
+        <InfoTooltip text="Shows, section by section, what the next pack will contain; nothing is saved or sent.">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-[30px] px-2.5 text-[13px] text-link"
+            onClick={onPreview}
+          >
+            Preview
+          </Button>
+        </InfoTooltip>
         <label
           htmlFor={id}
           title={f.authority}
@@ -753,22 +860,33 @@ function FrameworkCard({
 
 /** report-packs.html's History: a filter bar over the packs loaded, the
  *  table, and a footer that says what is shown. */
-function PackHistory({ packs }: { packs: ReportPack[] }) {
+function PackHistory({ packs, links }: { packs: ReportPack[]; links: ReportPackLink[] }) {
   const [q, setQ] = useState("");
   const [frameworks, setFrameworks] = useState<string[]>([]);
+  const [formats, setFormats] = useState<string[]>([]);
   const [hours, setHours] = useState(0);
   const [oldestFirst, setOldestFirst] = useState(false);
   const shown = useMemo(() => {
-    const f = filterPacks(packs, { q, frameworks, hours });
+    const f = filterPacks(packs, { q, frameworks, hours, formats });
     return oldestFirst ? [...f].reverse() : f;
-  }, [packs, q, frameworks, hours, oldestFirst]);
+  }, [packs, q, frameworks, hours, formats, oldestFirst]);
   const counts: Record<string, number> = {};
   const labels: Record<string, string> = {};
+  const formatCounts: Record<string, number> = {};
   for (const p of packs) {
     counts[p.framework_id] = (counts[p.framework_id] ?? 0) + 1;
     labels[p.framework_id] = FRAMEWORK_LABEL[p.framework_id]?.short ?? p.framework_name ?? p.framework_id;
+    const fm = p.format ?? "pdf";
+    formatCounts[fm] = (formatCounts[fm] ?? 0) + 1;
   }
-  const filtered = q.trim() !== "" || frameworks.length > 0;
+  // The Format facet appears once a CSV pack exists (report-packs.md).
+  const hasCSV = (formatCounts.csv_zip ?? 0) > 0;
+  const linksByPack = useMemo(() => {
+    const m = new Map<string, ReportPackLink[]>();
+    for (const l of links) m.set(l.pack_id, [...(m.get(l.pack_id) ?? []), l]);
+    return m;
+  }, [links]);
+  const filtered = q.trim() !== "" || frameworks.length > 0 || formats.length > 0;
   const range = HISTORY_RANGES.find((r) => r.hours === hours)?.label.toLowerCase() ?? "all time";
   const capped = packs.length >= PACKS_CAP;
   return (
@@ -792,6 +910,21 @@ function PackHistory({ packs }: { packs: ReportPack[] }) {
             hint: "Shows only the packs of the frameworks you pick.",
           }}
         />
+        {hasCSV ? (
+          <FacetButton
+            facet={{
+              id: "format",
+              label: "Format",
+              counts: formatCounts,
+              valueLabels: { pdf: "PDF", csv_zip: "CSV · ZIP" },
+              appliedValues: formats,
+              onToggle: (v) =>
+                setFormats((l) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v])),
+              onClear: () => setFormats([]),
+              hint: "Shows only the packs in the formats you pick.",
+            }}
+          />
+        ) : null}
         {filtered ? (
           <Button
             variant="ghost"
@@ -799,6 +932,7 @@ function PackHistory({ packs }: { packs: ReportPack[] }) {
             onClick={() => {
               setQ("");
               setFrameworks([]);
+              setFormats([]);
             }}
             className="h-[30px] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] px-2.5 text-[13px] font-medium text-link"
           >
@@ -821,6 +955,7 @@ function PackHistory({ packs }: { packs: ReportPack[] }) {
         ) : (
           <PackTable
             packs={shown}
+            links={linksByPack}
             oldestFirst={oldestFirst}
             onSort={() => setOldestFirst((o) => !o)}
           />
@@ -871,10 +1006,12 @@ function shortHash(h: string): string {
 
 function PackTable({
   packs,
+  links,
   oldestFirst,
   onSort,
 }: {
   packs: ReportPack[];
+  links: Map<string, ReportPackLink[]>;
   oldestFirst: boolean;
   onSort: () => void;
 }) {
@@ -888,7 +1025,9 @@ function PackTable({
               <span className="font-medium text-foreground">
                 {p.framework_name || p.framework_id}
               </span>
-              <span className="text-[12px] text-foreground-secondary">PDF</span>
+              <span className="text-[12px]">
+                <FormatMark format={p.format} />
+              </span>
             </div>
             <div className="text-[13px] text-foreground-secondary">
               {p.period_from} to {p.period_to} ·{" "}
@@ -896,7 +1035,7 @@ function PackTable({
               · {packAuthor(p)}
             </div>
             <div className="text-[12.5px] text-foreground-secondary">
-              <Controls p={p} /> · <Delivery p={p} />
+              <Controls p={p} /> · <Delivery p={p} links={links.get(p.id)} />
             </div>
             <div className="flex items-center gap-3 text-[12.5px] text-foreground-secondary">
               <span>{formatBytes(p.size_bytes)}</span>
@@ -930,6 +1069,7 @@ function PackTable({
             </th>
             <th scope="col" className={TH}>Pack</th>
             <th scope="col" className={TH}>Period</th>
+            <th scope="col" className={TH}>Format</th>
             <th scope="col" className={TH}>Size</th>
             <th scope="col" className={TH}>
               <InfoTooltip text="SHA-256 of the file; compare it with the auditor's copy. Hover a hash for all of it.">
@@ -962,6 +1102,9 @@ function PackTable({
               <td className="whitespace-nowrap px-3 text-foreground-secondary">
                 {p.period_from} to {p.period_to}
               </td>
+              <td className="px-3 text-[13px]">
+                <FormatMark format={p.format} />
+              </td>
               <td className="whitespace-nowrap px-3 tabular-nums text-foreground-secondary">
                 {formatBytes(p.size_bytes)}
               </td>
@@ -969,7 +1112,7 @@ function PackTable({
                 <HashCell hash={p.sha256} />
               </td>
               <td className="max-w-[260px] px-3 text-[12.5px] text-foreground-secondary [overflow-wrap:anywhere]">
-                <Delivery p={p} />
+                <Delivery p={p} links={links.get(p.id)} />
               </td>
               <td className="px-3 pr-4 text-right">
                 <DownloadLink p={p} />
@@ -994,7 +1137,7 @@ function Controls({ p }: { p: ReportPack }) {
 
 /** packDelivery's words; a failed email also gets a danger chip so it is
  *  seen in a column of addresses. */
-function Delivery({ p }: { p: ReportPack }) {
+function Delivery({ p, links }: { p: ReportPack; links?: ReportPackLink[] }) {
   if (p.email_error) {
     return (
       <span className="inline-flex flex-wrap items-center gap-1.5">
@@ -1003,20 +1146,40 @@ function Delivery({ p }: { p: ReportPack }) {
       </span>
     );
   }
+  // gaps-p8 (GC3): a pack sent as links says so, with when they expire and
+  // how often they were used (from the link records, not a guess).
+  if (links && links.length > 0) {
+    const to = [...new Set(links.map((l) => l.recipient))];
+    const used = links.reduce((n, l) => n + l.downloads, 0);
+    const expires = links.map((l) => l.expires_at).sort().at(-1)!;
+    const live = new Date(expires).getTime() > Date.now();
+    return (
+      <InfoTooltip
+        text={`Each recipient got a download link; ${live ? `the links work until ${absoluteTime(expires)}` : "the links have expired"}. Every download is in the audit log.`}
+      >
+        <span tabIndex={0}>
+          Link sent to {to.join(", ")} · {used === 0 ? "not downloaded yet" : `downloaded ${used} ${used === 1 ? "time" : "times"}`}
+          {live ? "" : " · expired"}
+        </span>
+      </InfoTooltip>
+    );
+  }
   return <>{packDelivery(p)}</>;
 }
 
 function DownloadLink({ p }: { p: ReportPack }) {
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap">
-      <a
-        className={buttonVariants({ variant: "ghost", size: "sm", className: "text-link" })}
-        href={packDownloadURL(p.id)}
-        title={`SHA-256 ${p.sha256}`}
-      >
-        <Download aria-hidden="true" />
-        Download PDF
-      </a>
+      <InfoTooltip text="Downloads the file; the download is recorded in the audit log.">
+        <a
+          className={buttonVariants({ variant: "ghost", size: "sm", className: "text-link" })}
+          href={packFileURL(p.id)}
+          title={`SHA-256 ${p.sha256}`}
+        >
+          <Download aria-hidden="true" />
+          Download
+        </a>
+      </InfoTooltip>
     </span>
   );
 }
@@ -1039,6 +1202,8 @@ function Schedules({
   names,
   cadences,
   mailConfigured,
+  linkReady,
+  linkDays,
   canEdit,
   editing,
   setEditing,
@@ -1058,6 +1223,8 @@ function Schedules({
   names: Map<string, string>;
   cadences: ReportCadence[];
   mailConfigured: boolean;
+  linkReady: boolean;
+  linkDays?: number;
   canEdit: boolean;
   editing: string | undefined;
   setEditing: (v: string | undefined) => void;
@@ -1076,6 +1243,7 @@ function Schedules({
     cadence: draft.cadence,
     delivery: draft.delivery,
     recipients: parseRecipients(draft.recipientsText),
+    format: draft.format ?? "pdf",
   };
   const problem = scheduleProblem(input);
 
@@ -1182,7 +1350,10 @@ function Schedules({
                     <td className="max-w-[260px] px-3 text-[13px] text-foreground-secondary [overflow-wrap:anywhere]">
                       {s.delivery === "email"
                         ? `Email to ${s.recipients.join(", ")}`
-                        : "Saved for download"}
+                        : s.delivery === "link"
+                          ? `Link to ${s.recipients.join(", ")}, expires after ${linkDays ?? 7} days`
+                          : "Saved for download"}
+                      {s.format === "csv_zip" ? " · CSV in a ZIP" : " · PDF"}
                     </td>
                     <td className="px-3 text-[13px] text-foreground" title={absoluteTime(s.next_run_at)}>
                       {s.enabled ? absoluteTime(s.next_run_at) : "—"}
@@ -1309,21 +1480,35 @@ function Schedules({
                   onChange={(e) =>
                     setDraft({
                       ...draft,
-                      delivery: e.target.value as "email" | "download",
+                      delivery: e.target.value as "email" | "download" | "link",
                     })
                   }
                 >
                   <option value="email" disabled={!mailConfigured}>
-                    Email the PDFs
+                    Email the files
+                  </option>
+                  <option value="link" disabled={!linkReady}>
+                    Email a link that expires after {linkDays ?? 7} days
                   </option>
                   <option value="download">Save for download only</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1.5 text-[13px] font-medium text-foreground">
+                Format
+                <select
+                  className={SELECT}
+                  value={draft.format ?? "pdf"}
+                  onChange={(e) => setDraft({ ...draft, format: e.target.value as PackFormat })}
+                >
+                  <option value="pdf">PDF</option>
+                  <option value="csv_zip">CSV files in a ZIP</option>
                 </select>
               </label>
             </div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="schedule-recipients" className="text-[13px] font-medium text-foreground">
                 Recipients{" "}
-                {draft.delivery === "email" ? "" : "(optional, not emailed)"}
+                {draft.delivery === "download" ? "(optional, not emailed)" : ""}
               </label>
               <Input
                 id="schedule-recipients"

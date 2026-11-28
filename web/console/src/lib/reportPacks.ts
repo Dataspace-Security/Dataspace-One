@@ -58,7 +58,7 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 export function scheduleProblem(s: ReportScheduleInput): string | undefined {
   if (!s.name.trim()) return "Give the schedule a name.";
   if (s.framework_ids.length === 0) return "Choose at least one framework.";
-  if (s.delivery === "email" && s.recipients.length === 0)
+  if ((s.delivery === "email" || s.delivery === "link") && s.recipients.length === 0)
     return "Email delivery needs at least one recipient.";
   const bad = s.recipients.find((r) => !EMAIL.test(r));
   if (bad) return `${bad} is not an email address.`;

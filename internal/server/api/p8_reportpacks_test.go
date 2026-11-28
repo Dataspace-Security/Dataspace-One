@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"sync"
@@ -340,5 +341,20 @@ func TestReportPackRetentionKeepsFilesUnderALegalHold(t *testing.T) {
 	}
 	if count("token-b") != 1 {
 		t.Errorf("B's pack was deleted inside the default three years")
+	}
+}
+
+// An emailed link must reach the API, not the console's page shell, when the
+// console shares the origin.
+func TestReportPackLinksReachTheAPIBesideTheConsole(t *testing.T) {
+	console, err := api.ConsoleHandler(consoleDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiHit := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	rec := httptest.NewRecorder()
+	api.WithConsole(apiHit, console).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/public/report-packs/abc", nil))
+	if rec.Code != http.StatusTeapot {
+		t.Errorf("a report-pack link went to the console (%d), not the API", rec.Code)
 	}
 }

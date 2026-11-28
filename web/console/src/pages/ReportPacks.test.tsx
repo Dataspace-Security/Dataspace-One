@@ -148,8 +148,8 @@ describe("Report packs", () => {
     ).toBeTruthy();
     expect(screen.getByText("Email failed")).toBeTruthy();
     expect(screen.getByText("relay refused")).toBeTruthy();
-    const link = screen.getByRole("link", { name: /Download PDF/ });
-    expect(link.getAttribute("href")).toBe("/api/v1/report-packs/pk-1/pdf");
+    const link = screen.getByRole("link", { name: /^Download$/ });
+    expect(link.getAttribute("href")).toBe("/api/v1/report-packs/pk-1/file");
     expect(link.getAttribute("title")).toBe("SHA-256 abcdef0123456789abcdef");
   });
 
@@ -186,6 +186,7 @@ describe("Report packs", () => {
         cadence: "monthly",
         delivery: "email",
         recipients: ["a@b.example"],
+        format: "pdf",
       }),
     );
     expect(await screen.findByText("Schedule saved.")).toBeTruthy();
