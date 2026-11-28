@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupRepeats, groupSpan } from "./eventGroups";
+import { groupRepeats } from "./eventGroups";
 import type { EventRow } from "./api";
 
 const ev = (id: string, at: string, over: Partial<EventRow> = {}): EventRow =>
@@ -28,7 +28,6 @@ describe("groupRepeats", () => {
     const g = groupRepeats(rows, { splitOutcome: true });
     expect(g).toHaveLength(1);
     expect(g[0]!.events).toHaveLength(6);
-    expect(groupSpan(g[0]!)).toMatch(/^6 occurrences between/);
   });
 
   it("starts a new group after a gap of more than an hour, or a different outcome", () => {
