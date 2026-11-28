@@ -119,6 +119,8 @@ var tenantScopedTables = []string{
 	"tenant_support_access",
 	// The per-workspace counts and audit mark of the mail add-in backfill (0131).
 	"mail_addin_backfill_audit",
+	// gaps-p5: discarded drafts (0180), rollout moves (0181), ring gates (0182).
+	"policy_version_discards", "rollout_moves", "rollout_ring_gates",
 }
 
 func pgCode(err error) string {

@@ -65,6 +65,38 @@ type Result struct {
 	AffectedDevices int `json:"affected_devices"`
 
 	Samples []Sample `json:"samples"`
+
+	// The breakdown (gap GA21). ByChannel counts matches per channel.
+	ByChannel map[string]int `json:"by_channel"`
+	// Devices are the devices with the most matches, most first, at most
+	// MaxDevices of them, each with the device's mode and the person whose
+	// activity matched most on it.
+	Devices []DeviceMatches `json:"devices"`
+	// EnforceMatched and MonitorMatched split Matched by the mode of the
+	// device the event came from now; WouldStop is the blocking matches on
+	// Enforce-mode devices (what would actually be stopped) and OnlyLogged
+	// the blocking matches on Monitor-mode devices, which only log that they
+	// would have been stopped.
+	EnforceMatched int `json:"enforce_matched"`
+	MonitorMatched int `json:"monitor_matched"`
+	WouldStop      int `json:"would_stop"`
+	OnlyLogged     int `json:"only_logged"`
+}
+
+// MaxDevices is how many devices a result lists.
+const MaxDevices = 10
+
+// DeviceMatches is one device's share of a simulation.
+type DeviceMatches struct {
+	DeviceID string `json:"device_id"`
+	Hostname string `json:"hostname"`
+	// Mode is the device's mode now: monitor or enforce.
+	Mode    string `json:"mode"`
+	User    string `json:"user,omitempty"`
+	Matched int    `json:"matched"`
+	// WouldStop is how many of them it would actually stop: blocking
+	// matches, on an Enforce-mode device.
+	WouldStop int `json:"would_stop"`
 }
 
 type Service struct {
@@ -97,6 +129,9 @@ func (s *Service) Run(ctx context.Context, tenantID uuid.UUID, candidate policy.
 
 	policies := []policy.Policy{candidate}
 	if err := bundle.ExpandDeviceGroups(ctx, s.db, tenantID, policies); err != nil {
+		return Result{}, err
+	}
+	if err := bundle.ExpandDirectoryGroups(ctx, s.db, tenantID, policies); err != nil {
 		return Result{}, err
 	}
 	if err := s.expandDestinationGroups(ctx, tenantID, policies); err != nil {
@@ -151,6 +186,9 @@ func (s *Service) RunBundle(ctx context.Context, tenantID uuid.UUID, window time
 	if err := bundle.ExpandDeviceGroups(ctx, s.db, tenantID, compiled); err != nil {
 		return Result{}, err
 	}
+	if err := bundle.ExpandDirectoryGroups(ctx, s.db, tenantID, compiled); err != nil {
+		return Result{}, err
+	}
 	if err := s.expandDestinationGroups(ctx, tenantID, compiled); err != nil {
 		return Result{}, err
 	}
@@ -181,10 +219,23 @@ func (s *Service) run(ctx context.Context, tenantID uuid.UUID, bundle *policy.Bu
 		Available: available,
 		Since:     since,
 		ByVerdict: map[string]int{},
+		ByChannel: map[string]int{},
+		Devices:   []DeviceMatches{},
+	}
+
+	fleet, err := s.db.ListDevices(ctx, tenantID)
+	if err != nil {
+		return Result{}, fmt.Errorf("simulate: read devices: %w", err)
+	}
+	known := make(map[uuid.UUID]store.Device, len(fleet))
+	for _, d := range fleet {
+		known[d.ID] = d
 	}
 
 	users := map[string]struct{}{}
 	devices := map[uuid.UUID]struct{}{}
+	perDevice := map[uuid.UUID]*DeviceMatches{}
+	perDeviceUsers := map[uuid.UUID]map[string]int{}
 
 	for _, event := range events {
 		decision := policy.Evaluate(bundle, event.Input)
@@ -204,6 +255,40 @@ func (s *Service) run(ctx context.Context, tenantID uuid.UUID, bundle *policy.Bu
 		}
 		devices[event.DeviceID] = struct{}{}
 
+		result.ByChannel[string(event.Input.Channel)]++
+		dev := known[event.DeviceID]
+		enforce := dev.Mode == "enforce"
+		blocking := isBlocking(verdict)
+		switch {
+		case enforce:
+			result.EnforceMatched++
+			if blocking {
+				result.WouldStop++
+			}
+		default:
+			result.MonitorMatched++
+			if blocking {
+				result.OnlyLogged++
+			}
+		}
+		dm := perDevice[event.DeviceID]
+		if dm == nil {
+			mode := dev.Mode
+			if mode == "" {
+				mode = "monitor"
+			}
+			dm = &DeviceMatches{DeviceID: event.DeviceID.String(), Hostname: dev.Hostname, Mode: mode}
+			perDevice[event.DeviceID] = dm
+			perDeviceUsers[event.DeviceID] = map[string]int{}
+		}
+		dm.Matched++
+		if enforce && blocking {
+			dm.WouldStop++
+		}
+		if event.Input.User != "" {
+			perDeviceUsers[event.DeviceID][event.Input.User]++
+		}
+
 		if len(result.Samples) < MaxSamples {
 			result.Samples = append(result.Samples, Sample{
 				EventID: event.EventID, OccurredAt: event.OccurredAt,
@@ -216,6 +301,27 @@ func (s *Service) run(ctx context.Context, tenantID uuid.UUID, bundle *policy.Bu
 
 	result.AffectedUsers = len(users)
 	result.AffectedDevices = len(devices)
+
+	for id, dm := range perDevice {
+		best, bestN := "", 0
+		for u, n := range perDeviceUsers[id] {
+			if n > bestN || (n == bestN && u < best) {
+				best, bestN = u, n
+			}
+		}
+		dm.User = best
+		result.Devices = append(result.Devices, *dm)
+	}
+	sort.Slice(result.Devices, func(i, j int) bool {
+		a, b := result.Devices[i], result.Devices[j]
+		if a.Matched != b.Matched {
+			return a.Matched > b.Matched
+		}
+		return a.Hostname < b.Hostname
+	})
+	if len(result.Devices) > MaxDevices {
+		result.Devices = result.Devices[:MaxDevices]
+	}
 
 	// Newest first, so the samples read like the event log the operator was
 	// just looking at.

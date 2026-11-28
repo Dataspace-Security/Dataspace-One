@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -121,7 +122,18 @@ func (db *DB) InTenant(ctx context.Context, tenantID uuid.UUID, fn func(context.
 		return ErrNoTenant
 	}
 	return db.inTx(ctx, db.app, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `select set_config('app.tenant_id', $1, true)`, tenantID.String()); err != nil {
+		// The signed-in person whose request this is, when there is one, is
+		// bound beside the tenant in the same statement (no extra round
+		// trip), so a trigger can say who made a change: 0181's rollout
+		// history records whether a ring was promoted by a person or by the
+		// promoter on its own. Empty for background work.
+		actorID, actorEmail := "", ""
+		if p, err := tenancy.FromContext(ctx); err == nil && p.UserID != uuid.Nil {
+			actorID, actorEmail = p.UserID.String(), p.Email
+		}
+		if _, err := tx.Exec(ctx, `select set_config('app.tenant_id', $1, true),
+			set_config('app.actor_id', $2, true), set_config('app.actor_email', $3, true)`,
+			tenantID.String(), actorID, actorEmail); err != nil {
 			return fmt.Errorf("store: bind tenant: %w", err)
 		}
 		return fn(ctx, tx)
