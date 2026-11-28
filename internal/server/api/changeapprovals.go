@@ -391,7 +391,10 @@ func (s *Server) changeError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, changeapproval.ErrUnknownAction), errors.Is(err, changeapproval.ErrInvalidParams):
 		writeError(w, r, http.StatusBadRequest, err.Error())
 	case errors.Is(err, changeapproval.ErrSelfApproval):
-		writeError(w, r, http.StatusForbidden, "you cannot decide your own request")
+		writeError(w, r, http.StatusForbidden, "you cannot decide your own request, or one filed with an API token you minted")
+	case errors.Is(err, changeapproval.ErrMachineDecider):
+		writeErrorCode(w, r, http.StatusForbidden, "human_decision_required",
+			"A change request is approved or rejected by a person signed in to the console, never with an API token.", nil)
 	case errors.Is(err, changeapproval.ErrNotRequester):
 		writeError(w, r, http.StatusForbidden, "only the requester can cancel a request")
 	case errors.Is(err, changeapproval.ErrNotPending):
@@ -461,6 +464,20 @@ func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bo
 		writeError(w, r, http.StatusBadRequest, "malformed request id")
 		return
 	}
+	// Approvals are a two-person control: the second person is a person. A
+	// service-account or API-key token is a credential whoever minted it
+	// holds -- an admin who files a request and approves it with a token
+	// they minted on an admin service account (the SCIM key's, say) is one
+	// person turning both keys. Refused for a deny as well: a veto is a
+	// decision too. changeapproval.Decide refuses it again.
+	if p.ServiceAccountTokenID != uuid.Nil {
+		s.auditOn(r, p, "authz.denied", "change_approval", id.String(), map[string]any{
+			"credential": "service_account_token", "token_id": p.ServiceAccountTokenID.String(),
+			"decision": map[bool]string{true: "approve", false: "deny"}[approve],
+		})
+		s.changeError(w, r, changeapproval.ErrMachineDecider)
+		return
+	}
 	var body changeDecisionBody
 	if r.ContentLength != 0 {
 		if err := decodeJSON(w, r, &body); err != nil {
@@ -528,36 +545,30 @@ const (
 	stepUpProtection
 )
 
-// approvalStepUps mirrors the request side: each change action maps to the
-// step-up its request makes, so approving it (which is what applies it) is
-// held to the same bar. An action not listed asks for none at request time
-// either -- billing, retention, a patch expedite, a bundle publish.
+// approvalStepUps names the actions whose approval owes more than the
+// ordinary step-up. Approving any change is the act that applies it, and
+// the approval is the second key of a compliance control, so every approval
+// asks for a fresh second factor and a reason (requireStepUp) -- including
+// those whose request asks for none (billing, retention, a bundle publish, a
+// patch expedite, an Owner/Admin grant, an integration change): the
+// approver is the one who makes it happen, and a stolen session must not be
+// enough to be the second person. Listed here is only what asks for more:
 //
-//   - enforcement.disable: requireProtectionStepUp (rollout.go)
-//   - agent.secrets.rotate: requireStepUp (tamper.go)
-//   - script.run.high: requireStepUp (scripts.go) -- the approval runs it
-//   - remote.unattended: requireStepUp (remote.go) -- the approval opens it
-//   - breakglass.activate: requireStepUp (breakglass.go) -- the request does
-//     the ordinary breakglass.activate step-up; the approval is the one that
-//     elevates, so it is held to the same bar
+//   - enforcement.disable: requireProtectionStepUp (rollout.go), the same
+//     bar the direct switch-off sets
+//
+// Denying asks for none: a veto changes nothing.
 var approvalStepUps = map[string]stepUpKind{
 	store.ChangeActionEnforcementDisable: stepUpProtection,
-	store.ChangeActionAgentSecretsRotate: stepUpOrdinary,
-	store.ChangeActionScriptRunHigh:      stepUpOrdinary,
-	store.ChangeActionRemoteUnattended:   stepUpOrdinary,
-	store.ChangeActionBreakGlassActivate: stepUpOrdinary,
 }
 
 // approvalStepUp asks for the step-up approving action owes, writing the
 // refusal itself. It reports whether the approval may go ahead.
 func (s *Server) approvalStepUp(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action string) bool {
-	switch approvalStepUps[action] {
-	case stepUpProtection:
+	if approvalStepUps[action] == stepUpProtection {
 		return s.requireProtectionStepUp(w, r, p, action)
-	case stepUpOrdinary:
-		return s.requireStepUp(w, r, p, action)
 	}
-	return true
+	return s.requireStepUp(w, r, p, action)
 }
 
 func (s *Server) handleApproveChange(w http.ResponseWriter, r *http.Request) {
