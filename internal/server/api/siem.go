@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/siem"
@@ -83,7 +85,7 @@ func (s *Server) handlePutSIEMDestination(w http.ResponseWriter, r *http.Request
 
 	dest, err := s.validateSIEM(req)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, integrationMessage(err))
 		return
 	}
 	dest.TenantID = p.TenantID
@@ -188,14 +190,14 @@ func (s *Server) handleTestSIEMDestination(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if badConfig != nil {
-		writeError(w, r, http.StatusBadRequest, badConfig.Error())
+		writeError(w, r, http.StatusBadRequest, integrationMessage(badConfig))
 		return
 	}
 
 	if sendErr != nil {
 		// Reported to the admin rather than swallowed: the whole point of the
 		// button is to see the failure now.
-		writeJSON(w, r, http.StatusOK, map[string]any{"ok": false, "error": sendErr.Error()})
+		writeJSON(w, r, http.StatusOK, map[string]any{"ok": false, "error": integrationMessage(sendErr)})
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
@@ -370,4 +372,25 @@ func (s *Server) sendSIEMTest(r *http.Request, p tenancy.Principal, stored store
 		_ = s.db.RecordSIEMFailure(r.Context(), p.TenantID, stored.ID, sendErr.Error())
 	}
 	return sendErr, nil, nil
+}
+
+// integrationMessage is an integration error as a person reads it: without
+// the package's "siem: " or "ticketing: " prefix, starting with a capital
+// (Govern/Admin live test). What a remote endpoint answered stays as it was
+// after the first letter.
+func integrationMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	for _, prefix := range []string{"siem: ", "ticketing: "} {
+		for strings.HasPrefix(msg, prefix) {
+			msg = strings.TrimPrefix(msg, prefix)
+		}
+	}
+	if msg == "" {
+		return msg
+	}
+	r, size := utf8.DecodeRuneInString(msg)
+	return string(unicode.ToUpper(r)) + msg[size:]
 }
