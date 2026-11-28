@@ -61,7 +61,13 @@ osslsigncode verify -in "$work/signed.msi" >"$work/verify.log" 2>&1 || {
     exit 1
 }
 mv "$work/signed.msi" "$msi"
+# osslsigncode wrote the copy under umask 077 (0600). The server image keeps
+# the mode and runs as a non-root user that must read the MSI to hash it, so
+# give it back the normal published-file mode.
+chmod 0644 "$msi"
+umask 022
 
 sum="$(sha256sum "$msi" | awk '{print $1}')"
 echo "$sum  $name  authenticode  osslsigncode verify" >>"$dir/SIGNATURES"
+chmod 0644 "$dir/SIGNATURES"
 echo "sign-msi: $name signed and verified (osslsigncode verify)"
