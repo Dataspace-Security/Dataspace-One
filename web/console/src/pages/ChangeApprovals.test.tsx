@@ -68,6 +68,45 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe("Change approvals: the request detail", () => {
+  it("shows a replayed change by its summary, never the sealed body or [object Object]", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({
+        action: "role.grant_admin",
+        params: {
+          route: "user.role",
+          path_values: { id: "01a2-user" },
+          sealed: "c2VhbGVkLWJsb2ItYmFzZTY0LXRleHQ=",
+          summary: "make arjun.analyst@acme.in Admin",
+        },
+      }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    fireEvent.click(await screen.findByText("Review"));
+    const box = screen.getByLabelText("Changes in this request");
+    expect(box.textContent).toMatch(/make arjun\.analyst@acme\.in Admin/);
+    expect(box.textContent).not.toMatch(/object Object/);
+    expect(box.textContent).not.toMatch(/c2VhbGVk/);
+    expect(box.textContent).not.toMatch(/user\.role|01a2-user/);
+    expect(box.textContent).toMatch(/Sealed until it applies/);
+    expect(box.textContent).not.toMatch(/\d changes?\b/);
+  });
+
+  it("words a nested parameter instead of [object Object]", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({ params: { days: 30, limits: { events: 400, notes: 90 } } }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    fireEvent.click(await screen.findByText("Review"));
+    const box = screen.getByLabelText("Changes in this request");
+    expect(box.textContent).not.toMatch(/object Object/);
+    expect(box.textContent).toMatch(/Events: 400 · Notes: 90/);
+    expect(box.textContent).toMatch(/2 details/);
+  });
+});
+
 describe("Change approvals", () => {
   it("gives an auditor no Approve or Reject, and says who can act", async () => {
     m.changeApprovals.mockResolvedValue([row()]);
