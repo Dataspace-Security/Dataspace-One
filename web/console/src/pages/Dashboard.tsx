@@ -71,6 +71,7 @@ import {
   ActivityChart,
   type ActivityChartType,
 } from "../components/charts/ActivityChart";
+import { minutesLeft } from "../lib/onboarding";
 import { useAsync } from "../lib/useAsync";
 import { UserName } from "../components/UserName";
 import { ChannelTag, RiskBadge } from "../components/ui";
@@ -2130,7 +2131,7 @@ function GetStarted({
           Get started
         </h2>
         <span className="muted" style={{ fontSize: 12.5 }}>
-          {done} of {steps.length} done · about 10 minutes
+          {done} of {steps.length} done · about {minutesLeft(state)} minutes left
         </span>
         <Link
           to="/welcome"

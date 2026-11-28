@@ -39,12 +39,14 @@ function state(done: Partial<Record<string, boolean>>): OnboardingState {
     mode: "monitor",
     steps: (
       [
+        "verify_domain",
+        "invite_team",
         "install_agent",
         "publish_bundle",
+        "siem_or_ticketing",
+        "alerts_routed",
         "first_event",
         "enforcement_mode",
-        "invite_team",
-        "siem_or_ticketing",
       ] as const
     ).map((id) => ({ id, done: !!done[id], detail: `${id} detail` })),
   };
@@ -82,7 +84,7 @@ function renderAt(step?: string) {
 describe("each step keeps its own heading and explanation", () => {
   it("install", async () => {
     vi.mocked(api.onboarding).mockResolvedValue(state({}));
-    renderAt();
+    renderAt("devices");
     expect(
       await screen.findByRole("heading", { name: "Enrol your first device" }),
     ).toBeTruthy();
@@ -148,7 +150,7 @@ describe("the invite step's links", () => {
 describe("when the progress cannot be read", () => {
   it("says why and still shows the steps, so a token can be minted", async () => {
     vi.mocked(api.onboarding).mockRejectedValue(new Error("onboarding store unavailable"));
-    renderAt();
+    renderAt("devices");
     expect(await screen.findByText(/onboarding store unavailable/)).toBeTruthy();
     expect(
       screen.getByRole("heading", { name: "Enrol your first device" }),
@@ -188,18 +190,23 @@ describe("truthful tooltips", () => {
 });
 
 describe("the header and the device step say only what is true", () => {
-  it("counts the steps the checklist really has", async () => {
-    vi.mocked(api.onboarding).mockResolvedValue(state({}));
+  it("counts the six rows the checklist really has, and opens the domain row first", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(state({ invite_team: true }));
     renderAt();
-    await screen.findByRole("heading", { name: "Enrol your first device" });
-    expect(screen.getByText(/^Four steps to protect/)).toBeTruthy();
-    expect(document.querySelector(".ck-progress-n")?.textContent).toMatch(/^0\s*of\s*4 done$/);
+    await screen.findByRole("heading", { name: "Verify your email domain" });
+    expect(screen.getByText(/^Six steps to protect/)).toBeTruthy();
+    expect(document.querySelector(".ck-progress-n")?.textContent).toMatch(/^1\s*of\s*6 done$/);
+    expect(document.querySelector('[aria-label="Setup progress"]')?.getAttribute("aria-valuemax")).toBe("6");
+    expect(screen.getByText(/About 13 minutes left/)).toBeTruthy();
+    expect(screen.getByText("Optional")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Connect" }).getAttribute("href")).toBe("/siem");
+    expect(screen.getByRole("link", { name: "Choose" }).getAttribute("href")).toBe("/notifications/settings");
   });
 
   it("calls checked-in devices checked in, not reporting", async () => {
     vi.mocked(api.onboarding).mockResolvedValue(state({ install_agent: true }));
     renderAt("devices");
-    await screen.findByText("install_agent detail");
+    await screen.findAllByText("install_agent detail");
     const body = document.body.textContent ?? "";
     expect(body).toMatch(/has ever checked in/);
     expect(body).not.toMatch(/running and reporting/);
@@ -230,7 +237,7 @@ describe("the install step's fleet disclosure follows the MSI on this server", (
     } as never);
     vi.mocked(api.onboarding).mockResolvedValue(state({}));
     vi.mocked(api.createEnrollmentToken).mockResolvedValue(minted as never);
-    const view = renderAt();
+    const view = renderAt("devices");
     const create = await screen.findByRole("button", { name: "Create token" });
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith("/downloads/agent/SHA256SUMS", {

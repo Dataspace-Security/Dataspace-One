@@ -158,6 +158,19 @@ func (s *Server) handleGetOnboarding(w http.ResponseWriter, r *http.Request) {
 	}
 
 	steps, mode := onboardingSteps(state)
+	// The welcome page's six rows (gaps-p3, GA1/GA2): the verified domain
+	// and the workspace routes join the derived steps.
+	count, first, at, err := s.db.VerifiedDomainSummary(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	routes, err := s.db.EnabledNotificationRoutes(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	steps = checklistSteps(steps, verifyDomainStep(count, first, at), alertsStep(routes))
 	complete := true
 	for _, st := range steps {
 		if !st.Optional && !st.Done {

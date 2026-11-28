@@ -299,3 +299,36 @@ func TestAStateFileEditedOnDiskCannotAddAnException(t *testing.T) {
 		t.Errorf("state file mode %v is readable by others", info.Mode())
 	}
 }
+
+// "Approve once": a single-use grant waives the first operation and is then
+// gone -- also after a restart -- while a time-boxed grant beside it stays.
+func TestASingleUseGrantIsSpentOnFirstUseAndStaysSpent(t *testing.T) {
+	f := newFixture(t)
+	s := f.open()
+	exp := f.now.Add(24 * time.Hour)
+	if err := s.Apply(f.doc(t, protocol.ExceptionGrants{Seq: 2, Grants: []protocol.ExceptionGrant{
+		{ID: "exception:once", PolicyID: polA, Expires: exp, Once: true},
+		{ID: "exception:box", PolicyID: polB, Expires: exp},
+	}})); err != nil {
+		t.Fatal(err)
+	}
+	if g := s.Grants(f.now); len(g) != 2 || !g[0].Once {
+		t.Fatalf("before use = %+v", g)
+	}
+	if s.ConsumeOnce("exception:box") {
+		t.Error("a time-boxed grant was spent")
+	}
+	if !s.ConsumeOnce("exception:once") {
+		t.Fatal("the single-use grant was not spent")
+	}
+	if s.ConsumeOnce("exception:once") {
+		t.Error("spent twice")
+	}
+	if g := s.Grants(f.now); len(g) != 1 || g[0].ID != "exception:box" {
+		t.Fatalf("after use = %+v", g)
+	}
+	// A restart reads the spent record back.
+	if g := f.open().Grants(f.now); len(g) != 1 || g[0].ID != "exception:box" {
+		t.Fatalf("after restart = %+v", g)
+	}
+}

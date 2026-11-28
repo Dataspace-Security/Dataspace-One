@@ -75,6 +75,9 @@ type ExceptionGrant struct {
 	// any destination.
 	Domains []string  `json:"domains,omitempty"`
 	Expires time.Time `json:"expires"`
+	// Once is a single-use grant ("Approve once"): the device honours it for
+	// the first operation it waives and not again, within Expires.
+	Once bool `json:"once,omitempty"`
 }
 
 // ExceptionDecision is the outcome of one exception request, for the notice.

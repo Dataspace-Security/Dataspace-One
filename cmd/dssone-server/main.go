@@ -817,6 +817,8 @@ func run(cfg config, log *slog.Logger) error {
 		// Coverage gaps: a notice when a device newly stops being fully
 		// protected. Claims each notice atomically, so safe on every replica.
 		go maintenance.RunCoverageSweep(ctx, db, notifySvc, log, reg)
+		// --- gaps-p3 --- exception requests expire (GA10).
+		go maintenance.RunRequestExpirySweep(ctx, db, log, reg)
 		// Stricter-on-repeat: opens a 24-hour block when one user's justified
 		// overrides of one rule reach the tenant's threshold. Off for every
 		// tenant until an owner switches it on; each block is claimed by an
@@ -1074,6 +1076,8 @@ func run(cfg config, log *slog.Logger) error {
 		// number of replicas dispatch once. Fail-safe and separate from the DLP
 		// loops: a failed pass is logged and retried, and never stops them.
 		if r.ServesConsole() {
+			// --- gaps-p3 --- known-exploited patch notices (GA3).
+			go maintenance.RunNoticeSweep(ctx, db, patchSvc, notifySvc, log, reg)
 			go patchSvc.RunDispatcher(ctx, patchDispatchInterval)
 			// Auto-approve rules, ring promotion and the verification
 			// sweeps, under their own advisory lock. A deployment that halts
@@ -1091,6 +1095,11 @@ func run(cfg config, log *slog.Logger) error {
 		if enrollSvc != nil {
 			enrollSvc.SetPatchKeyProvider(patchKeyAdapter{svc: patchSvc})
 		}
+	}
+	// --- gaps-p3 --- SIEM delivery notices without a patch plane (with one,
+	// the sweep started above also sends the KEV notices) (GA3).
+	if patchSvc == nil && r.ServesConsole() {
+		go maintenance.RunNoticeSweep(ctx, db, nil, notifySvc, log, reg)
 	}
 
 	// SIEM forwarding. The address policy follows the deployment: in the

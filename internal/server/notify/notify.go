@@ -77,6 +77,17 @@ const (
 	// or kiosk: nobody at the device was asked, so the owners are told
 	// (0115).
 	RemoteUnattended Kind = "remote.unattended"
+	// PatchKEV is a patch that fixes a CISA known-exploited vulnerability and
+	// is still missing on at least one device: one notice per patch (0161).
+	PatchKEV Kind = "patch.kev"
+	// RolloutWaiting is a bundle that passed every gate at a ring of a
+	// rollout promoted by hand, and waits for a person (0161).
+	RolloutWaiting Kind = "rollout.waiting"
+	// SIEMDelivery is a SIEM destination that stopped delivering, or that
+	// resumed after a gap (0161).
+	SIEMDelivery Kind = "siem.delivery"
+	// MemberJoined is someone accepting an invitation (0161).
+	MemberJoined Kind = "member.joined"
 )
 
 // Timing is how often a person wants email for a kind.
@@ -155,6 +166,19 @@ var Catalog = []Definition{
 	{Kind: RemoteUnattended, Label: "Unattended remote session started",
 		Note:         "A technician connected to a server or kiosk without anyone there to ask. Always on.",
 		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true},
+	// Daily: a known-exploited patch matters the same day, not the same
+	// minute, and the feed has it at once.
+	{Kind: PatchKEV, Label: "Known-exploited patch missing",
+		Note:         "A patch for a CISA known-exploited vulnerability is still missing on a device",
+		DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: RolloutWaiting, Label: "Rollout waiting to be promoted",
+		Note:         "A bundle passed every gate at a ring and waits for someone to promote it",
+		DefaultEmail: false, DefaultTiming: TimingHourly},
+	{Kind: SIEMDelivery, Label: "SIEM delivery stopped or resumed",
+		Note:         "Events stopped reaching a SIEM destination, or started again",
+		DefaultEmail: true, DefaultTiming: TimingInstant},
+	{Kind: MemberJoined, Label: "Member joined", Note: "Someone accepted an invitation to the workspace",
+		DefaultEmail: false, DefaultTiming: TimingDaily},
 }
 
 // Lookup finds a kind's definition.

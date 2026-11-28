@@ -66,6 +66,10 @@ type decideApprovalRequest struct {
 	// (default true).
 	Duration string `json:"duration,omitempty"`
 	Narrow   *bool  `json:"narrow,omitempty"`
+	// Once approves an exception request as a single-use grant: one
+	// matching operation within a day, or within the time box asked for
+	// when that is shorter (gaps-p3, GA11). Duration is then ignored.
+	Once bool `json:"once,omitempty"`
 }
 
 // handleDecideApproval records an operator's decision on one request.
@@ -94,6 +98,10 @@ func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 
 	if len(req.Note) > 1000 {
 		writeError(w, r, http.StatusBadRequest, "note is too long")
+		return
+	}
+	// The workspace's request settings may narrow which roles decide.
+	if s.deciderRefused(w, r, p) {
 		return
 	}
 

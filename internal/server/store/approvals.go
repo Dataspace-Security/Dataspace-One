@@ -19,6 +19,9 @@ const (
 	ApprovalPending  = "pending"
 	ApprovalApproved = "approved"
 	ApprovalDenied   = "denied"
+	// ApprovalExpired is a request nobody decided before its expires_at
+	// (0160). The operation it asked about stays held.
+	ApprovalExpired = "expired"
 )
 
 // ErrApprovalNotFound is returned by DecideApprovalRequest for an id that
@@ -68,6 +71,24 @@ type ApprovalRequest struct {
 	Destination     string `json:"destination,omitempty"`
 	GrantedDuration string `json:"granted_duration,omitempty"`
 
+	// ExpiresAt is when an undecided request expires (0160): requested_at
+	// plus the tenant's expiry window at filing. GrantedOnce marks an
+	// approval given as a single-use grant ("Approved once").
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	GrantedOnce bool       `json:"granted_once,omitempty"`
+	// EventID is the agent's id for the event recorded when the person was
+	// stopped; the fields under it are read from that event on the same
+	// device (see approvalFrom), empty when there is none or it has not
+	// arrived yet. Detections are counts per detector, never values.
+	EventID         string         `json:"event_id,omitempty"`
+	ObjectPath      string         `json:"object_path,omitempty"`
+	ObjectSize      *int64         `json:"object_size,omitempty"`
+	Matches         map[string]int `json:"matches,omitempty"`
+	Label           string         `json:"label,omitempty"`
+	RiskScore       *int           `json:"risk_score,omitempty"`
+	IncidentID      *uuid.UUID     `json:"incident_id,omitempty"`
+	EventOccurredAt *time.Time     `json:"event_occurred_at,omitempty"`
+
 	// Deduped is true when CreateApprovalRequest returned an already-pending
 	// request instead of filing a new one. Not part of the wire shape: it
 	// describes one call, not the request, and exists so an approver is
@@ -89,19 +110,51 @@ const (
 const approvalColumns = `a.id, a.device_id, a.dedupe_key, a.channel, coalesce(a.actor_user, ''), a.message,
 	       a.requested_at, a.status, a.decided_at, a.decided_by, coalesce(a.note, ''),
 	       a.kind, coalesce(a.reason, ''), coalesce(a.duration, ''), a.policy_id, coalesce(p.name, ''),
-	       coalesce(a.destination, ''), coalesce(a.granted_duration, ''), coalesce(a.number, 0)`
+	       coalesce(a.destination, ''), coalesce(a.granted_duration, ''), coalesce(a.number, 0),
+	       a.expires_at, a.granted_once, coalesce(a.event_id, ''),
+	       ev.object_path, ev.object_size, ev.matches, ev.label, ev.risk_score, ev.incident_id, ev.occurred_at`
 
+// approvalFrom joins the event a request names, on the same device only: an
+// agent can name only its own events, so a request never borrows another
+// device's context. Bounded in time so the lookup prunes event partitions; a
+// request is filed minutes after its event and stays pending at most 30 days.
 const approvalFrom = `from approval_requests a
-	left join policies p on p.tenant_id = a.tenant_id and p.id = a.policy_id`
+	left join policies p on p.tenant_id = a.tenant_id and p.id = a.policy_id
+	left join lateral (
+		select e.object_path, e.object_size, e.matches, e.label, e.risk_score, e.incident_id, e.occurred_at
+		from events e
+		where a.event_id is not null and e.tenant_id = a.tenant_id and e.event_id = a.event_id
+		  and e.device_id = a.device_id
+		  and e.occurred_at >= a.requested_at - interval '31 days'
+		  and e.occurred_at <= a.requested_at + interval '1 day'
+		order by e.occurred_at
+		limit 1
+	) ev on true`
 
 func scanApproval(row pgx.Row, extra ...any) (ApprovalRequest, error) {
-	var req ApprovalRequest
+	var (
+		req        ApprovalRequest
+		objectPath *string
+		label      *string
+		matches    []byte
+	)
 	dest := []any{&req.ID, &req.DeviceID, &req.DedupeKey, &req.Channel, &req.ActorUser, &req.Message,
 		&req.RequestedAt, &req.Status, &req.DecidedAt, &req.DecidedBy, &req.Note,
 		&req.Kind, &req.Reason, &req.Duration, &req.PolicyID, &req.PolicyName,
-		&req.Destination, &req.GrantedDuration, &req.Number}
-	err := row.Scan(append(dest, extra...)...)
-	return req, err
+		&req.Destination, &req.GrantedDuration, &req.Number,
+		&req.ExpiresAt, &req.GrantedOnce, &req.EventID,
+		&objectPath, &req.ObjectSize, &matches, &label, &req.RiskScore, &req.IncidentID, &req.EventOccurredAt}
+	if err := row.Scan(append(dest, extra...)...); err != nil {
+		return req, err
+	}
+	if objectPath != nil {
+		req.ObjectPath = *objectPath
+	}
+	if label != nil {
+		req.Label = *label
+	}
+	req.Matches = matchCounts(matches)
+	return req, nil
 }
 
 // filePendingRequest runs insert -- an insert that merges into a pending
@@ -146,6 +199,9 @@ type ExceptionRequest struct {
 	PolicyID  *uuid.UUID
 	// Destination is the host the stopped operation was going to.
 	Destination string
+	// EventID is the agent's id for the event recorded when the person was
+	// stopped, or empty (0160).
+	EventID string
 }
 
 // CreateExceptionRequest files an exception request into the same queue an
@@ -170,14 +226,14 @@ func (db *DB) CreateExceptionRequest(ctx context.Context, tenantID, deviceID uui
 			return tx.QueryRow(ctx, `
 				insert into approval_requests
 					(id, tenant_id, device_id, dedupe_key, channel, actor_user, message, requested_at,
-					 kind, reason, duration, policy_id, destination)
-				values ($1, $2, $3, $4, $5, $6, $7, $8, 'exception', $9, $10, $11, $12)
+					 kind, reason, duration, policy_id, destination, event_id)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, 'exception', $9, $10, $11, $12, $13)
 				on conflict (tenant_id, device_id, dedupe_key) where status = 'pending'
 				do update set requested_at = excluded.requested_at
 				where approval_requests.actor_user is not distinct from excluded.actor_user
 				returning id, requested_at, (xmax = 0)`,
 				req.ID, tenantID, deviceID, key, in.Channel, nullable(in.ActorUser), in.Message,
-				req.RequestedAt, in.Reason, in.Duration, in.PolicyID, nullable(in.Destination),
+				req.RequestedAt, in.Reason, in.Duration, in.PolicyID, nullable(in.Destination), nullable(in.EventID),
 			).Scan(&req.ID, &req.RequestedAt, &inserted)
 		})
 	})
@@ -307,7 +363,7 @@ func (db *DB) ListPendingApprovals(ctx context.Context, tenantID uuid.UUID, limi
 	return out, nil
 }
 
-// ListDecidedApprovals returns resolved requests (approved or denied), most
+// ListDecidedApprovals returns resolved requests (approved, denied or expired), most
 // recently decided first -- what a request's own DecideApprovalRequest wrote
 // becomes unreachable the moment it leaves ListPendingApprovals' queue, and
 // this is the only place that decision, and the approver's own note

@@ -6,6 +6,7 @@ import {
   STEPS,
   doneCount,
   isLocked,
+  minutesLeft,
   modeNote,
   nextStep,
   pollIntervalMs,
@@ -20,18 +21,21 @@ function state(
   over: Partial<OnboardingState> = {},
 ): OnboardingState {
   const ids: OnboardingStep["id"][] = [
+    "verify_domain",
+    "invite_team",
     "install_agent",
     "publish_bundle",
+    "siem_or_ticketing",
+    "alerts_routed",
     "first_event",
     "enforcement_mode",
-    "invite_team",
-    "siem_or_ticketing",
   ];
   const steps = ids.map((id) => ({
     id,
     done: done[id] ?? false,
     detail: `${id} detail`,
-    optional: id === "enforcement_mode" || id === "siem_or_ticketing",
+    optional:
+      id === "enforcement_mode" || id === "siem_or_ticketing" || id === "first_event",
   }));
   const required = steps.filter((s) => !s.optional);
   return {
@@ -43,106 +47,88 @@ function state(
   };
 }
 
+const ALL_ROWS = {
+  verify_domain: true,
+  invite_team: true,
+  install_agent: true,
+  publish_bundle: true,
+  siem_or_ticketing: true,
+  alerts_routed: true,
+};
+
 describe("step order and selection", () => {
-  it("walks the four steps in the order the server reports them", () => {
+  it("walks the welcome page's six rows in the server's order", () => {
     expect(STEPS.map((s) => s.id)).toEqual([
+      "verify_domain",
+      "invite_team",
       "install_agent",
       "publish_bundle",
-      "first_event",
-      "invite_team",
+      "siem_or_ticketing",
+      "alerts_routed",
     ]);
-    expect(STEPS.map((s) => s.n)).toEqual([1, 2, 3, 4]);
+    expect(STEPS.map((s) => s.n)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(STEPS.filter((s) => s.optional).map((s) => s.id)).toEqual(["siem_or_ticketing"]);
   });
 
-  it("opens the first step that is not done", () => {
-    expect(nextStep(undefined)).toBe("install_agent");
-    expect(nextStep(state({}))).toBe("install_agent");
-    expect(nextStep(state({ install_agent: true }))).toBe("publish_bundle");
-    expect(nextStep(state({ install_agent: true, publish_bundle: true }))).toBe(
-      "first_event",
-    );
+  it("opens the first row that is not done", () => {
+    expect(nextStep(undefined)).toBe("verify_domain");
+    expect(nextStep(state({ verify_domain: true, invite_team: true }))).toBe("install_agent");
     expect(
-      nextStep(
-        state({ install_agent: true, publish_bundle: true, first_event: true }),
-      ),
-    ).toBe("invite_team");
+      nextStep(state({ verify_domain: true, invite_team: true, install_agent: true })),
+    ).toBe("publish_bundle");
   });
 
-  it("opens the last step once everything is done", () => {
-    const all = state({
-      install_agent: true,
-      publish_bundle: true,
-      first_event: true,
-      invite_team: true,
-    });
-    expect(nextStep(all)).toBe("invite_team");
-    expect(doneCount(all)).toBe(4);
+  it("opens the last row once everything is done", () => {
+    const all = state(ALL_ROWS);
+    expect(nextStep(all)).toBe("alerts_routed");
+    expect(doneCount(all)).toBe(6);
     expect(progressPercent(all)).toBe(100);
+    expect(minutesLeft(all)).toBe(0);
   });
 
-  it("skips a done step even when an earlier one is not", () => {
-    // A tenant with four users but no device: invite_team is already done,
-    // so the next thing to do is still install the agent, and progress
-    // counts the step that happened out of order.
+  it("counts a row done out of order, and estimates the rest", () => {
     const s = state({ invite_team: true });
-    expect(nextStep(s)).toBe("install_agent");
+    expect(nextStep(s)).toBe("verify_domain");
     expect(doneCount(s)).toBe(1);
-    expect(progressPercent(s)).toBe(25);
+    expect(progressPercent(s)).toBe(17);
+    expect(minutesLeft(s)).toBe(13);
   });
 
-  it("counts optional steps as neither progress nor blockers", () => {
-    const s = state({ enforcement_mode: true, siem_or_ticketing: true });
+  it("does not count the facts shown inside rows as rows", () => {
+    const s = state({ enforcement_mode: true, first_event: true });
     expect(doneCount(s)).toBe(0);
-    expect(nextStep(s)).toBe("install_agent");
   });
 });
 
 describe("isLocked", () => {
-  it("never locks the first step", () => {
-    expect(isLocked(undefined, "install_agent")).toBe(false);
-    expect(isLocked(state({}), "install_agent")).toBe(false);
-  });
-
-  it("locks a step until the one before it is done", () => {
-    expect(isLocked(state({}), "publish_bundle")).toBe(true);
-    expect(isLocked(state({ install_agent: true }), "publish_bundle")).toBe(
-      false,
-    );
-    expect(isLocked(state({ install_agent: true }), "first_event")).toBe(true);
-  });
-
-  it("never locks a step that is already done", () => {
-    expect(isLocked(state({ invite_team: true }), "invite_team")).toBe(false);
+  it("never locks a row: they are independent", () => {
+    expect(isLocked(undefined, "alerts_routed")).toBe(false);
+    expect(isLocked(state({}), "publish_bundle")).toBe(false);
   });
 });
 
 describe("pollIntervalMs", () => {
   it("waits fast for the first heartbeat only once a token was minted", () => {
-    expect(pollIntervalMs(state({}), "install_agent", false)).toBe(
-      POLL_SLOW_MS,
-    );
+    expect(pollIntervalMs(state({}), "install_agent", false)).toBe(POLL_SLOW_MS);
     expect(pollIntervalMs(state({}), "install_agent", true)).toBe(POLL_FAST_MS);
   });
 
-  it("waits fast for the first event once the bundle is out", () => {
-    const s = state({ install_agent: true, publish_bundle: true });
-    expect(pollIntervalMs(s, "first_event", false)).toBe(POLL_FAST_MS);
+  it("waits fast for the first event once a device checked in", () => {
+    const s = state({ install_agent: true });
+    expect(pollIntervalMs(s, "install_agent", false)).toBe(POLL_FAST_MS);
+    expect(pollIntervalMs(state({ install_agent: true, first_event: true }), "install_agent", true)).toBe(
+      POLL_SLOW_MS,
+    );
   });
 
-  it("slows down on a done step, on a click-driven step, and when complete", () => {
+  it("slows down on a click-driven row and when complete", () => {
     const s = state({ install_agent: true });
-    expect(pollIntervalMs(s, "install_agent", true)).toBe(POLL_SLOW_MS);
     expect(pollIntervalMs(s, "publish_bundle", true)).toBe(POLL_SLOW_MS);
-    expect(pollIntervalMs(s, "invite_team", true)).toBe(POLL_SLOW_MS);
-    const all = state({
-      install_agent: true,
-      publish_bundle: true,
-      first_event: true,
-      invite_team: true,
-    });
+    expect(pollIntervalMs(s, "verify_domain", true)).toBe(POLL_SLOW_MS);
+    const all = state({ ...ALL_ROWS, first_event: true });
     expect(all.complete).toBe(true);
-    expect(pollIntervalMs(all, "first_event", true)).toBe(POLL_SLOW_MS);
-    expect(pollIntervalMs(undefined, "first_event", true)).toBe(POLL_SLOW_MS);
+    expect(pollIntervalMs(all, "install_agent", true)).toBe(POLL_SLOW_MS);
+    expect(pollIntervalMs(undefined, "install_agent", true)).toBe(POLL_SLOW_MS);
   });
 });
 
@@ -168,12 +154,7 @@ describe("shouldOfferWelcome", () => {
     expect(
       shouldOfferWelcome(
         owner,
-        state({
-          install_agent: true,
-          publish_bundle: true,
-          first_event: true,
-          invite_team: true,
-        }),
+        state(ALL_ROWS),
         false,
       ),
     ).toBe(false);

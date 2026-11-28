@@ -31,7 +31,28 @@ vi.mock("../lib/exceptions", async () => {
   };
 });
 
+vi.mock("../lib/api-p3", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p3")>("../lib/api-p3");
+  return {
+    ...actual,
+    requestsApi: {
+      settings: vi.fn(() =>
+        Promise.resolve({
+          expiry_hours: 48,
+          decider_roles: ["owner", "admin", "analyst"],
+          allowed_roles: ["owner", "admin", "analyst"],
+          can_decide: true,
+        }),
+      ),
+      saveSettings: vi.fn(),
+      approveOnce: vi.fn(() => Promise.resolve({ id: "a-1", status: "approved" })),
+    },
+  };
+});
+
 import { api, type ApprovalRequest } from "../lib/api";
+import { requestsApi } from "../lib/api-p3";
 import { exceptionsApi } from "../lib/exceptions";
 import { fireEvent } from "@testing-library/react";
 import { rungOf } from "../lib/modeLadder";
@@ -104,7 +125,15 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  // Opening a sheet writes ?id= into the address; the next test starts clean.
+  window.history.replaceState(null, "", "/");
 });
+
+async function openSheetFor(text: string | RegExp) {
+  const cell = (await screen.findAllByText(text))[0]!;
+  fireEvent.click(cell.closest("tr")!.querySelector("td")!);
+  return screen.findByRole("dialog");
+}
 
 describe("Exception requests", () => {
   it("shows an exception request's policy, time box and reason beside an approval", async () => {
@@ -143,46 +172,39 @@ describe("Exception requests", () => {
     );
   });
 
-  it("grants a shorter time box, kept to the destination by default", async () => {
+  it("grants a shorter time box from the sheet, kept to the destination by default", async () => {
     render(
       <MemoryRouter>
         <Approvals session={session} onUnauthenticated={() => {}} />
       </MemoryRouter>
     );
-    const select = (await screen.findByLabelText(
-      "Grant for",
-    )) as HTMLSelectElement;
+    const sheet = await openSheetFor(/customers\.csv/);
+    const select = within(sheet).getByLabelText("Grant for") as HTMLSelectElement;
     // As long as asked or shorter: a day was asked, so no week.
-    expect(Array.from(select.options).map((o) => o.value)).toEqual([
-      "1h",
-      "1d",
-    ]);
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(["1h", "1d"]);
     expect(select.value).toBe("1d");
     fireEvent.change(select, { target: { value: "1h" } });
-    expect(screen.getByText(/Only to drive.google.com/)).toBeTruthy();
-
-    const approve = document.querySelector('[data-decision="approve"]');
-    fireEvent.click(approve!);
-    await waitFor(() => expect(api.decideApproval).toHaveBeenCalled());
-    expect(api.decideApproval).toHaveBeenCalledWith("a-1", true, undefined, {
-      duration: "1h",
-    });
+    expect(within(sheet).getByText(/Only to drive.google.com/)).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Approve for 1 hour" }));
+    await waitFor(() =>
+      expect(api.decideApproval).toHaveBeenCalledWith("a-1", true, undefined, {
+        duration: "1h",
+        narrow: true,
+      }),
+    );
   });
-
-  it("denies with a note", async () => {
+  it("denies with a note from the sheet", async () => {
     render(
       <MemoryRouter>
         <Approvals session={session} onUnauthenticated={() => {}} />
       </MemoryRouter>
     );
-    const notes = await screen.findAllByLabelText(
-      "Note for this decision (optional)",
-    );
-    fireEvent.change(notes[0]!, { target: { value: "use the share" } });
+    const sheet = await openSheetFor(/customers\.csv/);
+    fireEvent.change(within(sheet).getByLabelText(/^Note to/), {
+      target: { value: "use the share" },
+    });
     // One word for it, in the row and the sheet alike (requests.html).
-    fireEvent.click(
-      document.querySelectorAll('[data-decision="deny"]')[0]! as HTMLElement,
-    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Deny" }));
     expect(screen.queryByText("Decline")).toBeNull();
     await waitFor(() =>
       expect(api.decideApproval).toHaveBeenCalledWith(
@@ -194,6 +216,23 @@ describe("Exception requests", () => {
     );
   });
 
+  it("decides from the row at once: Approve once, Approve for the time box, Deny", async () => {
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>
+    );
+    await screen.findByText(/customers\.csv/);
+    const once = document.querySelector('[data-decision="approve-once"]') as HTMLElement;
+    expect(once.textContent).toBe("Approve once");
+    expect(once.getAttribute("title")).toBe(
+      "Lets priya do this to drive.google.com once, within the next 24 hours.",
+    );
+    fireEvent.click(once);
+    await waitFor(() =>
+      expect(requestsApi.approveOnce).toHaveBeenCalledWith("a-1", undefined, true),
+    );
+  });
   it("lists exceptions in force with time left, and revokes after a confirm", async () => {
     render(
       <MemoryRouter>
@@ -305,20 +344,20 @@ describe("Exception requests parity", () => {
         <Approvals session={session} onUnauthenticated={() => {}} />
       </MemoryRouter>,
     );
-    const select = (await screen.findByLabelText(
-      "Grant for",
-    )) as HTMLSelectElement;
+    const sheet = await openSheetFor(/customers\.csv/);
+    const select = within(sheet).getByLabelText("Grant for") as HTMLSelectElement;
     const approve = () =>
-      document.querySelector('[data-decision="approve"]')!.getAttribute("title");
+      within(sheet)
+        .getByRole("button", { name: /^Approve for/ })
+        .getAttribute("title");
     expect(approve()).toBe(
-      "Lets priya go through matching requests to drive.google.com for 1 day; every match is still logged.",
+      "Lets priya send files that match this policy to drive.google.com for 1 day; every upload is still logged.",
     );
     fireEvent.change(select, { target: { value: "1h" } });
     expect(approve()).toContain("for 1 hour");
-    fireEvent.click(screen.getByLabelText(/Only to drive.google.com/));
+    fireEvent.click(within(sheet).getByLabelText(/Only to drive.google.com/));
     expect(approve()).toContain("to any destination");
   });
-
   it("points 'Which policies allow requests?' at the rungs whose answers offer an exception", async () => {
     render(
       <MemoryRouter>
@@ -339,16 +378,24 @@ describe("Exception requests parity", () => {
     expect(rungOf("warn", "enforce")).toBe("warn");
   });
 
-  it("labels the pending queue's time column as when it was asked, not an expiry", async () => {
+  it("labels the pending queue's time column Expires, with the time left once the server sends it", async () => {
+    vi.mocked(api.approvals).mockResolvedValue([
+      {
+        ...exceptionRequest,
+        requested_at: new Date(Date.now() - 30 * 3600_000).toISOString(),
+        expires_at: new Date(Date.now() + 18.5 * 3600_000).toISOString(),
+      } as never,
+    ]);
     render(
       <MemoryRouter>
         <Approvals session={session} onUnauthenticated={() => {}} />
       </MemoryRouter>,
     );
-    expect(await screen.findByRole("columnheader", { name: "Asked" })).toBeTruthy();
-    expect(screen.queryByRole("columnheader", { name: "Expires" })).toBeNull();
+    expect(await screen.findByRole("columnheader", { name: "Expires" })).toBeTruthy();
+    const cell = await screen.findByTestId("expiry");
+    expect(cell.textContent).toContain("18 h left");
+    expect(cell.querySelector('[role="progressbar"]')!.getAttribute("aria-valuenow")).toBe("62");
   });
-
   it("takes the median time to decide as the mean of the two middle values for an even count", async () => {
     const decidedAt = Date.now() - 3600_000;
     const decidedIn = (id: string, hours: number): ApprovalRequest => ({
@@ -468,15 +515,14 @@ describe("Requests: filters, the sheet's decisions and links", () => {
     expect(screen.getByRole("tab", { name: /Pending/ }).textContent).not.toContain("of");
   });
 
-  it("offers one approve in an exception's sheet, named for its time box and scope, sending what it did before", async () => {
+  it("offers Approve once and Approve for the time box in an exception's sheet", async () => {
     window.history.replaceState(null, "", "/");
     renderPage();
     const sheet = await openRow(
       "customers.csv to drive.google.com — Exception to “No PII to Drive”",
     );
     const approves = within(sheet).getAllByRole("button", { name: /^Approve/ });
-    expect(approves).toHaveLength(1);
-    expect(approves[0]!.textContent).toBe("Approve for 1 day · this site");
+    expect(approves.map((b) => b.textContent)).toEqual(["Approve for 1 day", "Approve once"]);
     expect(within(sheet).getByRole("button", { name: "Deny" })).toBeTruthy();
     fireEvent.click(approves[0]!);
     await waitFor(() =>
@@ -486,7 +532,6 @@ describe("Requests: filters, the sheet's decisions and links", () => {
       }),
     );
   });
-
   it("links the sheet's policy to its editor and the device to its page, with a framed Close", async () => {
     window.history.replaceState(null, "", "/");
     renderPage();
@@ -609,6 +654,7 @@ describe("Exception requests header on a phone", () => {
       const menu = await screen.findByRole("menu");
       expect(within(menu).queryByRole("button")).toBeNull();
       expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+        "Request settings",
         "Export",
         "Hide in-force exceptions",
         "Offline exception codes",

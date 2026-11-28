@@ -11,6 +11,7 @@ import type {
 } from "./api";
 import type { PatchCompliance } from "./patchLive";
 import { incidentByDefault } from "./policyForm";
+import { STEPS, type StepID } from "./onboarding";
 
 /**
  * Home's rules, as plain functions: the "Get started" checklist, the first-run
@@ -20,7 +21,7 @@ import { incidentByDefault } from "./policyForm";
 
 /* --- Get started ------------------------------------------------------- */
 
-export type ChecklistId = "add_devices" | "switch_on" | "test_event" | "invite";
+export type ChecklistId = StepID;
 
 export interface ChecklistStep {
   id: ChecklistId;
@@ -31,6 +32,7 @@ export interface ChecklistStep {
   action: string;
   done: boolean;
   detail: string;
+  optional?: boolean;
 }
 
 const serverStep = (
@@ -38,48 +40,31 @@ const serverStep = (
   id: OnboardingState["steps"][number]["id"],
 ) => state?.steps.find((s) => s.id === id);
 
+/** Where each row is done from the Overview card, and its button. */
+const CHECKLIST_LINKS: Record<StepID, { href: string; action: string }> = {
+  verify_domain: { href: "/welcome?step=domain", action: "Verify" },
+  invite_team: { href: "/members", action: "Invite" },
+  install_agent: { href: "/devices/add", action: "Add a device" },
+  publish_bundle: { href: "/welcome?step=protect", action: "Turn on" },
+  siem_or_ticketing: { href: "/siem", action: "Connect" },
+  alerts_routed: { href: "/notifications/settings", action: "Choose" },
+};
+
 /**
- * The four things a new workspace does, in order, each ticked by the server
- * from what has actually happened: a device checked in, a bundle was
- * published, an event arrived, a second person has an account.
+ * The welcome page's six rows (lib/onboarding STEPS), each ticked by the
+ * server from what has actually happened, so the Overview card's "N of 6"
+ * always equals the welcome page's.
  */
 export function checklist(state: OnboardingState | undefined): ChecklistStep[] {
-  const step = (
-    id: ChecklistId,
-    server: OnboardingState["steps"][number]["id"],
-    copy: Omit<ChecklistStep, "id" | "done" | "detail">,
-  ): ChecklistStep => ({
-    id,
-    ...copy,
-    done: serverStep(state, server)?.done ?? false,
-    detail: serverStep(state, server)?.detail ?? "",
-  });
-  return [
-    step("add_devices", "install_agent", {
-      title: "Add devices",
-      sub: "Run the installer on your own laptop first.",
-      href: "/devices/add",
-      action: "Add devices",
-    }),
-    step("switch_on", "publish_bundle", {
-      title: "Switch on a protection pack in Simulate",
-      sub: "Say what to protect. Nothing is blocked while you watch.",
-      href: "/welcome?step=protect",
-      action: "Choose what to protect",
-    }),
-    step("test_event", "first_event", {
-      title: "Trigger a test event",
-      sub: "Save a file of test data on that laptop and see it arrive.",
-      href: "/welcome?step=test",
-      action: "Send a test event",
-    }),
-    step("invite", "invite_team", {
-      title: "Invite a colleague",
-      sub: "An analyst to work incidents, or an auditor to read reports.",
-      href: "/members",
-      action: "Invite",
-    }),
-  ];
+  return STEPS.map((s) => ({
+    id: s.id,
+    title: s.title,
+    sub: s.sub,
+    optional: s.optional,
+    ...CHECKLIST_LINKS[s.id],
+    done: serverStep(state, s.id)?.done ?? false,
+    detail: serverStep(state, s.id)?.detail ?? "",
+  }));
 }
 
 /** Whether Home still shows the checklist: until every step is done, and
@@ -87,7 +72,8 @@ export function checklist(state: OnboardingState | undefined): ChecklistStep[] {
 export function showsChecklist(state: OnboardingState | undefined): boolean {
   if (!state) return false;
   if (state.dismissed) return false;
-  return checklist(state).some((s) => !s.done);
+  // Until every required row is done: the optional SIEM row never keeps it.
+  return checklist(state).some((s) => !s.done && !s.optional);
 }
 
 /* --- What do you want to protect? -------------------------------------- */

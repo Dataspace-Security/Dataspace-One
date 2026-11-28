@@ -1600,7 +1600,10 @@ export interface OnboardingStep {
     | "first_event"
     | "enforcement_mode"
     | "invite_team"
-    | "siem_or_ticketing";
+    | "siem_or_ticketing"
+    // gaps-p3: the welcome page's domain and alerts rows.
+    | "verify_domain"
+    | "alerts_routed";
   done: boolean;
   detail: string;
   optional?: boolean;

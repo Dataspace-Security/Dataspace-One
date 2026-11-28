@@ -72,6 +72,9 @@ type Options struct {
 	// the machine (extract.FindTesseract). Nil leaves them unread, as they
 	// always were: images are skipped before they are opened.
 	OCR *extract.OCR
+	// GrantUsed, when set, is told the id of the approved exception that
+	// waived a decision; the agent spends single-use grants through it.
+	GrantUsed func(grantID string)
 }
 
 // OCR budgets: a browser upload is waiting on a person's click, a file on
@@ -389,6 +392,7 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 			key.overrides += "|passed:" + strconv.Itoa(n)
 		}
 		if cached, ok := l.cache.get(key); ok {
+			l.noteGrantUsed(cached)
 			return l.result(obs, found, cached, hash, true, datasets, fingerprints, userFloored), nil
 		}
 	}
@@ -401,7 +405,17 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 		l.cache.put(key, verdict)
 	}
 
+	l.noteGrantUsed(verdict)
 	return l.result(obs, found, verdict, hash, true, datasets, fingerprints, userFloored), nil
+}
+
+// noteGrantUsed tells the GrantUsed hook which approved exception waived
+// this decision, so a single-use grant is spent on its first use. The ticket
+// is set only when a waived policy decided the outcome (policy.Evaluate).
+func (l *Loop) noteGrantUsed(d policy.Decision) {
+	if d.ExceptionTicket != "" && l.opt.GrantUsed != nil {
+		l.opt.GrantUsed(d.ExceptionTicket)
+	}
 }
 
 // shouldSkip applies the filters that cost nothing.
