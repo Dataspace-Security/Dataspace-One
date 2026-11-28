@@ -207,6 +207,8 @@ func (s *Server) scriptError(w http.ResponseWriter, r *http.Request, err error) 
 		writeError(w, r, http.StatusBadRequest, "choose at least one device or group with devices in it")
 	case errors.Is(err, scripts.ErrDigest):
 		writeError(w, r, http.StatusConflict, "the script changed since this run was asked for; ask again")
+	case errors.Is(err, scripts.ErrTargetsGrew):
+		writeError(w, r, http.StatusConflict, "this run "+strings.TrimPrefix(err.Error(), scripts.ErrTargetsGrew.Error()+": "))
 	case errors.Is(err, scripts.ErrNotConfigured):
 		writeError(w, r, http.StatusServiceUnavailable, "running scripts needs a key encryption key on this deployment")
 	case errors.Is(err, store.ErrScriptNotFound):
@@ -615,9 +617,13 @@ func (s *Server) registerScriptRunExecutor() {
 			if !on {
 				return fmt.Errorf("%w: running scripts has been switched off for this workspace", changeapproval.ErrInvalidParams)
 			}
+			// Rings and groups are resolved again here and at the start: a
+			// run that now reaches more devices than the approver was shown
+			// is refused, and the approval stays pending until the
+			// requester asks again (gaps security L6).
 			if _, err := s.scripts.svc.Plan(ctx, a.TenantID, scripts.RunRequest{
 				ScriptID: rp.ScriptID, Version: rp.Version, Digest: rp.Digest, Mode: rp.Mode,
-				DeviceIDs: rp.DeviceIDs, GroupIDs: rp.GroupIDs, Rings: rp.Rings,
+				DeviceIDs: rp.DeviceIDs, GroupIDs: rp.GroupIDs, Rings: rp.Rings, MaxDevices: rp.Devices,
 			}); err != nil {
 				return fmt.Errorf("%w: %v", changeapproval.ErrInvalidParams, err)
 			}
@@ -638,6 +644,7 @@ func (s *Server) registerScriptRunExecutor() {
 			_, err := s.scripts.svc.Start(ctx, a.TenantID, scripts.RunRequest{
 				ScriptID: rp.ScriptID, Version: rp.Version, Digest: rp.Digest, Mode: rp.Mode,
 				DeviceIDs: rp.DeviceIDs, GroupIDs: rp.GroupIDs, Rings: rp.Rings, Reason: rp.Reason, Source: "console",
+				MaxDevices:       rp.Devices,
 				Actor:            scripts.Actor{UserID: &requester, Email: a.RequestedByEmail, AuditExtra: extra},
 				ApprovedBy:       &scripts.Actor{UserID: &approverID, Email: approver.Email},
 				ChangeApprovalID: &id,

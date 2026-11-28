@@ -350,8 +350,6 @@ func (s *Server) registerReplayExecutor(action string) {
 type widenParams struct {
 	RolloutID     string `json:"rollout_id"`
 	BundleVersion int64  `json:"bundle_version"`
-	// All widens through every remaining ring, as promote-all does.
-	All bool `json:"all,omitempty"`
 }
 
 // publishBeyondPilot reports whether policy publishes in this workspace
@@ -369,11 +367,15 @@ func (s *Server) publishBeyondPilot(ctx context.Context, tenantID uuid.UUID) (bo
 	return pol.PublishScope == store.PublishScopeBeyondPilot, nil
 }
 
-// gateWiden is called by the promote handlers. A rollout still on the pilot
+// gateWiden is called by the promote handler. A rollout still on the pilot
 // ring, in a workspace that approves widening only, is stored as a
 // bundle.publish request instead of being widened: 202. It returns true when
 // it has answered.
-func (s *Server) gateWiden(w http.ResponseWriter, r *http.Request, p tenancy.Principal, ro store.Rollout, all bool) bool {
+//
+// Only the one-ring promote is gated here: promote-all refuses on the pilot
+// ring by itself (rollout/rings.go), so a rollout still there is only ever
+// widened one ring at a time, and that is what an approval replays.
+func (s *Server) gateWiden(w http.ResponseWriter, r *http.Request, p tenancy.Principal, ro store.Rollout) bool {
 	if replaying(r.Context()) || ro.Ring != store.RingInternal {
 		return false
 	}
@@ -390,7 +392,7 @@ func (s *Server) gateWiden(w http.ResponseWriter, r *http.Request, p tenancy.Pri
 		reason = fmt.Sprintf("Widen policy bundle v%d past the pilot ring", ro.BundleVersion)
 	}
 	a, err := s.changes.Request(r.Context(), p, store.ChangeActionBundlePublish, widenParams{
-		RolloutID: ro.ID.String(), BundleVersion: ro.BundleVersion, All: all,
+		RolloutID: ro.ID.String(), BundleVersion: ro.BundleVersion,
 	}, reason)
 	if err != nil {
 		s.changeError(w, r, err)
@@ -443,9 +445,6 @@ func (s *Server) registerWidenExecutor() {
 				return inner.AfterCommit(ctx, approver, a)
 			}
 			path, handler := "/api/v1/rollouts/"+wp.RolloutID+"/promote", s.handlePromoteRollout
-			if wp.All {
-				path, handler = "/api/v1/rollouts/"+wp.RolloutID+"/promote-all", s.handlePromoteRolloutThroughRings
-			}
 			ctx = context.WithValue(tenancy.WithPrincipal(ctx, approver), replayKey{}, true)
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, path, nil)
 			if err != nil {

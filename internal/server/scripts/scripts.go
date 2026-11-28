@@ -70,6 +70,9 @@ var (
 	ErrInvalid       = errors.New("scripts: invalid")
 	ErrNoTargets     = errors.New("scripts: no devices to run on")
 	ErrDigest        = errors.New("scripts: the script changed since this run was approved")
+	// ErrTargetsGrew is an approved run whose rings or groups now reach
+	// more devices than were approved (RunRequest.MaxDevices).
+	ErrTargetsGrew = errors.New("scripts: the run reaches more devices than were approved")
 )
 
 // LintError is a refusal the lint made: a prohibited pattern, a tier below the
@@ -386,6 +389,11 @@ type RunRequest struct {
 	// Lifetime is how long the signed jobs stay runnable; zero means
 	// DefaultLifetime.
 	Lifetime time.Duration
+	// MaxDevices, when above zero, is how many devices a second person
+	// approved the run for. Rings and groups are resolved again when the
+	// run starts; if they now reach more devices than that, the run is
+	// refused (ErrTargetsGrew) rather than sent wider than was approved.
+	MaxDevices int
 }
 
 // Plan is a request resolved against the library and the fleet, before
@@ -460,6 +468,10 @@ func (s *Service) Plan(ctx context.Context, tenantID uuid.UUID, req RunRequest) 
 	}
 	if len(devices) > MaxTargets {
 		return Plan{}, invalid("a run may target at most %d devices; this one resolves to %d", MaxTargets, len(devices))
+	}
+	if req.MaxDevices > 0 && len(devices) > req.MaxDevices {
+		return Plan{}, fmt.Errorf("%w: its targets now reach %d devices, more than the %d it was approved for; "+
+			"nothing was sent. Ask for approval again for the larger run", ErrTargetsGrew, len(devices), req.MaxDevices)
 	}
 	settings, err := s.db.GetScriptSettings(ctx, tenantID)
 	if err != nil {

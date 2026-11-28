@@ -187,7 +187,7 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// gaps-p8 (GC6): widening past the pilot ring may need a second person.
-	if s.gateWiden(w, r, p, active, false) {
+	if s.gateWiden(w, r, p, active) {
 		return
 	}
 
