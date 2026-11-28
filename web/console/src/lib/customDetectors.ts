@@ -90,7 +90,7 @@ function valueOffsets(sample: string, req?: { keywords: string[]; pattern: strin
     const w = k.trim().toLowerCase();
     if (!w) continue;
     const re = new RegExp(`(^|[^a-z0-9])(${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?=[^a-z0-9]|$)`, "g");
-    for (let m = re.exec(lower); m; m = re.exec(lower)) out.push(m.index + m[1].length);
+    for (let m = re.exec(lower); m; m = re.exec(lower)) out.push(m.index + (m[1] ?? "").length);
   }
   if (req.pattern) {
     try {
@@ -117,7 +117,7 @@ export function blamedTestWord(sample: string, req?: { keywords: string[]; patte
   for (const w of TEST_DATA_WORDS) {
     const re = new RegExp(`(^|[^a-z0-9])(${w.replace(/ /g, "\\s+")})(?=[^a-z0-9]|$)`, "g");
     for (let m = re.exec(lower); m; m = re.exec(lower)) {
-      const at = m.index + m[1].length;
+      const at = m.index + (m[1] ?? "").length;
       if (values.some((v) => Math.abs(v - at) <= 50)) return w;
     }
   }

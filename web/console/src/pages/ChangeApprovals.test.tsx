@@ -139,7 +139,7 @@ describe("Change approvals: the request detail", () => {
     m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
     page("owner");
     const reviews = await screen.findAllByText("Review");
-    fireEvent.click(reviews[0]);
+    fireEvent.click(reviews[0]!);
     let box = screen.getByLabelText("Changes in this request");
     expect(box.textContent).toMatch(/Real names on tickets/);
     expect(box.textContent).toMatch(/turns ON: tickets to jira-prod will carry people's real names/);
@@ -147,7 +147,7 @@ describe("Change approvals: the request detail", () => {
     cleanup();
 
     page("owner");
-    fireEvent.click((await screen.findAllByText("Review"))[1]);
+    fireEvent.click((await screen.findAllByText("Review"))[1]!);
     box = screen.getByLabelText("Changes in this request");
     expect(box.textContent).toMatch(/Sends events to/);
     expect(box.textContent).toMatch(/splunk\.attacker\.example:8088/);
@@ -155,7 +155,7 @@ describe("Change approvals: the request detail", () => {
     cleanup();
 
     page("owner");
-    fireEvent.click((await screen.findAllByText("Review"))[2]);
+    fireEvent.click((await screen.findAllByText("Review"))[2]!);
     box = screen.getByLabelText("Changes in this request");
     expect(box.textContent).toMatch(/Personarjun\.analyst@acme\.in/);
     expect(box.textContent).toMatch(/Role grantedAdmin/);
@@ -382,5 +382,13 @@ describe("History", () => {
     expect(
       container.querySelector('section[aria-label="History"]')!.querySelectorAll("tbody tr").length,
     ).toBe(14);
+  });
+});
+
+describe("lowerFirst (Govern live test)", () => {
+  it("lowers only the first letter, keeping names, roles and acronyms", async () => {
+    const { lowerFirst } = await import("./ChangeApprovals");
+    expect(lowerFirst("Make Priya.N@Acme.in Admin")).toBe("make Priya.N@Acme.in Admin");
+    expect(lowerFirst("SIEM destination splunk")).toBe("SIEM destination splunk");
   });
 });
