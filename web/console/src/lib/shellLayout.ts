@@ -130,9 +130,10 @@ export function crumbTrailFor(
 }
 
 /** The record pages whose last crumb names the record: one device
- *  (/devices/:id, not the static /devices/add) and one incident. */
+ *  (/devices/:id, not the static /devices/add), one incident and one
+ *  remote session (its device). */
 export function isDetailPath(pathname: string): boolean {
-  const m = /^\/(devices|incidents)\/([^/]+)\/?$/.exec(pathname);
+  const m = /^\/(devices|incidents|remote)\/([^/]+)\/?$/.exec(pathname);
   if (!m) return false;
   return !(m[1] === "devices" && m[2] === "add");
 }
@@ -145,6 +146,15 @@ export function isDetailPath(pathname: string): boolean {
  * then -- loading, not found, or a different page -- it is undefined and
  * the crumb keeps its usual label.
  */
+/** An element's text as a sighted reader sees it: words kept for screen
+ *  readers only (.sr-only, "Remote session · " before a hostname) are left
+ *  out, so they never reach a crumb. */
+export function visibleText(el: Element): string {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll(".sr-only").forEach((n) => n.remove());
+  return copy.textContent?.replace(/\s+/g, " ").trim() ?? "";
+}
+
 export function useDetailName(pathname: string): string | undefined {
   const [name, setName] = useState<string | undefined>();
   const detail = isDetailPath(pathname);
@@ -154,7 +164,7 @@ export function useDetailName(pathname: string): string | undefined {
     const root = document.getElementById("main") ?? document.body;
     const read = () => {
       const h1 = root.querySelector("h1");
-      const text = h1?.textContent?.trim() || undefined;
+      const text = (h1 ? visibleText(h1) : "") || undefined;
       setName((prev) => (prev === text ? prev : text));
     };
     read();
@@ -210,6 +220,19 @@ export function isBellPage(pathname: string): boolean {
   return pathname === "/notifications" || pathname.startsWith("/notifications/");
 }
 
+/**
+ * Pages outside the nav model's sections that the mockup files under
+ * Settings: the crumb reads "Acme India › Settings › Workspaces" and the
+ * sidebar's Settings row lights for them (MOCK-AUDIT-E V-W1).
+ */
+const UNDER_SETTINGS: Readonly<Record<string, string>> = {
+  "/workspaces": "Workspaces",
+};
+
+export function isUnderSettings(pathname: string): boolean {
+  return pathname in UNDER_SETTINGS;
+}
+
 /** Pages under a listed page that the nav model does not name itself. */
 const CHILD_TITLES: Readonly<Record<string, string>> = {
   "/notifications/settings": "Notification settings",
@@ -247,6 +270,11 @@ function baseCrumbs(pathname: string, tenantName?: string): Crumb[] {
   if (tenantName) out.push({ label: tenantName, to: "/workspaces" });
   if (pathname === "/") {
     out.push({ label: "Overview" });
+    return out;
+  }
+  const settingsChild = UNDER_SETTINGS[pathname];
+  if (settingsChild) {
+    out.push({ label: "Settings", to: "/settings" }, { label: settingsChild });
     return out;
   }
   const section = sectionOf(pathname);

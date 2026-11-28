@@ -13,7 +13,7 @@ import { isDetailPath } from "../lib/shellLayout";
 import { api } from "../lib/api";
 import { integrationsApi } from "../lib/integrations";
 import { useAsync } from "../lib/useAsync";
-import { onSettingsCountsChanged } from "../lib/navCounts";
+import { onNavCountsChanged, onSettingsCountsChanged } from "../lib/navCounts";
 
 /** A tab of a settings page the design draws as one page with tabs. */
 interface SettingsTab {
@@ -112,6 +112,24 @@ export function SectionTabs({
       tabSet < 0 ? Promise.resolve({}) : settingsCounts(tabSet),
     [tabSet, path, changed],
   );
+  // The Detect strip counts the requests waiting on a decision on its
+  // Requests tab (S4), the sidebar's own figure: pending approvals, asked
+  // only for a role that decides them (an auditor is refused the read),
+  // and re-read whenever a decision may have moved it.
+  const detect = section?.id === "incidents";
+  const canDecide = role !== "auditor";
+  const [navTick, setNavTick] = useState(0);
+  useEffect(() => onNavCountsChanged(() => setNavTick((n) => n + 1)), []);
+  const pending = useAsync(
+    () =>
+      detect && canDecide
+        ? api
+            .approvals()
+            .then((rows) => rows.filter((r) => r.status === "pending").length)
+            .catch(() => undefined)
+        : Promise.resolve(undefined),
+    [detect, canDecide, path, navTick],
+  );
   if (!section) return null;
   // A record's own page (one incident, one device, one remote session) has
   // no tab strip in the design; the page keeps its back link.
@@ -200,7 +218,15 @@ export function SectionTabs({
       aria-label={`${section.label} pages`}
     >
       {items.length > 1 ? (
-        <TabRow items={items} active={active} nav={nav} isOwner={isOwner} />
+        <TabRow
+          items={items}
+          active={active}
+          nav={nav}
+          isOwner={isOwner}
+          counts={
+            detect && pending.data ? { "/approvals": pending.data } : undefined
+          }
+        />
       ) : null}
       {children ? (
         <TabRow

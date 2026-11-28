@@ -360,6 +360,28 @@ a.topbar-crumb-link:focus-visible {
 .env-pill[data-env="trial"] .env-pill-dot {
   background: var(--status-warning);
 }
+/* Below 1024 (RESPONSIVE §1, tablet and phone) the bar keeps the current
+   page's crumb only, the search is an icon, and the environment pill's fact
+   moves into the avatar menu. */
+@media (max-width: 1023.98px) {
+  .topbar-crumbs .topbar-crumb:not([aria-current="page"]),
+  .topbar-crumb-sep,
+  .env-pill {
+    display: none;
+  }
+}
+.avatar-menu-env {
+  display: none;
+}
+.avatar-menu-env .env-pill-dot[data-env="licensed"] {
+  background: var(--tone-success-dot);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-success-dot) 20%, transparent);
+}
+@media (max-width: 1023.98px) {
+  .avatar-menu-env {
+    display: flex;
+  }
+}
 
 /* The avatar: a 34 px teal-tinted circle, a 2 px ring in the panel colour
    inside a 1 px strong-border ring, the online dot in the corner. */
@@ -512,6 +534,15 @@ a.ws-switcher {
   flex: none;
   color: var(--text-primary);
 }
+/* Near or over the licence's seat cap, the card turns amber on every page,
+   before the day the fleet stops enrolling (the old workspace chip's
+   warning, lib/workspace.ts sets the tone). */
+.ws-switcher[data-tone="warn"] {
+  border-color: var(--warn-border);
+}
+.ws-switcher[data-tone="warn"] .ws-switcher-meta {
+  color: var(--warn-text);
+}
 
 /* The nav: four labelled groups. A label is 11 px uppercase with a hairline
    underneath; the items under it are 44px rows, 20px icons. */
@@ -654,15 +685,17 @@ a.ws-switcher {
   width: 34px;
   height: 34px;
 }
+/* In the rail the card keeps its frame: a 44 px bordered square around the
+   small mark, as the mockup's collapsed sidebar draws it. */
 .sidebar.rail .ws-switcher {
-  padding: 4px;
-  margin: 0;
-  border: 0;
-  background: transparent;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  margin: 0 auto 6px;
   justify-content: center;
 }
 .sidebar.rail .ws-switcher:hover {
-  background: transparent;
+  background: var(--muted);
 }
 .sidebar.rail .ws-switcher-text,
 .sidebar.rail .ws-switcher-chevron {
@@ -671,10 +704,10 @@ a.ws-switcher {
 .sidebar.rail .ws-switcher .ws-avatar,
 .sidebar.rail .ws-switcher .ws-avatar[data-hue],
 .sidebar.rail .ws-switcher .ws-avatar[data-size] {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  font-size: 13px;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  font-size: 11px;
 }
 /* Group labels become plain separators; items drop their labels. */
 .sidebar.rail .nav-group-label {
@@ -747,6 +780,8 @@ a.ws-switcher {
    nothing. Its own class (not .posture-card: that is the Home page's
    per-channel cards). */
 .sidebar-posture {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -757,6 +792,21 @@ a.ws-switcher {
   background: var(--card);
   text-decoration: none;
   color: inherit;
+}
+/* The mockup's teal glow in the card's top-right corner. */
+.sidebar-posture::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    160px 60px at 100% 0,
+    color-mix(in srgb, var(--hero-a) 14%, transparent),
+    transparent
+  );
+  pointer-events: none;
+}
+.sidebar-posture > * {
+  position: relative;
 }
 .sidebar-posture:hover {
   background: var(--hover);
@@ -9826,7 +9876,7 @@ li[data-done="true"] > .get-started-n {
   padding-bottom: 6px;
 }
 .sidebar.rail .ws-switcher {
-  padding: 2px;
+  padding: 0;
 }
 .sidebar.rail .nav-group-label {
   margin-top: 6px;
