@@ -1106,6 +1106,14 @@ func (s *Server) routes() {
 
 	// Remote connect: helping a user at a device, with consent (remote.go).
 	s.remoteRoutes()
+
+	// --- gaps-p1 ---
+	// Overview and shell (overview_p1.go): the posture score with last
+	// week's, where data tried to go, and what each OS can block. Reads,
+	// every role, scoped inside the handlers.
+	s.mux.Handle("GET /api/v1/posture", s.authenticated(s.handlePosture))
+	s.mux.Handle("GET /api/v1/destinations/top", s.authenticated(s.handleTopDestinations))
+	s.mux.Handle("GET /api/v1/enforcement/by-os", s.authenticated(s.handleEnforcementByOS))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.
