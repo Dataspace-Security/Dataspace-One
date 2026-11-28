@@ -172,8 +172,37 @@ func (s *Server) handleWithdrawMyRequest(w http.ResponseWriter, r *http.Request)
 		s.myRequestError(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "approval.withdraw", "approval_request", id.String(), map[string]any{"by_requester": true})
+	s.auditAsRequester(r, p, "approval.withdraw", id, map[string]any{"by_requester": true})
 	writeJSON(w, r, http.StatusOK, map[string]any{"id": id, "status": store.ApprovalWithdrawn})
+}
+
+// requesterActor is who the audit log says acted on a self-service write
+// to one's own request: the request's requester, by role, not by name.
+const requesterActor = "requester"
+
+// auditAsRequester records an employee's write on their own request without
+// naming them (gaps security M2). The Requests queue shows the requester
+// under a pseudonym to anyone without people.identify; an audit row with
+// their address -- or the address and client they acted from, which tie
+// the row to a device -- next to the request id would undo it for every
+// admin and auditor who reads the log. Only the requester can withdraw or
+// add to a request (the store checks), so "the requester" loses nothing:
+// the request itself names them, under the reader's own view. The actor id
+// stays on the row for the record, the way approvals.go keeps decided_by
+// on a withdrawn request but does not show it.
+func (s *Server) auditAsRequester(r *http.Request, p tenancy.Principal, action string, requestID uuid.UUID, detail map[string]any) {
+	body, err := json.Marshal(detail)
+	if err != nil {
+		body = []byte("{}")
+	}
+	ctx := store.WithAuditContext(r.Context(), store.AuditContext{ActorRole: p.Role})
+	if _, err := s.db.AppendAudit(ctx, store.AuditEntry{
+		TenantID: p.TenantID, ActorID: &p.UserID, ActorEmail: requesterActor,
+		Action: action, TargetType: "approval_request", TargetID: requestID.String(), Detail: body,
+	}); err != nil {
+		s.log.Error("audit entry lost: the change was made but its audit row was not written",
+			"action", action, "tenant", p.TenantID, "request_id", RequestIDFrom(r.Context()), "err", err)
+	}
 }
 
 // handleAddMyRequestDetails answers POST /api/v1/me/requests/{id}/details
@@ -211,8 +240,8 @@ func (s *Server) handleAddMyRequestDetails(w http.ResponseWriter, r *http.Reques
 		s.myRequestError(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "approval.details_add", "approval_request", id.String(), map[string]any{
-		"detail_id": d.ID.String(), "length": utf8.RuneCountInString(text),
+	s.auditAsRequester(r, p, "approval.details_add", id, map[string]any{
+		"by_requester": true, "detail_id": d.ID.String(), "length": utf8.RuneCountInString(text),
 	})
 	writeJSON(w, r, http.StatusCreated, d)
 }

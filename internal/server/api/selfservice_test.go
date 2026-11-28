@@ -470,3 +470,60 @@ func TestWithdrawnExceptionIsNotToldToTheDeviceAsADecline(t *testing.T) {
 		}
 	}
 }
+
+// gaps security M2: an employee's withdraw and add-details rows used to
+// carry their address beside the request id, so an admin or auditor without
+// people.identify could read the person behind the Requests queue's
+// pseudonym straight off the Audit log.
+func TestRequesterWritesDoNotNameThePersonInTheAuditLog(t *testing.T) {
+	f := newSelfServiceFixture(t)
+	owner, err := f.env.DB.CreateUser(t.Context(), store.User{TenantID: f.tenantA.ID, Email: "owner@alpha.example", Role: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.verifier["token-a-owner"] = tenancy.Principal{UserID: owner.ID, TenantID: f.tenantA.ID, Email: owner.Email, Role: "owner"}
+	f.pseudonymsOn(t)
+	devA := f.firstDevice(t)
+	withdrawn := f.requestFor(t, f.tenantA, devA, "m2-withdraw", empA)
+	detailed := f.requestFor(t, f.tenantA, devA, "m2-details", empA)
+
+	if rec := f.accountJSON(t, http.MethodPost, "/api/v1/me/requests/"+detailed.ID.String()+"/details", "token-emp",
+		map[string]any{"text": "it is the signed contract"}, map[string]string{"User-Agent": "VikramLaptop/1.0"}); rec.Code != http.StatusCreated {
+		t.Fatalf("add details = %d %s", rec.Code, rec.Body)
+	}
+	if rec := f.accountJSON(t, http.MethodPost, "/api/v1/me/requests/"+withdrawn.ID.String()+"/withdraw", "token-emp",
+		nil, map[string]string{"User-Agent": "VikramLaptop/1.0"}); rec.Code != http.StatusOK {
+		t.Fatalf("withdraw = %d %s", rec.Code, rec.Body)
+	}
+
+	for _, tc := range []struct{ action, target string }{
+		{"approval.withdraw", withdrawn.ID.String()},
+		{"approval.details_add", detailed.ID.String()},
+	} {
+		rows := f.auditActions(t, f.tenantA.ID, tc.action)
+		if len(rows) != 1 {
+			t.Fatalf("%s rows = %d, want 1", tc.action, len(rows))
+		}
+		e := rows[0]
+		if e.ActorEmail != "requester" || e.TargetID != tc.target || e.ActorRole != "employee" {
+			t.Errorf("%s: actor %q role %q target %q", tc.action, e.ActorEmail, e.ActorRole, e.TargetID)
+		}
+		if e.IP != "" || e.UserAgent != "" {
+			t.Errorf("%s: the row carries the address %q and client %q the person acted from", tc.action, e.IP, e.UserAgent)
+		}
+		if e.ActorID == nil || *e.ActorID != f.empID {
+			t.Errorf("%s: actor id %v, want the employee's account kept for the record", tc.action, e.ActorID)
+		}
+	}
+
+	// Neither the Audit log nor its export names the person to an admin.
+	for _, path := range []string{"/api/v1/audit?limit=200", "/api/v1/audit/export.csv"} {
+		rec := f.do(t, http.MethodGet, path, "token-a")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s = %d %s", path, rec.Code, rec.Body)
+		}
+		if strings.Contains(rec.Body.String(), empA) || strings.Contains(rec.Body.String(), "VikramLaptop") {
+			t.Errorf("%s reveals the pseudonymised requester", path)
+		}
+	}
+}
