@@ -7813,14 +7813,11 @@ table[data-compact="true"] .col-opt {
    below its existing touch target, or what any page renders; it restyles the
    shared primitives so every page picks the system up at once. */
 
-body {
-  background:
-    radial-gradient(50% 36% at 12% -8%, var(--glow-1), transparent 70%),
-    radial-gradient(60% 40% at 88% -10%, var(--glow-2), transparent 70%),
-    var(--page);
-  background-attachment: fixed;
-  font-feature-settings: "ss01", "cv11";
-}
+/* The body keeps the inset shell's canvas from the base rule above
+   (--shell-canvas, the sidebar colour, DESIGN-SYSTEM §7): the content
+   panel paints its own --background and page glow, so the 8 px gutter
+   around it reads as air. No font-feature-settings: DESIGN-SYSTEM §3
+   names none beyond tabular figures, which the figures set themselves. */
 
 h1,
 h2,
