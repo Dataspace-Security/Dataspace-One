@@ -29,6 +29,10 @@ export interface Playbook {
   steps: PlaybookStep[];
   created_at: string;
   updated_at: string;
+  /** Only incidents on devices in these groups (gaps-p9 GC8); empty = any. */
+  device_group_ids?: string[];
+  /** Only incidents past their SLA (needs the escalated trigger). */
+  sla_breached?: boolean;
 }
 
 export interface PlaybookInput {
@@ -40,6 +44,8 @@ export interface PlaybookInput {
   policy_ids?: string[];
   channels?: string[];
   steps: PlaybookStep[];
+  device_group_ids?: string[];
+  sla_breached?: boolean;
 }
 
 export interface StepResult {
@@ -216,8 +222,10 @@ export function describeConditions(p: {
   min_risk?: number;
   channels?: string[];
   policy_ids?: string[];
-}): string {
-  return describeConditionParts(p)
+  device_group_ids?: string[];
+  sla_breached?: boolean;
+}, groupNames?: Record<string, string>): string {
+  return describeConditionParts(p, groupNames)
     .map((x) => x.text)
     .join("");
 }
@@ -233,7 +241,9 @@ export function describeConditionParts(p: {
   min_risk?: number;
   channels?: string[];
   policy_ids?: string[];
-}): { text: string; key?: boolean }[] {
+  device_group_ids?: string[];
+  sla_breached?: boolean;
+}, groupNames?: Record<string, string>): { text: string; key?: boolean }[] {
   const when = p.triggers
     .map((t) => (t === "opened" ? "opens" : "escalates"))
     .join(" or ");
@@ -255,6 +265,20 @@ export function describeConditionParts(p: {
         key: true,
       },
     );
+  if (p.device_group_ids && p.device_group_ids.length > 0) {
+    const named = p.device_group_ids.map((id) => groupNames?.[id]).filter(Boolean) as string[];
+    out.push(
+      { text: ", on " },
+      {
+        text:
+          named.length === p.device_group_ids.length && named.length <= 2
+            ? named.join(", ")
+            : `${p.device_group_ids.length} device ${p.device_group_ids.length === 1 ? "group" : "groups"}`,
+        key: true,
+      },
+    );
+  }
+  if (p.sla_breached) out.push({ text: ", once it " }, { text: "passes its SLA", key: true });
   return out;
 }
 
