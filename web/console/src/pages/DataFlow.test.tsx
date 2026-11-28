@@ -106,4 +106,41 @@ describe("DataFlow", () => {
     fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
     await waitFor(() => expect(m.dataFlow).toHaveBeenCalledTimes(2));
   });
+
+  it("exports the paths on the page as CSV, and links to Events", async () => {
+    m.dataFlow.mockResolvedValue(edges);
+    let blob: Blob | undefined;
+    const create = vi.fn((b: Blob) => {
+      blob = b;
+      return "blob:x";
+    });
+    URL.createObjectURL = create as unknown as typeof URL.createObjectURL;
+    URL.revokeObjectURL = vi.fn();
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    page();
+    await screen.findByText("Events by path");
+    expect(
+      screen.getByRole("link", { name: /Open all in Events/ }).getAttribute("href"),
+    ).toBe("/events");
+    fireEvent.click(screen.getByRole("button", { name: /Export/ }));
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(click).toHaveBeenCalledTimes(1);
+    const text = await blob!.text();
+    expect(text.split("\n")[0]).toBe(
+      "label,channel,destination_kind,events,reached_destination,blocked,highest_risk,last_seen",
+    );
+    expect(text).toContain("PAN,usb,removable,6,4,2,78,2026-11-25T10:00:00Z");
+    click.mockRestore();
+  });
+
+  it("offers no export while there is nothing to export", async () => {
+    m.dataFlow.mockResolvedValue([]);
+    page();
+    await screen.findByText("No labelled data moved in this window.");
+    expect(
+      (screen.getByRole("button", { name: /Export/ }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
 });

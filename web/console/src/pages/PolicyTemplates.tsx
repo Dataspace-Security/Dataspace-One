@@ -1,5 +1,5 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Archive,
   Bot,
@@ -319,9 +319,44 @@ export function PolicyTemplates({
   const [typeSel, setTypeSel] = useState<string[]>([]);
   const [channelSel, setChannelSel] = useState<string[]>([]);
 
-  const open = (tpl: PolicyTemplate) => {
+  // The editor is a page of its own here too (policy-editor.html): opening
+  // it pushes a history entry on this address, marked in its state, so
+  // Back -- the browser's, "← Policy templates", Cancel or a save -- returns
+  // to the gallery.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const onEditorEntry =
+    (location.state as { templateEditor?: boolean } | null)?.templateEditor ===
+    true;
+  const openEditor = (state: EditorState) => {
     setPreviewId(undefined);
-    setOpened(
+    setOpened(state);
+    if (!onEditorEntry)
+      navigate(
+        { pathname: location.pathname, search: location.search },
+        { state: { templateEditor: true } },
+      );
+  };
+  const closeEditor = () => {
+    if (onEditorEntry) navigate(-1);
+    else setOpened(undefined);
+  };
+  const wasEditorEntry = useRef(onEditorEntry);
+  useEffect(() => {
+    if (wasEditorEntry.current && !onEditorEntry) setOpened(undefined);
+    wasEditorEntry.current = onEditorEntry;
+  }, [onEditorEntry]);
+  // The editor page starts at its top, whatever the gallery was scrolled to.
+  const editorOpen = opened !== undefined;
+  useEffect(() => {
+    if (!editorOpen) return;
+    document
+      .getElementById("template-editor-anchor")
+      ?.scrollIntoView?.({ block: "start" });
+  }, [editorOpen]);
+
+  const open = (tpl: PolicyTemplate) => {
+    openEditor(
       templateEditorState(
         tpl,
         // The gallery's order sits behind the tenant's own policies, so a
@@ -387,6 +422,39 @@ export function PolicyTemplates({
   const preview = cards.find((c) => c.tpl.id === previewId);
   const loading = templates.loading && !templates.data;
 
+  // The editor page: only the editor, under its back link.
+  if (opened) {
+    return (
+      <div className="flex min-w-0 flex-col gap-2">
+        <div
+          id="template-editor-anchor"
+          className="scroll-mt-40"
+          aria-hidden="true"
+        />
+        <PolicyEditor
+          initial={opened}
+          onSaved={() => {
+            closeEditor();
+            policies.reload();
+          }}
+          onCancel={closeEditor}
+          back={{
+            label: "Policy templates",
+            to: "/policy-templates",
+            onBack: closeEditor,
+          }}
+        />
+        <p className="m-0 text-[13px] text-foreground-secondary">
+          The policy was created in Simulate. Watch it on the{" "}
+          <Link to="/policies" className="text-link hover:underline">
+            Policies
+          </Link>{" "}
+          page, then publish it when its evidence looks right.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
@@ -395,18 +463,16 @@ export function PolicyTemplates({
         actions={
           isAdmin ? (
             <Hint text="Opens an empty policy in the editor on this page, in Simulate; nothing is saved until you create it.">
-              <span className="inline-flex" tabIndex={opened ? 0 : undefined}>
+              <span className="inline-flex">
                 <Button
                   type="button"
                   intent="neutral"
-                  onClick={() => {
-                    setPreviewId(undefined);
-                    setOpened({
+                  onClick={() =>
+                    openEditor({
                       ...emptyEditorState(),
                       evalOrder: nextEvalOrder(policies.data ?? []),
-                    });
-                  }}
-                  disabled={opened !== undefined}
+                    })
+                  }
                 >
                   <FilePlus aria-hidden="true" />
                   Blank policy
@@ -467,12 +533,14 @@ export function PolicyTemplates({
       {/* The pack chip row (the mockup's framework row): multi-select, "All"
           clears the others. */}
       {packs.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-0.5 text-xs text-muted-foreground">Pack</span>
+        <div className="flex items-start gap-2">
+          <span className="mr-0.5 inline-flex h-[30px] shrink-0 items-center text-[13px] text-muted-foreground">
+            Pack
+          </span>
           <div
             role="group"
             aria-label="Pack"
-            className="flex flex-wrap items-center gap-1.5"
+            className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5"
           >
             {[
               { id: "", label: "All", n: count, blurb: undefined as string | undefined },
@@ -597,24 +665,6 @@ export function PolicyTemplates({
           onRetry={templates.reload}
           hint={templates.error}
         />
-      ) : opened ? (
-        <div className="flex flex-col gap-2">
-          <PolicyEditor
-            initial={opened}
-            onSaved={() => {
-              setOpened(undefined);
-              policies.reload();
-            }}
-            onCancel={() => setOpened(undefined)}
-          />
-          <p className="m-0 text-[13px] text-foreground-secondary">
-            The policy was created in Simulate. Watch it on the{" "}
-            <Link to="/policies" className="text-link hover:underline">
-              Policies
-            </Link>{" "}
-            page, then publish it when its evidence looks right.
-          </p>
-        </div>
       ) : loading ? (
         <div
           role="status"
@@ -647,50 +697,33 @@ export function PolicyTemplates({
           />
         </div>
       ) : (
-        packs.map((pack, pi) => {
-          const inPack = visible.filter((c) => c.pack.id === pack.id);
-          if (inPack.length === 0) return null;
-          return (
-            <section
-              key={pack.id}
-              aria-labelledby={`tpl-pack-${pack.id}`}
-              className="flex flex-col gap-3"
-            >
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <h2
-                  id={`tpl-pack-${pack.id}`}
-                  className="m-0 flex items-center gap-2 text-[15px] font-semibold"
-                >
-                  <LayoutTemplate
-                    aria-hidden="true"
-                    className="size-4 self-center text-primary"
-                  />
-                  {pack.label}
-                </h2>
-                {pack.country ? (
-                  <Tag title={`Written for ${pack.country}`}>{pack.country}</Tag>
-                ) : null}
-                <span className="text-[13px] text-foreground-secondary">
-                  {pack.blurb} · {pack.count}{" "}
-                  {pack.count === 1 ? "start" : "starts"}
-                </span>
-              </div>
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {inPack.map((c) => (
-                  <TemplateCard
-                    key={c.tpl.id}
-                    card={c}
-                    tile={TILES[pi % TILES.length]!}
-                    previewing={previewId === c.tpl.id}
-                    onOpen={() => open(c.tpl)}
-                    onPreview={() => setPreviewId(c.tpl.id)}
-                    disabled={opened !== undefined}
-                  />
-                ))}
-              </div>
-            </section>
-          );
-        })
+        // One flat grid, as in the mockup, in the catalogue's own order
+        // (pack by pack). Each card names its pack (and market) in its tags;
+        // the Pack chips above narrow by it, each with its blurb as the
+        // title and its count.
+        <div
+          className="grid gap-4 md:grid-cols-2 xl:grid-cols-3"
+          aria-label="Templates"
+          role="list"
+        >
+          {visible.map((c) => (
+            <div key={c.tpl.id} role="listitem" className="flex min-w-0">
+              <TemplateCard
+                card={c}
+                tile={
+                  TILES[
+                    Math.max(0, packs.findIndex((p) => p.id === c.pack.id)) %
+                      TILES.length
+                  ]!
+                }
+                previewing={previewId === c.tpl.id}
+                onOpen={() => open(c.tpl)}
+                onPreview={() => setPreviewId(c.tpl.id)}
+                disabled={false}
+              />
+            </div>
+          ))}
+        </div>
       )}
 
       {preview ? (
@@ -727,7 +760,7 @@ function TemplateCard({
       aria-current={previewing ? "true" : undefined}
       onClick={disabled ? undefined : onOpen}
       className={cn(
-        "flex min-w-0 flex-col gap-2.5 rounded-lg border p-[18px] shadow-sm transition-colors",
+        "flex w-full min-w-0 flex-col gap-2.5 rounded-lg border p-[18px] shadow-sm transition-colors",
         disabled ? "opacity-60" : "cursor-pointer hover:border-input",
         // Selected as DESIGN-SYSTEM §5: a teal border, a 1 px ring with a
         // 5 px halo, and a faint teal fill.
@@ -772,7 +805,9 @@ function TemplateCard({
         </StatusChip>
       </div>
       <div className="flex flex-wrap items-center gap-1">
-        <Tag>{pack.label}</Tag>
+        <Tag title={pack.blurb ? `${pack.label}: ${pack.blurb}` : pack.label}>
+          {pack.label}
+        </Tag>
         {tpl.country ? (
           <Tag title={`Written for ${tpl.country}`}>{tpl.country}</Tag>
         ) : null}
@@ -785,8 +820,11 @@ function TemplateCard({
             : "border-border",
         )}
       >
-        <span className="min-w-0 flex-1 text-[12.5px] leading-normal text-muted-foreground">
-          Opens in the editor, in Simulate — then it is yours to change.
+        <span
+          className="min-w-0 flex-1 text-[12.5px] leading-normal text-muted-foreground"
+          title="Opens in the editor, in Simulate — then it is yours to change."
+        >
+          Starts in Simulate
         </span>
         <Hint text="Shows the rules and message without creating anything.">
           <Button

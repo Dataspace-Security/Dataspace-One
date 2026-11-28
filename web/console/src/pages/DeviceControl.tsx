@@ -7,6 +7,7 @@ import {
   Ban,
   Bell,
   CircleCheck,
+  Copy,
   Download,
   Eye,
   FlaskConical,
@@ -41,8 +42,13 @@ import {
   stageNote,
   describeMatch,
   describeScope,
+  devicesInScope,
+  duplicateForm,
   emptyForm,
   enforcedOn,
+  enforcedSummary,
+  expiryDate,
+  fleetByOs,
   formFromRule,
   insertionIndex,
   isExpired,
@@ -110,6 +116,7 @@ import { BlockSkeleton } from "../components/BlockSkeleton";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { OsMark } from "../components/OsMark";
 import {
+  FacetSelect,
   FacetToggle,
   FieldLabel,
   FieldNote,
@@ -201,7 +208,13 @@ const OS_TILE: Record<OS, IconTileTone> = {
 
 type Editing =
   | { mode: "closed" }
-  | { mode: "new"; form: DeviceRuleForm; prefill?: AllowPrefill }
+  | {
+      mode: "new";
+      form: DeviceRuleForm;
+      prefill?: AllowPrefill;
+      /** The rule a Duplicate was made from (the form's key). */
+      from?: string;
+    }
   | { mode: "edit"; rule: DeviceControlRule; form: DeviceRuleForm };
 
 type StageFilter = "all" | PolicyStage | "off";
@@ -278,6 +291,9 @@ export function DeviceControl({
     onUnauthenticated,
   });
   const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
+  // The fleet, for the device counts beside a rule's scope and on the OS
+  // cards; a failed read only leaves those counts out.
+  const devices = useAsync(() => api.devices(), [], { onUnauthenticated });
   const [editing, setEditing] = useState<Editing>({ mode: "closed" });
   const [deleting, setDeleting] = useState<DeviceControlRule | undefined>();
   const [busy, setBusy] = useState(false);
@@ -286,6 +302,8 @@ export function DeviceControl({
   const [stageFilter, setStageFilter] = useState<StageFilter>("all");
   const [allowQuery, setAllowQuery] = useState("");
   const [allowSoon, setAllowSoon] = useState(false);
+  const [allowType, setAllowType] = useState<AllowType>("all");
+  const [allowFor, setAllowFor] = useState("all");
   const location = useLocation();
   const navigate = useNavigate();
   const stagger = useStaggerContainer();
@@ -394,6 +412,14 @@ export function DeviceControl({
 
   const edit = (r: DeviceControlRule) =>
     setEditing({ mode: "edit", rule: r, form: formFromRule(r.name, r.rule) });
+  // Duplicate: the New-rule form filled from this rule; nothing is saved
+  // until the form is, and it then goes through the usual create path.
+  const duplicate = (r: DeviceControlRule) =>
+    setEditing({
+      mode: "new",
+      form: duplicateForm(r.name, r.rule, r.stage),
+      from: r.policy_id,
+    });
 
   const loading = rules.loading && !rules.data;
   const now = new Date();
@@ -454,7 +480,7 @@ export function DeviceControl({
       <motion.div variants={StaggerChildVariants}>
         <PageHeader
           title="Device control"
-          description="Which USB storage and printers can be used, and how. Rules are checked top to bottom; the first rule that matches a device decides."
+          description="USB storage, printers and other removable devices: what may connect, and what happens when something else does."
           actions={
             <>
               <InfoTooltip text="Downloads the rules on this page, in the order they are checked, as a CSV file.">
@@ -585,7 +611,7 @@ export function DeviceControl({
             <div role="rowgroup">
               <div
                 role="row"
-                className="hidden grid-cols-[36px_minmax(0,1fr)_170px_120px_100px_32px] items-center gap-3.5 bg-head px-4 py-2.5 text-xs font-medium text-muted-foreground lg:grid"
+                className="hidden grid-cols-[36px_minmax(0,1fr)_220px_120px_100px_32px] items-center gap-3.5 bg-head px-4 py-2.5 text-xs font-medium text-muted-foreground lg:grid"
               >
                 <span role="columnheader" aria-label="Order" />
                 <span role="columnheader">Rule</span>
@@ -612,7 +638,13 @@ export function DeviceControl({
                   isAdmin={isAdmin}
                   busy={busy}
                   scope={describeScope(r.rule, groupName)}
+                  scopeDevices={
+                    devices.data
+                      ? devicesInScope(r.rule, devices.data)
+                      : undefined
+                  }
                   onEdit={() => edit(r)}
+                  onDuplicate={() => duplicate(r)}
                   onToggle={() =>
                     run(() => policyApi.setEnabled(r.policy_id, !r.enabled))
                   }
@@ -678,6 +710,10 @@ export function DeviceControl({
             onQuery={setAllowQuery}
             soon={allowSoon}
             onSoon={setAllowSoon}
+            type={allowType}
+            onType={setAllowType}
+            allowedFor={allowFor}
+            onAllowedFor={setAllowFor}
             isAdmin={isAdmin}
             busy={busy}
             groupName={groupName}
@@ -725,7 +761,9 @@ export function DeviceControl({
           title="What each system can do today"
           description="Rules are the same everywhere; how far the agent can act depends on the operating system."
         />
-        <OsCards />
+        <OsCards
+          fleet={devices.data ? fleetByOs(devices.data) : undefined}
+        />
         <ChannelNotes />
         <FootNote>
           macOS: the agent is not yet available. Windows blocking for USB, print
@@ -743,7 +781,11 @@ export function DeviceControl({
         <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-[520px]">
           {editing.mode !== "closed" ? (
             <RuleForm
-              key={editing.mode === "edit" ? editing.rule.policy_id : "new"}
+              key={
+                editing.mode === "edit"
+                  ? editing.rule.policy_id
+                  : `new-${editing.from ?? ""}`
+              }
               initial={editing.form}
               isNew={editing.mode === "new"}
               prefill={editing.mode === "new" ? editing.prefill : undefined}
@@ -842,7 +884,9 @@ function RuleRow({
   isAdmin,
   busy,
   scope,
+  scopeDevices,
   onEdit,
+  onDuplicate,
   onToggle,
   onMove,
   onStage,
@@ -856,7 +900,10 @@ function RuleRow({
   isAdmin: boolean;
   busy: boolean;
   scope: string;
+  /** Fleet devices the scope covers; absent while the fleet is unread. */
+  scopeDevices?: number;
   onEdit: () => void;
+  onDuplicate: () => void;
   onToggle: () => void;
   onMove: (by: -1 | 1) => void;
   onStage: (s: PolicyStage) => void;
@@ -872,7 +919,7 @@ function RuleRow({
     <div
       role="row"
       className={
-        "grid grid-cols-[34px_minmax(0,1fr)_auto] items-start gap-3.5 border-t border-border px-4 py-3.5 first:border-t-0 lg:grid-cols-[36px_minmax(0,1fr)_170px_120px_100px_32px] lg:items-center " +
+        "grid grid-cols-[34px_minmax(0,1fr)_auto] items-start gap-3.5 border-t border-border px-4 py-3.5 first:border-t-0 lg:grid-cols-[36px_minmax(0,1fr)_220px_120px_100px_32px] lg:items-center " +
         (r.enabled ? "" : "[&>*:not(:last-child)]:opacity-60")
       }
     >
@@ -911,12 +958,30 @@ function RuleRow({
             first.
           </div>
         ) : null}
-        <div className="mt-1.5">
+        {/* Per system, as chips, where Applies to has no column. */}
+        <div className="mt-1.5 lg:hidden">
           <EnforcedChips rule={r.rule} />
         </div>
       </div>
-      <div role="cell" className="hidden text-[13px] text-foreground lg:block">
-        {scope}
+      <div role="cell" className="hidden min-w-0 text-[13px] text-foreground lg:block">
+        <div>
+          {scope}
+          {scopeDevices !== undefined ? (
+            <span className="tabular-nums"> · {scopeDevices}</span>
+          ) : null}
+        </div>
+        {/* Where it is carried out, in one line (the mockup's "macOS
+            records only"); every system's own words in the tooltip. */}
+        <InfoTooltip
+          text={OSES.map((os) => enforcedOn(r.rule)[os].text).join(" · ")}
+        >
+          <span
+            tabIndex={0}
+            className="block cursor-help text-[12.5px] text-foreground-secondary"
+          >
+            {enforcedSummary(r.rule)}
+          </span>
+        </InfoTooltip>
       </div>
       <div role="cell" className="flex items-center gap-2 lg:block">
         <StageBadge stage={r.stage} />
@@ -928,6 +993,7 @@ function RuleRow({
               last={last}
               busy={busy}
               onEdit={onEdit}
+              onDuplicate={onDuplicate}
               onToggle={onToggle}
               onMove={onMove}
               onStage={onStage}
@@ -951,6 +1017,7 @@ function RuleRow({
             last={last}
             busy={busy}
             onEdit={onEdit}
+            onDuplicate={onDuplicate}
             onToggle={onToggle}
             onMove={onMove}
             onStage={onStage}
@@ -969,6 +1036,7 @@ function RuleMenu({
   last,
   busy,
   onEdit,
+  onDuplicate,
   onToggle,
   onMove,
   onStage,
@@ -979,6 +1047,7 @@ function RuleMenu({
   last: boolean;
   busy: boolean;
   onEdit: () => void;
+  onDuplicate: () => void;
   onToggle: () => void;
   onMove: (by: -1 | 1) => void;
   onStage: (s: PolicyStage) => void;
@@ -986,7 +1055,7 @@ function RuleMenu({
 }) {
   return (
     <DropdownMenu>
-      <InfoTooltip text="Edit, switch off, move, change the stage of or delete this rule.">
+      <InfoTooltip text="Edit, duplicate, switch off, move, change the stage of or delete this rule.">
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
@@ -1003,6 +1072,13 @@ function RuleMenu({
         <DropdownMenuItem onSelect={onEdit}>
           <Pencil aria-hidden="true" />
           Edit
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={onDuplicate}
+          title="Opens the new-rule form filled from this rule; nothing is saved until you save it."
+        >
+          <Copy aria-hidden="true" />
+          Duplicate…
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onToggle}>
           <Power aria-hidden="true" />
@@ -1050,6 +1126,9 @@ function RuleMenu({
   );
 }
 
+/** The allow-list's Type facet: one device (by serial) or one model. */
+type AllowType = "all" | "serial" | "vid_pid";
+
 /** The allow-list: the Allow rules for one device or one model. */
 function AllowedDevices({
   entries,
@@ -1058,6 +1137,10 @@ function AllowedDevices({
   onQuery,
   soon,
   onSoon,
+  type,
+  onType,
+  allowedFor,
+  onAllowedFor,
   isAdmin,
   busy,
   groupName,
@@ -1070,6 +1153,11 @@ function AllowedDevices({
   onQuery: (q: string) => void;
   soon: boolean;
   onSoon: (on: boolean) => void;
+  type: AllowType;
+  onType: (t: AllowType) => void;
+  /** "all", or the scope text an entry reads ("All devices", a group). */
+  allowedFor: string;
+  onAllowedFor: (v: string) => void;
   isAdmin: boolean;
   busy: boolean;
   groupName: (id: string) => string | undefined;
@@ -1077,8 +1165,11 @@ function AllowedDevices({
   onDelete: (r: DeviceControlRule) => void;
 }) {
   const q = query.trim().toLowerCase();
+  const scopeOf = (r: DeviceControlRule) => describeScope(r.rule, groupName);
   const rows = entries.filter((r) => {
     if (soon && !expiresSoon(r, now)) return false;
+    if (type !== "all" && r.rule.match.kind !== type) return false;
+    if (allowedFor !== "all" && scopeOf(r) !== allowedFor) return false;
     if (!q) return true;
     const m = r.rule.match;
     return [r.name, m.serial, m.vid, m.pid, describeScope(r.rule, groupName)]
@@ -1086,6 +1177,11 @@ function AllowedDevices({
       .some((v) => String(v).toLowerCase().includes(q));
   });
   const soonCount = entries.filter((r) => expiresSoon(r, now)).length;
+  const typeCount = (k: AllowType) =>
+    entries.filter((r) => k === "all" || r.rule.match.kind === k).length;
+  const scopes = [...new Set(entries.map(scopeOf))].sort((a, b) =>
+    a === "All devices" ? -1 : b === "All devices" ? 1 : a.localeCompare(b),
+  );
   const th = TH;
   return (
     <TableCard
@@ -1096,6 +1192,39 @@ function AllowedDevices({
             onChange={onQuery}
             placeholder="Filter by name, serial or group…"
             label="Filter allowed devices"
+          />
+          <FacetSelect<AllowType>
+            label="Type"
+            value={type}
+            anyValue="all"
+            onChange={onType}
+            options={[
+              { value: "all", label: "All", count: typeCount("all") },
+              {
+                value: "serial",
+                label: "One device (serial)",
+                count: typeCount("serial"),
+              },
+              {
+                value: "vid_pid",
+                label: "One model (vendor and product)",
+                count: typeCount("vid_pid"),
+              },
+            ]}
+          />
+          <FacetSelect<string>
+            label="Allowed for"
+            value={allowedFor}
+            anyValue="all"
+            onChange={onAllowedFor}
+            options={[
+              { value: "all", label: "Everywhere", count: entries.length },
+              ...scopes.map((sc) => ({
+                value: sc,
+                label: sc,
+                count: entries.filter((r) => scopeOf(r) === sc).length,
+              })),
+            ]}
           />
           <FacetToggle
             label="Expiry"
@@ -1108,8 +1237,10 @@ function AllowedDevices({
             onClick={() => {
               onQuery("");
               onSoon(false);
+              onType("all");
+              onAllowedFor("all");
             }}
-            disabled={!query && !soon}
+            disabled={!query && !soon && type === "all" && allowedFor === "all"}
           />
         </>
       }
@@ -1217,8 +1348,9 @@ function AllowedDevices({
                                 ? "text-foreground-secondary"
                                 : "text-foreground"
                             }
+                            title={describeExpiryAt(r.rule.expires_at, now)}
                           >
-                            {describeExpiryAt(r.rule.expires_at, now)}
+                            {expiryDate(r.rule.expires_at, now)}
                           </span>
                           {expiresSoon(r, now) ? (
                             <StatusChip tone="warning" variant="tint">
@@ -1312,12 +1444,17 @@ function capabilityRows(): {
 function osSummary(levels: DeviceLevel[]): { label: string; tone: string } {
   if (levels.every((l) => l === "block")) return LEVEL.block;
   if (levels.some((l) => l === "block"))
-    return { label: "Blocks some", tone: "good" };
+    return { label: "Can block some", tone: "good" };
   if (levels.some((l) => l === "record")) return LEVEL.record;
   return LEVEL.none;
 }
 
-function OsCards() {
+function OsCards({
+  fleet,
+}: {
+  /** Devices per system and the newest agent; absent while unread. */
+  fleet?: ReturnType<typeof fleetByOs>;
+}) {
   const rows = capabilityRows();
   return (
     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -1337,6 +1474,13 @@ function OsCards() {
                 <h3 className="font-semibold text-foreground">
                   {OS_LABELS[os]}
                 </h3>
+                {fleet ? (
+                  <p className="text-[12.5px] text-foreground-secondary tabular-nums">
+                    {fleet[os].devices}{" "}
+                    {fleet[os].devices === 1 ? "device" : "devices"}
+                    {fleet[os].agent ? ` · agent ${fleet[os].agent}` : ""}
+                  </p>
+                ) : null}
               </div>
               <StatusChip tone={statusToneOf(sum.tone)} className="ml-auto">
                 {sum.label}

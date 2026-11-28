@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { motion } from "motion/react";
 import {
   Activity,
+  ArrowRightLeft,
   Building2,
   CloudUpload,
   FolderPlus,
@@ -22,6 +23,8 @@ import {
   SUGGESTED_GROUPS,
   collectDestinationGroups,
   destinationsApi,
+  groupInput,
+  moveHost,
   parseDomains,
   slugFor,
   type DestinationGroup,
@@ -140,15 +143,7 @@ function usageBySlug(policies: unknown[]): Record<string, PolicyRef[]> {
   return out;
 }
 
-function inputOf(g: DestinationGroup): DestinationGroupInput {
-  return {
-    slug: g.slug,
-    name: g.name,
-    domains: g.domains,
-    kind: g.kind ?? "",
-    account_kind: g.account_kind,
-  };
-}
+const inputOf = groupInput;
 
 const NEW_LIST: DestinationGroupInput = {
   slug: "",
@@ -181,6 +176,10 @@ export function Destinations({
   // The "Add destination" dialog, with the list it opened on.
   const [adding, setAdding] = useState<{ slug: string } | undefined>();
   const [confirm, setConfirm] = useState<Confirm | undefined>();
+  // The host being moved to another list, and from which.
+  const [moving, setMoving] = useState<
+    { group: DestinationGroup; host: string } | undefined
+  >();
   const [error, setError] = useState<string | undefined>();
   const [note, setNote] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -211,6 +210,29 @@ export function Destinations({
       return false;
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** Moves a host: added to the new list first, then taken out of the old
+   *  one (lib/destinations moveHost); either failure is said as it is. */
+  const move = async (from: DestinationGroup, toSlug: string, host: string) => {
+    const to = (groups.data ?? []).find((g) => g.slug === toSlug);
+    if (!to) return;
+    setBusy(true);
+    setError(undefined);
+    setNote(undefined);
+    try {
+      await moveHost(from, to, host);
+      setMoving(undefined);
+      setNote(
+        `Moved ${host} from "${from.name}" to "${to.name}". Policies that name either list pick up the change at the next publish.`,
+      );
+    } catch (err) {
+      setMoving(undefined);
+      setError(err instanceof Error ? err.message : "Could not move the host");
+    } finally {
+      setBusy(false);
+      groups.reload();
     }
   };
 
@@ -407,6 +429,11 @@ export function Destinations({
                 onRemoveHost={(host) =>
                   setConfirm({ kind: "remove-host", group: g, host })
                 }
+                onMoveHost={
+                  list.length > 1
+                    ? (host) => setMoving({ group: g, host })
+                    : undefined
+                }
               />
             ))}
           </div>
@@ -504,6 +531,26 @@ export function Destinations({
         </DialogContent>
       </Dialog>
 
+      <Dialog
+        open={!!moving}
+        onOpenChange={(open) => {
+          if (!open) setMoving(undefined);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          {moving ? (
+            <MoveHostForm
+              host={moving.host}
+              from={moving.group}
+              targets={list.filter((g) => g.slug !== moving.group.slug)}
+              busy={busy}
+              onMove={(toSlug) => void move(moving.group, toSlug, moving.host)}
+              onCancel={() => setMoving(undefined)}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
       <AlertDialog
         open={!!confirm}
         onOpenChange={(open) => {
@@ -585,6 +632,7 @@ function GroupCard({
   onEdit,
   onDelete,
   onRemoveHost,
+  onMoveHost,
 }: {
   group: DestinationGroup;
   canEdit: boolean;
@@ -595,6 +643,8 @@ function GroupCard({
   onEdit: () => void;
   onDelete: () => void;
   onRemoveHost: (host: string) => void;
+  /** Absent while there is no other list to move a host to. */
+  onMoveHost?: (host: string) => void;
 }) {
   const kind = g.kind
     ? (DESTINATION_KINDS.find((k) => k.value === g.kind)?.label ?? g.kind)
@@ -798,7 +848,13 @@ function GroupCard({
                     {canEdit ? (
                       <td className="w-11 py-0 pr-2 text-right">
                         <DropdownMenu>
-                          <InfoTooltip text="Edit this list, or remove this host from it.">
+                          <InfoTooltip
+                            text={
+                              onMoveHost
+                                ? "Edit this list, move this host to another list, or remove it."
+                                : "Edit this list, or remove this host from it."
+                            }
+                          >
                             <DropdownMenuTrigger asChild>
                               <Button
                                 variant="ghost"
@@ -816,6 +872,20 @@ function GroupCard({
                               <Pencil aria-hidden="true" />
                               Edit list…
                             </DropdownMenuItem>
+                            {onMoveHost ? (
+                              <DropdownMenuItem
+                                disabled={g.domains.length <= 1}
+                                title={
+                                  g.domains.length <= 1
+                                    ? "A list needs at least one website, so its last one cannot leave it."
+                                    : "Adds this host to another list, then takes it out of this one."
+                                }
+                                onSelect={() => onMoveHost(d)}
+                              >
+                                <ArrowRightLeft aria-hidden="true" />
+                                Move to another list…
+                              </DropdownMenuItem>
+                            ) : null}
                             <DropdownMenuSeparator />
                             {/* A list keeps at least one website, as the
                                 list form always required: the last one
@@ -855,6 +925,76 @@ function GroupCard({
         </span>
       </div>
     </section>
+  );
+}
+
+/** Where a host goes: the other lists, one select, and the order the move
+ *  runs in said up front. */
+function MoveHostForm({
+  host,
+  from,
+  targets,
+  busy,
+  onMove,
+  onCancel,
+}: {
+  host: string;
+  from: DestinationGroup;
+  targets: DestinationGroup[];
+  busy: boolean;
+  onMove: (toSlug: string) => void;
+  onCancel: () => void;
+}) {
+  const [to, setTo] = useState(targets[0]?.slug ?? "");
+  const target = targets.find((g) => g.slug === to);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (to) onMove(to);
+      }}
+      className="grid gap-4"
+    >
+      <DialogHeader>
+        <DialogTitle>Move {host}</DialogTitle>
+        <DialogDescription>
+          From “{from.name}” to another list. It is added there first and taken
+          out of “{from.name}” only once that has saved, so it is never in
+          neither. Policies that name either list pick up the change at the
+          next publish.
+        </DialogDescription>
+      </DialogHeader>
+      <div>
+        <FieldLabel htmlFor="move-host-to">Move to</FieldLabel>
+        <select
+          id="move-host-to"
+          className={SELECT_CLASS}
+          value={to}
+          onChange={(e) => setTo(e.target.value)}
+        >
+          {targets.map((g) => (
+            <option key={g.slug} value={g.slug}>
+              {g.name}
+            </option>
+          ))}
+        </select>
+        {target?.domains.includes(host) ? (
+          <FieldNote>
+            “{target.name}” already has {host}, so the move only takes it out
+            of “{from.name}”.
+          </FieldNote>
+        ) : null}
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={busy || !to}>
+          <ArrowRightLeft aria-hidden="true" />
+          {busy ? "Moving…" : "Move host"}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }
 

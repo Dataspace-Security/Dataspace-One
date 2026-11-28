@@ -101,3 +101,26 @@ describe("flowLayout", () => {
     for (const n of l.nodes) expect(n.x).toBeLessThan(700);
   });
 });
+
+describe("dataFlowCsv", () => {
+  it("writes one line per path and neutralises a formula in a label", async () => {
+    const { dataFlowCsv } = await import("./dataFlow");
+    const text = dataFlowCsv([
+      {
+        label: "=HYPERLINK(\"x\")",
+        channel: "email",
+        destination_kind: "",
+        events: 3,
+        blocked: 1,
+        max_risk: 40,
+        last_seen: "2026-11-25T10:00:00Z",
+      },
+    ]);
+    const [head, row, end] = text.split("\n");
+    expect(head).toBe(
+      "label,channel,destination_kind,events,reached_destination,blocked,highest_risk,last_seen",
+    );
+    expect(row).toBe(`"'=HYPERLINK(""x"")",email,,3,2,1,40,2026-11-25T10:00:00Z`);
+    expect(end).toBe("");
+  });
+});
