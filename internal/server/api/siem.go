@@ -311,8 +311,19 @@ func (s *Server) validateSIEM(req siemRequest) (store.SIEMDestination, error) {
 // siemAddrOK rejects a literal IP the guard would refuse anyway. A hostname is
 // not resolved here -- resolving at validation time would prove nothing about
 // what the dialer later connects to, and the control hook covers that case.
+//
+// The one exception is "localhost" and any name under ".localhost": RFC 6761
+// reserves them for loopback, so they are refused exactly as 127.0.0.1 is
+// (they were accepted at save and then failed every send at dial time).
 func (s *Server) siemAddrOK(host string) error {
-	ip, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	h := strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		if err := s.siemReach.Blocked(netip.MustParseAddr("127.0.0.1")); err != nil {
+			return fmt.Errorf("%s is a loopback name, which this deployment does not allow", host)
+		}
+		return nil
+	}
+	ip, err := netip.ParseAddr(h)
 	if err != nil {
 		return nil
 	}

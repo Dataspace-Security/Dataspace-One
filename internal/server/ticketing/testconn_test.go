@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/dataspace-security/dssone/internal/server/siem"
 )
 
 // "Test connection" reads and never writes: one GET with the configured
@@ -91,5 +93,31 @@ func TestAWebhookCannotBeConnectionTested(t *testing.T) {
 	}
 	if len(f.requests) != 0 {
 		t.Errorf("a webhook test reached the receiver: %+v", f.requests)
+	}
+}
+
+// TestConnectionTestSaysWhenDSSONEItselfDidNotConnect: a destination the
+// address guard refuses never reaches the vendor, so the message must not
+// say the vendor refused anything (live finding: "ServiceNow refused a read
+// of the incident table: dial tcp 127.0.0.1:9: siem: ... loopback").
+func TestConnectionTestSaysWhenDSSONEItselfDidNotConnect(t *testing.T) {
+	f := newFakeVendor(t)
+	dest := f.dest(KindServiceNow, ServiceNowConfig{Auth: "basic", Username: "dssone"}, "pw")
+	dest.Reach = siem.ReachPublic
+	dest.URL = "https://127.0.0.1:9/" // loopback: the public policy refuses it
+	_, err := Test(context.Background(), dest)
+	if err == nil {
+		t.Fatal("a loopback destination under the public policy connected")
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "refused a read") {
+		t.Errorf("blames ServiceNow for DSS ONE's own guard: %q", msg)
+	}
+	if !strings.Contains(msg, "could not reach ServiceNow") || !strings.Contains(msg, "loopback") ||
+		!strings.Contains(msg, "address rules") {
+		t.Errorf("message = %q", msg)
+	}
+	if len(f.requests) != 0 {
+		t.Errorf("the vendor saw %d requests", len(f.requests))
 	}
 }
