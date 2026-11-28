@@ -38,12 +38,18 @@ func ClassifyAPIStatus(status int) APIUsageClass {
 	return APIUsageOK
 }
 
+// maxAPIUsageClient bounds, in bytes, the client stored beside a key's usage.
+const maxAPIUsageClient = 120
+
 // RecordAPIKeyCall counts one call by a key. client is the caller's
 // User-Agent, clipped; it is stored as the key's most recent client.
 func (db *DB) RecordAPIKeyCall(ctx context.Context, tenantID, tokenID uuid.UUID, at time.Time, class APIUsageClass, client string) error {
-	if len(client) > 120 {
-		client = client[:120]
-	}
+	// The User-Agent is the caller's choice of bytes: invalid UTF-8 or a NUL
+	// would make the insert fail and the call go uncounted (final review 2,
+	// L-7, the audit C1 class), and a byte cut can split a character into
+	// invalid UTF-8 itself. The audit log's sanitiser: storable, cut on a
+	// character boundary.
+	client = auditText(client, maxAPIUsageClient)
 	var ok, ce, rl, se int
 	switch class {
 	case APIUsageClientError:
