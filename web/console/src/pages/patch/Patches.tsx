@@ -1,3 +1,4 @@
+import { RingsAndWindowsCard, RingsButton, ScanNow, osWord } from "./fleet-p7";
 import { useMemo, useState } from "react";
 import {
   Navigate,
@@ -229,16 +230,21 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
   const [showReleased, setShowReleased] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<"approve" | "defer" | undefined>();
+  // The OS facet (patches.html): the OS each package's signed manifest
+  // names. "" is every OS.
+  const [osF, setOsF] = useState("");
   const shown = useMemo(
     () =>
       sortUpdates(
         searchUpdates(filterUpdates(rows, filter), query).filter(
-          (r) => vendors.length === 0 || vendors.includes(r.vendor),
+          (r) =>
+            (vendors.length === 0 || vendors.includes(r.vendor)) &&
+            (!osF || r.os === osF),
         ),
         sort?.key,
         sort?.dir ?? "asc",
       ),
-    [rows, filter, query, vendors, sort],
+    [rows, filter, query, vendors, sort, osF],
   );
   const missingOn = useMemo(
     () => devicesByPackage(needed.data ?? undefined),
@@ -432,6 +438,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
   const anyFilter =
     !!query ||
     vendors.length > 0 ||
+    !!osF ||
     filter.status !== "needed" ||
     !!filter.severity ||
     !!filter.classification ||
@@ -444,6 +451,11 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           ? { key, dir: key === "package" ? "desc" : "asc" }
           : undefined,
     );
+  // NEW-1: a filter that leaves no ticked patch the bulk action applies to
+  // closes its confirmation rather than rendering it about nothing.
+  if (bulk && bulkTargets(bulk).length === 0) {
+    queueMicrotask(() => setBulk(undefined));
+  }
   const runBulk = async (a: "approve" | "defer", reason: string) => {
     setBusy(true);
     setFailure(undefined);
@@ -499,16 +511,30 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
             >
               Figures from {relativeTime(c.computed_at)}
             </span>
+            <ScanNow
+              canScan={can.deploy}
+              onUnauthenticated={onUnauthenticated}
+              onScanned={(message, ok) => {
+                if (ok) {
+                  setFailure(undefined);
+                  setNotice(message);
+                } else {
+                  setNotice(undefined);
+                  setFailure(message);
+                }
+              }}
+            />
             <Hint text="Reads the patch list and the compliance figures again.">
               <button
                 type="button"
-                className={buttonVariants({ intent: "refresh" })}
+                className={buttonVariants({ intent: "refresh", size: "icon" })}
+                aria-label="Refresh"
                 onClick={data.reload}
               >
                 <RefreshCw aria-hidden="true" />
-                Refresh
               </button>
             </Hint>
+            {tab === "needed" ? <RingsButton /> : null}
           </>
         }
         tabs={
@@ -530,10 +556,6 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
       <div role="group" aria-label="Patch compliance" data-testid="patch-stat-band">
         <StatBand cells={stats} />
       </div>
-
-      {tab === "needed" && running.length > 0 ? (
-        <RunningNow deployments={running} onOpen={() => goTab("deployments")} />
-      ) : null}
 
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {failure ? <Notice>{failure}</Notice> : null}
@@ -602,6 +624,23 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
               </option>
             ))}
           </select>
+          {(data.data.oses ?? []).length > 0 ? (
+            <Hint text="Shows only patches for the chosen operating system, as each package's signed manifest names it.">
+              <select
+                className={facetClass(osF !== "")}
+                aria-label="OS"
+                value={osF}
+                onChange={(e) => setOsF(e.target.value)}
+              >
+                <option value="">Every OS</option>
+                {(data.data.oses ?? []).map((o) => (
+                  <option key={o} value={o}>
+                    {osWord(o)} ({rows.filter((r) => r.os === o).length})
+                  </option>
+                ))}
+              </select>
+            </Hint>
+          ) : null}
           <select
             className={facetClass(filter.group !== "")}
             aria-label="Device group"
@@ -630,6 +669,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
               onClick={() => {
                 setQuery("");
                 setVendors([]);
+                setOsF("");
                 setFilter({
                   status: "needed",
                   severity: "",
@@ -706,7 +746,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           </div>
         ) : null}
 
-        {bulk ? (
+        {bulk && bulkTargets(bulk).length > 0 ? (
           <ConfirmReason
             title={
               bulk === "approve"
@@ -715,11 +755,31 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
             }
             body={
               <>
-                {bulkTargets(bulk)
-                  .map((r) => r.title)
-                  .join(", ")}
-                {". "}
-                {actionBody(bulk, bulkTargets(bulk)[0]!)}
+                {bulk === "approve" ? (
+                  // Each patch's own rule (NEW-2): how many people its
+                  // severity needs.
+                  <ul className="m-0 mb-1 list-disc pl-5">
+                    {bulkTargets(bulk).map((r) => (
+                      <li key={r.package_id}>
+                        {r.title}
+                        {": "}
+                        {r.approvals_required > 1
+                          ? `needs ${r.approvals_required} people at this severity`
+                          : "one approval publishes it"}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <>
+                    {bulkTargets(bulk)
+                      .map((r) => r.title)
+                      .join(", ")}
+                    {". "}
+                  </>
+                )}
+                {bulk === "approve"
+                  ? "Approval publishes each package for deployment. The reason goes to the audit log."
+                  : actionBody(bulk, bulkTargets(bulk)[0]!)}
                 {bulk === "defer" ? (
                   <label style={{ display: "block", marginTop: 6 }}>
                     For{" "}
@@ -803,7 +863,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           </EmptyState>
         ) : (
           <div className={TABLE_CARD}>
-            <table className="table-cards">
+            <table className="table-cards" data-cards="lines">
               <thead>
                 <tr>
                   {isAdmin ? (
@@ -877,7 +937,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                       </td>
                     ) : null}
                     <td
-                      data-label="Package"
+                      data-label="Package" data-card="title"
                       data-wide
                       // Known-exploited rows carry a 3 px red edge (patches.md §4.2).
                       className={cn(
@@ -922,7 +982,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                         </div>
                       </div>
                     </td>
-                    <td data-label="Severity">
+                    <td data-label="Severity" data-card="chips">
                       <div className="flex flex-nowrap items-center gap-1.5">
                         {r.kev.length > 0 ? (
                           <ToneBadge tone="critical" variant="tint" title={kevLine(r)}>
@@ -935,7 +995,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                         </ToneBadge>
                       </div>
                     </td>
-                    <td data-label="CVEs" className="max-[1439.98px]:hidden">
+                    <td data-label="CVEs" data-card="hide" className="max-[1439.98px]:hidden">
                       {r.cves.length > 0 ? (
                         <span className="whitespace-nowrap" title={r.cves.join(", ")}>
                           <span className="font-mono text-xs text-foreground-secondary">
@@ -951,7 +1011,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                         <span className="text-muted-foreground">—</span>
                       )}
                     </td>
-                    <td data-label="Devices" className="text-[13px] lg:min-w-[124px]">
+                    <td data-label="Devices" data-card="meta" className="text-[13px] lg:min-w-[124px]">
                       {coverageLine(r)}
                       <DeviceNames list={missingOn.get(r.package_id)} />
                       {r.groups.length > 0 ? (
@@ -961,7 +1021,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                       ) : null}
                     </td>
                     <td
-                      data-label="Released"
+                      data-label="Released" data-card="meta"
                       className={showReleased ? undefined : "max-lg:hidden"}
                     >
                       {r.release_date ? (
@@ -983,7 +1043,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                         <span className="text-muted-foreground">—</span>
                       )}
                     </td>
-                    <td data-label="Status">
+                    <td data-label="Status" data-card="badge">
                       <ToneBadge
                         tone={statusTone(r.status)}
                         title={r.deployment?.state_reason}
@@ -994,7 +1054,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                         {statusDetail(r)}
                       </div>
                     </td>
-                    <td data-label="Actions" data-wide>
+                    <td data-label="Actions" data-card="full" data-wide>
                       <RowActions
                         row={r}
                         actions={rowActions(r, can)}
@@ -1017,6 +1077,22 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
             {rows.length === 1 ? "" : "es"}
           </p>
         ) : null}
+
+        {/* patches.html: "Running now" under the table, beside "Rings and
+            windows" (NEW-5). */}
+        <div className="mt-3 grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+          {running.length > 0 ? (
+            <RunningNow deployments={running} onOpen={() => goTab("deployments")} />
+          ) : (
+            <section className={CARD} aria-label="Running now">
+              <h3 className="m-0 text-[15px] font-semibold tracking-tight">Running now</h3>
+              <p className="mt-1 mb-0 text-[13px] text-foreground-secondary">
+                Nothing is deploying. Deploy a package above to start with the pilot ring.
+              </p>
+            </section>
+          )}
+          <RingsAndWindowsCard canEdit={isAdmin} onUnauthenticated={onUnauthenticated} />
+        </div>
       </PageTabsContent>
 
       <PageTabsContent value="deployments" className="min-w-0">

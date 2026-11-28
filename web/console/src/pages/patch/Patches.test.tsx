@@ -428,3 +428,64 @@ describe("Patches tabs", () => {
     ).toBe("neutral");
   });
 });
+
+describe("Patches: gaps-p7 additions", () => {
+  it("does not go blank when a search empties the bulk Approve confirm (NEW-1), and states each patch's rule (NEW-2)", async () => {
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance,
+      updates: [
+        { ...update("p1", "Cumulative Update for Windows 11", "needed"), approvals_required: 2 },
+        update("p2", "Chrome 131", "needed"),
+      ],
+      groups: [],
+      classifications: [],
+      kev_import: null,
+    });
+    renderAt("/patches/needed");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select every patch shown" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve…" }));
+    expect(await screen.findByText(/needs 2 people at this severity/)).toBeTruthy();
+    expect(screen.getByText(/one approval publishes it/)).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Search patches" }), {
+      target: { value: "nothing matches this" },
+    });
+    // The page is still there (no TypeError), and the confirm is gone.
+    expect(screen.getByRole("textbox", { name: "Search patches" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(/one approval publishes it/)).toBeNull());
+  });
+
+  it("filters by the OS each package names", async () => {
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance,
+      updates: [
+        { ...update("p1", "Cumulative Update for Windows 11", "needed"), os: "windows" },
+        { ...update("p2", "Zoom Workplace", "needed"), os: "linux" },
+      ],
+      groups: [],
+      classifications: [],
+      oses: ["linux", "windows"],
+      kev_import: null,
+    });
+    renderAt("/patches/needed");
+    const os = (await screen.findByRole("combobox", { name: "OS" })) as HTMLSelectElement;
+    fireEvent.change(os, { target: { value: "linux" } });
+    expect(screen.getByText("Zoom Workplace")).toBeTruthy();
+    expect(screen.queryByText("Cumulative Update for Windows 11")).toBeNull();
+  });
+
+  it("puts Running now and Rings and windows under the table (NEW-5)", async () => {
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance,
+      updates: [update("p1", "Chrome 131", "needed")],
+      groups: [],
+      classifications: [],
+      kev_import: null,
+    });
+    renderAt("/patches/needed");
+    const table = (await screen.findByText("Chrome 131")).closest("table")!;
+    const running = screen.getByRole("region", { name: "Running now" });
+    const rings = screen.getByRole("region", { name: "Rings and windows" });
+    expect(table.compareDocumentPosition(running) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(running.compareDocumentPosition(rings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
