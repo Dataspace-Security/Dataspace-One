@@ -910,6 +910,11 @@ export interface ChangeApproval {
   decided_by_email?: string;
   decided_at?: string;
   decision_note?: string;
+  /** For a pending request: whether the caller may approve it, and if not,
+   *  why (the server's own rules: not your own request, not a change that
+   *  would elevate you, an Owner grant's authority still holding, ...). */
+  may_approve?: boolean;
+  why_not_approve?: string;
 }
 
 /* --- Break-glass elevation grants (Stage 5 FEAT-004) ---------------------- */

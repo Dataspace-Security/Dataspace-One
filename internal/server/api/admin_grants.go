@@ -319,7 +319,8 @@ func replayOnly(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // handleApplyOIDCDefaultRole sets the OIDC default role a second person
-// approved. Only an owner may approve Owner.
+// approved. It replays with the requester's authority (replayAuthority):
+// only an owner's request can make Owner the default.
 func (s *Server) handleApplyOIDCDefaultRole(w http.ResponseWriter, r *http.Request) {
 	if !replayOnly(w, r) {
 		return

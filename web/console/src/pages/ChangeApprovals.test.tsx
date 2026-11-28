@@ -175,6 +175,41 @@ describe("Change approvals: the request detail", () => {
   });
 });
 
+describe("Change approvals: who is offered Approve (Govern N6)", () => {
+  it("offers Approve only when the server says the caller may, and says why not", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({
+        action: "role.grant_admin",
+        params: { route: "user.role", summary: "make admin@alpha.example Owner" },
+        may_approve: false,
+        why_not_approve: "it would make you an Owner or Admin; someone else has to approve it",
+      }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    fireEvent.click(await screen.findByText("Review"));
+    const approve = screen.getByRole("button", { name: "Approve and apply" }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    expect(screen.getByText(/You can't approve this: it would make you an Owner or Admin/)).toBeTruthy();
+    // Rejecting stays open to them.
+    expect((screen.getByRole("button", { name: "Reject" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("lets an Admin approve an Owner grant when the server says so", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({
+        action: "role.grant_admin",
+        params: { route: "user.role", summary: "make second@alpha.example Owner" },
+        may_approve: true,
+      }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    fireEvent.click(await screen.findByText("Review"));
+    expect((screen.getByRole("button", { name: "Approve and apply" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
 describe("Change approvals", () => {
   it("gives an auditor no Approve or Reject, and says who can act", async () => {
     m.changeApprovals.mockResolvedValue([row()]);
