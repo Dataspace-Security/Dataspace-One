@@ -158,6 +158,113 @@ func (db *DB) PendingReplay(ctx context.Context, tenantID uuid.UUID, action, rou
 	return id, true, nil
 }
 
+// RecentlyRefusedReplay finds the newest request of action that would
+// replay the same change (route, path values, unsealed body), came the same
+// way (via) for the same reasons (basis), and was refused at or after since:
+// denied, or -- with withExpired -- left to expire (marked expired, or still
+// pending past its expiry). It is how a SCIM push that keeps asking for a
+// role a second person already refused does not file it again on every
+// push (NEW-M1).
+func (db *DB) RecentlyRefusedReplay(ctx context.Context, tenantID uuid.UUID, action, route string,
+	pathValues map[string]string, plain json.RawMessage, via, basis string, since time.Time, withExpired bool) (uuid.UUID, bool, error) {
+	if pathValues == nil {
+		pathValues = map[string]string{}
+	}
+	pv, err := json.Marshal(pathValues)
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	var body *string
+	if len(plain) > 0 {
+		s := string(plain)
+		body = &s
+	}
+	var id uuid.UUID
+	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select id from change_approvals
+			where action = $1
+			  and params->>'route' = $2
+			  and coalesce(params->'path_values', '{}'::jsonb) = $3::jsonb
+			  and ($4::jsonb is null or params->'plain' = $4::jsonb)
+			  and coalesce(params->>'via', '') = $5
+			  and coalesce(params->>'basis', '') = $6
+			  and (status = 'denied'
+			       or ($8 and (status = 'expired' or (status = 'pending' and expires_at <= now()))))
+			  and coalesce(decided_at, expires_at) >= $7
+			order by coalesce(decided_at, expires_at) desc limit 1`,
+			action, route, string(pv), body, via, basis, since, withExpired).Scan(&id)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, fmt.Errorf("store: recently refused replay: %w", err)
+	}
+	return id, true, nil
+}
+
+// LastElevationRequest is the newest Owner or Admin grant a sign-in or SCIM
+// push filed for a person (via "oidc", "saml" or "scim"), with its status as
+// it stands -- a pending request past its expiry reads "expired" -- and the
+// role it asked for. ok is false when none was ever filed that way.
+func (db *DB) LastElevationRequest(ctx context.Context, tenantID, userID uuid.UUID, via string) (status, role string, ok bool, err error) {
+	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select case when status = 'pending' and expires_at <= now() then 'expired' else status end,
+			       coalesce(params->>'role', '')
+			from change_approvals
+			where action = $1 and params->>'route' = 'user.role'
+			  and params->'path_values'->>'id' = $2 and coalesce(params->>'via', '') = $3
+			order by requested_at desc limit 1`,
+			ChangeActionRoleGrantAdmin, userID.String(), via).Scan(&status, &role)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, fmt.Errorf("store: last elevation request: %w", err)
+	}
+	return status, role, true, nil
+}
+
+// SCIMMemberAddedAt is when a person joined a SCIM group, zero when they
+// are not in it.
+func (db *DB) SCIMMemberAddedAt(ctx context.Context, tenantID, groupID, userID uuid.UUID) (time.Time, error) {
+	var at time.Time
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select added_at from scim_group_members where group_id = $1 and user_id = $2`,
+			groupID, userID).Scan(&at)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("store: scim member added at: %w", err)
+	}
+	return at, nil
+}
+
+// SCIMAdminGroupFor names one live Admin-mapped SCIM group the person is in,
+// ok false when none: what a reactivated SCIM account would be an Admin
+// through.
+func (db *DB) SCIMAdminGroupFor(ctx context.Context, tenantID, userID uuid.UUID) (name string, ok bool, err error) {
+	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select g.display_name from scim_group_members m
+			join scim_groups g on g.tenant_id = m.tenant_id and g.id = m.group_id
+			where m.user_id = $1 and g.removed_at is null and g.role = 'admin'
+			order by lower(g.display_name) limit 1`, userID).Scan(&name)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("store: scim admin group: %w", err)
+	}
+	return name, true, nil
+}
+
 // PendingRoleGrant is a role change waiting for a second person, as the
 // Members page shows it.
 type PendingRoleGrant struct {

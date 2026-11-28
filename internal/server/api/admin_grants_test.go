@@ -494,7 +494,7 @@ func TestASAMLSignInAsAdminWaitsForASecondPerson(t *testing.T) {
 /* --- SCIM ----------------------------------------------------------------- */
 
 func TestASCIMAdminWaitsForASecondPerson(t *testing.T) {
-	f := newFixture(t)
+	f := newAuthzFixture(t).fixture
 	// The key is minted while the setting is off (an admin-level account).
 	token, _ := f.createAPIKey(t, "token-a", "okta-scim", []string{"scim"}, 365)
 
@@ -537,7 +537,8 @@ func TestASCIMAdminWaitsForASecondPerson(t *testing.T) {
 		t.Errorf("repeat audit = %v", d)
 	}
 	f.tenantBSeesNothing(t, id)
-	approve(t, f, id, "token-a")
+	// Pushed with the SCIM key token-a's admin minted: a second person.
+	approve(t, f, id, "token-a-owner")
 	if f.userIn(t, "neha.s@alpha.example").Role != "admin" {
 		t.Fatal("after approval the SCIM admin is not an admin")
 	}
@@ -567,7 +568,7 @@ func scimRoleGroup(name, role string, members ...string) map[string]any {
 }
 
 func TestASCIMGroupAdminMappingWaitsForASecondPerson(t *testing.T) {
-	f := newFixture(t)
+	f := newAuthzFixture(t).fixture
 	token, _ := f.createAPIKey(t, "token-a", "okta-scim", []string{"scim"}, 365)
 	analyst := f.userIn(t, "analyst@alpha.example")
 	admin := f.userIn(t, "admin@alpha.example")

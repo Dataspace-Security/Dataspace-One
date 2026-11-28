@@ -305,7 +305,7 @@ func (s *Server) handleSCIMCreateGroup(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.afterGroupRecompute(r.Context(), p, created.DisplayName, hold)
+	s.afterGroupRecompute(r.Context(), p, created.ID, created.DisplayName, hold)
 	if heldMapping {
 		s.holdSCIMGroupRole(r, p, created)
 	}
@@ -369,7 +369,7 @@ func (s *Server) updateGroup(w http.ResponseWriter, r *http.Request, p tenancy.P
 		}
 		return
 	}
-	s.afterGroupRecompute(r.Context(), p, g.DisplayName, hold)
+	s.afterGroupRecompute(r.Context(), p, g.ID, g.DisplayName, hold)
 	if heldMapping {
 		s.holdSCIMGroupRole(r, p, g)
 	}
@@ -640,7 +640,7 @@ func (s *Server) handleSCIMDeleteGroup(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.afterGroupRecompute(r.Context(), p, g.DisplayName, hold)
+	s.afterGroupRecompute(r.Context(), p, g.ID, g.DisplayName, hold)
 	s.auditOn(r, p, "scim.group.delete", "scim_group", id.String(), map[string]any{
 		"display_name": g.DisplayName, "users_affected": len(members),
 	})
@@ -653,6 +653,16 @@ func (s *Server) holdSCIMGroupRole(r *http.Request, p tenancy.Principal, g store
 	body, _ := json.Marshal(map[string]string{"role": "admin"})
 	summary := fmt.Sprintf("map SCIM group %q to Admin, so its members become Admins", g.DisplayName)
 	reason := fmt.Sprintf("The identity provider's SCIM push maps group %q to Admin. The group was saved without that mapping until a second Owner or Admin approves.", g.DisplayName)
+	// Refused (denied, or left to expire) within the cool-off: the same
+	// push is not a new question (NEW-M1).
+	if _, refused, err := s.db.RecentlyRefusedReplay(r.Context(), p.TenantID, store.ChangeActionRoleGrantAdmin, "scim.group_role",
+		map[string]string{"id": g.ID.String()}, body, "scim", "", time.Now().Add(-elevationRefusalCooldown), true); err != nil {
+		s.log.Error("could not read earlier decisions on a SCIM group's Admin mapping; the group keeps its current mapping",
+			"tenant", p.TenantID, "group", g.ID, "err", err)
+		return
+	} else if refused {
+		return
+	}
 	id, dedup, err := s.requestPlainReplay(r.Context(), p, replayParams{
 		Route: "scim.group_role", PathValues: map[string]string{"id": g.ID.String()},
 		Plain: body, Summary: summary, Role: "admin", Via: "scim",
