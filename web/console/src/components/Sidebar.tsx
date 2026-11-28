@@ -1133,7 +1133,7 @@ function NavSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="left" className="sidebar-sheet w-[264px] sm:max-w-[264px]">
+      <SheetContent side="left" className="sidebar-sheet w-[284px] bg-sidebar shadow-[0_20px_60px_rgba(0,0,0,0.25)] sm:max-w-[284px]">
         <SheetTitle className="sr-only">Navigation</SheetTitle>
         <nav className="sidebar sidebar-sheet-body" aria-label="Sections">
           <div className="brand">
