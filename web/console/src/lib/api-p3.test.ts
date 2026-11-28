@@ -65,7 +65,8 @@ describe("request context words", () => {
   it("words a single-use window and an expiry setting", () => {
     expect(onceWindowWords("1w")).toBe("the next 24 hours");
     expect(onceWindowWords("1h")).toBe("the next hour");
-    expect(hoursWords(48)).toBe("2 days");
+    expect(hoursWords(48)).toBe("48 h");
+    expect(hoursWords(168)).toBe("7 days");
     expect(hoursWords(24)).toBe("24 h");
   });
 });

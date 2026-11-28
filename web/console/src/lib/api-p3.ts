@@ -60,7 +60,7 @@ export const requestsApi = {
 export const EXPIRY_CHOICES = [12, 24, 48, 72, 168] as const;
 
 export function hoursWords(h: number): string {
-  if (h % 24 === 0 && h >= 48) return `${h / 24} days`;
+  if (h % 24 === 0 && h >= 168) return `${h / 24} days`;
   return `${h} h`;
 }
 

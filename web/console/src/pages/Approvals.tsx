@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  Ban,
+  CalendarCheck,
+  CircleCheck,
   CalendarDays,
   CheckCheck,
   Download,
@@ -1867,14 +1870,20 @@ function RequestSheet({
                 <h4>What each decision does</h4>
                 <div className="rq-choices grid gap-2 sm:grid-cols-3">
                   <div className="rq-choice">
-                    <strong>Approve once</strong>
+                    <strong className="inline-flex items-center gap-1.5">
+                      <CircleCheck size={15} aria-hidden="true" className="text-tone-success-fg" />
+                      Approve once
+                    </strong>
                     <span>
                       {request.object_path ? "This file, once" : "One matching action"},
                       {" "}within {request.duration === "1h" ? "1 h" : "24 h"}.
                     </span>
                   </div>
                   <div className="rq-choice">
-                    <strong>Approve for {durationWords(duration)}</strong>
+                    <strong className="inline-flex items-center gap-1.5">
+                      <CalendarCheck size={15} aria-hidden="true" className="text-tone-success-fg" />
+                      Approve for {durationWords(duration)}
+                    </strong>
                     <span>
                       {narrow && request.destination
                         ? `Matching files to this site until ${untilWords(duration)}, still logged.`
@@ -1882,7 +1891,10 @@ function RequestSheet({
                     </span>
                   </div>
                   <div className="rq-choice">
-                    <strong>Deny</strong>
+                    <strong className="inline-flex items-center gap-1.5">
+                      <Ban size={15} aria-hidden="true" className="text-tone-danger-fg" />
+                      Deny
+                    </strong>
                     <span>Stays blocked; they see your note.</span>
                   </div>
                 </div>
@@ -2171,6 +2183,11 @@ function ActiveExceptions({
                   <td data-label="Who and where" data-card="meta">{grantScope(g)}</td>
                   <td data-label="Ends" data-card="meta" title={absoluteTime(g.expires_at)}>
                     {timeLeft(g.expires_at)}
+                    {g.once ? (
+                      <span className="text-muted-foreground" title="Approved once: the device stops honouring it after the first matching action.">
+                        {" "}· one use
+                      </span>
+                    ) : null}
                   </td>
                   <td data-label="Granted by" data-card="meta" className="muted">
                     {g.created_by_email || "—"}

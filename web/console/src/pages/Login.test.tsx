@@ -297,6 +297,19 @@ describe("email-first discovery", () => {
     expect(vi.mocked(discoverMethods)).toHaveBeenCalledWith("samiran@acme.in");
     expect(screen.getByTestId("idp-button").textContent).toContain("Continue with Microsoft");
     expect(screen.queryByText(/Continue with Google/)).toBeNull();
+
+    // A different address is asked about afresh: no workspace verified it.
+    vi.mocked(discoverMethods).mockResolvedValue({
+      oidc: false,
+      email_otp: true,
+      dev_token: false,
+      domain: "other.example",
+    });
+    fireEvent.change(email, { target: { value: "a@other.example" } });
+    fireEvent.blur(email);
+    expect(await screen.findByLabelText("Organisation")).toBeTruthy();
+    expect(screen.queryByTestId("idp-button")).toBeNull();
+    expect(screen.queryByTestId("sso-hint")).toBeNull();
   });
 
   it("shows the Google button for a known workspace on Google, and no button for a generic one", async () => {

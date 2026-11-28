@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"log/slog"
 	"strings"
 	"testing"
@@ -317,5 +318,31 @@ func TestTheApproverIsToldWhichFileAndWhere(t *testing.T) {
 	if p := <-s2.ApprovalFilings(); !strings.Contains(p.Message, "chat.assistant.example") ||
 		strings.Contains(p.Message, "Ravi") {
 		t.Errorf("prompt filing message = %q: want the destination, never the prompt", p.Message)
+	}
+}
+
+// TestAnExpiredRequestNeverLetsTheRetryThrough: a request nobody decided in
+// time comes back "expired" (gaps-p3, GA10). That is not an approval: the
+// retry stays held exactly as while pending, and nothing is recorded as
+// approved.
+func TestAnExpiredRequestNeverLetsTheRetryThrough(t *testing.T) {
+	d := approveDecider()
+	s := newServer(d)
+
+	req := promptReq(1, "please summarise our Q3 customer list")
+	s.Handle(context.Background(), req)
+	filing := <-s.ApprovalFilings()
+	s.NoteApprovalFiled(filing.DedupeKey, "req-1", "pending")
+	s.NoteApprovalDecision(filing.DedupeKey, "req-1", protocol.ApprovalStatusExpired, "")
+
+	req.ID = 2
+	resp := s.Handle(context.Background(), req)
+	if resp.Allow || resp.Reason == browser.ReasonApproved {
+		t.Fatalf("an expired request let the retry through (%s)", resp.Reason)
+	}
+	for _, o := range d.recordedObs() {
+		if o.Approved {
+			t.Error("an expired request was recorded as approved")
+		}
 	}
 }
