@@ -63,6 +63,9 @@ describe("copy that matches the product", () => {
     const src = read("./pages/Software.tsx");
     expect(src).not.toContain('"Downloads every app, version and device as CSV."');
     expect(src).toContain("apps in the first ${SOFTWARE_LIMIT} installs");
+    // The limit is the server's own (GET /software/summary max_rows), read
+    // from its answer, never a number the page assumes.
+    expect(src).toContain("summary.data?.max_rows");
   });
 
   it("U17: Ticketing's figure depends on auto-file and never reads a failed fetch as 0", () => {

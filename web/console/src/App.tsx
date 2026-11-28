@@ -643,7 +643,7 @@ function Shell({
                 />
                 <Route
                   path="/software"
-                  element={<Software onUnauthenticated={onSignedOut} />}
+                  element={<Software onUnauthenticated={onSignedOut} canEdit={session.role === "owner" || session.role === "admin"} />}
                 />
                 <Route
                   path="/scripts"
