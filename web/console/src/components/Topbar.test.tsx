@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PageHead, Segmented } from "./ui";
-import { SEARCH_ICON_QUERY, Topbar } from "./Topbar";
+import { SEARCH_ICON_QUERY, THEME_IN_MENU_QUERY, Topbar } from "./Topbar";
 import { useThemeStore } from "../store/theme";
 
 // Nothing here is about the network: every call fails quietly.
@@ -69,7 +69,10 @@ describe("Top-bar search", () => {
     const button = screen.getByRole("button", {
       name: "Search devices, users, incidents",
     });
-    expect(button.className.split(/\s+/)).toContain("max-[1023.98px]:size-10");
+    const classes = button.className.split(/\s+/);
+    // ICON_BUTTON: 40 px below 1024 (max-lg), framed like the bell (RA5).
+    expect(classes).toContain("max-lg:size-10");
+    expect(classes).toContain("border");
   });
 
   it("is the search box from 640 px up", () => {
@@ -78,6 +81,16 @@ describe("Top-bar search", () => {
     expect(
       screen.getByRole("textbox", { name: "Search devices, users, incidents" }),
     ).toBeTruthy();
+  });
+});
+
+describe("Top-bar theme toggle on a phone", () => {
+  it("leaves the bar below 768 px (it lives in the avatar menu there)", () => {
+    viewport([SEARCH_ICON_QUERY, THEME_IN_MENU_QUERY]);
+    renderTopbar();
+    expect(screen.queryByRole("button", { name: /^Theme:/ })).toBeNull();
+    // The avatar menu, which carries it, is still in the bar.
+    expect(screen.getByRole("button", { name: "Account menu" })).toBeTruthy();
   });
 });
 

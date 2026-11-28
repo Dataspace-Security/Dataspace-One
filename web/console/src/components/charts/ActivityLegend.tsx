@@ -34,7 +34,10 @@ export function ActivityLegend({
   reportLabel?: string;
   className?: string;
 }) {
-  const visibleCount = CHANNELS.filter((c) => !hidden.has(c)).length;
+  const hasOther = buckets.some((b) => b.other > 0);
+  const visibleCount = CHANNELS.filter(
+    (c) => !hidden.has(c) && (c !== "other" || hasOther),
+  ).length;
 
   const reportSlot =
     onOpenReport || reportHref ? (
@@ -66,6 +69,9 @@ export function ActivityLegend({
           {CHANNELS.map((key) => {
             const isOn = !hidden.has(key);
             const total = buckets.reduce((s, b) => s + b[key], 0);
+            // "Other" (clipboard, print, file writes…) appears only when
+            // it carries events: the mockup's five chips otherwise.
+            if (key === "other" && total === 0) return null;
             // At least one stays on: the last visible chip can't be hidden.
             const isLastVisible = isOn && visibleCount === 1;
             return (

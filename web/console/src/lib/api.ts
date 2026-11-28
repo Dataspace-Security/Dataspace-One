@@ -4601,6 +4601,19 @@ export interface RangedSummary extends Summary {
   range: SummaryRange;
   incidents_opened: number;
   events_series: number[];
+  /** G1: events_series split by channel group (browser, email, usb, cloud,
+   *  ai, other); the six add up to events_series bucket for bucket. */
+  events_series_by_channel?: Record<string, number[]>;
+  /** G1: the same buckets, and their total, over the window before. */
+  events_series_prev?: number[];
+  events_prev?: number;
+  /** G3: median hours from first seen to resolved, over the incidents
+   *  resolved in the window (null when none was); the window before; per
+   *  bucket. */
+  mttr_hours?: number | null;
+  mttr_hours_prev?: number | null;
+  mttr_series?: (number | null)[];
+  incidents_resolved?: number;
 }
 
 /* --- Billing -------------------------------------------------------------- */

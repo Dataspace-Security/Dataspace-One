@@ -173,37 +173,25 @@ describe("Sidebar", () => {
   });
 });
 
-describe("the collapsed rail's footer", () => {
+describe("the footer's Help & docs (the version and Status moved in here)", () => {
   afterEach(() => useShellRail.getState().setRail(false));
 
-  it("renders What changed and Status as centred icon items with names, not the wide version row", () => {
+  it("is one rail item in the collapsed rail, named for a screen reader", () => {
     useShellRail.getState().setRail(true);
     const { container } = renderAt("/");
-    const row = container.querySelector(".sidebar-version-row");
-    expect(row?.getAttribute("data-rail")).toBe("true");
-    // Both footer links are rail items like the nav rows above them…
-    const items = row!.querySelectorAll(".nav-item.sidebar-rail-item");
-    expect(items).toHaveLength(2);
-    // …named for a screen reader, with no visible version text to overflow.
-    expect(
-      within(row as HTMLElement).getByRole("button", { name: /What changed/ }),
-    ).toBeTruthy();
-    expect(within(row as HTMLElement).getByRole("link", { name: "Status" })).toBeTruthy();
-    expect(row!.textContent?.trim()).toBe("");
+    expect(container.querySelector(".sidebar-version-row")).toBeNull();
+    const help = screen.getByRole("button", { name: "Help & docs" });
+    expect(help.classList.contains("sidebar-rail-item")).toBe(true);
+    expect(help.textContent?.trim()).toBe("");
   });
-});
 
-describe("the rail's What changed tooltip", () => {
-  afterEach(() => useShellRail.getState().setRail(false));
-
-  it("stays closed when closing the notes hands focus back, and opens on a later focus", async () => {
-    // Radix measures an open tooltip; jsdom has no ResizeObserver.
+  it("offers the docs, Get started, What changed with the version, and Status", async () => {
+    // Radix measures an open menu; jsdom has no ResizeObserver.
     globalThis.ResizeObserver ??= class {
       observe() {}
       unobserve() {}
       disconnect() {}
     } as unknown as typeof ResizeObserver;
-    useShellRail.getState().setRail(true);
     vi.spyOn(api, "releases").mockResolvedValue({
       current: "2026.11.1",
       releases: [{ version: "2026.11.1", date: "2026-11-27", items: [] }],
@@ -211,24 +199,68 @@ describe("the rail's What changed tooltip", () => {
     vi.spyOn(api, "releasesSeen").mockResolvedValue({
       last_seen_release: "2026.11.1",
     } as never);
-    const { container } = renderAt("/");
-    const row = container.querySelector(".sidebar-version-row") as HTMLElement;
-    const button = within(row).getByRole("button", { name: /What changed/ });
-    await vi.waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
-    button.focus();
-    fireEvent.click(button);
+    renderAt("/");
+    const help = screen.getByRole("button", { name: /Help & docs/ });
+    fireEvent.pointerDown(help, { button: 0, ctrlKey: false });
+    const docs = await screen.findByRole("menuitem", { name: /Documentation/ });
+    expect(docs.getAttribute("href")).toBe("https://one.dataspacesecurity.com/docs/");
+    expect(docs.getAttribute("target")).toBe("_blank");
+    expect(
+      screen.getByRole("menuitem", { name: /Get started/ }).getAttribute("href"),
+    ).toBe("/welcome");
+    expect(
+      screen.getByRole("menuitem", { name: /Platform status/ }).getAttribute("href"),
+    ).toBe("/status");
+    const changed = screen.getByRole("menuitem", { name: /What changed/ });
+    await vi.waitFor(() => expect(changed.textContent).toContain("2026.11.1"));
+    fireEvent.click(changed);
     expect(await screen.findByRole("dialog")).toBeTruthy();
-    fireEvent.keyDown(document, { key: "Escape" });
-    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // Focus came back to the button without opening its tooltip.
-    fireEvent.focus(button);
-    expect(screen.queryByRole("tooltip")).toBeNull();
-    // A later keyboard focus still shows the label.
-    const now = Date.now();
-    vi.spyOn(Date, "now").mockReturnValue(now + 2000);
-    fireEvent.blur(button);
-    fireEvent.focus(button);
-    expect((await screen.findAllByText(/What changed in this release/)).length).toBeGreaterThan(0);
+  });
+});
+
+describe("the footer's Posture card from the posture score (G2)", () => {
+  it("shows the score, last week's change and the quick wins", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        String(url).includes("/api/v1/posture")
+          ? Promise.resolve(
+              new Response(
+                JSON.stringify({
+                  score: 72, max: 100, factors: [], band: "mostly protected",
+                  formula: "Out of 100: four equal parts of 25 points.",
+                  quick_wins: [
+                    { key: "policies", label: "Policies enforcing", gain: 10, action: "" },
+                    { key: "sla", label: "Incidents within SLA", gain: 6, action: "" },
+                  ],
+                  previous: 66, previous_on: "2026-11-21", change: 6,
+                  history: [], requests_pending_series: null, computed_at: "",
+                }),
+                { status: 200, headers: { "Content-Type": "application/json" } },
+              ),
+            )
+          : Promise.reject(new Error("offline")),
+      ),
+    );
+    renderAt("/");
+    expect(await screen.findByText("Posture 72")).toBeTruthy();
+    expect(screen.getByText("+6 this week · 2 quick wins")).toBeTruthy();
+    const card = screen.getByText("Posture 72").closest("a")!;
+    expect(card.getAttribute("title")).toContain("Out of 100");
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("offline"))));
+  });
+});
+
+describe("the workspace card's second line", () => {
+  it("reads the plan and region of this workspace, with the chevron", async () => {
+    vi.spyOn(api, "workspaces").mockResolvedValue({
+      workspaces: [
+        workspace({ plan: "enterprise", region: "ap-south-1", current: true }),
+      ],
+    });
+    const { container } = renderAt("/");
+    expect(await screen.findByText("Enterprise · India")).toBeTruthy();
+    expect(container.querySelector(".ws-switcher-chevron svg")).toBeTruthy();
   });
 });
 
