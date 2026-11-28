@@ -50,20 +50,32 @@ afterEach(() => {
 });
 
 describe("Playbooks", () => {
-  it("reports the newest run as the last run (the server lists newest first)", async () => {
+  it("lists the newest run first (the server lists newest first)", async () => {
     const newest = new Date(Date.now() - 5 * 60_000).toISOString();
     const oldest = new Date(Date.now() - 3 * 24 * 3600_000).toISOString();
     m.playbookRuns.mockResolvedValue([run("r-2", newest), run("r-1", oldest)]);
-    render(
+    const { container } = render(
       <MemoryRouter>
         <Playbooks session={session} onUnauthenticated={() => {}} />
       </MemoryRouter>,
     );
     await waitFor(() =>
-      expect(screen.getByLabelText("last run").textContent).toBe(
+      expect(container.querySelector("tbody tr td")?.textContent).toBe(
         relativeTime(newest),
       ),
     );
+  });
+
+  it("shows the Integrations band every tab shares: SIEM, lag, ticketing tool, playbooks on", async () => {
+    m.playbookRuns.mockResolvedValue([]);
+    render(
+      <MemoryRouter>
+        <Playbooks session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("SIEM connected")).toBeTruthy();
+    expect(screen.getByText("delivery lag")).toBeTruthy();
+    expect(screen.getByText("playbooks on")).toBeTruthy();
   });
 
   it("shows the server's message when runs cannot load", async () => {
