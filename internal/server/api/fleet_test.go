@@ -165,6 +165,44 @@ func TestChangingADeviceGroupIsAdminOnlyReasonedAndAudited(t *testing.T) {
 	}
 }
 
+// gaps security M3: a move changes the bundle the device runs, so a console
+// session is asked for step-up, the same as lowering a policy's stage.
+func TestChangingADeviceGroupAsksForStepUp(t *testing.T) {
+	f := newFixture(t)
+	dev := f.firstDevice(t)
+	group := createGroup(t, f, "token-a", "Lab machines")
+	gid := group["ID"]
+	if gid == nil {
+		gid = group["id"]
+	}
+	path := "/api/v1/devices/" + dev.String() + "/group"
+	body := map[string]any{"group_id": gid, "reason": "moved to the lab"}
+	cookie := f.signIn(t, "token-a")
+
+	rec := f.idReq(t, http.MethodPut, path, cookie, body, reason(goodReason))
+	if rec.Code != http.StatusForbidden || errorCode(t, rec) != "step_up_required" {
+		t.Fatalf("without a factor = %d %s, want step_up_required", rec.Code, rec.Body)
+	}
+	f.enrolTOTP(t, cookie)
+	if rec := f.idReq(t, http.MethodPut, path, cookie, body, nil); errorCode(t, rec) != "step_up_required" {
+		t.Fatalf("without a step-up reason = %d %s", rec.Code, rec.Body)
+	}
+	if d, _ := f.env.DB.DeviceByID(context.Background(), f.tenantA.ID, dev); d.DeviceGroupID != nil {
+		t.Fatalf("the device moved before step-up: %v", d.DeviceGroupID)
+	}
+	if rec := f.idReq(t, http.MethodPut, path, cookie, body, reason(goodReason)); rec.Code != http.StatusOK {
+		t.Fatalf("with step-up = %d %s", rec.Code, rec.Body)
+	}
+	if d, _ := f.env.DB.DeviceByID(context.Background(), f.tenantA.ID, dev); d.DeviceGroupID == nil || d.DeviceGroupID.String() != gid {
+		t.Fatalf("device group = %v", d.DeviceGroupID)
+	}
+	audit := f.auditActions(t, f.tenantA.ID, "device.change_group")
+	if len(audit) != 1 || !strings.Contains(string(audit[0].Detail), `"step_up"`) ||
+		!strings.Contains(string(audit[0].Detail), goodReason) {
+		t.Fatalf("audit = %+v, want the step-up on the row", audit)
+	}
+}
+
 func TestSoftwareSummaryAndPolicy(t *testing.T) {
 	f := newFixture(t)
 	dev := f.firstDevice(t)

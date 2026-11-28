@@ -238,7 +238,9 @@ export function ChangeGroupDialog({
           <AlertDialogTitle>Change device group for {hostname}</AlertDialogTitle>
           <AlertDialogDescription>
             A group decides which policy bundle the device runs when the group has its own, and
-            which group-scoped settings apply. The change is recorded in the audit log.
+            which group-scoped settings apply. A move can relax how the device is protected, so
+            you confirm it's you with your second factor first. The change is recorded in the
+            audit log.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium">
