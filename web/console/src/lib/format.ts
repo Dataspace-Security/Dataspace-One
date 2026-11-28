@@ -597,3 +597,64 @@ export function channelColor(channel: string | null | undefined): string {
   const c = channel === "removable" ? "usb" : (channel ?? "");
   return PALETTE_CHANNELS.includes(c) ? `var(--ch-${c})` : "var(--ch-other)";
 }
+
+/* --- An event as a sentence ------------------------------------------------ */
+
+/** What the person did, by the agent's operation token. */
+const OPERATION_VERBS: Record<string, string> = {
+  create: "Saved",
+  modify: "Changed",
+  file_copy: "Copied",
+  rename: "Renamed",
+  delete: "Deleted",
+  read: "Opened",
+  upload: "Uploaded",
+  clipboard_copy: "Copied to the clipboard",
+  print_job: "Sent to a printer",
+  volume_mount: "Mounted a drive",
+  prompt: "Entered in an AI prompt",
+  paste_out: "Pasted out",
+  response: "Received in an AI response",
+  integrity_changed: "Watched file changed",
+  integrity_deleted: "Watched file deleted",
+};
+
+/** Where it went, by channel, for the verbs that move a file. */
+const CHANNEL_PLACES: Record<string, string> = {
+  usb: "to a USB drive",
+  removable: "to removable media",
+  cloud_sync: "into a cloud-sync folder",
+  network_share: "to a network share",
+  browser_upload: "in the browser",
+  email: "in an email",
+  code_push: "in a code push",
+  archive: "into an archive",
+};
+
+/** Operations whose verb already says where (no place is added). */
+const SELF_PLACED = new Set([
+  "clipboard_copy",
+  "print_job",
+  "volume_mount",
+  "prompt",
+  "paste_out",
+  "response",
+  "integrity_changed",
+  "integrity_deleted",
+]);
+
+/**
+ * A timeline title in words, from the event's own operation and channel:
+ * "Copied to a USB drive", "Uploaded in the browser". An operation without
+ * a hand-written verb is humanized, never dropped; the raw token stays the
+ * caller's to show as a title.
+ */
+export function eventHeadline(e: {
+  operation: string;
+  channel?: string | null;
+}): string {
+  const verb = OPERATION_VERBS[e.operation] ?? humanize(e.operation || "event");
+  if (SELF_PLACED.has(e.operation)) return verb;
+  const place = CHANNEL_PLACES[e.channel ?? ""];
+  return place ? `${verb} ${place}` : verb;
+}

@@ -24,11 +24,22 @@ export function TriagePanel({
   session,
   canTriage,
   onChanged,
+  variant = "panel",
+  showNotes = true,
+  noteExtra,
 }: {
   incident: Incident;
   session: SessionInfo;
   canTriage: boolean;
   onChanged: () => void;
+  /** "detail": the incident page's foot -- the owner line, then one row of
+   *  note input, "Add note" and `noteExtra` (the mockup's note bar). */
+  variant?: "panel" | "detail";
+  /** List the notes here; the detail page's Story timeline draws them as
+   *  marks instead. */
+  showNotes?: boolean;
+  /** Controls placed after "Add note" in the detail variant. */
+  noteExtra?: React.ReactNode;
 }) {
   const notes = useAsync(() => api.incidentNotes(incident.id), [incident.id]);
   // Who else the case can go to; only fetched for someone who may assign.
@@ -149,6 +160,7 @@ export function TriagePanel({
 
       {/* The written record. Append-only in the database, so the list only ever
           grows and nothing here offers to edit an entry. */}
+      {showNotes ? (
       <div style={{ marginTop: 8 }}>
         {(notes.data ?? []).map((note) => (
           <div key={note.id} className="note">
@@ -161,12 +173,43 @@ export function TriagePanel({
             <div className="note-body">{note.body}</div>
           </div>
         ))}
-        {(notes.data ?? []).length === 0 ? (
+        {(notes.data ?? []).length === 0 && variant === "panel" ? (
           <p className="text-xs text-muted-foreground mt-1.5">No notes yet.</p>
         ) : null}
       </div>
+      ) : null}
 
-      {canTriage ? (
+      {variant === "detail" ? (
+        <form
+          className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3"
+          onSubmit={addNote}
+          aria-label="Add a note"
+        >
+          {canTriage ? (
+            <>
+              <Input
+                id={`note-${incident.id}`}
+                type="text"
+                aria-label="Add a note for the team"
+                className="h-9 min-w-0 flex-1 basis-[220px]"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder="Add a note for the team…"
+                maxLength={8000}
+              />
+              <Button
+                variant="outline"
+                intent="neutral"
+                type="submit"
+                disabled={busy || !draft.trim()}
+              >
+                Add note
+              </Button>
+            </>
+          ) : null}
+          {noteExtra}
+        </form>
+      ) : canTriage ? (
         <form className="inline-form" onSubmit={addNote}>
           <div className="field" style={{ margin: 0, flex: 1 }}>
             <label htmlFor={`note-${incident.id}`}>Add a note</label>
@@ -204,9 +247,16 @@ export function TriagePanel({
 export function EvidencePanel({
   eventID,
   session,
+  label = "Show evidence",
+  icon,
+  intent,
 }: {
   eventID: string;
   session: SessionInfo;
+  /** The button's words; "Evidence" in the detail page's note bar. */
+  label?: string;
+  icon?: React.ReactNode;
+  intent?: "neutral";
 }) {
   const [items, setItems] = useState<EvidenceItem[] | undefined>();
   const [error, setError] = useState<string | undefined>();
@@ -248,8 +298,16 @@ export function EvidencePanel({
 
   return (
     <>
-      <Button variant="outline" size="sm" onClick={load} disabled={busy}>
-        {busy ? "Loading…" : "Show evidence"}
+      <Button
+        variant="outline"
+        size={intent ? "default" : "sm"}
+        intent={intent}
+        type="button"
+        onClick={load}
+        disabled={busy}
+      >
+        {icon}
+        {busy ? "Loading…" : label}
       </Button>
       {error ? (
         <span className="muted" style={{ fontSize: 12.5, marginLeft: 8 }}>
