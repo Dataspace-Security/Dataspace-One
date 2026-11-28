@@ -19,8 +19,33 @@ export function PageTabsList({
   children,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.List>) {
+  // Below 1024 the row scrolls with snap, and the active tab is scrolled
+  // into view (RESPONSIVE §7), on first paint and whenever it changes.
+  const rowRef = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    const sync = () => {
+      const active = row.querySelector<HTMLElement>('[data-state="active"]');
+      if (!active || row.scrollWidth <= row.clientWidth) return;
+      const left =
+        active.getBoundingClientRect().left -
+        row.getBoundingClientRect().left +
+        row.scrollLeft;
+      if (left < row.scrollLeft || left + active.offsetWidth > row.scrollLeft + row.clientWidth) {
+        row.scrollLeft = Math.max(0, left - 16);
+      }
+    };
+    sync();
+    const mo = new MutationObserver(sync);
+    mo.observe(row, { subtree: true, attributes: true, attributeFilter: ["data-state"] });
+    return () => mo.disconnect();
+  }, []);
   return (
-    <div className="max-w-full overflow-x-auto border-b border-border">
+    <div
+      ref={rowRef}
+      className="max-w-full snap-x snap-proximity overflow-x-auto border-b border-border lg:snap-none"
+    >
       <TabsPrimitive.List
         className={cn("flex w-max items-end gap-1", className)}
         {...props}
@@ -43,7 +68,7 @@ export function PageTabsTrigger({
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        "group/pt relative inline-flex h-[39px] shrink-0 items-center gap-1.5 rounded-t-[8px] px-3 text-sm font-medium whitespace-nowrap text-foreground-secondary outline-none transition-colors",
+        "group/pt relative inline-flex h-[39px] shrink-0 snap-start items-center gap-1.5 rounded-t-[8px] px-3 text-sm font-medium whitespace-nowrap text-foreground-secondary outline-none transition-colors",
         "hover:bg-primary/[0.07] hover:text-foreground",
         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         "data-[state=active]:bg-selection data-[state=active]:font-[650] data-[state=active]:text-selection-foreground data-[state=active]:hover:bg-selection",

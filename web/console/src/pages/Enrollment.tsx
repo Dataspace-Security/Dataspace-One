@@ -11,7 +11,6 @@ import { useSearchParams } from "react-router-dom";
 import {
   Building2,
   CloudDownload,
-  Grid2x2,
   Laptop,
   History,
   Info,
@@ -55,6 +54,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { ChoiceCard } from "@/components/ui/choice-card";
+import { OsMark } from "../components/OsMark";
+import { cn } from "@/lib/utils";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
@@ -120,7 +121,7 @@ export function Enrollment({
       <PageHeader
         className="mb-4"
         title="Add devices"
-        description="Install the agent on one machine in a minute, or roll it out to a fleet."
+        description="Install the agent on one machine in a minute, or roll it out to your whole fleet."
         actions={
           <Hint text="Jump to the list of enrolment tokens and codes on this page.">
             <Button
@@ -151,8 +152,9 @@ export function Enrollment({
             icon={<LaptopMinimal />}
             tone="indigo"
             title="One device"
-            subtitle="Single-use code · joins live"
+            subtitle="Single-use code · you watch it join"
             selected={mode === "one"}
+            className={selectedCard(mode === "one")}
             onClick={() => setMode("one")}
           />
         </Hint>
@@ -163,6 +165,7 @@ export function Enrollment({
             title="Many devices"
             subtitle="Intune, Jamf, GPO, images"
             selected={mode === "fleet"}
+            className={selectedCard(mode === "fleet")}
             onClick={() => setMode("fleet")}
           />
         </Hint>
@@ -212,6 +215,19 @@ export function Enrollment({
 }
 
 /**
+ * DESIGN-SYSTEM §5's selectable card on this page's two choices: a 10 px
+ * radius, a 5 % teal fill and the 5 px 12 % halo around the 1 px ring, as
+ * the OS tiles below already draw it.
+ */
+function selectedCard(on: boolean): string {
+  return cn(
+    "rounded-[10px]",
+    on &&
+      "bg-primary/5 shadow-[0_0_0_1px_var(--primary),0_0_0_5px_color-mix(in_srgb,var(--primary)_12%,transparent)]",
+  );
+}
+
+/**
  * The compact header's stat band (mockup add-devices.html), from what this
  * page already reads and nothing else. The mockup's "enrolled" and "Signed
  * installers" figures are left out: the device count is only read here once
@@ -235,7 +251,7 @@ function AddDevicesStatBand({
     cells.push({
       key: "enrolled",
       icon: <Laptop aria-hidden="true" />,
-      tileTone: "sky",
+      tileTone: "c1",
       value: enrolled,
       label: "enrolled",
       hint: "Devices in the fleet, the Overview's count: uninstalled and retired ones are left out.",
@@ -246,7 +262,7 @@ function AddDevicesStatBand({
     cells.push({
       key: "tokens",
       icon: <KeyRound aria-hidden="true" />,
-      tileTone: "indigo",
+      tileTone: "c2",
       value: tokens.filter((t) => t.usable).length,
       label: "active tokens",
       hint: "Fleet tokens and single-use codes that can still enrol a device.",
@@ -256,8 +272,8 @@ function AddDevicesStatBand({
     const ready = OS_CHOICES.filter((c) => availability[c.id].length > 0);
     cells.push({
       key: "systems",
-      icon: <Grid2x2 aria-hidden="true" />,
-      tileTone: "indigo",
+      icon: <OsMark os="windows" />,
+      tileTone: "windows",
       valueLabel: `${ready.length} OS`,
       label:
         ready.length > 0
@@ -272,7 +288,7 @@ function AddDevicesStatBand({
       icon: <CloudDownload aria-hidden="true" />,
       tileTone: "emerald",
       valueLabel: agentDistributionEnabled ? "On" : "Off",
-      label: "agent downloads from this server",
+      label: "agent downloads",
       hint: agentDistributionEnabled
         ? "This deployment serves the agent installer downloads."
         : "This deployment was started without the agent distribution settings, so it serves no agent; the page still gives the enrol command for an agent copied to the device.",
@@ -322,6 +338,9 @@ function useAgentAvailability(enabled: boolean): {
 }
 
 /** A label with a one-sentence explanation behind an info button. */
+/** add-devices.html's field labels: 12 px, muted. */
+const FIELD_LABEL = "text-xs font-normal text-muted-foreground";
+
 function FieldLabel({
   htmlFor,
   children,
@@ -333,7 +352,9 @@ function FieldLabel({
 }) {
   return (
     <div className="flex items-center gap-1">
-      <Label htmlFor={htmlFor}>{children}</Label>
+      <Label htmlFor={htmlFor} className={FIELD_LABEL}>
+        {children}
+      </Label>
       <Hint text={hint}>
         <button
           type="button"
@@ -432,7 +453,9 @@ function FleetToken({
         </div>
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
           <div className="flex min-w-0 flex-col gap-1.5">
-            <Label htmlFor={ids.label}>Label</Label>
+            <Label htmlFor={ids.label} className={FIELD_LABEL}>
+              Label
+            </Label>
             <Input
               ref={labelRef}
               id={ids.label}
@@ -468,7 +491,7 @@ function FleetToken({
               htmlFor={ids.max}
               hint="How many devices may enrol with this token; 0 means no limit, which suits golden images but leaves a bearer credential that never runs out."
             >
-              Max uses
+              Max devices
             </FieldLabel>
             <Input
               id={ids.max}
@@ -518,6 +541,33 @@ function FleetToken({
           the token it used.
         </p>
       </form>
+
+      {!created ? (
+        // add-devices.html shows step 2 all along: here with the code masked
+        // until the token exists (it is shown once, when created).
+        <section
+          aria-label="Deploy with your tools"
+          className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-card-foreground"
+        >
+          <div className="flex items-center gap-2">
+            <StepNumber n={2} />
+            <h3 className="m-0 text-sm font-medium">Deploy with your tools</h3>
+          </div>
+          <div
+            className="flex min-w-0 items-center gap-2.5 rounded-[10px] bg-[#0f172a] px-3.5 py-3 font-mono text-[12.5px] text-[#94a3b8]"
+            aria-label="Enrolment token, shown once it is created"
+          >
+            <span aria-hidden="true" className="truncate">
+              ••••••••••••••••••••••••
+            </span>
+          </div>
+          <p className="m-0 text-xs text-muted-foreground">
+            Create the token above: its code appears here once, with the
+            commands for each management tool: Intune, Configuration
+            Manager or Group Policy, Jamf, Linux and golden images.
+          </p>
+        </section>
+      ) : null}
 
       {created ? (
         <section
