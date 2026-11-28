@@ -1,8 +1,36 @@
-import { useState } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
+  Bird,
+  Building2,
+  ChevronsRight,
+  CircleAlert,
+  CircleCheck,
+  CircleDot,
+  Clock,
+  Cpu,
+  FlaskConical,
+  Hand,
+  History,
+  Laptop,
+  Layers,
+  LockOpen,
+  MoreHorizontal,
+  OctagonX,
+  Settings,
+  ShieldAlert,
+  Sunrise,
+  Undo2,
+  Users,
+  Zap,
+  type LucideIcon,
+  ArrowRight,
+} from "lucide-react";
+import {
   api,
+  type BundleSummary,
   type DeviceGroup,
+  type RingHealth,
   type RollingRollout,
   type RolloutImpact,
   type RolloutRow,
@@ -24,6 +52,8 @@ import {
   SPEED_INFO,
   WEEKDAYS,
   windowSummary,
+  ringStage,
+  RING_STAGE_CHIP,
 } from "../lib/stages";
 import { useAsync } from "../lib/useAsync";
 import { AgentVersionCard } from "../components/AgentVersionCard";
@@ -34,17 +64,46 @@ import {
   canWalkRings,
   walkNotice,
 } from "../components/PromoteThroughRings";
-import { Badge } from "@/components/ui/badge";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { EmptyState } from "../components/EmptyState";
+import { ErrorState } from "../components/ErrorState";
+import { InfoTooltip } from "../components/InfoTooltip";
 import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
-  ConfirmReason,
-  EmptyState,
-  Loading,
-  Notice,
-  PageHead,
-} from "../components/ui";
+  StatusChip,
+  statusToneOf,
+  type StatusTone,
+} from "@/components/ui/status-chip";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ConfirmReason, Loading, Notice } from "../components/ui";
+import { ChangeList } from "./PolicyPublish";
+import { cn } from "@/lib/utils";
+
+/** The card look shared by every block on this page (DESIGN-SYSTEM §3). */
+const CARD = "rounded-lg border border-border bg-card shadow-sm";
+
+/** The dialog the page has open, for which rollout. */
+type OpenDialog =
+  | { kind: "halt"; row: RolloutRow }
+  | { kind: "rollback"; row: RolloutRow }
+  | undefined;
 
 /**
  * Staged rollout (ADR-0004 §3).
@@ -54,6 +113,12 @@ import {
  * back to the version before. The emergency stop is not here any more -- it
  * is one control, on the Overview -- but its state is, because it is the
  * first thing to rule out when a rollout looks wrong.
+ *
+ * Laid out as the rollout mockup (header with the rollout's actions and a ⋯
+ * menu, a stat band, the ring pipeline, then the gate, the window and the
+ * emergency-stop state beside the history). Every scope still rolls on its
+ * own: with one rollout moving its controls sit in the page header; with
+ * several, each scope's section carries its own.
  */
 export function Rollout({
   session,
@@ -72,6 +137,8 @@ export function Rollout({
   const [error, setError] = useState<string | undefined>();
   const [notice, setNotice] = useState<string | undefined>();
   const [busy, setBusy] = useState<string | undefined>();
+  const [dialog, setDialog] = useState<OpenDialog>();
+  const [windowEditing, setWindowEditing] = useState(false);
   const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
 
   const isAdmin = session.role === "owner" || session.role === "admin";
@@ -81,20 +148,6 @@ export function Rollout({
   const rolling: RollingRollout[] =
     data?.rolling ??
     (data?.active ? [{ ...data.active, assessment: data.assessment }] : []);
-
-  const rollBack = (row: RolloutRow, note: string) =>
-    act("rollback", async () => {
-      const result = await api.rollbackRollout(row.id, note);
-      return `Rolled back: v${result.version} carries v${result.restored_from}'s content and starts at the pilot ring. v${row.bundle_version} is no longer offered to devices that have not taken it.`;
-    });
-  // A halted rollout is no longer "active", but it is the one most likely to
-  // need rolling back: offer it while nothing newer has been published.
-  const halted =
-    rolling.length > 0
-      ? undefined
-      : (data?.recent ?? []).find(
-          (r) => r.status === "halted" && r.rollback_to !== undefined,
-        );
 
   const act = async (label: string, fn: () => Promise<string>) => {
     setBusy(label);
@@ -110,70 +163,220 @@ export function Rollout({
     }
   };
 
-  if (status.loading && !data) return <Loading />;
-  if (status.error && !data) return <Notice>{status.error}</Notice>;
+  const rollBack = (row: RolloutRow, note: string) =>
+    act("rollback", async () => {
+      const result = await api.rollbackRollout(row.id, note);
+      return `Rolled back: v${result.version} carries v${result.restored_from}'s content and starts at the pilot ring. v${row.bundle_version} is no longer offered to devices that have not taken it.`;
+    });
+  const promote = (row: RolloutRow, force: boolean) =>
+    act("promote", async () => {
+      const result = await api.promoteRollout(row.id, force);
+      return `Bundle v${row.bundle_version} is now at the ${result.ring_name} ring.`;
+    });
+  const promoteAll = (row: RolloutRow) =>
+    act("promote-all", async () =>
+      walkNotice(
+        `Bundle v${row.bundle_version}`,
+        await api.promoteRolloutThroughRings(row.id),
+      ),
+    );
+  const halt = (row: RolloutRow, reason: string) =>
+    act("halt", async () => {
+      await api.haltRollout(row.id, reason);
+      return `Rollout halted. Rings that already have v${row.bundle_version} keep it until you roll back or publish again.`;
+    });
+
+  // A halted rollout is no longer "active", but it is the one most likely to
+  // need rolling back: offer it while nothing newer has been published.
+  const halted =
+    rolling.length > 0
+      ? undefined
+      : (data?.recent ?? []).find(
+          (r) => r.status === "halted" && r.rollback_to !== undefined,
+        );
+
+  const header = (actions?: ReactNode) => (
+    <PageHeader
+      title="Rollout"
+      description="Every bundle starts on the pilot machines and widens only if the fleet's own telemetry says it is safe."
+      actions={actions}
+    />
+  );
+
+  if (status.loading && !data)
+    return (
+      <div className="flex flex-col gap-4">
+        {header()}
+        <BlockSkeleton size="sm" rows={1} className="h-[82px]" />
+        <BlockSkeleton label="Loading the rollout" rows={6} size="lg" />
+      </div>
+    );
+  if (status.error && !data)
+    return (
+      <div className="flex flex-col gap-4">
+        {header()}
+        <div className={CARD}>
+          <ErrorState
+            what="the rollout"
+            hint={status.error}
+            onRetry={status.reload}
+          />
+        </div>
+      </div>
+    );
   if (!data) return null;
 
-  return (
-    <>
-      <PageHead
-        title="Policy rollout"
-        subtitle="Every bundle starts on the pilot machines and widens only if the fleet's own telemetry says it is safe."
+  const canPromote = data.can_promote ?? isAdmin;
+  const single = rolling.length === 1 ? rolling[0] : undefined;
+  const openWindowEditor = () => {
+    setWindowEditing(true);
+    // After the menu has closed and handed focus back to its trigger: then
+    // bring the window card into view and put focus in its form.
+    window.setTimeout(() => {
+      const card = document.getElementById("promotion-window");
+      card?.scrollIntoView({ behavior: "smooth", block: "center" });
+      card
+        ?.querySelector<HTMLInputElement>("input")
+        ?.focus({ preventScroll: true });
+    }, 80);
+  };
+  const actionsFor = (row: RollingRollout) =>
+    isAdmin ? (
+      <ScopeActions
+        row={row}
+        canPromote={canPromote}
+        busy={busy}
+        onPromote={() => promote(row, false)}
+        onHalt={() => setDialog({ kind: "halt", row })}
+        onRollBack={() => setDialog({ kind: "rollback", row })}
+        onWindow={openWindowEditor}
       />
+    ) : null;
+
+  return (
+    <div className="flex flex-col gap-4">
+      {header(single ? actionsFor(single) : undefined)}
 
       {error ? <Notice>{error}</Notice> : null}
       {notice ? <Notice tone="success">{notice}</Notice> : null}
 
-      <div className="split-layout">
-        <div className="split-main">
+      {data.enforcement.disabled ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-[10px] border border-tone-danger-dot/40 bg-tone-danger-bg px-3.5 py-[11px] text-[13px] text-tone-danger-fg"
+        >
+          <ShieldAlert size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <span>
+            <strong className="font-semibold">Emergency stop engaged.</strong>{" "}
+            Nothing is being blocked anywhere, whatever this rollout delivers.{" "}
+            <Link to="/#emergency" className="font-medium underline">
+              Release it on the Overview
+            </Link>
+          </span>
+        </div>
+      ) : null}
+
+      <StatBand cells={statCells(data, rolling)} />
+
+      {halted ? (
+        <HaltedRollout
+          row={halted}
+          isAdmin={isAdmin}
+          busy={busy}
+          onRollBack={() => setDialog({ kind: "rollback", row: halted })}
+        />
+      ) : null}
+
+      {rolling.length === 0 ? (
+        <SectionHead
+          title="Rings"
+          meta="No bundle is rolling out right now."
+        />
+      ) : (
+        rolling.map((row) => (
+          <SectionHead
+            key={row.id}
+            title={`Bundle v${row.bundle_version} pipeline`}
+            meta={
+              <>
+                {scopeLabel(groups.data ?? [], row.device_group_id)} · at the{" "}
+                {row.ring_name} ring since{" "}
+                <span title={absoluteTime(row.ring_entered_at)}>
+                  {relativeTime(row.ring_entered_at)}
+                </span>{" "}
+                · started{" "}
+                <span title={absoluteTime(row.started_at)}>
+                  {relativeTime(row.started_at)}
+                </span>
+                {(row.speed ?? "standard") !== "standard" ? (
+                  <InfoTooltip text={SPEED_INFO[row.speed!].description}>
+                    <span tabIndex={0} className="ml-2 inline-flex">
+                      <StatusChip
+                        tone={row.speed === "emergency" ? "danger" : "info"}
+                      >
+                        {SPEED_INFO[row.speed!].label}
+                      </StatusChip>
+                    </span>
+                  </InfoTooltip>
+                ) : null}
+              </>
+            }
+            actions={single ? undefined : actionsFor(row)}
+          />
+        ))
+      )}
+
+      <RingLadder data={data} health={single?.assessment?.health} />
+
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="flex min-w-0 flex-col gap-4">
+          {rolling.map((row) =>
+            !single && row.assessment?.health ? (
+              <section key={`h-${row.id}`} className={cn(CARD, "p-5")}>
+                <h3 className="m-0 text-[15px] font-semibold">
+                  Bundle v{row.bundle_version} · health in the {row.ring_name}{" "}
+                  ring
+                </h3>
+                <HealthChecklist health={row.assessment.health} />
+              </section>
+            ) : null,
+          )}
+          {rolling.map((row) =>
+            row.assessment?.impact ? (
+              <ImpactCard
+                key={`i-${row.id}`}
+                row={row}
+                impact={row.assessment.impact}
+              />
+            ) : null,
+          )}
+          <RolloutHistory data={data} />
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-4">
+          {single ? (
+            <WhatChanged row={single} onUnauthenticated={onUnauthenticated} />
+          ) : null}
           {rolling.map((row) => (
-            <ActiveRollout
-              key={row.id}
+            <GateCard
+              key={`g-${row.id}`}
               row={row}
-              scope={scopeLabel(groups.data ?? [], row.device_group_id)}
+              scope={
+                single
+                  ? undefined
+                  : scopeLabel(groups.data ?? [], row.device_group_id)
+              }
               isAdmin={isAdmin}
-              canPromote={data.can_promote ?? isAdmin}
+              canPromote={canPromote}
               busy={busy}
-              onPromote={(force) =>
-                act("promote", async () => {
-                  const result = await api.promoteRollout(row.id, force);
-                  return `Bundle v${row.bundle_version} is now at the ${result.ring_name} ring.`;
-                })
-              }
-              onPromoteAll={() =>
-                act("promote-all", async () =>
-                  walkNotice(
-                    `Bundle v${row.bundle_version}`,
-                    await api.promoteRolloutThroughRings(row.id),
-                  ),
-                )
-              }
-              onHalt={(reason) =>
-                act("halt", async () => {
-                  await api.haltRollout(row.id, reason);
-                  return `Rollout halted. Rings that already have v${row.bundle_version} keep it until you roll back or publish again.`;
-                })
-              }
-              onRollBack={(note) => rollBack(row, note)}
+              onPromote={(force) => promote(row, force)}
+              onPromoteAll={() => promoteAll(row)}
             />
           ))}
-          {halted ? (
-            <HaltedRollout
-              row={halted}
-              isAdmin={isAdmin}
-              busy={busy}
-              onRollBack={(note) => rollBack(halted, note)}
-            />
-          ) : null}
-          <RingLadder data={data} />
-          <AgentVersionCard
-            isAdmin={isAdmin}
-            onUnauthenticated={onUnauthenticated}
-          />
-        </div>
-        <div className="split-aside">
           <PromotionWindow
             isAdmin={isAdmin}
+            editing={windowEditing}
+            setEditing={setWindowEditing}
             onUnauthenticated={onUnauthenticated}
             onChanged={status.reload}
           />
@@ -181,19 +384,258 @@ export function Rollout({
         </div>
       </div>
 
-      <RolloutHistory data={data} />
+      <AgentVersionCard isAdmin={isAdmin} onUnauthenticated={onUnauthenticated} />
+
+      <HaltDialog
+        row={dialog?.kind === "halt" ? dialog.row : undefined}
+        onClose={() => setDialog(undefined)}
+        onHalt={(row, reason) => {
+          halt(row, reason);
+          setDialog(undefined);
+        }}
+      />
+      <RollBackDialog
+        row={dialog?.kind === "rollback" ? dialog.row : undefined}
+        busy={busy}
+        onClose={() => setDialog(undefined)}
+        onRollBack={(row, note) => {
+          rollBack(row, note);
+          setDialog(undefined);
+        }}
+      />
+    </div>
+  );
+}
+
+/* --- Header pieces ---------------------------------------------------------- */
+
+function SectionHead({
+  title,
+  meta,
+  actions,
+}: {
+  title: string;
+  meta?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
+        <h2 className="m-0 text-base leading-normal font-semibold">
+          {title}
+        </h2>
+        {meta ? (
+          <p className="m-0 mt-0.5 flex flex-wrap items-center text-[12.5px] text-muted-foreground">
+            <span>{meta}</span>
+          </p>
+        ) : null}
+      </div>
+      {actions ? (
+        <div className="flex flex-wrap items-center gap-2">{actions}</div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * One rollout's controls: Roll back (amber, undo), Promote (primary) and a
+ * ⋯ menu with Halt and the promotion window. "Promote to the next ring" is
+ * left out while the gate card offers "Promote now" for a ring waiting on
+ * reporting devices, so a rollout has one promote button, not two; it is
+ * disabled while promoting needs the deliberate "Promote anyway".
+ */
+function ScopeActions({
+  row,
+  canPromote,
+  busy,
+  onPromote,
+  onHalt,
+  onRollBack,
+  onWindow,
+}: {
+  row: RollingRollout;
+  canPromote: boolean;
+  busy: string | undefined;
+  onPromote: () => void;
+  onHalt: () => void;
+  onRollBack: () => void;
+  onWindow: () => void;
+}) {
+  const a = row.assessment;
+  const showPromote = !(a?.awaiting_devices && canPromote);
+  const needsForce = needsForceOf(row);
+  return (
+    <>
+      {row.rollback_to !== undefined ? (
+        <InfoTooltip
+          text={`Stops v${row.bundle_version} and publishes v${row.rollback_to}'s content again as a new version, starting at the pilot ring; asks for a reason first.`}
+        >
+          <Button
+            variant="secondary"
+            intent="undo"
+            onClick={onRollBack}
+            disabled={busy !== undefined}
+          >
+            <Undo2 aria-hidden="true" />
+            Roll back to v{row.rollback_to}…
+          </Button>
+        </InfoTooltip>
+      ) : null}
+      {showPromote ? (
+        <InfoTooltip
+          text={`Moves bundle v${row.bundle_version} from the ${row.ring_name} ring to the next ring now.`}
+        >
+          <Button
+            onClick={onPromote}
+            disabled={busy !== undefined || needsForce}
+          >
+            <ChevronsRight aria-hidden="true" />
+            {busy === "promote" ? "Promoting…" : "Promote to the next ring"}
+          </Button>
+        </InfoTooltip>
+      ) : null}
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="More rollout actions"
+            disabled={busy !== undefined}
+          >
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-60">
+          <DropdownMenuItem onSelect={onHalt}>
+            <Hand aria-hidden="true" className="text-intent-undo-foreground" />
+            Halt this rollout…
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onWindow}>
+            <Settings
+              aria-hidden="true"
+              className="text-intent-configure-foreground"
+            />
+            Promotion window…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </>
   );
+}
+
+/** Overriding a health failure is a separate, deliberate act. Overriding an
+ *  unelapsed soak is not: the operator watching is the evidence. */
+function needsForceOf(row: RollingRollout): boolean {
+  const a = row.assessment;
+  const canPromoteCleanly =
+    a?.promote !== false ||
+    !!a?.awaiting_devices ||
+    (!!a?.outside_window && !a.frozen);
+  return (a?.soaked ?? false) && !canPromoteCleanly;
+}
+
+/* --- The stat band ---------------------------------------------------------- */
+
+/** Four figures from the status already on the page; a figure the status
+ *  cannot give is a dash, never a guess. */
+function statCells(data: RolloutStatus, rolling: RollingRollout[]): StatCell[] {
+  const single = rolling.length === 1 ? rolling[0] : undefined;
+  const health = single?.assessment?.health;
+  const total = data.rings.reduce((sum, r) => sum + r.devices, 0);
+  const complete = (data.recent ?? []).find((r) => r.status === "complete");
+
+  const bundle: StatCell = single
+    ? {
+        key: "bundle",
+        icon: <Layers aria-hidden="true" />,
+        tileTone: "indigo",
+        valueLabel: `v${single.bundle_version}`,
+        label: `bundle at the ${single.ring_name} ring`,
+      }
+    : rolling.length > 1
+      ? {
+          key: "bundle",
+          icon: <Layers aria-hidden="true" />,
+          tileTone: "indigo",
+          value: rolling.length,
+          label: "rollouts moving, one per scope",
+        }
+      : {
+          key: "bundle",
+          icon: <Layers aria-hidden="true" />,
+          tileTone: "indigo",
+          valueLabel: complete ? `v${complete.bundle_version}` : "—",
+          label: complete
+            ? "bundle that reached every ring"
+            : "no bundle is rolling out",
+        };
+
+  const onVersion: StatCell = {
+    key: "on-version",
+    icon: <Laptop aria-hidden="true" />,
+    tileTone: "orange",
+    valueLabel: health ? `${health.on_version}/${health.devices}` : "—",
+    label: single
+      ? `${single.ring_name} devices on v${single.bundle_version}`
+      : "devices on the moving bundle",
+    hint: health
+      ? `Devices in the ${single!.ring_name} ring running v${single!.bundle_version}, of all devices in that ring; ${health.reporting} reporting.`
+      : "Shown while one rollout is moving and its ring has been checked.",
+  };
+
+  // Ring counts are fleet-wide, so the figure is only this rollout's own
+  // for a tenant-wide bundle; a scoped one shows the fleet total instead.
+  const notYet = single && !single.device_group_id
+    ? data.rings
+        .filter((r) => r.ring > single.ring)
+        .reduce((sum, r) => sum + r.devices, 0)
+    : undefined;
+  const waiting: StatCell =
+    notYet !== undefined
+      ? {
+          key: "waiting",
+          icon: <History aria-hidden="true" />,
+          tileTone: "sky",
+          value: notYet,
+          label: "devices in rings it has not reached",
+          hint: `Devices in the rings after ${single!.ring_name}; they stay on an earlier bundle until v${single!.bundle_version} reaches their ring.`,
+        }
+      : {
+          key: "waiting",
+          icon: <History aria-hidden="true" />,
+          tileTone: "sky",
+          value: total,
+          label: "devices across the rings",
+        };
+
+  const crashed: StatCell = {
+    key: "crashed",
+    icon: <CircleCheck aria-hidden="true" />,
+    tileTone: "emerald",
+    valueLabel: health ? String(health.crashed_devices) : "—",
+    label: single
+      ? `agents crashed on v${single.bundle_version}`
+      : "agents crashed on the moving bundle",
+    hint: health
+      ? `${health.total_crashes} crashes in total in the ${single!.ring_name} ring.`
+      : undefined,
+  };
+
+  return [bundle, onVersion, waiting, crashed];
 }
 
 /* --- When rollouts may widen ---------------------------------------------- */
 
 function PromotionWindow({
   isAdmin,
+  editing,
+  setEditing,
   onUnauthenticated,
   onChanged,
 }: {
   isAdmin: boolean;
+  editing: boolean;
+  setEditing: (v: boolean) => void;
   onUnauthenticated: () => void;
   onChanged: () => void;
 }) {
@@ -201,22 +643,24 @@ function PromotionWindow({
     refreshMs: 60_000,
     onUnauthenticated,
   });
-  const [editing, setEditing] = useState(false);
   const w = win.data;
   if (!w) return null;
   const frozen = !!w.freeze_until && new Date(w.freeze_until) > new Date();
 
   return (
-    <div className="card" style={{ marginBottom: 16 }}>
-      <h2 className="card-title">Promotion window</h2>
-      <Badge
-        className="badge"
-        data-tone={w.open_now ? "good" : frozen ? "critical" : "warning"}
-      >
-        <span className="badge-dot" aria-hidden="true" />
-        {w.open_now ? "Open now" : frozen ? "Frozen" : "Closed now"}
-      </Badge>
-      <p className="tile-note" style={{ marginTop: 8 }}>
+    <section id="promotion-window" className={cn(CARD, "p-5")}>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="m-0 flex items-center gap-2 text-[15px] font-semibold">
+          <Clock size={16} aria-hidden="true" className="text-intent-configure-foreground" />
+          Promotion window
+        </h3>
+        <StatusChip
+          tone={w.open_now ? "success" : frozen ? "danger" : "warning"}
+        >
+          {w.open_now ? "Open now" : frozen ? "Frozen" : "Closed now"}
+        </StatusChip>
+      </div>
+      <p className="m-0 mt-2 text-[13px] leading-relaxed text-foreground-secondary">
         {windowSummary(w)}
         {frozen
           ? ` Frozen until ${absoluteTime(w.freeze_until!)}${w.freeze_reason ? `: ${w.freeze_reason}` : ""}.`
@@ -229,12 +673,16 @@ function PromotionWindow({
         Emergency rollouts ignore the window.
       </p>
       {isAdmin && !editing ? (
-        <button
-          className={buttonVariants({ variant: "outline", size: "sm" })}
+        <Button
+          variant="secondary"
+          intent="configure"
+          size="sm"
+          className="mt-3"
           onClick={() => setEditing(true)}
         >
+          <Settings aria-hidden="true" />
           Change
-        </button>
+        </Button>
       ) : null}
       {editing ? (
         <WindowForm
@@ -247,7 +695,7 @@ function PromotionWindow({
           }}
         />
       ) : null}
-    </div>
+    </section>
   );
 }
 
@@ -307,10 +755,11 @@ function WindowForm({
     }
   };
 
+  const label = "mb-1 block text-[12.5px] font-medium text-foreground";
   return (
-    <div className="window-form">
+    <div className="window-form mt-4 grid gap-3 border-t border-border pt-4">
       {error ? <Notice>{error}</Notice> : null}
-      <label className="checkbox-row">
+      <label className="checkbox-row text-[13px]">
         <input
           type="checkbox"
           checked={enabled}
@@ -321,7 +770,16 @@ function WindowForm({
       <fieldset className="day-picker" disabled={!enabled}>
         <legend>Days</legend>
         {WEEKDAYS.map((d, i) => (
-          <label key={d} className="day-chip" data-on={!!(days & (1 << i))}>
+          <label
+            key={d}
+            className={cn(
+              "day-chip rounded-md px-2.5 py-1 font-medium",
+              days & (1 << i)
+                ? "border-primary bg-selection text-selection-foreground"
+                : "bg-card text-foreground-secondary",
+            )}
+            data-on={!!(days & (1 << i))}
+          >
             <input
               type="checkbox"
               checked={!!(days & (1 << i))}
@@ -334,8 +792,10 @@ function WindowForm({
         ))}
       </fieldset>
       <div className="window-times">
-        <div className="field" style={{ margin: 0 }}>
-          <label htmlFor="window-start">From</label>
+        <div>
+          <label htmlFor="window-start" className={label}>
+            From
+          </label>
           <Input
             id="window-start"
             value={start}
@@ -343,8 +803,10 @@ function WindowForm({
             onChange={(e) => setStart(e.target.value)}
           />
         </div>
-        <div className="field" style={{ margin: 0 }}>
-          <label htmlFor="window-end">Until</label>
+        <div>
+          <label htmlFor="window-end" className={label}>
+            Until
+          </label>
           <Input
             id="window-end"
             value={end}
@@ -353,8 +815,10 @@ function WindowForm({
           />
         </div>
       </div>
-      <div className="field" style={{ margin: 0 }}>
-        <label htmlFor="window-zone">Timezone</label>
+      <div>
+        <label htmlFor="window-zone" className={label}>
+          Timezone
+        </label>
         <Input
           id="window-zone"
           value={zone}
@@ -363,8 +827,8 @@ function WindowForm({
           placeholder="Asia/Kolkata"
         />
       </div>
-      <div className="field" style={{ margin: 0 }}>
-        <label htmlFor="window-freeze">
+      <div>
+        <label htmlFor="window-freeze" className={label}>
           Freeze all promotion until (optional)
         </label>
         <Input
@@ -375,8 +839,10 @@ function WindowForm({
         />
       </div>
       {freeze ? (
-        <div className="field" style={{ margin: 0 }}>
-          <label htmlFor="window-reason">Why</label>
+        <div>
+          <label htmlFor="window-reason" className={label}>
+            Why
+          </label>
           <Input
             id="window-reason"
             value={reason}
@@ -386,21 +852,23 @@ function WindowForm({
           />
         </div>
       ) : null}
-      <div className="triage-actions">
-        <button
-          className={buttonVariants({ variant: "default", size: "sm" })}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
           onClick={save}
           disabled={busy || (enabled && days === 0)}
         >
           {busy ? "Saving…" : "Save"}
-        </button>
-        <button
-          className={buttonVariants({ variant: "outline", size: "sm" })}
+        </Button>
+        <Button
+          variant="secondary"
+          intent="neutral"
+          size="sm"
           onClick={onCancel}
           disabled={busy}
         >
           Cancel
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -411,74 +879,145 @@ function WindowForm({
 function StopState({ state }: { state: RolloutStatus["enforcement"] }) {
   const badge = emergencyStop(state)!;
   return (
-    <div className={state.disabled ? "card card-alarm" : "card"}>
-      <h2 className="card-title">Emergency stop</h2>
-      <p style={{ margin: 0 }}>
-        <Badge className="badge" data-tone={badge.tone}>
-          <span className="badge-dot" aria-hidden="true" />
+    <section
+      className={cn(
+        CARD,
+        "p-5",
+        state.disabled && "border-tone-danger-dot/50 bg-tone-danger-bg/40",
+      )}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="m-0 flex items-center gap-2 text-[15px] font-semibold">
+          <OctagonX size={16} aria-hidden="true" className="text-intent-danger-foreground" />
+          Emergency stop
+        </h3>
+        <StatusChip tone={statusToneOf(badge.tone)} title={badge.title}>
           {badge.label}
-        </Badge>
-      </p>
-      <p className="tile-note">
+        </StatusChip>
+      </div>
+      <p className="m-0 mt-2 text-[13px] leading-relaxed text-foreground-secondary">
         {state.disabled
           ? `Nothing is being blocked anywhere, whatever this rollout delivers${state.reason ? `. Reason given: ${state.reason}` : ""}.`
           : "When engaged, it stops all blocking across the fleet within one heartbeat. Use it when enforcement itself is the incident; to undo one bundle, roll it back instead."}{" "}
-        <Link to="/#emergency">
+        <Link to="/#emergency" className="font-medium text-link hover:underline">
           {state.disabled
             ? "Release it on the Overview"
             : "It is on the Overview"}
         </Link>
         .
       </p>
-    </div>
+    </section>
   );
 }
 
-/* --- Roll back ------------------------------------------------------------- */
+/* --- Roll back and halt (dialogs) ------------------------------------------ */
 
-function RollBackControl({
+function RollBackDialog({
   row,
   busy,
+  onClose,
   onRollBack,
 }: {
-  row: RolloutRow;
+  row: RolloutRow | undefined;
   busy: string | undefined;
-  onRollBack: (note: string) => void;
+  onClose: () => void;
+  onRollBack: (row: RolloutRow, note: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  if (row.rollback_to === undefined) {
-    return (
-      <p className="tile-note">
-        v{row.bundle_version} is the first bundle published for this scope, so
-        there is no earlier version to roll back to. Halt it, or disable the
-        policy and publish.
-      </p>
-    );
-  }
   return (
-    <>
-      {!open ? (
-        <Button
-          variant="destructive-outline"
-          onClick={() => setOpen(true)}
-          disabled={busy !== undefined}
-        >
-          Roll back to v{row.rollback_to}
-        </Button>
-      ) : (
-        <ConfirmReason
-          title={`Roll back v${row.bundle_version}?`}
-          body={`v${row.bundle_version}'s rollout stops and it is offered to no more devices. v${row.rollback_to}'s content is published as a new version and starts at the pilot ring, then canary, like any publish: agents only accept a newer version, so devices that already took v${row.bundle_version} move off it as the new one reaches their ring.`}
-          confirmLabel={`Roll back to v${row.rollback_to}`}
-          busy={busy === "rollback"}
-          onConfirm={(note) => {
-            onRollBack(note);
-            setOpen(false);
+    <Dialog open={!!row} onOpenChange={(open) => (open ? null : onClose())}>
+      <DialogContent showCloseButton={false} className="p-0 sm:max-w-lg">
+        <DialogTitle className="sr-only">
+          {row ? `Roll back bundle v${row.bundle_version}` : "Roll back"}
+        </DialogTitle>
+        {row && row.rollback_to !== undefined ? (
+          <ConfirmReason
+            title={`Roll back v${row.bundle_version}?`}
+            body={`v${row.bundle_version}'s rollout stops and it is offered to no more devices. v${row.rollback_to}'s content is published as a new version and starts at the pilot ring, then canary, like any publish: agents only accept a newer version, so devices that already took v${row.bundle_version} move off it as the new one reaches their ring.`}
+            confirmLabel={`Roll back to v${row.rollback_to}`}
+            busy={busy === "rollback"}
+            onConfirm={(note) => onRollBack(row, note)}
+            onCancel={onClose}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function HaltDialog({
+  row,
+  onClose,
+  onHalt,
+}: {
+  row: RolloutRow | undefined;
+  onClose: () => void;
+  onHalt: (row: RolloutRow, reason: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  return (
+    <Dialog
+      open={!!row}
+      onOpenChange={(open) => {
+        if (!open) {
+          setReason("");
+          onClose();
+        }
+      }}
+    >
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>
+            {row ? `Halt bundle v${row.bundle_version}?` : "Halt"}
+          </DialogTitle>
+          <DialogDescription>
+            Halting stops the bundle spreading further; rings that already
+            received it keep it.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="grid gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!row) return;
+            onHalt(row, reason.trim() || "halted from the console");
+            setReason("");
           }}
-          onCancel={() => setOpen(false)}
-        />
-      )}
-    </>
+        >
+          <div>
+            <label
+              htmlFor="halt-reason"
+              className="mb-1 block text-[12.5px] font-medium"
+            >
+              What did you see?
+            </label>
+            <Input
+              id="halt-reason"
+              type="text"
+              autoFocus
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="e.g. agents restarting on the finance laptops"
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="secondary"
+              intent="neutral"
+              onClick={() => {
+                setReason("");
+                onClose();
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="destructive">
+              Halt
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -491,112 +1030,275 @@ function HaltedRollout({
   row: RolloutRow;
   isAdmin: boolean;
   busy: string | undefined;
-  onRollBack: (note: string) => void;
+  onRollBack: () => void;
 }) {
   return (
-    <div className="card card-alarm">
-      <h2 className="card-title">
-        Bundle v{row.bundle_version} · halted at the {row.ring_name} ring
-      </h2>
-      <p className="tile-note" style={{ marginTop: -6 }}>
-        {row.halt_reason ? `${row.halt_reason}. ` : ""}Rings it already reached
-        keep it until it is rolled back or something newer is published.
-      </p>
-      {isAdmin ? (
-        <RollBackControl row={row} busy={busy} onRollBack={onRollBack} />
-      ) : (
-        <p className="tile-note">Rolling back requires an admin role.</p>
+    <section
+      className={cn(
+        CARD,
+        "flex flex-wrap items-start justify-between gap-4 border-tone-danger-dot/50 bg-tone-danger-bg/40 p-5",
       )}
-    </div>
+    >
+      <div className="min-w-0 flex-1">
+        <h2 className="m-0 flex flex-wrap items-center gap-2 text-[15px] font-semibold">
+          Bundle v{row.bundle_version} · halted at the {row.ring_name} ring
+          <StatusChip tone="danger">halted</StatusChip>
+        </h2>
+        <p className="m-0 mt-1.5 text-[13px] text-foreground-secondary">
+          {row.halt_reason ? `${row.halt_reason}. ` : ""}Rings it already
+          reached keep it until it is rolled back or something newer is
+          published.
+        </p>
+        {!isAdmin ? (
+          <p className="m-0 mt-1.5 text-[13px] text-foreground-secondary">
+            Rolling back requires an admin role.
+          </p>
+        ) : null}
+      </div>
+      {isAdmin ? (
+        <Button
+          variant="secondary"
+          intent="undo"
+          onClick={onRollBack}
+          disabled={busy !== undefined}
+        >
+          <Undo2 aria-hidden="true" />
+          Roll back to v{row.rollback_to}
+        </Button>
+      ) : null}
+    </section>
   );
 }
 
-/* --- The ring ladder ------------------------------------------------------ */
+/* --- The ring pipeline ------------------------------------------------------ */
+
+const RING_ICON: Record<number, LucideIcon> = {
+  0: FlaskConical,
+  1: Bird,
+  2: Sunrise,
+  3: Users,
+  4: Building2,
+};
 
 /**
- * How far the current bundle has spread, ring by ring.
+ * How far the current bundle has spread, ring by ring: the rollout
+ * pipeline, one stage per ring the server reports (all five, empty ones
+ * included), the current ring in the teal current-step look.
  *
- * "Reached" is a state, not a magnitude, so it is a filled/unfilled track with
- * the state written out beside it rather than a colour ramp. Each ring is
- * labelled with its device count and its real share of the fleet — an empty
- * canary ring and a healthy canary ring must not look the same, and a ring's
- * hash cutoff (in its Hint) is not its share.
+ * "Reached" is a state, not a magnitude, so it is written out on each
+ * stage rather than read off a colour ramp. Each ring is labelled with its
+ * device count and its real share of the fleet — an empty canary ring and
+ * a healthy canary ring must not look the same, and a ring's hash cutoff
+ * (in its Hint) is not its share. With `health`, the current ring's stage
+ * carries its health checklist.
  */
-export function RingLadder({ data }: { data: RolloutStatus }) {
-  const reachedThrough = data.active
-    ? data.active.ring
-    : (data.recent ?? []).find((r) => r.status === "complete")
-      ? 4
-      : -1;
+export function RingLadder({
+  data,
+  health,
+}: {
+  data: RolloutStatus;
+  health?: RingHealth;
+}) {
+  const complete = (data.recent ?? []).find((r) => r.status === "complete");
+  const liveVersion = data.active?.bundle_version ?? complete?.bundle_version;
+  const current = data.active?.ring;
   const total = data.rings.reduce((sum, r) => sum + r.devices, 0);
+  const cols = data.rings
+    .map((r) =>
+      r.ring === current && health ? "minmax(0,1.7fr)" : "minmax(0,1fr)",
+    )
+    .join(" ");
 
   return (
-    <div className="card">
-      <h2 className="card-title">Rings</h2>
-      <table className="ring-table table-cards">
-        <thead>
-          <tr>
-            <th>Ring</th>
-            <th>Share of fleet</th>
-            <th>Current bundle</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.rings.map((ring) => {
-            const reached = ring.ring <= reachedThrough;
-            const share = total === 0 ? 0 : (ring.devices / total) * 100;
-            const label = ringShareLabel(ring, total);
-            const hint = ringCutoffHint(ring.ring);
-            return (
-              <tr key={ring.ring}>
-                <td data-label="Ring" data-wide>
-                  {hint ? (
-                    <Hint text={hint}>
-                      <span className="cursor-help" tabIndex={0}>
-                        {label}
-                      </span>
-                    </Hint>
-                  ) : (
-                    label
+    <section
+      aria-label="Rings"
+      className={cn(CARD, "overflow-hidden")}
+    >
+      <div
+        className="grid grid-cols-1 gap-px bg-border sm:grid-cols-2 xl:grid-cols-(--pipe-cols)"
+        style={{ "--pipe-cols": cols } as CSSProperties}
+      >
+        {data.rings.map((ring) => {
+          const stage = ringStage(data, ring.ring);
+          const reached = stage !== "waiting";
+          const isCurrent = ring.ring === current;
+          const share = total === 0 ? 0 : (ring.devices / total) * 100;
+          const label = ringShareLabel(ring, total);
+          const hint = ringCutoffHint(ring.ring);
+          const Icon = RING_ICON[ring.ring] ?? CircleDot;
+          return (
+            <div
+              key={ring.ring}
+              data-current={isCurrent || undefined}
+              className={cn(
+                "flex min-w-0 flex-col gap-2.5 bg-card px-[18px] py-4",
+                isCurrent &&
+                  "bg-[color-mix(in_srgb,var(--primary)_9%,var(--card))] shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--primary)_70%,transparent)]",
+              )}
+            >
+              <div className="flex items-center gap-2">
+                <Icon
+                  size={18}
+                  aria-hidden="true"
+                  className={isCurrent ? "text-primary" : "text-muted-foreground"}
+                />
+                <span
+                  className={cn(
+                    "text-[15px] font-semibold capitalize",
+                    isCurrent && "text-link",
                   )}
-                  {ring.pinned > 0 ? (
-                    <span className="muted"> · {ring.pinned} pinned</span>
-                  ) : null}
-                </td>
-                <td data-label="Share of fleet">
-                  <span className="ring-track" aria-hidden="true">
-                    <span
-                      className="ring-fill"
-                      style={{
-                        width: `${Math.max(share, share > 0 ? 2 : 0)}%`,
-                      }}
-                    />
+                >
+                  {ring.name}
+                </span>
+                {reached && liveVersion !== undefined ? (
+                  <span className="rounded-md border border-border px-1.5 font-mono text-xs">
+                    v{liveVersion}
                   </span>
-                </td>
-                <td data-label="Current bundle">
-                  <Badge
-                    className="badge"
-                    data-tone={reached ? "good" : "neutral"}
-                  >
-                    <span className="badge-dot" aria-hidden="true" />
-                    {reached ? "delivered" : "waiting"}
-                  </Badge>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <p className="tile-note" style={{ marginTop: 12 }}>
+                ) : null}
+                <span className="ml-auto">
+                  {/* The mockup's three words: the ring the bundle is in
+                      is being checked, rings before it have it, rings
+                      after it wait. */}
+                  <StatusChip tone={RING_STAGE_CHIP[stage].tone}>
+                    {RING_STAGE_CHIP[stage].label}
+                  </StatusChip>
+                </span>
+              </div>
+              <div className="text-[13px] text-foreground-secondary">
+                {hint ? (
+                  <Hint text={hint}>
+                    <span className="cursor-help" tabIndex={0}>
+                      {label}
+                    </span>
+                  </Hint>
+                ) : (
+                  label
+                )}
+                {ring.pinned > 0 ? (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {ring.pinned} pinned
+                  </span>
+                ) : null}
+              </div>
+              <span
+                aria-hidden="true"
+                className="block h-[5px] overflow-hidden rounded-full bg-muted"
+              >
+                <span
+                  className="block h-full rounded-full bg-primary"
+                  style={{
+                    width: `${Math.max(share, share > 0 ? 2 : 0)}%`,
+                  }}
+                />
+              </span>
+              {isCurrent && health ? <HealthChecklist health={health} /> : null}
+            </div>
+          );
+        })}
+      </div>
+      <p className="m-0 border-t border-border px-[18px] py-3 text-[12.5px] text-foreground-secondary">
         A device's ring is derived from its id and does not change between
         releases, so a clean canary means the same machines were clean again.
         The pilot ring is filled by hand from the Devices page.
       </p>
-    </div>
+    </section>
   );
 }
 
-/* --- The active rollout --------------------------------------------------- */
+/** A ring's health as the mockup's checklist: what was measured, the
+ *  figure on the right, a warn icon where the figure needs a look. */
+function HealthChecklist({ health }: { health: RingHealth }) {
+  const blockingLow =
+    !!health.enforcing && (health.blocking ?? 0) < health.enforcing * 0.8;
+  const items: {
+    icon: LucideIcon;
+    tone: StatusTone;
+    label: string;
+    value: string;
+    note: string;
+  }[] = [
+    {
+      icon: health.on_version === health.devices && health.devices > 0 ? CircleCheck : CircleAlert,
+      tone:
+        health.on_version === health.devices && health.devices > 0
+          ? "success"
+          : "warning",
+      label: "On this bundle",
+      value: String(health.on_version),
+      note: `of ${health.devices} in the ring · ${health.reporting} reporting`,
+    },
+    {
+      icon: health.crashed_devices > 0 ? CircleAlert : CircleCheck,
+      tone: health.crashed_devices > 0 ? "warning" : "success",
+      label: "Agents that crashed",
+      value: String(health.crashed_devices),
+      note: `${health.total_crashes} crashes in total`,
+    },
+    {
+      icon: Clock,
+      tone: "neutral",
+      label: "Verdict timeouts",
+      value: String(health.verdict_timeouts),
+      note: "a timeout fails open",
+    },
+    {
+      icon: blockingLow ? CircleAlert : ShieldAlert,
+      tone: blockingLow ? "warning" : "neutral",
+      label: "Able to block",
+      value: health.enforcing
+        ? `${health.blocking ?? 0}/${health.enforcing}`
+        : "—",
+      note: health.enforcing
+        ? "enforcing devices with the hook attached"
+        : "no device here is set to enforce",
+    },
+    {
+      icon: Cpu,
+      tone: "neutral",
+      label: "Peak memory",
+      value:
+        health.on_version > 0
+          ? `${Math.round(health.max_rss_bytes / (1 << 20))} MB`
+          : "—",
+      note:
+        health.on_version > 0
+          ? `${health.avg_cpu_percent.toFixed(1)}% CPU average`
+          : "no device has taken this bundle yet",
+    },
+  ];
+  const toneClass: Record<StatusTone, string> = {
+    success: "text-tone-success-dot",
+    warning: "text-tone-warning-dot",
+    danger: "text-tone-danger-dot",
+    info: "text-primary",
+    neutral: "text-muted-foreground",
+  };
+  return (
+    <ul className="m-0 mt-1 flex list-none flex-col gap-2 border-t border-border p-0 pt-3 text-[13px]">
+      {items.map((it) => (
+        <li key={it.label} className="flex items-start gap-2">
+          <it.icon
+            size={16}
+            aria-hidden="true"
+            className={cn("mt-px shrink-0", toneClass[it.tone])}
+          />
+          <span className="min-w-0 flex-1">
+            <span className="text-foreground">{it.label}</span>
+            <span className="block text-[12px] text-muted-foreground">
+              {it.note}
+            </span>
+          </span>
+          <span className="font-medium tabular-nums text-foreground">
+            {it.value}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/* --- The gate to the next ring --------------------------------------------- */
 
 function scopeLabel(groups: readonly DeviceGroup[], id?: string): string {
   if (!id) return "All devices";
@@ -606,7 +1308,23 @@ function scopeLabel(groups: readonly DeviceGroup[], id?: string): string {
 /** Pilot, canary, early, broad and general (store.MaxRing + 1). */
 const ROLLOUT_RINGS = 5;
 
-function ActiveRollout({
+/** "30 min", "2 h", "1 h 30 min". */
+function duration(seconds: number): string {
+  const m = Math.round(seconds / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const rest = m % 60;
+  return rest ? `${h} h ${rest} min` : `${h} h`;
+}
+
+/**
+ * What stands between this rollout and the next ring (the mockup's gate
+ * card): how it widens (automatic, by hand, no waiting) and the ring's
+ * soak, the assessment's own sentence, a ring waiting for reporting
+ * devices (with "Promote now"), the deliberate "Promote anyway" when a
+ * gate failed, and "Promote through all remaining rings".
+ */
+function GateCard({
   row,
   scope,
   isAdmin,
@@ -614,409 +1332,471 @@ function ActiveRollout({
   busy,
   onPromote,
   onPromoteAll,
-  onHalt,
-  onRollBack,
 }: {
   row: RollingRollout;
-  scope: string;
+  scope?: string;
   isAdmin: boolean;
   canPromote: boolean;
   busy: string | undefined;
   onPromote: (force: boolean) => void;
   onPromoteAll: () => void;
-  onHalt: (reason: string) => void;
-  onRollBack: (note: string) => void;
 }) {
   const assessment = row.assessment;
-  const health = assessment?.health;
   const state = rolloutState(row);
   const speed = row.speed ?? "standard";
+  const needsForce = needsForceOf(row);
+  const showPromoteAll = canPromote && canWalkRings(row.ring, ROLLOUT_RINGS);
+  const frozen = assessment?.frozen ?? false;
+  const held = assessment?.hold ?? false;
+
+  const mode =
+    speed === "emergency"
+      ? { icon: Zap, label: "No waiting" }
+      : row.auto_promote
+        ? { icon: LockOpen, label: "Automatic" }
+        : { icon: Hand, label: "By hand" };
+  const soak = row.soak_seconds ?? 1800;
+  const elapsed = Math.max(
+    0,
+    (Date.now() - new Date(row.ring_entered_at).getTime()) / 1000,
+  );
+  const soakPct = Math.min(100, (elapsed / soak) * 100);
 
   return (
-    <div className="card">
-      <h2 className="card-title">
-        Bundle v{row.bundle_version} · {scope} · {row.ring_name}
-        {speed !== "standard" ? (
-          <Badge
-            className="badge"
-            data-tone={speed === "emergency" ? "critical" : "info"}
-            title={SPEED_INFO[speed].description}
-            style={{ marginLeft: 8 }}
-          >
-            <span className="badge-dot" aria-hidden="true" />
-            {SPEED_INFO[speed].label}
-          </Badge>
-        ) : null}
-      </h2>
-      <p className="tile-note" style={{ marginTop: -6 }}>
-        In this ring since{" "}
-        <span title={absoluteTime(row.ring_entered_at)}>
-          {relativeTime(row.ring_entered_at)}
+    <section className={cn(CARD, "p-5")}>
+      <div className="flex items-center gap-2.5">
+        <span className="flex size-[30px] items-center justify-center rounded-full border border-border bg-muted text-foreground-secondary">
+          <mode.icon size={15} aria-hidden="true" />
         </span>
-        . Started{" "}
-        <span title={absoluteTime(row.started_at)}>
-          {relativeTime(row.started_at)}
-        </span>
-        .
+        <h3 className="m-0 text-xs font-semibold tracking-[0.06em] text-foreground-secondary uppercase">
+          Next ring · {mode.label}
+          {scope ? ` · ${scope}` : ""}
+        </h3>
+      </div>
+      <p className="m-0 mt-2.5 text-[13px] leading-relaxed text-foreground-secondary">
+        {SPEED_INFO[speed].description}
       </p>
-
-      {assessment?.awaiting_devices ? (
-        <RingAwaitingDevices
-          ringName={row.ring_name}
-          reportingNeeded={assessment.reporting_needed}
-          canPromote={canPromote}
-          busy={busy !== undefined}
-          onPromote={() => onPromote(false)}
-        />
-      ) : assessment ? (
-        <Notice tone={state.tone}>{state.text}</Notice>
-      ) : null}
-
-      {health ? (
-        <div className="tile-row" style={{ marginBottom: 0 }}>
-          <div className="tile">
-            <div className="tile-label">On this bundle</div>
-            <div className="tile-value">{health.on_version}</div>
-            <div className="tile-note">
-              of {health.devices} in the ring · {health.reporting} reporting
-            </div>
-          </div>
-          <div className="tile">
-            <div className="tile-label">Agents that crashed</div>
-            <div className="tile-value">{health.crashed_devices}</div>
-            <div
-              className={
-                health.crashed_devices > 0 ? "tile-note attention" : "tile-note"
-              }
-            >
-              {health.total_crashes} crashes in total
-            </div>
-          </div>
-          <div className="tile">
-            <div className="tile-label">Verdict timeouts</div>
-            <div className="tile-value">{health.verdict_timeouts}</div>
-            <div className="tile-note">a timeout fails open</div>
-          </div>
-          <div className="tile">
-            <div className="tile-label">Able to block</div>
-            <div className="tile-value">
-              {health.enforcing
-                ? `${health.blocking ?? 0}/${health.enforcing}`
-                : "—"}
-            </div>
-            <div
-              className={
-                health.enforcing &&
-                (health.blocking ?? 0) < health.enforcing * 0.8
-                  ? "tile-note attention"
-                  : "tile-note"
-              }
-            >
-              {health.enforcing
-                ? "enforcing devices with the hook attached"
-                : "no device here is set to enforce"}
-            </div>
-          </div>
-          <div className="tile">
-            <div className="tile-label">Peak memory</div>
-            <div className="tile-value">
-              {health.on_version > 0
-                ? `${Math.round(health.max_rss_bytes / (1 << 20))} MB`
-                : "—"}
-            </div>
-            <div className="tile-note">
-              {health.on_version > 0
-                ? `${health.avg_cpu_percent.toFixed(1)}% CPU average`
-                : "no device has taken this bundle yet"}
-            </div>
-          </div>
+      {speed !== "emergency" ? (
+        <div className="mt-3">
+          <span
+            className="block h-[5px] overflow-hidden rounded-full bg-muted"
+            title={`In the ${row.ring_name} ring for ${duration(Math.min(elapsed, soak))} of its ${duration(soak)} soak.`}
+            aria-hidden="true"
+          >
+            <span
+              className={cn(
+                "block h-full rounded-full",
+                assessment?.soaked ? "bg-tone-success-dot" : "bg-tone-warning-dot",
+              )}
+              style={{ width: `${soakPct}%` }}
+            />
+          </span>
+          <p className="m-0 mt-1.5 text-[12.5px] text-muted-foreground">
+            {duration(soak)} soak in each ring
+            {assessment?.soaked
+              ? " · this ring's soak is over"
+              : assessment?.soak_ends_at
+                ? ` · ends ${relativeTime(assessment.soak_ends_at)}`
+                : ""}
+          </p>
         </div>
       ) : null}
 
-      {assessment?.impact ? <ImpactTable impact={assessment.impact} /> : null}
+      <div className="mt-3 flex flex-col gap-3 empty:hidden">
+        {assessment?.awaiting_devices ? (
+          <RingAwaitingDevices
+            ringName={row.ring_name}
+            reportingNeeded={assessment.reporting_needed}
+            canPromote={canPromote}
+            busy={busy !== undefined}
+            onPromote={() => onPromote(false)}
+          />
+        ) : assessment ? (
+          <Notice tone={state.tone}>{state.text}</Notice>
+        ) : null}
 
-      {isAdmin ? (
-        <RolloutControls
-          row={row}
-          showPromote={!(assessment?.awaiting_devices && canPromote)}
-          showPromoteAll={canPromote && canWalkRings(row.ring, ROLLOUT_RINGS)}
-          canPromoteCleanly={
-            assessment?.promote !== false ||
-            !!assessment?.awaiting_devices ||
-            (!!assessment?.outside_window && !assessment.frozen)
-          }
-          soaked={assessment?.soaked ?? false}
-          held={assessment?.hold ?? false}
-          frozen={assessment?.frozen ?? false}
-          busy={busy}
-          onPromote={onPromote}
-          onPromoteAll={onPromoteAll}
-          onHalt={onHalt}
-          onRollBack={onRollBack}
-        />
-      ) : (
-        <p className="tile-note">
-          Promoting, halting or rolling back a rollout requires an admin role.
-        </p>
-      )}
-    </div>
+        {isAdmin && needsForce ? (
+          <div className="rounded-lg border border-tone-warning-dot/40 bg-tone-warning-bg p-3 text-[13px] text-tone-warning-fg">
+            {frozen
+              ? "Promotion is frozen. Promoting anyway is recorded as an override in the audit log."
+              : held
+                ? "Policy impact is well above earlier versions. If that is what this change was meant to do, promote it anyway; it is recorded as an override in the audit log."
+                : "The fleet's health is over a threshold. Promoting anyway is recorded as an override in the audit log."}{" "}
+            <Button
+              variant="destructive"
+              size="sm"
+              className="mt-2"
+              onClick={() => onPromote(true)}
+              disabled={busy !== undefined}
+            >
+              Promote anyway
+            </Button>
+          </div>
+        ) : null}
+
+        {isAdmin && showPromoteAll ? (
+          <div>
+            <PromoteThroughRingsButton
+              hint={PROMOTE_BUNDLE_THROUGH_RINGS_HINT}
+              busy={busy === "promote-all"}
+              disabled={busy !== undefined}
+              size="sm"
+              onClick={onPromoteAll}
+            />
+          </div>
+        ) : null}
+      </div>
+
+      <div className="mt-3 border-t border-border pt-3 text-[12.5px] leading-relaxed text-muted-foreground">
+        {isAdmin ? (
+          <>
+            Halting stops the bundle spreading further; rings that already
+            received it keep it. Rolling back also stops it, and publishes the
+            version before it again as a new version.
+            {row.rollback_to === undefined ? (
+              <span className="mt-1.5 block">
+                v{row.bundle_version} is the first bundle published for this
+                scope, so there is no earlier version to roll back to. Halt
+                it, or disable the policy and publish.
+              </span>
+            ) : null}
+          </>
+        ) : (
+          "Promoting, halting or rolling back a rollout requires an admin role."
+        )}
+      </div>
+    </section>
   );
 }
 
 /** What devices on this bundle do, against the same ring on the versions
  *  before it: the policy-impact gate's reading. */
+function ImpactCard({
+  row,
+  impact,
+}: {
+  row: RolloutRow;
+  impact: RolloutImpact;
+}) {
+  return (
+    <section className={cn(CARD, "overflow-hidden")}>
+      <header className="border-b border-border px-5 py-4">
+        <h3 className="m-0 text-[15px] font-semibold">
+          Policy impact in the {row.ring_name} ring
+        </h3>
+        <p className="m-0 mt-0.5 text-[12.5px] text-foreground-secondary">
+          Bundle v{row.bundle_version}, against the same ring on earlier
+          versions
+        </p>
+      </header>
+      <ImpactTable impact={impact} />
+    </section>
+  );
+}
+
 function ImpactTable({ impact }: { impact: RolloutImpact }) {
   if (!impact.checked)
     return (
-      <p className="tile-note" style={{ marginTop: 12 }}>
+      <p className="m-0 px-5 py-4 text-[13px] text-foreground-secondary">
         Policy impact not checked: {impact.skipped}.
       </p>
     );
+  const th =
+    "h-[42px] px-3 py-0 align-middle font-sans text-xs font-medium text-muted-foreground";
   return (
-    <div className="impact-gate">
-      <h3 className="card-title">Policy impact in this ring</h3>
-      <table className="table-cards">
-        <thead>
-          <tr>
-            <th>Measure</th>
-            <th className="num">Count</th>
-            <th className="num">Per device / day</th>
-            <th className="num">Before</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(impact.metrics ?? []).map((m) => (
-            <tr key={m.name} data-tripped={m.tripped || undefined}>
-              <td data-label="Measure" data-wide>
-                <div>{METRIC_LABEL[m.name] ?? m.name}</div>
-                {m.tripped ? (
-                  <Badge className="badge" data-tone="warning">
-                    <span className="badge-dot" aria-hidden="true" />
-                    {impactComparison(m)}
-                  </Badge>
-                ) : (
-                  <span className="tile-note" style={{ margin: 0 }}>
-                    {impactComparison(m)}
-                  </span>
-                )}
-              </td>
-              <td data-label="Count" className="num">
-                {m.count.toLocaleString()}
-              </td>
-              <td data-label="Per device / day" className="num">
-                {perDeviceDay(m.rate)}
-              </td>
-              <td data-label="Before (7 days)" className="num">
-                {perDeviceDay(m.baseline_rate)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="tile-note">
-        "Before" is the same ring on earlier versions over the 7 days before
-        this rollout started. A measure more than three times that rate, and
-        above a small floor, holds the rollout for review instead of widening
-        it.
-      </p>
-    </div>
-  );
-}
-
-function RolloutControls({
-  row,
-  showPromote,
-  showPromoteAll,
-  canPromoteCleanly,
-  soaked,
-  held,
-  frozen,
-  busy,
-  onPromote,
-  onPromoteAll,
-  onHalt,
-  onRollBack,
-}: {
-  row: RolloutRow;
-  /** "Promote through all remaining rings": once the pilot ring has passed
-   *  and a later ring is left, for a caller who may promote. */
-  showPromoteAll: boolean;
-  onPromoteAll: () => void;
-  /** False when "Promote now" is already offered above (a ring waiting for
-   *  reporting devices), so the card has one promote button, not two. */
-  showPromote: boolean;
-  canPromoteCleanly: boolean;
-  soaked: boolean;
-  held: boolean;
-  frozen: boolean;
-  busy: string | undefined;
-  onPromote: (force: boolean) => void;
-  onHalt: (reason: string) => void;
-  onRollBack: (note: string) => void;
-}) {
-  const [halting, setHalting] = useState(false);
-  const [reason, setReason] = useState("");
-
-  // Overriding a health failure is a separate, deliberate act. Overriding an
-  // unelapsed soak is not: the operator watching is the evidence.
-  const needsForce = soaked && !canPromoteCleanly;
-
-  return (
-    <div style={{ marginTop: 16 }}>
-      <div className="rollout-actions">
-        {showPromote ? (
-          <button
-            className={buttonVariants({ variant: "default" })}
-            onClick={() => onPromote(false)}
-            disabled={busy !== undefined || needsForce}
-          >
-            {busy === "promote" ? "Promoting…" : "Promote to the next ring"}
-          </button>
-        ) : null}
-        {showPromoteAll ? (
-          <PromoteThroughRingsButton
-            hint={PROMOTE_BUNDLE_THROUGH_RINGS_HINT}
-            busy={busy === "promote-all"}
-            disabled={busy !== undefined}
-            onClick={onPromoteAll}
-          />
-        ) : null}
-        <button
-          className={buttonVariants({ variant: "outline" })}
-          onClick={() => setHalting((open) => !open)}
-          disabled={busy !== undefined}
-        >
-          Halt this rollout
-        </button>
-      </div>
-
-      {needsForce ? (
-        <p className="tile-note attention" style={{ marginTop: 8 }}>
-          {frozen
-            ? "Promotion is frozen. Promoting anyway is recorded as an override in the audit log."
-            : held
-              ? "Policy impact is well above earlier versions. If that is what this change was meant to do, promote it anyway; it is recorded as an override in the audit log."
-              : "The fleet's health is over a threshold. Promoting anyway is recorded as an override in the audit log."}{" "}
-          <button
-            className={buttonVariants({ variant: "destructive", size: "sm" })}
-            onClick={() => onPromote(true)}
-            disabled={busy !== undefined}
-          >
-            Promote anyway
-          </button>
-        </p>
-      ) : null}
-
-      {halting ? (
-        <form
-          className="inline-form"
-          style={{ marginTop: 12 }}
-          onSubmit={(event) => {
-            event.preventDefault();
-            onHalt(reason.trim() || "halted from the console");
-            setHalting(false);
-            setReason("");
-          }}
-        >
-          <div className="field" style={{ margin: 0, flex: 1 }}>
-            <label htmlFor="halt-reason">What did you see?</label>
-            <Input
-              id="halt-reason"
-              type="text"
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              placeholder="e.g. agents restarting on the finance laptops"
-            />
-          </div>
-          <button className={buttonVariants({ variant: "destructive" })} type="submit">
-            Halt
-          </button>
-        </form>
-      ) : null}
-
-      <p className="tile-note" style={{ marginTop: 12 }}>
-        Halting stops the bundle spreading further; rings that already received
-        it keep it. Rolling back also stops it, and publishes the version before
-        it again as a new version.
-      </p>
-      <div style={{ marginTop: 12 }}>
-        <RollBackControl row={row} busy={busy} onRollBack={onRollBack} />
-      </div>
-    </div>
-  );
-}
-
-/* --- History -------------------------------------------------------------- */
-
-function RolloutHistory({ data }: { data: RolloutStatus }) {
-  const rows = data.recent ?? [];
-
-  return (
-    <div className="table-wrap">
-      {rows.length === 0 ? (
-        <EmptyState>
-          No bundle has been published yet, so nothing is rolling out.
-        </EmptyState>
-      ) : (
-        <table className="table-cards">
+    <>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-sm">
           <thead>
-            <tr>
-              <th className="num">Bundle</th>
-              <th>Status</th>
-              <th>Reached</th>
-              <th>Started</th>
-              <th>Note</th>
+            <tr className="bg-head">
+              <th scope="col" className={cn(th, "text-left")}>
+                Measure
+              </th>
+              <th scope="col" className={cn(th, "text-right")}>
+                Count
+              </th>
+              <th scope="col" className={cn(th, "text-right")}>
+                Per device / day
+              </th>
+              <th scope="col" className={cn(th, "text-right")}>
+                Before
+              </th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td data-label="Bundle" className="num">
-                  v{row.bundle_version}
+            {(impact.metrics ?? []).map((m) => (
+              <tr
+                key={m.name}
+                data-tripped={m.tripped || undefined}
+                className="h-[54px] border-b border-border/60 last:border-0"
+              >
+                <td className="px-4 py-2 align-middle">
+                  <div>{METRIC_LABEL[m.name] ?? m.name}</div>
+                  {m.tripped ? (
+                    <StatusChip tone="warning" variant="tint" className="mt-1">
+                      {impactComparison(m)}
+                    </StatusChip>
+                  ) : (
+                    <span className="text-[12.5px] text-muted-foreground">
+                      {impactComparison(m)}
+                    </span>
+                  )}
                 </td>
-                <td data-label="Status">
-                  <Badge
-                    className="badge"
-                    data-tone={
-                      row.status === "complete"
-                        ? "good"
-                        : row.status === "rolling" ||
-                            row.status === "superseded"
-                          ? "neutral"
-                          : "critical"
-                    }
-                    title={
-                      row.status === "superseded"
-                        ? "A newer bundle was published before this one finished rolling out; the newer one carries every rule this one did."
-                        : undefined
-                    }
-                  >
-                    <span className="badge-dot" aria-hidden="true" />
-                    {row.status === "superseded"
-                      ? "superseded by a newer bundle"
-                      : row.status === "rolled_back"
-                        ? "rolled back"
-                        : row.status}
-                  </Badge>
+                <td className="px-4 text-right align-middle tabular-nums">
+                  {m.count.toLocaleString()}
                 </td>
-                <td data-label="Reached" className="muted">
-                  {row.status === "complete" ? "every ring" : row.ring_name}
+                <td className="px-4 text-right align-middle tabular-nums">
+                  {perDeviceDay(m.rate)}
                 </td>
-                <td
-                  data-label="Started"
-                  className="muted"
-                  title={absoluteTime(row.started_at)}
-                >
-                  {relativeTime(row.started_at)}
-                </td>
-                <td data-label="Note" data-wide className="muted">
-                  {row.halt_reason ?? "—"}
+                <td className="px-4 text-right align-middle tabular-nums text-foreground-secondary">
+                  {perDeviceDay(m.baseline_rate)}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-      )}
+      </div>
+      <p className="m-0 border-t border-border px-5 py-3 text-[12.5px] text-foreground-secondary">
+        "Before" is the same ring on earlier versions over the 7 days before
+        this rollout started. A measure more than three times that rate, and
+        above a small floor, holds the rollout for review instead of widening
+        it.
+      </p>
+    </>
+  );
+}
+
+/* --- History -------------------------------------------------------------- */
+
+function statusWords(row: RolloutRow): string {
+  return row.status === "superseded"
+    ? "superseded by a newer bundle"
+    : row.status === "rolled_back"
+      ? "rolled back"
+      : row.status;
+}
+
+function statusTone(row: RolloutRow): StatusTone {
+  return row.status === "complete"
+    ? "success"
+    : row.status === "rolling" || row.status === "superseded"
+      ? "neutral"
+      : "danger";
+}
+
+function RolloutHistory({ data }: { data: RolloutStatus }) {
+  const rows = data.recent ?? [];
+  const th =
+    "h-[42px] px-3 py-0 text-left align-middle font-sans text-xs font-medium text-muted-foreground";
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <SectionHead
+        title="Rollout history"
+        meta="Recent rollouts, one row each, with how far each one got."
+      />
+      <div className={cn(CARD, "overflow-hidden")}>
+        {rows.length === 0 ? (
+          <EmptyState title="No bundle has been published yet, so nothing is rolling out." />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="bg-head">
+                  <th scope="col" className={th}>
+                    Started
+                  </th>
+                  <th scope="col" className={th}>
+                    Bundle
+                  </th>
+                  <th scope="col" className={th}>
+                    Reached
+                  </th>
+                  <th scope="col" className={th}>
+                    Status
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr
+                    key={row.id}
+                    className="h-[54px] border-b border-border last:border-0 hover:bg-muted"
+                  >
+                    <td
+                      className="px-3 py-0 align-middle whitespace-nowrap text-foreground-secondary tabular-nums"
+                      title={absoluteTime(row.started_at)}
+                    >
+                      {relativeTime(row.started_at)}
+                    </td>
+                    <td className="px-3 py-1.5 align-middle">
+                      <div className="font-medium tabular-nums">
+                        v{row.bundle_version}
+                      </div>
+                      <div className="text-[12.5px] text-muted-foreground [overflow-wrap:anywhere]">
+                        {row.halt_reason ?? "—"}
+                      </div>
+                    </td>
+                    <td className="px-3 py-0 align-middle">
+                      <StatusChip tone="info" variant="tint">
+                        {row.status === "complete"
+                          ? "every ring"
+                          : row.ring_name}
+                      </StatusChip>
+                    </td>
+                    <td className="px-3 py-0 align-middle">
+                      <StatusChip
+                        tone={statusTone(row)}
+                        title={
+                          row.status === "superseded"
+                            ? "A newer bundle was published before this one finished rolling out; the newer one carries every rule this one did."
+                            : undefined
+                        }
+                      >
+                        {statusWords(row)}
+                      </StatusChip>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* --- What changed ---------------------------------------------------------- */
+
+/** The bundle this one replaced in the same scope: the newest earlier
+ *  version published to the same device group (or to every device). */
+export function previousInScope(
+  bundles: readonly BundleSummary[],
+  version: number,
+  groupId?: string,
+): number | undefined {
+  let best: number | undefined;
+  for (const b of bundles) {
+    if ((b.device_group_id ?? "") !== (groupId ?? "")) continue;
+    if (b.version >= version) continue;
+    if (best === undefined || b.version > best) best = b.version;
+  }
+  return best;
+}
+
+const CHANGE_WORDS: Record<string, string> = {
+  added: "added",
+  enabled: "turned on",
+  changed: "changed",
+  disabled: "turned off",
+  deleted: "deleted",
+  removed: "removed",
+};
+
+/**
+ * What the rolling bundle changes (the mockup's "What changed"): the
+ * bundle compare between it and the one it replaced in its scope, with
+ * the counts in the header and a link to the full compare on Policies.
+ */
+function WhatChanged({
+  row,
+  onUnauthenticated,
+}: {
+  row: RollingRollout;
+  onUnauthenticated: () => void;
+}) {
+  const bundles = useAsync(() => api.bundles(), [], { onUnauthenticated });
+  const from = bundles.data
+    ? previousInScope(bundles.data, row.bundle_version, row.device_group_id)
+    : undefined;
+  const to = row.bundle_version;
+  const diff = useAsync(
+    () =>
+      from !== undefined
+        ? api.compareBundles(from, to)
+        : Promise.resolve(undefined),
+    [from, to],
+    { onUnauthenticated },
+  );
+  const changes = diff.data?.changes ?? [];
+  const counts = Object.entries(
+    changes.reduce<Record<string, number>>((acc, c) => {
+      acc[c.change] = (acc[c.change] ?? 0) + 1;
+      return acc;
+    }, {}),
+  )
+    .map(([k, n]) => `${n} ${CHANGE_WORDS[k] ?? k}`)
+    .join(" · ");
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <SectionHead
+        title="What changed"
+        meta={
+          from !== undefined
+            ? `What v${to} changes from v${from}.`
+            : `What v${to} carries.`
+        }
+      />
+      <section
+        aria-label={`What changed in v${to}`}
+        className={cn(CARD, "overflow-hidden")}
+      >
+        <div className="flex flex-wrap items-center gap-2.5 border-b border-border px-4 py-3.5">
+          {from !== undefined ? (
+            <>
+              <span className="rounded-md border border-border bg-card px-1.5 font-mono text-xs">
+                v{from}
+              </span>
+              <ArrowRight
+                size={14}
+                aria-hidden="true"
+                className="text-muted-foreground"
+              />
+            </>
+          ) : null}
+          <span className="rounded-md border border-border bg-card px-1.5 font-mono text-xs">
+            v{to}
+          </span>
+          {counts ? (
+            <span className="ml-auto text-xs text-muted-foreground">
+              {counts}
+            </span>
+          ) : null}
+        </div>
+        <div className="p-3">
+          {bundles.loading && !bundles.data ? (
+            <Loading />
+          ) : bundles.error ? (
+            <Notice>{bundles.error}</Notice>
+          ) : from === undefined ? (
+            <p className="m-0 text-[13px] text-foreground-secondary">
+              v{to} is the first bundle in its scope, so there is nothing
+              earlier to compare it with.
+            </p>
+          ) : diff.error ? (
+            <Notice>{diff.error}</Notice>
+          ) : !diff.data ? (
+            <Loading />
+          ) : !diff.data.contents_recorded ? (
+            <p className="m-0 text-[13px] text-foreground-secondary">
+              The contents of one of these versions were not recorded, so they
+              cannot be compared.
+            </p>
+          ) : (
+            <ChangeList
+              changes={changes}
+              empty={`v${from} and v${to} carry the same policies and classifiers.`}
+            />
+          )}
+        </div>
+        <div className="flex items-center justify-end border-t border-border px-4 py-2.5 text-[13px]">
+          <Link to="/policies#versions" className="text-link hover:underline">
+            Full compare on Policies →
+          </Link>
+        </div>
+      </section>
     </div>
   );
 }

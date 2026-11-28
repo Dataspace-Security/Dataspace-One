@@ -1,5 +1,10 @@
 import type { RiskBand } from "./api";
 
+export type { RiskBand } from "./api";
+
+/** Re-exported so the new S0/S2-era data libs (incidentQueue, overview) can
+ *  take a band without reaching into lib/api.ts themselves. */
+
 /**
  * Risk band thresholds. These mirror internal/server/risk.BandOf; the console
  * derives the band rather than being told it, so a score and its band can never
@@ -339,6 +344,22 @@ export function fleetInstallCommand(token: {
       ? ` EXTENSION_UPDATE_URL=${token.extension_update_url}`
       : "";
   return `irm ${origin}/downloads/agent/DataspaceOneAgent-x64.msi -OutFile DataspaceOneAgent-x64.msi; msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code}${ext} /quiet`;
+}
+
+/**
+ * The Windows install for a management tool when this server does not host the
+ * MSI: the same windows.ps1 one-liner, with DSSONE_REQUIRE_SYSTEM so a run that
+ * is not elevated fails instead of quietly installing for one user (see the
+ * script's own header). Undefined where `installCommands` is empty.
+ */
+export function fleetScriptCommand(token: {
+  enrolment_code?: string;
+  installer_url?: string;
+}): string | undefined {
+  const parts = installerParts(token);
+  if (!parts) return undefined;
+  const { code, origin } = parts;
+  return `$env:DSSONE_CODE='${code}'; $env:DSSONE_REQUIRE_SYSTEM='1'; irm ${origin}/install/windows.ps1 | iex`;
 }
 
 /**

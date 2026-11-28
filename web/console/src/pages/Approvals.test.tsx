@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/api", async () => {
   const actual =
@@ -33,6 +34,7 @@ vi.mock("../lib/exceptions", async () => {
 import { api, type ApprovalRequest } from "../lib/api";
 import { exceptionsApi } from "../lib/exceptions";
 import { fireEvent } from "@testing-library/react";
+import { rungOf } from "../lib/modeLadder";
 import { Approvals } from "./Approvals";
 
 const session = {
@@ -106,7 +108,11 @@ afterEach(() => {
 
 describe("Exception requests", () => {
   it("shows an exception request's policy, time box and reason beside an approval", async () => {
-    render(<Approvals session={session} onUnauthenticated={() => {}} />);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>
+    );
 
     await waitFor(() =>
       expect(screen.getByTestId("exception-detail")).toBeTruthy(),
@@ -124,7 +130,11 @@ describe("Exception requests", () => {
   });
 
   it("says what approving does", async () => {
-    render(<Approvals session={session} onUnauthenticated={() => {}} />);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>
+    );
     await waitFor(() =>
       expect(screen.getByTestId("exception-scope")).toBeTruthy(),
     );
@@ -134,7 +144,11 @@ describe("Exception requests", () => {
   });
 
   it("grants a shorter time box, kept to the destination by default", async () => {
-    render(<Approvals session={session} onUnauthenticated={() => {}} />);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>
+    );
     const select = (await screen.findByLabelText(
       "Grant for",
     )) as HTMLSelectElement;
@@ -155,13 +169,21 @@ describe("Exception requests", () => {
     });
   });
 
-  it("declines with a note", async () => {
-    render(<Approvals session={session} onUnauthenticated={() => {}} />);
+  it("denies with a note", async () => {
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>
+    );
     const notes = await screen.findAllByLabelText(
       "Note for this decision (optional)",
     );
     fireEvent.change(notes[0]!, { target: { value: "use the share" } });
-    fireEvent.click(screen.getByText("Decline"));
+    // One word for it, in the row and the sheet alike (requests.html).
+    fireEvent.click(
+      document.querySelectorAll('[data-decision="deny"]')[0]! as HTMLElement,
+    );
+    expect(screen.queryByText("Decline")).toBeNull();
     await waitFor(() =>
       expect(api.decideApproval).toHaveBeenCalledWith(
         "a-1",
@@ -173,7 +195,11 @@ describe("Exception requests", () => {
   });
 
   it("lists exceptions in force with time left, and revokes after a confirm", async () => {
-    render(<Approvals session={session} onUnauthenticated={() => {}} />);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>
+    );
     const list = await screen.findByTestId("active-exceptions");
     await waitFor(() =>
       expect(list.textContent).toContain("priya on LAPTOP-7"),
@@ -189,13 +215,383 @@ describe("Exception requests", () => {
 
   it("lets an auditor read exceptions in force but not revoke them", async () => {
     render(
-      <Approvals
-        session={{ ...session, role: "auditor" }}
-        onUnauthenticated={() => {}}
-      />,
+      <MemoryRouter>
+        <Approvals
+          session={{ ...session, role: "auditor" }}
+          onUnauthenticated={() => {}}
+        />
+      </MemoryRouter>,
     );
     const list = await screen.findByTestId("active-exceptions");
     await waitFor(() => expect(list.textContent).toContain("No PII to Drive"));
     expect(screen.queryByText("Revoke")).toBeNull();
+  });
+});
+
+describe("Exception requests parity", () => {
+  function decidedRow(i: number): ApprovalRequest {
+    return {
+      ...exceptionRequest,
+      id: `dec-${i}`,
+      status: i % 2 ? "denied" : "approved",
+      // Well before this week: the history shows it all the same.
+      requested_at: "2026-01-10T09:00:00Z",
+      decided_at: "2026-01-10T10:00:00Z",
+      decided_by_email: "lead@alpha.example",
+      message: `decided request number ${i}`,
+    };
+  }
+
+  it("says a failed queue load failed, with the server's message, not that nothing is waiting", async () => {
+    vi.mocked(api.approvals).mockRejectedValue(new Error("queue offline"));
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("queue offline")).toBeTruthy();
+    expect(screen.queryByText("Nothing is waiting on a decision.")).toBeNull();
+  });
+
+  it("says a failed history load failed, with the server's message", async () => {
+    vi.mocked(api.decidedApprovals).mockRejectedValue(
+      new Error("history offline"),
+    );
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("history offline")).toBeTruthy();
+  });
+
+  it("lists every decided request, old ones included, with its kind and detail", async () => {
+    vi.mocked(api.decidedApprovals).mockResolvedValue(
+      Array.from({ length: 14 }, (_, i) => decidedRow(i)),
+    );
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(screen.getAllByTestId("decided-row")).toHaveLength(14),
+    );
+    const row = screen.getAllByTestId("decided-row")[0]!;
+    expect(row.textContent).toContain("Exception");
+    expect(row.textContent).toContain("Policy: No PII to Drive");
+    expect(
+      screen.getByRole("columnheader", { name: "Kind" }),
+    ).toBeTruthy();
+  });
+
+  it("opens a decided request's sheet from its row", async () => {
+    vi.mocked(api.decidedApprovals).mockResolvedValue([decidedRow(0)]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const row = await screen.findByTestId("decided-row");
+    fireEvent.click(row.querySelector("td")!);
+    expect(
+      await screen.findByText(/by lead@alpha\.example\. Recorded in the audit log/),
+    ).toBeTruthy();
+  });
+
+  it("names the chosen time box and the Only to choice on Approve", async () => {
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const select = (await screen.findByLabelText(
+      "Grant for",
+    )) as HTMLSelectElement;
+    const approve = () =>
+      document.querySelector('[data-decision="approve"]')!.getAttribute("title");
+    expect(approve()).toBe(
+      "Lets priya go through matching requests to drive.google.com for 1 day; every match is still logged.",
+    );
+    fireEvent.change(select, { target: { value: "1h" } });
+    expect(approve()).toContain("for 1 hour");
+    fireEvent.click(screen.getByLabelText(/Only to drive.google.com/));
+    expect(approve()).toContain("to any destination");
+  });
+
+  it("points 'Which policies allow requests?' at the rungs whose answers offer an exception", async () => {
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const link = await screen.findByRole("link", {
+      name: "Which policies allow requests?",
+    });
+    // Policies filters on ?mode= by ladder rung. The browser offers an
+    // exception on a block, a warning, a redaction and a reason prompt
+    // (agent browser exceptions.go): Block, Warn and Justify, where the
+    // approve verdict also sits (lib/modeLadder rungOf).
+    expect(link.getAttribute("href")).toBe("/policies?mode=block,warn,justify");
+    expect(rungOf("justify", "enforce")).toBe("justify");
+    expect(rungOf("approve", "enforce")).toBe("justify");
+    expect(rungOf("block", "enforce")).toBe("block");
+    expect(rungOf("warn", "enforce")).toBe("warn");
+  });
+
+  it("labels the pending queue's time column as when it was asked, not an expiry", async () => {
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("columnheader", { name: "Asked" })).toBeTruthy();
+    expect(screen.queryByRole("columnheader", { name: "Expires" })).toBeNull();
+  });
+
+  it("takes the median time to decide as the mean of the two middle values for an even count", async () => {
+    const decidedAt = Date.now() - 3600_000;
+    const decidedIn = (id: string, hours: number): ApprovalRequest => ({
+      ...decidedRow(0),
+      id,
+      decided_at: new Date(decidedAt).toISOString(),
+      requested_at: new Date(decidedAt - hours * 3600_000).toISOString(),
+    });
+    vi.mocked(api.decidedApprovals).mockResolvedValue([
+      decidedIn("m-1", 1),
+      decidedIn("m-2", 2),
+    ]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("1.5 h")).toBeTruthy();
+  });
+
+  it("shows the decider's note in a decided request's sheet history", async () => {
+    vi.mocked(api.decidedApprovals).mockResolvedValue([
+      { ...decidedRow(1), note: "Use the managed drive instead" },
+    ]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const row = await screen.findByTestId("decided-row");
+    fireEvent.click(row.querySelector("td")!);
+    const line = await screen.findByTestId("sheet-decision");
+    expect(line.textContent).toContain("Denied by lead@alpha.example");
+    expect(line.textContent).toContain("Use the managed drive instead");
+  });
+
+  it("titles the request sheet as a sentence that reads with any message", async () => {
+    vi.mocked(api.decidedApprovals).mockResolvedValue([
+      { ...decidedRow(0), actor_user: "sanjay", message: "Syncing branch-ledger.xlsx to Dropbox" },
+    ]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const row = await screen.findByTestId("decided-row");
+    fireEvent.click(row.querySelector("td")!);
+    expect(
+      await screen.findByRole("heading", {
+        name: "sanjay asked to go ahead: Syncing branch-ledger.xlsx to Dropbox",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("offers a time box only for an exception, and says what each request asked for", async () => {
+    window.history.replaceState(null, "", "/");
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    // The approve-verdict request: let through once, so no "Approve for…".
+    const approvalCell = await screen.findByText("sent to chatgpt.com — needs approval");
+    fireEvent.click(approvalCell.closest("tr")!.querySelector("td")!);
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).queryByRole("button", { name: /^Approve for/ })).toBeNull();
+    expect(within(sheet).getByRole("button", { name: "Approve" })).toBeTruthy();
+    expect(sheet.textContent).toContain("asked for approval to go ahead");
+    expect(sheet.textContent).not.toContain("asked for an exception");
+  });
+
+  it("says once, for the tab, that it has no decided requests", async () => {
+    // An earlier test's open sheet is kept in the page URL; start clean.
+    window.history.replaceState(null, "", "/");
+    vi.mocked(api.decidedApprovals).mockResolvedValue([decidedRow(0)]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    await screen.findByTestId("decided-row");
+    fireEvent.click(screen.getByRole("tab", { name: /Denied/ }));
+    expect(
+      await screen.findAllByText("No denied requests in this range."),
+    ).toHaveLength(1);
+    expect(screen.queryByText("Nothing has been decided yet.")).toBeNull();
+  });
+});
+
+describe("Requests: filters, the sheet's decisions and links", () => {
+  const renderPage = () =>
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+  const openRow = async (text: string) => {
+    const cell = await screen.findByText(text);
+    fireEvent.click(cell.closest("tr")!.querySelector("td")!);
+    return screen.findByRole("dialog");
+  };
+
+  it("says the filters hide the pending requests, keeps the true count, and clears them", async () => {
+    window.history.replaceState(null, "", "/");
+    renderPage();
+    await screen.findByText(/customers\.csv/);
+    fireEvent.change(screen.getByLabelText("Filter by person or file"), {
+      target: { value: "nobody-matches-this" },
+    });
+    expect(await screen.findByText("No pending requests match these filters.")).toBeTruthy();
+    expect(screen.queryByText("Nothing is waiting on a decision.")).toBeNull();
+    expect(screen.getByText("2 requests are waiting on a decision.")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Pending/ }).textContent).toContain("0 of 2");
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(await screen.findByText(/customers\.csv/)).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Pending/ }).textContent).toContain("2");
+    expect(screen.getByRole("tab", { name: /Pending/ }).textContent).not.toContain("of");
+  });
+
+  it("offers one approve in an exception's sheet, named for its time box and scope, sending what it did before", async () => {
+    window.history.replaceState(null, "", "/");
+    renderPage();
+    const sheet = await openRow(
+      "customers.csv to drive.google.com — Exception to “No PII to Drive”",
+    );
+    const approves = within(sheet).getAllByRole("button", { name: /^Approve/ });
+    expect(approves).toHaveLength(1);
+    expect(approves[0]!.textContent).toBe("Approve for 1 day · this site");
+    expect(within(sheet).getByRole("button", { name: "Deny" })).toBeTruthy();
+    fireEvent.click(approves[0]!);
+    await waitFor(() =>
+      expect(api.decideApproval).toHaveBeenCalledWith("a-1", true, undefined, {
+        duration: "1d",
+        narrow: true,
+      }),
+    );
+  });
+
+  it("says a typed reason has not been acted on only while the request is pending", async () => {
+    window.history.replaceState(null, "", "/");
+    vi.mocked(api.decidedApprovals).mockResolvedValue([
+      {
+        ...exceptionRequest,
+        id: "dec-r",
+        status: "approved",
+        message: "a decided request with a reason",
+        decided_at: "2026-11-21T09:00:00Z",
+      },
+      {
+        ...approvalRequest,
+        id: "dec-n",
+        status: "denied",
+        message: "a decided request without a reason",
+        decided_at: "2026-11-21T09:00:00Z",
+      },
+    ]);
+    renderPage();
+    let sheet = await openRow(
+      "customers.csv to drive.google.com — Exception to “No PII to Drive”",
+    );
+    expect(sheet.textContent).toContain(
+      "Typed in the warning dialog. The action has not happened yet.",
+    );
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    sheet = await openRow("a decided request with a reason");
+    expect(sheet.textContent).toContain("Typed in the warning dialog.");
+    expect(sheet.textContent).not.toContain("has not happened");
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    sheet = await openRow("a decided request without a reason");
+    expect(sheet.textContent).toContain("No reason given.");
+    expect(sheet.textContent).not.toContain("Typed in the warning dialog");
+    expect(sheet.textContent).not.toContain("has not happened");
+  });
+
+  it("says an unknown ?id link names no request, and takes it off the address", async () => {
+    window.history.replaceState(null, "", "/approvals?id=does-not-exist&x=1");
+    renderPage();
+    const notice = await screen.findByTestId("request-not-found");
+    expect(notice.textContent).toContain(
+      "This request isn't in the queue or the decided history",
+    );
+    expect(notice.textContent).toContain("does-not");
+    expect(window.location.search).toBe("?x=1");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByTestId("request-not-found")).toBeNull();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("opens a known ?id link's sheet with no notice", async () => {
+    window.history.replaceState(null, "", "/approvals?id=a-2");
+    renderPage();
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    await screen.findByTestId("active-exceptions");
+    expect(screen.queryByTestId("request-not-found")).toBeNull();
+    window.history.replaceState(null, "", "/");
+  });
+});
+
+describe("Exception requests header on a phone", () => {
+  it("folds Export and the More items into one menu, with no menu inside it", async () => {
+    globalThis.ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          matches: /max-width/.test(query),
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          addListener: () => {},
+          removeListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    try {
+      render(
+        <MemoryRouter>
+          <Approvals session={session} onUnauthenticated={() => {}} />
+        </MemoryRouter>,
+      );
+      await screen.findByTestId("active-exceptions");
+      const more = screen.getAllByRole("button", { name: "More actions" });
+      expect(more).toHaveLength(1);
+      fireEvent.pointerDown(more[0]!, { button: 0, ctrlKey: false });
+      const menu = await screen.findByRole("menu");
+      expect(within(menu).queryByRole("button")).toBeNull();
+      expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+        "Export",
+        "Hide in-force exceptions",
+        "Offline exception codes",
+      ]);
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Hide in-force exceptions" }));
+      await waitFor(() => expect(screen.queryByTestId("active-exceptions")).toBeNull());
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

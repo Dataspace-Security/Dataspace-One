@@ -25,7 +25,7 @@ export function StepCard({
       data-slot="step-card"
       aria-labelledby={headingId}
       className={cn(
-        "rounded-xl border border-border bg-card px-4 py-3.5 text-card-foreground",
+        "rounded-lg border border-border bg-card px-4 py-3.5 text-card-foreground",
         className,
       )}
       {...props}
@@ -37,7 +37,7 @@ export function StepCard({
         >
           {step}
         </span>
-        <h3 id={headingId} className="text-sm font-medium">
+        <h3 id={headingId} className="text-sm font-semibold">
           <span className="sr-only">{`Step ${step}, `}</span>
           {title}
         </h3>

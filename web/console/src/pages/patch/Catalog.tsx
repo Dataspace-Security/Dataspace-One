@@ -8,7 +8,7 @@ import {
 } from "../../lib/patch";
 import { useAsync } from "../../lib/useAsync";
 import { EmptyState, Loading, Notice } from "../../components/ui";
-import { ToneBadge, type PatchPageProps } from "./shared";
+import { PanelHead, TABLE_CARD, ToneBadge, type PatchPageProps } from "./shared";
 
 const STATES = ["", "quarantined", "approved", "rejected", "revoked"] as const;
 
@@ -27,18 +27,17 @@ export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
   const packages = list.data?.packages ?? [];
 
   return (
-    <section aria-label="Catalogue" id="catalogue">
-      <div className="page-head" style={{ marginTop: 8, marginBottom: 8 }}>
-        <div>
-          <h2 className="card-title">Catalogue</h2>
-          <p>
-            Every package intake accepted, rejected and revoked ones included,
-            with the vendor signature intake verified.
-          </p>
-        </div>
-        <div>
+    <section
+      aria-label="Catalogue"
+      id="catalogue"
+      className="flex min-w-0 flex-col gap-3"
+    >
+      <PanelHead
+        title="Catalogue"
+        description="Every package intake accepted, rejected and revoked ones included, with the vendor signature intake verified."
+        actions={
           <select
-            className="select"
+            className="h-9 rounded-md border border-input bg-card px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Filter by state"
             value={state}
             onChange={(e) => setState(e.target.value)}
@@ -49,8 +48,8 @@ export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
               </option>
             ))}
           </select>
-        </div>
-      </div>
+        }
+      />
       {list.loading && !list.data ? <Loading /> : null}
       {list.error && !list.data ? <Notice>{list.error}</Notice> : null}
       {list.data && packages.length === 0 ? (
@@ -60,7 +59,7 @@ export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
         </EmptyState>
       ) : null}
       {packages.length > 0 ? (
-        <div className="table-wrap">
+        <div className={TABLE_CARD}>
           <table className="table-cards">
             <thead>
               <tr>
@@ -77,8 +76,8 @@ export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
               {packages.map((p) => (
                 <tr key={p.id}>
                   <td data-label="Package">
-                    <strong>{p.title}</strong>
-                    <div className="muted">
+                    <span className="font-semibold">{p.title}</span>
+                    <div className="text-xs text-muted-foreground">
                       {p.vendor}
                       {p.kb ? ` · ${p.kb}` : ""}
                     </div>
@@ -105,7 +104,7 @@ export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
                   </td>
                   <td
                     data-label="Added"
-                    className="muted"
+                    className="text-xs whitespace-nowrap text-muted-foreground"
                     title={absoluteTime(p.created_at)}
                   >
                     {relativeTime(p.created_at)}

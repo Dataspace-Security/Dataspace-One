@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
+import { MotionConfig } from "motion/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { App } from "./App";
@@ -25,10 +26,15 @@ createRoot(root).render(
     {/* BASE_URL is Vite's base: "/" unless the build set CONSOLE_BASE. */}
     <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, "")}>
       {/* shadcn: TooltipProvider is required for tooltips/dropdowns to render;
-          Toaster is the theme-aware (light/dark/system) notification surface. */}
+          Toaster is the theme-aware notification surface.
+          MotionConfig (CHARTS-AND-MOTION §4): Framer's effects follow the
+          user's reduced-motion preference; GSAP's own effects check it in
+          lib/motion.ts. */}
       <TooltipProvider>
-        <App />
-        <Toaster />
+        <MotionConfig reducedMotion="user">
+          <App />
+          <Toaster />
+        </MotionConfig>
       </TooltipProvider>
     </BrowserRouter>
   </StrictMode>,

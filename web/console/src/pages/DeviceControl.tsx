@@ -1,5 +1,26 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { motion } from "motion/react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Ban,
+  Bell,
+  CircleCheck,
+  Download,
+  Eye,
+  FlaskConical,
+  HardDrive,
+  Lock,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Power,
+  Printer,
+  ShieldCheck,
+  Trash2,
+  Usb,
+} from "lucide-react";
 import {
   api,
   policyApi,
@@ -24,6 +45,7 @@ import {
   enforcedOn,
   formFromRule,
   insertionIndex,
+  isExpired,
   moveRule,
   prefillFromQuery,
   shadowedBy,
@@ -40,24 +62,69 @@ import {
 } from "../lib/deviceControl";
 import {
   OSES,
+  OS_LABELS,
   deviceControlRows,
   deviceLevel,
   outcomeTone,
   type DeviceLevel,
+  type OS,
 } from "../lib/enforcement";
+import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { Badge } from "@/components/ui/badge";
+import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
+import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import {
-  ConfirmButton,
-  EmptyState,
-  Loading,
-  Notice,
-  PageHead,
-  Switch,
-} from "../components/ui";
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Notice } from "../components/ui";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
+import { EmptyState } from "../components/EmptyState";
+import { ErrorState } from "../components/ErrorState";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { OsMark } from "../components/OsMark";
+import {
+  FacetToggle,
+  FieldLabel,
+  FieldNote,
+  FootNote,
+  SELECT_CLASS,
+  SectionHead,
+  SegmentFilter,
+  TableCard,
+  TD,
+  TH,
+  TR,
+  ToolbarSearch,
+  ResetButton,
+} from "./protectParts";
+import { csvCell } from "../lib/csv";
 
 /**
  * Device control: rules for USB storage and printers, and -- kept from
@@ -70,6 +137,13 @@ import {
  * rolled out and simulated with the rest. A new rule starts in the stage
  * picked on the form: Simulate, or for "Allow this USB device" the stage of
  * the device rule that stopped the stick.
+ *
+ * Laid out as the device-control mockup: Rules (grid rows with an order
+ * pill, a stage badge and a ⋯ menu), Allowed devices (the Allow rules for
+ * one device or one model), Seen in the fleet, and What each OS can do.
+ * The server keeps no per-device history of removable media yet (gap GB2),
+ * so "Seen in the fleet" says so and points at Events, and the stats are
+ * counts the rules themselves give.
  */
 const LEVEL: Record<DeviceLevel, { label: string; tone: string }> = {
   block: { label: "Can block", tone: "good" },
@@ -86,6 +160,14 @@ const STAGE_LABELS: Record<PolicyStage, string> = {
 const STAGE_HINT =
   "Simulate records what the rule would do and changes nothing, Notify warns the person and lets them carry on, and Enforce applies it; you can change it later from the list.";
 
+/** The stage badge's tooltip: what the stage does to a device. */
+const STAGE_BADGE_HINT: Record<PolicyStage, string> = {
+  simulate: "Simulate records what this rule would do and stops nothing.",
+  notify: "Notify warns the person and lets them carry on; nothing is stopped.",
+  enforce:
+    "Enforce applies the rule on the systems that can; the Enforced on line says where.",
+};
+
 const MATCH_KINDS: { value: DeviceMatchKind; label: string }[] = [
   { value: "any_removable", label: "Any removable storage" },
   { value: "class", label: "Device class" },
@@ -100,10 +182,89 @@ const ACTIONS: DeviceAction[] = [
   "encrypted_only",
 ];
 
+/** The rule row's icon tile, by what the rule does. */
+const ACTION_TILE: Record<
+  DeviceAction,
+  { tone: IconTileTone; icon: typeof Usb }
+> = {
+  allow: { tone: "emerald", icon: ShieldCheck },
+  read_only: { tone: "sky", icon: HardDrive },
+  block: { tone: "orange", icon: Ban },
+  encrypted_only: { tone: "indigo", icon: Lock },
+};
+
+const OS_TILE: Record<OS, IconTileTone> = {
+  windows: "windows",
+  macos: "macos",
+  linux: "linux",
+};
+
 type Editing =
   | { mode: "closed" }
   | { mode: "new"; form: DeviceRuleForm; prefill?: AllowPrefill }
   | { mode: "edit"; rule: DeviceControlRule; form: DeviceRuleForm };
+
+type StageFilter = "all" | PolicyStage | "off";
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** An Allow for one device or one model: an allow-list entry. */
+function isAllowEntry(r: DeviceControlRule): boolean {
+  return (
+    r.rule.action === "allow" &&
+    (r.rule.match.kind === "serial" || r.rule.match.kind === "vid_pid")
+  );
+}
+
+/** An allow entry whose end date falls within 30 days (not yet passed). */
+function expiresSoon(r: DeviceControlRule, now: Date): boolean {
+  if (!r.rule.expires_at || isExpired(r.rule, now)) return false;
+  const t = new Date(r.rule.expires_at).getTime();
+  return !Number.isNaN(t) && t - now.getTime() <= 30 * DAY;
+}
+
+/** The rules as a CSV file, in evaluation order. */
+function rulesCsv(
+  list: DeviceControlRule[],
+  groupName: (id: string) => string | undefined,
+): string {
+  const head = [
+    "order",
+    "name",
+    "switched_on",
+    "stage",
+    "match",
+    "action",
+    "applies_to",
+    "expires_at",
+  ];
+  const rows = list.map((r, i) =>
+    [
+      String(i + 1),
+      r.name,
+      r.enabled ? "yes" : "no",
+      r.stage,
+      describeMatch(r.rule),
+      ACTION_LABELS[r.rule.action],
+      describeScope(r.rule, groupName),
+      r.rule.expires_at ?? "",
+    ]
+      .map(csvCell)
+      .join(","),
+  );
+  return [head.join(","), ...rows].join("\n") + "\n";
+}
+
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
 
 export function DeviceControl({
   session,
@@ -118,11 +279,16 @@ export function DeviceControl({
   });
   const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
   const [editing, setEditing] = useState<Editing>({ mode: "closed" });
+  const [deleting, setDeleting] = useState<DeviceControlRule | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [note, setNote] = useState<string | undefined>();
+  const [stageFilter, setStageFilter] = useState<StageFilter>("all");
+  const [allowQuery, setAllowQuery] = useState("");
+  const [allowSoon, setAllowSoon] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+  const stagger = useStaggerContainer();
 
   // "Allow this USB device" from an event or an incident lands here with
   // the stick, the computer's group and the deciding policy in the query
@@ -220,218 +386,877 @@ export function DeviceControl({
       ),
     );
 
-  if (rules.loading && !rules.data) return <Loading />;
+  const setStage = (r: DeviceControlRule, stage: PolicyStage) =>
+    run(
+      () => api.setPolicyStage(r.policy_id, stage, "device control"),
+      "Stage changed. It reaches devices at the next publish.",
+    );
+
+  const edit = (r: DeviceControlRule) =>
+    setEditing({ mode: "edit", rule: r, form: formFromRule(r.name, r.rule) });
+
+  const loading = rules.loading && !rules.data;
   const now = new Date();
+  const allowEntries = list.filter(isAllowEntry);
+  const count = (f: StageFilter) =>
+    f === "all"
+      ? list.length
+      : f === "off"
+        ? list.filter((r) => !r.enabled).length
+        : list.filter((r) => r.enabled && r.stage === f).length;
+  // The filter is a view of the ordered list; positions stay the real ones.
+  const shown = list
+    .map((r, i) => ({ r, i }))
+    .filter(({ r }) =>
+      stageFilter === "all"
+        ? true
+        : stageFilter === "off"
+          ? !r.enabled
+          : r.enabled && r.stage === stageFilter,
+    );
+
+  const cells: StatCell[] = [
+    {
+      key: "rules",
+      icon: <Usb aria-hidden="true" />,
+      tileTone: "sky",
+      value: list.length,
+      label: list.length === 1 ? "device rule" : "device rules",
+    },
+    {
+      key: "allowed",
+      icon: <CircleCheck aria-hidden="true" />,
+      tileTone: "emerald",
+      value: allowEntries.length,
+      label: "on the allow-list",
+      hint: "Allow rules for one device (by serial) or one model (by vendor and product id).",
+    },
+    {
+      key: "enforce",
+      icon: <Lock aria-hidden="true" />,
+      tileTone: "indigo",
+      value: count("enforce"),
+      label: "in Enforce",
+      hint: "Switched-on rules in Enforce. A rule in Simulate only records, and one in Notify warns and lets the person carry on.",
+    },
+    {
+      key: "off",
+      icon: <Power aria-hidden="true" />,
+      tileTone: "orange",
+      value: count("off"),
+      label: "switched off",
+      hint: "Switched-off rules are left out of the next publish.",
+    },
+  ];
 
   return (
-    <>
-      <PageHead
-        title="Device control"
-        subtitle="Which USB storage and printers can be used, and how. Rules are checked top to bottom; the first rule that matches a device decides."
-        actions={
-          isAdmin && editing.mode === "closed" ? (
-            <button
-              className={buttonVariants({ variant: "default" })}
-              onClick={() => setEditing({ mode: "new", form: emptyForm() })}
-            >
-              New rule
-            </button>
-          ) : undefined
-        }
-      />
-      {error ? <Notice>{error}</Notice> : null}
-      {note ? <Notice tone="success">{note}</Notice> : null}
-      {rules.error ? <Notice>{rules.error}</Notice> : null}
-
-      {editing.mode !== "closed" ? (
-        <RuleForm
-          key={editing.mode === "edit" ? editing.rule.policy_id : "new"}
-          initial={editing.form}
-          isNew={editing.mode === "new"}
-          prefill={editing.mode === "new" ? editing.prefill : undefined}
-          busy={busy}
-          groups={groupList}
-          onSave={save}
-          onCancel={() => setEditing({ mode: "closed" })}
+    <motion.div {...stagger} className="flex flex-col gap-5">
+      <motion.div variants={StaggerChildVariants}>
+        <PageHeader
+          title="Device control"
+          description="Which USB storage and printers can be used, and how. Rules are checked top to bottom; the first rule that matches a device decides."
+          actions={
+            <>
+              <InfoTooltip text="Downloads the rules on this page, in the order they are checked, as a CSV file.">
+                <Button
+                  intent="export"
+                  disabled={list.length === 0}
+                  onClick={() =>
+                    download(
+                      "device-control-rules.csv",
+                      rulesCsv(list, groupName),
+                    )
+                  }
+                >
+                  <Download aria-hidden="true" />
+                  Export
+                </Button>
+              </InfoTooltip>
+              {isAdmin ? (
+                <InfoTooltip text="Opens the form for a new rule. Nothing changes on devices until the next publish.">
+                  <Button
+                    onClick={() =>
+                      setEditing({ mode: "new", form: emptyForm() })
+                    }
+                  >
+                    <Plus aria-hidden="true" />
+                    New rule
+                  </Button>
+                </InfoTooltip>
+              ) : null}
+            </>
+          }
         />
+      </motion.div>
+
+      <motion.div variants={StaggerChildVariants}>
+        <StatBand cells={cells} loading={loading} />
+      </motion.div>
+
+      {error ? (
+        <motion.div variants={StaggerChildVariants}>
+          <Notice>{error}</Notice>
+        </motion.div>
+      ) : null}
+      {note ? (
+        <motion.div variants={StaggerChildVariants}>
+          <Notice tone="success">{note}</Notice>
+        </motion.div>
+      ) : null}
+      {rules.error && rules.data ? (
+        <motion.div variants={StaggerChildVariants}>
+          <Notice>{rules.error}</Notice>
+        </motion.div>
       ) : null}
 
-      {list.length === 0 ? (
-        <EmptyState>
-          No device rules yet. Every device is allowed and recorded.
-          {isAdmin
-            ? " Add a rule to make USB storage read-only or blocked."
-            : ""}
-        </EmptyState>
+      {/* Rules */}
+      <motion.div
+        variants={StaggerChildVariants}
+        className="flex flex-col gap-2.5"
+      >
+        <SectionHead
+          title="Rules"
+          description="Checked top to bottom on every connect; the first rule that matches decides."
+          actions={
+            list.length > 0 ? (
+              <SegmentFilter
+                label="Show rules in"
+                value={stageFilter}
+                onChange={setStageFilter}
+                options={[
+                  { value: "all", label: "All", count: count("all") },
+                  {
+                    value: "simulate",
+                    label: "Simulate",
+                    count: count("simulate"),
+                  },
+                  { value: "notify", label: "Notify", count: count("notify") },
+                  {
+                    value: "enforce",
+                    label: "Enforce",
+                    count: count("enforce"),
+                  },
+                  { value: "off", label: "Off", count: count("off") },
+                ]}
+              />
+            ) : null
+          }
+        />
+        {loading ? (
+          <BlockSkeleton label="Loading device rules" rows={4} size="lg" />
+        ) : rules.error && !rules.data ? (
+          <div className="rounded-lg border border-border bg-card shadow-sm">
+            <ErrorState
+              what="rules"
+              onRetry={rules.reload}
+              hint={rules.error}
+            />
+          </div>
+        ) : list.length === 0 ? (
+          <div className="rounded-lg border border-border bg-card shadow-sm">
+            <EmptyState
+              title="No device rules yet. Every device is allowed and recorded."
+              hint={
+                isAdmin
+                  ? "Add a rule to make USB storage read-only or blocked."
+                  : undefined
+              }
+              action={
+                isAdmin ? (
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      setEditing({ mode: "new", form: emptyForm() })
+                    }
+                  >
+                    <Plus aria-hidden="true" />
+                    New rule
+                  </Button>
+                ) : undefined
+              }
+            />
+          </div>
+        ) : (
+          <div
+            role="table"
+            aria-label="Device rules, in the order they are checked"
+            className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+          >
+            <div role="rowgroup">
+              <div
+                role="row"
+                className="hidden grid-cols-[36px_minmax(0,1fr)_170px_120px_100px_32px] items-center gap-3.5 bg-head px-4 py-2.5 text-xs font-medium text-muted-foreground lg:grid"
+              >
+                <span role="columnheader" aria-label="Order" />
+                <span role="columnheader">Rule</span>
+                <span role="columnheader">Applies to</span>
+                <span role="columnheader">Stage</span>
+                <span role="columnheader">Changed</span>
+                <span role="columnheader" aria-label="Actions" />
+              </div>
+            </div>
+            <div role="rowgroup">
+              {shown.length === 0 ? (
+                <p className="border-t border-border px-4 py-6 text-center text-[13px] text-foreground-secondary">
+                  No rule is in this stage.
+                </p>
+              ) : null}
+              {shown.map(({ r, i }) => (
+                <RuleRow
+                  key={r.policy_id}
+                  rule={r}
+                  index={i}
+                  last={i === list.length - 1}
+                  shadow={shadowedBy(list, i, now)}
+                  now={now}
+                  isAdmin={isAdmin}
+                  busy={busy}
+                  scope={describeScope(r.rule, groupName)}
+                  onEdit={() => edit(r)}
+                  onToggle={() =>
+                    run(() => policyApi.setEnabled(r.policy_id, !r.enabled))
+                  }
+                  onMove={(by) => move(r.policy_id, by)}
+                  onStage={(s) => setStage(r, s)}
+                  onDelete={() => setDeleting(r)}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+        <FootNote>
+          Changes reach devices when they are published from{" "}
+          <Link
+            to="/policies"
+            className="text-link underline-offset-4 hover:underline"
+          >
+            Policies
+          </Link>
+          . A rule in Simulate records what it would do and stops nothing, and
+          an Allow in Simulate does not yet exempt its devices from the rules
+          below it. Rules about sensitive data still apply to an allowed device.
+        </FootNote>
+      </motion.div>
+
+      {/* Allowed devices */}
+      {!loading && !(rules.error && !rules.data) ? (
+        <motion.div
+          variants={StaggerChildVariants}
+          className="flex flex-col gap-2.5"
+        >
+          <SectionHead
+            title="Allowed devices"
+            description="Allow rules for one device, matched on its serial, or one model, matched on vendor and product id. Each is a rule above and is checked in the same order."
+            actions={
+              isAdmin ? (
+                <InfoTooltip text="Opens the new-rule form set to Allow one device by serial. It takes effect after the next publish.">
+                  <Button
+                    intent="approve"
+                    size="sm"
+                    className="h-[30px] px-2.5 text-[13px]"
+                    onClick={() =>
+                      setEditing({
+                        mode: "new",
+                        form: {
+                          ...withAction(emptyForm(), "allow"),
+                          kind: "serial",
+                        },
+                      })
+                    }
+                  >
+                    <Plus aria-hidden="true" />
+                    Add device
+                  </Button>
+                </InfoTooltip>
+              ) : null
+            }
+          />
+          <AllowedDevices
+            entries={allowEntries}
+            now={now}
+            query={allowQuery}
+            onQuery={setAllowQuery}
+            soon={allowSoon}
+            onSoon={setAllowSoon}
+            isAdmin={isAdmin}
+            busy={busy}
+            groupName={groupName}
+            onEdit={edit}
+            onDelete={setDeleting}
+          />
+        </motion.div>
+      ) : null}
+
+      {/* Seen in the fleet */}
+      <motion.div
+        variants={StaggerChildVariants}
+        className="flex flex-col gap-2.5"
+      >
+        <SectionHead
+          title="Seen in the fleet"
+          description="Removable devices that connected to your devices."
+        />
+        <div className="rounded-lg border border-border bg-card shadow-sm">
+          <EmptyState
+            title="Not reported per device yet."
+            hint={
+              <>
+                The server keeps no per-device list of removable media yet.
+                Removable media seen in the fleet, by vendor, is on{" "}
+                <Link
+                  to="/events"
+                  className="text-link underline-offset-4 hover:underline"
+                >
+                  Events
+                </Link>
+                , and a USB event there can be allowed from its row.
+              </>
+            }
+          />
+        </div>
+      </motion.div>
+
+      {/* What each system can do */}
+      <motion.div
+        variants={StaggerChildVariants}
+        className="flex flex-col gap-2.5"
+      >
+        <SectionHead
+          title="What each system can do today"
+          description="Rules are the same everywhere; how far the agent can act depends on the operating system."
+        />
+        <OsCards />
+        <ChannelNotes />
+        <FootNote>
+          macOS: the agent is not yet available. Windows blocking for USB, print
+          and file copy arrives with the signed driver; until then those
+          channels are recorded, never silently skipped.
+        </FootNote>
+      </motion.div>
+
+      <Sheet
+        open={editing.mode !== "closed"}
+        onOpenChange={(open) => {
+          if (!open) setEditing({ mode: "closed" });
+        }}
+      >
+        <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-[520px]">
+          {editing.mode !== "closed" ? (
+            <RuleForm
+              key={editing.mode === "edit" ? editing.rule.policy_id : "new"}
+              initial={editing.form}
+              isNew={editing.mode === "new"}
+              prefill={editing.mode === "new" ? editing.prefill : undefined}
+              busy={busy}
+              groups={groupList}
+              onSave={save}
+              onCancel={() => setEditing({ mode: "closed" })}
+            />
+          ) : null}
+        </SheetContent>
+      </Sheet>
+
+      <AlertDialog
+        open={!!deleting}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(undefined);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete “{deleting?.name}”?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The rule is deleted now. Devices keep it until the next publish.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                const r = deleting;
+                setDeleting(undefined);
+                if (r)
+                  void run(
+                    () => policyApi.remove(r.policy_id),
+                    `Deleted "${r.name}". Devices keep it until the next publish.`,
+                  );
+              }}
+            >
+              <Trash2 aria-hidden="true" />
+              Delete rule
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </motion.div>
+  );
+}
+
+/** The outline stage badge with its icon and tooltip. */
+function StageBadge({ stage }: { stage: PolicyStage }) {
+  const Icon = stage === "enforce" ? Lock : stage === "notify" ? Bell : Eye;
+  return (
+    <InfoTooltip text={STAGE_BADGE_HINT[stage]}>
+      <span tabIndex={0} className="w-fit">
+        <StatusChip tone="neutral" dot={false}>
+          <Icon
+            aria-hidden="true"
+            className={
+              stage === "enforce"
+                ? "text-tone-success-dot"
+                : "text-foreground-secondary"
+            }
+          />
+          {STAGE_LABELS[stage]}
+        </StatusChip>
+      </span>
+    </InfoTooltip>
+  );
+}
+
+/** Per-system chips: where a rule is carried out. */
+function EnforcedChips({ rule }: { rule: DeviceControlRule["rule"] }) {
+  const on = enforcedOn(rule);
+  return (
+    <span className="flex flex-wrap gap-1">
+      {OSES.map((os) => (
+        <StatusChip
+          key={os}
+          variant="tint"
+          tone={statusToneOf(outcomeTone(on[os].outcome))}
+        >
+          {on[os].text}
+        </StatusChip>
+      ))}
+    </span>
+  );
+}
+
+function RuleRow({
+  rule: r,
+  index: i,
+  last,
+  shadow,
+  now,
+  isAdmin,
+  busy,
+  scope,
+  onEdit,
+  onToggle,
+  onMove,
+  onStage,
+  onDelete,
+}: {
+  rule: DeviceControlRule;
+  index: number;
+  last: boolean;
+  shadow: ReturnType<typeof shadowedBy>;
+  now: Date;
+  isAdmin: boolean;
+  busy: boolean;
+  scope: string;
+  onEdit: () => void;
+  onToggle: () => void;
+  onMove: (by: -1 | 1) => void;
+  onStage: (s: PolicyStage) => void;
+  onDelete: () => void;
+}) {
+  const expiry = describeExpiry(r.rule, now);
+  const tile = ACTION_TILE[r.rule.action];
+  const TileIcon =
+    r.rule.match.kind === "class" && r.rule.match.class === "printer"
+      ? Printer
+      : tile.icon;
+  return (
+    <div
+      role="row"
+      className={
+        "grid grid-cols-[34px_minmax(0,1fr)_auto] items-start gap-3.5 border-t border-border px-4 py-3.5 first:border-t-0 lg:grid-cols-[36px_minmax(0,1fr)_170px_120px_100px_32px] lg:items-center " +
+        (r.enabled ? "" : "[&>*:not(:last-child)]:opacity-60")
+      }
+    >
+      <span role="cell" className="pt-0.5 lg:pt-0">
+        <IconTile tone={tile.tone} className="size-[34px]">
+          <TileIcon aria-hidden="true" />
+        </IconTile>
+      </span>
+      <div role="cell" className="min-w-0">
+        <div className="font-semibold text-foreground">
+          <span
+            className="mr-1.5 rounded-[5px] border border-border px-[5px] align-[1px] font-mono text-[11px] font-normal text-foreground-secondary"
+            aria-label={`Number ${i + 1}`}
+          >
+            {i + 1}
+          </span>
+          {r.name}
+        </div>
+        <div className="mt-0.5 text-[12.5px] text-foreground-secondary">
+          {describeMatch(r.rule)} · {ACTION_LABELS[r.rule.action]}
+          <span className="lg:hidden"> · {scope}</span>
+        </div>
+        {!r.enabled ? (
+          <div className="text-[12.5px] text-foreground-secondary">
+            switched off
+          </div>
+        ) : null}
+        {expiry ? (
+          <div className="text-[12.5px] text-foreground-secondary">
+            {expiry}
+          </div>
+        ) : null}
+        {shadow ? (
+          <div className="text-[12.5px] text-tone-warning-fg">
+            Never reached for these devices: "{shadow.name}" above matches them
+            first.
+          </div>
+        ) : null}
+        <div className="mt-1.5">
+          <EnforcedChips rule={r.rule} />
+        </div>
+      </div>
+      <div role="cell" className="hidden text-[13px] text-foreground lg:block">
+        {scope}
+      </div>
+      <div role="cell" className="flex items-center gap-2 lg:block">
+        <StageBadge stage={r.stage} />
+        {isAdmin ? (
+          <span className="lg:hidden">
+            <RuleMenu
+              rule={r}
+              first={i === 0}
+              last={last}
+              busy={busy}
+              onEdit={onEdit}
+              onToggle={onToggle}
+              onMove={onMove}
+              onStage={onStage}
+              onDelete={onDelete}
+            />
+          </span>
+        ) : null}
+      </div>
+      <div
+        role="cell"
+        className="hidden text-[12.5px] text-foreground-secondary lg:block"
+        title={r.updated_at ? absoluteTime(r.updated_at) : undefined}
+      >
+        {r.updated_at ? relativeTime(r.updated_at) : "—"}
+      </div>
+      <div role="cell" className="hidden lg:block">
+        {isAdmin ? (
+          <RuleMenu
+            rule={r}
+            first={i === 0}
+            last={last}
+            busy={busy}
+            onEdit={onEdit}
+            onToggle={onToggle}
+            onMove={onMove}
+            onStage={onStage}
+            onDelete={onDelete}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** The rule's ⋯: edit, switch on/off, order, stage, delete. */
+function RuleMenu({
+  rule: r,
+  first,
+  last,
+  busy,
+  onEdit,
+  onToggle,
+  onMove,
+  onStage,
+  onDelete,
+}: {
+  rule: DeviceControlRule;
+  first: boolean;
+  last: boolean;
+  busy: boolean;
+  onEdit: () => void;
+  onToggle: () => void;
+  onMove: (by: -1 | 1) => void;
+  onStage: (s: PolicyStage) => void;
+  onDelete: () => void;
+}) {
+  return (
+    <DropdownMenu>
+      <InfoTooltip text="Edit, switch off, move, change the stage of or delete this rule.">
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={busy}
+            aria-label={`Actions for ${r.name}`}
+            className="text-foreground-secondary"
+          >
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+      </InfoTooltip>
+      <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuItem onSelect={onEdit}>
+          <Pencil aria-hidden="true" />
+          Edit
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onToggle}>
+          <Power aria-hidden="true" />
+          {r.enabled ? "Switch off" : "Switch on"}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          disabled={first}
+          onSelect={() => onMove(-1)}
+          aria-label={`Move ${r.name} up`}
+        >
+          <ArrowUp aria-hidden="true" />
+          Move up
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={last}
+          onSelect={() => onMove(1)}
+          aria-label={`Move ${r.name} down`}
+        >
+          <ArrowDown aria-hidden="true" />
+          Move down
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {(["simulate", "notify", "enforce"] as const)
+          .filter((s) => s !== r.stage)
+          .map((s) => (
+            <DropdownMenuItem key={s} onSelect={() => onStage(s)}>
+              {s === "enforce" ? (
+                <Lock aria-hidden="true" />
+              ) : s === "notify" ? (
+                <Bell aria-hidden="true" />
+              ) : (
+                <FlaskConical aria-hidden="true" />
+              )}
+              Switch to {STAGE_LABELS[s]}
+            </DropdownMenuItem>
+          ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+          <Trash2 aria-hidden="true" />
+          Delete…
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** The allow-list: the Allow rules for one device or one model. */
+function AllowedDevices({
+  entries,
+  now,
+  query,
+  onQuery,
+  soon,
+  onSoon,
+  isAdmin,
+  busy,
+  groupName,
+  onEdit,
+  onDelete,
+}: {
+  entries: DeviceControlRule[];
+  now: Date;
+  query: string;
+  onQuery: (q: string) => void;
+  soon: boolean;
+  onSoon: (on: boolean) => void;
+  isAdmin: boolean;
+  busy: boolean;
+  groupName: (id: string) => string | undefined;
+  onEdit: (r: DeviceControlRule) => void;
+  onDelete: (r: DeviceControlRule) => void;
+}) {
+  const q = query.trim().toLowerCase();
+  const rows = entries.filter((r) => {
+    if (soon && !expiresSoon(r, now)) return false;
+    if (!q) return true;
+    const m = r.rule.match;
+    return [r.name, m.serial, m.vid, m.pid, describeScope(r.rule, groupName)]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(q));
+  });
+  const soonCount = entries.filter((r) => expiresSoon(r, now)).length;
+  const th = TH;
+  return (
+    <TableCard
+      toolbar={
+        <>
+          <ToolbarSearch
+            value={query}
+            onChange={onQuery}
+            placeholder="Filter by name, serial or group…"
+            label="Filter allowed devices"
+          />
+          <FacetToggle
+            label="Expiry"
+            value="Within 30 d"
+            on={soon}
+            onToggle={() => onSoon(!soon)}
+            hint="Shows only the entries whose end date falls within 30 days."
+          />
+          <ResetButton
+            onClick={() => {
+              onQuery("");
+              onSoon(false);
+            }}
+            disabled={!query && !soon}
+          />
+        </>
+      }
+      footer={
+        <span>
+          {entries.length}{" "}
+          {entries.length === 1 ? "allowed device" : "allowed devices"}
+          {" · "}
+          {soonCount} {soonCount === 1 ? "expires" : "expire"} within 30 days
+        </span>
+      }
+    >
+      {entries.length === 0 ? (
+        <EmptyState
+          title="Nothing on the allow-list."
+          hint="An Allow rule for one device or one model shows here."
+        />
+      ) : rows.length === 0 ? (
+        <EmptyState title="No allowed device matches these filters." />
       ) : (
-        <div className="table-wrap">
-          <table className="table-cards">
-            <caption className="sr-only">
-              Device rules, in the order they are checked
-            </caption>
+        <div className="max-w-full overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <caption className="sr-only">Allowed devices</caption>
             <thead>
-              <tr>
-                <th scope="col">#</th>
-                <th scope="col">Rule</th>
-                <th scope="col">Match</th>
-                <th scope="col">Action</th>
-                <th scope="col">Applies to</th>
-                <th scope="col">Stage</th>
-                <th scope="col">Enforced on</th>
-                {isAdmin ? <th scope="col">Order</th> : null}
+              <tr className="bg-head">
+                <th scope="col" className={th}>
+                  Device
+                </th>
+                <th scope="col" className={`${th} hidden md:table-cell`}>
+                  Serial
+                </th>
+                <th scope="col" className={th}>
+                  Allowed for
+                </th>
+                <th scope="col" className={th}>
+                  Access
+                </th>
+                <th scope="col" className={th}>
+                  Stage
+                </th>
+                <th scope="col" className={th}>
+                  Expires
+                </th>
+                {isAdmin ? (
+                  <th scope="col" className={`${TH} w-[52px]`}>
+                    <span className="sr-only">Actions</span>
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
-              {list.map((r, i) => {
-                const shadow = shadowedBy(list, i, now);
-                const on = enforcedOn(r.rule);
-                const expiry = describeExpiry(r.rule, now);
+              {rows.map((r) => {
+                const m = r.rule.match;
+                const expired = isExpired(r.rule, now);
                 return (
-                  <tr key={r.policy_id}>
-                    <td data-label="#" className="muted">
-                      {i + 1}
-                    </td>
-                    <th scope="row" data-label="Rule">
-                      {r.name}
-                      {!r.enabled ? (
-                        <div className="tile-note">switched off</div>
-                      ) : null}
-                      {expiry ? (
-                        <div className="tile-note">{expiry}</div>
-                      ) : null}
-                      {shadow ? (
-                        <div className="tile-note attention">
-                          Never reached for these devices: "{shadow.name}" above
-                          matches them first.
+                  <tr key={r.policy_id} className={TR}>
+                    <td className={TD}>
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <IconTile tone="sky" size="sm">
+                          <Usb aria-hidden="true" />
+                        </IconTile>
+                        <div className="min-w-0">
+                          <span className="block font-semibold text-foreground">
+                            {r.name}
+                          </span>
+                          <span className="block text-xs text-muted-foreground">
+                            {describeMatch(r.rule)}
+                            {r.enabled ? "" : " · switched off"}
+                          </span>
                         </div>
-                      ) : null}
-                      {isAdmin ? (
-                        <div className="filters" style={{ marginBottom: 0 }}>
-                          <button
-                            type="button"
-                            className={buttonVariants({
-                              variant: "outline",
-                              size: "sm",
-                            })}
-                            disabled={busy}
-                            onClick={() =>
-                              setEditing({
-                                mode: "edit",
-                                rule: r,
-                                form: formFromRule(r.name, r.rule),
-                              })
-                            }
-                          >
-                            Edit
-                          </button>
-                          <Switch
-                            checked={r.enabled}
-                            disabled={busy}
-                            label="On"
-                            onChange={(on) =>
-                              run(() => policyApi.setEnabled(r.policy_id, on))
-                            }
-                          />
-                          <ConfirmButton
-                            label="Delete"
-                            className={buttonVariants({
-                              variant: "outline",
-                              size: "sm",
-                            })}
-                            disabled={busy}
-                            onConfirm={() =>
-                              run(
-                                () => policyApi.remove(r.policy_id),
-                                `Deleted "${r.name}". Devices keep it until the next publish.`,
-                              )
-                            }
-                          />
-                        </div>
-                      ) : null}
-                    </th>
-                    <td data-label="Match">{describeMatch(r.rule)}</td>
-                    <td data-label="Action">
-                      <Badge
-                        className="badge"
-                        data-tone={
-                          r.rule.action === "allow" ? "good" : "warning"
-                        }
-                      >
-                        {ACTION_LABELS[r.rule.action]}
-                      </Badge>
+                      </div>
                     </td>
-                    <td data-label="Applies to" className="muted">
-                      {describeScope(r.rule, groupName)}
-                    </td>
-                    <td data-label="Stage">
-                      {isAdmin ? (
-                        <select
-                          className="input"
-                          aria-label={`Stage of ${r.name}`}
-                          value={r.stage}
-                          disabled={busy}
-                          onChange={(e) =>
-                            run(
-                              () =>
-                                api.setPolicyStage(
-                                  r.policy_id,
-                                  e.target.value as PolicyStage,
-                                  "device control",
-                                ),
-                              "Stage changed. It reaches devices at the next publish.",
-                            )
-                          }
-                        >
-                          {(["simulate", "notify", "enforce"] as const).map(
-                            (s) => (
-                              <option key={s} value={s}>
-                                {STAGE_LABELS[s]}
-                              </option>
-                            ),
-                          )}
-                        </select>
+                    <td
+                      className={`${TD} hidden font-mono text-xs text-foreground-secondary md:table-cell`}
+                    >
+                      {m.kind === "serial" ? (
+                        m.serial
                       ) : (
-                        STAGE_LABELS[r.stage]
+                        <InfoTooltip text="Allowed by vendor and product id, so every identical model is allowed too.">
+                          <span tabIndex={0}>
+                            {m.vid}:{m.pid || "any"}
+                          </span>
+                        </InfoTooltip>
                       )}
                     </td>
-                    <td data-label="Enforced on">
-                      {OSES.map((os) => (
-                        <div key={os}>
-                          <Badge
-                            className="badge"
-                            data-tone={outcomeTone(on[os].outcome)}
+                    <td className={TD}>{describeScope(r.rule, groupName)}</td>
+                    <td className={TD}>
+                      <StatusChip tone="info" variant="tint">
+                        {ACTION_LABELS[r.rule.action]}
+                      </StatusChip>
+                    </td>
+                    <td className={TD}>
+                      <StageBadge stage={r.stage} />
+                    </td>
+                    <td className={`${TD} whitespace-nowrap`}>
+                      {!r.rule.expires_at ? (
+                        <span className="text-xs text-muted-foreground">
+                          Never
+                        </span>
+                      ) : (
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={
+                              expired
+                                ? "text-foreground-secondary"
+                                : "text-foreground"
+                            }
                           >
-                            {on[os].text}
-                          </Badge>
-                        </div>
-                      ))}
+                            {describeExpiryAt(r.rule.expires_at, now)}
+                          </span>
+                          {expiresSoon(r, now) ? (
+                            <StatusChip tone="warning" variant="tint">
+                              Soon
+                            </StatusChip>
+                          ) : null}
+                        </span>
+                      )}
                     </td>
                     {isAdmin ? (
-                      <td data-label="Order">
-                        <button
-                          type="button"
-                          className={buttonVariants({
-                            variant: "outline",
-                            size: "sm",
-                          })}
-                          aria-label={`Move ${r.name} up`}
-                          disabled={busy || i === 0}
-                          onClick={() => move(r.policy_id, -1)}
-                        >
-                          ↑
-                        </button>{" "}
-                        <button
-                          type="button"
-                          className={buttonVariants({
-                            variant: "outline",
-                            size: "sm",
-                          })}
-                          aria-label={`Move ${r.name} down`}
-                          disabled={busy || i === list.length - 1}
-                          onClick={() => move(r.policy_id, 1)}
-                        >
-                          ↓
-                        </button>
+                      <td className={`${TD} w-[52px]`}>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              disabled={busy}
+                              aria-label={`Actions for ${r.name} on the allow-list`}
+                              className="h-[30px] w-[31px] text-foreground-secondary"
+                            >
+                              <MoreHorizontal aria-hidden="true" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-48">
+                            <DropdownMenuItem onSelect={() => onEdit(r)}>
+                              <Pencil aria-hidden="true" />
+                              Edit
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onSelect={() => onDelete(r)}
+                            >
+                              <Trash2 aria-hidden="true" />
+                              Delete…
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </td>
                     ) : null}
                   </tr>
@@ -441,101 +1266,125 @@ export function DeviceControl({
           </table>
         </div>
       )}
-      <p className="tile-note">
-        Changes reach devices when they are published from{" "}
-        <Link to="/policies">Policies</Link>. A rule in Simulate records what it
-        would do and stops nothing, and an Allow in Simulate does not yet exempt
-        its devices from the rules below it. Rules about sensitive data still
-        apply to an allowed device.
-      </p>
+    </TableCard>
+  );
+}
 
-      <h2 className="section-title">What each system can do today</h2>
-      <div className="table-wrap">
-        <table>
-          <caption className="sr-only">
-            Enforcement by channel and operating system
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Channel</th>
-              <th scope="col">Windows</th>
-              <th scope="col">macOS</th>
-              <th scope="col">Linux</th>
-              <th scope="col">Notes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {deviceControlRows().map((r) => (
-              <tr key={r.channel}>
-                <th scope="row">{r.what}</th>
-                {OSES.map((os) => {
-                  const l = deviceLevel(r[os]);
-                  return (
-                    <td key={os}>
-                      <Badge className="badge" data-tone={LEVEL[l].tone}>
-                        {LEVEL[l].label}
-                      </Badge>
-                    </td>
-                  );
-                })}
-                <td className="muted">{r.note}</td>
-              </tr>
-            ))}
-            <tr>
-              <th scope="row">Encrypted-drive detection</th>
-              <td>
-                <Badge className="badge" data-tone="warning">
-                  Records only
-                </Badge>
-              </td>
-              <td>
-                <Badge className="badge" data-tone="neutral">
-                  Not yet
-                </Badge>
-              </td>
-              <td>
-                <Badge className="badge" data-tone="good">
-                  Can block
-                </Badge>
-              </td>
-              <td className="muted">
-                Linux reads LUKS from the kernel; Windows asks BitLocker; macOS
-                reads diskutil once its agent ships. Hardware-encrypted sticks
-                cannot be told apart from plain ones: allow those by vendor and
-                product id.
-              </td>
-            </tr>
-            <tr>
-              <th scope="row">Print watermark (user and time)</th>
-              <td>
-                <Badge className="badge" data-tone="neutral">
-                  Not yet
-                </Badge>
-              </td>
-              <td>
-                <Badge className="badge" data-tone="neutral">
-                  Not yet
-                </Badge>
-              </td>
-              <td>
-                <Badge className="badge" data-tone="neutral">
-                  Not yet
-                </Badge>
-              </td>
-              <td className="muted">
-                Designed, not available: stamping a page needs the Windows print
-                shim, which does not exist yet. No page is watermarked today.
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p className="tile-note">
-        macOS: the agent is not yet available. Windows blocking for USB, print
-        and file copy arrives with the signed driver; until then those channels
-        are recorded, never silently skipped.
-      </p>
-    </>
+/** The two rows the shared table has no channel for, kept word for word. */
+const EXTRA_ROWS: {
+  what: string;
+  level: Record<OS, DeviceLevel>;
+  note: string;
+}[] = [
+  {
+    what: "Encrypted-drive detection",
+    level: { windows: "record", macos: "none", linux: "block" },
+    note: "Linux reads LUKS from the kernel; Windows asks BitLocker; macOS reads diskutil once its agent ships. Hardware-encrypted sticks cannot be told apart from plain ones: allow those by vendor and product id.",
+  },
+  {
+    what: "Print watermark (user and time)",
+    level: { windows: "none", macos: "none", linux: "none" },
+    note: "Designed, not available: stamping a page needs the Windows print shim, which does not exist yet. No page is watermarked today.",
+  },
+];
+
+/** Every capability line, per system. */
+function capabilityRows(): {
+  what: string;
+  level: Record<OS, DeviceLevel>;
+  note: string;
+}[] {
+  return [
+    ...deviceControlRows().map((r) => ({
+      what: r.what,
+      level: {
+        windows: deviceLevel(r.windows),
+        macos: deviceLevel(r.macos),
+        linux: deviceLevel(r.linux),
+      },
+      note: r.note,
+    })),
+    ...EXTRA_ROWS,
+  ];
+}
+
+/** The OS card's headline, from its own lines: all block, some, none. */
+function osSummary(levels: DeviceLevel[]): { label: string; tone: string } {
+  if (levels.every((l) => l === "block")) return LEVEL.block;
+  if (levels.some((l) => l === "block"))
+    return { label: "Blocks some", tone: "good" };
+  if (levels.some((l) => l === "record")) return LEVEL.record;
+  return LEVEL.none;
+}
+
+function OsCards() {
+  const rows = capabilityRows();
+  return (
+    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      {OSES.map((os) => {
+        const sum = osSummary(rows.map((r) => r.level[os]));
+        return (
+          <section
+            key={os}
+            aria-label={OS_LABELS[os]}
+            className="flex flex-col gap-2.5 rounded-lg border border-border bg-card p-4 shadow-sm"
+          >
+            <div className="flex items-center gap-2.5">
+              <IconTile tone={OS_TILE[os]} className="size-[34px]">
+                <OsMark os={os} />
+              </IconTile>
+              <div className="min-w-0">
+                <h3 className="font-semibold text-foreground">
+                  {OS_LABELS[os]}
+                </h3>
+              </div>
+              <StatusChip tone={statusToneOf(sum.tone)} className="ml-auto">
+                {sum.label}
+              </StatusChip>
+            </div>
+            <ul className="m-0 flex list-none flex-col divide-y divide-border/60 p-0 text-[13px]">
+              {rows.map((r) => (
+                <li
+                  key={r.what}
+                  className="flex items-center justify-between gap-3 py-1.5"
+                >
+                  <span className="text-foreground-secondary">{r.what}</span>
+                  <StatusChip
+                    variant="tint"
+                    tone={statusToneOf(LEVEL[r.level[os]].tone)}
+                  >
+                    {LEVEL[r.level[os]].label}
+                  </StatusChip>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The per-line notes the old table carried in its Notes column. */
+function ChannelNotes() {
+  const rows = capabilityRows();
+  return (
+    <section
+      aria-label="Notes"
+      className="rounded-lg border border-border bg-card shadow-sm"
+    >
+      <h3 className="border-b border-border px-4 py-2.5 text-[13px] font-semibold text-foreground">
+        Notes
+      </h3>
+      <ul className="m-0 list-none divide-y divide-border/60 p-0">
+        {rows.map((r) => (
+          <li key={r.what} className="px-4 py-2.5 text-[13px]">
+            <span className="font-medium text-foreground">{r.what}.</span>{" "}
+            <span className="text-foreground-secondary">{r.note}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -564,28 +1413,32 @@ function RuleForm({
   const valid = Object.keys(errors).length === 0;
   const show = (k: keyof typeof errors) =>
     touched && errors[k] ? (
-      <p className="tile-note attention" role="alert">
+      <FieldNote attention role="alert">
         {errors[k]}
-      </p>
+      </FieldNote>
     ) : null;
   const printer = form.kind === "class" && form.cls === "printer";
   const on = enforcedOn(toRule(form));
 
   return (
     <form
-      className="card"
-      style={{ marginBottom: 20 }}
+      className="flex flex-col gap-4 p-5"
       onSubmit={(e) => {
         e.preventDefault();
         setTouched(true);
         if (valid) onSave(form);
       }}
     >
-      <h2 className="card-title">
-        {isNew ? "New device rule" : `Edit ${initial.name}`}
-      </h2>
-      <div className="field">
-        <label htmlFor="dc-name">Name</label>
+      <SheetHeader className="p-0">
+        <SheetTitle>
+          {isNew ? "New device rule" : `Edit ${initial.name}`}
+        </SheetTitle>
+        <SheetDescription>
+          A rule is a policy: it reaches devices at the next publish.
+        </SheetDescription>
+      </SheetHeader>
+      <div>
+        <FieldLabel htmlFor="dc-name">Name</FieldLabel>
         <Input
           id="dc-name"
           value={form.name}
@@ -595,12 +1448,12 @@ function RuleForm({
         />
         {show("name")}
       </div>
-      <div className="onboarding-fields">
-        <div className="field">
-          <label htmlFor="dc-kind">Match</label>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <FieldLabel htmlFor="dc-kind">Match</FieldLabel>
           <select
             id="dc-kind"
-            className="input"
+            className={SELECT_CLASS}
             value={form.kind}
             onChange={(e) => set("kind", e.target.value as DeviceMatchKind)}
           >
@@ -612,11 +1465,11 @@ function RuleForm({
           </select>
         </div>
         {form.kind === "class" ? (
-          <div className="field">
-            <label htmlFor="dc-class">Class</label>
+          <div>
+            <FieldLabel htmlFor="dc-class">Class</FieldLabel>
             <select
               id="dc-class"
-              className="input"
+              className={SELECT_CLASS}
               value={form.cls}
               onChange={(e) =>
                 set("cls", e.target.value as DeviceRuleForm["cls"])
@@ -629,30 +1482,30 @@ function RuleForm({
                 </option>
               ))}
             </select>
-            <p className="tile-note">
+            <FieldNote>
               {CLASSES.find((c) => c.value === form.cls)?.note}
-            </p>
+            </FieldNote>
             {show("cls")}
           </div>
         ) : null}
         {form.kind === "vid_pid" ? (
           <>
-            <div className="field">
-              <label htmlFor="dc-vid">Vendor id</label>
+            <div>
+              <FieldLabel htmlFor="dc-vid">Vendor id</FieldLabel>
               <Input
                 id="dc-vid"
-                className="input mono"
+                className="font-mono"
                 value={form.vid}
                 placeholder="0781"
                 onChange={(e) => set("vid", e.target.value)}
               />
               {show("vid")}
             </div>
-            <div className="field">
-              <label htmlFor="dc-pid">Product id (optional)</label>
+            <div>
+              <FieldLabel htmlFor="dc-pid">Product id (optional)</FieldLabel>
               <Input
                 id="dc-pid"
-                className="input mono"
+                className="font-mono"
                 value={form.pid}
                 placeholder="every product"
                 onChange={(e) => set("pid", e.target.value)}
@@ -662,29 +1515,29 @@ function RuleForm({
           </>
         ) : null}
         {form.kind === "serial" ? (
-          <div className="field">
-            <label htmlFor="dc-serial">Serial</label>
+          <div className="sm:col-span-2">
+            <FieldLabel htmlFor="dc-serial">Serial</FieldLabel>
             <Input
               id="dc-serial"
-              className="input mono"
+              className="font-mono"
               value={form.serial}
               onChange={(e) => set("serial", e.target.value)}
             />
-            <p className="tile-note">
+            <FieldNote>
               The device's hardware serial. A device that reports none is
               identified by its volume serial on Windows, which changes when the
               stick is reformatted.
-            </p>
+            </FieldNote>
             {show("serial")}
           </div>
         ) : null}
       </div>
-      <div className="onboarding-fields">
-        <div className="field">
-          <label htmlFor="dc-action">Action</label>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <FieldLabel htmlFor="dc-action">Action</FieldLabel>
           <select
             id="dc-action"
-            className="input"
+            className={SELECT_CLASS}
             value={form.action}
             onChange={(e) =>
               setForm((f) => withAction(f, e.target.value as DeviceAction))
@@ -702,14 +1555,14 @@ function RuleForm({
               </option>
             ))}
           </select>
-          <p className="tile-note">{ACTION_HINTS[form.action]}</p>
+          <FieldNote>{ACTION_HINTS[form.action]}</FieldNote>
           {show("action")}
         </div>
-        <div className="field">
-          <label htmlFor="dc-group">Applies to</label>
+        <div>
+          <FieldLabel htmlFor="dc-group">Applies to</FieldLabel>
           <select
             id="dc-group"
-            className="input"
+            className={SELECT_CLASS}
             value={form.group}
             onChange={(e) => set("group", e.target.value)}
           >
@@ -721,28 +1574,28 @@ function RuleForm({
             ))}
           </select>
           {prefill ? (
-            <p className="tile-note">
+            <FieldNote>
               {prefill.groupFromDevice
                 ? "Set to the group of the computer in the event."
                 : "All devices: the computer in the event is in no device group."}
-            </p>
+            </FieldNote>
           ) : null}
           {form.group ? (
-            <p className="tile-note">
+            <FieldNote>
               The group's members are read when the rule is published; a device
               that joins later is covered from the next publish.
-            </p>
+            </FieldNote>
           ) : null}
         </div>
       </div>
-      <div className="onboarding-fields">
+      <div className="grid gap-4 sm:grid-cols-2">
         {canExpire(form.action) ? (
-          <div className="field">
-            <label htmlFor="dc-expiry">Expires</label>
+          <div>
+            <FieldLabel htmlFor="dc-expiry">Expires</FieldLabel>
             <Hint text={EXPIRY_HINT}>
               <select
                 id="dc-expiry"
-                className="input"
+                className={SELECT_CLASS}
                 value={form.expiry}
                 onChange={(e) => set("expiry", e.target.value as ExpiryChoice)}
               >
@@ -760,20 +1613,20 @@ function RuleForm({
             </Hint>
           </div>
         ) : form.expiresAt ? (
-          <div className="field">
-            <span className="tile-note">
-              Only an Allow can expire, so saving this rule removes its end
-              date and it applies until you change or remove it.
-            </span>
+          <div>
+            <FieldNote>
+              Only an Allow can expire, so saving this rule removes its end date
+              and it applies until you change or remove it.
+            </FieldNote>
           </div>
         ) : null}
         {isNew ? (
-          <div className="field">
-            <label htmlFor="dc-stage">Stage</label>
+          <div>
+            <FieldLabel htmlFor="dc-stage">Stage</FieldLabel>
             <Hint text={STAGE_HINT}>
               <select
                 id="dc-stage"
-                className="input"
+                className={SELECT_CLASS}
                 value={form.stage}
                 onChange={(e) => set("stage", e.target.value as PolicyStage)}
               >
@@ -785,18 +1638,20 @@ function RuleForm({
               </select>
             </Hint>
             {prefill ? (
-              <p className="tile-note">
+              <FieldNote>
                 {prefill.stageFrom
                   ? `The stage of "${prefill.stageFrom.name}", the device rule that decided the event.`
                   : "Simulate: no device rule decided the event."}
-              </p>
+              </FieldNote>
             ) : null}
           </div>
         ) : null}
       </div>
       {form.action !== "allow" ? (
-        <div className="field">
-          <label htmlFor="dc-message">What the person is told (optional)</label>
+        <div>
+          <FieldLabel htmlFor="dc-message">
+            What the person is told (optional)
+          </FieldLabel>
           <Input
             id="dc-message"
             value={form.message}
@@ -807,37 +1662,36 @@ function RuleForm({
           {show("message")}
         </div>
       ) : null}
-      <p className="tile-note">
-        Enforced on:{" "}
-        {OSES.map((os) => (
-          <Badge
-            key={os}
-            className="badge"
-            data-tone={outcomeTone(on[os].outcome)}
-            style={{ marginRight: 6 }}
-          >
-            {on[os].text}
-          </Badge>
-        ))}
-      </p>
-      <p className="tile-note" role="note">
+      <div className="text-[12.5px] text-foreground-secondary">
+        <span className="mb-1 block">Enforced on:</span>
+        <span className="flex flex-wrap gap-1">
+          {OSES.map((os) => (
+            <StatusChip
+              key={os}
+              variant="tint"
+              tone={statusToneOf(outcomeTone(on[os].outcome))}
+            >
+              {on[os].text}
+            </StatusChip>
+          ))}
+        </span>
+      </div>
+      <p className="text-[12.5px] text-foreground-secondary" role="note">
         Takes effect after the next publish.
         {isNew ? stageNote(form.stage) : ""}
       </p>
-      <div className="filters" style={{ marginBottom: 0 }}>
-        <button
-          className={buttonVariants({ variant: "default" })}
-          disabled={busy}
-        >
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={busy}>
           {busy ? "Saving…" : isNew ? "Add rule" : "Save rule"}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className={buttonVariants({ variant: "outline" })}
+          variant="outline"
+          intent="neutral"
           onClick={onCancel}
         >
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   );

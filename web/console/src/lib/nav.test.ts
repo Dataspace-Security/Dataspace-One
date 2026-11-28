@@ -242,7 +242,9 @@ describe("pageTitle", () => {
   });
   it("names a page by its label, or its title where the tab is short", () => {
     expect(pageTitle("/incidents")).toBe("Incidents · DSS ONE");
-    expect(pageTitle("/events")).toBe("All events · DSS ONE");
+    expect(pageTitle("/events")).toBe("Events · DSS ONE");
+    // The Requests tab's page keeps the mockup's longer name.
+    expect(pageTitle("/approvals")).toBe("Exception requests · DSS ONE");
     expect(pageTitle("/inventory")).toBe("Data at rest · DSS ONE");
   });
   it("names a tab inside a page with the page", () => {

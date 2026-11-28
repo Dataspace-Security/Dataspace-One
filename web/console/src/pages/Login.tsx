@@ -4,7 +4,9 @@ import { useNavigate } from "react-router-dom";
 import {
   Fingerprint,
   KeyRound,
+  Laptop,
   LifeBuoy,
+  Lock,
   Mail,
   ShieldCheck,
 } from "lucide-react";
@@ -13,9 +15,11 @@ import { activeLoginTab, type LoginTab } from "../lib/login";
 import { identityApi } from "../lib/identity";
 import { takeSignOutNotice } from "../lib/idle";
 import { passkeyErrorMessage, webauthnSupported } from "../lib/webauthn";
-import { Notice, ProviderIcon } from "../components/ui";
+import { Notice, ProviderIcon, ThemeToggle } from "../components/ui";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { InfoTooltip } from "../components/InfoTooltip";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 type Tab = LoginTab;
@@ -26,6 +30,14 @@ const PROVIDER_LABEL: Record<string, string> = {
   okta: "Okta",
   generic: "single sign-on",
 };
+
+/** The one-sentence IdP tooltip, by the provider the workspace actually has. */
+function providerTooltip(methods: AuthMethods): string {
+  const label = PROVIDER_LABEL[methods.oidc_provider ?? ""];
+  if (label && label !== "single sign-on")
+    return `Signs you in with your ${label} work account.`;
+  return "Signs you in with your organisation's identity provider.";
+}
 
 /**
  * Sign in.
@@ -38,6 +50,11 @@ const PROVIDER_LABEL: Record<string, string> = {
  * bottom of this file). Nothing here ever touches a password: SSO redirects
  * to the identity provider, and the code and the token are both single-use
  * or scoped credentials the server verifies on its own.
+ *
+ * The brand half is the marketing panel: what the product is and its
+ * privacy promise, static and true. The air-gapped deployment needs no
+ * network here — the typefaces are bundled (main.tsx's @fontsource
+ * imports), so this page works on a machine that cannot reach the internet.
  */
 export function Login({
   onSignedIn,
@@ -96,9 +113,10 @@ export function Login({
     return (
       <div className="login">
         <LoginHero />
-        <div className="login-card-wrap">
+        <div className="login-card-wrap relative">
+          <LoginThemeToggle />
           <div className="card login-card">
-            <div className="empty">Loading…</div>
+            <BlockSkeleton label="Loading sign-in" rows={4} />
           </div>
         </div>
       </div>
@@ -117,15 +135,13 @@ export function Login({
       ? [{ id: "token" as const, label: "Access token", icon: KeyRound }]
       : []),
   ];
-  const activeTab = activeLoginTab(
-    tab,
-    tabs.map((t) => t.id),
-  );
+  const activeTab = activeLoginTab(tab, tabs.map((t) => t.id));
 
   return (
     <div className="login">
       <LoginHero />
-      <div className="login-card-wrap">
+      <div className="login-card-wrap relative">
+        <LoginThemeToggle />
         <div className="login-brand">
           <span className="brand-mark" aria-hidden="true">
             <ShieldCheck size={22} strokeWidth={2.25} />
@@ -134,8 +150,8 @@ export function Login({
         </div>
 
         <div className="card login-card">
-          <h1>Sign in</h1>
-          <p className="sub">Sign in to your organisation&rsquo;s workspace.</p>
+          <h1>Sign in to DSS ONE</h1>
+          <p className="sub">Use your work account to continue.</p>
 
           {signedOutNotice && !error ? (
             <Notice tone="info">{signedOutNotice}</Notice>
@@ -150,18 +166,23 @@ export function Login({
           ) : null}
 
           {tabs.length > 1 && activeTab !== "recovery" ? (
-            <div className="login-tabs" role="tablist">
+            <div
+              className="login-tabs rounded-[10px] border-border bg-muted p-1"
+              role="tablist"
+              aria-label="How to sign in"
+            >
               {tabs.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   role="tab"
                   aria-selected={activeTab === t.id}
-                  className={
+                  className={cn(
+                    "login-tab rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                     activeTab === t.id
-                      ? "login-tab login-tab-active"
-                      : "login-tab"
-                  }
+                      ? "login-tab-active bg-gradient-to-b from-primary to-primary-hover text-primary-foreground shadow-sm dark:from-primary-hover dark:to-primary"
+                      : "text-foreground-secondary hover:bg-primary/10 hover:text-foreground",
+                  )}
                   onClick={() => setTab(t.id)}
                 >
                   <t.icon size={14} strokeWidth={2} />
@@ -213,77 +234,173 @@ export function Login({
               onBack={() => setTab("sso")}
             />
           ) : activeTab === "sso" ? (
-            <button
-              type="button"
-              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
-              onClick={() => setTab("recovery")}
-            >
-              <LifeBuoy size={13} strokeWidth={2} />
-              Can&rsquo;t sign in with SSO? Owner recovery
-            </button>
+            <InfoTooltip text="Opens the owners' break-glass sign-in, which uses the recovery code instead of the identity provider.">
+              <button
+                type="button"
+                className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-md py-1 text-[13px] font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                onClick={() => setTab("recovery")}
+              >
+                <LifeBuoy size={13} strokeWidth={2} aria-hidden="true" />
+                Can&rsquo;t sign in with SSO? Owner recovery
+              </button>
+            </InfoTooltip>
           ) : null}
         </div>
 
         {/* Its own line under the card, not the end of a sentence about
           cookies: for someone arriving to try the product this is the one
           link that matters. */}
-        {methods.signup ? (
-          <p className="login-signup">
-            New to DSS ONE?{" "}
-            <Link to="/signup" className={buttonVariants({ variant: "outline", size: "sm" })}>
-              Create a workspace
+        <div className="login-foot">
+          {methods.signup ? (
+            <p className="login-signup">
+              New to DSS ONE?{" "}
+              <Link
+                to="/signup"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                Create a workspace
+              </Link>
+            </p>
+          ) : null}
+          <p className="login-links">
+            <Link
+              to="/status"
+              className="text-muted-foreground hover:text-foreground"
+            >
+              Status
             </Link>
           </p>
-        ) : null}
+        </div>
       </div>
     </div>
   );
 }
 
+/** Light / dark / system, top-right of the form side (the shell's own
+ *  toggle; the choice is stored where the shell reads it). */
+function LoginThemeToggle() {
+  return (
+    <div className="absolute top-5 right-5 [&_button]:size-10 [&_button]:rounded-lg [&_button]:bg-intent-neutral [&_button]:text-intent-neutral-foreground">
+      <ThemeToggle />
+    </div>
+  );
+}
+
 /**
- * The left half of the sign-in screen: what the product is, in three facts,
- * for the person who arrived from a bookmark and the one who was just sent
- * the link. Purely presentational; nothing here is fetched or interactive,
- * so it costs nothing while the methods request is in flight.
+ * The left half of the sign-in screen: what the product is, for the person
+ * who arrived from a bookmark and the one who was just sent the link. Purely
+ * presentational; nothing here is fetched or interactive, so it costs
+ * nothing while the methods request is in flight.
+ *
+ * Every line is a product fact: scanning runs in the agent on the device;
+ * the detectors include Aadhaar, PAN and exact-match (EDM) datasets; a
+ * policy can run in Simulate or Notify before Enforce; and the agent fails open
+ * (Bundle.FailOpen defaults to true, ADR-0004), so it never strands a user.
  */
 function LoginHero() {
   return (
     <section className="login-hero" aria-label="About DSS ONE">
       <div className="login-hero-brand">
-        <span className="brand-mark" aria-hidden="true">
+        <span className="brand-mark login-hero-mark" aria-hidden="true">
           <ShieldCheck size={20} strokeWidth={2.25} />
         </span>
-        DSS ONE
+        <span>
+          <strong>DSS ONE</strong>
+          <span className="login-hero-sub">Data security</span>
+        </span>
       </div>
       <div className="login-hero-body">
-        <h2>Every byte that leaves an endpoint, seen and scored.</h2>
-        <p>
+        <span className="login-hero-eyebrow">Data loss prevention</span>
+        <h2>
+          Find and stop sensitive data{" "}
+          <span className="login-hero-grad">before it leaves.</span>
+        </h2>
+        <p className="m-0 max-w-[520px] text-[14.5px] leading-relaxed opacity-75">
           One signed policy, one agent, one console. Enrol a device, publish a
           bundle and watch incidents arrive with an explanation of every point
           in their risk score.
         </p>
         <div className="login-hero-facts">
           <div>
-            <span className="eyebrow">Channels</span>
-            <strong>USB · Web · AI</strong>
-            <span>uploads, paste, prompts, print</span>
+            <span className="login-hero-fact-icon" aria-hidden="true">
+              <Laptop size={16} />
+            </span>
+            <span>
+              <strong>Checked on the device</strong>
+              <em>
+                The agent scans files where they are; nothing is uploaded to be
+                scanned.
+              </em>
+            </span>
           </div>
           <div>
-            <span className="eyebrow">Detectors</span>
-            <strong>Aadhaar · PAN · EDM</strong>
-            <span>Indian identifier set + exact match</span>
+            <span className="login-hero-fact-icon" aria-hidden="true">
+              <Fingerprint size={16} />
+            </span>
+            <span>
+              <strong>Knows Aadhaar and PAN</strong>
+              <em>
+                In files, email, USB copies, cloud uploads and AI prompts.
+              </em>
+            </span>
           </div>
           <div>
-            <span className="eyebrow">Fail mode</span>
-            <strong>Open by design</strong>
-            <span>the agent never strands a user</span>
+            <span className="login-hero-fact-icon" aria-hidden="true">
+              <ShieldCheck size={16} />
+            </span>
+            <span>
+              <strong>Watch first, then enforce</strong>
+              <em>
+                Run a policy in Simulate or Notify first; it blocks only once
+                you set it to Enforce.
+              </em>
+            </span>
           </div>
         </div>
+        {/* The three product facts the console has always led with. */}
+        <dl className="m-0 grid grid-cols-3 gap-4 border-t border-white/10 pt-5 dark:border-border">
+          {HERO_FACTS.map((f) => (
+            <div key={f.eyebrow} className="flex min-w-0 flex-col gap-1">
+              <dt className="font-mono text-[11px] uppercase tracking-[0.1em] text-(--hero-a)">
+                {f.eyebrow}
+              </dt>
+              <dd className="m-0 text-[14.5px] font-semibold">{f.value}</dd>
+              <dd className="m-0 text-[12.5px] leading-snug opacity-70">
+                {f.note}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </div>
-      <div className="login-hero-foot">© Dataspace Security</div>
+      <div className="login-hero-foot">
+        <span>
+          <Lock size={13} aria-hidden="true" />
+          Files are scanned on your devices, not uploaded for scanning.
+        </span>
+        <span>&copy; {new Date().getFullYear()} Dataspace Security</span>
+      </div>
     </section>
   );
 }
+
+/** The facts row under the proof list (the pre-revamp hero's three facts). */
+const HERO_FACTS = [
+  {
+    eyebrow: "Channels",
+    value: "USB · Web · AI",
+    note: "uploads, paste, prompts, print",
+  },
+  {
+    eyebrow: "Detectors",
+    value: "Aadhaar · PAN · EDM",
+    note: "Indian identifier set + exact match",
+  },
+  {
+    eyebrow: "Fail mode",
+    value: "Open by design",
+    note: "the agent never strands a user",
+  },
+] as const;
 
 function SSOTab({
   methods,
@@ -344,6 +461,7 @@ function SSOTab({
         <div className="field">
           <label htmlFor="organisation">Organisation</label>
           <Input
+            className="h-[42px] rounded-[9px]"
             id="organisation"
             autoFocus
             autoComplete="organization"
@@ -355,32 +473,35 @@ function SSOTab({
       ) : null}
 
       {showOIDC ? (
-        <button className={cn(buttonVariants({ variant: "default" }), "button-sso")} type="submit">
-          {methods.oidc_provider ? (
-            <ProviderIcon provider={methods.oidc_provider} size={17} />
-          ) : (
-            <ShieldCheck size={16} strokeWidth={2} />
-          )}
-          {providerLabel && providerLabel !== "single sign-on"
-            ? `Continue with ${providerLabel}`
-            : "Continue with single sign-on"}
-        </button>
+        <InfoTooltip text={providerTooltip(methods)}>
+          <Button
+            className={cn("button-sso idp-btn", "w-full")}
+            type="submit"
+            variant="outline"
+          >
+            {methods.oidc_provider ? (
+              <ProviderIcon provider={methods.oidc_provider} size={17} />
+            ) : (
+              <ShieldCheck size={16} strokeWidth={2} />
+            )}
+            {providerLabel && providerLabel !== "single sign-on"
+              ? `Continue with ${providerLabel}`
+              : "Continue with single sign-on"}
+          </Button>
+        </InfoTooltip>
       ) : null}
       {methods.saml ? (
-        <button
-          className={
-            cn(
-              buttonVariants({ variant: showOIDC ? "outline" : "default" }),
-              "button-sso",
-            )
-          }
-          type="button"
-          style={showOIDC ? { marginTop: 8 } : undefined}
-          onClick={continueWithSAML}
-        >
-          <ShieldCheck size={16} strokeWidth={2} />
-          Continue with SAML SSO
-        </button>
+        <InfoTooltip text="Signs you in through your organisation's SAML identity provider.">
+          <Button
+            className={cn("button-sso idp-btn", "w-full")}
+            variant="outline"
+            type="button"
+            onClick={continueWithSAML}
+          >
+            <ShieldCheck size={16} strokeWidth={2} />
+            Continue with SAML SSO
+          </Button>
+        </InfoTooltip>
       ) : null}
     </form>
   );
@@ -421,16 +542,29 @@ function PasskeySignIn({
   };
 
   return (
-    <button
-      type="button"
-      className={cn(buttonVariants({ variant: "outline" }), "button-sso")}
-      style={{ marginTop: 10 }}
-      disabled={busy}
-      onClick={() => void signIn()}
-    >
-      <Fingerprint size={16} strokeWidth={2} />
-      {busy ? "Waiting for your passkey…" : "Sign in with a passkey"}
-    </button>
+    <>
+      <div
+        className="my-[22px] flex items-center gap-3 text-xs text-muted-foreground"
+        aria-hidden="true"
+      >
+        <span className="h-px flex-1 bg-border" />
+        or
+        <span className="h-px flex-1 bg-border" />
+      </div>
+      <InfoTooltip text="Your browser offers the passkeys it holds for this site; the passkey is the whole sign-in.">
+      <Button
+        type="button"
+        variant="secondary"
+        intent="neutral"
+        className={cn("button-sso idp-btn", "w-full")}
+        disabled={busy}
+        onClick={() => void signIn()}
+      >
+        <Fingerprint size={16} strokeWidth={2} />
+        {busy ? "Waiting for your passkey…" : "Sign in with a passkey"}
+      </Button>
+      </InfoTooltip>
+    </>
   );
 }
 
@@ -517,7 +651,7 @@ function OTPTab({
           <label htmlFor="otp-code">6-digit code</label>
           <Input
             id="otp-code"
-            className="input login-code-input"
+            className="input login-code-input h-[46px] rounded-[9px]"
             autoFocus
             inputMode="numeric"
             pattern="[0-9]*"
@@ -528,16 +662,14 @@ function OTPTab({
             placeholder="000000"
           />
         </div>
-        <button
-          className={buttonVariants({ variant: "default" })}
-          type="submit"
-          disabled={busy || code.length !== 6}
-        >
+        <Button variant="default" type="submit" className="h-[42px] w-full" disabled={busy || code.length !== 6}>
           {busy ? "Verifying…" : "Verify and sign in"}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
+          variant="ghost"
+          size="sm"
+          className={cn("login-link-button", "w-full")}
           onClick={() => {
             setSent(false);
             setCode("");
@@ -545,7 +677,7 @@ function OTPTab({
           }}
         >
           Use a different address
-        </button>
+        </Button>
       </form>
     );
   }
@@ -556,6 +688,7 @@ function OTPTab({
         <div className="field">
           <label htmlFor="otp-organisation">Organisation</label>
           <Input
+            className="h-[42px] rounded-[9px]"
             id="otp-organisation"
             autoComplete="organization"
             value={organisation}
@@ -566,25 +699,33 @@ function OTPTab({
       ) : null}
       <div className="field">
         <label htmlFor="otp-email">Email</label>
-        <Input
-          id="otp-email"
-          type="email"
-          autoFocus
-          autoComplete="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@your-organisation.example"
-        />
+        <div className="relative">
+          <Mail
+            size={16}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            className="h-[42px] rounded-[9px] pl-[38px]"
+            id="otp-email"
+            type="email"
+            autoFocus
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@your-organisation.example"
+          />
+        </div>
       </div>
       {note ? (
         <p className="tile-note" style={{ marginBottom: 12 }}>
           {note}
         </p>
       ) : null}
-      <button className={buttonVariants({ variant: "default" })} type="submit" disabled={busy}>
+      <Button variant="default" type="submit" className="h-[42px] w-full" disabled={busy}>
         <Mail size={16} strokeWidth={2} />
         {busy ? "Sending…" : "Email me a code"}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -614,6 +755,7 @@ function TokenTab({ onSignedIn }: { onSignedIn: (info: SessionInfo) => void }) {
         <div className="field">
           <label htmlFor="token">Access token</label>
           <Input
+            className="h-[42px] rounded-[9px]"
             id="token"
             type="password"
             autoComplete="off"
@@ -623,9 +765,9 @@ function TokenTab({ onSignedIn }: { onSignedIn: (info: SessionInfo) => void }) {
           />
         </div>
         {error ? <Notice>{error}</Notice> : null}
-        <button className={buttonVariants({ variant: "outline" })} type="submit" disabled={busy}>
+        <Button variant="outline" type="submit" className="h-[42px] w-full" disabled={busy}>
           {busy ? "Signing in…" : "Sign in with a token"}
-        </button>
+        </Button>
       </form>
       <p className="tile-note" style={{ marginTop: 14 }}>
         The token field is a development fallback. It disappears once the server
@@ -726,33 +868,36 @@ function RecoveryTab({
           </Notice>
         ) : null}
         {note ? <Notice tone="warning">{note}</Notice> : null}
-        <button
-          className={buttonVariants({ variant: "default" })}
+        <Button
           type="button"
+          className="h-[42px] w-full"
           onClick={() => {
             onSignedIn(session);
             navigate("/settings/sign-in");
           }}
         >
           Open Sign-in settings to fix the certificate
-        </button>
+        </Button>
         {emailOTP && !fallback ? (
-          <button
-            className={buttonVariants({ variant: "outline" })}
+          <Button
+            variant="outline"
             type="button"
+            className="h-[42px] w-full"
             disabled={busy}
             onClick={openFallback}
           >
             {busy ? "Opening…" : "Fall back to email codes for everyone"}
-          </button>
+          </Button>
         ) : null}
-        <button
+        <Button
           type="button"
-          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
+          variant="ghost"
+          size="sm"
+          className={cn("login-link-button", "w-full")}
           onClick={() => onSignedIn(session)}
         >
           Continue to the console
-        </button>
+        </Button>
       </div>
     );
   }
@@ -769,6 +914,7 @@ function RecoveryTab({
         <div className="field">
           <label htmlFor="recovery-organisation">Organisation</label>
           <Input
+            className="h-[42px] rounded-[9px]"
             id="recovery-organisation"
             autoComplete="organization"
             value={organisation}
@@ -780,6 +926,7 @@ function RecoveryTab({
       <div className="field">
         <label htmlFor="recovery-email">Owner email</label>
         <Input
+          className="h-[42px] rounded-[9px]"
           id="recovery-email"
           type="email"
           autoFocus
@@ -793,7 +940,7 @@ function RecoveryTab({
         <label htmlFor="recovery-code">Recovery code</label>
         <Input
           id="recovery-code"
-          className="input login-code-input"
+          className="input login-code-input h-[46px] rounded-[9px]"
           autoComplete="off"
           spellCheck={false}
           value={code}
@@ -802,20 +949,18 @@ function RecoveryTab({
         />
       </div>
       {note ? <Notice tone="warning">{note}</Notice> : null}
-      <button
-        className={buttonVariants({ variant: "default" })}
-        type="submit"
-        disabled={busy || !complete}
-      >
+      <Button type="submit" className="h-[42px] w-full" disabled={busy || !complete}>
         {busy ? "Checking…" : "Continue"}
-      </button>
-      <button
+      </Button>
+      <Button
         type="button"
-        className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
+        variant="ghost"
+        size="sm"
+        className={cn("login-link-button", "w-full")}
         onClick={onBack}
       >
         Back to sign-in
-      </button>
+      </Button>
     </form>
   );
 }

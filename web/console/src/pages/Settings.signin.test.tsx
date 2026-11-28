@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 // The sign-in forms are the owner's: the server refuses an admin's OIDC or
@@ -77,5 +77,38 @@ describe("sign-in settings are the owner's", () => {
     expect(screen.getByLabelText("Issuer URL")).toBeTruthy();
     expect(screen.getByText("SAML card")).toBeTruthy();
     expect(screen.queryByText("Only the workspace owner can change sign-in.")).toBeNull();
+  });
+});
+
+describe("the SSO provider presets", () => {
+  const issuer = () => screen.getByLabelText("Issuer URL") as HTMLInputElement;
+
+  it("generic OIDC clears the issuer the previous preset filled in", async () => {
+    renderAs("owner");
+    await waitFor(() => expect(issuer().value).toBe("https://login.example.com"));
+    fireEvent.click(screen.getByRole("button", { name: /Google Workspace/ }));
+    expect(issuer().value).toBe("https://accounts.google.com");
+    fireEvent.click(screen.getByRole("button", { name: /Other \/ generic OIDC/ }));
+    expect(issuer().value).toBe("");
+  });
+
+  it("generic OIDC keeps an issuer the owner typed", async () => {
+    renderAs("owner");
+    await waitFor(() => expect(issuer().value).toBe("https://login.example.com"));
+    fireEvent.click(screen.getByRole("button", { name: /Okta/ }));
+    fireEvent.change(issuer(), { target: { value: "https://acme.okta.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /Other \/ generic OIDC/ }));
+    expect(issuer().value).toBe("https://acme.okta.com");
+  });
+});
+
+describe("the service-account form", () => {
+  it("stacks its fields below sm instead of squeezing four across", async () => {
+    renderAs("owner");
+    const id = await screen.findByLabelText("Identifier");
+    const grid = id.closest('[data-slot="sa-form-grid"]') as HTMLElement;
+    expect(grid.style.gridTemplateColumns).toBe("");
+    expect(grid.className).toMatch(/(^| )grid-cols-1( |$)/);
+    expect(grid.className).toContain("sm:grid-cols-[2fr_2fr_1fr_auto]");
   });
 });

@@ -9,6 +9,7 @@ import {
 import {
   ApiError,
   api,
+  type LicenseState,
   type OnboardingState,
   type SessionInfo,
 } from "./lib/api";
@@ -25,11 +26,13 @@ import {
 import { Dashboard } from "./pages/Dashboard";
 import { DataFlow } from "./pages/DataFlow";
 import { Devices } from "./pages/Devices";
+import { DeviceDetail } from "./pages/DeviceDetail";
 import { RemoteSessionPage } from "./pages/RemoteSession";
 import { RemoteSessions } from "./pages/RemoteSessions";
 import { Enrollment } from "./pages/Enrollment";
 import { Events } from "./pages/Events";
 import { Incidents } from "./pages/Incidents";
+import { IncidentDetail } from "./pages/IncidentDetail";
 import { MyActivity } from "./pages/MyActivity";
 import { Approvals } from "./pages/Approvals";
 import { Login } from "./pages/Login";
@@ -41,7 +44,7 @@ import { Classifiers } from "./pages/Classifiers";
 import { CustomDetectors } from "./pages/CustomDetectors";
 import { Inventory } from "./pages/Inventory";
 import { Fim } from "./pages/Fim";
-import { Notifications } from "./pages/Notifications";
+import { Notifications, NotificationSettings } from "./pages/Notifications";
 import { Status } from "./pages/Status";
 import { Trust } from "./pages/Trust";
 import { Billing } from "./pages/Billing";
@@ -83,6 +86,7 @@ import { Topbar } from "./components/Topbar";
 import { CommandPalette } from "./components/CommandPalette";
 import { isPaletteShortcut } from "./lib/palette";
 import { IdentityGuard } from "./components/IdentityGuard";
+import { classifySessionError, reconnectingText } from "./lib/sessionCheck";
 
 type SessionState =
   | { status: "loading" }
@@ -96,18 +100,37 @@ export function App() {
   // Ask the server who we are rather than trusting anything stored locally.
   // The cookie is httpOnly, so this is the only way to know, and it means a
   // session revoked from another device is noticed on the next page load.
+  // Only a 401 signs out: a rate limit, a server error or a network blip
+  // keeps the state and asks again (lib/sessionCheck.ts), with a small
+  // "Reconnecting…" notice meanwhile.
+  const [reconnecting, setReconnecting] = useState<string | undefined>();
   useEffect(() => {
     let cancelled = false;
-    api
-      .session()
-      .then((info) => {
-        if (!cancelled) setSession({ status: "in", info });
-      })
-      .catch(() => {
-        if (!cancelled) setSession({ status: "out" });
-      });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = (attempt: number) => {
+      api
+        .session()
+        .then((info) => {
+          if (cancelled) return;
+          setReconnecting(undefined);
+          setSession({ status: "in", info });
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          const f = classifySessionError(err, attempt);
+          if (f.kind === "out") {
+            setReconnecting(undefined);
+            setSession({ status: "out" });
+            return;
+          }
+          setReconnecting(reconnectingText(f));
+          timer = setTimeout(() => check(attempt + 1), f.delayMs);
+        });
+    };
+    check(0);
     return () => {
       cancelled = true;
+      if (timer) clearTimeout(timer);
     };
   }, []);
 
@@ -144,7 +167,16 @@ export function App() {
   }
 
   if (session.status === "loading") {
-    return <div className="empty">Loading…</div>;
+    return (
+      <div className="empty">
+        Loading…
+        {reconnecting ? (
+          <p role="status" aria-live="polite" className="session-reconnecting">
+            {reconnecting}
+          </p>
+        ) : null}
+      </div>
+    );
   }
 
   if (session.status === "out") {
@@ -259,6 +291,23 @@ function Shell({
     };
   }, []);
 
+  // The deployment's licence, from the Shell's one call: the sidebar's
+  // workspace card reads the seat line off it, and the top bar's pill says
+  // which state it runs in. Best effort, like the tenant name.
+  const [license, setLicense] = useState<LicenseState | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .license()
+      .then((s) => {
+        if (!cancelled) setLicense(s);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // The command palette: closed, or open with the text that opened it.
   // ⌘K / Ctrl+K toggles it from anywhere; the top bar's box opens it with
   // whatever was typed there. Mounted only while open (see the component).
@@ -306,12 +355,15 @@ function Shell({
         tenantName={tenantName}
         onboarding={onboarding}
         products={account.state?.products}
+        license={license}
+        onSignOut={signOut}
       />
 
       <div className="main-col">
         <Topbar
           session={session}
           tenantName={tenantName}
+          license={license}
           onSignOut={signOut}
           onSearch={openPalette}
         />
@@ -363,6 +415,17 @@ function Shell({
                   path="/incidents"
                   element={
                     <Incidents
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                {/* One incident on its own page; /incidents?id= still opens
+                    the queue's panel. */}
+                <Route
+                  path="/incidents/:id"
+                  element={
+                    <IncidentDetail
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
@@ -421,6 +484,18 @@ function Shell({
                   path="/devices/add"
                   element={
                     <Enrollment
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                {/* Device 360: one device on its own page (the Devices
+                    drawer stays; "/devices/add" above is a static route
+                    and wins over this one). */}
+                <Route
+                  path="/devices/:id"
+                  element={
+                    <DeviceDetail
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
@@ -804,6 +879,15 @@ function Shell({
                 {/* Every role: the bell in the Topbar lands here, and personal
                 preferences are each person's own. Only the sidebar entry is
                 admin-gated, through the Organization group. */}
+                <Route
+                  path="/notifications/settings"
+                  element={
+                    <NotificationSettings
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
                 <Route
                   path="/notifications"
                   element={

@@ -49,10 +49,12 @@ export const STEPS: readonly StepCopy[] = [
   },
 ];
 
-/** Where "invite your team" goes. There is no members page in this console
- *  yet; sign-in settings is where accounts are provisioned (OIDC) and the
- *  user list lives. Change to "/members" when that route exists. */
+/** Where the people and their roles are listed (Settings › Members). */
 export const TEAM_PATH = "/members";
+
+/** Where accounts are provisioned: the identity provider, allowed domains
+ *  and the default role (Settings › Sign-in & SSO). */
+export const SIGN_IN_PATH = "/settings/sign-in";
 
 /** sessionStorage key: the welcome page was offered once this session. */
 export const WELCOME_OFFERED_KEY = "dlp.welcome.offered";

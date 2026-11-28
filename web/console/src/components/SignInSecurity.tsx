@@ -22,7 +22,6 @@ import { useAsync } from "../lib/useAsync";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Card } from "@/components/ui/card";
 import {
   ConfirmButton,
   EmptyState,
@@ -65,11 +64,12 @@ export function SignInSecurityCard({
     onUnauthenticated,
   });
   return (
-    <Card className="card" style={{ marginTop: 16 }}>
-      <h2 className="card-title">
-        <KeyRound size={16} strokeWidth={2} />
+    <section aria-label="Sign-in security">
+      <h2 className="mb-2.5 flex items-center gap-1.5 text-[13px] font-semibold text-foreground-secondary">
+        <KeyRound size={14} strokeWidth={2} aria-hidden="true" />
         Sign-in security
       </h2>
+      <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-5 shadow-sm [&_.identity-subhead]:mt-3 [&_.identity-subhead]:mb-0 [&_.identity-subhead]:text-sm">
       {settings.error && !settings.data ? (
         <LoadError message={settings.error} onRetry={settings.reload} />
       ) : !settings.data ? (
@@ -79,7 +79,8 @@ export function SignInSecurityCard({
       )}
       <RecoveryCode onUnauthenticated={onUnauthenticated} isOwner={isOwner} />
       <MfaCoverage onUnauthenticated={onUnauthenticated} />
-    </Card>
+      </div>
+    </section>
   );
 }
 

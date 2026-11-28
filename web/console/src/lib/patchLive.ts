@@ -414,6 +414,24 @@ export function filterUpdates(
   });
 }
 
+/**
+ * The Needed list's search, over the rows already loaded: a package's
+ * title, KB, vendor, id or any of its CVEs, case-insensitive. Blank keeps
+ * every row.
+ */
+export function searchUpdates(
+  rows: readonly PatchUpdate[],
+  query: string,
+): PatchUpdate[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...rows];
+  return rows.filter((r) =>
+    [r.title, r.kb, r.vendor, r.package_id, ...r.cves].some((v) =>
+      (v ?? "").toLowerCase().includes(q),
+    ),
+  );
+}
+
 /** How many rows each status has, for the filter's counts. */
 export function statusCounts(
   rows: readonly PatchUpdate[],

@@ -11,10 +11,11 @@ import {
   type RuleInput,
 } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
-import { EmptyState, Notice } from "../../components/ui";
+import { ConfirmButton, EmptyState, Notice } from "../../components/ui";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { CARD, CardHead, PanelHead } from "./shared";
 
 /**
  * Automation, on the Patches page (owners and admins): auto-approve rules,
@@ -22,16 +23,16 @@ import { buttonVariants } from "@/components/ui/button";
  */
 export function AutomationPanel({ onChanged }: { onChanged: () => void }) {
   return (
-    <section aria-label="Automation" id="automation">
-      <div className="page-head" style={{ marginTop: 8, marginBottom: 8 }}>
-        <div>
-          <h2 className="card-title">Automation</h2>
-          <p>
-            Standing approvals, how machines restart after an update, and the
-            known-exploited list that ranks patches first.
-          </p>
-        </div>
-      </div>
+    <section
+      aria-label="Automation"
+      id="automation"
+      className="flex min-w-0 flex-col gap-4"
+    >
+      <PanelHead
+        className="mb-0"
+        title="Automation"
+        description="Standing approvals, how machines restart after an update, and the known-exploited list that ranks patches first."
+      />
       <RulesCard onChanged={onChanged} />
       <RebootCard />
       <KEVCard onChanged={onChanged} />
@@ -75,14 +76,11 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
   };
 
   return (
-    <div className="card">
-      <h3 className="card-title">Auto-approve rules</h3>
-      <p className="tile-note" style={{ marginTop: -6 }}>
-        A rule approves a matching patch as one approver once it has waited the
-        delay, and deploys it through the fleet rings up to the ring you choose;
-        beyond it a person widens the deployment. A severity that needs two
-        approvers still needs a person for the second.
-      </p>
+    <div className={CARD}>
+      <CardHead
+        title="Auto-approve rules"
+        description="A rule approves a matching patch as one approver once it has waited the delay, and deploys it through the fleet rings up to the ring you choose; beyond it a person widens the deployment. A severity that needs two approvers still needs a person for the second."
+      />
       {error ? <Notice>{error}</Notice> : null}
       {rules.data && rules.data.length === 0 && !draft ? (
         <EmptyState>No rules: every patch waits for a person.</EmptyState>
@@ -90,10 +88,9 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
       {(rules.data ?? []).map((r) => (
         <div
           key={r.id}
-          className="filters"
-          style={{ alignItems: "center", marginBottom: 8 }}
+          className="flex items-center gap-3 border-t border-border py-2.5 first:border-t-0"
         >
-          <label className="checkbox" style={{ flex: 1 }}>
+          <label className="checkbox !mb-0" style={{ flex: 1 }}>
             <input
               type="checkbox"
               checked={r.enabled}
@@ -109,7 +106,7 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
             />
             <span>
               <strong>{r.name}</strong>: {ruleSummary(r)}
-              <span className="muted">
+              <span className="text-muted-foreground">
                 {" "}
                 · {r.speed}
                 {r.last_run_at
@@ -118,14 +115,15 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
               </span>
             </span>
           </label>
-          <button
-            type="button"
-            className={buttonVariants({ variant: "destructive", size: "sm" })}
+          {/* Deleting a rule can't be undone: the first click arms the
+              button and names the rule, the second deletes it. */}
+          <ConfirmButton
+            className={buttonVariants({ variant: "outline", size: "sm", intent: "danger" })}
             disabled={busy}
-            onClick={() => void run(() => patchLiveApi.deleteRule(r.id))}
-          >
-            Delete
-          </button>
+            label="Delete"
+            armedLabel={`Confirm delete “${r.name}”`}
+            onConfirm={() => void run(() => patchLiveApi.deleteRule(r.id))}
+          />
         </div>
       ))}
       {draft ? (
@@ -246,32 +244,31 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
               </SelectContent>
             </Select>
           </div>
-          <p className="tile-note">Reads: {ruleSummary(draft)}.</p>
-          <div className="chips">
-            <button
-              type="submit"
-              className={buttonVariants({ variant: "default" })}
-              disabled={busy || !draft.name.trim()}
-            >
+          <p className="mt-0 mb-3 text-[13px] text-foreground-secondary">
+            Reads: {ruleSummary(draft)}.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={busy || !draft.name.trim()}>
               Save rule
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className={buttonVariants({ variant: "outline" })}
+              intent="neutral"
               onClick={() => setDraft(undefined)}
             >
               Cancel
-            </button>
+            </Button>
           </div>
         </form>
       ) : (
-        <button
+        <Button
           type="button"
-          className={buttonVariants({ variant: "outline" })}
+          intent="approve"
+          className="mt-2"
           onClick={() => setDraft({ ...EMPTY_RULE })}
         >
           Add a rule
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -292,8 +289,7 @@ function RebootCard() {
 
   return (
     <form
-      className="card"
-      style={{ marginTop: 16 }}
+      className={CARD}
       onSubmit={(e) => {
         e.preventDefault();
         setBusy(true);
@@ -311,8 +307,10 @@ function RebootCard() {
           .finally(() => setBusy(false));
       }}
     >
-      <h3 className="card-title">Restarts after an update</h3>
-      <p className="tile-note" style={{ marginTop: -6 }}>
+      <h3 className="m-0 text-[15px] font-semibold tracking-tight">
+        Restarts after an update
+      </h3>
+      <p className="mt-0.5 mb-3 text-[13px] text-foreground-secondary">
         {r.configured
           ? `Every device follows this${r.updated_by ? `, set by ${r.updated_by}` : ""}${r.updated_at ? ` ${relativeTime(r.updated_at)}` : ""}.`
           : "Not set: each deployment's own reboot rule applies. Save to make devices follow this policy."}{" "}
@@ -434,9 +432,9 @@ function RebootCard() {
           </div>
         </>
       ) : null}
-      <button type="submit" className={buttonVariants({ variant: "default" })} disabled={busy}>
+      <Button type="submit" disabled={busy}>
         {busy ? "Saving…" : "Save restart policy"}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -454,8 +452,7 @@ function KEVCard({ onChanged }: { onChanged: () => void }) {
 
   return (
     <form
-      className="card"
-      style={{ marginTop: 16 }}
+      className={CARD}
       onSubmit={(e) => {
         e.preventDefault();
         if (!file) return;
@@ -477,8 +474,10 @@ function KEVCard({ onChanged }: { onChanged: () => void }) {
           .finally(() => setBusy(false));
       }}
     >
-      <h3 className="card-title">Known exploited vulnerabilities (CISA KEV)</h3>
-      <p className="tile-note" style={{ marginTop: -6 }}>
+      <h3 className="m-0 text-[15px] font-semibold tracking-tight">
+        Known exploited vulnerabilities (CISA KEV)
+      </h3>
+      <p className="mt-0.5 mb-3 text-[13px] text-foreground-secondary">
         {imp
           ? `${imp.entries} CVEs from catalogue ${imp.catalog_version || "unversioned"}, imported by ${imp.imported_by} `
           : "No list imported yet. "}
@@ -494,16 +493,17 @@ function KEVCard({ onChanged }: { onChanged: () => void }) {
       </p>
       {error ? <Notice>{error}</Notice> : null}
       {notice ? <Notice tone="success">{notice}</Notice> : null}
-      <div className="filters">
+      <div className="flex flex-wrap items-center gap-2">
         <Input
           type="file"
+          className="max-w-sm"
           accept="application/json,.json"
           aria-label="KEV JSON file"
           onChange={(e) => setFile(e.target.files?.[0])}
         />
-        <button type="submit" className={buttonVariants({ variant: "outline" })} disabled={busy || !file}>
+        <Button type="submit" intent="approve" disabled={busy || !file}>
           {busy ? "Importing…" : "Import"}
-        </button>
+        </Button>
       </div>
     </form>
   );
