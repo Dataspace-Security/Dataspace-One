@@ -1,0 +1,220 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+// Every api call stays pending unless a test answers it; calls are recorded.
+const answers: Record<string, unknown> = {};
+const calls: { name: string; args: unknown[] }[] = [];
+vi.mock("../lib/api", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  const api = new Proxy(
+    {},
+    {
+      get:
+        (_t, name: string) =>
+        (...args: unknown[]) => {
+          calls.push({ name, args });
+          return name in answers
+            ? Promise.resolve(answers[name])
+            : new Promise(() => {});
+        },
+    },
+  );
+  return { ...actual, api, request: () => new Promise(() => {}) };
+});
+
+import { Devices } from "./Devices";
+import { PlanContext } from "../components/PlanNotice";
+
+function device(over: Record<string, unknown>) {
+  return {
+    ID: "d1",
+    TenantID: "t",
+    MachineID: "m1",
+    Hostname: "ACME-BLR-002",
+    OS: "windows",
+    OSVersion: "10.0.22631",
+    AgentVersion: "1.4.0",
+    Mode: "monitor",
+    BundleVersion: 3,
+    RolloutRing: 2,
+    RingPinned: false,
+    EnrolledAt: "2026-11-01T00:00:00Z",
+    LastSeenAt: new Date().toISOString(),
+    ExtensionOK: true,
+    ShimHealthy: false,
+    ContentVersion: 0,
+    ContentRejected: false,
+    SpoolDepth: 0,
+    SpoolBytes: 0,
+    EventsDropped: 0,
+    InsecureTransport: false,
+    UserMode: false,
+    ...over,
+  };
+}
+
+const old = new Date(Date.now() - 5 * 86_400_000).toISOString();
+
+beforeEach(() => {
+  for (const k of Object.keys(answers)) delete answers[k];
+  calls.length = 0;
+  answers.devices = [
+    device({ ID: "d1", Hostname: "bravo", DeviceGroupID: "g1" }),
+    device({ ID: "d2", Hostname: "alpha", OS: "linux", LastSeenAt: old }),
+    device({ ID: "d3", Hostname: "charlie", OS: "darwin" }),
+  ];
+  answers.quarantinedDevices = [];
+  answers.deviceGroups = [{ ID: "g1", Name: "Branch", TenantID: "t", CreatedAt: "" }];
+  answers.pinDeviceRing = {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderPage(role = "admin", patcher = false) {
+  return render(
+    <PlanContext.Provider
+      value={{
+        account: (patcher
+          ? { products: { patcher: { core: true } } }
+          : undefined) as never,
+        isOwner: role === "owner",
+      }}
+    >
+      <MemoryRouter initialEntries={["/devices"]}>
+        <Devices
+          session={{ user_id: "u", tenant_id: "t", email: "a@acme.in", role } as never}
+          onUnauthenticated={() => {}}
+        />
+      </MemoryRouter>
+    </PlanContext.Provider>,
+  );
+}
+
+const hostOrder = () =>
+  screen
+    .getAllByTitle("Open this device's details")
+    .map((b) => b.textContent);
+
+describe("Devices: sorting, facets, selection and Patches", () => {
+  it("sorts by Device and by Last seen from the headers", async () => {
+    renderPage();
+    await screen.findByRole("button", { name: "bravo" });
+    expect(hostOrder()).toEqual(["bravo", "alpha", "charlie"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Device/ }));
+    expect(hostOrder()).toEqual(["alpha", "bravo", "charlie"]);
+    expect(
+      screen.getByRole("columnheader", { name: /Device/ }).getAttribute("aria-sort"),
+    ).toBe("ascending");
+    fireEvent.click(screen.getByRole("button", { name: /^Last seen/ }));
+    // Most recent first; alpha was seen 5 days ago.
+    expect(hostOrder().at(-1)).toBe("alpha");
+  });
+
+  it("filters by the OS and Group facets", async () => {
+    renderPage();
+    await screen.findByRole("button", { name: "bravo" });
+    fireEvent.pointerDown(screen.getByRole("button", { name: /^OS/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: /Linux/ }));
+    expect(hostOrder()).toEqual(["alpha"]);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(await screen.findByRole("button", { name: /Reset/ }));
+    expect(hostOrder()).toHaveLength(3);
+    fireEvent.pointerDown(screen.getByRole("button", { name: /^Group/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: /Branch/ }));
+    expect(hostOrder()).toEqual(["bravo"]);
+  });
+
+  it("pins the selected devices to the pilot ring only after a confirmation", async () => {
+    renderPage();
+    await screen.findByRole("button", { name: "bravo" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select bravo" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select alpha" }));
+    expect(screen.getByText(/2 of 3 row\(s\) selected/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Make pilot machines/ }));
+    expect(calls.some((c) => c.name === "pinDeviceRing")).toBe(false);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/Make 2 devices pilot machines\?/)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Make pilot machines" }));
+    });
+    const pins = calls.filter((c) => c.name === "pinDeviceRing").map((c) => c.args[0]);
+    expect(pins.sort()).toEqual(["d1", "d2"]);
+    expect(
+      await screen.findByText(/2 devices added to the pilot ring/),
+    ).toBeTruthy();
+  });
+
+  it("offers no selection to a role that cannot pin", async () => {
+    renderPage("analyst");
+    await screen.findByRole("button", { name: "bravo" });
+    expect(screen.queryByRole("checkbox", { name: "Select bravo" })).toBeNull();
+  });
+
+  it("fills the Patches column from the needed list", async () => {
+    answers.compliance = undefined;
+    answers.patchNeeded = {
+      needed: [
+        {
+          endpoint_id: "d1",
+          hostname: "bravo",
+          inventory_at: "2026-11-27T00:00:00Z",
+          packages: [{ package_id: "p1", title: "KB1" }, { package_id: "p2", title: "KB2" }],
+        },
+        { endpoint_id: "d2", hostname: "alpha", inventory_at: "", packages: [{ package_id: "p1", title: "KB1" }] },
+      ],
+      approved_packages: [],
+      total_endpoints: 3,
+      total_needed: 2,
+      total_approved: 2,
+      inventory_unreported: 1,
+    };
+    renderPage("admin", true);
+    const bravo = (await screen.findByRole("button", { name: "bravo" })).closest("tr")!;
+    expect(await within(bravo).findByText("2 missing")).toBeTruthy();
+    const alpha = screen.getByRole("button", { name: "alpha" }).closest("tr")!;
+    expect(within(alpha).getByText("Unconfirmed")).toBeTruthy();
+    const charlie = screen.getByRole("button", { name: "charlie" }).closest("tr")!;
+    expect(within(charlie).getByText("Up to date")).toBeTruthy();
+  });
+
+  it("says No catalogue yet when no patch is approved", async () => {
+    answers.patchNeeded = {
+      needed: [],
+      approved_packages: [],
+      total_endpoints: 3,
+      total_needed: 0,
+      total_approved: 0,
+      inventory_unreported: 0,
+    };
+    renderPage("admin", true);
+    const bravo = (await screen.findByRole("button", { name: "bravo" })).closest("tr")!;
+    expect(await within(bravo).findByText("No catalogue yet")).toBeTruthy();
+  });
+});

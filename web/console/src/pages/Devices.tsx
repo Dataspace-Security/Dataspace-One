@@ -7,20 +7,30 @@ import {
 } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   CalendarClock,
-  Clock3,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  CircleCheck,
+  ClockFading,
   Copy,
   Download,
   Eye,
   Lock,
-  PackageCheck,
-  PlugZap,
+  MoreHorizontal,
+  Package,
+  Pin,
+  PinOff,
   Plus,
   PlusCircle,
   RefreshCw,
   Search,
-  ShieldCheck,
   SlidersHorizontal,
+  Unplug,
   X,
 } from "lucide-react";
 import {
@@ -73,7 +83,11 @@ import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
 import { NOT_SEEN_DAYS, fleetFigures, type FleetFigures } from "../lib/home";
-import { patchLiveApi, type PatchCompliance } from "../lib/patchLive";
+import {
+  complianceKpi,
+  patchLiveApi,
+  type PatchCompliance,
+} from "../lib/patchLive";
 import { cn } from "../lib/utils";
 import { NoticeCard } from "@/components/ui/notice-card";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -81,6 +95,44 @@ import { OsMark } from "../components/OsMark";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { osDisplay } from "../lib/agentInstall";
 import { csvCell } from "../lib/csv";
+import {
+  NO_GROUP,
+  OS_LABELS,
+  STATUS_LABELS,
+  isOnline,
+  lastSeenWords,
+  osFamily,
+  pageCount,
+  pageSlice,
+  patchCell,
+  sortDevices,
+  statusKey,
+  type OsFamily,
+  type PatchCell,
+  type SortDir,
+  type SortKey,
+  type StatusKey,
+} from "../lib/devicesTable";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 // The columns that go first when the table's card is too narrow for all of
 // them, so the rest fit without scrolling sideways; the drawer still has
@@ -143,6 +195,15 @@ export function Devices({
     [holdsPatcher],
     { refreshMs: 30_000, onUnauthenticated },
   );
+  // The Patches column: each device's missing approved patches, the list
+  // the Patches page's Needed tab reads (only where the plan holds Patcher).
+  const needed = useAsync(
+    () => (holdsPatcher ? api.patchNeeded() : Promise.resolve(undefined)),
+    [holdsPatcher],
+    { refreshMs: 60_000, onUnauthenticated },
+  );
+  // The Group facet's names; membership is the device's DeviceGroupID.
+  const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
   const [error, setError] = useState<string | undefined>();
   const [note, setNote] = useState<string | undefined>();
   const [pinning, setPinning] = useState<string | undefined>();
@@ -164,6 +225,18 @@ export function Devices({
   const [attentionOnly, setAttentionOnly] = useState(false);
   const [gapsOnly, setGapsOnly] = useState(false);
   const [uninstalledOnly, setUninstalledOnly] = useState(false);
+  // The mock's facets: Status, OS and Group (Protection is Coverage gaps).
+  const [statusF, setStatusF] = useState<StatusKey[]>([]);
+  const [osF, setOsF] = useState<OsFamily[]>([]);
+  const [groupF, setGroupF] = useState<string[]>([]);
+  const [sort, setSort] = useState<{ key: SortKey; dir: SortDir } | undefined>();
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(10);
+  // Rows ticked for the bulk pilot pin / unpin (owners and admins).
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulk, setBulk] = useState<"pin" | "unpin" | undefined>();
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const phone = useMediaQuery("(max-width: 639.98px)");
 
   // ?q= pre-fills the filter -- how the command palette lands on one
   // hostname. An effect, not initial state: the page does not remount for a
@@ -446,14 +519,64 @@ export function Devices({
       (!activeOnly || !d.RetiredAt) &&
       (!attentionOnly || needsAttention(d)) &&
       (!gapsOnly || gapped.has(d.ID)) &&
-      (!uninstalledOnly || isUninstalled(d)),
+      (!uninstalledOnly || isUninstalled(d)) &&
+      (statusF.length === 0 ||
+        statusF.includes(statusKey(d, quarantinedIds.has(d.ID)))) &&
+      (osF.length === 0 || osF.includes(osFamily(d.OS))) &&
+      (groupF.length === 0 || groupF.includes(d.DeviceGroupID || NO_GROUP)),
   );
   const anyFilter =
     needle.length > 0 ||
     activeOnly ||
     attentionOnly ||
     gapsOnly ||
-    uninstalledOnly;
+    uninstalledOnly ||
+    statusF.length > 0 ||
+    osF.length > 0 ||
+    groupF.length > 0;
+  const sorted = sortDevices(rows, sort?.key, sort?.dir ?? "asc", {
+    quarantined: quarantinedIds,
+    needed: needed.data ?? undefined,
+  });
+  const pages = pageCount(sorted.length, pageSize);
+  const pageNow = Math.min(page, pages - 1);
+  const shown = pageSlice(sorted, pageNow, pageSize);
+  const patchOf = (d: Device): PatchCell | undefined =>
+    holdsPatcher ? patchCell(d, needed.data ?? undefined) : undefined;
+  // Facet values with their counts over the whole fleet.
+  const statusCounts: Partial<Record<StatusKey, number>> = {};
+  const osCounts: Partial<Record<OsFamily, number>> = {};
+  const groupCounts: Record<string, number> = {};
+  for (const d of all) {
+    const k = statusKey(d, quarantinedIds.has(d.ID));
+    statusCounts[k] = (statusCounts[k] ?? 0) + 1;
+    const o = osFamily(d.OS);
+    osCounts[o] = (osCounts[o] ?? 0) + 1;
+    const g = d.DeviceGroupID || NO_GROUP;
+    groupCounts[g] = (groupCounts[g] ?? 0) + 1;
+  }
+  const groupNames: Record<string, string> = { [NO_GROUP]: "No group" };
+  for (const g of groups.data ?? []) groupNames[g.ID] = g.Name;
+  // Owners and admins pin: the same gate the row menu's pilot item has.
+  const canPin = session.role === "owner" || session.role === "admin";
+  const pickable = (d: Device) => canPin && !d.RetiredAt;
+  const pickedRows = all.filter((d) => picked.has(d.ID) && pickable(d));
+  const shownPickable = shown.filter(pickable);
+  const allShownPicked =
+    shownPickable.length > 0 && shownPickable.every((d) => picked.has(d.ID));
+  const someShownPicked = shownPickable.some((d) => picked.has(d.ID));
+  const toggleSort = (key: SortKey) => {
+    setSort((cur) =>
+      !cur || cur.key !== key
+        ? { key, dir: key === "device" ? "asc" : "desc" }
+        : cur.dir === (key === "device" ? "asc" : "desc")
+          ? { key, dir: key === "device" ? "desc" : "asc" }
+          : undefined,
+    );
+    setPage(0);
+  };
+  const toggleIn = <T,>(list: T[], v: T): T[] =>
+    list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
 
   // Nominating a machine for the pilot ring is the one place a human overrides
   // the hash. Everything else about a ring is derived, so this is deliberately
@@ -484,6 +607,45 @@ export function Devices({
     }
   };
 
+  // The bulk pin / unpin: the row menu's own calls, one device at a time,
+  // after a confirmation naming how many. Devices already where the action
+  // would put them are skipped, so the count is what changes.
+  const bulkTargets = (kind: "pin" | "unpin") =>
+    pickedRows.filter((d) =>
+      kind === "pin" ? d.RolloutRing !== RING_INTERNAL : d.RolloutRing === RING_INTERNAL,
+    );
+  const runBulk = async (kind: "pin" | "unpin") => {
+    const targets = bulkTargets(kind);
+    setBulkBusy(true);
+    setError(undefined);
+    setNote(undefined);
+    let done = 0;
+    const failed: string[] = [];
+    for (const d of targets) {
+      try {
+        if (kind === "pin") await api.pinDeviceRing(d.ID, RING_INTERNAL);
+        else await api.unpinDeviceRing(d.ID);
+        done++;
+      } catch (err) {
+        failed.push(
+          `${d.Hostname}: ${err instanceof Error ? err.message : "failed"}`,
+        );
+      }
+    }
+    setBulkBusy(false);
+    setBulk(undefined);
+    setPicked(new Set());
+    devices.reload();
+    quarantined.reload();
+    if (done > 0)
+      setNote(
+        kind === "pin"
+          ? `${done} device${done === 1 ? "" : "s"} added to the pilot ring: they receive new bundles first.`
+          : `${done} device${done === 1 ? "" : "s"} back on their derived ring.`,
+      );
+    if (failed.length) setError(`Could not change the ring for ${failed.join("; ")}`);
+  };
+
   // One place that turns a menu item into a call, so the menu itself knows
   // nothing about devices beyond what to list (see lib/deviceActions.ts).
   const act = (device: Device, id: DeviceActionId) => {
@@ -511,6 +673,14 @@ export function Devices({
         break;
     }
   };
+
+  // Every filtered row, in the order the table shows them.
+  const exportCsv = () =>
+    downloadDevicesCsv(sorted, {
+      quarantined: quarantinedIds,
+      gaps: gapsById,
+      coverageLoaded: coverage.data !== undefined,
+    });
 
   return (
     <>
@@ -547,23 +717,42 @@ export function Devices({
         }
         actions={
           <div className="flex gap-2">
-            <Hint text="Downloads the rows shown below as a CSV file, with the filters applied.">
-              <button
-                type="button"
-                className={buttonVariants({ intent: "export" })}
-                disabled={rows.length === 0}
-                onClick={() =>
-                  downloadDevicesCsv(rows, {
-                    quarantined: quarantinedIds,
-                    gaps: gapsById,
-                    coverageLoaded: coverage.data !== undefined,
-                  })
-                }
-              >
-                <Download aria-hidden="true" />
-                Export
-              </button>
-            </Hint>
+            {phone ? (
+              // RESPONSIVE §2: below 640 the secondary action folds into ⋯.
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className={buttonVariants({ intent: "neutral", size: "icon" })}
+                    aria-label="More page actions"
+                  >
+                    <MoreHorizontal aria-hidden="true" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" collisionPadding={8}>
+                  <DropdownMenuItem
+                    disabled={rows.length === 0}
+                    title="Downloads the rows shown below as a CSV file, with the filters applied."
+                    onSelect={() => exportCsv()}
+                  >
+                    <Download aria-hidden="true" />
+                    Export
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <Hint text="Downloads the rows shown below as a CSV file, with the filters applied.">
+                <button
+                  type="button"
+                  className={buttonVariants({ intent: "export" })}
+                  disabled={rows.length === 0}
+                  onClick={exportCsv}
+                >
+                  <Download aria-hidden="true" />
+                  Export
+                </button>
+              </Hint>
+            )}
             <Link
               className={buttonVariants({ variant: "default" })}
               to="/devices/add"
@@ -668,7 +857,10 @@ export function Devices({
             className="h-[34px] rounded-lg border-input bg-card pl-8 text-[13px] shadow-none"
             type="search"
             value={query_}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(0);
+            }}
             placeholder="Filter devices…"
             aria-label="Filter devices by hostname or OS"
           />
@@ -704,6 +896,42 @@ export function Devices({
             Uninstalled ({uninstalledCount})
           </Facet>
         ) : null}
+        <PickFacet
+          label="Status"
+          hint="Shows only devices in the chosen states, as the Status column reads them."
+          counts={statusCounts}
+          labels={STATUS_LABELS}
+          applied={statusF}
+          onToggle={(v) => {
+            setStatusF((l) => toggleIn(l, v));
+            setPage(0);
+          }}
+          onClear={() => setStatusF([])}
+        />
+        <PickFacet
+          label="OS"
+          hint="Shows only devices running the chosen operating systems."
+          counts={osCounts}
+          labels={OS_LABELS}
+          applied={osF}
+          onToggle={(v) => {
+            setOsF((l) => toggleIn(l, v));
+            setPage(0);
+          }}
+          onClear={() => setOsF([])}
+        />
+        <PickFacet
+          label="Group"
+          hint="Shows only devices in the chosen device groups, the group each one's enrolment token put it in."
+          counts={groupCounts}
+          labels={groupNames}
+          applied={groupF}
+          onToggle={(v) => {
+            setGroupF((l) => toggleIn(l, v));
+            setPage(0);
+          }}
+          onClear={() => setGroupF([])}
+        />
         {anyFilter ? (
           <button
             type="button"
@@ -714,6 +942,10 @@ export function Devices({
               setAttentionOnly(false);
               setGapsOnly(false);
               setUninstalledOnly(false);
+              setStatusF([]);
+              setOsF([]);
+              setGroupF([]);
+              setPage(0);
             }}
           >
             Reset
@@ -735,7 +967,7 @@ export function Devices({
               Refresh
             </button>
           </Hint>
-          <Hint text="Shows every column: web channel, detection, delivery, agent version, bundle and enrolment date.">
+          <Hint text="Shows every column: web channel, detection, delivery, agent version, bundle and enrolment date; the table then scrolls sideways where it is too wide.">
             <button
               type="button"
               aria-pressed={allCols}
@@ -754,7 +986,51 @@ export function Devices({
       </div>
 
       <div>
-        <div className="table-wrap @container overflow-x-auto !rounded-xl !border-border bg-card">
+        {canPin && pickedRows.length > 0 ? (
+          <div
+            className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/[0.06] px-3 py-2 text-[13px]"
+            role="group"
+            aria-label="Bulk actions"
+          >
+            <span className="font-medium text-foreground">
+              {pickedRows.length} selected
+            </span>
+            <Hint text="Pins the selected devices to the pilot ring, so they get each new policy bundle first; the pin survives a reinstall.">
+              <button
+                type="button"
+                className={buttonVariants({ intent: "configure", size: "sm" })}
+                disabled={bulkBusy || bulkTargets("pin").length === 0}
+                onClick={() => setBulk("pin")}
+              >
+                <Pin aria-hidden="true" />
+                Make pilot machines
+              </button>
+            </Hint>
+            <Hint text="Takes the selected devices out of the pilot ring and back to the ring worked out from each device id.">
+              <button
+                type="button"
+                className={buttonVariants({ intent: "undo", size: "sm" })}
+                disabled={bulkBusy || bulkTargets("unpin").length === 0}
+                onClick={() => setBulk("unpin")}
+              >
+                <PinOff aria-hidden="true" />
+                Remove from pilot
+              </button>
+            </Hint>
+            <button
+              type="button"
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+              onClick={() => setPicked(new Set())}
+            >
+              Clear selection
+            </button>
+          </div>
+        ) : null}
+        <div
+          className={cn(
+            "table-wrap @container overflow-x-auto !rounded-xl !border-border bg-card shadow-sm",
+          )}
+        >
           {all.length === 0 ? (
             <EmptyState>
               No devices yet. <Link to="/devices/add">Add devices</Link>: run
@@ -769,36 +1045,76 @@ export function Devices({
             </EmptyState>
           ) : (
             <table
-              className="table-cards min-[900px]:[&_td]:h-[54px] [&_td]:px-3 [&_td]:py-1.5 [&_th]:h-[42px] [&_th]:bg-head [&_th]:px-3 [&_th]:font-sans [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted-foreground [&_td:first-child]:pl-4 [&_th:first-child]:pl-4 [&_td:last-child_button]:border-transparent [&_td:last-child_button]:bg-transparent [&_td:last-child_button]:shadow-none"
+              className="table-cards min-[900px]:[&_td]:h-[54px] [&_td]:px-3 [&_td]:py-1.5 [&_th]:h-[42px] [&_th]:bg-head [&_th]:px-3 [&_th]:font-sans [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted-foreground [&_td:first-child]:pl-4 [&_th:first-child]:pl-4 [&_td:last-child_button]:border-transparent [&_td:last-child_button]:bg-transparent [&_td:last-child_button]:shadow-none [&_tr[aria-selected=true]]:bg-primary/[0.07] [&_tr[data-picked=true]]:bg-primary/[0.07]"
               data-compact={allCols ? "false" : "true"}
             >
               <thead>
                 <tr>
-                  <th>Device</th>
+                  {canPin ? (
+                    <th className="w-11">
+                      <Checkbox
+                        aria-label="Select every device on this page"
+                        checked={
+                          allShownPicked
+                            ? true
+                            : someShownPicked
+                              ? "indeterminate"
+                              : false
+                        }
+                        disabled={shownPickable.length === 0}
+                        onCheckedChange={() =>
+                          setPicked((cur) => {
+                            const next = new Set(cur);
+                            for (const d of shownPickable) {
+                              if (allShownPicked) next.delete(d.ID);
+                              else next.add(d.ID);
+                            }
+                            return next;
+                          })
+                        }
+                      />
+                    </th>
+                  ) : null}
+                  <SortTh label="Device" k="device" sort={sort} onSort={toggleSort} />
                   <th className={WIDE_ONLY}>
                     <HeaderHint text={COLUMN_HINTS.person}>Person</HeaderHint>
                   </th>
-                  <th>
-                    <HeaderHint text={COLUMN_HINTS.status}>Status</HeaderHint>
-                  </th>
+                  <SortTh
+                    label="Status"
+                    k="status"
+                    sort={sort}
+                    onSort={toggleSort}
+                    hint={COLUMN_HINTS.status}
+                  />
                   <th>
                     <HeaderHint text={COLUMN_HINTS.mode}>Mode</HeaderHint>
                   </th>
                   <th>
                     <HeaderHint text={COLUMN_HINTS.coverage}>Coverage</HeaderHint>
                   </th>
-                  <th className={WIDE_ONLY}>
-                    <HeaderHint text={COLUMN_HINTS.patches}>Patches</HeaderHint>
-                  </th>
+                  {holdsPatcher ? (
+                    <SortTh
+                      label="Patches"
+                      k="patches"
+                      sort={sort}
+                      onSort={toggleSort}
+                      hint={COLUMN_HINTS.patches}
+                      className={WIDE_ONLY}
+                    />
+                  ) : (
+                    <th className={WIDE_ONLY}>
+                      <HeaderHint text={COLUMN_HINTS.patchesOff}>Patches</HeaderHint>
+                    </th>
+                  )}
                   <th className={WIDE_ONLY}>
                     <HeaderHint text={COLUMN_HINTS.ring}>Ring</HeaderHint>
                   </th>
-                  <th>Last seen</th>
+                  <SortTh label="Last seen" k="last_seen" sort={sort} onSort={toggleSort} />
                   {/* View: the rest of what the agent reports, trailing. */}
                   <th className="col-opt">
                     <HeaderHint text={COLUMN_HINTS.web}>Web channel</HeaderHint>
                   </th>
-                  <th className={cn("col-opt", WIDE_ONLY)}>
+                  <th className={cn("col-opt", !allCols && WIDE_ONLY)}>
                     <HeaderHint text={COLUMN_HINTS.detection}>Detection</HeaderHint>
                   </th>
                   <th className="col-opt">
@@ -808,20 +1124,25 @@ export function Devices({
                   <th className="num col-opt">
                     <HeaderHint text={COLUMN_HINTS.bundle}>Bundle</HeaderHint>
                   </th>
-                  <th className={cn("col-opt", ENROLLED_COL)}>Enrolled</th>
+                  <th className={cn("col-opt", !allCols && ENROLLED_COL)}>Enrolled</th>
                   <th className="w-12">
                     <span className="sr-only">Actions</span>
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((device) => (
+                {shown.map((device) => (
                   <Fragment key={device.ID}>
                     <tr
                       data-retired={!!device.RetiredAt}
                       data-uninstalled={isUninstalled(device)}
+                      data-picked={picked.has(device.ID)}
                       aria-selected={selectedId === device.ID}
-                      className={cardRows ? "cursor-pointer" : undefined}
+                      className={
+                        cardRows
+                          ? "cursor-pointer !grid-cols-[minmax(0,1fr)_auto] items-start"
+                          : undefined
+                      }
                       onClick={
                         cardRows
                           ? (e) => {
@@ -829,7 +1150,7 @@ export function Devices({
                               const t = e.target as HTMLElement;
                               if (
                                 t.closest(
-                                  "button, a, input, select, textarea, label, [role=menu], [role=menuitem], [role=dialog]",
+                                  "button, a, input, select, textarea, label, [role=menu], [role=menuitem], [role=dialog], [role=checkbox]",
                                 )
                               )
                                 return;
@@ -838,6 +1159,63 @@ export function Devices({
                           : undefined
                       }
                     >
+                      {cardRows ? (
+                        // RESPONSIVE §4: name and status, then meta, then chips;
+                        // the drawer opened by a tap has every field.
+                        <>
+                        <td>
+                          <PhoneCard
+                            device={device}
+                            quarantined={quarantinedIds.has(device.ID)}
+                            coverageLoaded={coverage.data !== undefined}
+                            gaps={gapsById.get(device.ID)}
+                            patch={patchOf(device)}
+                            pick={
+                              pickable(device) ? (
+                                <Checkbox
+                                  aria-label={`Select ${device.Hostname}`}
+                                  checked={picked.has(device.ID)}
+                                  onCheckedChange={() =>
+                                    setPicked((cur) => {
+                                      const next = new Set(cur);
+                                      if (next.has(device.ID)) next.delete(device.ID);
+                                      else next.add(device.ID);
+                                      return next;
+                                    })
+                                  }
+                                />
+                              ) : null
+                            }
+                            onOpen={() => setSelectedId(device.ID)}
+                          />
+                        </td>
+                        <RowMenu
+                          subject={device.Hostname}
+                          items={deviceActions(device, session.role)}
+                          busy={busy === device.ID || pinning === device.ID}
+                          onAction={(id) => act(device, id)}
+                        />
+                        </>
+                      ) : (
+                        <>
+                      {canPin ? (
+                        <td className="w-11">
+                          {pickable(device) ? (
+                            <Checkbox
+                              aria-label={`Select ${device.Hostname}`}
+                              checked={picked.has(device.ID)}
+                              onCheckedChange={() =>
+                                setPicked((cur) => {
+                                  const next = new Set(cur);
+                                  if (next.has(device.ID)) next.delete(device.ID);
+                                  else next.add(device.ID);
+                                  return next;
+                                })
+                              }
+                            />
+                          ) : null}
+                        </td>
+                      ) : null}
                       <td data-label="Device" data-wide>
                         <div className="flex items-center gap-2.5">
                           <OsGlyph device={device} />
@@ -889,10 +1267,8 @@ export function Devices({
                           gaps={gapsById.get(device.ID)}
                         />
                       </td>
-                      <td data-label="Patches" className={cn("muted", WIDE_ONLY)}>
-                        <span title="Each device's missing patches are on its own page, under Patches.">
-                          —
-                        </span>
+                      <td data-label="Patches" className={WIDE_ONLY}>
+                        <PatchChip cell={patchOf(device)} />
                       </td>
                       <td data-label="Ring" className={cn("text-foreground-secondary", WIDE_ONLY)}>
                         {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
@@ -908,7 +1284,7 @@ export function Devices({
                         className="text-xs whitespace-nowrap text-muted-foreground"
                         title={absoluteTime(device.LastSeenAt)}
                       >
-                        {relativeTime(device.LastSeenAt)}
+                        {lastSeenWords(device.LastSeenAt)}
                       </td>
                       {/* An uninstalled agent reports nothing any more: its
                           last "watched" or "delivered" would read as live. */}
@@ -919,7 +1295,7 @@ export function Devices({
                           <WebChannelCell device={device} />
                         )}
                       </td>
-                      <td data-label="Detection" className={cn("col-opt", WIDE_ONLY)}>
+                      <td data-label="Detection" className={cn("col-opt", !allCols && WIDE_ONLY)}>
                         {isUninstalled(device) ? (
                           <NoLongerReporting />
                         ) : (
@@ -948,7 +1324,7 @@ export function Devices({
                       </td>
                       <td
                         data-label="Enrolled"
-                        className={`muted col-opt whitespace-nowrap ${ENROLLED_COL}`}
+                        className={cn("muted col-opt whitespace-nowrap", !allCols && ENROLLED_COL)}
                         title={absoluteTime(device.EnrolledAt)}
                       >
                         {relativeTime(device.EnrolledAt)}
@@ -959,10 +1335,12 @@ export function Devices({
                         busy={busy === device.ID || pinning === device.ID}
                         onAction={(id) => act(device, id)}
                       />
+                        </>
+                      )}
                     </tr>
                     {pending && pending.deviceID === device.ID ? (
                       <tr>
-                        <td colSpan={15}>
+                        <td colSpan={16}>
                           <ConfirmReason
                             title={
                               pending.kind === "retire"
@@ -998,9 +1376,69 @@ export function Devices({
             </table>
           )}
         </div>
-        <p className="mt-3 mb-0 px-1 text-[13px] text-muted-foreground">
-          Showing {rows.length} of {all.length}
-        </p>
+        <TableFooter
+          shownFrom={sorted.length === 0 ? 0 : pageNow * pageSize + 1}
+          shownTo={pageNow * pageSize + shown.length}
+          total={sorted.length}
+          all={all.length}
+          selected={canPin ? pickedRows.length : undefined}
+          page={pageNow}
+          pages={pages}
+          pageSize={pageSize}
+          compact={phone}
+          onPage={setPage}
+          onPageSize={(n) => {
+            setPageSize(n);
+            setPage(0);
+          }}
+        />
+
+        <AlertDialog
+          open={!!bulk}
+          onOpenChange={(open) => {
+            if (!open && !bulkBusy) setBulk(undefined);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {bulk === "pin"
+                  ? `Make ${bulkTargets("pin").length} device${bulkTargets("pin").length === 1 ? "" : "s"} pilot machines?`
+                  : `Take ${bulkTargets("unpin").length} device${bulkTargets("unpin").length === 1 ? "" : "s"} out of the pilot ring?`}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {bulk === "pin"
+                  ? "They are pinned to the pilot ring and get each new policy bundle first; the pin survives a reinstall."
+                  : "Each goes back to the ring worked out from its device id."}{" "}
+                {bulk
+                  ? `${bulkTargets(bulk)
+                      .slice(0, 8)
+                      .map((d) => d.Hostname)
+                      .join(", ")}${bulkTargets(bulk).length > 8 ? `, and ${bulkTargets(bulk).length - 8} more` : ""}.`
+                  : null}
+                {bulk && pickedRows.length > bulkTargets(bulk).length
+                  ? ` ${pickedRows.length - bulkTargets(bulk).length} selected already ${bulk === "pin" ? "in" : "out of"} the pilot ring ${pickedRows.length - bulkTargets(bulk).length === 1 ? "is" : "are"} left as ${pickedRows.length - bulkTargets(bulk).length === 1 ? "it is" : "they are"}.`
+                  : null}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={bulkBusy}>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                disabled={bulkBusy}
+                onClick={(e) => {
+                  e.preventDefault();
+                  if (bulk) void runBulk(bulk);
+                }}
+              >
+                {bulkBusy
+                  ? "Working…"
+                  : bulk === "pin"
+                    ? "Make pilot machines"
+                    : "Remove from pilot"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {/* Below the table, the mockup's content above it unchanged; the
             Status column and the band carry the same count. */}
@@ -1060,7 +1498,8 @@ export const COLUMN_HINTS = {
   coverage:
     "Full when the server finds no coverage gap on the device; otherwise its first gap, with the rest in the chip's tooltip.",
   patches:
-    "Each device's missing patches are on its own page, under Patches; the list doesn't load them per device.",
+    "Approved patches the device is missing, from the Patches page's needed list: Unconfirmed when it has not sent a software inventory, and No catalogue yet before any patch is approved.",
+  patchesOff: "Patching is not in this workspace's plan, so no device has a patch figure.",
   mode: "What the device is set to do: monitor records matches and blocks nothing, and enforce applies verdicts only while its kernel shim is attached, which is why a device can show not blocking.",
   web: "Whether the device's browser extension is reporting; without it, uploads and pastes in the browser are not inspected.",
   detection:
@@ -1106,6 +1545,341 @@ function Facet({
   );
 }
 
+/**
+ * A dashed facet button (devices.html `button.facet`) that opens a list of
+ * values to tick; applied, it turns solid teal with the chosen values as
+ * tinted chips.
+ */
+function PickFacet<V extends string>({
+  label,
+  hint,
+  counts,
+  labels,
+  applied,
+  onToggle,
+  onClear,
+}: {
+  label: string;
+  hint: string;
+  counts: Partial<Record<V, number>>;
+  labels: Record<string, string>;
+  applied: V[];
+  onToggle: (v: V) => void;
+  onClear: () => void;
+}) {
+  const values = Object.keys(counts) as V[];
+  const on = applied.length > 0;
+  return (
+    <DropdownMenu>
+      <Hint text={hint}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className={cn(
+              "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium whitespace-nowrap transition-colors [&_svg]:size-3.5",
+              on
+                ? "border-primary/55 bg-primary/[0.06] text-foreground [&>svg]:text-primary"
+                : "border-dashed border-input bg-card text-foreground hover:bg-muted",
+            )}
+          >
+            <PlusCircle aria-hidden="true" />
+            {label}
+            {on ? (
+              <span className="ml-1 flex gap-1 border-l border-border pl-2">
+                {applied.length > 2 ? (
+                  <span className="rounded-[4px] bg-selection px-1.5 text-xs text-selection-foreground">
+                    {applied.length} selected
+                  </span>
+                ) : (
+                  applied.map((v) => (
+                    <span
+                      key={v}
+                      className="rounded-[4px] bg-selection px-1.5 text-xs text-selection-foreground"
+                    >
+                      {labels[v] ?? v}
+                    </span>
+                  ))
+                )}
+              </span>
+            ) : null}
+          </button>
+        </DropdownMenuTrigger>
+      </Hint>
+      <DropdownMenuContent align="start" collisionPadding={8} className="min-w-52">
+        <DropdownMenuLabel>{label}</DropdownMenuLabel>
+        {values.map((v) => (
+          <DropdownMenuCheckboxItem
+            key={v}
+            checked={applied.includes(v)}
+            onSelect={(e) => e.preventDefault()}
+            onCheckedChange={() => onToggle(v)}
+          >
+            <span className="flex-1">{labels[v] ?? v}</span>
+            <span className="ml-3 text-xs text-muted-foreground tabular-nums">
+              {counts[v]}
+            </span>
+          </DropdownMenuCheckboxItem>
+        ))}
+        {on ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={onClear}>Clear filter</DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** A sortable column header (devices.html `th span.sort`), with aria-sort. */
+function SortTh({
+  label,
+  k,
+  sort,
+  onSort,
+  hint,
+  className,
+}: {
+  label: string;
+  k: SortKey;
+  sort?: { key: SortKey; dir: SortDir };
+  onSort: (k: SortKey) => void;
+  hint?: string;
+  className?: string;
+}) {
+  const active = sort?.key === k;
+  const Icon = !active ? ArrowUpDown : sort.dir === "asc" ? ArrowUp : ArrowDown;
+  const button = (
+    <button
+      type="button"
+      onClick={() => onSort(k)}
+      className={cn(
+        "-ml-1.5 inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 text-xs font-medium hover:bg-muted hover:text-foreground",
+        active ? "text-foreground" : "text-muted-foreground",
+      )}
+    >
+      {label}
+      <Icon aria-hidden="true" className="size-3.5" />
+    </button>
+  );
+  return (
+    <th
+      className={className}
+      aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+    >
+      {hint ? <Hint text={hint}>{button}</Hint> : button}
+    </th>
+  );
+}
+
+/** The Patches column's chip (lib/devicesTable.ts patchCell). */
+function PatchChip({ cell }: { cell?: PatchCell }) {
+  if (!cell)
+    return (
+      <span className="muted" title={COLUMN_HINTS.patchesOff}>
+        —
+      </span>
+    );
+  if (cell.kind === "out" || cell.kind === "loading")
+    return (
+      <span className="muted" title={cell.hint}>
+        —
+      </span>
+    );
+  return (
+    <Hint text={cell.hint}>
+      <StatusChip
+        variant="tint"
+        tone={
+          cell.kind === "missing"
+            ? "warning"
+            : cell.kind === "up-to-date"
+              ? "success"
+              : "neutral"
+        }
+        tabIndex={0}
+        className="cursor-help whitespace-nowrap"
+      >
+        {cell.label}
+      </StatusChip>
+    </Hint>
+  );
+}
+
+/**
+ * One device as a phone card (RESPONSIVE §4): line 1 the name and its
+ * status, line 2 the system, ring and last check-in, line 3 the mode,
+ * coverage and patch chips. A tap opens the drawer with every field.
+ */
+function PhoneCard({
+  device,
+  quarantined,
+  coverageLoaded,
+  gaps,
+  patch,
+  pick,
+  onOpen,
+}: {
+  device: Device;
+  quarantined: boolean;
+  coverageLoaded: boolean;
+  gaps?: CoverageGap[];
+  patch?: PatchCell;
+  pick: ReactNode;
+  onOpen: () => void;
+}) {
+  return (
+    <div className="flex min-w-0 gap-2.5">
+      {pick ? <div className="pt-0.5">{pick}</div> : null}
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <OsGlyph device={device} />
+          <button
+            type="button"
+            className="min-w-0 flex-1 cursor-pointer truncate border-0 bg-transparent p-0 text-left text-[14.5px] font-semibold text-foreground"
+            onClick={onOpen}
+            title="Open this device's details"
+          >
+            {device.Hostname}
+          </button>
+          <StatusCell device={device} quarantined={quarantined} />
+        </div>
+        <div className="truncate text-xs text-muted-foreground">
+          {osDisplay(device.OS, device.OSVersion).name}
+          {" · "}
+          {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
+          {device.RingPinned ? " · pinned" : ""}
+          {" · "}
+          <span title={absoluteTime(device.LastSeenAt)}>
+            {lastSeenWords(device.LastSeenAt)}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <ModeCell device={device} />
+          <CoverageCell device={device} loaded={coverageLoaded} gaps={gaps} />
+          {patch && patch.kind !== "out" && patch.kind !== "loading" ? (
+            <PatchChip cell={patch} />
+          ) : null}
+        </div>
+        {device.RetiredAt ? (
+          <div className="tile-note attention">
+            retired {relativeTime(device.RetiredAt)}
+            {device.RetirementReason ? ` — ${device.RetirementReason}` : ""}
+            {device.RetiredByEmail ? ` — by ${device.RetiredByEmail}` : ""}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Under the table (devices.html `.dt-foot`): the selection count and the
+ * pager with "Rows per page"; below 768 just "‹ Page 1 of 3 ›".
+ */
+function TableFooter({
+  shownFrom,
+  shownTo,
+  total,
+  all,
+  selected,
+  page,
+  pages,
+  pageSize,
+  compact,
+  onPage,
+  onPageSize,
+}: {
+  shownFrom: number;
+  shownTo: number;
+  total: number;
+  all: number;
+  selected?: number;
+  page: number;
+  pages: number;
+  pageSize: number;
+  compact: boolean;
+  onPage: (p: number) => void;
+  onPageSize: (n: number) => void;
+}) {
+  const iconBtn =
+    "inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-input bg-card text-foreground-secondary hover:bg-muted disabled:cursor-default disabled:opacity-40 [&_svg]:size-4";
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 px-1 text-[13px] text-muted-foreground">
+      <span aria-live="polite">
+        {selected !== undefined
+          ? `${selected} of ${total} row(s) selected · `
+          : ""}
+        Showing {shownFrom}–{shownTo} of {total}
+        {total !== all ? ` (${all} in all)` : ""}
+      </span>
+      <div className="flex flex-wrap items-center gap-4">
+        {compact ? null : (
+          <label className="inline-flex items-center gap-2">
+            Rows per page
+            <select
+              className="h-8 rounded-lg border border-input bg-card px-2 text-[13px] text-foreground"
+              value={pageSize}
+              onChange={(e) => onPageSize(Number(e.target.value))}
+            >
+              {[10, 25, 50, 100].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <span aria-live="polite">
+          Page {page + 1} of {pages}
+        </span>
+        <span className="flex gap-1.5">
+          {compact ? null : (
+            <button
+              type="button"
+              className={iconBtn}
+              aria-label="First page"
+              disabled={page === 0}
+              onClick={() => onPage(0)}
+            >
+              <ChevronsLeft aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            className={iconBtn}
+            aria-label="Previous page"
+            disabled={page === 0}
+            onClick={() => onPage(page - 1)}
+          >
+            <ChevronLeft aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={iconBtn}
+            aria-label="Next page"
+            disabled={page >= pages - 1}
+            onClick={() => onPage(page + 1)}
+          >
+            <ChevronRight aria-hidden="true" />
+          </button>
+          {compact ? null : (
+            <button
+              type="button"
+              className={iconBtn}
+              aria-label="Last page"
+              disabled={page >= pages - 1}
+              onClick={() => onPage(pages - 1)}
+            >
+              <ChevronsRight aria-hidden="true" />
+            </button>
+          )}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 /** A column header with its explanation, reachable by keyboard. */
 function HeaderHint({ text, children }: { text: string; children: ReactNode }) {
   return (
@@ -1122,13 +1896,6 @@ function HeaderHint({ text, children }: { text: string; children: ReactNode }) {
  * tile, on one line; the raw version string is the hover text and is in the
  * drawer.
  */
-/** Checked in within a day: the window the Overview counts as reporting. */
-const ONLINE_WINDOW_MS = 24 * 60 * 60 * 1000;
-
-function isOnline(device: Device, now: number = Date.now()): boolean {
-  if (!device.LastSeenAt) return false;
-  return now - Date.parse(device.LastSeenAt) < ONLINE_WINDOW_MS;
-}
 
 /** The system's mark, bare, in its brand colour (devices.html). */
 function OsGlyph({ device }: { device: Device }) {
@@ -1794,8 +2561,8 @@ function DevicesStatBand({
   if (fleet !== undefined && fleet.fleet > 0)
     cells.push({
       key: "protected",
-      icon: <ShieldCheck aria-hidden="true" />,
-      tileTone: "emerald",
+      icon: <CircleCheck aria-hidden="true" />,
+      tileTone: "ok",
       valueLabel: `${fleet.protected}/${fleet.fleet}`,
       label: "protected",
       hint: "Devices the server counts as protected, of the enrolled fleet with uninstalled devices left out; the Overview shows the same figure.",
@@ -1803,17 +2570,29 @@ function DevicesStatBand({
   if (coverageGaps !== undefined)
     cells.push({
       key: "gaps",
-      icon: <PlugZap aria-hidden="true" />,
-      tileTone: "orange",
+      icon: <Unplug aria-hidden="true" />,
+      tileTone: "warn",
       value: coverageGaps,
       label: "coverage gaps",
       hint: "Live devices with at least one coverage gap, the same count the Coverage gaps filter shows.",
     });
-  if (patches !== undefined && patches.total > 0)
+  // With no approved patch there is nothing to be missing: the Overview's
+  // and the Patches page's "No catalogue yet", not a 0.
+  if (patches !== undefined && patches.total > 0 && patches.approved_packages === 0)
     cells.push({
       key: "patches",
-      icon: <PackageCheck aria-hidden="true" />,
-      tileTone: "indigo",
+      icon: <Package aria-hidden="true" />,
+      tileTone: "c2",
+      valueLabel: "—",
+      label: complianceKpi(patches).note,
+      hint: "No patch is approved yet, so no device can be missing one; the Overview and the Patches page say the same.",
+      to: "/patches",
+    });
+  else if (patches !== undefined && patches.total > 0)
+    cells.push({
+      key: "patches",
+      icon: <Package aria-hidden="true" />,
+      tileTone: "c2",
       value: patches.missing,
       label:
         patches.kev_outstanding > 0
@@ -1825,8 +2604,8 @@ function DevicesStatBand({
   if (notSeen !== undefined)
     cells.push({
       key: "not-seen",
-      icon: <Clock3 aria-hidden="true" />,
-      tileTone: "sky",
+      icon: <ClockFading aria-hidden="true" />,
+      tileTone: "slate",
       value: notSeen,
       label: `not seen in ${NOT_SEEN_DAYS} d`,
       hint: `Devices still in the fleet that have not checked in for ${NOT_SEEN_DAYS} days; they keep enforcing the policy they last received.`,

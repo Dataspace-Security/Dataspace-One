@@ -184,7 +184,8 @@ describe("Phone cards (QA5)", () => {
       renderPage();
       const host = await screen.findByRole("button", { name: "ACME-BLR-002" });
       const row = host.closest("tr")!;
-      fireEvent.click(row.querySelector('td[data-label="Status"]')!);
+      // The card's meta line (system · ring · last seen), not a control.
+      fireEvent.click(within(row).getByText(/Windows/));
       expect(
         await screen.findByRole("dialog", { name: "Device: ACME-BLR-002" }),
       ).toBeTruthy();
