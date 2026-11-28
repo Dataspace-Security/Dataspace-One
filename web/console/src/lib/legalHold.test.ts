@@ -24,6 +24,13 @@ describe("legal hold scope", () => {
     expect(legalHoldBanner({ ...base, scope: "scoped", people: ["a@x.in"] })).toMatch(
       /^A legal hold is on for 1 person: /,
     );
+    // A device-scoped hold says what it keeps in device words.
+    expect(legalHoldBanner({ ...base, scope: "scoped", device_ids: ["d1"] })).toBe(
+      "A legal hold is on for 1 device: retention deletes nothing from that device until an owner releases it.",
+    );
+    expect(legalHoldBanner({ ...base, scope: "scoped", people: ["a@x.in"], device_ids: ["d1", "d2"] })).toMatch(
+      /nothing of theirs or from those devices/,
+    );
   });
   it("parses and checks typed addresses", () => {
     expect(parsePeople(" A@x.in, b@x.in\nA@x.in ; ")).toEqual(["a@x.in", "b@x.in"]);
