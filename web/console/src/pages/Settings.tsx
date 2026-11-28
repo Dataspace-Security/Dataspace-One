@@ -26,6 +26,7 @@ import { PlanNotice } from "../components/PlanNotice";
 import { heldAccountMessage, heldPartMessage } from "../lib/api-p8";
 import { TwoStepCard } from "../components/TwoStep";
 import { SamlCard } from "../components/SamlCard";
+import { InfoTooltip } from "../components/InfoTooltip";
 import { SupportAccessCard } from "../components/SupportAccess";
 import { identityApi, type WorkspaceSession } from "../lib/identity";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -536,6 +537,21 @@ function SSOCard({
     }
   };
 
+  const remove = async () => {
+    setNote(undefined);
+    try {
+      await api.deleteOIDCConfig();
+      setRecoveryCode(undefined);
+      setNote({ text: "Single sign-on was removed. People sign in with email codes, passkeys or SAML." });
+      onSaved();
+    } catch (err) {
+      setNote({
+        text: err instanceof Error ? err.message : "Could not remove",
+        tone: "warning",
+      });
+    }
+  };
+
   return (
     <div className="card">
       <h2 className="card-title">
@@ -703,14 +719,27 @@ function SSOCard({
 
       {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
 
-      <button
-        className={buttonVariants({ variant: "default" })}
-        onClick={save}
-        disabled={saving}
-        style={{ marginTop: 8 }}
-      >
-        {saving ? "Saving…" : "Save"}
-      </button>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+        <button
+          className={buttonVariants({ variant: "default" })}
+          onClick={save}
+          disabled={saving}
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
+        {data?.issuer ? (
+          <InfoTooltip text="Takes this identity provider off sign-in after you confirm it's you; it is recorded in the Audit log.">
+            <span>
+              <ConfirmButton
+                className={buttonVariants({ variant: "outline" })}
+                label="Remove single sign-on"
+                armedLabel="Confirm remove"
+                onConfirm={() => void remove()}
+              />
+            </span>
+          </InfoTooltip>
+        ) : null}
+      </div>
     </div>
   );
 }

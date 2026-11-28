@@ -469,6 +469,39 @@ func (s *Server) handleDeleteSAMLConfig(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, r, http.StatusOK, map[string]any{"removed": removed})
 }
 
+// handleDeleteOIDCConfig removes the workspace's OIDC identity provider,
+// exactly as handleDeleteSAMLConfig removes SAML: owner-only, as saving is;
+// behind the sign-in save's step-up, because it is the weakening direction of
+// the same act; audited. Never held by the Owner/Admin gate: it grants no
+// one anything, and an Owner or Admin default role waiting for approval
+// goes with it (the replay finds no configuration and fails as
+// approved_apply_failed).
+//
+// DELETE /api/v1/auth/oidc/config
+func (s *Server) handleDeleteOIDCConfig(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if p.Role != "owner" {
+		s.auditOn(r, p, "authz.denied", "oidc.remove", p.TenantID.String(), nil)
+		writeError(w, r, http.StatusForbidden, "only the workspace owner can do this")
+		return
+	}
+	if !s.signingSaveStepUp(w, r, p, "oidc.remove") {
+		return
+	}
+	removed, err := s.db.DeleteOIDCConfig(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if removed {
+		s.auditOn(r, p, "oidc.remove", "tenant", p.TenantID.String(), nil)
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"removed": removed})
+}
+
 // heldSAMLRoles splits a SAML save's role mapping into what applies now and
 // what waits for a second person: a default role or group mapping that
 // raises anyone to Owner or Admin, while the workspace wants a second
