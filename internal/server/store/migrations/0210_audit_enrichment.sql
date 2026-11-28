@@ -24,23 +24,29 @@ alter table audit_log
     add column if not exists before_state text,
     add column if not exists after_state  text;
 
+-- The CHECKs are NOT VALID: a plain ADD CONSTRAINT scans all of audit_log
+-- under ACCESS EXCLUSIVE, once per constraint, and audit rows are written
+-- inside many request transactions, so every audited action would stall for
+-- the deploy. NOT VALID still enforces each CHECK on every new row, and every
+-- existing row passes (hash_version takes its default 1, the rest are null).
+-- 0224 validates them later under a lock that lets reads and writes go on.
 do $$
 begin
     if not exists (select 1 from pg_constraint where conname = 'audit_log_hash_version_check') then
         alter table audit_log add constraint audit_log_hash_version_check
-            check (hash_version in (1, 2));
+            check (hash_version in (1, 2)) not valid;
     end if;
     if not exists (select 1 from pg_constraint where conname = 'audit_log_result_check') then
         alter table audit_log add constraint audit_log_result_check
-            check (result is null or result in ('success', 'denied', 'failed'));
+            check (result is null or result in ('success', 'denied', 'failed')) not valid;
     end if;
     if not exists (select 1 from pg_constraint where conname = 'audit_log_before_is_json') then
         alter table audit_log add constraint audit_log_before_is_json
-            check (before_state is null or before_state::jsonb is not null);
+            check (before_state is null or before_state::jsonb is not null) not valid;
     end if;
     if not exists (select 1 from pg_constraint where conname = 'audit_log_after_is_json') then
         alter table audit_log add constraint audit_log_after_is_json
-            check (after_state is null or after_state::jsonb is not null);
+            check (after_state is null or after_state::jsonb is not null) not valid;
     end if;
 end$$;
 
