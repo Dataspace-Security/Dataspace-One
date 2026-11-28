@@ -271,6 +271,57 @@ describe("the Members page", () => {
     ).toBeTruthy();
   });
 
+  it("without a mail relay, says nobody was emailed and the invite can't be accepted yet", async () => {
+    m.createInvitations.mockResolvedValue({
+      invitations: [{ id: "x" }],
+      skipped: [],
+      mail: "not configured",
+    });
+    view();
+    await screen.findByText("Owner One");
+    fireEvent.click(screen.getByRole("button", { name: /Invite people/ }));
+    const box = await screen.findByLabelText(/Email addresses/);
+    fireEvent.change(box, { target: { value: "a@acme.in" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send 1 invite" }));
+    const note = await screen.findByText(/Created 1 invite as Analyst/);
+    expect(note.textContent).toMatch(/no invite was emailed/);
+    expect(note.textContent).toMatch(/can't accept it yet/);
+    expect(note.textContent).not.toMatch(/Sent 1 invite|sign in with the code it sends/);
+  });
+
+  it("asks before a demotion, says what it takes away, and reports the change", async () => {
+    m.changeRole.mockResolvedValue({});
+    view();
+    await screen.findByText("Owner One");
+    const row = screen.getAllByText("ana@acme.in")[0]!.closest("tr")!;
+    fireEvent.change(within(row).getByLabelText("Role"), { target: { value: "employee" } });
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/Change ana@acme\.in to Employee\?/);
+    expect(dialog.textContent).toMatch(/lose every console page/);
+    expect(m.changeRole).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep Analyst" }));
+    expect(m.changeRole).not.toHaveBeenCalled();
+
+    fireEvent.change(within(row).getByLabelText("Role"), { target: { value: "employee" } });
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Change to Employee" }),
+    );
+    await waitFor(() => expect(m.changeRole).toHaveBeenCalledWith("u-ana", "employee"));
+    expect((await screen.findAllByText(/ana@acme\.in is now Employee/)).length).toBeGreaterThan(0);
+  });
+
+  it("changes a promotion at once, and the role panel names Employee", async () => {
+    m.changeRole.mockResolvedValue({});
+    view();
+    await screen.findByText("Owner One");
+    const row = screen.getAllByText("ana@acme.in")[0]!.closest("tr")!;
+    fireEvent.change(within(row).getByLabelText("Role"), { target: { value: "admin" } });
+    await waitFor(() => expect(m.changeRole).toHaveBeenCalledWith("u-ana", "admin"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByText(/Five built-in roles/)).toBeTruthy();
+    expect(screen.queryByText(/Four built-in roles/)).toBeNull();
+  });
+
   it("names the entries that are not addresses instead of dropping them", async () => {
     view();
     await screen.findByText("Owner One");
