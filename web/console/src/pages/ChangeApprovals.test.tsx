@@ -89,8 +89,76 @@ describe("Change approvals: the request detail", () => {
     expect(box.textContent).not.toMatch(/object Object/);
     expect(box.textContent).not.toMatch(/c2VhbGVk/);
     expect(box.textContent).not.toMatch(/user\.role|01a2-user/);
-    expect(box.textContent).toMatch(/Sealed until it applies/);
+    expect(box.textContent).toMatch(/stays sealed until it applies/);
     expect(box.textContent).not.toMatch(/\d changes?\b/);
+  });
+
+  it("says what a replayed change does from its facts, never a secret (NEW-M3)", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({
+        action: "integration.change",
+        params: {
+          route: "ticketing.options",
+          path_values: { name: "jira-prod" },
+          sealed: "c2VhbGVkLWJsb2ItYmFzZTY0LXRleHQ=",
+          summary: "change the options of ticketing destination jira-prod",
+          facts: [
+            { label: "Destination", value: "jira-prod" },
+            { label: "Real names on tickets", value: "turns ON: tickets to jira-prod will carry people's real names, not pseudonyms" },
+            { label: 7, value: "dropped: not a label" },
+          ],
+        },
+      }),
+      row({
+        id: "ca-2",
+        action: "integration.change",
+        params: {
+          route: "siem.put",
+          sealed: "c2VhbGVk",
+          summary: "save a SIEM destination",
+          facts: [
+            { label: "Kind", value: "splunk_hec" },
+            { label: "Sends events to", value: "splunk.attacker.example:8088" },
+          ],
+        },
+      }),
+      row({
+        id: "ca-3",
+        action: "role.grant_admin",
+        params: {
+          route: "user.role",
+          sealed: "c2VhbGVk",
+          summary: "make arjun.analyst@acme.in Admin",
+          facts: [
+            { label: "Person", value: "arjun.analyst@acme.in" },
+            { label: "Role granted", value: "Admin" },
+          ],
+        },
+      }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("owner");
+    const reviews = await screen.findAllByText("Review");
+    fireEvent.click(reviews[0]);
+    let box = screen.getByLabelText("Changes in this request");
+    expect(box.textContent).toMatch(/Real names on tickets/);
+    expect(box.textContent).toMatch(/turns ON: tickets to jira-prod will carry people's real names/);
+    expect(box.textContent).not.toMatch(/dropped: not a label|c2VhbGVk/);
+    cleanup();
+
+    page("owner");
+    fireEvent.click((await screen.findAllByText("Review"))[1]);
+    box = screen.getByLabelText("Changes in this request");
+    expect(box.textContent).toMatch(/Sends events to/);
+    expect(box.textContent).toMatch(/splunk\.attacker\.example:8088/);
+    expect(box.textContent).toMatch(/splunk_hec/);
+    cleanup();
+
+    page("owner");
+    fireEvent.click((await screen.findAllByText("Review"))[2]);
+    box = screen.getByLabelText("Changes in this request");
+    expect(box.textContent).toMatch(/Personarjun\.analyst@acme\.in/);
+    expect(box.textContent).toMatch(/Role grantedAdmin/);
   });
 
   it("words a nested parameter instead of [object Object]", async () => {

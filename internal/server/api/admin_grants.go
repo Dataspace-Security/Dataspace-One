@@ -109,6 +109,12 @@ func (s *Server) requestPlainReplay(ctx context.Context, p tenancy.Principal, rp
 	if len(strings.TrimSpace(reason)) < changeapproval.MinReasonLen {
 		reason = "Proposed: " + rp.Summary
 	}
+	if rp.Facts == nil {
+		rp.Facts = s.replayFacts(ctx, p.TenantID, rp.Route, rp.PathValues, rp.Plain)
+		if rp.Via != "" {
+			rp.Facts = append(rp.Facts, replayFact{Label: "Asked for by", Value: viaTitle(rp.Via)})
+		}
+	}
 	a, err := s.changes.Request(ctx, p, store.ChangeActionRoleGrantAdmin, rp, reason)
 	if err != nil {
 		return uuid.Nil, false, err

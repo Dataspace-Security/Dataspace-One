@@ -677,6 +677,19 @@ function diffValue(v: unknown): string {
   return String(v);
 }
 
+/** A replayed change's facts, as the server wrote them; anything that is
+ *  not a label and a value is dropped. */
+export function replayFacts(p: Record<string, unknown>): Array<{ label: string; value: string }> {
+  const raw = p.facts;
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((f) =>
+    f && typeof f === "object" && typeof (f as { label?: unknown }).label === "string" &&
+    typeof (f as { value?: unknown }).value === "string"
+      ? [{ label: (f as { label: string }).label, value: (f as { value: string }).value }]
+      : [],
+  );
+}
+
 /** The diff of what would change. */
 function DiffBox({ a }: { a: ChangeApproval }) {
   const p = (a.params ?? {}) as Record<string, unknown>;
@@ -695,13 +708,17 @@ function DiffBox({ a }: { a: ChangeApproval }) {
     if (typeof p.note === "string" && p.note.trim()) lines.push({ field: "Note", value: p.note });
   } else if (replay) {
     // A replayed change (role grant, integration): its server-written
-    // summary is the change. The body is sealed until it applies, so it is
-    // never shown, and the route and path values are internal.
+    // summary is the change, and its facts say what it does -- the
+    // request's safe fields only (the server's replayFacts: a destination's
+    // host, never its secret or full URL). The body is sealed until it
+    // applies, so it is never shown, and the route and path values are
+    // internal.
     lines.push({ field: "Change", value: String(p.summary) });
+    for (const f of replayFacts(p)) lines.push({ field: f.label, value: f.value });
     if (typeof p.sealed === "string" && p.sealed)
       lines.push({
-        field: "Details",
-        value: "Sealed until it applies. On approval it runs as the approver, with every check repeated.",
+        field: "Secrets",
+        value: "Any password or token in it stays sealed until it applies. On approval it runs as the approver, with every check repeated.",
       });
   } else {
     for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== null) {
