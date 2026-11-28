@@ -248,6 +248,7 @@ function Queue({
   const [params, setParams] = useSearchParams();
   const filters = readQueueUrl(params);
   const { status: tab, overdue: overdueOnly, tag, assignee, channel } = filters;
+  const user = filters.user ?? "";
   const highOnly = filters.risk === "high";
   const setFilters = (patch: Partial<QueueUrlState>) =>
     setParams(writeQueueUrl(params, { ...filters, ...patch }), { replace: true });
@@ -320,6 +321,7 @@ function Queue({
     assignee,
     selfId: session.user_id,
     channel,
+    user,
   });
   const visibleIds = rows.map((r) => r.id);
   // A bulk action acts on what is on screen: a row that left the view is
@@ -346,7 +348,8 @@ function Queue({
     }
   };
 
-  const anyFilter = highOnly || overdueOnly || !!tag || !!assignee || !!channel;
+  const anyFilter =
+    highOnly || overdueOnly || !!tag || !!assignee || !!channel || !!user;
 
   // J / K move the highlight, Enter or O opens it, A assigns it to you, R
   // opens it at the resolve choices, ? lists the keys. Never while typing
@@ -591,6 +594,20 @@ function Queue({
           Overdue only
           {overdueOnly ? <X size={13} aria-hidden="true" /> : null}
         </button>
+        {user ? (
+          // From the Overview's "People with the most risk": the incidents
+          // of the one person a row named, matched on the name as shown.
+          <button
+            type="button"
+            aria-pressed="true"
+            title="Showing this person's incidents only. Click to show everyone."
+            onClick={() => setFilters({ user: "" })}
+            className="inline-flex items-center gap-1.5 rounded-full border border-ring bg-selection px-2.5 py-1 text-xs font-medium text-selection-foreground"
+          >
+            Person: {user}
+            <X size={13} aria-hidden="true" />
+          </button>
+        ) : null}
         {anyFilter ? (
           <button
             type="button"
@@ -602,6 +619,7 @@ function Queue({
                 tag: "",
                 assignee: "",
                 channel: "",
+                user: "",
               })
             }
           >

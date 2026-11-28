@@ -179,3 +179,18 @@ export function osName(os: string): string {
   }
   return capitalize(os);
 }
+
+/** A person's two-letter mark: "User 3F2A1C" → "U3", "ravi.k@acme.in" →
+ *  "RK", "sanjay" → "SA". */
+export function personInitials(ref: string): string {
+  const local = ref.split("@")[0] ?? ref;
+  const words = local.split(/[\s._-]+/).filter(Boolean);
+  if (words.length >= 2) return (words[0]![0]! + words[1]![0]!).toUpperCase();
+  return (words[0] ?? "?").slice(0, 2).toUpperCase();
+}
+
+/** The incidents behind a people row: the queue filtered to that person as
+ *  the list shows them (a pseudonym stays a pseudonym), every status. */
+export function personHref(ref: string): string {
+  return `/incidents?${new URLSearchParams({ status: "all", user: ref }).toString()}`;
+}

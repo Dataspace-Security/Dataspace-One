@@ -94,7 +94,34 @@ export interface OsCapability {
   reason?: string;
 }
 
+/** One person in "People with the most risk" (G4). */
+export interface PersonRisk {
+  /** What the caller may see: a pseudonym while pseudonyms are on. */
+  user_ref: string;
+  display: string;
+  user_pseudonymous?: boolean;
+  /** Not recorded by the product today; absent. */
+  dept?: string;
+  /** Sum of the risk scores of their incidents first seen in the range,
+   *  false positives left out (see `formula`). */
+  score: number;
+  events: number;
+  incidents: number;
+}
+
+export interface PeopleRisk {
+  range: SummaryRange;
+  people: PersonRisk[];
+  /** The workspace shows pseudonyms to this caller. */
+  pseudonymous: boolean;
+  /** The score's one-sentence explanation. */
+  formula: string;
+}
+
 export const p1Api = {
+  // GET /api/v1/people/risk?range=&limit= -- the incident readers only.
+  peopleRisk: (range: SummaryRange, limit = 5) =>
+    request<PeopleRisk>(`/api/v1/people/risk?range=${range}&limit=${limit}`),
   // GET /api/v1/posture -- every role.
   posture: () => request<Posture>("/api/v1/posture"),
   // GET /api/v1/destinations/top?range=&limit= -- every role.

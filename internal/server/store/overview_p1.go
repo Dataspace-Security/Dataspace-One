@@ -433,3 +433,69 @@ func (db *DB) TenantsNeedingPostureSnapshot(ctx context.Context, on time.Time) (
 	})
 	return out, err
 }
+
+// PersonRisk is one person's share of the window's incidents (G4).
+type PersonRisk struct {
+	// UserRef is the incidents' user reference as recorded; the API
+	// pseudonymises it before it leaves the server.
+	UserRef string
+	// Score is the sum of risk_score over Incidents (see PeopleRisk).
+	Score     int
+	Incidents int
+	// Events counts the window's events whose actor is UserRef.
+	Events int
+}
+
+// PeopleRisk ranks the people behind the window's incidents, highest score
+// first, ties by reference.
+//
+// The score is the sum of the risk scores of the person's incidents first
+// seen in the window, leaving out incidents resolved as a false positive. It
+// reads only what the product already holds -- incidents and events -- and
+// nothing else about the person. Incidents with no user reference are not
+// attributed to anyone.
+func (db *DB) PeopleRisk(ctx context.Context, tenantID uuid.UUID, since, now time.Time, limit int) ([]PersonRisk, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 5
+	}
+	out := []PersonRisk{}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			with inc as (
+				select user_ref, sum(risk_score)::int as score, count(*)::int as n
+				from incidents
+				where first_seen > $1 and first_seen <= $2
+				  and coalesce(user_ref, '') <> ''
+				  and coalesce(resolution, '') <> 'false_positive'
+				group by user_ref
+				order by score desc, user_ref
+				limit $3
+			), ev as (
+				select actor_user, count(*)::int as n
+				from events
+				where occurred_at > $1 and occurred_at <= $2
+				  and actor_user in (select user_ref from inc)
+				group by actor_user
+			)
+			select inc.user_ref, inc.score, inc.n, coalesce(ev.n, 0)
+			from inc left join ev on ev.actor_user = inc.user_ref
+			order by inc.score desc, inc.user_ref`,
+			since, now, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var p PersonRisk
+			if err := rows.Scan(&p.UserRef, &p.Score, &p.Incidents, &p.Events); err != nil {
+				return err
+			}
+			out = append(out, p)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: people risk: %w", err)
+	}
+	return out, nil
+}
