@@ -49,6 +49,7 @@ import {
   channelColor,
   channelLabel,
   dayLabel,
+  humanize,
   relativeTime,
 } from "../lib/format";
 import {
@@ -66,7 +67,8 @@ import {
   withinWindow,
 } from "../lib/myActivity";
 import { durationWords } from "../lib/exceptions";
-import { describeDetail } from "./Audit";
+import { actionParts } from "../lib/auditWords";
+import { PartsText } from "./remoteActivity";
 import { useAsync } from "../lib/useAsync";
 import { useCountUp } from "../lib/motion";
 import { Notice } from "../components/ui";
@@ -961,8 +963,8 @@ function RequestCard({
               Decision due by {dayLabel(request.expires_at, { time: true })}
             </b>
             <span className="text-[12.5px] text-muted-foreground">
-              If nobody decides by then, the request expires and the upload
-              stays held. You can ask again.
+              If nobody decides by then, the request expires and nothing is
+              sent. You can ask again.
             </span>
           </Step>
         ) : null}
@@ -985,7 +987,7 @@ function RequestCard({
               Add details
             </Button>
           </InfoTooltip>
-          <InfoTooltip text="Cancels your request; the upload stays held and nothing is sent.">
+          <InfoTooltip text="Cancels your request; nothing is sent.">
             <Button
               size="sm"
               variant="ghost"
@@ -1039,8 +1041,7 @@ function RequestCard({
           <AlertDialogHeader>
             <AlertDialogTitle>Withdraw this request?</AlertDialogTitle>
             <AlertDialogDescription>
-              The upload stays held and nothing is sent. You can ask again
-              later.
+              Nothing is sent. You can ask again later.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1396,11 +1397,16 @@ function ConsoleActions({
                       >
                         {relativeTime(entry.occurred_at)}
                       </td>
-                      <td className="px-4 align-middle font-mono text-[12.5px] max-sm:h-auto max-sm:min-w-0 max-sm:border-0 max-sm:py-0 max-sm:[overflow-wrap:anywhere]">
-                        {entry.action}
+                      {/* The Audit log's own sentence, with the raw key in
+                          the title, rather than "notification_preferences.update". */}
+                      <td
+                        className="px-4 align-middle text-[13px] max-sm:h-auto max-sm:min-w-0 max-sm:border-0 max-sm:py-0 max-sm:[overflow-wrap:anywhere]"
+                        title={entry.action}
+                      >
+                        <PartsText parts={actionParts(entry)} />
                       </td>
                       <td className="px-4 py-2 align-middle text-foreground-secondary [overflow-wrap:anywhere] max-sm:basis-full max-sm:h-auto max-sm:border-0 max-sm:py-0">
-                        {describeDetail(entry.detail) || "—"}
+                        {readableDetail(entry.detail) || "—"}
                       </td>
                     </tr>
                   ))}
@@ -1425,4 +1431,19 @@ function ConsoleActions({
       )}
     </section>
   );
+}
+
+/** An audit row's detail as words: "Reason: …, Days: 30". Lists and objects
+ *  are counted, not dumped as JSON (the Audit log shows them in full). */
+function readableDetail(detail?: Record<string, unknown>): string {
+  if (!detail) return "";
+  return Object.entries(detail)
+    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .map(([k, v]) => {
+      const key = humanize(k);
+      if (Array.isArray(v)) return `${key}: ${v.length} ${v.length === 1 ? "item" : "items"}`;
+      if (typeof v === "object") return `${key}: in the Audit log`;
+      return `${key}: ${String(v)}`;
+    })
+    .join(", ");
 }
