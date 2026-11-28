@@ -1106,6 +1106,11 @@ func (s *Server) routes() {
 
 	// Remote connect: helping a user at a device, with consent (remote.go).
 	s.remoteRoutes()
+
+	// --- gaps-p6 ---
+	// Data types (built-in identifier switch, stats, sample tester),
+	// destination stats, removable media seen, data flow CSV (gaps_p6.go).
+	s.gapsP6Routes()
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.
