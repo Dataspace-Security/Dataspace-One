@@ -34,6 +34,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
@@ -43,7 +44,8 @@ import (
 
 // Policy constants.
 const (
-	// ExpiryWindow is how long a request stays approvable.
+	// ExpiryWindow is how long a request stays approvable when the tenant has
+	// not chosen a window (store.ChangeApprovalPolicy).
 	ExpiryWindow = 24 * time.Hour
 	// MinReasonLen mirrors the CHECK in 0083.
 	MinReasonLen = 10
@@ -85,12 +87,16 @@ type Options struct {
 	Webhooks *webhooks.Service
 	Log      *slog.Logger
 	Now      func() time.Time
+	// Notify tells the workspace's approvers a request is waiting (gaps-p8,
+	// GC6). Nil sends nothing beyond the webhook.
+	Notify *notify.Service
 }
 
 // Service is the workflow. Register executors before serving.
 type Service struct {
 	db       *store.DB
 	webhooks *webhooks.Service
+	notify   *notify.Service
 	log      *slog.Logger
 	now      func() time.Time
 	exec     map[string]Executor
@@ -98,7 +104,7 @@ type Service struct {
 
 // New builds a Service with no executors registered.
 func New(db *store.DB, opt Options) *Service {
-	s := &Service{db: db, webhooks: opt.Webhooks, log: opt.Log, now: opt.Now, exec: map[string]Executor{}}
+	s := &Service{db: db, webhooks: opt.Webhooks, notify: opt.Notify, log: opt.Log, now: opt.Now, exec: map[string]Executor{}}
 	if s.log == nil {
 		s.log = slog.Default()
 	}
@@ -107,6 +113,16 @@ func New(db *store.DB, opt Options) *Service {
 	}
 	return s
 }
+
+// Executor returns the executor registered for an action, so a caller can
+// wrap it (gaps-p8: a widen request rides on bundle.publish).
+func (s *Service) Executor(action string) (Executor, bool) {
+	e, ok := s.exec[action]
+	return e, ok
+}
+
+// SetNotifier makes requests tell the approvers they are waiting.
+func (s *Service) SetNotifier(n *notify.Service) { s.notify = n }
 
 // Register installs the executor for an action. Call before serving; it is not
 // safe to change while requests are in flight.
@@ -180,11 +196,18 @@ func (s *Service) Request(ctx context.Context, p tenancy.Principal, action strin
 		RequestedBy: p.UserID, RequestedByEmail: p.Email, RequestedAt: now,
 		ExpiresAt: now.Add(ExpiryWindow), Status: store.ChangeStatusPending,
 	}
+	var policy store.ChangeApprovalPolicy
 	err = s.db.InTenant(ctx, p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// The tenant's own window (gaps-p8, GC6; 24 hours unless set).
+		var err error
+		if policy, err = store.ChangeApprovalPolicyTx(ctx, tx); err != nil {
+			return err
+		}
+		a.ExpiresAt = now.Add(policy.Expiry())
 		if err := store.InsertChangeApprovalTx(ctx, tx, a); err != nil {
 			return err
 		}
-		_, err := s.db.AppendAuditTx(ctx, tx, s.audit(p, "change_approval.request", a.ID.String(), map[string]any{
+		_, err = s.db.AppendAuditTx(ctx, tx, s.audit(p, "change_approval.request", a.ID.String(), map[string]any{
 			"action": action, "params_hash": ParamsHash(raw), "reason": reason,
 			"expires_at": a.ExpiresAt,
 		}))
@@ -198,7 +221,61 @@ func (s *Service) Request(ctx context.Context, p tenancy.Principal, action strin
 		"approval_id": a.ID.String(), "action": action, "requested_by": p.Email,
 		"expires_at": a.ExpiresAt, "link": s.webhooks.Link("/change-approvals"),
 	})
+	s.tellApprovers(ctx, p, a, policy)
 	return a, nil
+}
+
+// tellApprovers sends the "waiting for your approval" notice to each person
+// the policy names, never the requester. Each gets their own feed row and
+// email (per their notification preferences); the workspace's routes hear
+// about it once.
+func (s *Service) tellApprovers(ctx context.Context, p tenancy.Principal, a store.ChangeApproval, policy store.ChangeApprovalPolicy) {
+	if s.notify == nil {
+		return
+	}
+	ids, err := s.db.ChangeApprovers(ctx, p.TenantID, policy.NotifyRoles == store.NotifyOwners, p.UserID)
+	if err != nil {
+		s.log.Warn("change approval: could not list approvers", "err", err)
+		return
+	}
+	title := "A change is waiting for your approval"
+	body := fmt.Sprintf("%s asked to %s. It expires %s unless an Owner or Admin decides it.",
+		p.Email, ActionPhrase(a.Action), a.ExpiresAt.UTC().Format("2 Jan 15:04 MST"))
+	for i, id := range ids {
+		id := id
+		s.notify.Emit(ctx, p.TenantID, notify.ChangeApprovalRequested, notify.Payload{
+			Title: title, Body: body, Link: "/change-approvals", Recipient: &id, SkipRoutes: i > 0,
+		})
+	}
+}
+
+// ActionPhrase is an action as the end of "X asked to …".
+func ActionPhrase(action string) string {
+	switch action {
+	case store.ChangeActionEnforcementDisable:
+		return "turn enforcement off"
+	case store.ChangeActionRetention:
+		return "change data retention"
+	case store.ChangeActionBilling:
+		return "change the billing plan"
+	case store.ChangeActionBundlePublish:
+		return "publish policies"
+	case store.ChangeActionAgentSecretsRotate:
+		return "rotate agent secrets"
+	case store.ChangeActionPatchExpedite:
+		return "expedite a known-exploited patch"
+	case store.ChangeActionScriptRunHigh:
+		return "run a high-tier script"
+	case store.ChangeActionRemoteUnattended:
+		return "start an unattended remote session"
+	case store.ChangeActionBreakGlassActivate:
+		return "take break-glass access"
+	case store.ChangeActionRoleGrantAdmin:
+		return "make someone an Owner or Admin"
+	case store.ChangeActionIntegrationChange:
+		return "change an integration"
+	}
+	return action
 }
 
 // Decide approves or denies a pending request.

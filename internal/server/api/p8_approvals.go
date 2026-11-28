@@ -1,3 +1,474 @@
 package api
 
-func (s *Server) p8ApprovalRoutes() {}
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+
+	"github.com/dataspace-security/dssone/internal/server/changeapproval"
+	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/rbac"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// gaps-p8, GC6: approval policy breadth.
+//
+//	GET /api/v1/change-approvals/policy   deciders, approval admins, auditors
+//	PUT /api/v1/change-approvals/policy   approval.configure
+//	    {expiry_hours?: 24|72|168, publish_scope?: "all_rings"|"beyond_pilot",
+//	     security_locked?: bool, notify_roles?: "owners_admins"|"owners"}
+//
+// Loosening a rule -- unlocking the security approvals, or narrowing publish
+// approval to widening past the pilot ring -- is the owner's alone, the same
+// rule handlePutChangeSettings applies to switching a two-person mode off.
+//
+// Two actions are added to the two-person list, both applied by replaying
+// the original request as the approver once a second person approves:
+//
+//   - role.grant_admin: making someone an Owner or Admin, by role change or
+//     by invitation;
+//   - integration.change: saving or removing a SIEM destination, a
+//     ticketing destination or a playbook.
+//
+// The replayed request body is sealed under the deployment key before it is
+// stored, because a SIEM or ticketing body can carry a token.
+
+func (s *Server) p8ApprovalRoutes() {
+	s.changes.SetNotifier(s.notify)
+	s.registerReplayExecutor(store.ChangeActionRoleGrantAdmin)
+	s.registerReplayExecutor(store.ChangeActionIntegrationChange)
+	s.registerWidenExecutor()
+	s.mux.Handle("GET /api/v1/change-approvals/policy", s.authenticated(s.handleGetChangePolicy))
+	s.mux.Handle("PUT /api/v1/change-approvals/policy", s.authenticated(s.handlePutChangePolicy))
+}
+
+// changePolicyRoute is one notification route that carries the "waiting for
+// approval" notice. Only its kind and state: a Slack URL is a credential.
+type changePolicyRoute struct {
+	Kind    string `json:"kind"`
+	Enabled bool   `json:"enabled"`
+	Failing bool   `json:"failing"`
+}
+
+func (s *Server) handleGetChangePolicy(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.changeReader(w, r)
+	if !ok {
+		return
+	}
+	policy, err := s.db.GetChangeApprovalPolicy(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	routes, err := s.db.ListNotificationRoutes(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	carried := []changePolicyRoute{}
+	for _, rt := range routes {
+		for _, e := range rt.Events {
+			if e == string(notify.ChangeApprovalRequested) {
+				carried = append(carried, changePolicyRoute{Kind: rt.Kind, Enabled: rt.Enabled, Failing: rt.Failing})
+				break
+			}
+		}
+	}
+	sort.Slice(carried, func(i, j int) bool { return carried[i].Kind < carried[j].Kind })
+	approvers, err := s.db.ChangeApprovers(r.Context(), p.TenantID, policy.NotifyRoles == store.NotifyOwners, p.UserID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"policy": policy,
+		// Routes that carry change_approval.requested; each approver also
+		// gets the feed and the email their own notification settings ask
+		// for.
+		"routes": carried,
+		// How many people (other than the caller) would be told today.
+		"approvers": len(approvers),
+		"kind":      string(notify.ChangeApprovalRequested),
+	})
+}
+
+type changePolicyBody struct {
+	ExpiryHours    *int    `json:"expiry_hours"`
+	PublishScope   *string `json:"publish_scope"`
+	SecurityLocked *bool   `json:"security_locked"`
+	NotifyRoles    *string `json:"notify_roles"`
+}
+
+func (s *Server) handlePutChangePolicy(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.ApprovalConfigure)
+	if !ok {
+		return
+	}
+	var body changePolicyBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
+	if body.ExpiryHours == nil && body.PublishScope == nil && body.SecurityLocked == nil && body.NotifyRoles == nil {
+		writeError(w, r, http.StatusBadRequest, "nothing to change")
+		return
+	}
+	if body.ExpiryHours != nil && !store.ValidExpiryHours(*body.ExpiryHours) {
+		writeError(w, r, http.StatusBadRequest, "expiry_hours must be 24, 72 or 168")
+		return
+	}
+	if body.PublishScope != nil && *body.PublishScope != store.PublishScopeAllRings && *body.PublishScope != store.PublishScopeBeyondPilot {
+		writeError(w, r, http.StatusBadRequest, "publish_scope must be all_rings or beyond_pilot")
+		return
+	}
+	if body.NotifyRoles != nil && *body.NotifyRoles != store.NotifyOwnersAdmins && *body.NotifyRoles != store.NotifyOwners {
+		writeError(w, r, http.StatusBadRequest, "notify_roles must be owners_admins or owners")
+		return
+	}
+	prev, err := s.db.GetChangeApprovalPolicy(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	loosens := (body.SecurityLocked != nil && !*body.SecurityLocked && prev.SecurityLocked) ||
+		(body.PublishScope != nil && *body.PublishScope == store.PublishScopeBeyondPilot &&
+			prev.PublishScope != store.PublishScopeBeyondPilot)
+	if loosens && p.Role != "owner" {
+		s.auditOn(r, p, "authz.denied", "change_approval_policy", "", map[string]any{
+			"security_locked": body.SecurityLocked, "publish_scope": body.PublishScope,
+		})
+		writeError(w, r, http.StatusForbidden, "only an owner can loosen an approval rule")
+		return
+	}
+	_, after, err := s.db.SetChangeApprovalPolicy(r.Context(), p.TenantID, store.ChangeApprovalPolicyChange{
+		ExpiryHours: body.ExpiryHours, PublishScope: body.PublishScope,
+		SecurityLocked: body.SecurityLocked, NotifyRoles: body.NotifyRoles,
+	}, p.UserID, func(before, after store.ChangeApprovalPolicy) store.AuditEntry {
+		return s.p8AuditEntry(r, p, "change_approval.policy", "change_approval_policy", "", nil,
+			changePolicyView(before), changePolicyView(after))
+	})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"policy": after})
+}
+
+func changePolicyView(p store.ChangeApprovalPolicy) map[string]any {
+	return map[string]any{
+		"expiry_hours": p.ExpiryHours, "publish_scope": p.PublishScope,
+		"security_locked": p.SecurityLocked, "notify_roles": p.NotifyRoles,
+	}
+}
+
+// securityLocked reports whether the workspace locked the security
+// approvals on; handlePutChangeSettings refuses to switch them off.
+func (s *Server) securityLocked(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	pol, err := s.db.GetChangeApprovalPolicy(ctx, tenantID)
+	if err != nil {
+		return false, err
+	}
+	return pol.SecurityLocked, nil
+}
+
+/* --- Replayed changes: role grants and integrations ----------------------- */
+
+// replayRoute is one request a gated change replays once approved.
+type replayRoute struct {
+	method  string
+	path    string // with {name} placeholders
+	handler func(*Server) http.HandlerFunc
+}
+
+var replayRoutes = map[string]replayRoute{
+	"user.role":         {http.MethodPatch, "/api/v1/users/{id}", func(s *Server) http.HandlerFunc { return s.handleChangeRole }},
+	"invitation.create": {http.MethodPost, "/api/v1/invitations", func(s *Server) http.HandlerFunc { return s.handleCreateInvitations }},
+	"siem.put":          {http.MethodPut, "/api/v1/siem", func(s *Server) http.HandlerFunc { return s.handlePutSIEMDestination }},
+	"siem.delete":       {http.MethodDelete, "/api/v1/siem/{name}", func(s *Server) http.HandlerFunc { return s.handleDeleteSIEMDestination }},
+	"ticketing.put":     {http.MethodPut, "/api/v1/ticketing", func(s *Server) http.HandlerFunc { return s.handlePutTicketingDestination }},
+	"ticketing.delete":  {http.MethodDelete, "/api/v1/ticketing/{name}", func(s *Server) http.HandlerFunc { return s.handleDeleteTicketingDestination }},
+	"playbook.create":   {http.MethodPost, "/api/v1/playbooks", func(s *Server) http.HandlerFunc { return s.handleCreatePlaybook }},
+	"playbook.update":   {http.MethodPut, "/api/v1/playbooks/{id}", func(s *Server) http.HandlerFunc { return s.handleUpdatePlaybook }},
+	"playbook.delete":   {http.MethodDelete, "/api/v1/playbooks/{id}", func(s *Server) http.HandlerFunc { return s.handleDeletePlaybook }},
+}
+
+// replayParams is a gated request, stored to be replayed.
+type replayParams struct {
+	Route      string            `json:"route"`
+	PathValues map[string]string `json:"path_values,omitempty"`
+	// Sealed is the request body sealed under the deployment key, base64.
+	Sealed string `json:"sealed,omitempty"`
+	// Summary is what the queue shows: "save SIEM destination splunk".
+	Summary string `json:"summary"`
+}
+
+type replayKey struct{}
+
+// replaying reports whether this request is an approved change being
+// replayed, which the gate lets through.
+func replaying(ctx context.Context) bool {
+	v, _ := ctx.Value(replayKey{}).(bool)
+	return v
+}
+
+// maxReplayBody bounds a stored body; every gated handler's own limit is
+// below it.
+const maxReplayBody = 64 << 10
+
+// p8GateReplay is the hook a gated handler calls once it has checked the
+// caller may act. It returns true when it has answered: the action's mode
+// is two_person, so the request was stored for a second person (202), or
+// storing it failed. body is the request body when the handler has already
+// read it; nil reads (and restores) r.Body.
+func (s *Server) p8GateReplay(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action, route string,
+	pathValues map[string]string, body []byte, summary string) bool {
+	if replaying(r.Context()) {
+		return false
+	}
+	mode, err := s.changes.Mode(r.Context(), p.TenantID, action)
+	if err != nil {
+		s.fail(w, r, err)
+		return true
+	}
+	if mode != store.ChangeModeTwoPerson {
+		return false
+	}
+	if body == nil && r.Body != nil {
+		b, err := io.ReadAll(io.LimitReader(r.Body, maxReplayBody+1))
+		if err != nil || len(b) > maxReplayBody {
+			writeError(w, r, http.StatusBadRequest, "malformed body")
+			return true
+		}
+		body = b
+		r.Body = io.NopCloser(bytes.NewReader(b))
+	}
+	if s.sealer == nil {
+		writeError(w, r, http.StatusServiceUnavailable,
+			"this change needs a second person, and holding it for them needs a key encryption key on this deployment")
+		return true
+	}
+	sealed, err := s.sealer.Seal(r.Context(), body)
+	if err != nil {
+		s.fail(w, r, err)
+		return true
+	}
+	reason := strings.TrimSpace(r.Header.Get("X-Change-Reason"))
+	if len(reason) < changeapproval.MinReasonLen {
+		reason = "Proposed from the console: " + summary
+	}
+	a, err := s.changes.Request(r.Context(), p, action, replayParams{
+		Route: route, PathValues: pathValues, Summary: summary,
+		Sealed: base64.StdEncoding.EncodeToString(sealed),
+	}, reason)
+	if err != nil {
+		s.changeError(w, r, err)
+		return true
+	}
+	writeJSON(w, r, http.StatusAccepted, map[string]any{
+		"approval_id": a.ID, "status": a.Status, "action": a.Action, "expires_at": a.ExpiresAt,
+		"message": "This change needs a second Owner or Admin to approve it. It applies when they do.",
+	})
+	return true
+}
+
+// registerReplayExecutor installs the executor that replays a stored request
+// as the approver, after the approval commits. The handler runs every one of
+// its own checks again against the state at that moment and as the approver
+// -- so an approver who could not have made the change refuses it, and a
+// change that no longer applies fails as approved_apply_failed.
+func (s *Server) registerReplayExecutor(action string) {
+	s.changes.Register(action, changeapproval.Executor{
+		Validate: func(raw json.RawMessage) error {
+			var rp replayParams
+			if err := json.Unmarshal(raw, &rp); err != nil {
+				return fmt.Errorf("%w: %v", changeapproval.ErrInvalidParams, err)
+			}
+			if _, ok := replayRoutes[rp.Route]; !ok {
+				return fmt.Errorf("%w: unknown change", changeapproval.ErrInvalidParams)
+			}
+			return nil
+		},
+		AfterCommit: func(ctx context.Context, approver tenancy.Principal, a store.ChangeApproval) error {
+			var rp replayParams
+			if err := json.Unmarshal(a.Params, &rp); err != nil {
+				return err
+			}
+			route := replayRoutes[rp.Route]
+			var body []byte
+			if rp.Sealed != "" {
+				if s.sealer == nil {
+					return errors.New("no key encryption key is configured to open the stored change")
+				}
+				raw, err := base64.StdEncoding.DecodeString(rp.Sealed)
+				if err != nil {
+					return err
+				}
+				if body, err = s.sealer.Open(ctx, raw); err != nil {
+					return err
+				}
+			}
+			path := route.path
+			for k, v := range rp.PathValues {
+				path = strings.ReplaceAll(path, "{"+k+"}", v)
+			}
+			ctx = context.WithValue(tenancy.WithPrincipal(ctx, approver), replayKey{}, true)
+			req, err := http.NewRequestWithContext(ctx, route.method, path, bytes.NewReader(body))
+			if err != nil {
+				return err
+			}
+			req.Header.Set("Content-Type", "application/json")
+			req.ContentLength = int64(len(body))
+			for k, v := range rp.PathValues {
+				req.SetPathValue(k, v)
+			}
+			rec := &captureWriter{header: http.Header{}, code: http.StatusOK}
+			route.handler(s)(rec, req)
+			if rec.code >= 400 {
+				return errors.New(rec.message())
+			}
+			return nil
+		},
+	})
+}
+
+/* --- Ring-scoped policy approval: widening past the pilot ring ------------ */
+
+// widenParams is a request to widen a policy rollout past the pilot ring,
+// when the workspace approves publishes beyond the pilot ring only.
+type widenParams struct {
+	RolloutID     string `json:"rollout_id"`
+	BundleVersion int64  `json:"bundle_version"`
+	// All widens through every remaining ring, as promote-all does.
+	All bool `json:"all,omitempty"`
+}
+
+// publishBeyondPilot reports whether policy publishes in this workspace
+// start on the pilot ring directly and need a second person only to widen:
+// bundle.publish is two-person and the policy's scope is beyond_pilot.
+func (s *Server) publishBeyondPilot(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	mode, err := s.changes.Mode(ctx, tenantID, store.ChangeActionBundlePublish)
+	if err != nil || mode != store.ChangeModeTwoPerson {
+		return false, err
+	}
+	pol, err := s.db.GetChangeApprovalPolicy(ctx, tenantID)
+	if err != nil {
+		return false, err
+	}
+	return pol.PublishScope == store.PublishScopeBeyondPilot, nil
+}
+
+// gateWiden is called by the promote handlers. A rollout still on the pilot
+// ring, in a workspace that approves widening only, is stored as a
+// bundle.publish request instead of being widened: 202. It returns true when
+// it has answered.
+func (s *Server) gateWiden(w http.ResponseWriter, r *http.Request, p tenancy.Principal, ro store.Rollout, all bool) bool {
+	if replaying(r.Context()) || ro.Ring != store.RingInternal {
+		return false
+	}
+	gated, err := s.publishBeyondPilot(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return true
+	}
+	if !gated {
+		return false
+	}
+	reason := strings.TrimSpace(r.Header.Get("X-Change-Reason"))
+	if len(reason) < changeapproval.MinReasonLen {
+		reason = fmt.Sprintf("Widen policy bundle v%d past the pilot ring", ro.BundleVersion)
+	}
+	a, err := s.changes.Request(r.Context(), p, store.ChangeActionBundlePublish, widenParams{
+		RolloutID: ro.ID.String(), BundleVersion: ro.BundleVersion, All: all,
+	}, reason)
+	if err != nil {
+		s.changeError(w, r, err)
+		return true
+	}
+	writeJSON(w, r, http.StatusAccepted, map[string]any{
+		"approval_id": a.ID, "status": a.Status, "action": a.Action, "expires_at": a.ExpiresAt,
+		"message": "Widening past the pilot ring needs a second person to approve it.",
+	})
+	return true
+}
+
+// registerWidenExecutor wraps the bundle.publish executor so a widen request
+// is told apart from a publish by its params and replayed through the
+// promote handler as the approver.
+func (s *Server) registerWidenExecutor() {
+	inner, ok := s.changes.Executor(store.ChangeActionBundlePublish)
+	if !ok {
+		return
+	}
+	isWiden := func(raw json.RawMessage) (widenParams, bool) {
+		var wp widenParams
+		if json.Unmarshal(raw, &wp) != nil || wp.RolloutID == "" {
+			return wp, false
+		}
+		return wp, true
+	}
+	s.changes.Register(store.ChangeActionBundlePublish, changeapproval.Executor{
+		Validate: func(raw json.RawMessage) error {
+			if _, ok := isWiden(raw); ok {
+				return nil
+			}
+			return inner.Validate(raw)
+		},
+		Apply: func(ctx context.Context, tx pgx.Tx, approver tenancy.Principal, a store.ChangeApproval) error {
+			if _, ok := isWiden(a.Params); ok {
+				return nil
+			}
+			if inner.Apply == nil {
+				return nil
+			}
+			return inner.Apply(ctx, tx, approver, a)
+		},
+		AfterCommit: func(ctx context.Context, approver tenancy.Principal, a store.ChangeApproval) error {
+			wp, ok := isWiden(a.Params)
+			if !ok {
+				if inner.AfterCommit == nil {
+					return nil
+				}
+				return inner.AfterCommit(ctx, approver, a)
+			}
+			path, handler := "/api/v1/rollouts/"+wp.RolloutID+"/promote", s.handlePromoteRollout
+			if wp.All {
+				path, handler = "/api/v1/rollouts/"+wp.RolloutID+"/promote-all", s.handlePromoteRolloutThroughRings
+			}
+			ctx = context.WithValue(tenancy.WithPrincipal(ctx, approver), replayKey{}, true)
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, path, nil)
+			if err != nil {
+				return err
+			}
+			req.SetPathValue("id", wp.RolloutID)
+			rec := &captureWriter{header: http.Header{}, code: http.StatusOK}
+			handler(rec, req)
+			if rec.code >= 400 {
+				return errors.New(rec.message())
+			}
+			// Widened by a second person: from here it walks the rings the
+			// way its speed does on its own.
+			return s.db.ResumeRolloutAutoPromote(ctx, a.TenantID, wp.RolloutID)
+		},
+	})
+}
+
+// roleTitle is a role as a sentence names it.
+func roleTitle(role string) string {
+	switch role {
+	case "owner":
+		return "an Owner"
+	case "admin":
+		return "an Admin"
+	}
+	return role
+}

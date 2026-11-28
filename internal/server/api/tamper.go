@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/changeapproval"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
@@ -50,21 +51,61 @@ func (s *Server) setupTamper(t *tamper.Service) {
 			if err := json.Unmarshal(raw, &rp); err != nil {
 				return fmt.Errorf("%w: %v", changeapproval.ErrInvalidParams, err)
 			}
+			if rp.Scope != rotateScopeSchedule && !store.ValidRotateScope(rp.Scope) {
+				return fmt.Errorf("%w: unknown rotation scope", changeapproval.ErrInvalidParams)
+			}
+			if rp.Scope == rotateScopeSchedule && rp.EveryDays != 0 && !store.ValidRotateEvery(rp.EveryDays) {
+				return fmt.Errorf("%w: every_days must be 30, 90, 180 or 365", changeapproval.ErrInvalidParams)
+			}
 			return nil
 		},
 		Apply: func(ctx context.Context, tx pgx.Tx, approver tenancy.Principal, a store.ChangeApproval) error {
 			if !s.tamper.Ready() {
 				return errors.New("agent secrets cannot be rotated: no key encryption key is configured")
 			}
-			sec, err := s.tamper.RotateTx(ctx, tx, a.TenantID, &a.RequestedBy)
+			var rp rotateParams
+			if err := json.Unmarshal(a.Params, &rp); err != nil {
+				return err
+			}
+			if rp.Scope == rotateScopeSchedule {
+				// Turning the schedule on, approved: applied after the
+				// commit (it has its own transaction and audit row).
+				return nil
+			}
+			sec, err := s.tamper.RotateScopeTx(ctx, tx, a.TenantID, rp.Scope, &a.RequestedBy)
 			if err != nil {
 				return err
 			}
 			return s.txAudit(ctx, tx, approver, "agent.secrets.rotate", "tenant", a.TenantID.String(), map[string]any{
-				"code_generation": sec.CodeGeneration, "settings_version": sec.Version,
-				"rotated_at": sec.SecretsRotatedAt, "change_approval": a.ID.String(),
-				"requested_by": a.RequestedByEmail,
+				"scope": rotateScopeName(rp.Scope), "code_generation": sec.CodeGeneration,
+				"settings_version": sec.Version, "rotated_at": rotatedAt(sec, rp.Scope),
+				"change_approval": a.ID.String(), "requested_by": a.RequestedByEmail,
 			})
+		},
+		AfterCommit: func(ctx context.Context, approver tenancy.Principal, a store.ChangeApproval) error {
+			var rp rotateParams
+			if err := json.Unmarshal(a.Params, &rp); err != nil || rp.Scope != rotateScopeSchedule {
+				return err
+			}
+			on := true
+			ch := store.AgentSecurityPolicyChange{AutoRotate: &on}
+			if rp.EveryDays != 0 {
+				ch.RotateEveryDays = &rp.EveryDays
+			}
+			_, _, err := s.db.SetAgentSecurityPolicy(ctx, a.TenantID, ch, a.RequestedBy,
+				func(before, after store.AgentSecurityPolicy) store.AuditEntry {
+					body, _ := json.Marshal(map[string]any{
+						"change_approval": a.ID.String(), "requested_by": a.RequestedByEmail,
+						"approved_by": approver.Email,
+					})
+					b, _ := json.Marshal(agentPolicyView(before))
+					af, _ := json.Marshal(agentPolicyView(after))
+					uid := approver.UserID
+					return store.AuditEntry{ActorID: &uid, ActorEmail: approver.Email,
+						Action: "agent.security_policy", TargetType: "tenant", TargetID: a.TenantID.String(),
+						Detail: body, Before: b, After: af}
+				}, time.Now())
+			return err
 		},
 	})
 }
@@ -79,7 +120,16 @@ func (s *Server) tamperRoutes() {
 	s.mux.Handle("POST /api/v1/devices/{id}/uninstall-code", s.authenticated(s.handleRevealUninstallCode))
 }
 
-type rotateParams struct{}
+// rotateParams is what an approved rotation applies. Empty is every secret,
+// the only shape before gaps-p8 (GC5) -- so a request stored then still
+// means what it meant. Scope "schedule" is turning the rotation schedule on.
+type rotateParams struct {
+	Scope     string `json:"scope,omitempty"`
+	EveryDays int    `json:"every_days,omitempty"`
+}
+
+// rotateScopeSchedule is turning the rotation schedule on.
+const rotateScopeSchedule = "schedule"
 
 // agentSecurityResponse is the Security controls page.
 type agentSecurityResponse struct {
@@ -169,6 +219,28 @@ func (s *Server) handleSetAgentSecurity(w http.ResponseWriter, r *http.Request) 
 
 type rotateRequest struct {
 	Reason string `json:"reason"`
+	// Scope is "" or "all" (every secret), "codes" or "certificates"
+	// (gaps-p8, GC5).
+	Scope string `json:"scope"`
+}
+
+// rotateScopeName is a scope as the audit log records it.
+func rotateScopeName(scope string) string {
+	if scope == "" {
+		return store.RotateAll
+	}
+	return scope
+}
+
+// rotatedAt is the clock a rotation of scope moved.
+func rotatedAt(sec store.AgentSecurity, scope string) *time.Time {
+	switch scope {
+	case store.RotateCodes:
+		return sec.CodesRotatedAt
+	case store.RotateCertificates:
+		return sec.CertsRotatedAt
+	}
+	return sec.SecretsRotatedAt
 }
 
 // handleRotateAgentSecrets is the rotate-everything switch. Owner only.
@@ -183,6 +255,10 @@ func (s *Server) handleRotateAgentSecrets(w http.ResponseWriter, r *http.Request
 		return
 	}
 	req.Reason = strings.TrimSpace(req.Reason)
+	if !store.ValidRotateScope(req.Scope) {
+		writeError(w, r, http.StatusBadRequest, "scope must be all, codes or certificates")
+		return
+	}
 	if !s.tamper.Ready() {
 		writeError(w, r, http.StatusServiceUnavailable, "rotating agent secrets needs a key encryption key on this deployment")
 		return
@@ -190,20 +266,28 @@ func (s *Server) handleRotateAgentSecrets(w http.ResponseWriter, r *http.Request
 	if !s.requireStepUp(w, r, p, "agent.secrets.rotate") {
 		return
 	}
-	if s.gateChange(w, r, p, store.ChangeActionAgentSecretsRotate, rotateParams{}, req.Reason) {
+	params := rotateParams{}
+	if req.Scope != "" && req.Scope != store.RotateAll {
+		params.Scope = req.Scope
+	}
+	if s.gateChange(w, r, p, store.ChangeActionAgentSecretsRotate, params, req.Reason) {
 		return
 	}
 	uid := p.UserID
 	err := s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		sec, err := s.tamper.RotateTx(ctx, tx, p.TenantID, &uid)
+		sec, err := s.tamper.RotateScopeTx(ctx, tx, p.TenantID, params.Scope, &uid)
 		if err != nil {
 			return err
 		}
 		return s.txAudit(ctx, tx, p, "agent.secrets.rotate", "tenant", p.TenantID.String(), map[string]any{
-			"code_generation": sec.CodeGeneration, "settings_version": sec.Version,
-			"rotated_at": sec.SecretsRotatedAt, "reason": req.Reason,
+			"scope": rotateScopeName(params.Scope), "code_generation": sec.CodeGeneration,
+			"settings_version": sec.Version, "rotated_at": rotatedAt(sec, params.Scope), "reason": req.Reason,
 		})
 	})
+	if errors.Is(err, store.ErrAgentSecurityUnset) {
+		writeError(w, r, http.StatusConflict, "certificates can be rotated on their own only after a first full rotation or once tamper protection has been set up")
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return

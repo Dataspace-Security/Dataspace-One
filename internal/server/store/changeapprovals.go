@@ -63,7 +63,9 @@ func ChangeAction(a string) bool {
 	case ChangeActionEnforcementDisable, ChangeActionRetention, ChangeActionBilling,
 		ChangeActionBundlePublish, ChangeActionAgentSecretsRotate,
 		ChangeActionScriptRunHigh, ChangeActionRemoteUnattended, ChangeActionPatchExpedite,
-		ChangeActionBreakGlassActivate:
+		ChangeActionBreakGlassActivate,
+		// gaps-p8 (GC6, 0217)
+		ChangeActionRoleGrantAdmin, ChangeActionIntegrationChange:
 		return true
 	}
 	return false
@@ -148,6 +150,8 @@ func (db *DB) ChangeApprovalSettings(ctx context.Context, tenantID uuid.UUID) (m
 		ChangeActionBundlePublish:      ChangeModeDirect,
 		ChangeActionAgentSecretsRotate: ChangeModeDirect,
 		ChangeActionPatchExpedite:      ChangeModeDirect,
+		ChangeActionRoleGrantAdmin:     ChangeModeDirect,
+		ChangeActionIntegrationChange:  ChangeModeDirect,
 	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select action, mode from change_approval_settings`)
