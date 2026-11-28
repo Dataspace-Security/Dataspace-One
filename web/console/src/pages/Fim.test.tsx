@@ -269,3 +269,24 @@ describe("File integrity: watched paths and change detail (GB7)", () => {
     );
   });
 });
+
+describe("File integrity while it is off, with paths set (Protect live test N2)", () => {
+  it("lists the paths with Remove and counts them truthfully", async () => {
+    vi.mocked(itOpsApi.fimSummary).mockResolvedValue({ ...summary, capability_enabled: false, days: [] });
+    vi.mocked(fleetApi.fimWatches).mockResolvedValue({
+      capability_enabled: false, days: 7, from_security_controls: [], can_edit: true,
+      watches: [{
+        id: "w1", device_group_id: null, group_name: "", path: "/srv/finance", ops: ["modified"],
+        scan_sensitive: false, enabled: true, changes: 0, devices: 0,
+        created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z",
+      }],
+    });
+    page();
+    expect(await screen.findByText("File integrity is turned off in Security controls.")).toBeTruthy();
+    expect(await screen.findByText("/srv/finance")).toBeTruthy();
+    // Remove lives in the path's actions menu.
+    expect(screen.getByRole("button", { name: "Path actions" })).toBeTruthy();
+    expect(screen.getByText(/path set · 1 group/)).toBeTruthy();
+    expect(screen.getByText("not watched while off")).toBeTruthy();
+  });
+});
