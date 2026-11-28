@@ -56,6 +56,9 @@ describe("posture copy", () => {
       "bringing policies enforcing and devices protected to full would lift your score to 93",
     );
     expect(quickWinClause(posture({ quick_wins: [] }))).toBeUndefined();
+    expect(
+      quickWinClause(posture({ quick_wins: [{ key: "sla", label: "Incidents within SLA", gain: 5, action: "" }] })),
+    ).toBe("bringing incidents within SLA to full would lift your score to 77");
     expect(quickWinClause(posture({ score: 95 }))).toContain("to 100");
   });
 

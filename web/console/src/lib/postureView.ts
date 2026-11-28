@@ -39,7 +39,13 @@ export function postureCaption(p: Posture): string {
 
 /** "devices protected and policies enforcing" (lower-cased labels). */
 function joinLabels(labels: readonly string[]): string {
-  const l = labels.map((x) => x.toLowerCase());
+  // Lower-case for the middle of a sentence, keeping acronyms ("SLA").
+  const l = labels.map((x) =>
+    x
+      .split(" ")
+      .map((w) => (w.length > 1 && w === w.toUpperCase() ? w : w.toLowerCase()))
+      .join(" "),
+  );
   if (l.length <= 1) return l[0] ?? "";
   return `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`;
 }

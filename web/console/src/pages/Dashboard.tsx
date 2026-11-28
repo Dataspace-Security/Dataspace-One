@@ -1102,7 +1102,10 @@ function SensitiveActivityCard({
     });
   // "↑ 12% vs previous 7 days": only against a previous period the server
   // sent (G1); red when more events, green when fewer.
-  const delta = hasChannelSplit ? summarize(buckets, range as ActivityRange).delta : null;
+  // A previous period with no events has no base for a percentage, so
+  // nothing is said rather than "↑ 100%".
+  const sum = hasChannelSplit ? summarize(buckets, range as ActivityRange) : undefined;
+  const delta = sum && sum.prevTotal > 0 ? sum.delta : null;
   return (
     <div className="card ovc-ac flex flex-col !gap-0 overflow-hidden !p-0">
       <div className="flex flex-wrap items-center gap-4 border-b border-border px-5 pt-[18px] pb-4 max-sm:px-4">
@@ -2165,9 +2168,11 @@ export function kpiStripCells(f: {
     kind: "hours",
     upIsBad: true,
   });
-  const protectedSpark = sparkPoints(
+  // A line along zero says nothing a "0 / 14" does not; drawn once it moves.
+  const protectedPts = sparkPoints(
     f.posture?.history.map((d) => d.devices_protected),
   );
+  const protectedSpark = protectedPts?.some((v) => v > 0) ? protectedPts : undefined;
   const pendingSpark = sparkPoints(f.posture?.requests_pending_series);
   const silent = Math.max(0, f.enrolled - f.reporting);
   // Decisions per day over the last 7 days, oldest first.
@@ -2276,7 +2281,7 @@ function KpiStrip({ cells }: { cells: StripCell[] }) {
     >
       {cells.map((c) => {
         const foot = (
-          <span className="min-w-0 truncate" tabIndex={c.hint ? 0 : undefined}>
+          <span className="min-w-0 line-clamp-2 leading-[1.3]" tabIndex={c.hint ? 0 : undefined}>
             {c.foot}
           </span>
         );
@@ -2299,7 +2304,7 @@ function KpiStrip({ cells }: { cells: StripCell[] }) {
                 </small>
               ) : null}
             </span>
-            <span className="flex h-7 items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="flex min-h-7 items-center justify-between gap-2 text-xs text-muted-foreground">
               {c.hint ? <Hint text={c.hint}>{foot}</Hint> : foot}
               {c.spark ? <Spark values={c.spark} /> : null}
             </span>

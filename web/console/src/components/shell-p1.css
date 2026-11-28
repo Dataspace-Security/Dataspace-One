@@ -116,8 +116,12 @@ button.nav-item.sidebar-help[data-state="open"] {
 
 /* L6: the rail's group separators, a 22 px hairline with 8 px above and below. */
 .sidebar.rail .nav-group-label {
+  display: block;
+  height: 17px;
   margin: 0;
   padding: 8px 0;
+  line-height: 0;
+  box-sizing: border-box;
 }
 .sidebar.rail .nav-group-label::before {
   width: 22px;

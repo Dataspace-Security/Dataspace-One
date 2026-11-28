@@ -1004,7 +1004,11 @@ function HelpRow({ rail, isAdmin }: { rail: boolean; isAdmin: boolean }) {
           ) : (
             <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
           )}
-          <DropdownMenuContent side={rail ? "right" : "top"} align="start" className="w-64">
+          <DropdownMenuContent
+            side={rail ? "right" : "top"}
+            align="start"
+            className="w-72 [&_a]:text-foreground [&_a]:no-underline [&_[role=menuitem]]:whitespace-nowrap"
+          >
             <DropdownMenuItem asChild>
               <a href={DOCS_URL} target="_blank" rel="noopener noreferrer">
                 <BookOpen aria-hidden="true" /> Documentation
