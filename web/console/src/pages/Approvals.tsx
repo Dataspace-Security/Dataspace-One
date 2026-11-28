@@ -1328,7 +1328,7 @@ function DecidedCard({
         <span className="text-[12.5px] text-foreground-secondary">
           {loading || (error && !hasData) || total === 0
             ? "What happened to a request once it left the queue, and who decided it."
-            : decidedSummary(rows, total)}
+            : decidedSummary(rows)}
         </span>
       </div>
       <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
@@ -2308,13 +2308,16 @@ function SheetDevice({ deviceId }: { deviceId: string }) {
   );
 }
 
-/** A decided request's outcome in words: approved, denied, or withdrawn
- *  by the person who asked (which nobody reviewed). */
-/** "3 decisions in range", with any withdrawn requests counted apart:
- *  nobody decided those. */
-function decidedSummary(rows: ApprovalRequest[], total: number): string {
+/** "3 decisions in range", counting only approved and denied requests, as
+ *  the tabs and "decided this week" do. Expired requests (nobody decided in
+ *  time) and withdrawn ones (taken back by the person who asked) are counted
+ *  apart: nobody decided those either. */
+export function decidedSummary(rows: readonly Pick<ApprovalRequest, "status">[]): string {
+  const decided = rows.filter((r) => r.status === "approved" || r.status === "denied").length;
+  const expired = rows.filter((r) => r.status === "expired").length;
   const withdrawn = rows.filter((r) => r.status === "withdrawn").length;
-  const decided = total - withdrawn;
-  const base = `${decided} decision${decided === 1 ? "" : "s"} in range`;
-  return withdrawn ? `${base} · ${withdrawn} withdrawn` : base;
+  let out = `${decided} decision${decided === 1 ? "" : "s"} in range`;
+  if (expired) out += ` · ${expired} expired`;
+  if (withdrawn) out += ` · ${withdrawn} withdrawn`;
+  return out;
 }
