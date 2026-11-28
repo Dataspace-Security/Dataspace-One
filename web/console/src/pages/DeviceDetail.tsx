@@ -1569,7 +1569,7 @@ function RecentActivity({
   onAll: () => void;
 }) {
   const rows = events && !events.forbidden ? events.value.events : undefined;
-  const groups = rows ? groupRepeats(rows).slice(0, 5) : [];
+  const groups = rows ? groupRepeats(rows, { splitOutcome: true }).slice(0, 5) : [];
   return (
     <div className={CARD}>
       <h3 className="text-[15px] font-semibold tracking-tight">Recent activity</h3>
@@ -1939,7 +1939,7 @@ function EventsTab({
   onRetry: () => void;
 }) {
   const rows = events && !events.forbidden ? events.value.events : undefined;
-  const groups = rows ? groupRepeats(rows) : [];
+  const groups = rows ? groupRepeats(rows, { splitOutcome: true }) : [];
   return (
     <div className={CARD_FLUSH}>
       {events?.forbidden ? (
