@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatBytes } from "./format";
 import {
   expiryInfo,
   fileName,
@@ -51,7 +52,9 @@ describe("request context words", () => {
   it("names the file and its size", () => {
     expect(fileName("C:\\Users\\v\\customer-master.csv")).toBe("customer-master.csv");
     expect(fileName("/home/v/a.txt")).toBe("a.txt");
-    expect(sizeWords(421888)).toBe("412 KB");
+    // The same words formatBytes gives everywhere else (decimal units).
+    expect(sizeWords(421888)).toBe("422 KB");
+    expect(sizeWords(500_000)).toBe(formatBytes(500_000));
     expect(sizeWords(undefined)).toBe("");
   });
 
