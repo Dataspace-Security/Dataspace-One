@@ -208,6 +208,19 @@ describe("saved views", () => {
     expect(two[0]!.channel).toBe("cloud");
     expect(viewToUrlState(two[0]!)).toEqual({ ...s, channel: "cloud" });
   });
+
+  it("keeps the person filter, and opening the view writes it back to the URL", () => {
+    const s = readQueueUrl(new URLSearchParams("status=all&user=ravi.k"));
+    const [view] = upsertSavedView([], "Ravi", s, NOW);
+    expect(view!.user).toBe("ravi.k");
+    expect(viewToUrlState(view!)).toEqual(s);
+    const url = writeQueueUrl(new URLSearchParams("user=someone.else"), viewToUrlState(view!));
+    expect(url.get("user")).toBe("ravi.k");
+    // A view saved without a person clears one that is set.
+    const [plain] = upsertSavedView([], "All", readQueueUrl(new URLSearchParams("status=all")), NOW);
+    expect(plain!.user).toBeUndefined();
+    expect(writeQueueUrl(new URLSearchParams("user=x"), viewToUrlState(plain!)).get("user")).toBeNull();
+  });
 });
 
 describe("the J / K cursor", () => {
