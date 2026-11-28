@@ -7487,6 +7487,116 @@ table[data-compact="true"] .col-opt {
     border-top: 1px solid var(--border);
   }
 
+  /* The three-line card (RESPONSIVE §4), opt-in with data-cards="lines":
+     line 1 is the primary text with a status badge on the right, line 2 the
+     secondary meta joined by middots, line 3 the chips. Each cell says
+     which line it belongs to with data-card="title | badge | meta | chips";
+     data-card="hide" leaves the cell to the detail the card opens, and
+     data-card="select" is the row checkbox, shown only while the table is
+     in Select mode (data-selecting). A cell that names no line reads as
+     meta, so nothing is dropped by accident. Captions are not drawn: each
+     line says what it is by its content. */
+  .table-cards[data-cards="lines"] tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 12px 16px;
+  }
+  .table-cards[data-cards="lines"] tr::before,
+  .table-cards[data-cards="lines"] tr::after {
+    content: "";
+    flex-basis: 100%;
+    height: 0;
+  }
+  .table-cards[data-cards="lines"] tr::before {
+    order: 3;
+  }
+  .table-cards[data-cards="lines"] tr::after {
+    order: 5;
+  }
+  .table-cards[data-cards="lines"] td {
+    order: 4;
+    flex: 0 1 auto;
+    /* The page's own cell padding, rule and height are table-row styling
+       (utilities, a later layer); a card line has none. */
+    height: auto !important;
+    padding: 0 !important;
+    border: 0 !important;
+    font-size: 12.5px;
+    color: var(--text-secondary, var(--muted-foreground));
+  }
+  .table-cards[data-cards="lines"] td[data-label]::before {
+    content: none;
+  }
+  /* A meta cell is one inline run: its own blocks (a kind over a detail)
+     sit side by side, after the middot. */
+  .table-cards[data-cards="lines"] td[data-card="meta"],
+  .table-cards[data-cards="lines"] td:not([data-card]):not([colspan]) {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 4px;
+  }
+  .table-cards[data-cards="lines"] td[data-card="select"] {
+    order: 0;
+    flex: 0 0 auto;
+    display: none;
+  }
+  .table-cards[data-cards="lines"][data-selecting] td[data-card="select"] {
+    display: block;
+  }
+  .table-cards[data-cards="lines"] td[data-card="title"] {
+    order: 1;
+    flex: 1 1 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--foreground);
+  }
+  .table-cards[data-cards="lines"] td[data-card="badge"] {
+    order: 2;
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+  .table-cards[data-cards="lines"] td[data-card="chips"] {
+    order: 6;
+    flex: 0 0 auto;
+  }
+  .table-cards[data-cards="lines"] td[data-card="hide"] {
+    display: none;
+  }
+  /* A cell of controls (a decision, a Revoke) closes the card at full
+     width, under the chips. */
+  .table-cards[data-cards="lines"] td[data-card="full"] {
+    order: 7;
+    flex-basis: 100%;
+    margin-top: 4px;
+    font-size: 14px;
+    color: inherit;
+  }
+  .table-cards[data-cards="lines"] td[data-card="meta"] ~ td[data-card="meta"]::before {
+    content: "·";
+    display: inline;
+    margin: 0 6px 0 0;
+    font-size: inherit;
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--text-muted);
+  }
+  /* A row that is one wide cell (an expanded detail, an empty state)
+     keeps the whole width. */
+  .table-cards[data-cards="lines"] td[colspan] {
+    order: 7;
+    flex-basis: 100%;
+    font-size: 14px;
+    color: inherit;
+  }
+  .table-cards[data-cards="lines"] tr[data-card-row="detail"]::before,
+  .table-cards[data-cards="lines"] tr[data-card-row="detail"]::after {
+    content: none;
+  }
+
   /* Approvals: the decision is the card's full-width last row. */
   .approval-actions {
     flex-wrap: wrap;
