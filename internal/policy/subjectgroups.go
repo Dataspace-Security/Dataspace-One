@@ -8,8 +8,9 @@ package policy
 // reference: the bundle compiler and the simulator replace each group id with
 // the email addresses of the group's current members, and clears the
 // reference. subject.users matches an address against the forms an endpoint
-// actually reports -- DOMAIN\name, a bare login, name@domain -- by sign-in
-// name (IdentityMatches); the console counts the members no device has
+// actually reports -- the address itself, or DOMAIN\name where the workspace
+// mapped DOMAIN to the address's verified domain; never a bare login
+// (IdentityMatches) -- and the console counts the members no device has
 // reported under a matching form (store.DirectoryGroup.Unmatched). Membership
 // is read at compile time, so a person who joins the group is covered from the
 // next publish. A group that was removed or is empty contributes nobody, so a

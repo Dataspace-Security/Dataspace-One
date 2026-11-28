@@ -1133,6 +1133,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/domains", s.authenticated(s.handleAddDomain))
 	s.mux.Handle("POST /api/v1/domains/{id}/verify", s.authenticated(s.handleVerifyDomain))
 	s.mux.Handle("DELETE /api/v1/domains/{id}", s.authenticated(s.handleDeleteDomain))
+	s.mux.Handle("PUT /api/v1/domains/{id}/netbios", s.authenticated(s.handleSetDomainNetBIOS))
 
 	// --- gaps-p4 ---
 	// Employee self-service: own devices and requests, the policies that

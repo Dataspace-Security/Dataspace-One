@@ -72,6 +72,11 @@ type Input struct {
 	// operating system's own mark on it (see internal/agent/origin). Empty
 	// when the file carries none, which is every file on Linux.
 	SourceDomains []string
+
+	// identityDomains is the bundle's IdentityDomains, set by Evaluate so a
+	// subject compares the reported user under the workspace's mapping
+	// (IdentityMatches). Unexported: the bundle decides it, not the caller.
+	identityDomains IdentityDomains
 }
 
 // DatasetHit is what an exact-match scan found for one dataset.
@@ -174,6 +179,7 @@ type Decision struct {
 // the highest severity among the matches; the rest of the decision -- message,
 // evidence, redaction, sanitising -- is the deciding policy's.
 func Evaluate(b *Bundle, in Input) Decision {
+	in.identityDomains = b.IdentityDomains
 	ordered := make([]Policy, 0, len(b.Policies))
 	for _, p := range b.Policies {
 		if p.Enabled {
@@ -509,8 +515,9 @@ func (s *Subject) empty() bool {
 
 func (s Subject) matches(in Input) bool {
 	// The forms an endpoint reports (DOMAIN\name, a bare login,
-	// name@domain) against addresses: see IdentityMatches.
-	if usersMatch(s.Users, in.User) {
+	// name@domain) against addresses, under the workspace's mapping, failing
+	// closed: see IdentityMatches.
+	if usersMatch(s.Users, in.User, in.identityDomains) {
 		return true
 	}
 	for _, g := range in.Groups {

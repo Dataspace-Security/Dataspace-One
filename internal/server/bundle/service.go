@@ -434,6 +434,13 @@ func (s *Service) signAndRoll(ctx context.Context, tenantID uuid.UUID, groupID, 
 	if b.CorporateDomains, err = s.corporateDomainsFor(ctx, tenantID); err != nil {
 		return store.Bundle{}, err
 	}
+	// The NetBIOS -> verified domain mapping that ties CORP\jdoe to
+	// jdoe@corp.example (policy.IdentityMatches): today's, like the
+	// corporate domains, so a restore cannot bring back a mapping an
+	// administrator removed.
+	if b.IdentityDomains, err = s.db.IdentityDomains(ctx, tenantID); err != nil {
+		return store.Bundle{}, fmt.Errorf("bundle: identity domains: %w", err)
+	}
 	if b.Coaching, err = s.coachingFor(ctx, tenantID); err != nil {
 		return store.Bundle{}, err
 	}

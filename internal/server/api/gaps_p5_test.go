@@ -374,26 +374,60 @@ func TestADirectoryGroupScopesAPolicyAndExpandsAtPublish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The workspace verified alpha.example; ALPHA is mapped to it part-way
+	// through, which is what lets her Windows sign-in count (NEW-H2).
+	domains, err := f.env.DB.IdentityDomains(ctx, f.tenantA.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.env.AdminConn(t).Exec(ctx, `
+		insert into tenant_domains (id, tenant_id, domain, token, verified_at)
+		values ($1, $2, 'alpha.example', 'tok-0123456789abcdef', now())`, uuid.New(), f.tenantA.ID); err != nil {
+		t.Fatal(err)
+	}
+	// A verified domain is one workspace's only, across the package's tests.
+	t.Cleanup(func() {
+		_, _ = f.env.AdminConn(t).Exec(context.Background(), `delete from tenant_domains where tenant_id = $1 and domain = 'alpha.example'`, f.tenantA.ID)
+	})
 	for _, c := range []struct {
 		user      string
+		mapALPHA  bool
 		unmatched float64
 	}{
-		{`ALPHA\ravi`, 1},
-		{"anita@other.example", 1},
-		// ...and one reporting her Windows sign-in, DOMAIN\name, matches.
-		{`ALPHA\Anita`, 0},
-		{"anita", 0},
+		{`ALPHA\ravi`, false, 1},
+		{"anita@other.example", false, 1},
+		// Unmapped, her Windows sign-in is not her; a bare login never is.
+		{`ALPHA\Anita`, false, 1},
+		{"anita", false, 1},
+		{"anita", true, 1},
+		{`LAPTOP-7\anita`, true, 1},
+		// ...mapped, DOMAIN\name matches, and so does her address.
+		{`ALPHA\Anita`, true, 0},
+		{` alpha\ANITA `, true, 0},
+		{"Anita@Alpha.Example", false, 0},
 	} {
+		if c.mapALPHA {
+			if _, err := f.env.AdminConn(t).Exec(ctx, `
+				update tenant_domains set netbios_name = 'ALPHA' where tenant_id = $1 and domain = 'alpha.example'`, f.tenantA.ID); err != nil {
+				t.Fatal(err)
+			}
+		} else if _, err := f.env.AdminConn(t).Exec(ctx, `
+			update tenant_domains set netbios_name = null where tenant_id = $1`, f.tenantA.ID); err != nil {
+			t.Fatal(err)
+		}
+		if domains, err = f.env.DB.IdentityDomains(ctx, f.tenantA.ID); err != nil {
+			t.Fatal(err)
+		}
 		if err := f.env.DB.UpsertDeviceFacts(ctx, f.tenantA.ID, dev.ID, store.DeviceFactsIn{PrimaryUser: c.user}, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		rec = f.do(t, http.MethodGet, "/api/v1/directory-groups", "token-a-auditor")
 		got := decode(t, rec.Body)["groups"].([]any)[0].(map[string]any)["unmatched"]
 		if got != c.unmatched {
-			t.Errorf("device user %q: unmatched = %v, want %v", c.user, got, c.unmatched)
+			t.Errorf("device user %q (ALPHA mapped %v): unmatched = %v, want %v", c.user, c.mapALPHA, got, c.unmatched)
 		}
-		if want := c.unmatched == 0; policy.IdentityMatches("anita@alpha.example", c.user) != want {
-			t.Errorf("the SQL and policy.IdentityMatches disagree on %q", c.user)
+		if want := c.unmatched == 0; policy.IdentityMatches("anita@alpha.example", c.user, domains) != want {
+			t.Errorf("the SQL and policy.IdentityMatches disagree on %q (ALPHA mapped %v)", c.user, c.mapALPHA)
 		}
 	}
 	rec = f.do(t, http.MethodGet, "/api/v1/directory-groups", "token-b")

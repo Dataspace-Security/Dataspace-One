@@ -40,3 +40,7 @@ func GenesisHashForTest() []byte { return genesisHash }
 func MigrationBodyForTest(name string) ([]byte, error) {
 	return migrationFS.ReadFile("migrations/" + name)
 }
+
+// IdentitySeenSQLForTest is the directory-group count's SQL form of
+// policy.IdentityMatches, so a test can check the two agree.
+const IdentitySeenSQLForTest = identitySeenSQL

@@ -203,6 +203,15 @@ func (s *Service) RunBundle(ctx context.Context, tenantID uuid.UUID, window time
 
 func (s *Service) run(ctx context.Context, tenantID uuid.UUID, bundle *policy.Bundle, window time.Duration) (Result, error) {
 	since := s.now().Add(-window)
+	// Match people the way the publish will (signAndRoll carries the same
+	// mapping), so a preview of a carve-out is not wider than the fleet's.
+	if bundle.IdentityDomains == nil {
+		domains, err := s.db.IdentityDomains(ctx, tenantID)
+		if err != nil {
+			return Result{}, fmt.Errorf("simulate: identity domains: %w", err)
+		}
+		bundle.IdentityDomains = domains
+	}
 
 	available, err := s.db.CountEventsSince(ctx, tenantID, since)
 	if err != nil {

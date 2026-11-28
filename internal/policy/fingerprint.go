@@ -96,8 +96,8 @@ func (in Input) CacheFingerprint() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// fingerprintedFields and contentDerivedFields name every field of Input, split
-// by whether CacheFingerprint covers it. They exist for the test that checks the
+// fingerprintedFields, contentDerivedFields and bundleDerivedFields name every
+// field of Input, split by whether CacheFingerprint covers it. They exist for the test that checks the
 // split is exhaustive; nothing else reads them.
 var (
 	fingerprintedFields = []string{
@@ -113,4 +113,9 @@ var (
 		// At is not content-derived; it is excluded for the reason given above.
 		"At",
 	}
+	// bundleDerivedFields are set by Evaluate from the bundle, never by the
+	// caller, so they belong to the bundle rather than the situation: the
+	// decision cache already keys on the bundle version (agent/decision
+	// cacheKey.bundleVersion).
+	bundleDerivedFields = []string{"identityDomains"}
 )

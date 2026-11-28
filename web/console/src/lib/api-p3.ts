@@ -204,6 +204,9 @@ export interface TenantDomain {
   verified_by_email?: string;
   last_checked_at?: string;
   last_error?: string;
+  /** The Windows (NetBIOS) domain this domain's people sign in under, e.g.
+   *  CORP for corp.example. Only a verified domain's mapping counts. */
+  netbios_name?: string;
   record_name: string;
   record_value: string;
 }
@@ -223,7 +226,20 @@ export const domainsApi = {
     }),
   remove: (id: string) =>
     request<void>(`/api/v1/domains/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** Map (or with "" unmap) the Windows domain a verified domain's people
+   *  sign in under. Admin-only, step-up, audited. */
+  setNetBIOS: (id: string, netbiosName: string) =>
+    request<TenantDomain>(`/api/v1/domains/${encodeURIComponent(id)}/netbios`, {
+      method: "PUT",
+      body: JSON.stringify({ netbios_name: netbiosName }),
+    }),
 };
+
+/** A NetBIOS domain name: 1-15 characters, none of \ / : * ? " < > | or a
+ *  space (the server checks the same). */
+export function validNetBIOS(name: string): boolean {
+  return /^[^\\/:*?"<>| ]{1,15}$/.test(name);
+}
 
 /* --- Email-first sign-in ------------------------------------------------- */
 

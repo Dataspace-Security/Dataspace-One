@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/policy"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -452,17 +453,21 @@ type TenantDomain struct {
 	VerifiedByEmail string     `json:"verified_by_email,omitempty"`
 	LastCheckedAt   *time.Time `json:"last_checked_at,omitempty"`
 	LastError       string     `json:"last_error,omitempty"`
+	// NetBIOSName is the Windows domain this domain's people sign in under
+	// (CORP for corp.example), set by an administrator; "" when unset. Only
+	// a verified domain's mapping counts (IdentityDomains, 0241).
+	NetBIOSName string `json:"netbios_name,omitempty"`
 }
 
 const domainCols = `d.id, d.domain, d.token, d.created_at, d.verified_at, d.verified_by,
-	coalesce(u.email, ''), d.last_checked_at, coalesce(d.last_error, '')`
+	coalesce(u.email, ''), d.last_checked_at, coalesce(d.last_error, ''), coalesce(d.netbios_name, '')`
 
 const domainFrom = `from tenant_domains d left join users u on u.id = d.verified_by`
 
 func scanDomain(row pgx.Row) (TenantDomain, error) {
 	var d TenantDomain
 	err := row.Scan(&d.ID, &d.Domain, &d.Token, &d.CreatedAt, &d.VerifiedAt, &d.VerifiedBy,
-		&d.VerifiedByEmail, &d.LastCheckedAt, &d.LastError)
+		&d.VerifiedByEmail, &d.LastCheckedAt, &d.LastError, &d.NetBIOSName)
 	return d, err
 }
 
@@ -572,6 +577,86 @@ func (db *DB) RecordDomainCheck(ctx context.Context, tenantID, id uuid.UUID, ver
 	}
 	return db.GetTenantDomain(ctx, tenantID, id)
 }
+
+// ErrNetBIOSTaken is a NetBIOS name another of the workspace's domains is
+// already mapped from.
+var ErrNetBIOSTaken = errors.New("store: that NetBIOS name is already mapped to another domain")
+
+// SetDomainNetBIOS maps (or, with "", unmaps) the NetBIOS domain whose
+// sign-ins are this domain's people, writing the audit row in the same
+// The caller has checked the domain is verified and the name's shape, and
+// audits the change; the schema checks the shape again, and an unverified
+// domain can only be unmapped.
+func (db *DB) SetDomainNetBIOS(ctx context.Context, tenantID, id uuid.UUID, name string) (TenantDomain, error) {
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update tenant_domains set netbios_name = nullif($3, '')
+			where tenant_id = $1 and id = $2 and (verified_at is not null or $3 = '')`, tenantID, id, name)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrDomainNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		var pgErr *pgconn.PgError
+		switch {
+		case errors.As(err, &pgErr) && pgErr.Code == "23505":
+			return TenantDomain{}, ErrNetBIOSTaken
+		case errors.Is(err, ErrDomainNotFound):
+			return TenantDomain{}, err
+		}
+		return TenantDomain{}, fmt.Errorf("store: set domain netbios name: %w", err)
+	}
+	return db.GetTenantDomain(ctx, tenantID, id)
+}
+
+// IdentityDomains is the workspace's NetBIOS -> verified email domain
+// mapping, lower-cased (policy.IdentityDomains): what ties CORP\jdoe to
+// jdoe@corp.example. Nil when nothing is mapped.
+func (db *DB) IdentityDomains(ctx context.Context, tenantID uuid.UUID) (policy.IdentityDomains, error) {
+	var out policy.IdentityDomains
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = IdentityDomainsTx(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: identity domains: %w", err)
+	}
+	return out, nil
+}
+
+// IdentityDomainsTx is IdentityDomains inside a tenant transaction.
+func IdentityDomainsTx(ctx context.Context, tx pgx.Tx) (policy.IdentityDomains, error) {
+	rows, err := tx.Query(ctx, `select `+identityDomainCols+` `+identityDomainFrom)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out policy.IdentityDomains
+	for rows.Next() {
+		var nb, dom string
+		if err := rows.Scan(&nb, &dom); err != nil {
+			return nil, err
+		}
+		if out == nil {
+			out = policy.IdentityDomains{}
+		}
+		out[nb] = dom
+	}
+	return out, rows.Err()
+}
+
+// identityDomainCols/From is the mapping as SQL rows (nb, dom), lower-cased,
+// verified domains only: shared by IdentityDomainsTx and the directory-group
+// count (ListDirectoryGroups) so both read the same mapping.
+const (
+	identityDomainCols = `lower(netbios_name) as nb, lower(domain) as dom`
+	identityDomainFrom = `from tenant_domains where netbios_name is not null and verified_at is not null`
+)
 
 // DeleteTenantDomain removes a domain, verified or not. Removing a verified
 // domain stops sign-in discovery for it; it does not touch the corporate

@@ -55,6 +55,7 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { CorporateDomainsCard } from "../components/CorporateDomains";
+import { WindowsDomainsCard } from "../components/WindowsDomains";
 import { OutlookAddinCard } from "../components/OutlookAddinCard";
 import { PrivacyCard } from "../components/PrivacyCard";
 
@@ -475,9 +476,10 @@ export function SettingsHome({
               tone="sky"
               icon={<Globe size={20} />}
               title="Email domains"
-              subtitle="Which accounts count as corporate, for the personal-or-corporate rules."
+              subtitle="Which accounts count as corporate, and which Windows domains are your people."
             >
               <CorporateDomainsCard canEdit={canEdit} />
+              <WindowsDomainsCard canEdit={canEdit} />
             </SheetShell>
           ) : sheet === "outlook" ? (
             <SheetShell

@@ -62,18 +62,25 @@ export interface DirectoryGroup {
   name: string;
   members: number;
   /** Members no device has reported as its signed-in user under a form
-   *  their address matches (the address, DOMAIN\name or a bare login equal
-   *  to its prefix): a rule on the group cannot be enforced for them yet. */
+   *  that is them: their address, or DOMAIN\name where DOMAIN is mapped to
+   *  their verified email domain (Settings › Email domains). A bare login
+   *  or an unmapped domain never counts. A rule on the group cannot be
+   *  enforced for them yet. */
   unmatched?: number;
 }
 
-/** A group's line in the policy editor: how many people, and -- truthful
- *  about who a rule on it can reach -- how many no device has reported
- *  under a name their address matches. */
+/** A group's line in the policy editor: how many people. */
 export function directoryGroupDetail(g: DirectoryGroup): string {
-  const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
-  if (!g.unmatched) return people(g.members);
-  return `${people(g.members)} · ${g.unmatched} not seen signed in to any device under a matching name, so it can't be enforced for them yet`;
+  return `${g.members} ${g.members === 1 ? "person" : "people"}`;
+}
+
+/** The notice under the directory groups for a group a rule cannot reach
+ *  everyone in yet -- truthful about who it covers -- or undefined. */
+export function directoryGroupWarning(g: DirectoryGroup, excluded = false): string | undefined {
+  if (!g.unmatched) return undefined;
+  const who = g.unmatched === 1 ? "1 person" : `${g.unmatched} people`;
+  const effect = excluded ? "can't exclude them yet" : "can't be enforced for them yet";
+  return `${g.name}: ${who} not yet seen signed in to any device as their address or as a mapped Windows domain (DOMAIN\\name), so this rule ${effect}.`;
 }
 
 export const directoryGroups = () =>
