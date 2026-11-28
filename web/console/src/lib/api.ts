@@ -836,7 +836,11 @@ export type ChangeAction =
    * (sign-in settings, 0131): the elevation takes effect only when a
    * different, step-up-proven owner or admin approves it.
    */
-  | "breakglass.activate";
+  | "breakglass.activate"
+  /** gaps-p8 (GC6): making someone an Owner or Admin. */
+  | "role.grant_admin"
+  /** gaps-p8 (GC6): saving or removing a SIEM, ticketing or playbook. */
+  | "integration.change";
 
 export type ChangeApprovalMode = "direct" | "two_person";
 

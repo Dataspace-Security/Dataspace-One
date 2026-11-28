@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { waitingForApproval } from "../lib/api-p8-security";
 import {
   Check,
   Plus,
@@ -180,7 +181,7 @@ export function Ticketing({
         on_external_resolve: native ? onResolve : undefined,
         resolve_as: native ? field("resolve_as") || undefined : undefined,
       });
-      setResult(`${saved.name} saved.`);
+      setResult(waitingForApproval(saved) ?? `${saved.name} saved.`);
       form.reset();
       setAutoFile(false);
       feed.reload();
@@ -210,7 +211,8 @@ export function Ticketing({
   const remove = async (name: string) => {
     setError(undefined);
     try {
-      await api.deleteTicketingDestination(name);
+      const waiting = waitingForApproval(await api.deleteTicketingDestination(name));
+      if (waiting) setResult(waiting);
       feed.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete");
