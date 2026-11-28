@@ -44,6 +44,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { IconTile } from "@/components/ui/icon-tile";
 import { StatusChip } from "@/components/ui/status-chip";
+import { Checkbox } from "@/components/ui/checkbox";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
@@ -398,6 +399,14 @@ function SecretBanner({
   onDone: () => void;
 }) {
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
+  // The key starts partly hidden (the mockup); Reveal shows it whole until
+  // the banner closes, and Copy always copies the whole key.
+  const [revealed, setRevealed] = useState(false);
+  const [stored, setStored] = useState(false);
+  const masked =
+    secret.length > 16
+      ? `${secret.slice(0, 12)}${"•".repeat(Math.min(28, secret.length - 16))}${secret.slice(-4)}`
+      : "•".repeat(secret.length);
 
   const copy = async () => {
     try {
@@ -429,10 +438,13 @@ function SecretBanner({
         </p>
         <div className="mt-3 flex max-w-[640px] flex-wrap items-center gap-2 md:flex-nowrap">
           <code
-            aria-label="New API key"
-            className="flex h-[38px] min-w-0 flex-[1_1_100%] items-center overflow-x-auto rounded-[9px] border border-input bg-card px-3 font-mono text-[13px] tracking-[0.02em] whitespace-nowrap text-foreground select-all md:flex-1"
+            aria-label={revealed ? "New API key" : "New API key, partly hidden"}
+            className={cn(
+              "flex h-[38px] min-w-0 flex-[1_1_100%] items-center overflow-x-auto rounded-[9px] border border-input bg-card px-3 font-mono text-[13px] tracking-[0.02em] whitespace-nowrap text-foreground md:flex-1",
+              revealed && "select-all",
+            )}
           >
-            {secret}
+            {revealed ? secret : masked}
           </code>
           <InfoTooltip text="Copies the full key to your clipboard.">
             <Button
@@ -452,16 +464,46 @@ function SecretBanner({
                   : "Copy"}
             </Button>
           </InfoTooltip>
-          <InfoTooltip text="Hides the key; it can't be shown again after this.">
-            <Button
-              variant="ghost"
-              className="text-foreground-secondary"
-              onClick={onDone}
-            >
-              Done
-            </Button>
+          {!revealed ? (
+            <InfoTooltip text="Shows the full key on screen until you close this banner.">
+              <Button
+                variant="ghost"
+                className="text-foreground-secondary"
+                onClick={() => setRevealed(true)}
+              >
+                Reveal
+              </Button>
+            </InfoTooltip>
+          ) : null}
+          <InfoTooltip
+            text={
+              stored
+                ? "Hides the key; it can't be shown again after this."
+                : "Tick that you've stored the key first; it can't be shown again after this."
+            }
+          >
+            {/* A disabled button takes no hover, so the wrapper carries
+                the reason. */}
+            <span className="inline-flex" tabIndex={stored ? undefined : 0}>
+              <Button
+                variant="ghost"
+                className="text-foreground-secondary"
+                onClick={onDone}
+                disabled={!stored}
+              >
+                Done
+              </Button>
+            </span>
           </InfoTooltip>
         </div>
+        <label className="mt-2.5 flex w-fit items-center gap-2 text-[13px] text-foreground">
+          <Checkbox
+            checked={stored}
+            onCheckedChange={(v) => setStored(v === true)}
+            aria-label="I've stored this key somewhere safe"
+          />
+          I've stored this key somewhere safe
+        </label>
       </div>
     </section>
   );
@@ -548,6 +590,14 @@ function APIKeysTable({
   onMessage: (msg: Message | undefined) => void;
 }) {
   const [confirm, setConfirm] = useState<string | undefined>();
+  // "Created by": the creator's id resolved through the member list, as
+  // Playbooks does; a reader who can't list members sees a dash.
+  const members = useAsync(() => api.members().catch(() => []), []);
+  const creator = (id: string | null) => {
+    if (!id) return "—";
+    const m = (members.data ?? []).find((x) => x.id === id);
+    return m ? m.display_name || m.email.split("@")[0] || m.email : "—";
+  };
 
   const revoke = async (key: APIKey) => {
     setConfirm(undefined);
@@ -611,7 +661,9 @@ function APIKeysTable({
               />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[860px] border-collapse text-sm">
+                {/* table-cards: below 900 each key is a card (RESPONSIVE §4),
+                    so Expires and Revoke stay on screen at 390. */}
+                <table className="table-cards w-full border-collapse text-sm min-[900px]:min-w-[860px]">
                   <thead>
                     <tr className="bg-head">
                       <th scope="col" className={TH}>
@@ -624,7 +676,7 @@ function APIKeysTable({
                         scope="col"
                         className={cn(TH, "hidden min-[1440px]:table-cell")}
                       >
-                        Created
+                        Created by
                       </th>
                       <th scope="col" className={TH}>
                         Last used
@@ -653,7 +705,7 @@ function APIKeysTable({
                             isRevoked && "text-foreground-secondary",
                           )}
                         >
-                          <td className="h-[54px] px-3 py-2 align-middle">
+                          <td data-wide className="h-[54px] px-3 py-2 align-middle">
                             <span
                               className={cn(
                                 "block font-semibold",
@@ -671,7 +723,7 @@ function APIKeysTable({
                               {keyPrefixDisplay(k.prefix)}
                             </span>
                           </td>
-                          <td className="px-3 py-2 align-middle">
+                          <td data-label="Scopes" data-wide className="px-3 py-2 align-middle">
                             <div className="flex flex-wrap gap-1">
                               {k.scopes.length === 0 ? (
                                 <ScopeTag
@@ -684,20 +736,26 @@ function APIKeysTable({
                               )}
                             </div>
                           </td>
-                          <td className="hidden px-3 py-2 align-middle whitespace-nowrap min-[1440px]:table-cell">
-                            {shortDate(k.created_at)}
+                          <td
+                            data-label="Created by"
+                            className="hidden px-3 py-2 align-middle whitespace-nowrap min-[1440px]:table-cell"
+                          >
+                            <div>{creator(k.created_by)}</div>
+                            <div className="text-xs text-muted-foreground">
+                              {shortDate(k.created_at)}
+                            </div>
                           </td>
-                          <td className="px-3 py-2 align-middle whitespace-nowrap">
+                          <td data-label="Last used" className="px-3 py-2 align-middle whitespace-nowrap">
                             {isNew && !k.last_used_at ? (
                               <StatusChip tone="info">Just created</StatusChip>
                             ) : (
                               relativeTime(k.last_used_at)
                             )}
                           </td>
-                          <td className="px-3 py-2 align-middle whitespace-nowrap">
+                          <td data-label="Expires" className="px-3 py-2 align-middle whitespace-nowrap">
                             <ExpiresCell k={k} />
                           </td>
-                          <td className="px-3 py-2 text-right align-middle whitespace-nowrap">
+                          <td data-wide className="px-3 py-2 text-right align-middle whitespace-nowrap">
                             {confirm === k.id ? (
                               <span className="inline-flex items-center gap-2">
                                 <span className="text-[13px] text-foreground-secondary">
