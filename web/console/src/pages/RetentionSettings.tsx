@@ -7,6 +7,7 @@ import {
   Archive,
   ArchiveX,
   CalendarCheck,
+  ChevronsUpDown,
   CircleSlash,
   Clock,
   Database,
@@ -20,6 +21,7 @@ import {
   Lock,
   Repeat,
   ShieldAlert,
+  UserSearch,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -43,7 +45,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { IconTile } from "@/components/ui/icon-tile";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
-import { capNote } from "./Compliance";
+import { capNote, DataSubjectRequests } from "./Compliance";
 import { EmployeeNoticeCard } from "./EmployeeNotice";
 import { LegalHoldNotice } from "../components/LegalHold";
 
@@ -51,7 +53,7 @@ type Field = keyof RetentionWindows;
 
 const TITLE = "Data retention";
 const DESCRIPTION =
-  "How long each kind of data is kept, the most your plan keeps, and what this workspace has chosen.";
+  "How long each kind of data is kept, what a legal hold freezes, and what happens when a person asks for their data.";
 
 /** The mockup's named tile colours (IconTile's flat tiles). */
 type TileTone = "sky" | "orange" | "rose" | "violet" | "indigo" | "emerald";
@@ -119,6 +121,8 @@ export function RetentionSettings({
   const stagger = useStaggerContainer();
 
   const [draft, setDraft] = useState<Partial<Record<Field, string>>>({});
+  // Fields switched from the preset list to typing a number of days.
+  const [custom, setCustom] = useState<ReadonlySet<Field>>(new Set());
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<
@@ -304,25 +308,55 @@ export function RetentionSettings({
                   <div>
                     {c.field && canEdit ? (
                       <>
-                        <span className={`${KEEP} focus-within:ring-2 focus-within:ring-ring`}>
-                          <input
-                            type="number"
-                            min={c.min_days}
-                            max={c.max_days}
-                            step={1}
-                            aria-invalid={problems[c.field] ? true : undefined}
-                            aria-describedby={problems[c.field] ? `retention-${c.field}-problem` : undefined}
-                            value={draft[c.field] ?? ""}
-                            onChange={(e) =>
-                              setDraft({ ...draft, [c.field!]: e.target.value })
-                            }
-                            className="w-full min-w-0 bg-transparent font-medium tabular-nums text-foreground outline-none"
-                            aria-label={`${c.label} retention in days`}
-                          />
-                          <span className="text-[13px] font-normal text-foreground-secondary">
-                            days
+                        {custom.has(c.field) ||
+                        presetsFor(c.min_days, c.max_days, draft[c.field]).length === 0 ? (
+                          <span className={`${KEEP} focus-within:ring-2 focus-within:ring-ring`}>
+                            <input
+                              type="number"
+                              min={c.min_days}
+                              max={c.max_days}
+                              step={1}
+                              aria-invalid={problems[c.field] ? true : undefined}
+                              aria-describedby={problems[c.field] ? `retention-${c.field}-problem` : undefined}
+                              value={draft[c.field] ?? ""}
+                              onChange={(e) =>
+                                setDraft({ ...draft, [c.field!]: e.target.value })
+                              }
+                              className="w-full min-w-0 bg-transparent font-medium tabular-nums text-foreground outline-none"
+                              aria-label={`${c.label} retention in days`}
+                            />
+                            <span className="text-[13px] font-normal text-foreground-secondary">
+                              days
+                            </span>
                           </span>
-                        </span>
+                        ) : (
+                          <InfoTooltip text="Shortening this deletes older data at the next sweep, and deleted data can't be restored. Choose Custom to type any number of days in range.">
+                            <span className={`${KEEP} relative justify-between focus-within:ring-2 focus-within:ring-ring`}>
+                              <span className="truncate">{keepLabel(Number(draft[c.field]))}</span>
+                              <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                              <select
+                                aria-label={`${c.label} keep for`}
+                                value={draft[c.field] ?? ""}
+                                onChange={(e) => {
+                                  const v = e.target.value;
+                                  if (v === "custom") {
+                                    setCustom((s) => new Set(s).add(c.field!));
+                                    return;
+                                  }
+                                  setDraft({ ...draft, [c.field!]: v });
+                                }}
+                                className="absolute inset-0 cursor-pointer opacity-0"
+                              >
+                                {presetsFor(c.min_days, c.max_days, draft[c.field]).map((d) => (
+                                  <option key={d} value={String(d)}>
+                                    {keepLabel(d)}
+                                  </option>
+                                ))}
+                                <option value="custom">Custom…</option>
+                              </select>
+                            </span>
+                          </InfoTooltip>
+                        )}
                         {problems[c.field] ? (
                           <div
                             id={`retention-${c.field}-problem`}
@@ -436,18 +470,56 @@ export function RetentionSettings({
 
       <motion.div
         variants={StaggerChildVariants}
-        className={
-          d.not_swept.length > 0
-            ? "grid gap-4 lg:grid-cols-2"
-            : "flex flex-col"
-        }
+        className="grid gap-4 lg:grid-cols-2"
       >
         {/* Settings and others point at #legal-hold: it wraps the card. */}
         <div id="legal-hold" className="min-w-0 [&>section]:h-full">
           <RetentionLegalHoldCard isOwner={isOwner} hold={hold} />
         </div>
 
-        {d.not_swept.length > 0 ? (
+        {/* retention.html's "Requests about a person's data": the same
+            search, export and erasure as Compliance › Data subject
+            requests (admin-only on the server). */}
+        <div id="data-requests" className="min-w-0 [&>section]:h-full">
+          {canEdit ? (
+            <DataSubjectRequests layout="card" />
+          ) : (
+            <section
+              aria-labelledby="dsar-readonly-title"
+              className="h-full rounded-lg border border-border bg-card p-5 shadow-sm"
+            >
+              <div className="flex items-center gap-3">
+                <IconTile tone="sky">
+                  <UserSearch aria-hidden="true" />
+                </IconTile>
+                <div className="min-w-0">
+                  <h2
+                    id="dsar-readonly-title"
+                    className="text-[15px] font-semibold tracking-tight text-foreground"
+                  >
+                    Requests about a person&rsquo;s data
+                  </h2>
+                  <p className="text-[13px] text-foreground-secondary">
+                    Export or erase what DSS ONE holds about one person (DPDP Act).
+                  </p>
+                </div>
+              </div>
+              <p className="mt-3.5 text-[13px] text-foreground-secondary">
+                Only an owner or administrator can search for, export or
+                erase a person&rsquo;s data. Each search and erasure is
+                recorded in the{" "}
+                <Link to="/audit" className={LINK}>
+                  audit log
+                </Link>
+                .
+              </p>
+            </section>
+          )}
+        </div>
+      </motion.div>
+
+      {d.not_swept.length > 0 ? (
+        <motion.div variants={StaggerChildVariants}>
           <section
             aria-labelledby="retention-not-swept-title"
             className="rounded-lg border border-border bg-card p-5 shadow-sm"
@@ -480,8 +552,8 @@ export function RetentionSettings({
               ))}
             </ul>
           </section>
-        ) : null}
-      </motion.div>
+        </motion.div>
+      ) : null}
 
       <motion.div variants={StaggerChildVariants}>
         <EmployeeNoticeCard
@@ -583,4 +655,33 @@ export function daysProblem(
   if (min !== undefined && n < min) return `At least ${min} days.`;
   if (max !== undefined && n > max) return `At most ${max} days.`;
   return undefined;
+}
+
+/** The "Keep for" presets (retention.html's select: "400 days", "3 years"). */
+const KEEP_PRESETS = [7, 14, 30, 60, 90, 180, 365, 400, 730, 1095, 1825, 2555, 3650];
+
+/** The presets the server's range allows, plus the value now set when it
+ *  is not one of them (so the select always shows what is set). Empty
+ *  when the value is not a whole number: the typed field shows instead. */
+export function presetsFor(
+  min: number | undefined,
+  max: number | undefined,
+  current: string | undefined,
+): number[] {
+  const out = KEEP_PRESETS.filter(
+    (d) => (min === undefined || d >= min) && (max === undefined || d <= max),
+  );
+  const n = Number(current);
+  if (current === undefined || current.trim() === "" || !Number.isInteger(n)) return [];
+  if (!out.includes(n)) out.push(n);
+  return out.sort((a, b) => a - b);
+}
+
+/** "400 days", "3 years". */
+export function keepLabel(days: number): string {
+  if (days >= 365 && days % 365 === 0) {
+    const y = days / 365;
+    return `${y} year${y === 1 ? "" : "s"}`;
+  }
+  return `${days} days`;
 }

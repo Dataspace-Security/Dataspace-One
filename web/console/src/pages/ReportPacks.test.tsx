@@ -43,7 +43,7 @@ vi.mock("../lib/api", async () => {
 });
 
 import { api, type ReportPack, type ReportSchedule } from "../lib/api";
-import { ReportPacks } from "./ReportPacks";
+import { ReportPacks, filterPacks } from "./ReportPacks";
 
 const m = vi.mocked(api);
 
@@ -215,5 +215,39 @@ describe("Report packs", () => {
     expect(await screen.findByText("packs down")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
     await waitFor(() => expect(m.reportPackFrameworks).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("Report packs: History filters, set up and stats", () => {
+  it("filters the history by search, framework and range", () => {
+    const now = Date.parse("2026-11-28T12:00:00Z");
+    const a = { ...pack, id: "a", generated_at: "2026-11-27T10:00:00Z" };
+    const b = { ...pack, id: "b", framework_id: "rbi", framework_name: "RBI", emailed_to: ["auditor@sharmaco.in"], email_error: undefined, generated_at: "2026-07-01T10:00:00Z" };
+    const ids = (r: ReportPack[]) => r.map((x) => x.id);
+    expect(ids(filterPacks([a, b], { q: "", frameworks: [], hours: 0 }, now))).toEqual(["a", "b"]);
+    expect(ids(filterPacks([a, b], { q: "sharmaco", frameworks: [], hours: 0 }, now))).toEqual(["b"]);
+    expect(ids(filterPacks([a, b], { q: "", frameworks: ["dpdp"], hours: 0 }, now))).toEqual(["a"]);
+    expect(ids(filterPacks([a, b], { q: "", frameworks: [], hours: 24 * 90 }, now))).toEqual(["a"]);
+  });
+
+  it("titles the table History, offers a copy-hash button, and names the stats as the mock", async () => {
+    setup();
+    page();
+    expect(await screen.findByRole("heading", { name: "History" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy full hash" })).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: "Search" })).toBeTruthy();
+    expect(screen.getByText("packs ready to generate")).toBeTruthy();
+    // The only schedule is paused, so nothing is on a schedule.
+    expect(screen.getByText("on a schedule")).toBeTruthy();
+  });
+
+  it("'set up' on an unscheduled card opens the schedule form with that framework ticked", async () => {
+    setup();
+    page();
+    const setUp = await screen.findByRole("button", { name: "set up" });
+    fireEvent.click(setUp);
+    const rbi = (await screen.findByLabelText(/RBI Cyber Security Framework/, { selector: "input#sched-rbi" })) as HTMLInputElement;
+    expect(rbi.checked).toBe(true);
+    expect((screen.getByLabelText(/DPDP Act 2023/, { selector: "input#sched-dpdp" }) as HTMLInputElement).checked).toBe(false);
   });
 });

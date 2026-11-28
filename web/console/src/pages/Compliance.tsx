@@ -10,6 +10,7 @@ import {
   OctagonAlert,
   RefreshCw,
   TrendingUp,
+  UserSearch,
 } from "lucide-react";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import {
@@ -47,6 +48,7 @@ import { ErrorState } from "../components/ErrorState";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { IconTile } from "@/components/ui/icon-tile";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1828,7 +1830,14 @@ const clockToMinutes = (clock: string) => {
  * card only renders for someone who can edit in the first place rather than
  * showing a form that would just 403.
  */
-function DataSubjectRequests() {
+export function DataSubjectRequests({
+  layout = "section",
+}: {
+  /** "card": Data retention's right-column card (retention.html
+   *  "Requests about a person's data"), the same function. */
+  layout?: "section" | "card";
+} = {}) {
+  const card = layout === "card";
   const [identifier, setIdentifier] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -1940,18 +1949,49 @@ function DataSubjectRequests() {
     : false;
 
   return (
-    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-      <div className="border-b border-border px-5 py-3.5">
-        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
-          Data subject requests
-        </h3>
-        <p className="text-[13px] text-foreground-secondary">
-          Find everything this tenant's database holds about one person, by
-          email — for an access, portability, or erasure request. Every
-          search and every erasure is itself recorded in the audit log.
-        </p>
-      </div>
+    <section
+      aria-labelledby={card ? "dsar-card-title" : undefined}
+      className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+    >
+      {card ? (
+        <div className="flex items-center gap-3 px-5 pt-5">
+          <IconTile tone="sky">
+            <UserSearch aria-hidden="true" />
+          </IconTile>
+          <div className="min-w-0">
+            <h3
+              id="dsar-card-title"
+              className="text-[15px] font-semibold tracking-tight text-foreground"
+            >
+              Requests about a person&rsquo;s data
+            </h3>
+            <p className="text-[13px] text-foreground-secondary">
+              Export or erase what DSS ONE holds about one person (DPDP Act).
+              Every search and erasure is recorded in the audit log.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="border-b border-border px-5 py-3.5">
+          <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
+            Data subject requests
+          </h3>
+          <p className="text-[13px] text-foreground-secondary">
+            Find everything this tenant's database holds about one person, by
+            email — for an access, portability, or erasure request. Every
+            search and every erasure is itself recorded in the audit log.
+          </p>
+        </div>
+      )}
       <div className="flex flex-col gap-4 p-5">
+        {card ? (
+          <label
+            htmlFor="dsar-person"
+            className="-mb-2.5 block text-[12.5px] text-foreground-secondary"
+          >
+            Person
+          </label>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2">
           <Input
             type="email"
@@ -1962,7 +2002,8 @@ function DataSubjectRequests() {
               setInvalid(false);
             }}
             onKeyDown={(e) => e.key === "Enter" && search()}
-            className="w-72"
+            id={card ? "dsar-person" : undefined}
+            className={card ? "min-w-0 flex-1 basis-56" : "w-72"}
             aria-label="Email address to search for"
             aria-invalid={invalid || undefined}
             aria-describedby={invalid ? "dsar-email-problem" : undefined}
@@ -2073,8 +2114,13 @@ function DataSubjectRequests() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" onClick={download}>
-                Download JSON
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={download}
+                title="Downloads everything found about this person as a JSON file; the person is not sent anything"
+              >
+                {card ? "Export their data (JSON)" : "Download JSON"}
               </Button>
               {result.summary ? (
                 <Button variant="outline" size="sm" onClick={downloadSummary}>
@@ -2093,7 +2139,7 @@ function DataSubjectRequests() {
                       : "Redact this person's identifier out of events, incidents, incident notes, and approval requests"
                   }
                 >
-                  Erase this person&rsquo;s data…
+                  {card ? "Erase their data…" : <>Erase this person&rsquo;s data…</>}
                 </Button>
               ) : null}
             </div>

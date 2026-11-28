@@ -291,16 +291,47 @@ function endedLine(s: RemoteSession): string {
   }
 }
 
+/** The consent chip's words (remote-sessions.html: "Accepted", "Declined",
+ *  "No answer", "Not required by policy"). */
 export const CONSENT_LABEL: Record<RemoteConsent, string> = {
   pending: "Waiting",
-  accepted: "Allowed",
-  denied: "Refused",
+  accepted: "Accepted",
+  denied: "Declined",
   timed_out: "No answer",
   cancelled: "Cancelled",
-  unattended: "Unattended (approved)",
+  unattended: "Not required by policy",
   unavailable: "Not shown",
   approval_denied: "Not approved",
 };
+
+export type SessionStatusKey =
+  | "live"
+  | "waiting"
+  | "declined"
+  | "timed_out"
+  | "ended";
+
+/**
+ * Where a session stands, as the list's Status chip says it. A request the
+ * person refused, or one nobody answered, is closed by the server in the
+ * "denied" / "timed_out" state (with ended_at set), so those read
+ * "Declined" / "Timed out" rather than "Ended"; any other closed session
+ * is "Ended". Anything not yet closed is waiting on a step.
+ */
+export function sessionStatus(s: RemoteSession): {
+  key: SessionStatusKey;
+  label: string;
+  tone: "danger" | "warning" | "neutral" | "info";
+} {
+  if (s.state === "active") return { key: "live", label: "Live", tone: "danger" };
+  if (s.state === "denied")
+    return { key: "declined", label: "Declined", tone: "warning" };
+  if (s.state === "timed_out")
+    return { key: "timed_out", label: "Timed out", tone: "warning" };
+  if (s.state === "ended" || s.ended_at)
+    return { key: "ended", label: "Ended", tone: "neutral" };
+  return { key: "waiting", label: "Waiting", tone: "info" };
+}
 
 export function consentTone(
   c: RemoteConsent,

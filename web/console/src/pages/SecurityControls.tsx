@@ -12,7 +12,9 @@ import {
   ShieldCheck,
   Terminal,
 } from "lucide-react";
-import { api, type Device, type SessionInfo } from "../lib/api";
+import { api, type AuditEntry, type Device, type SessionInfo } from "../lib/api";
+import { actionParts, lowerFirst, type Part } from "../lib/auditWords";
+import { PartsText } from "./remoteActivity";
 import {
   agentSecurityApi,
   OS_PROTECTION,
@@ -1026,11 +1028,22 @@ function AgentUpdates({
 
 /* --- What this page has recently done, from the Audit log ------------------ */
 
-const RECENT_ACTIONS = [
+/** Every audit action a change on this page writes (internal/server:
+ *  tamper.go, itops.go, remote.go, agentupdate.go, identity.go,
+ *  recoverycode.go), so "every change here" is the truth. */
+export const RECENT_ACTIONS = [
   "agent.tamper_protection",
   "agent.secrets.rotate",
   "device.uninstall_code.reveal",
   "device.tamper.acknowledge",
+  "capability.enable",
+  "capability.disable",
+  "capability.options",
+  "remote.settings.update",
+  "agent_update.halt",
+  "identity.settings",
+  "signin.recovery_code_rotated",
+  "mfa.reset",
 ] as const;
 
 function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void }) {
@@ -1057,7 +1070,7 @@ function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void })
         Recent changes
       </h2>
       <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
-        From the Audit log; every change here is recorded.
+        From the Audit log: every kind of change made on this page.
       </p>
       <div className="mt-3">
         {recent.loading && !recent.data ? (
@@ -1089,7 +1102,9 @@ function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void })
                   <span className="min-w-0 flex-1">
                     <span className="block leading-[1.45]">
                       <span className="font-semibold">{who}</span>{" "}
-                      {actionLine(e.action)}
+                      <span title={e.action}>
+                        <PartsText parts={actionLine(e)} />
+                      </span>
                     </span>
                     <span
                       className="mt-0.5 block text-[12px] text-muted-foreground tabular-nums"
@@ -1121,18 +1136,20 @@ function initials(name: string): string {
   return (parts[0] ?? "?").slice(0, 2).toUpperCase();
 }
 
-function actionLine(action: string): string {
-  switch (action) {
+function actionLine(e: AuditEntry): Part[] {
+  switch (e.action) {
     case "agent.tamper_protection":
-      return "changed tamper protection for the whole workspace";
+      return ["changed tamper protection for the whole workspace"];
     case "agent.secrets.rotate":
-      return "rotated every agent secret (codes, certificates, signed settings)";
+      return ["rotated every agent secret (codes, certificates, signed settings)"];
     case "device.uninstall_code.reveal":
-      return "was shown a device's uninstall code";
+      return ["was shown a device's uninstall code"];
     case "device.tamper.acknowledge":
-      return "marked tamper reports as dealt with";
+      return ["marked tamper reports as dealt with"];
     default:
-      return humanize(action);
+      // Capabilities, remote connect, agent update holds and sign-in
+      // security: the Audit log's own sentence.
+      return lowerFirst(actionParts(e));
   }
 }
 

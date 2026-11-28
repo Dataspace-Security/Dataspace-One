@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
-  Calendar,
-  ChevronDown,
+  ArrowDown,
+  ArrowUp,
   CircleCheck,
   ChevronRight,
   CirclePlus,
@@ -10,7 +11,6 @@ import {
   Download,
   FileText,
   History,
-  Search,
   ServerCog,
   ShieldCheck,
   Tags,
@@ -39,6 +39,16 @@ import { EmptyState } from "../components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { csvCell } from "../lib/csv";
+import { actionParts, actionSentence } from "../lib/auditWords";
+import { PartsText } from "./remoteActivity";
+import { SearchBox, WindowChip } from "./govParts";
+import {
+  ActionTypeFacet,
+  ActorFacet,
+  ResultFacet,
+  ViewColumns,
+  type AuditColumn,
+} from "./auditFilters";
 
 const PAGE = 100;
 
@@ -76,8 +86,22 @@ export function Audit({
   session: SessionInfo;
   onUnauthenticated: () => void;
 }) {
-  const [filters, setFilters] = useState<AuditQuery>({});
-  const [windowHours, setWindowHours] = useState(24 * 7);
+  // A link can open the log on one target (a remote session's View log):
+  // ?target_type=&target_id=, shown over all time.
+  const [params] = useSearchParams();
+  const linkedTarget = params.get("target_type") ?? undefined;
+  const [filters, setFilters] = useState<AuditQuery>(() =>
+    linkedTarget
+      ? { target_type: linkedTarget, target_id: params.get("target_id") ?? undefined }
+      : {},
+  );
+  const [windowHours, setWindowHours] = useState(linkedTarget ? 0 : 24 * 7);
+  // Action type: one action is the server's filter (as the old Action
+  // select was); several narrow the loaded entries.
+  const [actionSel, setActionSel] = useState<string[]>([]);
+  const [q, setQ] = useState("");
+  const [oldestFirst, setOldestFirst] = useState(false);
+  const [hidden, setHidden] = useState<ReadonlySet<AuditColumn>>(new Set());
   const [extraPages, setExtraPages] = useState<AuditEntry[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | undefined>();
@@ -93,7 +117,12 @@ export function Audit({
       ? new Date(minute - windowHours * 3600_000).toISOString()
       : undefined;
 
-  const query: AuditQuery = { ...filters, since, limit: PAGE };
+  const query: AuditQuery = {
+    ...filters,
+    action: actionSel.length === 1 ? actionSel[0] : undefined,
+    since,
+    limit: PAGE,
+  };
   const key = JSON.stringify(query);
 
   const log = useAsync(() => api.auditLog(query), [key], { onUnauthenticated });
@@ -173,12 +202,20 @@ export function Audit({
     );
   }
 
-  const rows = [...(log.data?.entries ?? []), ...extraPages];
+  const loaded = [...(log.data?.entries ?? []), ...extraPages];
+  const needle = q.trim().toLowerCase();
+  const narrowed = loaded.filter(
+    (e) =>
+      (actionSel.length <= 1 || actionSel.includes(e.action)) &&
+      (!needle || entryText(e).includes(needle)),
+  );
+  const rows = oldestFirst ? [...narrowed].reverse() : narrowed;
+  const local = actionSel.length > 1 || needle.length > 0;
   const cursor =
     extraPages.length > 0
       ? extraPages[extraPages.length - 1]!.seq
       : log.data?.nextBefore;
-  const more = Boolean(cursor) && rows.length > 0 && rows.length % PAGE === 0;
+  const more = Boolean(cursor) && loaded.length > 0 && loaded.length % PAGE === 0;
 
   const loadMore = async () => {
     if (!cursor) return;
@@ -194,13 +231,20 @@ export function Audit({
     }
   };
 
-  const filtered = Object.values(filters).some(Boolean) || windowHours > 0;
+  const filtered =
+    Object.values(filters).some(Boolean) ||
+    windowHours > 0 ||
+    actionSel.length > 0 ||
+    needle.length > 0;
   const windowLabel =
     WINDOWS.find((w) => w.hours === windowHours)?.label ?? "All time";
   const firstLoad = log.loading && !log.data;
 
   const actors = new Set(rows.map((e) => e.actor ?? "")).size;
   const actionKinds = new Set(rows.map((e) => e.action)).size;
+  const actorChoices = [
+    ...new Set(loaded.map((e) => e.actor).filter((a): a is string => Boolean(a))),
+  ].sort();
   const cells: StatCell[] = [
     {
       key: "entries",
@@ -252,44 +296,28 @@ export function Audit({
         </motion.div>
       ) : (
         <motion.div variants={StaggerChildVariants} className="flex min-w-0 flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="relative">
-              <span className="sr-only">Who</span>
-              <Search
-                size={14}
-                aria-hidden="true"
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-              />
-              <input
-                type="text"
-                aria-label="Who"
-                placeholder="Who: exact email"
-                value={filters.actor ?? ""}
-                onChange={(e) =>
-                  setFilters((f) => ({
-                    ...f,
-                    actor: e.target.value || undefined,
-                  }))
-                }
-                className="h-[34px] w-[280px] max-w-full rounded-md border border-input bg-card pl-8 pr-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
-              />
-            </label>
+          <div data-slot="dt-bar" className="flex flex-wrap items-center gap-2">
+            <InfoTooltip text="Narrows the entries loaded on this page to those whose action, target, actor or detail contain these words.">
+              <span className="inline-flex">
+                <SearchBox
+                  value={q}
+                  onChange={setQ}
+                  placeholder="Filter by action, target or actor…"
+                />
+              </span>
+            </InfoTooltip>
 
-            <SelectFacet
-              label="Action"
-              value={filters.action ?? ""}
-              shown={filters.action}
-              onChange={(v) =>
-                setFilters((f) => ({ ...f, action: v || undefined }))
-              }
-            >
-              <option value="">Any</option>
-              {(actions.data ?? []).map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            </SelectFacet>
+            <ActorFacet
+              value={filters.actor}
+              actors={actorChoices}
+              onChange={(actor) => setFilters((f) => ({ ...f, actor }))}
+            />
+            <ActionTypeFacet
+              actions={actions.data ?? []}
+              selected={actionSel}
+              onChange={setActionSel}
+            />
+            <ResultFacet />
 
             {filters.target_type ? (
               <span
@@ -316,17 +344,19 @@ export function Audit({
               </span>
             ) : null}
             {filtered || filters.actor ? (
-              <InfoTooltip text="Clears the action, who and target filters and shows all time.">
+              <InfoTooltip text="Clears the search, actor, action type and target filters and shows all time.">
                 <Button
                   variant="ghost"
                   size="sm"
                   className="h-[30px] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] px-2.5 text-[13px] font-medium text-link hover:bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] hover:text-link"
                   onClick={() => {
                     setFilters({});
+                    setActionSel([]);
+                    setQ("");
                     setWindowHours(0);
                   }}
                 >
-                  Clear
+                  Reset
                   <X aria-hidden="true" />
                 </Button>
               </InfoTooltip>
@@ -334,24 +364,32 @@ export function Audit({
 
             <span className="ml-auto" aria-hidden="true" />
 
-            <label className="relative inline-flex h-[22px] items-center gap-1.5 rounded-[7px] border border-border px-2 text-xs font-medium text-foreground-secondary focus-within:ring-2 focus-within:ring-ring">
-              <Calendar aria-hidden="true" className="size-3.5 text-muted-foreground" />
-              <span>{windowLabel}</span>
-              <ChevronDown aria-hidden="true" className="size-3.5 text-muted-foreground" />
-              <select
-                aria-label="When"
-                value={windowHours}
-                onChange={(e) => setWindowHours(Number(e.target.value))}
-                className="absolute inset-0 cursor-pointer opacity-0"
-              >
-                {WINDOWS.map((w) => (
-                  <option key={w.label} value={w.hours}>
-                    {w.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <WindowChip
+              label="When"
+              hours={windowHours}
+              options={WINDOWS}
+              onChange={setWindowHours}
+              hint="Date range for the entries shown and exported."
+            />
+            <ViewColumns
+              hidden={hidden}
+              onToggle={(c) =>
+                setHidden((h) => {
+                  const n = new Set(h);
+                  if (n.has(c)) n.delete(c);
+                  else n.add(c);
+                  return n;
+                })
+              }
+            />
           </div>
+
+          {local && actionSel.length > 1 ? (
+            <p className="-mt-1 text-[12.5px] text-muted-foreground">
+              Several action types narrow the {loaded.length.toLocaleString()} entries
+              loaded{more ? "; Load older reads further back" : ""}.
+            </p>
+          ) : null}
 
           {moreError ? <Notice>{moreError}</Notice> : null}
 
@@ -374,6 +412,9 @@ export function Audit({
             ) : (
               <AuditTable
                 rows={rows}
+                hidden={hidden}
+                oldestFirst={oldestFirst}
+                onSort={() => setOldestFirst((o) => !o)}
                 chain={chain.data}
                 onTarget={(target_type, target_id) =>
                   setFilters((f) => ({ ...f, target_type, target_id }))
@@ -385,9 +426,9 @@ export function Audit({
           {!firstLoad ? (
             <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-0.5 text-[13px] text-muted-foreground">
               <span>
-                Showing {rows.length.toLocaleString()}
-                {more ? "+" : ""} {rows.length === 1 ? "entry" : "entries"} ·{" "}
-                {windowLabel.toLowerCase()}
+                {local
+                  ? `Showing ${rows.length.toLocaleString()} of ${loaded.length.toLocaleString()}${more ? "+" : ""} loaded ${loaded.length === 1 ? "entry" : "entries"} · ${windowLabel.toLowerCase()}`
+                  : `Showing ${rows.length.toLocaleString()}${more ? "+" : ""} ${rows.length === 1 ? "entry" : "entries"} · ${windowLabel.toLowerCase()}`}
               </span>
               {more ? (
                 <InfoTooltip text="Adds the next 100 older entries below; the filters stay as they are.">
@@ -467,58 +508,6 @@ function chainCell(
     label: `${entries} checked`,
     hint: `Hash chain verified — ${entries}, each one covering the hash of the one before it. The log is append-only: the application role cannot update or delete a row.`,
   };
-}
-
-/**
- * A filter shaped like the data table's facet button (dashed until a value
- * is chosen, then solid teal with the value inside), over a native select,
- * so it keeps the select's keyboard and screen-reader behaviour.
- */
-function SelectFacet({
-  label,
-  value,
-  shown,
-  onChange,
-  children,
-}: {
-  label: string;
-  value: string;
-  shown?: string;
-  onChange: (value: string) => void;
-  children: ReactNode;
-}) {
-  const applied = Boolean(shown);
-  return (
-    <label
-      data-facet={label.toLowerCase()}
-      data-applied={applied || undefined}
-      className={cn(
-        "relative inline-flex h-[34px] max-w-full items-center gap-1.5 rounded-md border px-2.5 text-[13px] focus-within:ring-2 focus-within:ring-ring",
-        applied
-          ? "border-[color-mix(in_srgb,var(--primary)_55%,var(--input))] bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))]"
-          : "border-dashed border-input bg-card hover:bg-muted/40",
-      )}
-    >
-      <CirclePlus aria-hidden="true" className={cn("size-3.5", applied ? "text-primary" : "text-muted-foreground")} />
-      <span className="font-medium text-foreground">
-        {label}
-      </span>
-      {applied ? (
-        <span className="max-w-[220px] truncate rounded-[6px] bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] px-1.5 py-0.5 text-[12px] text-foreground">
-          {shown}
-        </span>
-      ) : null}
-      <ChevronDown aria-hidden="true" className="size-3 text-muted-foreground" />
-      <select
-        aria-label={label}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="absolute inset-0 cursor-pointer opacity-0"
-      >
-        {children}
-      </select>
-    </label>
-  );
 }
 
 function TableSkeleton() {
@@ -605,6 +594,24 @@ function Actor({ actor }: { actor?: string }) {
   );
 }
 
+/** The hideable columns between the caret and Action, and after it. */
+const AUDIT_SHOWN: AuditColumn[] = ["seq", "time", "actor", "target", "ip", "result"];
+
+/** What the search matches: the sentence, the key, the target, the actor
+ *  and the detail. */
+function entryText(e: AuditEntry): string {
+  return [
+    actionSentence(e),
+    e.action,
+    e.target_type ?? "",
+    e.target_id ?? "",
+    e.actor ?? "system",
+    describeDetail(e.detail),
+  ]
+    .join(" ")
+    .toLowerCase();
+}
+
 const TH =
   "h-[42px] px-3 text-left align-middle font-sans text-xs font-medium text-muted-foreground";
 
@@ -615,13 +622,21 @@ type ChainCheck = { verified: boolean; rows_checked: number; detail?: string };
  *  chain and its hash, with Copy JSON and All for this target. */
 function AuditTable({
   rows,
+  hidden,
+  oldestFirst,
+  onSort,
   chain,
   onTarget,
 }: {
   rows: AuditEntry[];
+  hidden: ReadonlySet<AuditColumn>;
+  oldestFirst: boolean;
+  onSort: () => void;
   chain?: ChainCheck;
   onTarget: (type: string, id?: string) => void;
 }) {
+  const show = (c: AuditColumn) => !hidden.has(c);
+  const span = 2 + AUDIT_SHOWN.filter((c) => show(c)).length;
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
   const toggle = (seq: number) =>
     setOpen((o) => {
@@ -661,7 +676,9 @@ function AuditTable({
                   )}
                 >
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className="font-medium text-foreground">{e.action}</span>
+                    <span className="font-medium text-foreground" title={e.action}>
+                      <PartsText parts={actionParts(e)} />
+                    </span>
                     {/* The desktop row's expand: the entry as recorded, its
                         place in the chain and its hash, Copy JSON and All
                         for this target. */}
@@ -718,20 +735,53 @@ function AuditTable({
             <th scope="col" className={cn(TH, "w-[38px]")}>
               <span className="sr-only">Open</span>
             </th>
-            <th scope="col" className={cn(TH, "w-[82px]")}>Time</th>
-            <th scope="col" className={cn(TH, "w-[174px]")}>Actor</th>
+            {show("seq") ? (
+              <th scope="col" className={cn(TH, "w-[64px]")}>
+                <InfoTooltip text="The entry's number in the hash chain: what makes it citable.">
+                  <span tabIndex={0} className="cursor-help">#</span>
+                </InfoTooltip>
+              </th>
+            ) : null}
+            {show("time") ? (
+              <th
+                scope="col"
+                aria-sort={oldestFirst ? "ascending" : "descending"}
+                className={cn(TH, "w-[90px]")}
+              >
+                <button
+                  type="button"
+                  onClick={onSort}
+                  title={oldestFirst ? "Oldest first; click for newest first" : "Newest first; click for oldest first"}
+                  className="-ml-1.5 inline-flex items-center gap-1 rounded-[6px] px-1.5 py-1 font-medium hover:bg-muted hover:text-foreground"
+                >
+                  Time
+                  {oldestFirst ? (
+                    <ArrowUp size={12} aria-hidden="true" />
+                  ) : (
+                    <ArrowDown size={12} aria-hidden="true" />
+                  )}
+                </button>
+              </th>
+            ) : null}
+            {show("actor") ? <th scope="col" className={cn(TH, "w-[174px]")}>Actor</th> : null}
             <th scope="col" className={TH}>Action</th>
-            <th scope="col" className={cn(TH, "w-[150px] min-[1500px]:w-[201px]")}>Target</th>
-            <th scope="col" className={cn(TH, "w-[116px]")}>
-              <InfoTooltip text="Audit entries do not record the address an action came from.">
-                <span tabIndex={0} className="cursor-help">IP address</span>
-              </InfoTooltip>
-            </th>
-            <th scope="col" className={cn(TH, "w-[111px]")}>
-              <InfoTooltip text="An entry records an action that was taken; no separate result is stored with it.">
-                <span tabIndex={0} className="cursor-help">Result</span>
-              </InfoTooltip>
-            </th>
+            {show("target") ? (
+              <th scope="col" className={cn(TH, "w-[150px] min-[1500px]:w-[201px]")}>Target</th>
+            ) : null}
+            {show("ip") ? (
+              <th scope="col" className={cn(TH, "w-[116px]")}>
+                <InfoTooltip text="Audit entries do not record the address an action came from.">
+                  <span tabIndex={0} className="cursor-help">IP address</span>
+                </InfoTooltip>
+              </th>
+            ) : null}
+            {show("result") ? (
+              <th scope="col" className={cn(TH, "w-[111px]")}>
+                <InfoTooltip text="An entry records an action that was taken; no separate result is stored with it.">
+                  <span tabIndex={0} className="cursor-help">Result</span>
+                </InfoTooltip>
+              </th>
+            ) : null}
           </tr>
         </thead>
         {groups.map((g) => (
@@ -739,7 +789,7 @@ function AuditTable({
             <tr>
               <th
                 scope="colgroup"
-                colSpan={7}
+                colSpan={span}
                 className="h-[34px] border-y border-border bg-head px-3 text-left font-sans text-xs font-semibold text-foreground-secondary"
               >
                 {g.day}
@@ -781,17 +831,28 @@ function AuditTable({
                         />
                       </button>
                     </td>
-                    <td
-                      className="whitespace-nowrap px-3 text-[13px] tabular-nums text-foreground"
-                      title={`${absoluteTime(e.occurred_at)} · ${relativeTime(e.occurred_at)}`}
-                    >
-                      {clockTime(e.occurred_at)}
-                    </td>
-                    <td className="max-w-[174px] px-3">
-                      <Actor actor={e.actor} />
-                    </td>
+                    {show("seq") ? (
+                      <td data-col="seq" className="whitespace-nowrap px-3 font-mono text-[11.5px] tabular-nums text-muted-foreground">
+                        #{e.seq}
+                      </td>
+                    ) : null}
+                    {show("time") ? (
+                      <td
+                        className="whitespace-nowrap px-3 text-[13px] tabular-nums text-foreground"
+                        title={`${absoluteTime(e.occurred_at)} · ${relativeTime(e.occurred_at)}`}
+                      >
+                        {clockTime(e.occurred_at)}
+                      </td>
+                    ) : null}
+                    {show("actor") ? (
+                      <td className="max-w-[174px] px-3">
+                        <Actor actor={e.actor} />
+                      </td>
+                    ) : null}
                     <td className="max-w-0 px-3">
-                      <div className="truncate text-sm text-foreground">{e.action}</div>
+                      <div className="truncate text-sm text-foreground" title={e.action}>
+                        <PartsText parts={actionParts(e)} />
+                      </div>
                       {detail ? (
                         <div
                           className="mt-px truncate text-xs text-muted-foreground"
@@ -801,18 +862,22 @@ function AuditTable({
                         </div>
                       ) : null}
                     </td>
-                    <td className="px-3 text-[13px] text-foreground-secondary">
-                      <Target entry={e} />
-                    </td>
-                    <td className="whitespace-nowrap px-3 font-mono text-xs text-foreground-secondary">
-                      —
-                    </td>
-                    <td className="px-3 text-foreground-secondary">—</td>
+                    {show("target") ? (
+                      <td className="px-3 text-[13px] text-foreground-secondary">
+                        <Target entry={e} />
+                      </td>
+                    ) : null}
+                    {show("ip") ? (
+                      <td className="whitespace-nowrap px-3 font-mono text-xs text-foreground-secondary">
+                        —
+                      </td>
+                    ) : null}
+                    {show("result") ? <td className="px-3 text-foreground-secondary">—</td> : null}
                   </tr>
                   {isOpen ? (
                     <tr className="border-b border-border/60 bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))] last:border-0">
                       <td className="shadow-[inset_3px_0_0_0_var(--primary)]" />
-                      <td colSpan={6} className="px-3 pt-3.5 pb-4">
+                      <td colSpan={span - 1} className="px-3 pt-3.5 pb-4">
                         <EntryDetail entry={e} chain={chain} onTarget={onTarget} />
                       </td>
                     </tr>
@@ -874,6 +939,10 @@ function EntryDetail({
       </div>
       <div className="rounded-[10px] border border-border bg-card px-3.5 py-3">
         <dl className="m-0 grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-[7px] text-[12.5px]">
+          <dt className="text-muted-foreground">Action</dt>
+          <dd className="m-0 truncate font-mono text-xs text-foreground-secondary" title={e.action}>
+            {e.action}
+          </dd>
           <dt className="text-muted-foreground">Entry</dt>
           <dd className="m-0 truncate font-mono text-xs text-foreground-secondary">#{e.seq}</dd>
           <dt className="text-muted-foreground">Hash</dt>
