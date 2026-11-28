@@ -246,7 +246,10 @@ export function Ticketing({
     setError(undefined);
     setFlippingID(d.id);
     try {
-      await p9Api.putTicketingOptions(d.name, opts);
+      // An integration change: with two-person approval on, it waits
+      // (gaps security L3); taking real names off never does.
+      const waiting = waitingForApproval(await p9Api.putTicketingOptions(d.name, opts));
+      if (waiting) setResult(waiting);
       feed.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save");

@@ -1,7 +1,9 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -19,7 +21,8 @@ import (
 //
 //	GET  /api/v1/siem/delivery?days=7      any role that can read /siem: hourly deliveries per destination
 //	POST /api/v1/siem/test-all             admin: one test event to every enabled destination
-//	PUT  /api/v1/ticketing/{name}/options  admin; turning real names ON is the owner's alone
+//	PUT  /api/v1/ticketing/{name}/options  admin; turning real names ON is the owner's alone;
+//	                                       an integration change under GC6's two-person gate
 
 type siemDeliveryResponse struct {
 	Since time.Time                `json:"since"`
@@ -110,8 +113,13 @@ func (s *Server) handlePutTicketingOptions(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<10))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
 	var body ticketingOptionsBody
-	if err := decodeJSON(w, r, &body); err != nil {
+	if err := json.Unmarshal(raw, &body); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed body")
 		return
 	}
@@ -126,6 +134,16 @@ func (s *Server) handlePutTicketingOptions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	name := r.PathValue("name")
+	// gaps security L3: these options decide what a ticket carries out of
+	// the workspace -- real names among it -- so they are an integration
+	// change like saving the destination, and wait for a second person
+	// when the workspace asks (GC6). Only taking real names off is never
+	// held: it sends less, not more.
+	takingNamesOff := body.CloseOnResolve == nil && body.IncludeRealName != nil && !*body.IncludeRealName
+	if !takingNamesOff && s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "ticketing.options",
+		map[string]string{"name": name}, raw, "change the options of ticketing destination "+name) {
+		return
+	}
 	cur, err := s.db.ListTicketingDestinations(r.Context(), p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)

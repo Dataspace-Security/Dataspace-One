@@ -38,7 +38,8 @@ import (
 //   - role.grant_admin: making someone an Owner or Admin, by role change or
 //     by invitation;
 //   - integration.change: saving or removing a SIEM destination, a
-//     ticketing destination or a playbook.
+//     ticketing destination or a playbook, and a ticketing destination's
+//     options (what its tickets carry, real names among it).
 //
 // The replayed request body is sealed under the deployment key before it is
 // stored, because a SIEM or ticketing body can carry a token.
@@ -197,6 +198,7 @@ var replayRoutes = map[string]replayRoute{
 	"siem.delete":       {http.MethodDelete, "/api/v1/siem/{name}", func(s *Server) http.HandlerFunc { return s.handleDeleteSIEMDestination }},
 	"ticketing.put":     {http.MethodPut, "/api/v1/ticketing", func(s *Server) http.HandlerFunc { return s.handlePutTicketingDestination }},
 	"ticketing.delete":  {http.MethodDelete, "/api/v1/ticketing/{name}", func(s *Server) http.HandlerFunc { return s.handleDeleteTicketingDestination }},
+	"ticketing.options": {http.MethodPut, "/api/v1/ticketing/{name}/options", func(s *Server) http.HandlerFunc { return s.handlePutTicketingOptions }},
 	"playbook.create":   {http.MethodPost, "/api/v1/playbooks", func(s *Server) http.HandlerFunc { return s.handleCreatePlaybook }},
 	"playbook.update":   {http.MethodPut, "/api/v1/playbooks/{id}", func(s *Server) http.HandlerFunc { return s.handleUpdatePlaybook }},
 	"playbook.delete":   {http.MethodDelete, "/api/v1/playbooks/{id}", func(s *Server) http.HandlerFunc { return s.handleDeletePlaybook }},
