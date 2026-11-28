@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Activity,
   Ban,
@@ -17,7 +17,6 @@ import {
   Square,
   Timer,
   TimerOff,
-  UserRoundSearch,
   UserSearch,
 } from "lucide-react";
 import {
@@ -91,8 +90,27 @@ import {
   useEmergencyStop,
   type EmergencyStopControl,
 } from "../components/EmergencyStop";
-import { absoluteTime, channelLabel, pluralize, relativeTime } from "../lib/format";
+import {
+  absoluteTime,
+  bandOf,
+  channelLabel,
+  pluralize,
+  relativeTime,
+} from "../lib/format";
+import { severityLabel } from "../lib/patchNeeded";
+import type { PatchNeededPackage } from "../lib/api";
 import { cn } from "../lib/utils";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+import { isOverdue } from "../lib/inbox";
+import { incidentSentence } from "../lib/incidentQueue";
+import { displayUser, userContext } from "../lib/people";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 const POLL_MS = 30_000;
 
@@ -413,19 +431,12 @@ export function Dashboard({
   const pendingExceptions = (exceptions.data ?? []).filter(
     (a) => a.status === "pending",
   ).length;
-  const decidedThisWeek = (decided.data ?? []).filter(
-    (a) =>
-      a.decided_at && now - new Date(a.decided_at).getTime() <= 7 * 86_400_000,
-  ).length;
-
   const kpi = statCells(s, {
     monitorOnly,
     reporting,
     enrolled,
     staleFleet,
     fleetFromHome: !!fleet,
-    exceptions: exceptions.data ? pendingExceptions : undefined,
-    decidedThisWeek: decided.data ? decidedThisWeek : undefined,
   });
 
   return (
@@ -457,6 +468,7 @@ export function Dashboard({
         })}
         subtitle={`${enrolled} ${pluralize(enrolled, "device")} enrolled · policy bundle v${s.bundle_version}`}
         overdue={s.incidents_overdue}
+        monitorOnly={monitorOnly}
         isAdmin={isAdmin}
         onRefresh={refresh}
         stopControl={stopControl}
@@ -567,9 +579,11 @@ export function Dashboard({
  *  1280 px (index-home RESPONSIVE). */
 const ROW = "mt-5 grid grid-cols-1 gap-5 [&>.card]:m-0";
 
-/** Six stat cells: three rows of two, two of three on a laptop, one row on
- *  a wide screen. */
-const KPI_GRID = "sm:grid-cols-3 lg:grid-cols-3 2xl:grid-cols-6";
+/** Five stat cells: rows of two on a phone and three on a tablet, the
+ *  fifth stretching over the slot its row leaves empty, one row of five
+ *  from 1024 px. */
+const KPI_GRID =
+  "sm:grid-cols-3 lg:grid-cols-5 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-2 lg:[&>*:last-child]:col-span-1";
 
 /** The stat cells, the slots kept for the loading skeleton's shape. */
 export const KPI_SLOTS: KpiCell[] = [
@@ -578,12 +592,12 @@ export const KPI_SLOTS: KpiCell[] = [
   { key: "overdue", icon: null, label: "Overdue" },
   { key: "reporting", icon: null, label: "Devices reporting" },
   { key: "quarantined", icon: null, label: "Quarantined" },
-  { key: "exceptions", icon: null, label: "Exception requests" },
 ];
 
 /**
  * The pre-revamp Home's five stat tiles, every figure and note as it was,
- * in the revamp's KPI row; plus the revamp's pending exception requests.
+ * in the revamp's KPI row. (Pending exception requests and those decided
+ * this week are the KPI strip's own cell above, so they are not repeated.)
  */
 export function statCells(
   s: RangedSummary,
@@ -594,8 +608,6 @@ export function statCells(
     staleFleet: boolean;
     /** The reporting figure is the server's /home count (within a day). */
     fleetFromHome: boolean;
-    exceptions?: number;
-    decidedThisWeek?: number;
   },
 ): KpiCell[] {
   return [
@@ -647,22 +659,6 @@ export function statCells(
       foot: s.devices_quarantined > 0 ? "no contact for 60 days" : "none",
       attention: s.devices_quarantined > 0,
     },
-    {
-      key: "exceptions",
-      icon: <UserRoundSearch aria-hidden="true" />,
-      label: "Exception requests",
-      // Unknown until the queue loads (or for a role that cannot read it):
-      // a dash, never a made-up zero.
-      ...(f.exceptions === undefined
-        ? { valueLabel: "—" }
-        : { value: f.exceptions, unit: "pending" }),
-      foot:
-        f.decidedThisWeek === undefined
-          ? undefined
-          : f.decidedThisWeek > 0
-            ? `${f.decidedThisWeek} decided this week`
-            : "none decided yet",
-    },
   ];
 }
 
@@ -683,6 +679,8 @@ function Hero(props: {
   stopControl: EmergencyStopControl;
   updatedAt?: number;
   stop?: ReturnType<typeof emergencyStop>;
+  /** The fleet only monitors: the policies are what to review to enforce. */
+  monitorOnly?: boolean;
 }) {
   const {
     session,
@@ -697,6 +695,7 @@ function Hero(props: {
     stopControl,
     updatedAt,
     stop,
+    monitorOnly = false,
   } = props;
   const who = firstName(undefined, session.email);
   const phrase = protectionPhrase(protectedCount, fleetCount);
@@ -769,7 +768,8 @@ function Hero(props: {
         <div className="ovc-hero-acts xl:min-w-[228px]">
           <Hint text="Opens the policy list; nothing changes until you publish.">
             <Link to="/policies" className={buttonVariants()}>
-              <ShieldCheck size={15} aria-hidden="true" /> Review policies
+              <ShieldCheck size={15} aria-hidden="true" />
+              {monitorOnly ? "Review policies to enforce" : "Review policies"}
             </Link>
           </Hint>
           {isAdmin && overdue > 0 ? (
@@ -941,6 +941,13 @@ function SensitiveActivityCard({
 }) {
   const empty = buckets.every((b) => b.total === 0);
   const peak = peakLabel(series, range, new Date(now));
+  // RESPONSIVE §5: 280 / 240 / 220 px by width; below 640 the value labels
+  // hide, the x labels thin out, and the chart type is a Select beside the
+  // range on one row under the title.
+  const below640 = useMediaQuery("(max-width: 639.98px)");
+  const below1024 = useMediaQuery("(max-width: 1023.98px)");
+  const height = below640 ? 220 : below1024 ? 240 : 280;
+  const current = CHART_TYPES.find((t) => t.value === chartType) ?? CHART_TYPES[0]!;
   return (
     <div className="card ovc-ac flex flex-col !gap-0 overflow-hidden !p-0">
       <div className="flex flex-wrap items-center gap-4 border-b border-border px-5 pt-[18px] pb-4">
@@ -958,7 +965,35 @@ function SensitiveActivityCard({
         </div>
         {/* May shrink and wrap: on a phone the range control drops under
             the chart types instead of being clipped by the card. */}
-        <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
+        <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2 max-sm:ml-0 max-sm:w-full max-sm:flex-nowrap max-sm:justify-between">
+          {below640 ? (
+            <Select
+              value={chartType}
+              onValueChange={(v) => onChartType(v as typeof chartType)}
+            >
+              <SelectTrigger
+                aria-label="Chart type"
+                className="h-[34px] min-w-0 gap-1.5 text-[13px] [&_svg]:size-4"
+              >
+                <SelectValue>
+                  <span className="inline-flex items-center gap-1.5">
+                    {current.icon}
+                    {current.label}
+                  </span>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {CHART_TYPES.map((t) => (
+                  <SelectItem key={t.value} value={t.value}>
+                    <span className="inline-flex items-center gap-1.5 [&_svg]:size-4">
+                      {t.icon}
+                      {t.label}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
           <div
             role="tablist"
             aria-label="Chart type"
@@ -979,7 +1014,8 @@ function SensitiveActivityCard({
               </Hint>
             ))}
           </div>
-          <div role="tablist" aria-label="Time range" className={SEG}>
+          )}
+          <div role="tablist" aria-label="Time range" className={cn(SEG, "shrink-0")}>
             {RANGES.map((r) => (
               <button
                 key={r.value}
@@ -1012,7 +1048,8 @@ function SensitiveActivityCard({
           reportHref={`/events?range=${range === "24h" ? "24h" : range === "30d" ? "30d" : "7d"}`}
           loading={loading}
           empty={empty && !loading}
-          height={270}
+          height={height}
+          below640={below640}
         />
       </div>
     </div>
@@ -1166,6 +1203,55 @@ function OpenIncidentsCard({
               <b style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{fig(stats?.oldest)}</b>
             </div>
           </div>
+          {stats && stats.newest.length > 0 ? (
+            <div data-slot="newest-open">
+              <div className="mt-[18px] mb-2 text-xs font-semibold text-foreground-secondary">
+                Newest
+              </div>
+              {stats.newest.map((i) => {
+                const overdue = isOverdue(i);
+                return (
+                  <Link
+                    key={i.id}
+                    to={`/incidents/${encodeURIComponent(i.id)}`}
+                    className="group flex items-center gap-2.5 border-t border-border py-[9px] text-inherit no-underline hover:no-underline"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-1 self-stretch rounded-sm"
+                      style={{ background: BAND_COLORS[bandOf(i.risk_score)] }}
+                    />
+                    <span className="min-w-0 grow">
+                      <b className="block truncate text-[13px] font-[550] group-hover:text-link">
+                        {incidentSentence(i)}
+                      </b>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {displayUser(i.user_ref, userContext(i)).text} ·{" "}
+                        {relativeTime(i.first_seen)}
+                      </span>
+                    </span>
+                    <StatusChip
+                      tone={
+                        overdue
+                          ? "danger"
+                          : i.status === "investigating"
+                            ? "info"
+                            : i.status === "waiting"
+                              ? "warning"
+                              : "neutral"
+                      }
+                    >
+                      {overdue
+                        ? "Overdue"
+                        : i.status === "waiting"
+                          ? "Waiting"
+                          : i.status.charAt(0).toUpperCase() + i.status.slice(1)}
+                    </StatusChip>
+                  </Link>
+                );
+              })}
+            </div>
+          ) : null}
         </>
       )}
     </div>
@@ -1185,6 +1271,7 @@ function NewestIncidents({
   error?: string;
   onRetry: () => void;
 }) {
+  const navigate = useNavigate();
   return (
     <div className="card overflow-hidden !p-0">
       <div className={cn(SEC_H, "!mb-0 px-5 pt-5 pb-3")}>
@@ -1207,7 +1294,7 @@ function NewestIncidents({
           hint="Either the fleet is quiet or nothing is being detected — check that a bundle is published."
         />
       ) : (
-        <table className="table-cards w-full text-[13px] [&_td]:px-2.5 [&_td]:py-2.5 [&_th]:h-9 [&_th]:px-2.5 [&_th]:py-0 [&_th]:text-xs [&_th]:font-medium [&_th]:font-sans [&_th]:whitespace-nowrap [&_td:first-child]:pl-5 [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5">
+        <table data-cards="lines" className="table-cards w-full text-[13px] [&_td]:px-2.5 [&_td]:py-2.5 [&_th]:h-9 [&_th]:px-2.5 [&_th]:py-0 [&_th]:text-xs [&_th]:font-medium [&_th]:font-sans [&_th]:whitespace-nowrap [&_td:first-child]:pl-5 [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5">
           <thead>
             <tr>
               <th>Risk</th>
@@ -1219,26 +1306,46 @@ function NewestIncidents({
           </thead>
           <tbody>
             {top.map((incident) => (
-              <tr key={incident.id}>
-                <td data-label="Risk">
+              // The row opens the incident (O2): a click anywhere, and the
+              // user's name is the keyboard's link.
+              <tr
+                key={incident.id}
+                className="cursor-pointer transition-colors hover:bg-muted/60"
+                onClick={(e) => {
+                  if ((e.target as HTMLElement).closest("a,button")) return;
+                  navigate(`/incidents/${encodeURIComponent(incident.id)}`);
+                }}
+              >
+                <td data-label="Risk" data-card="chips">
                   <RiskBadge score={incident.risk_score} />
                 </td>
-                <td data-label="User">
-                  <UserName
-                    className="path"
-                    user={incident.user_ref}
-                    pseudonymous={incident.user_pseudonymous}
-                    max={28}
-                  />
+                <td data-label="User" data-card="title">
+                  <Link
+                    to={`/incidents/${encodeURIComponent(incident.id)}`}
+                    className="text-foreground no-underline hover:text-link hover:underline"
+                    aria-label={`Open the incident of ${displayUser(incident.user_ref, userContext(incident)).text} on ${channelLabel(incident.channel)}`}
+                  >
+                    <UserName
+                      className="path"
+                      user={incident.user_ref}
+                      pseudonymous={incident.user_pseudonymous}
+                      max={28}
+                    />
+                  </Link>
                 </td>
-                <td data-label="Channel" className="muted">
+                <td data-label="Channel" data-card="meta" className="muted">
                   <ChannelTag channel={incident.channel} />
                 </td>
-                <td data-label="Events" className="num">
+                <td data-label="Events" data-card="meta" className="num">
                   {incident.event_count}
+                  <span className="min-[900px]:hidden">
+                    {" "}
+                    {pluralize(incident.event_count, "event")}
+                  </span>
                 </td>
                 <td
                   data-label="Last seen"
+                  data-card="meta"
                   className="muted whitespace-nowrap"
                   title={absoluteTime(incident.last_seen)}
                 >
@@ -1473,11 +1580,31 @@ function PatchPosture({
   // The top packages come from the needed list: the most severe missing
   // fixes first, with their KB id when the server carries one, and how many
   // live devices are missing each.
-  const topPackages = (needed?.approved_packages ?? []).slice(0, 2);
+  // The missing ones only (O3): a package some live device still needs,
+  // most severe first, then the most devices.
   const missingOn = (id: string) =>
     (needed?.needed ?? []).filter((e) =>
       e.packages.some((p) => p.package_id === id),
     ).length;
+  const SEV_RANK: Record<string, number> = {
+    critical: 0,
+    important: 1,
+    high: 1,
+    moderate: 2,
+    medium: 2,
+    low: 3,
+  };
+  const missingPackages = new Map<string, PatchNeededPackage>();
+  for (const e of needed?.needed ?? [])
+    for (const p of e.packages) missingPackages.set(p.package_id, p);
+  const topPackages = [...missingPackages.values()]
+    .sort(
+      (a, b) =>
+        (SEV_RANK[a.severity.toLowerCase()] ?? 4) -
+          (SEV_RANK[b.severity.toLowerCase()] ?? 4) ||
+        missingOn(b.package_id) - missingOn(a.package_id),
+    )
+    .slice(0, 2);
   return (
     <div className="card">
       <div className={SEC_H}>
@@ -1537,7 +1664,7 @@ function PatchPosture({
                   variant="tint"
                   dot={false}
                 >
-                  {p.severity === "critical" ? "KEV" : p.severity.charAt(0).toUpperCase() + p.severity.slice(1)}
+                  {severityLabel(p.severity)}
                 </StatusChip>
                 <span className="min-w-0 truncate">
                   <b className="font-medium">{p.title}</b>{" "}
@@ -1934,9 +2061,6 @@ function WhereDataWent({
   const head = (
     <div className={SEC_H}>
       <h2 className={CARD_H}>Where data tried to go</h2>
-      <Link to="/data-flow" className="ml-auto text-[12.5px] font-medium text-link">
-        Data flow
-      </Link>
     </div>
   );
   if (loading)
@@ -2006,7 +2130,7 @@ function GetStarted({
           Get started
         </h2>
         <span className="muted" style={{ fontSize: 12.5 }}>
-          {done} of {steps.length} done · about 15 minutes
+          {done} of {steps.length} done · about 10 minutes
         </span>
         <Link
           to="/welcome"

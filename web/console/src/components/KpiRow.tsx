@@ -119,7 +119,9 @@ export function KpiRow({
       role="group"
       aria-label="Key numbers"
       className={cn(
-        "grid grid-cols-2 gap-px rounded-lg border border-border bg-border bg-card shadow-sm lg:grid-cols-4",
+        // The 1 px gaps show the border colour as dividers; the cells are
+        // clipped to the card's 12 px corners (OV4).
+        "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-sm lg:grid-cols-4",
         className,
       )}
     >

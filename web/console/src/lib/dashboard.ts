@@ -411,7 +411,9 @@ export function needsYou(input: {
       tone: "warning",
       label: "Not reporting",
       title: `${plural(silent, "device has", "devices have")} not checked in today`,
-      sub: "they keep enforcing the policy they last received",
+      // "Running", not "enforcing": a fleet in Monitor mode blocks nothing
+      // either way (O4).
+      sub: "they keep running the policy they last received",
       href: "/devices",
       action: "Inspect",
     });
