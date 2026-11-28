@@ -42,6 +42,10 @@ const (
 	KindDataset          = "dataset"
 	KindLabel            = "label"
 	KindDestinationGroup = "destination_group"
+	// KindDetectorOff is a built-in detector the tenant switched off: one
+	// entry per id, so switching one off is an added change and switching
+	// it back on a removed one.
+	KindDetectorOff = "detector_off"
 )
 
 type Manifest struct {
@@ -141,6 +145,19 @@ func groupEntry(spec policy.DestinationGroupSpec) ManifestClassifier {
 		Hash: digest(spec), Summary: summary}
 }
 
+func detectorOffEntries(ids []string) []ManifestClassifier {
+	sorted := append([]string(nil), ids...)
+	sort.Strings(sorted)
+	out := make([]ManifestClassifier, 0, len(sorted))
+	for _, id := range sorted {
+		out = append(out, ManifestClassifier{Kind: KindDetectorOff, Name: id,
+			Hash: digest(struct {
+				Off string `json:"off"`
+			}{id}), Summary: "built-in detector switched off"})
+	}
+	return out
+}
+
 func groupEntries(in map[string]policy.DestinationGroupSpec) []ManifestClassifier {
 	out := make([]ManifestClassifier, 0, len(in))
 	for _, spec := range in {
@@ -177,9 +194,11 @@ func plural(n int, one, many string) string {
 
 // ManifestOf describes a compiled bundle.
 func ManifestOf(b policy.Bundle) Manifest {
-	return assemble(b.Policies, b.CustomDetectors, b.Labels,
+	m := assemble(b.Policies, b.CustomDetectors, b.Labels,
 		fingerprintEntries(b.Fingerprints), datasetEntries(b.Datasets),
 		groupEntries(b.DestinationGroups))
+	m.Classifiers = append(m.Classifiers, detectorOffEntries(b.DisabledDetectors)...)
+	return m
 }
 
 func fingerprintEntries(in []fingerprint.Index) []ManifestClassifier {
@@ -300,7 +319,13 @@ func (s *Service) Draft(ctx context.Context, tenantID uuid.UUID) (Manifest, erro
 			}
 		}
 	}
-	return assemble(compiled, specs, labels, fps, dss, groupEntries(groups)), nil
+	off, err := s.db.DisabledDetectorIDs(ctx, tenantID)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("bundle: disabled detectors: %w", err)
+	}
+	m := assemble(compiled, specs, labels, fps, dss, groupEntries(groups))
+	m.Classifiers = append(m.Classifiers, detectorOffEntries(off)...)
+	return m, nil
 }
 
 // Change is one difference between two manifests.

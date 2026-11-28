@@ -542,7 +542,12 @@ function Shell({
                     addresses land on their tab. */}
                 <Route
                   path="/data-types"
-                  element={<Classifiers onUnauthenticated={onSignedOut} />}
+                  element={
+                    <Classifiers
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
                 />
                 <Route
                   path="/data-types/fingerprints"

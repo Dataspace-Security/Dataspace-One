@@ -59,6 +59,15 @@ type DeviceRule struct {
 	// DeviceGroup scopes the rule to one device group, by id. Empty applies
 	// it to every device.
 	DeviceGroup string `json:"device_group,omitempty"`
+	// User scopes the rule to one person: the signed-in user the endpoint
+	// reports (the event's actor), compared case-insensitively. Device
+	// scopes it to one computer, by its device id. At most one of
+	// DeviceGroup, User and Device is set; none applies the rule to every
+	// device. Both compile to selectors every agent already evaluates
+	// (Condition.Subject and Condition.Device), so no agent upgrade is
+	// needed for them.
+	User   string `json:"user,omitempty"`
+	Device string `json:"device,omitempty"`
 	// Message is what the person who is stopped is told. Empty uses a
 	// default that names the rule and says what to do.
 	Message string `json:"message,omitempty"`
@@ -143,6 +152,7 @@ var WriteOperations = []string{"create", "modify", "file_copy", "rename", "delet
 
 const (
 	maxDeviceSerial  = 128
+	maxDeviceUser    = 256
 	maxDeviceMessage = 300
 )
 
@@ -220,6 +230,32 @@ func (r DeviceRule) Validate() error {
 		return fmt.Errorf("device_control.match.kind: %q is not a match; use any_removable, class, "+
 			"vid_pid or serial", m.Kind)
 	}
+	scopes := 0
+	for _, v := range []string{r.DeviceGroup, r.User, r.Device} {
+		if v != "" {
+			scopes++
+		}
+	}
+	if scopes > 1 {
+		return errors.New("device_control: scope the rule to a device group, a person or one device -- " +
+			"not more than one; leave all three out for every device")
+	}
+	if r.Device != "" && !looksLikeUUID(r.Device) {
+		return fmt.Errorf("device_control.device: %q is not a device id", r.Device)
+	}
+	if r.User != "" {
+		if strings.TrimSpace(r.User) != r.User {
+			return fmt.Errorf("device_control.user: %q has leading or trailing spaces", r.User)
+		}
+		if len(r.User) > maxDeviceUser {
+			return fmt.Errorf("device_control.user is longer than %d characters", maxDeviceUser)
+		}
+		for _, ch := range r.User {
+			if ch < 0x20 || ch == 0x7f {
+				return errors.New("device_control.user contains a control character")
+			}
+		}
+	}
 	if r.DeviceGroup != "" && !looksLikeUUID(r.DeviceGroup) {
 		return fmt.Errorf("device_control.device_group: %q is not a device group id", r.DeviceGroup)
 	}
@@ -271,6 +307,12 @@ func (r DeviceRule) Scope() Condition {
 	}
 	if r.DeviceGroup != "" {
 		all = append(all, Condition{Device: &DeviceSel{Groups: []string{r.DeviceGroup}}})
+	}
+	if r.Device != "" {
+		all = append(all, Condition{Device: &DeviceSel{IDs: []string{r.Device}}})
+	}
+	if r.User != "" {
+		all = append(all, Condition{Subject: &Subject{Users: []string{r.User}}})
 	}
 	if r.ExpiresAt != nil {
 		// Part of the scope, not of the action: once it passes, the rule is
@@ -406,6 +448,26 @@ func ReferencedDeviceGroups(p Policy) []string {
 	for i := range p.Exceptions {
 		add(&p.Exceptions[i].Device)
 	}
+	return out
+}
+
+// ReferencedDeviceIDs lists the device ids a condition names (a
+// device-control rule scoped to one computer, or any device.ids selector),
+// for the server to check they are the tenant's own devices.
+func ReferencedDeviceIDs(c Condition) []string {
+	seen := map[string]bool{}
+	var out []string
+	walkConditions(&c, func(cc *Condition) {
+		if cc.Device == nil {
+			return
+		}
+		for _, id := range cc.Device.IDs {
+			if !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	})
 	return out
 }
 

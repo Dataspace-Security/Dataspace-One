@@ -21,6 +21,9 @@ import {
   ShieldCheck,
   Trash2,
   Usb,
+  User,
+  Users,
+  Laptop,
 } from "lucide-react";
 import {
   api,
@@ -59,6 +62,9 @@ import {
   toRule,
   validateForm,
   withAction,
+  allowFormFromSeen,
+  scopeKind,
+  type RuleScope,
   type DeviceAction,
   type DeviceControlRule,
   type AllowPrefill,
@@ -132,6 +138,8 @@ import {
   ResetButton,
 } from "./protectParts";
 import { csvCell } from "../lib/csv";
+import { p6Api, type RemovableSeenRow } from "../lib/api-p6";
+import { SeenInFleet } from "./DeviceControlSeen";
 
 /**
  * Device control: rules for USB storage and printers, and -- kept from
@@ -147,10 +155,9 @@ import { csvCell } from "../lib/csv";
  *
  * Laid out as the device-control mockup: Rules (grid rows with an order
  * pill, a stage badge and a ⋯ menu), Allowed devices (the Allow rules for
- * one device or one model), Seen in the fleet, and What each OS can do.
- * The server keeps no per-device history of removable media yet (gap GB2),
- * so "Seen in the fleet" says so and points at Events, and the stats are
- * counts the rules themselves give.
+ * one device or one model, for everyone, a group, one person or one
+ * computer), Seen in the fleet (every removable device seen per computer
+ * and serial, GET /api/v1/device-control/seen), and What each OS can do.
  */
 const LEVEL: Record<DeviceLevel, { label: string; tone: string }> = {
   block: { label: "Can block", tone: "good" },
@@ -294,6 +301,10 @@ export function DeviceControl({
   // The fleet, for the device counts beside a rule's scope and on the OS
   // cards; a failed read only leaves those counts out.
   const devices = useAsync(() => api.devices(), [], { onUnauthenticated });
+  // Every removable device seen per computer and serial in 30 days.
+  const seen = useAsync(() => p6Api.removableSeen(30), [], {
+    onUnauthenticated,
+  });
   const [editing, setEditing] = useState<Editing>({ mode: "closed" });
   const [deleting, setDeleting] = useState<DeviceControlRule | undefined>();
   const [busy, setBusy] = useState(false);
@@ -343,6 +354,8 @@ export function DeviceControl({
   const list = rules.data ?? [];
   const groupList: DeviceGroup[] = groups.data ?? [];
   const groupName = (id: string) => groupList.find((g) => g.ID === id)?.Name;
+  const deviceName = (id: string) =>
+    (devices.data ?? []).find((d) => d.ID === id)?.Hostname;
 
   const run = async (what: () => Promise<unknown>, done?: string) => {
     setBusy(true);
@@ -352,6 +365,7 @@ export function DeviceControl({
       await what();
       if (done) setNote(done);
       rules.reload();
+      seen.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
       rules.reload();
@@ -441,21 +455,41 @@ export function DeviceControl({
           : r.enabled && r.stage === stageFilter,
     );
 
+  const seenRows = seen.data ?? [];
+  const seenMedia = new Set(
+    seenRows.map(
+      (d) => `${d.vid ?? ""}:${d.pid ?? ""}:${d.serial ?? d.device_id}`,
+    ),
+  ).size;
+  const flagged = seenRows.reduce(
+    (n, d) => n + d.blocked_7d + d.would_block_7d,
+    0,
+  );
+  const blocked = seenRows.reduce((n, d) => n + d.blocked_7d, 0);
   const cells: StatCell[] = [
     {
-      key: "rules",
+      key: "seen",
       icon: <Usb aria-hidden="true" />,
-      tileTone: "sky",
-      value: list.length,
-      label: list.length === 1 ? "device rule" : "device rules",
+      tileTone: "c1",
+      ...(seen.data ? { value: seenMedia } : { valueLabel: "—" }),
+      label: "devices seen · 30 d",
+      hint: "Distinct removable devices (by vendor, product and serial) that connected to any computer in the last 30 days; one with no serial counts once per computer.",
     },
     {
       key: "allowed",
       icon: <CircleCheck aria-hidden="true" />,
-      tileTone: "emerald",
+      tileTone: "ok",
       value: allowEntries.length,
       label: "on the allow-list",
       hint: "Allow rules for one device (by serial) or one model (by vendor and product id).",
+    },
+    {
+      key: "flagged",
+      icon: <Ban aria-hidden="true" />,
+      tileTone: "danger",
+      ...(seen.data ? { value: flagged } : { valueLabel: "—" }),
+      label: "blocked or flagged · 7 d",
+      hint: `${blocked} ${blocked === 1 ? "was" : "were"} blocked on a device that enforces; ${flagged - blocked} ${flagged - blocked === 1 ? "was" : "were"} recorded as would-block on devices in Monitor mode and not stopped.`,
     },
     {
       key: "enforce",
@@ -464,14 +498,6 @@ export function DeviceControl({
       value: count("enforce"),
       label: "in Enforce",
       hint: "Switched-on rules in Enforce. A rule in Simulate only records, and one in Notify warns and lets the person carry on.",
-    },
-    {
-      key: "off",
-      icon: <Power aria-hidden="true" />,
-      tileTone: "orange",
-      value: count("off"),
-      label: "switched off",
-      hint: "Switched-off rules are left out of the next publish.",
     },
   ];
 
@@ -637,7 +663,7 @@ export function DeviceControl({
                   now={now}
                   isAdmin={isAdmin}
                   busy={busy}
-                  scope={describeScope(r.rule, groupName)}
+                  scope={describeScope(r.rule, groupName, deviceName)}
                   scopeDevices={
                     devices.data
                       ? devicesInScope(r.rule, devices.data)
@@ -677,6 +703,7 @@ export function DeviceControl({
           className="flex flex-col gap-2.5"
         >
           <SectionHead
+            id="allowed-devices"
             title="Allowed devices"
             description="Allow rules for one device, matched on its serial, or one model, matched on vendor and product id. Each is a rule above and is checked in the same order."
             actions={
@@ -717,6 +744,7 @@ export function DeviceControl({
             isAdmin={isAdmin}
             busy={busy}
             groupName={groupName}
+            deviceName={deviceName}
             onEdit={edit}
             onDelete={setDeleting}
           />
@@ -730,26 +758,27 @@ export function DeviceControl({
       >
         <SectionHead
           title="Seen in the fleet"
-          description="Removable devices that connected to your devices."
+          description="Every removable device that connected in the last 30 days, newest first."
         />
-        <div className="rounded-lg border border-border bg-card shadow-sm">
-          <EmptyState
-            title="Not reported per device yet."
-            hint={
-              <>
-                The server keeps no per-device list of removable media yet.
-                Removable media seen in the fleet, by vendor, is on{" "}
-                <Link
-                  to="/events"
-                  className="text-link underline-offset-4 hover:underline"
-                >
-                  Events
-                </Link>
-                , and a USB event there can be allowed from its row.
-              </>
-            }
-          />
-        </div>
+        <SeenInFleet
+          rows={seen.data}
+          loading={seen.loading && !seen.data}
+          error={seen.error}
+          onRetry={seen.reload}
+          isAdmin={isAdmin}
+          ruleName={(id) => list.find((r) => r.policy_id === id)?.name}
+          onAllow={(row: RemovableSeenRow) =>
+            setEditing({ mode: "new", form: allowFormFromSeen(row, list) })
+          }
+          onViewEntry={(id) => {
+            const r = list.find((x) => x.policy_id === id);
+            if (r && isAdmin) edit(r);
+            else
+              document
+                .getElementById("allowed-devices")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
+        />
       </motion.div>
 
       {/* What each system can do */}
@@ -761,9 +790,7 @@ export function DeviceControl({
           title="What each system can do today"
           description="Rules are the same everywhere; how far the agent can act depends on the operating system."
         />
-        <OsCards
-          fleet={devices.data ? fleetByOs(devices.data) : undefined}
-        />
+        <OsCards fleet={devices.data ? fleetByOs(devices.data) : undefined} />
         <ChannelNotes />
         <FootNote>
           macOS: the agent is not yet available. Windows blocking for USB, print
@@ -791,6 +818,9 @@ export function DeviceControl({
               prefill={editing.mode === "new" ? editing.prefill : undefined}
               busy={busy}
               groups={groupList}
+              devices={(devices.data ?? []).filter(
+                (d) => !d.RetiredAt && !d.UninstalledAt,
+              )}
               onSave={save}
               onCancel={() => setEditing({ mode: "closed" })}
             />
@@ -963,7 +993,10 @@ function RuleRow({
           <EnforcedChips rule={r.rule} />
         </div>
       </div>
-      <div role="cell" className="hidden min-w-0 text-[13px] text-foreground lg:block">
+      <div
+        role="cell"
+        className="hidden min-w-0 text-[13px] text-foreground lg:block"
+      >
         <div>
           {scope}
           {scopeDevices !== undefined ? (
@@ -1144,6 +1177,7 @@ function AllowedDevices({
   isAdmin,
   busy,
   groupName,
+  deviceName,
   onEdit,
   onDelete,
 }: {
@@ -1161,18 +1195,20 @@ function AllowedDevices({
   isAdmin: boolean;
   busy: boolean;
   groupName: (id: string) => string | undefined;
+  deviceName: (id: string) => string | undefined;
   onEdit: (r: DeviceControlRule) => void;
   onDelete: (r: DeviceControlRule) => void;
 }) {
   const q = query.trim().toLowerCase();
-  const scopeOf = (r: DeviceControlRule) => describeScope(r.rule, groupName);
+  const scopeOf = (r: DeviceControlRule) =>
+    describeScope(r.rule, groupName, deviceName);
   const rows = entries.filter((r) => {
     if (soon && !expiresSoon(r, now)) return false;
     if (type !== "all" && r.rule.match.kind !== type) return false;
     if (allowedFor !== "all" && scopeOf(r) !== allowedFor) return false;
     if (!q) return true;
     const m = r.rule.match;
-    return [r.name, m.serial, m.vid, m.pid, describeScope(r.rule, groupName)]
+    return [r.name, m.serial, m.vid, m.pid, scopeOf(r)]
       .filter(Boolean)
       .some((v) => String(v).toLowerCase().includes(q));
   });
@@ -1190,7 +1226,7 @@ function AllowedDevices({
           <ToolbarSearch
             value={query}
             onChange={onQuery}
-            placeholder="Filter by name, serial or group…"
+            placeholder="Filter by model, serial or person…"
             label="Filter allowed devices"
           />
           <FacetSelect<AllowType>
@@ -1326,7 +1362,9 @@ function AllowedDevices({
                         </InfoTooltip>
                       )}
                     </td>
-                    <td className={TD}>{describeScope(r.rule, groupName)}</td>
+                    <td className={TD}>
+                      <AllowedFor rule={r.rule} label={scopeOf(r)} />
+                    </td>
                     <td className={TD}>
                       <StatusChip tone="info" variant="tint">
                         {ACTION_LABELS[r.rule.action]}
@@ -1399,6 +1437,34 @@ function AllowedDevices({
         </div>
       )}
     </TableCard>
+  );
+}
+
+/** Who an allow entry is for: everyone, a group, a person or one computer
+ *  (linked to its Device 360 page). */
+function AllowedFor({
+  rule,
+  label,
+}: {
+  rule: DeviceControlRule["rule"];
+  label: string;
+}) {
+  const kind = scopeKind(rule);
+  const Icon = kind === "user" ? User : kind === "device" ? Laptop : Users;
+  return (
+    <span className="inline-flex items-center gap-1.5 [&>svg]:size-3.5 [&>svg]:text-foreground-secondary">
+      <Icon aria-hidden="true" />
+      {kind === "device" && rule.device ? (
+        <Link
+          to={`/devices/${encodeURIComponent(rule.device)}`}
+          className="text-link underline-offset-4 hover:underline"
+        >
+          {label}
+        </Link>
+      ) : (
+        label
+      )}
+    </span>
   );
 }
 
@@ -1538,6 +1604,7 @@ function RuleForm({
   prefill,
   busy,
   groups,
+  devices,
   onSave,
   onCancel,
 }: {
@@ -1546,6 +1613,7 @@ function RuleForm({
   prefill?: AllowPrefill;
   busy: boolean;
   groups: DeviceGroup[];
+  devices: { ID: string; Hostname: string }[];
   onSave: (f: DeviceRuleForm) => void;
   onCancel: () => void;
 }) {
@@ -1707,8 +1775,29 @@ function RuleForm({
           <select
             id="dc-group"
             className={SELECT_CLASS}
-            value={form.group}
-            onChange={(e) => set("group", e.target.value)}
+            value={
+              form.scope === "user"
+                ? "@user"
+                : form.scope === "device"
+                  ? "@device"
+                  : form.group
+            }
+            onChange={(e) => {
+              const v = e.target.value;
+              const scope: RuleScope =
+                v === "@user"
+                  ? "user"
+                  : v === "@device"
+                    ? "device"
+                    : v
+                      ? "group"
+                      : "all";
+              setForm((f) => ({
+                ...f,
+                scope,
+                group: scope === "group" ? v : "",
+              }));
+            }}
           >
             <option value="">All devices</option>
             {groups.map((g) => (
@@ -1716,6 +1805,8 @@ function RuleForm({
                 {g.Name}
               </option>
             ))}
+            <option value="@user">One person…</option>
+            <option value="@device">One computer…</option>
           </select>
           {prefill ? (
             <FieldNote>
@@ -1724,7 +1815,7 @@ function RuleForm({
                 : "All devices: the computer in the event is in no device group."}
             </FieldNote>
           ) : null}
-          {form.group ? (
+          {form.scope !== "user" && form.scope !== "device" && form.group ? (
             <FieldNote>
               The group's members are read when the rule is published; a device
               that joins later is covered from the next publish.
@@ -1732,6 +1823,53 @@ function RuleForm({
           ) : null}
         </div>
       </div>
+      {form.scope === "user" ? (
+        <div>
+          <FieldLabel htmlFor="dc-user">Person</FieldLabel>
+          <Input
+            id="dc-user"
+            value={form.user}
+            maxLength={256}
+            onChange={(e) => set("user", e.target.value)}
+            placeholder="ACME\sanjay.b"
+          />
+          <FieldNote>
+            The user name devices report for the signed-in person, as Events
+            shows it; letter case does not matter. The rule applies on any
+            computer they use.
+          </FieldNote>
+          {show("user")}
+        </div>
+      ) : null}
+      {form.scope === "device" ? (
+        <div>
+          <FieldLabel htmlFor="dc-device">Computer</FieldLabel>
+          <select
+            id="dc-device"
+            className={SELECT_CLASS}
+            value={form.device}
+            onChange={(e) => set("device", e.target.value)}
+          >
+            <option value="">Choose a computer</option>
+            {form.device && !devices.some((d) => d.ID === form.device) ? (
+              <option value={form.device}>A computer not in the fleet</option>
+            ) : null}
+            {[...devices]
+              .sort((a, b) =>
+                (a.Hostname ?? "").localeCompare(b.Hostname ?? ""),
+              )
+              .map((d) => (
+                <option key={d.ID} value={d.ID}>
+                  {d.Hostname}
+                </option>
+              ))}
+          </select>
+          <FieldNote>
+            Applies on this computer only, whoever signs in.
+          </FieldNote>
+          {show("device")}
+        </div>
+      ) : null}
       <div className="grid gap-4 sm:grid-cols-2">
         {canExpire(form.action) ? (
           <div>

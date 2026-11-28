@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
+	"sort"
+	"strings"
 	"sync/atomic"
 
 	"github.com/dataspace-security/dssone/internal/detection"
@@ -64,6 +67,54 @@ type contentSet struct {
 // and content rarely, and recompiling a detector set on every policy publish
 // would put regex compilation on the path of every file the fleet touches.
 func (l *Loop) detectorsFor(b policy.Bundle) *detection.Registry {
+	base := l.baseDetectorsFor(b)
+	off := disabledBuiltIns(b.DisabledDetectors)
+	if len(off) == 0 {
+		return base
+	}
+	key := strings.Join(off, ",")
+	if cur := l.disabled.Load(); cur != nil && cur.base == base && cur.key == key {
+		return cur.reg
+	}
+	reg := base.Without(off...)
+	l.log().Info("built-in detectors switched off by the tenant", "detectors", key,
+		"running", len(reg.IDs()))
+	l.disabled.Store(&disabledSet{base: base, key: key, reg: reg})
+	return reg
+}
+
+// disabledSet is a detector set with the tenant's switched-off built-ins
+// removed, and what it was built from, so an unchanged bundle reuses it.
+type disabledSet struct {
+	base *detection.Registry
+	key  string
+	reg  *detection.Registry
+}
+
+type disabledHolder = atomic.Pointer[disabledSet]
+
+// disabledBuiltIns is the bundle's switched-off list, sorted and deduplicated,
+// without any custom detector id: those are the tenant's own and are removed
+// by deleting them, not by this list.
+func disabledBuiltIns(ids []string) []string {
+	if len(ids) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id == "" || strings.HasPrefix(id, detection.CustomPrefix) || slices.Contains(out, id) {
+			continue
+		}
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// baseDetectorsFor is the detector set before the tenant's switched-off
+// built-ins are removed: the pack's or the built-in set, plus the tenant's
+// own detectors.
+func (l *Loop) baseDetectorsFor(b policy.Bundle) *detection.Registry {
 	if b.Content == "" && len(b.CustomDetectors) == 0 {
 		// No pack and no tenant detectors. The built-in set, which is what
 		// every deployment ran before either existed.

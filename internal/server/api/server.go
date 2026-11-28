@@ -1112,6 +1112,11 @@ func (s *Server) routes() {
 	// grouped and totalled events, the CSV export and "Not sensitive?"
 	// (gaps_p2.go).
 	s.registerGapsP2()
+
+	// --- gaps-p6 ---
+	// Data types (built-in identifier switch, stats, sample tester),
+	// destination stats, removable media seen, data flow CSV (gaps_p6.go).
+	s.gapsP6Routes()
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.
