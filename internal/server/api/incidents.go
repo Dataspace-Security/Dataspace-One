@@ -414,13 +414,18 @@ func (s *Server) handleDraftBreachNotification(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	var hostname string
+	if incident.DeviceID != nil {
+		hostname = s.db.DeviceHostname(r.Context(), p.TenantID, *incident.DeviceID)
+	}
+
 	generatedAt := time.Now()
 	s.auditOn(r, p, "incident.breach_notification_draft", "incident", incidentID.String(), nil)
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(
 		`attachment; filename="breach-notification-draft-%s.txt"`, incidentID))
-	if err := compliance.DraftBreachNotification(w, tenant, incident, events, audit, generatedAt); err != nil {
+	if err := compliance.DraftBreachNotification(w, tenant, incident, hostname, events, audit, generatedAt); err != nil {
 		// The header is already written, so there is no status left to send.
 		s.log.Error("breach notification draft failed mid-write", "err", err)
 	}
