@@ -1,5 +1,6 @@
 import type { Incident } from "./api";
 import { channelLabel, type RiskBand } from "./format";
+import { incidentSentence as plainSentence } from "./incidentSentence";
 import { isOverdue, type InboxTab } from "./inbox";
 
 /*
@@ -17,8 +18,12 @@ import { isOverdue, type InboxTab } from "./inbox";
  * channel, under which policy.
  */
 export function incidentSentence(
-  incident: Pick<Incident, "channel" | "event_count" | "policy_name">,
+  incident: Pick<Incident, "channel" | "event_count" | "policy_name" | "summary">,
 ): string {
+  // With the incident's top event in brief (the server sends it on every
+  // incident row), the plain sentence the mockup shows: "Copied a file with
+  // 412 Aadhaar numbers to a USB drive, 6 times" (lib/incidentSentence.ts).
+  if (incident.summary) return plainSentence(incident);
   const n = incident.event_count;
   const where = channelLabel(incident.channel).toLowerCase();
   const policy = incident.policy_name
@@ -230,21 +235,34 @@ export const QUEUE_TABS: readonly QueueTab[] = [
   "all",
 ];
 
+/** The Risk select: a floor from RISK_MIN, or "" for any. */
+export type QueueRisk = "" | RiskBand;
+
 export interface QueueUrlState {
   status: QueueTab;
-  /** "high" (risk 60+) or "" for any. */
-  risk: "" | "high";
+  /** A floor ("high" is risk 60+, as it always was) or "" for any. */
+  risk: QueueRisk;
   /** "me", "none" or a user id; "" for anyone. */
   assignee: string;
   channel: string;
   overdue: boolean;
   tag: string;
+  /** The row order; "default" is overdue, then risk, then oldest. */
+  sort: QueueSort;
 }
 
-/** The tab a link with no ?status= opens on: New, as the queue always has,
- *  or All when it arrives for overdue incidents (the Overview's link). */
+const QUEUE_SORTS: readonly QueueSort[] = ["default", "risk", "sla", "time"];
+
+function readRisk(v: string | null | undefined): QueueRisk {
+  return (QUEUE_RISK_VALUES as readonly string[]).includes(v ?? "")
+    ? (v as RiskBand)
+    : "";
+}
+
+/** The tab a link with no ?status= opens on: Open, as the mockup does, or
+ *  All when it arrives for overdue incidents (the Overview's link). */
 function defaultStatus(overdue: boolean): QueueTab {
-  return overdue ? "all" : "new";
+  return overdue ? "all" : "open";
 }
 
 /** The queue's filters from the address bar. */
@@ -256,11 +274,14 @@ export function readQueueUrl(params: URLSearchParams): QueueUrlState {
     : defaultStatus(overdue);
   return {
     status,
-    risk: params.get("risk") === "high" ? "high" : "",
+    risk: readRisk(params.get("risk")),
     assignee: params.get("assignee") ?? "",
     channel: params.get("channel") ?? "",
     overdue,
     tag: params.get("tag") ?? "",
+    sort: (QUEUE_SORTS as readonly string[]).includes(params.get("sort") ?? "")
+      ? (params.get("sort") as QueueSort)
+      : "default",
   };
 }
 
@@ -278,6 +299,7 @@ export function writeQueueUrl(
   set("channel", s.channel);
   set("overdue", s.overdue ? "1" : "");
   set("tag", s.tag);
+  set("sort", s.sort === "default" ? "" : s.sort);
   return next;
 }
 
@@ -289,11 +311,14 @@ export function viewToUrlState(v: SavedView): QueueUrlState {
     status: (QUEUE_TABS as readonly string[]).includes(v.status ?? "")
       ? (v.status as QueueTab)
       : defaultStatus(overdue),
-    risk: v.risk === "high" ? "high" : "",
+    risk: readRisk(v.risk),
     assignee: v.assignee ?? "",
     channel: v.channel ?? "",
     overdue,
     tag: v.tag ?? "",
+    sort: (QUEUE_SORTS as readonly string[]).includes(v.sort ?? "")
+      ? (v.sort as QueueSort)
+      : "default",
   };
 }
 
@@ -313,6 +338,7 @@ export function upsertSavedView(
     channel: s.channel || undefined,
     overdue: s.overdue || undefined,
     tag: s.tag || undefined,
+    sort: s.sort === "default" ? undefined : s.sort,
     savedAt: now.toISOString(),
   };
   return [
@@ -332,4 +358,23 @@ export function moveCursor(
   return key === "j"
     ? Math.min(cursor + 1, length - 1)
     : Math.max(cursor - 1, 0);
+}
+
+/* --- The way back from an incident to the queue ------------------------- */
+
+/** Where the incident page's "Incidents" crumb and Esc return to: the queue
+ *  with the filters it was opened from. Kept for this tab only. */
+export const QUEUE_BACK_KEY = "dlp-incidents-back";
+
+export function rememberQueue(search: string): void {
+  try {
+    sessionStorage.setItem(QUEUE_BACK_KEY, search);
+  } catch {
+    // No storage: the crumb opens the plain queue.
+  }
+}
+
+/** The address of one incident's page. */
+export function incidentPath(id: string): string {
+  return `/incidents/${encodeURIComponent(id)}`;
 }

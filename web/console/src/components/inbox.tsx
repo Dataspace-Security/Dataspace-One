@@ -481,14 +481,17 @@ export function BulkBar({
       role="region"
       aria-label="Bulk actions"
     >
-      <span className="text-[13px] font-semibold text-foreground tabular-nums">
-        {n} selected
-      </span>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" intent="share" disabled={busy}>
+          <Button
+            variant="outline"
+            size="sm"
+            intent="share"
+            disabled={busy || n === 0}
+            title={n === 0 ? "Select incidents first; then assign them together." : `Give the ${n} selected to someone; they are notified.`}
+          >
             <UserRoundPlus aria-hidden="true" />
-            Assign selected…
+            {n > 0 ? `Assign ${n} selected…` : "Assign selected…"}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" aria-label="Assign selected to">
@@ -514,9 +517,15 @@ export function BulkBar({
       </DropdownMenu>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" intent="approve" disabled={busy}>
+          <Button
+            variant="outline"
+            size="sm"
+            intent="approve"
+            disabled={busy || n === 0}
+            title={n === 0 ? "Select incidents first; then resolve them together." : `Close the ${n} selected with one resolution; they leave the open queue.`}
+          >
             <CircleCheck aria-hidden="true" />
-            Resolve selected…
+            {n > 0 ? `Resolve ${n} selected…` : "Resolve selected…"}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" aria-label="Resolve selected as">
@@ -548,7 +557,7 @@ export function BulkBar({
       </DropdownMenu>
       <Popover>
         <PopoverTrigger asChild>
-          <Button variant="outline" size="sm" intent="configure" disabled={busy}>
+          <Button variant="outline" size="sm" intent="configure" disabled={busy || n === 0}>
             <Tag aria-hidden="true" />
             Tag…
           </Button>
@@ -610,9 +619,11 @@ export function BulkBar({
           ) : null}
         </PopoverContent>
       </Popover>
-      <Button type="button" variant="ghost" size="sm" onClick={onClear}>
-        Clear
-      </Button>
+      {n > 0 ? (
+        <Button type="button" variant="ghost" size="sm" onClick={onClear}>
+          Clear
+        </Button>
+      ) : null}
       {error ? (
         <span className="basis-full text-xs font-semibold text-destructive">
           {error}

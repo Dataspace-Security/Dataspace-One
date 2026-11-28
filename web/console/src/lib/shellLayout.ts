@@ -164,7 +164,11 @@ export function useDetailName(pathname: string): string | undefined {
     const root = document.getElementById("main") ?? document.body;
     const read = () => {
       const h1 = root.querySelector("h1");
-      const text = (h1 ? visibleText(h1) : "") || undefined;
+      // A page may name its record for the crumb separately from its
+      // heading (an incident's crumb is INC-1043, its heading a sentence).
+      const text =
+        (h1?.getAttribute("data-crumb") || (h1 ? visibleText(h1) : "")) ||
+        undefined;
       setName((prev) => (prev === text ? prev : text));
     };
     read();
