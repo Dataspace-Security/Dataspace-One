@@ -104,7 +104,7 @@ export function Developers({
     {
       key: "active",
       icon: <KeyRound />,
-      tileTone: "sky",
+      tileTone: "primary",
       value: active.length,
       label: active.length === 1 ? "active key" : "active keys",
       hint: "Keys that are neither revoked nor expired.",
@@ -112,7 +112,7 @@ export function Developers({
     {
       key: "expiring",
       icon: <ClockAlert />,
-      tileTone: "orange",
+      tileTone: "warn",
       value: expiringSoon.length,
       label: `expire${expiringSoon.length === 1 ? "s" : ""} within ${EXPIRY_WARN_DAYS} days`,
       hint: `Active keys whose expiry date is less than ${EXPIRY_WARN_DAYS} days away.`,
@@ -121,7 +121,7 @@ export function Developers({
       ? {
           key: "webhooks",
           icon: <Webhook />,
-          tileTone: "indigo",
+          tileTone: "c2",
           ...(hooks
             ? { value: hooks.endpoints }
             : { valueLabel: "—", countUp: false }),
@@ -133,7 +133,7 @@ export function Developers({
       : {
           key: "webhooks",
           icon: <Webhook />,
-          tileTone: "indigo",
+          tileTone: "c2",
           valueLabel: "—",
           countUp: false,
           label: "webhooks",
@@ -142,7 +142,7 @@ export function Developers({
     {
       key: "limit",
       icon: <Gauge />,
-      tileTone: "emerald",
+      tileTone: "c3",
       ...(req ? { value: req.limit } : { valueLabel: "—", countUp: false }),
       label: req
         ? `requests per key per ${req.window_seconds}s`
