@@ -131,6 +131,9 @@ const DETECTOR_LABELS: Record<string, string> = {
   ifsc: "IFSC code",
   payment_card: "Payment card number",
   in_bank_account: "Indian bank account number",
+  // The id older agents and seed data report for the same detector
+  // (format.ts DETECTOR_SHORT has the same alias).
+  bank_account: "Bank account number",
   upi_vpa: "UPI ID",
   in_mobile: "Indian mobile number",
   email: "Email address",

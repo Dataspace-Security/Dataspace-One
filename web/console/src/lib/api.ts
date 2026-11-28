@@ -947,7 +947,15 @@ export interface BundleSummary {
 
 /** What kind of thing a publish changes. */
 export type BundleChangeKind =
-  "policy" | "detector" | "fingerprint" | "dataset" | "label";
+  | "policy"
+  | "detector"
+  | "fingerprint"
+  | "dataset"
+  | "label"
+  | "destination_group"
+  /** A built-in detector switched off: "added" when it goes off, "removed"
+   *  when it comes back on (bundle/manifest.go KindDetectorOff). */
+  | "detector_off";
 
 /**
  * One difference between two bundles (or between the live bundle and what a

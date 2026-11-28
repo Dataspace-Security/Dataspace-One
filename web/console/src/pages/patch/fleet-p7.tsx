@@ -43,7 +43,9 @@ export function ScanNow({
   onUnauthenticated,
 }: {
   canScan: boolean;
-  onScanned: (message: string, ok: boolean) => void;
+  /** ok false is a failure; warning: nothing failed, but no device was
+   *  asked, which is not a success either. */
+  onScanned: (message: string, ok: boolean, warning?: boolean) => void;
   onUnauthenticated: () => void;
 }) {
   const scan = useAsync(() => fleetApi.patchScan(), [], {
@@ -61,6 +63,7 @@ export function ScanNow({
           ? "No device has checked in within a day, so none was asked. Devices send an inventory when they next start."
           : `${r.requested} online device${r.requested === 1 ? "" : "s"} asked for a fresh inventory. Results arrive within a few minutes${r.offline ? `; ${r.offline} offline device${r.offline === 1 ? "" : "s"} report on their own schedule` : ""}.`,
         true,
+        r.requested === 0,
       );
       scan.reload();
     } catch (err) {

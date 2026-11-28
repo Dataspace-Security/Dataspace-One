@@ -1617,9 +1617,11 @@ export function Policies({
     const counts = home.data?.counts;
     if (!counts || counts.live === 0) return undefined;
     const tail = "where Block only logs what it would have stopped.";
-    return counts.monitoring === counts.live
-      ? `All ${counts.live} devices are in Monitor mode, ${tail}`
-      : `${counts.monitoring} of ${counts.live} devices are in Monitor mode, ${tail}`;
+    if (counts.monitoring === counts.live)
+      return counts.live === 1
+        ? `The only device is in Monitor mode, ${tail}`
+        : `All ${counts.live} devices are in Monitor mode, ${tail}`;
+    return `${counts.monitoring} of ${counts.live} devices ${counts.monitoring === 1 ? "is" : "are"} in Monitor mode, ${tail}`;
   })();
 
   // The list's filters, in the URL (policies.md §6): ?q=&mode=&channel=
