@@ -115,9 +115,16 @@ export function TargetResult({ target }: { target: RunTarget }) {
   );
 }
 
-/** "Show output" for one run in the history. */
-export function RunOutput({ runId }: { runId: string }) {
-  const [open, setOpen] = useState(false);
+/** "Show output" for one run in the history; `defaultOpen` shows the
+ *  per-device lines at once (an expanded history row). */
+export function RunOutput({
+  runId,
+  defaultOpen = false,
+}: {
+  runId: string;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
   return (
     <div>
       <button

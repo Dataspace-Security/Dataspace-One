@@ -618,9 +618,9 @@ export function DeviceDetail({
               </InfoTooltip>
             ) : null}
             {!retired ? (
-              <InfoTooltip text="Scripts are run from the Scripts page.">
+              <InfoTooltip text="Opens the Scripts page's run sheet with this device chosen; you pick the script there.">
                 <Link
-                  to="/scripts"
+                  to={`/scripts?device=${encodeURIComponent(device.ID)}`}
                   className={buttonVariants({ intent: "remote" })}
                 >
                   <SquareTerminal aria-hidden="true" />
@@ -766,15 +766,28 @@ export function DeviceDetail({
                   Script runs that included this device.
                 </p>
               </div>
-              <InfoTooltip text="Scripts are run from the Scripts page.">
+              <div className="flex flex-wrap items-center gap-2">
+              {!retired ? (
+                <InfoTooltip text="Opens the Scripts page's run sheet with this device chosen; you pick the script there.">
+                  <Link
+                    to={`/scripts?device=${encodeURIComponent(device.ID)}`}
+                    className={buttonVariants({ size: "sm" })}
+                  >
+                    <SquareTerminal aria-hidden="true" />
+                    Run a script…
+                  </Link>
+                </InfoTooltip>
+              ) : null}
+              <InfoTooltip text="Opens the Scripts page: the library and every run.">
                 <Link
                   to="/scripts"
-                  className={buttonVariants({ intent: "remote", size: "sm" })}
+                  className={buttonVariants({ intent: "neutral", size: "sm" })}
                 >
                   Open Scripts
                   <ArrowRight aria-hidden="true" />
                 </Link>
               </InfoTooltip>
+              </div>
             </div>
             <div className="[&>section]:!mt-3 [&_.card-title]:sr-only">
               <DeviceScriptRuns deviceId={device.ID} layout="rows" />
