@@ -113,13 +113,13 @@ function renderPage(role = "admin", patcher = false) {
 
 const hostOrder = () =>
   screen
-    .getAllByTitle("Open this device's details")
+    .getAllByTitle("Open this device's page")
     .map((b) => b.textContent);
 
 describe("Devices: sorting, facets, selection and Patches", () => {
   it("sorts by Device and by Last seen from the headers", async () => {
     renderPage();
-    await screen.findByRole("button", { name: "bravo" });
+    await screen.findByRole("link", { name: "bravo" });
     expect(hostOrder()).toEqual(["bravo", "alpha", "charlie"]);
     fireEvent.click(screen.getByRole("button", { name: /^Device/ }));
     expect(hostOrder()).toEqual(["alpha", "bravo", "charlie"]);
@@ -133,7 +133,7 @@ describe("Devices: sorting, facets, selection and Patches", () => {
 
   it("filters by the OS and Group facets", async () => {
     renderPage();
-    await screen.findByRole("button", { name: "bravo" });
+    await screen.findByRole("link", { name: "bravo" });
     fireEvent.pointerDown(screen.getByRole("button", { name: /^OS/ }), {
       button: 0,
       ctrlKey: false,
@@ -153,7 +153,7 @@ describe("Devices: sorting, facets, selection and Patches", () => {
 
   it("pins the selected devices to the pilot ring only after a confirmation", async () => {
     renderPage();
-    await screen.findByRole("button", { name: "bravo" });
+    await screen.findByRole("link", { name: "bravo" });
     fireEvent.click(screen.getByRole("checkbox", { name: "Select bravo" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Select alpha" }));
     expect(screen.getByText(/2 of 3 row\(s\) selected/)).toBeTruthy();
@@ -173,7 +173,7 @@ describe("Devices: sorting, facets, selection and Patches", () => {
 
   it("offers no selection to a role that cannot pin", async () => {
     renderPage("analyst");
-    await screen.findByRole("button", { name: "bravo" });
+    await screen.findByRole("link", { name: "bravo" });
     expect(screen.queryByRole("checkbox", { name: "Select bravo" })).toBeNull();
   });
 
@@ -196,11 +196,11 @@ describe("Devices: sorting, facets, selection and Patches", () => {
       inventory_unreported: 1,
     };
     renderPage("admin", true);
-    const bravo = (await screen.findByRole("button", { name: "bravo" })).closest("tr")!;
+    const bravo = (await screen.findByRole("link", { name: "bravo" })).closest("tr")!;
     expect(await within(bravo).findByText("2 missing")).toBeTruthy();
-    const alpha = screen.getByRole("button", { name: "alpha" }).closest("tr")!;
+    const alpha = screen.getByRole("link", { name: "alpha" }).closest("tr")!;
     expect(within(alpha).getByText("Unconfirmed")).toBeTruthy();
-    const charlie = screen.getByRole("button", { name: "charlie" }).closest("tr")!;
+    const charlie = screen.getByRole("link", { name: "charlie" }).closest("tr")!;
     expect(within(charlie).getByText("Up to date")).toBeTruthy();
   });
 
@@ -214,7 +214,7 @@ describe("Devices: sorting, facets, selection and Patches", () => {
       inventory_unreported: 0,
     };
     renderPage("admin", true);
-    const bravo = (await screen.findByRole("button", { name: "bravo" })).closest("tr")!;
+    const bravo = (await screen.findByRole("link", { name: "bravo" })).closest("tr")!;
     expect(await within(bravo).findByText("No catalogue yet")).toBeTruthy();
   });
 });

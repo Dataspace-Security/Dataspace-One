@@ -146,7 +146,7 @@ function patchRank(c: PatchCell): number {
 
 /* --- Sorting -------------------------------------------------------------- */
 
-export type SortKey = "device" | "status" | "patches" | "last_seen";
+export type SortKey = "device" | "person" | "status" | "patches" | "last_seen";
 export type SortDir = "asc" | "desc";
 
 const STATUS_ORDER: Record<StatusKey, number> = {
@@ -165,6 +165,8 @@ export function sortDevices(
     quarantined: Set<string>;
     needed?: PatchNeeded;
     now?: number;
+    /** The Person column's value per device id (gaps-p7). */
+    person?: Map<string, string>;
   },
 ): Device[] {
   if (!key) return rows;
@@ -173,6 +175,9 @@ export function sortDevices(
     switch (key) {
       case "device":
         return d.Hostname.toLowerCase();
+      case "person":
+        // A device nobody is known to use sorts after every named one.
+        return (ctx.person?.get(d.ID) ?? "\uffff").toLowerCase();
       case "status":
         return STATUS_ORDER[statusKey(d, ctx.quarantined.has(d.ID), now)];
       case "patches":
