@@ -102,6 +102,12 @@ type authMethods struct {
 	// console's add-devices page shows download commands and installer files
 	// only when it is, and an honest notice when it is not.
 	AgentDistributionEnabled bool `json:"agent_distribution_enabled"`
+	// Discovered is true when ?email= named an address at a domain a
+	// workspace has verified; Tenant is then that workspace's slug. Domain
+	// is the domain read from the address, so the page can say "acme.in
+	// uses Microsoft sign-in" or that it could not match it.
+	Discovered bool   `json:"discovered,omitempty"`
+	Domain     string `json:"domain,omitempty"`
 }
 
 // handleAuthMethods tells the sign-in page what to offer.
@@ -111,6 +117,20 @@ type authMethods struct {
 // flow. It does not enumerate tenants.
 func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 	slug := strings.TrimSpace(r.URL.Query().Get("tenant"))
+
+	// Email-first sign-in (gaps-p3, GA8): ?email= with no tenant resolves
+	// the workspace that verified the address's domain. By domain only: the
+	// person's own part of the address is never looked at, so the answer is
+	// the same for every address at a domain, account or not.
+	var discoveredDomain string
+	discovered := false
+	if email := r.URL.Query().Get("email"); email != "" && slug == "" {
+		found, domain, answered := s.discoverTenant(w, r, email)
+		if answered {
+			return
+		}
+		discoveredDomain, slug, discovered = domain, found, found != ""
+	}
 
 	// In a single-tenant deployment there is nothing sensible to ask an
 	// operator to type, so resolve it for them.
@@ -124,7 +144,8 @@ func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 		// (agentdist.go): main sets InstallerURL on that path and never
 		// without it. The console shows its download commands and installer
 		// files only when it is.
-		AgentDistributionEnabled: s.installerURL != ""}
+		AgentDistributionEnabled: s.installerURL != "",
+		Discovered:               discovered, Domain: discoveredDomain}
 	// The lookups use the tenant the input names ("QA Operator Demo" is
 	// qa-operator-demo), but Tenant above stays what was asked about: echoing
 	// the resolved slug would confirm which typed names are real workspaces.

@@ -571,7 +571,20 @@ func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, err
 	}
 
 	if !r.AutoPromote {
-		// Cautious: every gate passed and a person widens it.
+		// Cautious: every gate passed and a person widens it. Say so once
+		// per ring (gaps-p3, GA3): the claim makes every later pass, and
+		// every other replica, stay quiet about the same wait.
+		key := fmt.Sprintf("%s:%d", r.ID, r.Ring)
+		if s.notifier == nil {
+			return a, nil
+		}
+		if claimed, err := s.db.ClaimNotification(ctx, r.TenantID, string(notify.RolloutWaiting), key); err == nil && claimed {
+			s.notifier.Emit(ctx, r.TenantID, notify.RolloutWaiting, notify.Payload{
+				Title: fmt.Sprintf("Bundle v%d is waiting at the %s ring", r.BundleVersion, RingName(r.Ring)),
+				Body:  "every gate passed · promote it when you are ready",
+				Link:  "/rollout",
+			})
+		}
 		return a, nil
 	}
 	// expectedRing is r.Ring: the ring the assessment above judged. A
