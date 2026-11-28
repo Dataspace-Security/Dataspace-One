@@ -135,6 +135,8 @@ type config struct {
 	// authentication, so exposing it is a deliberate act.
 	metricsAddr string
 	baseURL     string
+	// google is the shared "Sign in with Google" client (google.go).
+	google googleFlags
 	// healthCheck probes a URL and exits. The image has no shell and no curl, so
 	// a container healthcheck has nothing else to call.
 	healthCheck string
@@ -334,6 +336,7 @@ func main() {
 	flag.StringVar(&cfg.contentPath, "content", "",
 		"path to a signed detector content pack; adds to the built-in detectors "+
 			"(or set DLP_CONTENT_FILE)")
+	registerGoogleFlags(flag.CommandLine, &cfg.google)
 	flag.StringVar(&cfg.baseURL, "base-url", "",
 		"this deployment's public origin, e.g. https://dlp.example.com — required for single sign-on")
 	flag.StringVar(&cfg.smtpHost, "smtp-host", "",
@@ -939,6 +942,11 @@ func run(cfg config, log *slog.Logger) error {
 		log.Info("single sign-on available", "redirect_uri", cfg.baseURL+oidc.RedirectPath)
 	}
 
+	googleSvc, err := googleSignInFrom(cfg.google, sealer, cfg.baseURL, log)
+	if err != nil {
+		return err
+	}
+
 	simulateSvc := simulate.New(db, time.Now)
 
 	// The Compliance Center answers "are we meeting this control" from the
@@ -1179,6 +1187,7 @@ func run(cfg config, log *slog.Logger) error {
 			BreakGlass:      breakGlassSvc,
 			Commands:        commandsSvc,
 			OIDC:            oidcSvc,
+			GoogleSignIn:    googleSvc,
 			Mailer:          mailSvc,
 			Notify:          notifySvc,
 			Automation:      automationSvc,

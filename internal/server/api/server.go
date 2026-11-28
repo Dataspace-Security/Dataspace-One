@@ -110,6 +110,9 @@ type Server struct {
 	mailRateLimitMax    int
 	// oidc and sealer are nil when single sign-on is not configured.
 	oidc *oidc.Service
+	// google is the shared "Sign in with Google" (google_signin.go); nil
+	// when the platform client is not configured.
+	google *oidc.Google
 	// mailer is nil when no SMTP relay is configured, in which case the
 	// email-code endpoints report themselves unconfigured rather than
 	// panicking -- the same nil-safety every other optional service here
@@ -281,6 +284,8 @@ type Options struct {
 	Bundles    *bundle.Service
 	Commands   *commands.Service
 	OIDC       *oidc.Service
+	// GoogleSignIn is the shared "Sign in with Google"; nil leaves it off.
+	GoogleSignIn *oidc.Google
 	// Mailer is nil when no SMTP relay is configured, disabling the email-code
 	// sign-in endpoints.
 	Mailer   mailer.Sender
@@ -426,7 +431,7 @@ func New(db *store.DB, opt Options) *Server {
 		lookupTXT: opt.LookupTXT,
 		db:        db, auth: opt.Auth, enrollment: opt.Enrollment, bundles: opt.Bundles,
 		commands: opt.Commands,
-		oidc:     opt.OIDC, mailer: opt.Mailer, simulate: opt.Simulate, rollouts: opt.Rollouts,
+		oidc:     opt.OIDC, google: opt.GoogleSignIn, mailer: opt.Mailer, simulate: opt.Simulate, rollouts: opt.Rollouts,
 		datasets:        opt.Datasets,
 		agentUpdates:    opt.AgentUpdates,
 		fingerprints:    opt.Fingerprints,
@@ -550,6 +555,7 @@ func (s *Server) routes() {
 	s.mailRoutes()
 	s.mux.HandleFunc("GET /api/v1/auth/oidc/start", s.handleOIDCStart)
 	s.mux.HandleFunc("GET /api/v1/auth/oidc/callback", s.handleOIDCCallback)
+	s.googleSignInRoutes()
 	s.mux.HandleFunc("POST /api/v1/auth/otp/request", s.handleRequestOTP)
 	s.mux.HandleFunc("POST /api/v1/auth/otp/verify", s.handleVerifyOTP)
 	// Self-serve workspace sign-up; each answers 404 unless Options.SelfServeSignup.
