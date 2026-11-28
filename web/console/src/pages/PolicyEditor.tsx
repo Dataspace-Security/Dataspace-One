@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Ban,
+  Check,
   ChevronRight,
   Eye,
   FileCode2,
@@ -521,6 +522,7 @@ export function PolicyEditor({
   stage: initialStageProp,
   onSaved,
   onCancel,
+  back,
 }: {
   initial: EditorState;
   policyId?: string;
@@ -528,6 +530,10 @@ export function PolicyEditor({
   stage?: PolicyStage;
   onSaved: () => void;
   onCancel: () => void;
+  /** The editor as a page of its own (policy-editor.html): the "← Policies"
+   *  link above the title, which leaves the editor the way Cancel does, and
+   *  the title as the page's h1. */
+  back?: { label: string; to: string; onBack: () => void };
 }) {
   const initialStage: PolicyStage = policyId
     ? (initialStageProp ?? "enforce")
@@ -668,6 +674,7 @@ export function PolicyEditor({
   };
 
   const stepIndex = UI_STEPS.indexOf(step);
+  const Heading = back ? "h1" : "h2";
   // The form tags problems on its three steps; "who" and "review" carry none
   // of their own (a "where" problem is a channel or destination one).
   const countOn = (s: UiStep) => tagged.filter((p) => p.step === s).length;
@@ -737,10 +744,25 @@ export function PolicyEditor({
     >
       {/* Detail header (policy-editor.md §4.1): title, status, meta. */}
       <header className="flex min-w-0 flex-col gap-1">
-        <p className="m-0 text-[13px] text-muted-foreground">
-          {policyId ? "Edit policy" : "New policy"}
-        </p>
-        <h2
+        {back ? (
+          <Link
+            to={back.to}
+            onClick={(e) => {
+              e.preventDefault();
+              if (busy === undefined) back.onBack();
+            }}
+            className="mb-1 inline-flex w-fit items-center gap-1.5 text-[13px] font-medium text-muted-foreground no-underline hover:text-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            title="Leaves the editor without saving, as Cancel does."
+          >
+            <ArrowLeft aria-hidden="true" className="size-3.5" />
+            {back.label}
+          </Link>
+        ) : (
+          <p className="m-0 text-[13px] text-muted-foreground">
+            {policyId ? "Edit policy" : "New policy"}
+          </p>
+        )}
+        <Heading
           id={headingId}
           className="m-0 flex min-w-0 flex-wrap items-center gap-2.5 text-[24px] leading-normal font-semibold tracking-[-0.02em] text-foreground"
         >
@@ -758,7 +780,7 @@ export function PolicyEditor({
           <StatusChip variant="tint" tone="neutral">
             {RUNG_INFO[rung].label}
           </StatusChip>
-        </h2>
+        </Heading>
         <p className="m-0 text-sm text-foreground-secondary">
           {policyId
             ? "Saving a changed rule writes a new version of it. Nothing reaches a device until a bundle is published."
@@ -797,13 +819,16 @@ export function PolicyEditor({
         {UI_STEPS.map((s, i) => {
           const on = s === step;
           const n = countOn(s);
+          // A step behind the current one with nothing to fix reads as done
+          // (the mockup's tick); one with a problem keeps its number and dot.
+          const done = i < stepIndex && n === 0;
           return (
             <button
               key={s}
               type="button"
               role="tab"
               aria-selected={on}
-              aria-label={`${i + 1}. ${UI_STEP_LABELS[s]}${n > 0 ? `, ${n} to fix` : ""}`}
+              aria-label={`${i + 1}. ${UI_STEP_LABELS[s]}${n > 0 ? `, ${n} to fix` : done ? ", done" : ""}`}
               onClick={() => setStep(s)}
               className={cn(
                 "relative flex min-w-0 items-center justify-center gap-2.5 px-2 py-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring min-[1440px]:items-start min-[1440px]:justify-start min-[1440px]:px-4 min-[1440px]:py-3.5 lg:justify-start lg:px-3",
@@ -819,10 +844,12 @@ export function PolicyEditor({
                   "relative grid size-[26px] shrink-0 place-items-center rounded-full text-xs font-semibold tabular-nums",
                   on
                     ? "border-2 border-primary bg-card text-link"
-                    : "border border-input bg-card text-foreground-secondary",
+                    : done
+                      ? "border border-primary bg-primary text-primary-foreground"
+                      : "border border-input bg-card text-foreground-secondary",
                 )}
               >
-                {i + 1}
+                {done ? <Check className="size-3.5" strokeWidth={3} /> : i + 1}
                 {n > 0 ? (
                   <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-tone-danger-dot ring-2 ring-card" />
                 ) : null}
