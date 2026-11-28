@@ -159,6 +159,8 @@ export function MyActivity({
   const [exhausted, setExhausted] = useState(false);
   const [showOlder, setShowOlder] = useState(false);
   const [showLogged, setShowLogged] = useState(false);
+  // Which pending request the aside shows when there is more than one.
+  const [pickedRequest, setPickedRequest] = useState<string | undefined>();
 
   const activity = useAsync(() => api.myEvents(), [], { onUnauthenticated });
   const summary = useAsync(() => selfServiceApi.mySummary(), [], {
@@ -377,6 +379,7 @@ export function MyActivity({
   // decided in the window. Hidden when there is none.
   const pending = requests.filter((r) => r.status === "pending");
   const shownRequest: MyRequest | undefined =
+    pending.find((r) => r.id === pickedRequest) ??
     pending[0] ??
     requests.find((r) => withinWindow(r.decided_at ?? r.requested_at));
 
@@ -606,7 +609,8 @@ export function MyActivity({
           ) : shownRequest ? (
             <RequestCard
               request={shownRequest}
-              otherPending={Math.max(0, pending.length - 1)}
+              others={pending.filter((r) => r.id !== shownRequest.id)}
+              onPick={setPickedRequest}
               onChanged={summary.reload}
             />
           ) : null}
@@ -834,11 +838,14 @@ function EventItem({
  *  it waits -- Add details and Withdraw. */
 function RequestCard({
   request,
-  otherPending,
+  others,
+  onPick,
   onChanged,
 }: {
   request: MyRequest;
-  otherPending: number;
+  /** The person's other pending requests, each one click away. */
+  others: MyRequest[];
+  onPick: (id: string) => void;
   onChanged: () => void;
 }) {
   const pending = request.status === "pending";
@@ -969,11 +976,29 @@ function RequestCard({
           </Step>
         ) : null}
       </ol>
-      {otherPending > 0 ? (
-        <p className="m-0 mt-2 text-[12.5px] text-muted-foreground">
-          You have {otherPending} other request{otherPending === 1 ? "" : "s"}{" "}
-          waiting.
-        </p>
+      {others.length > 0 ? (
+        <div className="mt-2 text-[12.5px] text-muted-foreground">
+          <p className="m-0">
+            You have {others.length} other request{others.length === 1 ? "" : "s"} waiting:
+          </p>
+          <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0">
+            {others.map((o) => (
+              <li key={o.id}>
+                <InfoTooltip text="Shows this request here, with its steps and what you can do.">
+                  <button
+                    type="button"
+                    className="max-w-full truncate text-left text-link underline-offset-2 hover:underline"
+                    title={o.message}
+                    onClick={() => onPick(o.id)}
+                  >
+                    {requestTitle(o)}
+                    {o.requested_at ? ` · ${dayLabel(o.requested_at)}` : ""}
+                  </button>
+                </InfoTooltip>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       {error ? (
         <div className="mt-3">
@@ -1433,16 +1458,31 @@ function ConsoleActions({
   );
 }
 
+/** A settings object as words, one level deep: "Expiry hours 48, Decider
+ *  roles owner, admin". Anything nested deeper is counted. */
+function objectWords(o: Record<string, unknown>): string {
+  const parts = Object.entries(o)
+    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .map(([k, v]) => {
+      const key = humanize(k);
+      if (Array.isArray(v))
+        return v.every((x) => typeof x !== "object") ? `${key} ${v.join(", ")}` : `${key} ${v.length} items`;
+      if (typeof v === "object") return `${key} (${Object.keys(v as object).length} settings)`;
+      return `${key} ${String(v)}`;
+    });
+  return parts.length ? parts.join(", ") : "none";
+}
+
 /** An audit row's detail as words: "Reason: …, Days: 30". Lists and objects
  *  are counted, not dumped as JSON (the Audit log shows them in full). */
-function readableDetail(detail?: Record<string, unknown>): string {
+export function readableDetail(detail?: Record<string, unknown>): string {
   if (!detail) return "";
   return Object.entries(detail)
     .filter(([, v]) => v !== null && v !== undefined && v !== "")
     .map(([k, v]) => {
       const key = humanize(k);
       if (Array.isArray(v)) return `${key}: ${v.length} ${v.length === 1 ? "item" : "items"}`;
-      if (typeof v === "object") return `${key}: in the Audit log`;
+      if (typeof v === "object") return `${key}: ${objectWords(v as Record<string, unknown>)}`;
       return `${key}: ${String(v)}`;
     })
     .join(", ");

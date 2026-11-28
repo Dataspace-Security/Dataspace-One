@@ -193,6 +193,32 @@ describe("MyActivity", () => {
     );
   });
 
+  it("lets the person open their other waiting requests (Detect live test L6)", async () => {
+    stub({
+      requests: [
+        pendingRequest,
+        {
+          ...pendingRequest,
+          id: "r-2",
+          message: "Pasting into chat.example -- needs approval",
+          requested_at: hoursAgo(2),
+        },
+      ],
+    });
+    renderPage(employeeSession, true);
+    expect(await screen.findByText(/You have 1 other request waiting/)).toBeTruthy();
+    const asButton = (title: string) =>
+      screen.queryAllByTitle(title).find((el) => el.tagName === "BUTTON");
+    const other = asButton("Pasting into chat.example -- needs approval");
+    expect(other).toBeTruthy();
+    fireEvent.click(other!);
+    // The card now shows that request, and offers the first one instead.
+    await waitFor(() =>
+      expect(asButton("Uploading customer-master.csv to drive.google.com -- needs approval")).toBeTruthy(),
+    );
+    expect(asButton("Pasting into chat.example -- needs approval")).toBeUndefined();
+  });
+
   it("keeps the logged-only rows behind Show them", async () => {
     stub({
       events: [uploadRow, { ...uploadRow, id: "2", verdict: "log", policy_id: "p-2" }],
@@ -383,5 +409,18 @@ describe("MyActivity", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Show older" })).toBeNull(),
     );
+  });
+});
+
+describe("readableDetail (Detect live test N2)", () => {
+  it("words a settings change instead of saying it is in the Audit log", async () => {
+    const { readableDetail } = await import("./MyActivity");
+    const out = readableDetail({
+      from: { expiry_hours: 48, decider_roles: ["owner", "admin", "analyst"] },
+      to: { expiry_hours: 24, decider_roles: ["owner", "admin"] },
+    });
+    expect(out).not.toMatch(/in the Audit log/);
+    expect(out).toMatch(/From: Expiry hours 48, Decider roles owner, admin, analyst/);
+    expect(out).toMatch(/To: Expiry hours 24, Decider roles owner, admin/);
   });
 });

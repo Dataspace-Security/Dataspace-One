@@ -25,6 +25,15 @@ const str = (d: Detail, k: string): string | undefined => {
   return undefined;
 };
 
+/** The fleet rings by number, as the Rollout page names them: the audit
+ *  row records 0-4, a person reads "pilot". A name passes through. */
+const RING_NAMES = ["pilot", "canary", "early", "broad", "general"];
+function ringName(ring: string | undefined): string | undefined {
+  if (ring === undefined) return undefined;
+  const n = Number(ring);
+  return Number.isInteger(n) && RING_NAMES[n] ? RING_NAMES[n] : ring;
+}
+
 /** Words that are written as acronyms or proper names, not lower case. */
 const ACRONYMS: Record<string, string> = {
   api: "API", rbac: "RBAC", scim: "SCIM", siem: "SIEM", sso: "SSO", saml: "SAML",
@@ -136,6 +145,8 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
   },
   "agent.security_policy": () => ["Changed the agent rotation schedule or update mode"],
   "change_approval.policy": () => ["Changed the change approval rules"],
+  // The Requests page's settings: how long a request waits, and who decides.
+  "approval.settings": () => ["Changed the request settings"],
   "change_approval.configure": (d) => {
     const action = str(d, "action");
     return action
@@ -143,7 +154,7 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
       : ["Changed what needs a second approver"];
   },
   "device.pin_ring": (d) => {
-    const ring = str(d, "ring");
+    const ring = ringName(str(d, "ring"));
     return ring ? ["Pinned a device to the ", { b: ring }, " ring"] : ["Pinned a device to a ring"];
   },
   "device.unpin_ring": () => ["Returned a device to its group's ring"],
