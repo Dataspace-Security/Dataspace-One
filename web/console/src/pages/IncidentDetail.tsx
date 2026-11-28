@@ -1,14 +1,22 @@
-import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import {
   CircleCheck,
   CloudUpload,
+  Ellipsis,
   Eye,
   FileText,
   Info,
   Monitor,
   ScreenShare,
   ShieldBan,
+  ThumbsDown,
   User,
   UserRoundPen,
 } from "lucide-react";
@@ -20,24 +28,38 @@ import {
   type SessionInfo,
 } from "../lib/api";
 import {
+  incidentRef,
+  p2Api,
+  type IncidentDetailResponse,
+  type TimelineItem,
+} from "../lib/api-p2";
+import {
   absoluteTime,
   bandLabel,
   bandOf,
   channelLabel,
   describeDestination,
   describeMatches,
+  formatBytes,
   relativeTime,
   sentence,
   shortPath,
 } from "../lib/format";
 import { useAsync, type AsyncState } from "../lib/useAsync";
 import {
+  FP_CAUSES,
+  RESOLUTIONS,
+  detectorsIn,
   inboxApi,
   isOverdue,
+  likelyDetector,
   policyEditorLink,
   type FPCause,
   type ResolutionValue,
 } from "../lib/inbox";
+import { QUEUE_BACK_KEY, slaCell } from "../lib/incidentQueue";
+import { assignableMembers, memberLabel } from "../lib/assign";
+import { incidentSentence, serviceName } from "../lib/incidentSentence";
 import { ticketDestinationChoices } from "../lib/autoTicket";
 import { displayUser, userContext } from "../lib/people";
 import { EvidencePanel, TriagePanel } from "../components/triage";
@@ -63,23 +85,35 @@ import {
   CHIP_TINT,
 } from "@/components/ui/status-chip";
 import {
-  IncidentActions,
-  IncidentTimeline,
-  useIncidentEvents,
-} from "../components/IncidentWork";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { IncidentActions } from "../components/IncidentWork";
+import { IncidentStory, outcomePhrase } from "../components/IncidentStory";
 import { cn } from "@/lib/utils";
 
 /**
- * One incident on its own page, /incidents/:id: the same record, the same
- * policy events and every action of the queue's slide-out panel (which
- * stays where it was, at /incidents?id=), laid out as the detail screen --
- * a header with the risk ring, four fact cards, the timeline on the left
- * and the score, next steps, tags, file retrievals and related incidents on
- * the right.
+ * One incident on its own page, /incidents/:id (incident.html): a header
+ * with the risk ring, four fact cards, the story on the left and the score,
+ * next steps, related incidents, tags and file retrievals on the right.
  *
- * The record comes from the same list the queue loads: the API has no
- * single-incident read, so an incident beyond the queue's 500 is not found
- * here, and the page says so.
+ * The record and its story come from the single-incident read (G6,
+ * GET /api/v1/incidents/:id): repeats folded into runs, every assignment,
+ * status change, note, tag, ticket and escalation, and the SLA mark. Every
+ * action the queue's old slide-out offered is here: assign, take over and
+ * release, tags, notes, resolve (true or false positive with what misfired,
+ * or accepted risk), waiting on someone, escalate, ticket, the breach draft,
+ * evidence, allow a USB device and trust a destination.
  */
 export function IncidentDetail({
   session,
@@ -89,37 +123,17 @@ export function IncidentDetail({
   onUnauthenticated: () => void;
 }) {
   const { id = "" } = useParams();
-  const [error, setError] = useState<string | undefined>();
-
-  const incidents = useAsync(() => inboxApi.incidents(), [], {
-    onUnauthenticated,
-  });
+  const detail = useAsync(() => p2Api.incident(id), [id], { onUnauthenticated });
   const ticketing = useAsync(
     () => api.ticketing().catch(() => ({ destinations: [] })),
     [],
   );
-  const all = useMemo(() => incidents.data?.incidents ?? [], [incidents.data]);
-  const incident = all.find((i) => i.id === id);
-  const canTriage = session.role !== "auditor";
-  const reload = () => incidents.reload();
+  const notFound =
+    detail.error !== undefined &&
+    !detail.data &&
+    /not found|malformed/i.test(detail.error);
 
-  const resolve = async (
-    incidentId: string,
-    resolution: ResolutionValue,
-    fp?: { fp_detector?: string; fp_cause?: FPCause },
-  ) => {
-    setError(undefined);
-    try {
-      await inboxApi.resolve(incidentId, resolution, fp);
-      reload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not resolve");
-    }
-  };
-
-  // No back link of its own: the breadcrumbs above the page link to
-  // Incidents (DV3), and the not-found card keeps "Back to Incidents".
-  if (incidents.loading && !incidents.data) {
+  if (detail.loading && !detail.data) {
     return (
       <div className="flex flex-col gap-4">
         <BlockSkeleton label="Loading the incident" rows={3} size="lg" />
@@ -135,26 +149,13 @@ export function IncidentDetail({
       </div>
     );
   }
-  if (incidents.error && !incidents.data) {
-    return (
-      <div className="flex flex-col gap-4">
-        <div className="rounded-lg border border-border bg-card shadow-sm">
-          <ErrorState
-            what="this incident"
-            hint={incidents.error}
-            onRetry={reload}
-          />
-        </div>
-      </div>
-    );
-  }
-  if (!incident) {
+  if (notFound || (!detail.data && !detail.error)) {
     return (
       <div className="flex flex-col gap-4">
         <div className="rounded-lg border border-border bg-card shadow-sm">
           <EmptyState
-            title="This incident isn't in the queue"
-            hint="The queue loads up to 500 incidents, highest risk first. This one may no longer exist, or the link may be wrong."
+            title="This incident doesn't exist or your role can't see it"
+            hint="It may have been removed by the retention sweep, or the link may be wrong."
             action={
               <Button asChild variant="ghost" size="sm">
                 <Link to="/incidents">Back to Incidents</Link>
@@ -165,20 +166,23 @@ export function IncidentDetail({
       </div>
     );
   }
-
+  if (!detail.data) {
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="rounded-lg border border-border bg-card shadow-sm">
+          <ErrorState what="this incident" hint={detail.error} onRetry={detail.reload} />
+        </div>
+      </div>
+    );
+  }
   return (
     <Detail
-      key={incident.id}
-      incident={incident}
-      all={all}
+      key={detail.data.incident.id}
+      data={detail.data}
       session={session}
-      canTriage={canTriage}
-      error={error}
-      ticketChoices={ticketDestinationChoices(
-        ticketing.data?.destinations ?? [],
-      )}
-      onResolve={resolve}
-      onChanged={reload}
+      stale={detail.error}
+      ticketChoices={ticketDestinationChoices(ticketing.data?.destinations ?? [])}
+      onChanged={detail.reload}
     />
   );
 }
@@ -193,84 +197,184 @@ const BAND_VAR: Record<string, string> = {
 
 const CARD = "rounded-lg border border-border bg-card shadow-sm";
 
+/** The queue's address with the filters the incident was opened from. */
+function queueBack(): string {
+  try {
+    return `/incidents${sessionStorage.getItem(QUEUE_BACK_KEY) ?? ""}`;
+  } catch {
+    return "/incidents";
+  }
+}
+
 function Detail({
-  incident,
-  all,
+  data,
   session,
-  canTriage,
-  error,
+  stale,
   ticketChoices,
-  onResolve,
   onChanged,
 }: {
-  incident: Incident;
-  all: Incident[];
+  data: IncidentDetailResponse;
   session: SessionInfo;
-  canTriage: boolean;
-  error?: string;
+  stale?: string;
   ticketChoices: ReturnType<typeof ticketDestinationChoices>;
-  onResolve: (
-    id: string,
-    resolution: ResolutionValue,
-    fp?: { fp_detector?: string; fp_cause?: FPCause },
-  ) => void;
   onChanged: () => void;
 }) {
-  const events = useIncidentEvents(incident.id);
+  const { incident, timeline } = data;
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const canTriage = session.role !== "auditor";
+  const isAdmin = session.role === "owner" || session.role === "admin";
   const band = bandOf(incident.risk_score);
-  // Story folds repeats and adds the incident's own marks; Raw lists every
-  // event as it came (D4, D5).
-  const [mode, setMode] = useState<"story" | "raw">("story");
-  // Bumped on every change, so the Story's notes follow the notes box.
-  const [version, setVersion] = useState(0);
-  const changed = () => {
-    setVersion((v) => v + 1);
-    onChanged();
-  };
-  const notes = useAsync(
-    () => api.incidentNotes(incident.id).catch(() => []),
-    [incident.id, version],
+  const [toast, setToast] = useState<string | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [resolveOpen, setResolveOpen] = useState<false | "any" | "fp">(() =>
+    canTriage && incident.status !== "resolved" &&
+    (location.state as { resolve?: boolean } | null)?.resolve
+      ? "any"
+      : false,
   );
-  // The device's name, system and last check-in for its card (D1, DV4).
+  const [reassignOpen, setReassignOpen] = useState(false);
+
+  // Story folds repeats and adds the incident's marks; Raw lists every event
+  // as it came. The choice is in the address (?view=raw).
+  const mode = params.get("view") === "raw" ? "raw" : "story";
+  const setMode = (m: "story" | "raw") => {
+    const next = new URLSearchParams(params);
+    if (m === "raw") next.set("view", "raw");
+    else next.delete("view");
+    setParams(next, { replace: true });
+  };
+
+  // The runs' representative events: what the score's breakdown, the
+  // detectors a false positive may blame and the trustable host come from.
+  const runEvents = useMemo(
+    () =>
+      timeline
+        .filter((t): t is TimelineItem & { event: EventRow } => t.kind === "events" && !!t.event)
+        .map((t) => t.event),
+    [timeline],
+  );
+  const latest = runEvents.at(-1);
+  const eventsState: AsyncState<EventRow[]> = {
+    data: [...runEvents].reverse(),
+    loading: false,
+    error: undefined,
+    reload: onChanged,
+  };
+
   const device = useAsync(
     () =>
       incident.device_id
-        ? api
-            .getDevice(incident.device_id)
-            .then((r) => r.device)
-            .catch(() => null)
+        ? api.getDevice(incident.device_id).then((r) => r.device).catch(() => null)
         : Promise.resolve(null),
     [incident.device_id],
   );
-  // The same gates Device 360 applies before offering Remote control.
   const remote = useAsync(() => remoteApi.settings().catch(() => null), []);
-  const isAdmin = session.role === "owner" || session.role === "admin";
+  // The policy's stage, to offer "Turn this policy to Block" only while it
+  // is not already enforcing.
+  const policy = useAsync(
+    () =>
+      incident.policy_id && isAdmin
+        ? api
+            .policyEvidence()
+            .then((list) => list.find((p) => p.policy_id === incident.policy_id) ?? null)
+            .catch(() => null)
+        : Promise.resolve(null),
+    [incident.policy_id, isAdmin],
+  );
+
   const who = displayUser(incident.user_ref, userContext(incident));
-  const latest = events.data?.[0];
   const overdue = isOverdue(incident);
   const assignee = incident.assigned_email?.split("@")[0];
+  const ref = incidentRef(incident);
+  const plain = incidentSentence(incident);
+  const title = `${who.text} ${plain.charAt(0).toLowerCase()}${plain.slice(1)}`;
 
-  const otherForPerson = incident.user_ref
-    ? all.filter((i) => i.id !== incident.id && i.user_ref === incident.user_ref)
-        .length
-    : 0;
+  // Esc returns to the queue with its filters; A reassigns, R resolves, N
+  // focuses the note box -- never while typing or in a dialog.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (t && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable)) return;
+      if (document.querySelector("[role=dialog],[role=menu]")) return;
+      const k = e.key.toLowerCase();
+      if (e.key === "Escape") navigate(queueBack());
+      else if (k === "a" && canTriage) {
+        e.preventDefault();
+        setReassignOpen(true);
+      } else if (k === "r" && canTriage && incident.status !== "resolved") {
+        e.preventDefault();
+        setResolveOpen("any");
+      } else if (k === "n") {
+        const box = document.querySelector<HTMLInputElement>("#incident-ownership input, #incident-ownership textarea");
+        if (box) {
+          e.preventDefault();
+          box.focus();
+        }
+      }
+    };
+    // Capture phase: this runs before a menu or dialog handles the same key
+    // and closes itself, so Esc that closes a menu does not also leave.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [navigate, canTriage, incident.status]);
 
-  const jump = (anchor: string) => {
-    const el = document.getElementById(anchor);
-    el?.scrollIntoView({ behavior: "smooth", block: "start" });
-    el?.focus({ preventScroll: true });
+  const changed = (message?: string) => {
+    if (message) setToast(message);
+    onChanged();
   };
 
+  const resolve = async (
+    resolution: ResolutionValue,
+    fp?: { fp_detector?: string; fp_cause?: FPCause },
+    note?: string,
+  ) => {
+    setError(undefined);
+    try {
+      await inboxApi.resolve(incident.id, resolution, fp);
+      if (note?.trim()) await api.addIncidentNote(incident.id, note.trim());
+      setResolveOpen(false);
+      changed(`${ref} resolved as ${RESOLUTIONS.find((r) => r.value === resolution)?.label.toLowerCase()}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not resolve");
+    }
+  };
+
+  const summary = incident.summary;
+  const enforcing = summary?.enforced;
+  const policyLink = incident.policy_id ? (
+    <Link to={policyEditorLink(incident.policy_id)} className="text-link hover:underline">
+      {incident.policy_name || "a deleted policy"}
+      {incident.policy_version ? ` · v${incident.policy_version}` : ""}
+    </Link>
+  ) : (
+    "a policy that is no longer recorded"
+  );
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 max-sm:pb-20">
+      {stale ? <Notice>{stale}</Notice> : null}
       {error ? <Notice>{error}</Notice> : null}
+      {toast ? (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-md border border-tone-success-dot/40 bg-tone-success-bg px-3 py-2 text-sm text-tone-success-fg"
+          role="status"
+        >
+          {toast}
+          <button type="button" className="ml-auto text-xs underline" onClick={() => setToast(undefined)}>
+            dismiss
+          </button>
+        </div>
+      ) : null}
 
       {/* The detail header: ring, badges, title, one line, actions. */}
       <section
         aria-label="Incident summary"
         className={cn(
           CARD,
-          "relative flex flex-col gap-[18px] overflow-hidden px-7 py-6 sm:flex-row sm:items-center",
+          "relative flex flex-col gap-[18px] overflow-hidden px-7 py-6 max-sm:px-5 sm:flex-row sm:items-center",
           "bg-[radial-gradient(600px_220px_at_100%_0%,color-mix(in_srgb,var(--primary)_9%,transparent),transparent_70%)]",
         )}
       >
@@ -288,44 +392,32 @@ function Detail({
         </div>
         <div className="min-w-0 grow">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className={cn(CHIP_TINT, SEVERITY_CLASS[band])}>
-              {bandLabel(band)} risk
-            </span>
+            <span className={cn(CHIP_TINT, SEVERITY_CLASS[band])}>{bandLabel(band)} risk</span>
             <StatusChip
               tone={
                 incident.status === "resolved"
                   ? "success"
                   : incident.status === "investigating"
-                    ? "warning"
-                    : incident.status === "new"
-                      ? "info"
+                    ? "info"
+                    : incident.status === "waiting"
+                      ? "warning"
                       : "neutral"
               }
             >
-              {statusWord(incident.status)}
-              {assignee ? ` · ${assignee}` : ""}
+              {incident.status === "resolved"
+                ? `Resolved · ${(incident.resolution ?? "").replace("_", " ")}`
+                : `${statusWord(incident.status)}${assignee ? ` · ${assignee}` : ""}`}
             </StatusChip>
             {overdue ? (
-              <StatusChip
-                tone="danger"
-                title={`Past its SLA: it was due ${absoluteTime(incident.sla_due_at)}`}
-              >
-                SLA overdue
-                {/^\d+[smhd] ago$/.test(relativeTime(incident.sla_due_at))
-                  ? ` ${relativeTime(incident.sla_due_at).replace(/ ago$/, "")}`
-                  : ""}
+              <StatusChip tone="danger" title={`Past its SLA: it was due ${absoluteTime(incident.sla_due_at)}`}>
+                SLA {slaCell(incident).label.toLowerCase()}
               </StatusChip>
             ) : incident.status !== "resolved" && incident.sla_due_at ? (
               <StatusChip
-                tone={
-                  new Date(incident.sla_due_at).getTime() - Date.now() <
-                  24 * 3_600_000
-                    ? "warning"
-                    : "success"
-                }
+                tone={slaCell(incident).tone === "warning" ? "warning" : "success"}
                 title={`SLA due ${absoluteTime(incident.sla_due_at)}`}
               >
-                SLA due {relativeTime(incident.sla_due_at)}
+                {slaCell(incident).label}
               </StatusChip>
             ) : null}
             <span
@@ -334,169 +426,147 @@ function Detail({
             >
               Opened {relativeTime(incident.first_seen)}
             </span>
+            <span className="mono text-xs text-muted-foreground" title={incident.id}>
+              {ref}
+            </span>
           </div>
-          <h1 className="mt-2 mb-0 text-[22px] leading-[1.3] font-semibold tracking-tight text-foreground">
-            {who.text} on {channelLabel(incident.channel)}
+          <h1
+            data-crumb={ref}
+            className="mt-2 mb-0 text-[22px] leading-[1.3] font-semibold tracking-tight text-foreground max-sm:text-[19px]"
+          >
+            {title}
           </h1>
           <p className="mt-1 mb-0 text-sm text-foreground-secondary">
-            {incident.event_count}{" "}
-            {incident.event_count === 1 ? "policy event" : "policy events"}{" "}
-            {incident.policy_id ? (
-              <>
-                matched{" "}
-                <Link
-                  to={policyEditorLink(incident.policy_id)}
-                  className="text-link hover:underline"
-                >
-                  {incident.policy_name || "Deleted policy"}
-                  {incident.policy_version
-                    ? ` · v${incident.policy_version}`
-                    : ""}
-                </Link>
-              </>
+            {summary ? (
+              summary.verdict === "block" || summary.verdict === "quarantine" ? (
+                enforcing ? (
+                  <>The policy {policyLink} blocked it.</>
+                ) : (
+                  <>
+                    The policy {policyLink} would have blocked it. The device
+                    only monitors, so {incident.event_count === 1 ? "it" : "they"} went
+                    through.
+                  </>
+                )
+              ) : (
+                <>
+                  The policy {policyLink} {outcomePhrase(summary.verdict, summary.enforced)}
+                  {summary.enforced ? "" : " (the device only monitors)"}.
+                </>
+              )
             ) : (
-              "matched a policy that is no longer recorded"
+              <>Matched {policyLink}.</>
             )}
-            {" · "}severity {incident.severity}
-            {" · "}
-            <span className="mono" title={incident.id}>
-              {incident.id.slice(0, 12)}
-            </span>
           </p>
         </div>
         {canTriage ? (
-          <div className="flex shrink-0 flex-row gap-2 sm:flex-col sm:items-stretch">
+          <div className="flex shrink-0 flex-row gap-2 sm:flex-col sm:items-stretch max-sm:fixed max-sm:inset-x-0 max-sm:bottom-[calc(57px+env(safe-area-inset-bottom))] max-sm:z-20 max-sm:border-t max-sm:border-border max-sm:bg-card max-sm:p-3 max-sm:shadow-[0_-4px_12px_rgb(0_0_0/0.06)]">
             {incident.status !== "resolved" ? (
-              <InfoTooltip text="Go to the resolve choices under Next steps.">
-                <Button type="button" onClick={() => jump("incident-next-steps")}>
+              <InfoTooltip text="Close this incident with a resolution; it leaves the open queue.">
+                <Button type="button" className="max-sm:flex-1" onClick={() => setResolveOpen("any")}>
                   <CircleCheck aria-hidden="true" />
                   Resolve…
                 </Button>
               </InfoTooltip>
             ) : null}
-            <InfoTooltip text="Go to the owner and notes of this incident, where you assign it.">
-              <Button
-                type="button"
-                variant="outline"
-                intent="undo"
-                onClick={() => jump("incident-ownership")}
-              >
-                <UserRoundPen aria-hidden="true" />
-                Reassign
-              </Button>
-            </InfoTooltip>
+            <div className="flex gap-2">
+              <InfoTooltip text="Give this incident to someone else; they are notified.">
+                <Button
+                  type="button"
+                  variant="outline"
+                  intent="undo"
+                  className="grow"
+                  onClick={() => setReassignOpen(true)}
+                >
+                  <UserRoundPen aria-hidden="true" />
+                  Reassign
+                </Button>
+              </InfoTooltip>
+              <StatusMenu incident={incident} session={session} onChanged={changed} onError={setError} />
+            </div>
           </div>
         ) : null}
       </section>
 
       {/* Four fact cards. */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <FactCard icon={<User size={18} />} tone="indigo" label="Who">
-          <div className="flex min-w-0 flex-wrap items-center gap-1 font-semibold text-foreground">
-            <UserName
-              user={incident.user_ref}
-              pseudonymous={incident.user_pseudonymous}
-              max={32}
-            />
-            <RevealButton incident={incident} />
-          </div>
-          <AttributedUnverifiedMailbox
-            attributed={incident.attributed_unverified_mailbox}
-          />
-          <FactMeta>
-            {otherForPerson > 0
-              ? `${otherForPerson} other ${otherForPerson === 1 ? "incident" : "incidents"} in the queue`
-              : "No other incidents in the queue"}
-            {incident.employee_fp_reports
-              ? ` · ${
-                  incident.employee_fp_reports === 1
-                    ? "1 event reported as a false positive"
-                    : `${incident.employee_fp_reports} events reported as false positives`
-                }`
-              : ""}
-          </FactMeta>
-        </FactCard>
+        <WhoFact incident={incident} others={data.same_person_others} />
         <DeviceFact incident={incident} device={device.data ?? null} />
         <FactCard icon={<FileText size={18} />} tone="sky" label="What">
-          <LatestWhat events={events} latest={latest} />
+          <WhatFact incident={incident} />
         </FactCard>
         <FactCard icon={<CloudUpload size={18} />} tone="orange" label="Where to">
-          <WhereTo latest={latest} loading={events.loading} channel={incident.channel} />
+          <WhereFact incident={incident} />
         </FactCard>
       </div>
 
-      {/* The body: the timeline left, the side cards right. */}
+      {/* The body: the story left, the side cards right. */}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-4">
-          <section className={cn(CARD, "p-5")} aria-labelledby="incident-what">
-            <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h2
-                id="incident-what"
-                className="m-0 grow text-[15px] font-semibold text-foreground"
-              >
-                What happened
-              </h2>
-              <span className="inline-flex items-center gap-1.5 text-[13px] text-foreground-secondary">
-                <span className="max-sm:hidden">
-                  {incident.event_count} policy events
-                </span>
-                <InfoTooltip text="Only the events this incident's policy matched. Nothing else the person did is recorded here.">
-                  <button
-                    type="button"
-                    aria-label="What the timeline holds"
-                    className="inline-flex items-center text-muted-foreground hover:text-foreground"
-                  >
-                    <Info size={14} aria-hidden="true" />
-                  </button>
-                </InfoTooltip>
+        <section className={cn(CARD, "min-w-0 p-5")} aria-labelledby="incident-what">
+          <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 id="incident-what" className="m-0 grow text-[15px] font-semibold text-foreground">
+              What happened
+            </h2>
+            <span className="inline-flex items-center gap-1.5 text-[13px] text-foreground-secondary">
+              <span className="max-sm:hidden tabular-nums">
+                {data.events_total} policy {data.events_total === 1 ? "event" : "events"}
               </span>
-              <Segmented
-                label="Timeline view"
-                value={mode}
-                onChange={setMode}
-                options={[
-                  {
-                    value: "story",
-                    label: "Story",
-                    hint: "Repeats of the same file to the same place within an hour are folded, with the incident's own marks.",
-                  },
-                  {
-                    value: "raw",
-                    label: "Raw events",
-                    hint: "Every policy event as it came, unfolded.",
-                  },
-                ]}
-              />
-            </div>
-            <IncidentTimeline
+              <InfoTooltip text="Only the events this incident's policy matched. Nothing else the person did is recorded here.">
+                <button
+                  type="button"
+                  aria-label="What the timeline holds"
+                  className="inline-flex items-center text-muted-foreground hover:text-foreground"
+                >
+                  <Info size={14} aria-hidden="true" />
+                </button>
+              </InfoTooltip>
+            </span>
+            <Segmented
+              label="Timeline view"
+              value={mode}
+              onChange={setMode}
+              options={[
+                {
+                  value: "story",
+                  label: "Story",
+                  hint: "Repeats of the same file to the same place, each within an hour of the last, are folded; with the incident's assignments, notes and SLA marks.",
+                },
+                { value: "raw", label: "Raw events", hint: "Every policy event as it came, unfolded." },
+              ]}
+            />
+          </div>
+          {mode === "story" ? (
+            <>
+              <IncidentStory incident={incident} items={timeline} session={session} />
+              {data.event_groups > runEvents.length ? (
+                <p className="mt-3 mb-0 text-[12.5px] text-foreground-secondary">
+                  The first {runEvents.length} of {data.event_groups} runs are shown; Raw events lists every event.
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <RawEvents incidentId={incident.id} />
+          )}
+          <div
+            id="incident-ownership"
+            tabIndex={-1}
+            className="mt-4 border-t border-border pt-3 outline-none"
+            role="region"
+            aria-labelledby="incident-ownership-title"
+          >
+            <h3 id="incident-ownership-title" className="sr-only">
+              Owner and notes
+            </h3>
+            <TriagePanel
               incident={incident}
               session={session}
-              events={events}
-              mode={mode}
-              notes={notes.data ?? []}
-            />
-            <div
-              id="incident-ownership"
-              tabIndex={-1}
-              className="mt-4 border-t border-border pt-3 outline-none"
-              role="region"
-              aria-labelledby="incident-ownership-title"
-            >
-              <h3
-                id="incident-ownership-title"
-                className="sr-only"
-              >
-                Owner and notes
-              </h3>
-              <TriagePanel
-                incident={incident}
-                session={session}
-                canTriage={canTriage}
-                onChanged={changed}
-                variant="detail"
-                showNotes={mode === "raw"}
-                noteExtra={
-                  latest ? (
+              canTriage={canTriage}
+              onChanged={() => changed()}
+              variant="detail"
+              showNotes={false}
+              noteExtra={
+                latest ? (
+                  session.may_view_evidence ? (
                     <InfoTooltip text="Shows the masked matches of the latest event; each view is written to the audit log.">
                       <span className="inline-flex">
                         <EvidencePanel
@@ -508,52 +578,52 @@ function Detail({
                         />
                       </span>
                     </InfoTooltip>
-                  ) : null
-                }
-              />
-            </div>
-          </section>
-        </div>
+                  ) : (
+                    <InfoTooltip text="Your role can't view evidence.">
+                      <span className="inline-flex">
+                        <Button type="button" variant="outline" disabled>
+                          <Eye aria-hidden="true" />
+                          Evidence
+                        </Button>
+                      </span>
+                    </InfoTooltip>
+                  )
+                ) : null
+              }
+            />
+          </div>
+        </section>
 
         <div className="flex min-w-0 flex-col gap-4">
-          <WhyCard incident={incident} events={events} />
+          <WhyCard incident={incident} why={data.why} />
           <section
             id="incident-next-steps"
             tabIndex={-1}
             className={cn(CARD, "p-5 outline-none")}
             aria-labelledby="incident-next-title"
           >
-            <h2
-              id="incident-next-title"
-              className="m-0 text-[15px] font-semibold text-foreground"
-            >
+            <h2 id="incident-next-title" className="m-0 text-[15px] font-semibold text-foreground">
               Next steps
             </h2>
             <p className="mt-1 mb-4 text-[13px] text-foreground-secondary">
               {canTriage
-                ? "Resolve, park, ticket or escalate this incident."
+                ? "Each action is recorded on this incident."
                 : "Your role reads incidents and changes nothing on them."}
             </p>
             <div className="mb-2 flex flex-col gap-2 empty:hidden">
-              {isAdmin &&
-              incident.policy_id &&
-              !(latest && latest.verdict === "block" && latest.enforced) ? (
-                <InfoTooltip text="Opens this policy in the editor, where you can set its mode to Block; nothing changes until you publish.">
-                  <Button asChild variant="outline" intent="configure" className="w-full justify-start">
-                    <Link to={policyEditorLink(incident.policy_id)}>
-                      <ShieldBan aria-hidden="true" />
-                      Turn this policy to Block
-                    </Link>
-                  </Button>
-                </InfoTooltip>
+              {isAdmin && incident.policy_id && policy.data && policy.data.stage !== "enforce" ? (
+                <TurnToBlock
+                  policyId={incident.policy_id}
+                  policyName={incident.policy_name}
+                  onDone={() => changed("The policy is now in Enforce; devices block it after the next publish.")}
+                  onError={setError}
+                />
               ) : null}
               {incident.device_id && remote.data ? (
                 remote.data.enabled && remote.data.can.includes("view") ? (
-                  <InfoTooltip text="Opens this device's Remote tab, where you request a session; nothing starts until you do.">
+                  <InfoTooltip text={`Opens ${incident.hostname || "the device"}'s Remote tab, where you request a consented session; nothing starts until you do.`}>
                     <Button asChild variant="outline" intent="remote" className="w-full justify-start">
-                      <Link
-                        to={`/devices/${encodeURIComponent(incident.device_id)}?tab=remote`}
-                      >
+                      <Link to={`/devices/${encodeURIComponent(incident.device_id)}?tab=remote`}>
                         <ScreenShare aria-hidden="true" />
                         Remote control the device
                       </Link>
@@ -590,29 +660,34 @@ function Detail({
               session={session}
               canTriage={canTriage}
               ticketChoices={ticketChoices}
-              events={events}
-              onResolve={onResolve}
-              onChanged={changed}
-              onTrusted={() => {}}
+              events={eventsState}
+              onResolve={(_id, resolution, fp) => void resolve(resolution, fp)}
+              onChanged={() => changed()}
+              onTrusted={() => changed("Trusted: events to that destination under this policy no longer open incidents.")}
               stacked
             />
+            {canTriage && incident.status !== "resolved" ? (
+              <InfoTooltip text="Resolve as a false positive and say what was wrong, to tune the policy.">
+                <Button
+                  type="button"
+                  variant="outline"
+                  intent="undo"
+                  className="mt-2 w-full justify-start"
+                  onClick={() => setResolveOpen("fp")}
+                >
+                  <ThumbsDown aria-hidden="true" />
+                  Mark false positive…
+                </Button>
+              </InfoTooltip>
+            ) : null}
           </section>
-          <RelatedCard incident={incident} all={all} />
+          <RelatedCard incident={incident} related={data.related} />
           <section className={cn(CARD, "p-5")} aria-labelledby="incident-tags">
-            <h2
-              id="incident-tags"
-              className="m-0 mb-3 text-[15px] font-semibold text-foreground"
-            >
+            <h2 id="incident-tags" className="m-0 mb-3 text-[15px] font-semibold text-foreground">
               Tags
             </h2>
-            <TagEditor
-              incident={incident}
-              canTriage={canTriage}
-              onChanged={changed}
-            />
+            <TagEditor incident={incident} canTriage={canTriage} onChanged={() => changed()} />
           </section>
-          {/* The card is the panel's own element: when there is nothing to
-              show it renders null, so no empty card is drawn. */}
           <FileRetrievals
             className={cn(CARD, "p-5")}
             incidentId={incident.id}
@@ -620,35 +695,517 @@ function Detail({
           />
         </div>
       </div>
+
+      <ResolveDialog
+        open={resolveOpen !== false}
+        preset={resolveOpen === "fp" ? "false_positive" : undefined}
+        reference={ref}
+        detectors={detectorsIn(runEvents)}
+        defaultDetector={likelyDetector(runEvents)}
+        onClose={() => setResolveOpen(false)}
+        onResolve={resolve}
+      />
+      <ReassignDialog
+        open={reassignOpen}
+        incident={incident}
+        session={session}
+        onClose={() => setReassignOpen(false)}
+        onDone={(msg) => {
+          setReassignOpen(false);
+          changed(msg);
+        }}
+        onError={setError}
+      />
     </div>
   );
 }
 
-/**
- * The Device fact card: the machine's name as a link to its page, its
- * system as the tile, and when it last checked in (D1, DV4). Before the
- * device record loads, or when it can't be read, the name and id the
- * incident carries.
- */
-function DeviceFact({
+function statusWord(status: Incident["status"]): string {
+  return status === "waiting" ? "Waiting on someone" : status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+/** The "⋯" beside Reassign: waiting on someone, back to investigating. */
+function StatusMenu({
   incident,
-  device,
+  session,
+  onChanged,
+  onError,
 }: {
   incident: Incident;
-  device: Device | null;
+  session: SessionInfo;
+  onChanged: (msg?: string) => void;
+  onError: (msg?: string) => void;
 }) {
-  const name =
-    device?.Hostname ||
-    incident.hostname ||
-    shortPath(incident.device_id, 20) ||
-    "—";
+  const set = async (status: "new" | "investigating" | "waiting", msg: string) => {
+    onError(undefined);
+    try {
+      await api.setIncidentStatus(incident.id, status);
+      onChanged(msg);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not change the status");
+    }
+  };
+  const take = async () => {
+    onError(undefined);
+    try {
+      await api.assignIncident(incident.id, session.user_id);
+      onChanged("Assigned to you.");
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not assign");
+    }
+  };
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="outline" size="icon" aria-label="More status actions">
+          <Ellipsis aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {incident.assigned_to !== session.user_id ? (
+          <DropdownMenuItem onSelect={() => void take()}>
+            {incident.assigned_to ? "Take over" : "Assign to me"}
+          </DropdownMenuItem>
+        ) : null}
+        {incident.status !== "investigating" && incident.status !== "resolved" ? (
+          <DropdownMenuItem onSelect={() => void set("investigating", "Moved to investigating.")}>
+            {incident.status === "waiting" ? "Back to investigating" : "Start investigating"}
+          </DropdownMenuItem>
+        ) : null}
+        {incident.status !== "waiting" && incident.status !== "resolved" ? (
+          <DropdownMenuItem onSelect={() => void set("waiting", "Marked as waiting on someone.")}>
+            Waiting on someone
+          </DropdownMenuItem>
+        ) : null}
+        {incident.status === "resolved" ? (
+          <DropdownMenuItem onSelect={() => void set("investigating", "Reopened.")}>
+            Reopen
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Resolve, with the resolution, what misfired on a false positive, and an
+ *  optional note. Names the consequence: the incident leaves the queue. */
+function ResolveDialog({
+  open,
+  preset,
+  reference,
+  detectors,
+  defaultDetector,
+  onClose,
+  onResolve,
+}: {
+  open: boolean;
+  preset?: ResolutionValue;
+  reference: string;
+  detectors: string[];
+  defaultDetector: string;
+  onClose: () => void;
+  onResolve: (
+    r: ResolutionValue,
+    fp?: { fp_detector?: string; fp_cause?: FPCause },
+    note?: string,
+  ) => Promise<void>;
+}) {
+  const [resolution, setResolution] = useState<ResolutionValue>(preset ?? "true_positive");
+  const [cause, setCause] = useState<FPCause>("detector");
+  const [detector, setDetector] = useState(defaultDetector);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setResolution(preset ?? "true_positive");
+      setDetector(defaultDetector);
+      setNote("");
+    }
+  }, [open, preset, defaultDetector]);
+  return (
+    <Dialog open={open} onOpenChange={(o) => (o ? undefined : onClose())}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Resolve {reference}</DialogTitle>
+          <DialogDescription>
+            The incident leaves the open queue. A later matching event reopens it.
+          </DialogDescription>
+        </DialogHeader>
+        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+          <legend className="mb-1 text-[13px] font-medium text-foreground">Resolution</legend>
+          {RESOLUTIONS.map((r) => (
+            <label key={r.value} className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="resolution"
+                value={r.value}
+                checked={resolution === r.value}
+                onChange={() => setResolution(r.value)}
+              />
+              {r.label}
+            </label>
+          ))}
+        </fieldset>
+        {resolution === "false_positive" ? (
+          <div className="flex flex-col gap-2">
+            <label className="flex flex-col gap-1 text-[13px]">
+              What misfired
+              <select
+                className="h-9 rounded-md border border-input bg-card px-2 text-sm"
+                value={cause}
+                onChange={(e) => setCause(e.target.value as FPCause)}
+              >
+                {FP_CAUSES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {detectors.length > 0 ? (
+              <label className="flex flex-col gap-1 text-[13px]">
+                Detector
+                <select
+                  className="h-9 rounded-md border border-input bg-card px-2 text-sm"
+                  value={detector}
+                  onChange={(e) => setDetector(e.target.value)}
+                >
+                  <option value="">Not one detector</option>
+                  {detectors.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+          </div>
+        ) : null}
+        <label className="flex flex-col gap-1 text-[13px]">
+          Note (optional, added to the incident)
+          <textarea
+            className="min-h-16 rounded-md border border-input bg-card px-2 py-1.5 text-sm"
+            value={note}
+            maxLength={8000}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </label>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onResolve(
+                  resolution,
+                  resolution === "false_positive"
+                    ? { fp_cause: cause, fp_detector: detector || undefined }
+                    : undefined,
+                  note,
+                );
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? "Resolving…" : "Resolve incident"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Reassign: pick a member who can work the case, or unassign. */
+function ReassignDialog({
+  open,
+  incident,
+  session,
+  onClose,
+  onDone,
+  onError,
+}: {
+  open: boolean;
+  incident: Incident;
+  session: SessionInfo;
+  onClose: () => void;
+  onDone: (msg: string) => void;
+  onError: (msg?: string) => void;
+}) {
+  const members = useAsync(() => (open ? api.users() : Promise.resolve([])), [open]);
+  const [to, setTo] = useState("");
+  const choices = assignableMembers(members.data ?? [], "");
+  const assign = async (userId: string | null, label: string) => {
+    onError(undefined);
+    try {
+      await api.assignIncident(incident.id, userId);
+      onDone(userId ? `Assigned to ${label}.` : "Unassigned.");
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not assign");
+      onClose();
+    }
+  };
+  return (
+    <Dialog open={open} onOpenChange={(o) => (o ? undefined : onClose())}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Reassign {incidentRef(incident)}</DialogTitle>
+          <DialogDescription>
+            {incident.assigned_email
+              ? `Now with ${incident.assigned_email}. The new owner is notified.`
+              : "Nobody owns it yet. The new owner is notified."}
+          </DialogDescription>
+        </DialogHeader>
+        <label className="flex flex-col gap-1 text-[13px]">
+          Assign to
+          <select
+            className="h-9 rounded-md border border-input bg-card px-2 text-sm"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          >
+            <option value="">Choose a member…</option>
+            {choices
+              .filter((u) => u.id !== incident.assigned_to)
+              .map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.id === session.user_id ? `${memberLabel(u)} (you)` : memberLabel(u)}
+                </option>
+              ))}
+          </select>
+        </label>
+        <DialogFooter className="gap-2">
+          {incident.assigned_to ? (
+            <Button type="button" variant="ghost" onClick={() => void assign(null, "")}>
+              Unassign
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            disabled={!to}
+            onClick={() => {
+              const u = choices.find((c) => c.id === to);
+              void assign(to, u ? memberLabel(u) : "them");
+            }}
+          >
+            Assign
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Turn this policy to Block, after a confirm that names the consequence. */
+function TurnToBlock({
+  policyId,
+  policyName,
+  onDone,
+  onError,
+}: {
+  policyId: string;
+  policyName?: string;
+  onDone: () => void;
+  onError: (msg?: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      <InfoTooltip text="Moves this policy to Enforce; devices block it after the next publish.">
+        <Button
+          type="button"
+          variant="outline"
+          intent="configure"
+          className="w-full justify-start"
+          onClick={() => setOpen(true)}
+        >
+          <ShieldBan aria-hidden="true" />
+          Turn this policy to Block
+        </Button>
+      </InfoTooltip>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Turn “{policyName || "this policy"}” to Block?</DialogTitle>
+            <DialogDescription>
+              The policy moves to Enforce. After the next publish, devices that
+              enforce stop these transfers instead of only recording them. You can
+              set it back in the policy editor.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button asChild variant="outline">
+              <Link to={policyEditorLink(policyId)}>Open the editor instead</Link>
+            </Button>
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                onError(undefined);
+                try {
+                  await api.setPolicyStage(policyId, "enforce");
+                  setOpen(false);
+                  onDone();
+                } catch (err) {
+                  onError(err instanceof Error ? err.message : "Could not change the policy");
+                  setOpen(false);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Turn to Block
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+/** Every event of the incident as it came, newest first, paged. */
+function RawEvents({ incidentId }: { incidentId: string }) {
+  const [extra, setExtra] = useState<EventRow[]>([]);
+  const [busy, setBusy] = useState(false);
+  const first = useAsync(() => api.events({ incident_id: incidentId, limit: 50 }), [incidentId]);
+  if (first.loading && !first.data)
+    return <p className="py-4 text-center text-[13px] text-foreground-secondary">Loading events…</p>;
+  if (first.error) return <Notice>{first.error}</Notice>;
+  const rows = [...(first.data?.events ?? []), ...extra];
+  if (rows.length === 0)
+    return (
+      <p className="py-4 text-center text-[13px] text-foreground-secondary">
+        No events are attached to this incident yet.
+      </p>
+    );
+  const cursor = extra.at(-1)?.occurred_at ?? first.data?.nextBefore;
+  const more = extra.length > 0 ? extra.length % 50 === 0 : Boolean(first.data?.nextBefore);
+  const th = "h-9 border-b border-border px-2 text-left text-xs font-semibold text-foreground-secondary";
+  const td = "border-b border-border/60 px-2 py-2 align-top";
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-[13px]">
+        <thead>
+          <tr className="bg-head">
+            <th className={th}>When</th>
+            <th className={th}>Operation</th>
+            <th className={th}>Path</th>
+            <th className={th}>Found</th>
+            <th className={th}>Verdict</th>
+            <th className={th}>Risk</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((e) => (
+            <tr key={e.id}>
+              <td className={cn(td, "whitespace-nowrap text-muted-foreground")} title={absoluteTime(e.occurred_at)}>
+                {new Date(e.occurred_at).toLocaleString(undefined, { hour12: false })}
+              </td>
+              <td className={td}>{e.operation}</td>
+              <td className={cn(td, "max-w-[260px] [overflow-wrap:anywhere]")} title={e.object_path}>
+                {e.object_path ? shortPath(e.object_path, 60) : "—"}
+                {e.object_size ? <span className="text-muted-foreground"> · {formatBytes(e.object_size)}</span> : null}
+              </td>
+              <td className={td}>{describeMatches(e.matches) || "—"}</td>
+              <td className={td}>
+                {e.verdict}
+                {e.enforced ? "" : " (monitored)"}
+              </td>
+              <td className={td}>{e.risk_score > 0 ? <RiskBadge score={e.risk_score} /> : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {more && cursor ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-3"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              const next = await api.events({ incident_id: incidentId, limit: 50, before: cursor });
+              setExtra((x) => [...x, ...next.events]);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? "Loading…" : "Load 50 more"}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function WhoFact({ incident, others }: { incident: Incident; others: number }) {
+  const to = incident.user_ref && !incident.user_pseudonymous
+    ? `/events?user=${encodeURIComponent(incident.user_ref)}`
+    : undefined;
+  const body = (
+    <>
+      <IconTile tone="indigo">
+        <User size={18} />
+      </IconTile>
+      <div className="min-w-0 grow text-sm">
+        <div className="text-xs text-muted-foreground">Who</div>
+        <div className="flex min-w-0 flex-wrap items-center gap-1 font-semibold text-foreground">
+          <UserName user={incident.user_ref} pseudonymous={incident.user_pseudonymous} max={32} />
+          <RevealButton incident={incident} />
+        </div>
+        <AttributedUnverifiedMailbox attributed={incident.attributed_unverified_mailbox} />
+        <FactMeta>
+          {others > 0
+            ? `${others} other ${others === 1 ? "incident" : "incidents"}`
+            : "No other incidents"}
+          {incident.employee_fp_reports
+            ? ` · ${incident.employee_fp_reports === 1 ? "1 event reported as a false positive" : `${incident.employee_fp_reports} events reported as false positives`}`
+            : ""}
+        </FactMeta>
+      </div>
+    </>
+  );
+  const frame = cn(CARD, "flex min-w-0 items-start gap-3 p-4 sm:p-5");
+  return to ? (
+    <Link
+      to={to}
+      className={cn(frame, "text-inherit transition-colors hover:bg-muted/40 hover:no-underline")}
+      title="See this person's events"
+    >
+      {body}
+    </Link>
+  ) : (
+    <div className={frame}>{body}</div>
+  );
+}
+
+/**
+ * The Device fact card: the machine's name as a link to its page, its system
+ * as the tile, and when it last checked in ("online now" within five
+ * minutes, the fleet's own rule).
+ */
+function DeviceFact({ incident, device }: { incident: Incident; device: Device | null }) {
+  const name = device?.Hostname || incident.hostname || shortPath(incident.device_id, 20) || "—";
   const os = device ? osDisplay(device.OS, device.OSVersion) : undefined;
+  const seen = device?.LastSeenAt ? Date.now() - new Date(device.LastSeenAt).getTime() : undefined;
   const meta = device
     ? [
         os?.name,
-        device.LastSeenAt
-          ? `seen ${relativeTime(device.LastSeenAt)}`
-          : "never checked in",
+        seen === undefined
+          ? "never checked in"
+          : seen < 5 * 60_000
+            ? "online now"
+            : `seen ${relativeTime(device.LastSeenAt)}`,
       ]
         .filter(Boolean)
         .join(" · ")
@@ -687,7 +1244,7 @@ function DeviceFact({
   return incident.device_id ? (
     <Link
       to={`/devices/${encodeURIComponent(incident.device_id)}`}
-      className={cn(frame, "text-inherit transition-colors hover:bg-muted/40 hover:no-underline")}
+      className={cn(frame, "text-inherit transition-[box-shadow,color] hover:shadow-md hover:no-underline")}
       aria-label={`Device ${name}: open its page`}
     >
       {body}
@@ -697,43 +1254,56 @@ function DeviceFact({
   );
 }
 
-/** "Where to": the destination's own name in bold, its kind and the
- *  channel under it (DV5). */
-function WhereTo({
-  latest,
-  loading,
-  channel,
-}: {
-  latest: EventRow | undefined;
-  loading: boolean;
-  channel?: string;
-}) {
-  if (!latest)
-    return (
-      <>
-        <div className="font-semibold text-foreground">{loading ? "…" : "—"}</div>
-        <FactMeta>{channelLabel(channel)}</FactMeta>
-      </>
-    );
-  const { device: kind, detail } = describeDestination(latest);
-  const name = detail || kind || "—";
+/** "What": the file, its label, what was found in it and its size. */
+function WhatFact({ incident }: { incident: Incident }) {
+  const s = incident.summary;
+  if (!s) return <div className="font-semibold text-foreground">—</div>;
+  const name = s.object_path?.split(/[\\/]/).pop() || "No file (inline content)";
+  const meta = [
+    s.label,
+    describeMatches(s.matches ?? undefined).replace(/, /g, " · "),
+    s.object_size ? formatBytes(s.object_size) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <>
-      <div
-        className="min-w-0 truncate font-semibold text-foreground"
-        title={latest.destination_detail || undefined}
-      >
+      <div className="truncate font-semibold text-foreground" title={s.object_path}>
         {name}
       </div>
-      <FactMeta>
-        {[detail ? kind : "", channelLabel(channel)].filter(Boolean).join(" · ")}
-      </FactMeta>
+      <FactMeta>{meta || "Nothing specific found"}</FactMeta>
     </>
   );
 }
 
-function statusWord(status: Incident["status"]): string {
-  return status.charAt(0).toUpperCase() + status.slice(1);
+/** "Where to": the destination's own name, then the account and channel. */
+function WhereFact({ incident }: { incident: Incident }) {
+  const s = incident.summary;
+  if (!s)
+    return (
+      <>
+        <div className="font-semibold text-foreground">—</div>
+        <FactMeta>{channelLabel(incident.channel)}</FactMeta>
+      </>
+    );
+  const { device: kind, detail } = describeDestination(s);
+  const name = serviceName(s.destination_detail) || detail || kind || "—";
+  const account =
+    s.destination_account === "personal"
+      ? "Personal account"
+      : s.destination_account === "corporate"
+        ? "Company account"
+        : "";
+  return (
+    <>
+      <div className="min-w-0 truncate font-semibold text-foreground" title={s.destination_detail || undefined}>
+        {name}
+      </div>
+      <FactMeta>
+        {[account, channelLabel(incident.channel).toLowerCase()].filter(Boolean).join(" · ")}
+      </FactMeta>
+    </>
+  );
 }
 
 function FactCard({
@@ -759,82 +1329,22 @@ function FactCard({
 }
 
 function FactMeta({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="mt-0.5 truncate text-xs text-foreground-secondary">
-      {children}
-    </div>
-  );
+  return <div className="mt-0.5 truncate text-xs text-foreground-secondary">{children}</div>;
 }
 
-/** The latest event's file, its label and what was found in it. */
-function LatestWhat({
-  events,
-  latest,
-}: {
-  events: AsyncState<EventRow[]>;
-  latest: EventRow | undefined;
-}) {
-  if (!latest)
-    return (
-      <div className="font-semibold text-foreground">
-        {events.loading ? "…" : "—"}
-      </div>
-    );
-  const name = latest.object_path?.split(/[\\/]/).pop() || "—";
-  const meta = [latest.label, describeMatches(latest.matches)]
-    .filter(Boolean)
-    .join(" · ");
-  return (
-    <>
-      <div
-        className="truncate font-semibold text-foreground"
-        title={latest.object_path}
-      >
-        {name}
-      </div>
-      <FactMeta>
-        {meta || "Nothing specific found"} · latest event
-      </FactMeta>
-    </>
-  );
-}
-
-/**
- * "Why N": the incident's score is the highest of its events' scores, so its
- * breakdown is that event's risk factors -- when that event is among the
- * ones loaded here.
- */
-function WhyCard({
-  incident,
-  events,
-}: {
-  incident: Incident;
-  events: AsyncState<EventRow[]>;
-}) {
-  const setter = (events.data ?? []).find(
-    (e) => e.risk_score === incident.risk_score,
-  );
-  const factors = setter?.risk_factors ?? [];
+/** "Why N": the factors of the event that set the incident's score. */
+function WhyCard({ incident, why }: { incident: Incident; why?: { name: string; points: number; reason: string }[] }) {
+  const factors = why ?? [];
   const sum = factors.reduce((t, f) => t + f.points, 0);
   return (
     <section className={cn(CARD, "p-5")} aria-labelledby="incident-why">
       <h2 id="incident-why" className="m-0 text-[15px] font-semibold text-foreground">
         Why {incident.risk_score}
       </h2>
-      <p className="mt-1 mb-3 text-[13px] text-foreground-secondary">
-        How the risk score was built
-      </p>
-      {events.loading && !events.data ? (
-        <p className="m-0 text-[13px] text-foreground-secondary">Loading…</p>
-      ) : !setter ? (
+      <p className="mt-1 mb-3 text-[13px] text-foreground-secondary">How the risk score was built</p>
+      {factors.length === 0 ? (
         <p className="m-0 text-[13px] text-foreground-secondary">
-          The event that set this score isn&apos;t among the latest ones shown
-          here. Its breakdown is on Events.
-        </p>
-      ) : factors.length === 0 ? (
-        <p className="m-0 text-[13px] text-foreground-secondary">
-          This score has no breakdown: the event was recorded before its
-          factors were stored.
+          This score has no breakdown (event recorded before factors were stored).
         </p>
       ) : (
         <ul className="m-0 list-none p-0">
@@ -843,23 +1353,14 @@ function WhyCard({
               key={f.name + f.reason}
               className="flex items-center gap-3 border-t border-border py-2.5 text-sm first:border-t-0"
             >
-              <span className="grow text-foreground">
-                {sentence(f.reason).replace(/\.$/, "")}
-              </span>
-              <span
-                className={cn(
-                  CHIP_TINT,
-                  "border border-border bg-tone-neutral-bg text-tone-neutral-fg tabular-nums",
-                )}
-              >
+              <span className="grow text-foreground">{sentence(f.reason).replace(/\.$/, "")}</span>
+              <span className={cn(CHIP_TINT, "border border-border bg-tone-neutral-bg text-tone-neutral-fg tabular-nums")}>
                 +{f.points}
               </span>
             </li>
           ))}
           {sum > 100 ? (
-            <li className="border-t border-border py-2.5 text-[13px] text-foreground-secondary">
-              = {sum}, capped at 100
-            </li>
+            <li className="border-t border-border py-2.5 text-[13px] text-foreground-secondary">= {sum}, capped at 100</li>
           ) : null}
         </ul>
       )}
@@ -867,52 +1368,28 @@ function WhyCard({
   );
 }
 
-/**
- * Other incidents of the same person or on the same device, from the list
- * the queue loads: newest first, at most three. Hidden when there are none.
- */
-function RelatedCard({ incident, all }: { incident: Incident; all: Incident[] }) {
-  const related = all
-    .filter(
-      (i) =>
-        i.id !== incident.id &&
-        ((incident.user_ref && i.user_ref === incident.user_ref) ||
-          (incident.device_id && i.device_id === incident.device_id)),
-    )
-    .sort(
-      (a, b) => new Date(b.last_seen).getTime() - new Date(a.last_seen).getTime(),
-    )
-    .slice(0, 3);
+/** Other incidents of the same person or on the same device (the server
+ *  finds them across every incident, newest first, at most three). */
+function RelatedCard({ incident, related }: { incident: Incident; related: Incident[] }) {
   if (related.length === 0) return null;
   return (
     <section className={cn(CARD, "p-5")} aria-labelledby="incident-related">
-      <h2
-        id="incident-related"
-        className="m-0 mb-2 text-[15px] font-semibold text-foreground"
-      >
+      <h2 id="incident-related" className="m-0 mb-2 text-[15px] font-semibold text-foreground">
         Related
       </h2>
       <ul className="m-0 list-none p-0">
         {related.map((r) => (
-          <li
-            key={r.id}
-            className="flex items-center gap-3 border-t border-border py-2.5 first:border-t-0"
-          >
+          <li key={r.id} className="flex items-center gap-3 border-t border-border py-2.5 first:border-t-0">
             <RiskBadge score={r.risk_score} />
             <Link
               to={`/incidents/${encodeURIComponent(r.id)}`}
               className="min-w-0 grow truncate text-sm text-link hover:underline"
+              title={`${incidentRef(r)}: ${incidentSentence(r)}`}
             >
-              {channelLabel(r.channel)} · {r.event_count}{" "}
-              {r.event_count === 1 ? "event" : "events"} ·{" "}
-              {incident.user_ref && r.user_ref === incident.user_ref
-                ? "same person"
-                : "same device"}
+              {incidentSentence(r)} ·{" "}
+              {incident.user_ref && r.user_ref === incident.user_ref ? "same person" : "same device"}
             </Link>
-            <span
-              className="shrink-0 text-xs text-muted-foreground"
-              title={absoluteTime(r.last_seen)}
-            >
+            <span className="shrink-0 text-xs text-muted-foreground" title={absoluteTime(r.last_seen)}>
               {relativeTime(r.last_seen)}
             </span>
           </li>
@@ -921,3 +1398,4 @@ function RelatedCard({ incident, all }: { incident: Incident; all: Incident[] })
     </section>
   );
 }
+

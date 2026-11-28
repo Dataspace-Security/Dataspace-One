@@ -666,6 +666,9 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 				Volume: obs.Destination.Volume,
 				Domain: obs.Destination.Domain,
 				Path:   obs.Destination.Path,
+				// What explain classified the account as, so the console
+				// can say "personal Dropbox" rather than "Dropbox".
+				Account: obs.Destination.Account,
 			},
 			Classification: protocol.Classification{
 				Label:       found.Label.Name,

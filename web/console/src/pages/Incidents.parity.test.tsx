@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  act,
   cleanup,
   fireEvent,
   render,
@@ -42,6 +41,19 @@ vi.mock("../lib/inbox", async () => {
     }),
   };
 });
+const { p2Known } = vi.hoisted(() => ({
+  p2Known: { incident: vi.fn() } as Record<string, unknown>,
+}));
+vi.mock("../lib/api-p2", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p2")>("../lib/api-p2");
+  return {
+    ...actual,
+    p2Api: new Proxy(p2Known, {
+      get: (t, p: string) => (p in t ? t[p] : () => new Promise(() => {})),
+    }),
+  };
+});
 vi.mock("../lib/itOps", async () => {
   const actual =
     await vi.importActual<typeof import("../lib/itOps")>("../lib/itOps");
@@ -56,6 +68,7 @@ vi.mock("../lib/itOps", async () => {
 import { api, type Incident } from "../lib/api";
 import { inboxApi } from "../lib/inbox";
 import { itOpsApi } from "../lib/itOps";
+import { p2Api, type IncidentDetailResponse } from "../lib/api-p2";
 import { Incidents } from "./Incidents";
 import { IncidentDetail } from "./IncidentDetail";
 
@@ -84,6 +97,18 @@ const overdue: Incident = {
   last_seen: past,
   event_count: 6,
   sla_due_at: past,
+  number: 43,
+  summary: {
+    operation: "file_copy",
+    object_path: "C:\\Users\\ravi\\kyc-batch-07.xlsx",
+    object_size: 2_400_000,
+    label: "RESTRICTED",
+    matches: { aadhaar: { count: 412, confidence: 0.9 } },
+    destination_kind: "removable",
+    destination_detail: "SanDisk Ultra",
+    verdict: "block",
+    enforced: false,
+  },
 };
 const investigating: Incident = {
   ...overdue,
@@ -94,7 +119,80 @@ const investigating: Incident = {
   hostname: "ACME-DEL-006",
   user_ref: "anita.m",
   sla_due_at: later,
+  event_count: 1,
+  number: 44,
+  summary: {
+    operation: "prompt",
+    matches: { pan: { count: 3, confidence: 1 } },
+    destination_detail: "chatgpt.com",
+    verdict: "warn",
+    enforced: false,
+  },
 };
+
+const event = {
+  id: "e-1",
+  event_id: "e-1",
+  device_id: "dev-1",
+  incident_id: overdue.id,
+  occurred_at: past,
+  received_at: past,
+  channel: "usb",
+  operation: "file_copy",
+  object_path: "C:\\Users\\ravi\\kyc-batch-07.xlsx",
+  label: "RESTRICTED",
+  matches: { aadhaar: { count: 412, confidence: 0.9 } },
+  verdict: "block",
+  enforced: false,
+  risk_score: 73,
+};
+
+function detail(): IncidentDetailResponse {
+  const at = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+  return {
+    incident: overdue,
+    timeline: [
+      {
+        kind: "events",
+        at: at(5),
+        until: at(4.9),
+        count: 6,
+        event: event as never,
+        occurrences: [0, 1, 2, 3, 4, 5].map((i) => ({
+          id: `o-${i}`,
+          occurred_at: at(5 - i / 60),
+          operation: "file_copy",
+          verdict: "block",
+          enforced: false,
+          object_size: 2_400_000,
+        })),
+      },
+      { kind: "opened", at: at(5), policy_version: 1 },
+      { kind: "assigned", at: at(4.5), actor: "samiran@acme.example", assignee: "anita.m@acme.example" },
+      {
+        kind: "note",
+        at: at(4.4),
+        actor: "anita.m@acme.example",
+        note: {
+          id: "n-1",
+          incident_id: overdue.id,
+          author_email: "anita.m@acme.example",
+          body: "Called the branch.",
+          created_at: at(4.4),
+        },
+      },
+      { kind: "sla_passed", at: at(1), sla_hours: 4 },
+    ],
+    event_groups: 1,
+    events_total: 6,
+    related: [investigating],
+    same_person_others: 2,
+    why: [
+      { name: "label", reason: "Data classified RESTRICTED", points: 35 },
+      { name: "usb", reason: "moved over usb", points: 38 },
+    ],
+  };
+}
 
 function session(role: string) {
   return {
@@ -144,6 +242,10 @@ beforeEach(() => {
     counts: { new: 1, investigating: 1, waiting: 0, resolved: 4 },
   });
   vi.mocked(api.ticketing).mockResolvedValue({ destinations: [] } as never);
+  vi.mocked(p2Api.incident).mockImplementation(async (id: string) => {
+    if (id !== overdue.id) throw new Error("not found");
+    return detail();
+  });
   vi.mocked(api.events).mockResolvedValue({
     events: [
       {
@@ -176,106 +278,127 @@ afterEach(() => {
 });
 
 describe("the incidents queue", () => {
-  it("opens on the New tab with every row, the band and the overdue SLA", async () => {
+  it("opens on Open with every open row, the plain sentence and the overdue SLA", async () => {
     renderAt("/incidents");
-    expect(await screen.findByText(/6 events matched/)).toBeTruthy();
-    // The default tab is New: the investigating incident is not listed.
-    expect(screen.queryByText("ACME-DEL-006")).toBeNull();
-    expect(screen.getByText("Showing 1 of 2")).toBeTruthy();
+    expect(
+      await screen.findByText("Copied a file with 412 Aadhaar numbers to a USB drive, 6 times"),
+    ).toBeTruthy();
+    expect(screen.getByText("Pasted 3 PANs into ChatGPT")).toBeTruthy();
+    // The meta line: channel, policy name, when.
+    expect(screen.getAllByText("Aadhaar to removable media").length).toBeGreaterThan(0);
     const band = screen.getByRole("group", { name: "Page summary" });
     expect(within(band).getByText("open")).toBeTruthy();
     expect(within(band).getByText("past SLA")).toBeTruthy();
-    expect(screen.getAllByText("Overdue").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/^Overdue \d+ h$/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/2 open · 1 overdue/)).toBeTruthy();
   });
 
-  it("keeps ?id= opening the slide-out panel, with a link to the full page", async () => {
-    renderAt(`/incidents?id=${overdue.id}`);
-    const panel = await screen.findByRole("dialog", {
-      name: "Incident: ravi.k on USB",
-    });
-    const full = within(panel).getByRole("link", { name: /Open full page/ });
-    expect(full.getAttribute("href")).toBe(`/incidents/${overdue.id}`);
-    expect(
-      within(panel).getByRole("button", { name: /Create ticket/ }),
-    ).toBeTruthy();
-    expect(
-      within(panel).getByRole("link", { name: /Breach notification draft/ }),
-    ).toBeTruthy();
-    fireEvent.click(
-      within(panel).getByRole("button", { name: "Close incident panel" }),
+  it("puts overdue first, then risk, by default", async () => {
+    renderAt("/incidents");
+
+    await screen.findByText("Pasted 3 PANs into ChatGPT");
+    const rows = [...document.querySelectorAll("tr[data-incident-row]")].map((r) =>
+      r.getAttribute("data-incident-row"),
     );
+    expect(rows).toEqual([overdue.id, investigating.id]);
+  });
+
+  it("makes each row a link to the incident's own page; there is no side drawer", async () => {
+    renderAt("/incidents?channel=usb");
+    const link = await screen.findByRole("link", {
+      name: "Copied a file with 412 Aadhaar numbers to a USB drive, 6 times",
+    });
+    expect(link.getAttribute("href")).toBe(`/incidents/${overdue.id}`);
+    const row = document.querySelector(`tr[data-incident-row="${overdue.id}"]`)!;
+    fireEvent.click(row.querySelector('td[data-label="Status"]')!);
+    expect(screen.getByTestId("where").textContent).toBe(`/incidents/${overdue.id}`);
     expect(screen.queryByRole("dialog")).toBeNull();
+    // The way back keeps the queue's filters.
+    expect(sessionStorage.getItem("dlp-incidents-back")).toBe("?channel=usb");
+  });
+
+  it("redirects the old ?id= link to the incident page, keeping the filters as the way back", async () => {
+    renderAt(`/incidents?status=all&id=${overdue.id}`);
+    expect(screen.getByTestId("where").textContent).toBe(`/incidents/${overdue.id}`);
+    expect(sessionStorage.getItem("dlp-incidents-back")).toBe("?status=all");
+    expect(
+      await screen.findByRole("heading", {
+        name: "ravi.k copied a file with 412 Aadhaar numbers to a USB drive, 6 times",
+      }),
+    ).toBeTruthy();
   });
 
   it("keeps ?overdue=1 landing on All with Overdue only on", async () => {
     renderAt("/incidents?overdue=1");
-    expect(await screen.findByText(/6 events matched/)).toBeTruthy();
+    await screen.findByText(/412 Aadhaar numbers/);
     expect(
-      screen.getByRole("button", { name: /Overdue only/ }).getAttribute(
-        "aria-pressed",
-      ),
+      screen.getByRole("button", { name: /Overdue only/ }).getAttribute("aria-pressed"),
     ).toBe("true");
-    expect(screen.getByText("Showing 1 of 2")).toBeTruthy();
+    expect(screen.queryByText("Pasted 3 PANs into ChatGPT")).toBeNull();
   });
 
-  it("gives an auditor no selection and no triage actions", async () => {
-    renderAt(`/incidents?id=${overdue.id}`, "auditor");
-    const panel = await screen.findByRole("dialog");
+  it("gives an auditor no selection and no bulk actions", async () => {
+    renderAt("/incidents", "auditor");
+    await screen.findByText(/412 Aadhaar numbers/);
     expect(screen.queryByLabelText("Select every incident shown")).toBeNull();
-    expect(within(panel).queryByRole("button", { name: /Create ticket/ })).toBeNull();
-    // The auditor still gets the breach draft, as before.
-    expect(
-      within(panel).getByRole("link", { name: /Breach notification draft/ }),
-    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Assign .*selected/ })).toBeNull();
+  });
+
+  it("enables the footer's bulk buttons with the count once a row is selected", async () => {
+    renderAt("/incidents");
+    await screen.findByText(/412 Aadhaar numbers/);
+    const assign = screen.getByRole("button", { name: "Assign selected…" });
+    expect((assign as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("Select incident INC-0043"));
+    expect(screen.getByRole("button", { name: "Assign 1 selected…" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Resolve 1 selected…" })).toBeTruthy();
   });
 });
 
 describe("the queue's mockup functions", () => {
   it("keeps the filters in the URL and reads them back", async () => {
     renderAt("/incidents?status=open&channel=ai_prompt");
-    expect((await screen.findAllByText(/ACME-DEL-006/)).length).toBeGreaterThan(0);
-    expect(screen.getByText("Showing 1 of 2")).toBeTruthy();
+    expect(await screen.findByText("Pasted 3 PANs into ChatGPT")).toBeTruthy();
+    expect(screen.queryByText(/412 Aadhaar numbers/)).toBeNull();
     fireEvent.change(screen.getByLabelText("Filter by channel"), {
       target: { value: "" },
     });
-    expect(screen.getByTestId("where").textContent).toBe("/incidents?status=open");
-    expect(screen.getByText("Showing 2 of 2")).toBeTruthy();
+    // Open is the default tab, so the plain queue's address is /incidents.
+    expect(screen.getByTestId("where").textContent).toBe("/incidents");
     fireEvent.change(screen.getByLabelText("Filter by assignee"), {
       target: { value: "none" },
     });
-    expect(screen.getByTestId("where").textContent).toBe(
-      "/incidents?status=open&assignee=none",
-    );
+    expect(screen.getByTestId("where").textContent).toBe("/incidents?assignee=none");
+    fireEvent.change(screen.getByLabelText("Filter by risk"), {
+      target: { value: "medium" },
+    });
+    expect(screen.getByTestId("where").textContent).toContain("risk=medium");
   });
 
-  it("offers an Open segment ahead of New, still opening on New", async () => {
+  it("opens on the Open segment, as the mockup does", async () => {
     renderAt("/incidents");
-    await screen.findByText(/6 events matched/);
+    await screen.findByText(/412 Aadhaar numbers/);
     const tabs = screen.getByRole("tablist", { name: "Filter by status" });
-    const names = within(tabs).getAllByRole("tab").map((t) => t.textContent);
-    expect(names[0]).toMatch(/^Open/);
-    expect(
-      within(tabs).getByRole("tab", { name: /New/ }).getAttribute("aria-selected"),
-    ).toBe("true");
+    const open = within(tabs).getAllByRole("tab")[0]!;
+    expect(open.textContent).toMatch(/^Open/);
+    expect(open.getAttribute("aria-selected")).toBe("true");
   });
 
-  it("moves with J / K and opens the highlighted incident with Enter", async () => {
+  it("moves with J / K and opens the highlighted incident's page with Enter", async () => {
     renderAt("/incidents?status=all");
-    await screen.findAllByText(/ACME-DEL-006/);
+    await screen.findByText("Pasted 3 PANs into ChatGPT");
     fireEvent.keyDown(window, { key: "j" });
     fireEvent.keyDown(window, { key: "j" });
     const current = document.querySelector('tr[aria-current="true"]');
     expect(current?.getAttribute("data-incident-row")).toBe(investigating.id);
     fireEvent.keyDown(window, { key: "Enter" });
-    expect(
-      await screen.findByRole("dialog", { name: "Incident: anita.m on AI prompt" }),
-    ).toBeTruthy();
+    expect(screen.getByTestId("where").textContent).toBe(`/incidents/${investigating.id}`);
   });
 
   it("assigns the highlighted incident to you with A", async () => {
     (known as Record<string, unknown>).assignIncident = vi.fn(async () => undefined);
     renderAt("/incidents");
-    await screen.findByText(/6 events matched/);
+    await screen.findByText(/412 Aadhaar numbers/);
     fireEvent.keyDown(window, { key: "j" });
     fireEvent.keyDown(window, { key: "a" });
     expect(known.assignIncident).toHaveBeenCalledWith(overdue.id, "u-1");
@@ -284,7 +407,7 @@ describe("the queue's mockup functions", () => {
 
   it("lists the keys in the Shortcuts dialog", async () => {
     renderAt("/incidents");
-    await screen.findByText(/6 events matched/);
+    await screen.findByText(/412 Aadhaar numbers/);
     fireEvent.click(screen.getByRole("button", { name: /Shortcuts/ }));
     const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
     expect(within(dialog).getByText("Assign the highlighted incident to you")).toBeTruthy();
@@ -293,7 +416,7 @@ describe("the queue's mockup functions", () => {
   it("saves the current filters as a view and opens it again", async () => {
     localStorage.clear();
     renderAt("/incidents?status=open&channel=usb");
-    await screen.findByText(/6 events matched/);
+    await screen.findByText(/412 Aadhaar numbers/);
     fireEvent.click(screen.getByRole("button", { name: /Saved views/ }));
     fireEvent.change(await screen.findByLabelText("Name for the current filters"), {
       target: { value: "USB open" },
@@ -303,93 +426,78 @@ describe("the queue's mockup functions", () => {
     fireEvent.change(screen.getByLabelText("Filter by channel"), {
       target: { value: "" },
     });
-    expect(screen.getByTestId("where").textContent).toBe("/incidents?status=open");
+    expect(screen.getByTestId("where").textContent).toBe("/incidents");
     fireEvent.click(screen.getByRole("button", { name: "USB open" }));
-    expect(screen.getByTestId("where").textContent).toBe(
-      "/incidents?status=open&channel=usb",
-    );
+    expect(screen.getByTestId("where").textContent).toBe("/incidents?channel=usb");
   });
 });
 
 describe("the incident page", () => {
-  it("shows the incident with the panel's actions and the score breakdown", async () => {
+  it("reads the single incident and shows the actions and the score breakdown", async () => {
     renderAt(`/incidents/${overdue.id}`);
-    expect(
-      await screen.findByRole("heading", { name: "ravi.k on USB" }),
-    ).toBeTruthy();
+    const h1 = await screen.findByRole("heading", {
+      name: "ravi.k copied a file with 412 Aadhaar numbers to a USB drive, 6 times",
+    });
+    expect(h1.getAttribute("data-crumb")).toBe("INC-0043");
+    expect(p2Api.incident).toHaveBeenCalledWith(overdue.id);
     expect(screen.getByRole("button", { name: /Create ticket/ })).toBeTruthy();
-    expect(
-      screen.getByRole("link", { name: /Breach notification draft/ }),
-    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Breach notification draft/ })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Why 73" })).toBeTruthy();
-    expect(await screen.findByText("Data classified RESTRICTED")).toBeTruthy();
+    expect(screen.getByText("Data classified RESTRICTED")).toBeTruthy();
     expect(screen.getByText("+35")).toBeTruthy();
-    expect(api.events).toHaveBeenCalledWith({
-      incident_id: overdue.id,
-      limit: 10,
-    });
+    expect(screen.getByText(/would have blocked it/)).toBeTruthy();
+    expect(screen.getByText("2 other incidents")).toBeTruthy();
   });
 
-  it("draws no empty Original files card under Tags when there is nothing to retrieve", async () => {
-    vi.mocked(itOpsApi.retrievals).mockResolvedValue({
-      capability_enabled: false,
-      can_retrieve: false,
-      can_download: false,
-      notify_employee: false,
-      max_mb: 50,
-      retrievals: [],
-      candidates: [],
-    });
-    const { container } = renderAt(`/incidents/${overdue.id}`);
-    await screen.findByRole("heading", { name: "ravi.k on USB" });
-    await vi.waitFor(() =>
-      expect(itOpsApi.retrievals).toHaveBeenCalledWith(overdue.id),
-    );
-    await act(async () => {});
-    expect(screen.queryByRole("region", { name: "Original files" })).toBeNull();
-    // Tags is the last card in its column, and no card anywhere is empty.
-    const tags = container.querySelector('[aria-labelledby="incident-tags"]');
-    expect(tags).not.toBeNull();
-    expect(tags!.nextElementSibling).toBeNull();
-    const emptyCards = [
-      ...container.querySelectorAll("div.rounded-lg.bg-card, section.rounded-lg.bg-card"),
-    ].filter(
-      (el) => el.childElementCount === 0 && !el.textContent?.trim(),
-    );
-    expect(emptyCards).toHaveLength(0);
-  });
-
-  it("links the device, words the timeline and offers the mockup's next steps", async () => {
+  it("folds repeats into one run with its occurrences, oldest first, with the marks", async () => {
     renderAt(`/incidents/${overdue.id}`);
-    await screen.findByRole("heading", { name: "ravi.k on USB" });
-    const device = screen.getByRole("link", { name: /Device ACME-BLR-008/ });
-    expect(device.getAttribute("href")).toBe("/devices/dev-1");
-    expect(await screen.findByText("Copied to a USB drive")).toBeTruthy();
-    expect(screen.queryByText("file_copy")).toBeNull();
-    expect(
-      screen.getByRole("link", { name: /Turn this policy to Block/ }).getAttribute("href"),
-    ).toBe("/policies?edit=p-1");
-    // Story and Raw events, Story first.
+    await screen.findByRole("heading", { name: /ravi\.k copied/ });
+    expect(screen.getByText("×6")).toBeTruthy();
+    // One run, so one set of event actions -- never six.
+    expect(screen.getAllByText("Evidence requires a separate grant")).toHaveLength(1);
+    const titles = [...document.querySelectorAll("ol li strong")].map((s) => s.textContent);
+    expect(titles).toEqual([
+      "Copied to a USB drive",
+      "Incident opened",
+      "Assigned to anita.m",
+      "Note from anita.m",
+      "SLA passed",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Show 6 occurrences" }));
+    expect(screen.getAllByText(/file_copy · 2\.4 MB|file_copy · 2\.3 MB/).length).toBe(6);
+    expect(screen.getByText("Called the branch.")).toBeTruthy();
+    expect(screen.getByText("High incidents are due within 4 h")).toBeTruthy();
+  });
+
+  it("links the device and offers Story and Raw events", async () => {
+    renderAt(`/incidents/${overdue.id}`);
+    await screen.findByRole("heading", { name: /ravi\.k copied/ });
     const view = screen.getByRole("group", { name: "Timeline view" });
     expect(within(view).getByRole("button", { name: "Story" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(within(view).getByRole("button", { name: "Raw events" }));
-    expect(within(view).getByRole("button", { name: "Raw events" }).getAttribute("aria-pressed")).toBe("true");
-    // The note bar: input, Add note.
+    expect(screen.getByTestId("where").textContent).toBe(`/incidents/${overdue.id}?view=raw`);
     expect(screen.getByLabelText("Add a note for the team")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add note" })).toBeTruthy();
-    // No second back link: the breadcrumbs carry it.
-    expect(screen.queryByRole("link", { name: "Incidents" })).toBeNull();
   });
 
-  it("says so when the incident is not in the queue", async () => {
+  it("opens the resolve dialog that names the consequence", async () => {
+    renderAt(`/incidents/${overdue.id}`);
+    await screen.findByRole("heading", { name: /ravi\.k copied/ });
+    fireEvent.click(screen.getByRole("button", { name: /Mark false positive/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Resolve INC-0043" });
+    expect(within(dialog).getByText(/leaves the open queue/)).toBeTruthy();
+    expect(
+      (within(dialog).getByLabelText("False positive") as HTMLInputElement).checked,
+    ).toBe(true);
+  });
+
+  it("says so when the incident does not exist", async () => {
     renderAt("/incidents/not-a-real-id");
     expect(
-      await screen.findByText("This incident isn't in the queue"),
+      await screen.findByText("This incident doesn't exist or your role can't see it"),
     ).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: "Back to Incidents" }).getAttribute(
-        "href",
-      ),
+      screen.getByRole("link", { name: "Back to Incidents" }).getAttribute("href"),
     ).toBe("/incidents");
   });
 });

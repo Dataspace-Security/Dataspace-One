@@ -381,6 +381,25 @@ export interface Incident {
   employee_fp_reports?: number;
   /** ServiceNow and Jira records made for this incident, with links. */
   tickets?: IncidentTicket[];
+  /** The per-workspace record number, shown as INC-1043 (lib/api-p2.ts). */
+  number?: number;
+  /** The incident's top event in brief, for the queue's sentence. */
+  summary?: IncidentSummary;
+}
+
+/** An incident's highest-scoring event in brief (GET /api/v1/incidents). */
+export interface IncidentSummary {
+  operation: string;
+  object_path?: string;
+  object_size?: number;
+  label?: string;
+  matches: Record<string, { count: number; confidence: number }> | null;
+  destination_kind?: string;
+  destination_detail?: string;
+  /** "personal" or "corporate" when the endpoint said; absent otherwise. */
+  destination_account?: string;
+  verdict: string;
+  enforced: boolean;
 }
 
 /** An employee's "Report as false positive" on the message an event showed
@@ -480,6 +499,14 @@ export interface EventRow {
   /** The device group the event's computer is in now (not necessarily when
    *  the event happened); absent when it is in none. */
   device_group_id?: string;
+  /** The file's size in bytes as the endpoint reported it; absent when
+   *  unknown (a prompt, a paste). */
+  object_size?: number;
+  /** "personal" or "corporate": the kind of account the destination was
+   *  signed in with, when the endpoint could tell. */
+  destination_account?: string;
+  /** The version of policy_id that decided the event, when reported. */
+  policy_version?: number;
 }
 
 /** An offline exception code just issued (POST /devices/{id}/exception-code). */
@@ -527,6 +554,8 @@ export interface ApprovalRequest {
   note?: string;
   /** actor_user is a pseudonym (lib/people.ts). */
   user_pseudonymous?: boolean;
+  /** The per-workspace record number, shown as REQ-0412 (lib/api-p2.ts). */
+  number?: number;
 }
 
 export interface RiskFactor {

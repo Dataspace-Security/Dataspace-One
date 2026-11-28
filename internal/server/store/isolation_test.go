@@ -36,6 +36,8 @@ var tenantScopedTables = []string{
 	// Tenant legal holds (0120): the switch that keeps an open investigation
 	// (or a regulator's records) out of the retention sweep and DSAR erasure.
 	"legal_holds",
+	// Record numbers (0150) and analysts' "Not sensitive?" reports (0151).
+	"record_numbers", "event_feedback",
 	"device_software", "device_commands", "approval_requests", "login_otps",
 	"service_account_tokens", "ticketing_destinations", "fingerprints",
 	"tenant_labels", "invitations", "custom_detectors",

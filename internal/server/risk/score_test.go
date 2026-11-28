@@ -275,3 +275,30 @@ func TestBulkExactMatchesReachCritical(t *testing.T) {
 			"want critical", got.Score, got.Band)
 	}
 }
+
+// TestAMonitoredBlockIsNotCalledBlocked: on a fleet in Monitor mode a block
+// verdict is recorded and the copy goes through. The factor keeps its points
+// -- the policy judged the case worth stopping -- but its reason must say
+// "would have been", never claim the operation was stopped (RA8).
+func TestAMonitoredBlockIsNotCalledBlocked(t *testing.T) {
+	reason := func(in risk.Input) string {
+		for _, f := range risk.Score(in).Factors {
+			if f.Name == "enforcement" {
+				return f.Reason
+			}
+		}
+		return ""
+	}
+	base := risk.Input{Label: "RESTRICTED", Channel: "usb", Destination: "removable", Verdict: "block"}
+	if got := reason(base); got != "operation was blocked" {
+		t.Errorf("enforced block reason = %q, want %q", got, "operation was blocked")
+	}
+	monitored := base
+	monitored.Monitored = true
+	if got := reason(monitored); got != "would have been blocked" {
+		t.Errorf("monitored block reason = %q, want %q", got, "would have been blocked")
+	}
+	if a, b := risk.Score(base).Score, risk.Score(monitored).Score; a != b {
+		t.Errorf("monitored score %d differs from enforced %d; only the wording should change", b, a)
+	}
+}

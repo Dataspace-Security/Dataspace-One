@@ -95,6 +95,11 @@ type Destination struct {
 	Volume string `json:"volume,omitempty"`
 	Domain string `json:"domain,omitempty"`
 	Path   string `json:"path,omitempty"`
+	// Account is "personal" or "corporate" when the endpoint classified the
+	// account the destination was signed in with against the tenant's
+	// corporate domains (policy.ClassifyAccount), and empty when it could
+	// not tell. Context for the console; the server never re-decides it.
+	Account string `json:"account,omitempty"`
 }
 
 // NormaliseUSBID returns a four-digit hex id in lowercase, or empty.

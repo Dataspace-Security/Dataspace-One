@@ -62,6 +62,12 @@ type Input struct {
 	// endpoint from the first release of exact data matching and scored nothing,
 	// because the result never travelled.
 	ExactRecords int
+
+	// Monitored is set when the device only recorded the verdict rather than
+	// enforcing it (a fleet in Monitor mode). The points stand -- the policy
+	// author judged the case worth stopping either way -- but the reason must
+	// not claim the operation was blocked when it went through.
+	Monitored bool
 }
 
 // Factor is one contribution to a score, kept so the console can show the
@@ -172,7 +178,11 @@ func Score(in Input) Result {
 	// A blocked operation scores higher than an allowed one: the policy author
 	// already judged this case worth stopping.
 	if strings.EqualFold(in.Verdict, "block") || strings.EqualFold(in.Verdict, "quarantine") {
-		factors = append(factors, Factor{"enforcement", 5, "operation was blocked"})
+		reason := "operation was blocked"
+		if in.Monitored {
+			reason = "would have been blocked"
+		}
+		factors = append(factors, Factor{"enforcement", 5, reason})
 	}
 
 	total := 0

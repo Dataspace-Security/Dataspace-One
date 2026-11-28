@@ -157,13 +157,15 @@ describe("risk floors", () => {
 });
 
 describe("the queue's filters in the URL", () => {
-  it("opens on New, or on All when it arrives for overdue incidents", () => {
-    expect(readQueueUrl(new URLSearchParams("")).status).toBe("new");
+  it("opens on Open, as the mockup does, or on All when it arrives for overdue incidents", () => {
+    expect(readQueueUrl(new URLSearchParams("")).status).toBe("open");
     const od = readQueueUrl(new URLSearchParams("overdue=1"));
     expect(od.status).toBe("all");
     expect(od.overdue).toBe(true);
     expect(readQueueUrl(new URLSearchParams("status=open")).status).toBe("open");
-    expect(readQueueUrl(new URLSearchParams("status=bogus")).status).toBe("new");
+    expect(readQueueUrl(new URLSearchParams("status=bogus")).status).toBe("open");
+    expect(readQueueUrl(new URLSearchParams("risk=medium")).risk).toBe("medium");
+    expect(readQueueUrl(new URLSearchParams("risk=bogus")).risk).toBe("");
   });
 
   it("round-trips every filter and keeps the other parameters", () => {
@@ -175,6 +177,7 @@ describe("the queue's filters in the URL", () => {
       channel: "usb",
       overdue: true,
       tag: "vip",
+      sort: "sla" as const,
     };
     const next = writeQueueUrl(start, s);
     expect(next.get("id")).toBe("abc");
