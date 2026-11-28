@@ -54,12 +54,11 @@ function tabs(
 describe("SectionTabs", () => {
   it("shows the section's pages and marks the current one", () => {
     tabs("/events");
-    const current = screen.getByRole("link", { name: "All events" });
+    // The tabs read as the sidebar names the pages.
+    const current = screen.getByRole("link", { name: "Events" });
     expect(current.getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("link", { name: "Cases" })).toBeTruthy();
-    expect(
-      screen.getByRole("link", { name: "Exception requests" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Incidents" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Requests" })).toBeTruthy();
   });
 
   it("shows the tabs inside Data types under Protect's tabs", () => {

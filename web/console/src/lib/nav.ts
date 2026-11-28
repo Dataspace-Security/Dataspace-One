@@ -101,7 +101,7 @@ export interface NavItem {
   /** Tabs inside the page (Data types, Patches). */
   children?: readonly NavItem[];
   /** The browser tab's name for the page, where the tab label is too short
-   *  to stand alone ("Cases" is the Incidents page). */
+   *  to stand alone ("Requests" is the "Exception requests" page). */
   title?: string;
   /** Settings only: the heading this page sits under on the Settings page. */
   group?: string;
@@ -154,16 +154,15 @@ export const SECTIONS: readonly NavSection[] = [
     icon: ShieldAlert,
     to: "/incidents",
     items: [
-      {
-        to: "/incidents",
-        label: "Cases",
-        title: "Incidents",
-        icon: ShieldAlert,
-      },
-      { to: "/events", label: "All events", icon: Activity },
+      // The tabs read as the sidebar and the palette name the pages
+      // (Incidents / Events / Requests). The Requests page keeps the
+      // mockup's longer heading and browser-tab name, "Exception requests".
+      { to: "/incidents", label: "Incidents", icon: ShieldAlert },
+      { to: "/events", label: "Events", icon: Activity },
       {
         to: "/approvals",
-        label: "Exception requests",
+        label: "Requests",
+        title: "Exception requests",
         icon: Inbox,
       },
     ],
