@@ -19,7 +19,7 @@
 -- whole scan while the old server is still live during the deploy. NOT VALID
 -- takes the lock only for the catalogue change and still enforces the CHECK
 -- on every new and updated row; every existing row is null, which passes it.
--- 0224 validates it later under a lock that lets reads and writes go on.
+-- 0227 validates it later under a lock that lets reads and writes go on.
 
 alter table events add column if not exists destination_account text;
 

@@ -29,7 +29,7 @@ alter table audit_log
 -- inside many request transactions, so every audited action would stall for
 -- the deploy. NOT VALID still enforces each CHECK on every new row, and every
 -- existing row passes (hash_version takes its default 1, the rest are null).
--- 0224 validates them later under a lock that lets reads and writes go on.
+-- 0227 validates them later under a lock that lets reads and writes go on.
 do $$
 begin
     if not exists (select 1 from pg_constraint where conname = 'audit_log_hash_version_check') then
