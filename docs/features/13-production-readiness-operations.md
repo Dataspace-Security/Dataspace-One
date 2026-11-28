@@ -235,10 +235,10 @@ for in a bank's private edition. ADR-0009's "What is still missing" named the ga
   on the machine, which can be older than what this module is pinned to and unable to parse
   this module's stdlib-version-gated syntax -- found by running the scan locally in a
   toolchain-mismatched environment and watching package loading fail before any scan ran.
-- **`.github/dependabot.yml`.** The review half: a reviewable PR proposing each version bump
-  against all three dependency trees (`gomod`, and `npm` for each of the console and
-  extension's independent lockfiles) plus the third-party Actions this repository's own CI
-  runs, rather than nobody being the one who notices a pinned version has gone stale.
+- **`.github/dependabot.yml`: removed 2026-11-28** at the owner's request. It used to open a
+  reviewable PR for each version bump across `gomod`, both npm lockfiles and the third-party
+  Actions. Bumps are now made by hand, and the `vulnerabilities.yml` scans above still catch
+  disclosed CVEs in pinned dependencies.
 - **`make sbom` and `scripts/build-release.sh`.** CycloneDX 1.6 over the Go module graph
   (`cyclonedx-gomod`, installed with the same toolchain-pinning reasoning as `vulncheck`
   above), written to `dist/sbom.json` on every release build and shipped with it —
