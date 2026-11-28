@@ -140,8 +140,8 @@ func FromIncoming(tenant uuid.UUID, ev store.IncomingEvent, receivedAt time.Time
 		Channel:   ev.Channel,
 		Operation: ev.Operation,
 
-		ActorUser:    ev.ActorUser,
-		ActorProcess: ev.ActorProcess,
+		ActorUser:         ev.ActorUser,
+		ActorProcess:      ev.ActorProcess,
 		UnverifiedMailbox: ev.UnverifiedMailbox,
 
 		ObjectPath:   ev.ObjectPath,

@@ -131,7 +131,7 @@ func TestTheArchivingDropMovesProtectedRowsThenDrops(t *testing.T) {
 	// ...and the two protected rows are in the archive. One is
 	// spot-checked, incident link intact.
 	var (
-		eventID    string
+		eventID     string
 		incidentRef uuid.UUID
 	)
 	if err := env.AdminConn(t).QueryRow(ctx,

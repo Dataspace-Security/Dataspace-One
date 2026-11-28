@@ -127,7 +127,7 @@ var Catalog = []Definition{
 	// Always on, like the activation itself: a pending request no one sees is
 	// a second person who never arrives.
 	{Kind: BreakglassRequested, Label: "Break-glass access requested",
-		Note: "A second person's approval is waiting for a break-glass activation. Always on.",
+		Note:         "A second person's approval is waiting for a break-glass activation. Always on.",
 		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true, Critical: true},
 	{Kind: BreakglassEnded, Label: "Break-glass access ended", Note: "An elevation was revoked or expired",
 		DefaultEmail: true, DefaultTiming: TimingInstant},

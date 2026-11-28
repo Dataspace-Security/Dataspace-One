@@ -392,15 +392,15 @@ func (s *Server) handlePutIdentitySettings(w http.ResponseWriter, r *http.Reques
 		"before": map[string]any{
 			"mfa_required": before.MFARequired, "accept_idp_mfa": before.AcceptIdPMFA,
 			"idle_timeout_minutes": before.IdleTimeoutMinutes, "ip_allowlist": before.IPAllowlist,
-			"sso_required": before.SSORequired,
-			"breakglass_two_person": before.BreakglassTwoPerson,
+			"sso_required":           before.SSORequired,
+			"breakglass_two_person":  before.BreakglassTwoPerson,
 			"breakglass_max_minutes": before.BreakglassMaxMinutes,
 		},
 		"after": map[string]any{
 			"mfa_required": next.MFARequired, "accept_idp_mfa": next.AcceptIdPMFA,
 			"idle_timeout_minutes": next.IdleTimeoutMinutes, "ip_allowlist": next.IPAllowlist,
-			"sso_required": next.SSORequired,
-			"breakglass_two_person": next.BreakglassTwoPerson,
+			"sso_required":           next.SSORequired,
+			"breakglass_two_person":  next.BreakglassTwoPerson,
 			"breakglass_max_minutes": next.BreakglassMaxMinutes,
 		},
 	})
