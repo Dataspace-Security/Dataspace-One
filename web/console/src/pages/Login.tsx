@@ -981,6 +981,10 @@ function EmailFirst({
 
   const tenant = found?.tenant || organisation.trim();
   const known = Boolean(found?.tenant);
+  // Known before any address was typed (?org=, or a single workspace): an
+  // address never changes the workspace then. Otherwise each new address is
+  // asked about afresh.
+  const knownFromStart = Boolean(methods.tenant);
   const domain = (found as AuthMethodsP3 | undefined)?.domain;
   const hint =
     found && (found as AuthMethodsP3).discovered && domain && (found.oidc || found.saml)
@@ -1002,11 +1006,11 @@ function EmailFirst({
         setUnmatched(undefined);
         return m;
       }
-      if (!methods.tenant) {
+      if (!knownFromStart) {
         setFound(undefined);
         setUnmatched(m.domain ?? a.split("@")[1]);
       }
-      return methods.tenant ? methods : undefined;
+      return knownFromStart ? methods : undefined;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not check that address");
       return undefined;
@@ -1045,7 +1049,7 @@ function EmailFirst({
     setBusy(true);
     try {
       let m: AuthMethods | undefined = found;
-      if (!known && address !== lastAsked) m = await discover(address);
+      if (!knownFromStart && address !== lastAsked) m = await discover(address);
       if (!m?.tenant && organisation.trim()) m = await api.authMethods(organisation.trim());
       const slug = m?.tenant || organisation.trim();
       if (!m || !slug) {
@@ -1170,7 +1174,7 @@ function EmailFirst({
               onChange={(e) => setEmail(e.target.value)}
               onBlur={() => {
                 const a = email.trim().toLowerCase();
-                if (!known && looksLikeEmail(a) && a !== lastAsked) void discover(a);
+                if (!knownFromStart && looksLikeEmail(a) && a !== lastAsked) void discover(a);
               }}
               placeholder="you@company.com"
             />
