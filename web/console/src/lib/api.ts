@@ -1489,6 +1489,9 @@ export interface ClassifierEntry {
   built_in?: boolean;
   status: "live" | "changed" | "unpublished" | "not_shipped" | "built_in";
   used_by: { id: string; name: string; enabled: boolean }[];
+  /** A built-in detector only: false when the workspace switched it off
+   *  (gaps-p6, PUT /api/v1/classifiers/:id). */
+  enabled?: boolean;
 }
 
 /** Policies as code: GET /policies/export, POST /policies/import. */
