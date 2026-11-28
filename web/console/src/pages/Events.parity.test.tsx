@@ -280,6 +280,20 @@ describe("the events page", () => {
     expect(await screen.findByRole("button", { name: "Reported: Aadhaar not sensitive" })).toBeTruthy();
   });
 
+  it("names the reported detector after a reload, from the stored report (Detect N4)", async () => {
+    vi.mocked(p2Api.eventGroups).mockResolvedValue(
+      page([
+        {
+          ...group(row({ matches: { aadhaar: { count: 412, confidence: 0.9 }, pan: { count: 3, confidence: 0.9 } } }), 1),
+          not_sensitive: { count: 1, mine: true, my_detector: "pan" },
+        },
+      ]),
+    );
+    renderEvents();
+    fireEvent.click(await screen.findByRole("button", { name: "Show this event's detail" }));
+    expect(await screen.findByRole("button", { name: "Reported: PAN not sensitive" })).toBeTruthy();
+  });
+
   it("shows the eight mockup columns, Label in the View menu and hidden", async () => {
     renderEvents();
     await screen.findByText("Would block");

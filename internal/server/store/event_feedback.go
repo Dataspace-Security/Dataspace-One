@@ -88,6 +88,10 @@ func (db *DB) WithdrawEventReport(ctx context.Context, tenantID, eventID, by uui
 type EventReportState struct {
 	Count int  `json:"count"`
 	Mine  bool `json:"mine"`
+	// MyDetector is the detector the caller's own report names, "" when it
+	// names none or there is no report of theirs: so the console says
+	// "Reported: PAN not sensitive" after a reload as it did on the click.
+	MyDetector string `json:"my_detector,omitempty"`
 }
 
 // EventReportsFor returns the report state of each event that has any.
@@ -98,7 +102,8 @@ func (db *DB) EventReportsFor(ctx context.Context, tenantID, me uuid.UUID, event
 	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select event_id, count(*), bool_or(reported_by = $2)
+			select event_id, count(*), bool_or(reported_by = $2),
+			       coalesce(max(detector) filter (where reported_by = $2), '')
 			from event_feedback where event_id = any($1)
 			group by event_id`, eventIDs, me)
 		if err != nil {
@@ -109,7 +114,7 @@ func (db *DB) EventReportsFor(ctx context.Context, tenantID, me uuid.UUID, event
 			var id uuid.UUID
 			var st EventReportState
 			var mine *bool
-			if err := rows.Scan(&id, &st.Count, &mine); err != nil {
+			if err := rows.Scan(&id, &st.Count, &mine, &st.MyDetector); err != nil {
 				return err
 			}
 			st.Mine = mine != nil && *mine
