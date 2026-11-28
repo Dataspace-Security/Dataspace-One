@@ -101,6 +101,14 @@ describe("the shared Continue with Google button", () => {
     expect(await screen.findByTestId("google-shared-button")).toBeTruthy();
   });
 
+  it("leads with it on a deployment with no other sign-in method but the dev token", async () => {
+    g.available.mockResolvedValue(true);
+    methods.mockResolvedValue({ oidc: false, email_otp: false, dev_token: true, tenant: "acme" });
+    renderLogin();
+    expect(await screen.findByTestId("google-shared-button")).toBeTruthy();
+    expect(screen.queryByLabelText("Access token")).toBeNull();
+  });
+
   it("starts the server's flow, coming back to the same page", () => {
     expect(googleStartURL("/incidents")).toBe("/api/v1/auth/google/start?redirect_to=%2Fincidents");
   });

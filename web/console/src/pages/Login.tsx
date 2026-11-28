@@ -88,16 +88,9 @@ export function Login({
   );
 
   useEffect(() => {
-    let cancelled = false;
-    void googleSignInApi.available().then((on) => {
-      if (!cancelled) setSharedGoogle(on);
-    });
     if (new URLSearchParams(window.location.search).get("google_choose")) {
       window.history.replaceState({}, "", window.location.pathname);
     }
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
   // The identity provider redirects failures back here with a message rather
@@ -120,15 +113,17 @@ export function Login({
     const invitedOrg =
       new URLSearchParams(window.location.search).get("org")?.trim() ||
       undefined;
-    api
-      .authMethods(invitedOrg)
-      .then((m) => {
+    // Asked together, so the shared Google button (which never fails: it
+    // answers false) decides the first tab along with the rest.
+    Promise.all([api.authMethods(invitedOrg), googleSignInApi.available()])
+      .then(([m, google]) => {
         if (cancelled) return;
+        setSharedGoogle(google);
         setMethods(m);
         if (m.tenant) setOrganisation(m.tenant);
         if (m.otp_fallback_until && m.email_otp) setTab("otp");
         else if (!m.oidc && !m.saml && m.email_otp) setTab("otp");
-        else if (!m.oidc && !m.saml && !m.email_otp && m.dev_token)
+        else if (!m.oidc && !m.saml && !m.email_otp && !google && m.dev_token)
           setTab("token");
       })
       .catch(() => {
@@ -157,7 +152,7 @@ export function Login({
 
   const knownTenant = Boolean(methods.tenant);
   const tabs: { id: Tab; label: string; icon: typeof KeyRound }[] = [
-    ...(methods.oidc || methods.saml || !knownTenant
+    ...(methods.oidc || methods.saml || !knownTenant || sharedGoogle
       ? [{ id: "sso" as const, label: "Single sign-on", icon: ShieldCheck }]
       : []),
     ...(methods.email_otp
