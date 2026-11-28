@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,7 +67,11 @@ type scimGroupBody struct {
 	Ext         *scimGroupExtBody      `json:"urn:dssone:params:scim:schemas:extension:2.0:Group"`
 }
 
-func scimGroupJSON(g store.SCIMGroup) map[string]any {
+// scimGroupJSON is a group as SCIM serves it. pending, when it holds the
+// group, adds pendingRole and pendingApprovalId to the extension: an Admin
+// mapping the push asked for that waits for a second person (read-only;
+// ignored when an identity provider echoes it back).
+func scimGroupJSON(g store.SCIMGroup, pending map[uuid.UUID]store.PendingGroupRole) map[string]any {
 	members := make([]map[string]any, 0, len(g.Members))
 	for _, id := range g.Members {
 		members = append(members, map[string]any{"value": id.String(), "$ref": "/scim/v2/Users/" + id.String()})
@@ -91,6 +96,10 @@ func scimGroupJSON(g store.SCIMGroup) map[string]any {
 	}
 	if g.RBACRole != nil {
 		ext["rbacRole"] = *g.RBACRole
+	}
+	if pg, ok := pending[g.ID]; ok {
+		ext["pendingRole"] = pg.Role
+		ext["pendingApprovalId"] = pg.ApprovalID.String()
 	}
 	out[scimGroupExtSchema] = ext
 	return out
@@ -222,9 +231,10 @@ func (s *Server) handleSCIMListGroups(w http.ResponseWriter, r *http.Request) {
 	if err != nil || count < 0 || count > 200 {
 		count = 200
 	}
+	pending := s.pendingGroupRoles(r.Context(), p.TenantID)
 	page := []map[string]any{}
 	for i := start - 1; i < len(groups) && len(page) < count; i++ {
-		page = append(page, scimGroupJSON(groups[i]))
+		page = append(page, scimGroupJSON(groups[i], pending))
 	}
 	writeSCIM(w, http.StatusOK, map[string]any{
 		"schemas": []string{scimListSchema}, "totalResults": total,
@@ -248,7 +258,18 @@ func (s *Server) handleSCIMGetGroup(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeSCIM(w, http.StatusOK, scimGroupJSON(g))
+	writeSCIM(w, http.StatusOK, scimGroupJSON(g, s.pendingGroupRoles(r.Context(), p.TenantID)))
+}
+
+// pendingGroupRoles reads the groups' waiting Admin mappings; a failure
+// reads as none, so a group is never refused over its marker.
+func (s *Server) pendingGroupRoles(ctx context.Context, tenantID uuid.UUID) map[uuid.UUID]store.PendingGroupRole {
+	pending, err := s.db.PendingSCIMGroupRoles(ctx, tenantID)
+	if err != nil {
+		s.log.Warn("could not read pending SCIM group mappings", "tenant", tenantID, "err", err)
+		return nil
+	}
+	return pending
 }
 
 func (s *Server) handleSCIMCreateGroup(w http.ResponseWriter, r *http.Request) {
@@ -313,7 +334,7 @@ func (s *Server) handleSCIMCreateGroup(w http.ResponseWriter, r *http.Request) {
 		"display_name": created.DisplayName, "members": len(created.Members),
 		"role": derefString(created.Role), "rbac_role": derefString(created.RBACRole),
 	})
-	writeSCIM(w, http.StatusCreated, scimGroupJSON(created))
+	writeSCIM(w, http.StatusCreated, scimGroupJSON(created, s.pendingGroupRoles(r.Context(), p.TenantID)))
 }
 
 func derefString(s *string) string {
@@ -377,7 +398,7 @@ func (s *Server) updateGroup(w http.ResponseWriter, r *http.Request, p tenancy.P
 		"display_name": g.DisplayName, "members": len(g.Members), "users_affected": len(affected),
 		"role": derefString(g.Role), "rbac_role": derefString(g.RBACRole),
 	})
-	writeSCIM(w, http.StatusOK, scimGroupJSON(g))
+	writeSCIM(w, http.StatusOK, scimGroupJSON(g, s.pendingGroupRoles(r.Context(), p.TenantID)))
 }
 
 // handleSCIMReplaceGroup is PUT: displayName, externalId and members as the

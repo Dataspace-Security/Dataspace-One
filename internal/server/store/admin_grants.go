@@ -265,6 +265,48 @@ func (db *DB) SCIMAdminGroupFor(ctx context.Context, tenantID, userID uuid.UUID)
 	return name, true, nil
 }
 
+// PendingGroupRole is a SCIM group's Admin mapping waiting for a second
+// person.
+type PendingGroupRole struct {
+	ApprovalID uuid.UUID
+	Role       string
+}
+
+// PendingSCIMGroupRoles maps each SCIM group with a pending, unexpired
+// mapping request (route scim.group_role) to it, so the groups page can say
+// "Admin mapping waiting for approval" rather than nothing.
+func (db *DB) PendingSCIMGroupRoles(ctx context.Context, tenantID uuid.UUID) (map[uuid.UUID]PendingGroupRole, error) {
+	out := map[uuid.UUID]PendingGroupRole{}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select distinct on (params->'path_values'->>'id')
+			       params->'path_values'->>'id', id, coalesce(params->>'role', '')
+			from change_approvals
+			where action = $1 and status = 'pending' and expires_at > now()
+			  and params->>'route' = 'scim.group_role'
+			order by params->'path_values'->>'id', requested_at desc`, ChangeActionRoleGrantAdmin)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var gid string
+			var p PendingGroupRole
+			if err := rows.Scan(&gid, &p.ApprovalID, &p.Role); err != nil {
+				return err
+			}
+			if id, err := uuid.Parse(gid); err == nil {
+				out[id] = p
+			}
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: pending scim group roles: %w", err)
+	}
+	return out, nil
+}
+
 // PendingRoleGrant is a role change waiting for a second person, as the
 // Members page shows it.
 type PendingRoleGrant struct {

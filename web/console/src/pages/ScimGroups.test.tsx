@@ -150,4 +150,28 @@ describe("the SCIM groups page", () => {
       ),
     );
   });
+
+  it("says when an Admin mapping waits for a second person (Govern N5)", async () => {
+    m.scimGroups.mockResolvedValue([
+      {
+        id: "g2",
+        displayName: "DLP Admins",
+        members: [],
+        [SCIM_GROUP_EXT]: { pendingRole: "admin", pendingApprovalId: "ca-1" },
+      },
+    ]);
+    m.scimCreateGroup.mockResolvedValue({
+      id: "g3",
+      displayName: "More Admins",
+      [SCIM_GROUP_EXT]: { pendingRole: "admin", pendingApprovalId: "ca-2" },
+    });
+    view();
+    paste("dsdlp_sat_good");
+    expect(await screen.findByText("Admin mapping waiting for approval")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /New group/ }));
+    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "More Admins" } });
+    fireEvent.change(screen.getByLabelText("Maps members to the built-in role"), { target: { value: "admin" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create group" }));
+    expect(await screen.findByText(/The Admin mapping waits for a second Owner or Admin/)).toBeTruthy();
+  });
 });
