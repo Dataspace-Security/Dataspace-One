@@ -63,6 +63,7 @@ import { ChannelChip } from "../components/ChannelIcon";
 import { CHIP_TINT, STATUS_TONE_CLASS, type StatusTone } from "@/components/ui/status-chip";
 import { cn } from "@/lib/utils";
 import { StatBand } from "../components/StatBand";
+import { Facet } from "../components/Facet";
 import { EvidencePanel } from "../components/triage";
 import { toCsv } from "../lib/csv";
 import { groupRepeats, groupSpan, type RepeatGroup } from "../lib/eventGroups";
@@ -1445,67 +1446,6 @@ function lastCursor(
   const last = extra.at(-1);
   if (last) return last.occurred_at;
   return page?.nextBefore;
-}
-
-/**
- * One faceted filter of the toolbar: a dashed button while unset, a solid
- * teal one with the chosen value in a pill once set. The control itself is a
- * native select laid over the button, so the keyboard and screen readers get
- * a plain list.
- */
-function Facet({
-  label,
-  value,
-  shown,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  /** The chosen option's words, for the pill. */
-  shown?: string;
-  onChange: (v: string) => void;
-  options: { value: string; label: string }[];
-}) {
-  const on = value !== "";
-  return (
-    <label
-      className={cn(
-        "relative inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium",
-        on
-          ? "border-solid border-[color-mix(in_srgb,var(--primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] text-foreground"
-          : "border-dashed border-input bg-card text-foreground",
-      )}
-    >
-      <CirclePlus
-        size={14}
-        aria-hidden="true"
-        className={on ? "text-primary" : "text-muted-foreground"}
-      />
-      {label}
-      {on ? (
-        <>
-          <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
-          <span className="rounded-[6px] bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] px-1.5 py-0.5 text-xs font-medium text-foreground">
-            {shown ?? value}
-          </span>
-        </>
-      ) : null}
-      <select
-        aria-label={label}
-        className="absolute inset-0 cursor-pointer opacity-0"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        <option value="">Any</option>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
 }
 
 const RISK_OPTIONS = [

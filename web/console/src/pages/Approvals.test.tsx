@@ -487,6 +487,31 @@ describe("Requests: filters, the sheet's decisions and links", () => {
     );
   });
 
+  it("links the sheet's policy to its editor and the device to its page, with a framed Close", async () => {
+    window.history.replaceState(null, "", "/");
+    renderPage();
+    const sheet = await openRow(
+      "customers.csv to drive.google.com — Exception to “No PII to Drive”",
+    );
+    const policy = within(sheet).getAllByRole("link", { name: /No PII to Drive|p-1/ })[0];
+    expect(policy?.getAttribute("href")).toBe("/policies?edit=p-1");
+    expect(
+      within(sheet).getByRole("link", { name: "d-1" }).getAttribute("href"),
+    ).toBe("/devices/d-1");
+    const close = within(sheet).getByRole("button", { name: "Close" });
+    expect(close.className).toContain("border");
+  });
+
+  it("draws Policy and Channel as facets that turn solid once set", async () => {
+    window.history.replaceState(null, "", "/");
+    renderPage();
+    await screen.findByText(/customers\.csv/);
+    const channel = screen.getByLabelText("Filter by channel");
+    expect(channel.closest("label")!.className).toContain("border-dashed");
+    fireEvent.change(channel, { target: { value: "browser_upload" } });
+    expect(channel.closest("label")!.className).toContain("border-solid");
+  });
+
   it("says a typed reason has not been acted on only while the request is pending", async () => {
     window.history.replaceState(null, "", "/");
     vi.mocked(api.decidedApprovals).mockResolvedValue([
