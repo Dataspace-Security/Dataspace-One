@@ -470,6 +470,7 @@ export function Dashboard({
           summary: s,
           protectedCount,
           fleetCount,
+          fleetState: fleet ? "ready" : home.error ? "failed" : "loading",
           reporting,
           enrolled,
           pending: exceptions.data ? pendingExceptions : undefined,
@@ -1754,6 +1755,9 @@ export function kpiStripCells(f: {
   summary: RangedSummary;
   protectedCount: number;
   fleetCount: number;
+  /** Whether GET /home (the protected and fleet figures) has loaded:
+   *  until it is "ready" the cell shows "—", never a made-up "0 / 0". */
+  fleetState?: "ready" | "loading" | "failed";
   reporting: number;
   enrolled: number;
   pending?: number;
@@ -1773,6 +1777,7 @@ export function kpiStripCells(f: {
       })
     : undefined;
   const decidedWeek = perDay?.reduce((a, b) => a + b, 0);
+  const fleetReady = (f.fleetState ?? "ready") === "ready";
   return [
     {
       key: "events",
@@ -1784,14 +1789,25 @@ export function kpiStripCells(f: {
         s.events_series.length > 1 && s.events_series.some((v) => v > 0)
           ? s.events_series
           : undefined,
-      to: "/events",
+      // The cell counts the chosen window, so it opens Events on the same
+      // one, as the chart's "View report" does.
+      to: `/events?range=${s.range === "7d" ? "7d" : s.range === "30d" ? "30d" : "24h"}`,
     },
     {
       key: "protected",
       icon: <ShieldCheck aria-hidden="true" />,
       label: "Devices protected",
-      value: f.protectedCount.toLocaleString(),
-      unit: ` / ${f.fleetCount.toLocaleString()}`,
+      ...(fleetReady
+        ? {
+            value: f.protectedCount.toLocaleString(),
+            unit: ` / ${f.fleetCount.toLocaleString()}`,
+          }
+        : f.fleetState === "failed"
+          ? {
+              value: "—",
+              hint: "The fleet figures did not load; Devices lists every device.",
+            }
+          : { value: "—" }),
       foot: `${f.reporting} reporting today · ${silent} silent`,
       to: "/devices",
     },
