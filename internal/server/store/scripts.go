@@ -94,25 +94,27 @@ const DefaultScriptOutputRetentionDays = 30
 
 // ScriptRun is one run: who ran what, why, and on which devices.
 type ScriptRun struct {
-	ID               uuid.UUID   `json:"id"`
-	ScriptID         uuid.UUID   `json:"script_id"`
-	Version          int         `json:"version"`
-	ScriptName       string      `json:"script_name"`
-	Kind             string      `json:"kind"`
-	Shell            string      `json:"shell"`
-	Tier             string      `json:"tier"`
-	Mode             string      `json:"mode"`
-	Reason           string      `json:"reason"`
-	TargetDeviceIDs  []uuid.UUID `json:"target_device_ids"`
-	TargetGroupIDs   []uuid.UUID `json:"target_group_ids"`
-	RequestedBy      *uuid.UUID  `json:"requested_by,omitempty"`
-	RequestedByEmail string      `json:"requested_by_email"`
-	ApprovedBy       *uuid.UUID  `json:"approved_by,omitempty"`
-	ApprovedByEmail  string      `json:"approved_by_email,omitempty"`
-	ChangeApprovalID *uuid.UUID  `json:"change_approval_id,omitempty"`
-	Source           string      `json:"source"`
-	CreatedAt        time.Time   `json:"created_at"`
-	ExpiresAt        time.Time   `json:"expires_at"`
+	ID              uuid.UUID   `json:"id"`
+	ScriptID        uuid.UUID   `json:"script_id"`
+	Version         int         `json:"version"`
+	ScriptName      string      `json:"script_name"`
+	Kind            string      `json:"kind"`
+	Shell           string      `json:"shell"`
+	Tier            string      `json:"tier"`
+	Mode            string      `json:"mode"`
+	Reason          string      `json:"reason"`
+	TargetDeviceIDs []uuid.UUID `json:"target_device_ids"`
+	TargetGroupIDs  []uuid.UUID `json:"target_group_ids"`
+	// TargetRings are the rollout rings the run was asked for (0203).
+	TargetRings      []int16    `json:"target_rings"`
+	RequestedBy      *uuid.UUID `json:"requested_by,omitempty"`
+	RequestedByEmail string     `json:"requested_by_email"`
+	ApprovedBy       *uuid.UUID `json:"approved_by,omitempty"`
+	ApprovedByEmail  string     `json:"approved_by_email,omitempty"`
+	ChangeApprovalID *uuid.UUID `json:"change_approval_id,omitempty"`
+	Source           string     `json:"source"`
+	CreatedAt        time.Time  `json:"created_at"`
+	ExpiresAt        time.Time  `json:"expires_at"`
 	// Counts is the number of targets per outcome.
 	Counts map[string]int `json:"counts"`
 }
@@ -493,15 +495,18 @@ func (db *DB) CreateScriptRun(ctx context.Context, tenantID uuid.UUID, run Scrip
 	if run.TargetGroupIDs == nil {
 		run.TargetGroupIDs = []uuid.UUID{}
 	}
+	if run.TargetRings == nil {
+		run.TargetRings = []int16{}
+	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
 			insert into script_runs (id, tenant_id, script_id, version, script_name, kind, shell, tier, mode, reason,
 				target_device_ids, target_group_ids, requested_by, requested_by_email, approved_by,
-				approved_by_email, change_approval_id, source, expires_at)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
+				approved_by_email, change_approval_id, source, expires_at, target_rings)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
 			run.ID, tenantID, run.ScriptID, run.Version, run.ScriptName, run.Kind, run.Shell, run.Tier, run.Mode,
 			run.Reason, run.TargetDeviceIDs, run.TargetGroupIDs, run.RequestedBy, run.RequestedByEmail,
-			run.ApprovedBy, run.ApprovedByEmail, run.ChangeApprovalID, run.Source, run.ExpiresAt); err != nil {
+			run.ApprovedBy, run.ApprovedByEmail, run.ChangeApprovalID, run.Source, run.ExpiresAt, run.TargetRings); err != nil {
 			return err
 		}
 		for i := range targets {
@@ -628,7 +633,7 @@ type ScriptRunFilter struct {
 
 const scriptRunCols = `r.id, r.script_id, r.version, r.script_name, r.kind, r.shell, r.tier, r.mode, r.reason,
 	r.target_device_ids, r.target_group_ids, r.requested_by, r.requested_by_email, r.approved_by,
-	r.approved_by_email, r.change_approval_id, r.source, r.created_at, r.expires_at,
+	r.approved_by_email, r.change_approval_id, r.source, r.created_at, r.expires_at, r.target_rings,
 	coalesce((select jsonb_object_agg(outcome, n) from (
 		select outcome, count(*) as n from script_run_targets t
 		where t.tenant_id = r.tenant_id and t.run_id = r.id group by outcome) c), '{}'::jsonb)`
@@ -641,7 +646,7 @@ func scanScriptRun(row pgx.Row) (ScriptRun, error) {
 	if err := row.Scan(&r.ID, &r.ScriptID, &r.Version, &r.ScriptName, &r.Kind, &r.Shell, &r.Tier, &r.Mode,
 		&r.Reason, &r.TargetDeviceIDs, &r.TargetGroupIDs, &r.RequestedBy, &r.RequestedByEmail,
 		&r.ApprovedBy, &r.ApprovedByEmail, &r.ChangeApprovalID, &r.Source, &r.CreatedAt, &r.ExpiresAt,
-		&counts); err != nil {
+		&r.TargetRings, &counts); err != nil {
 		return ScriptRun{}, err
 	}
 	r.Counts = map[string]int{}

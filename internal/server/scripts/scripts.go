@@ -368,8 +368,12 @@ type RunRequest struct {
 	Mode      string
 	DeviceIDs []uuid.UUID
 	GroupIDs  []uuid.UUID
-	Reason    string
-	Actor     Actor
+	// Rings are rollout rings (store.Ring*), resolved to the live devices in
+	// them when the run is planned -- for a run that waited for approval,
+	// when it starts, not when it was asked for.
+	Rings  []int16
+	Reason string
+	Actor  Actor
 	// ApprovedBy and ChangeApprovalID are set when a second person approved
 	// the run (a high-tier script).
 	ApprovedBy       *Actor
@@ -431,10 +435,23 @@ func (s *Service) Plan(ctx context.Context, tenantID uuid.UUID, req RunRequest) 
 	if mode == protocol.ScriptModeDryRun {
 		tier = protocol.ScriptTierReadOnly
 	}
-	if len(req.DeviceIDs) == 0 && len(req.GroupIDs) == 0 {
+	if len(req.DeviceIDs) == 0 && len(req.GroupIDs) == 0 && len(req.Rings) == 0 {
 		return Plan{}, ErrNoTargets
 	}
-	devices, err := s.db.ScriptTargetDevices(ctx, tenantID, req.DeviceIDs, req.GroupIDs)
+	ids := req.DeviceIDs
+	if len(req.Rings) > 0 {
+		for _, r := range req.Rings {
+			if r < 0 || r > store.MaxRing {
+				return Plan{}, invalid("ring must be between 0 and %d", store.MaxRing)
+			}
+		}
+		inRings, err := s.db.LiveDeviceIDsInRings(ctx, tenantID, req.Rings)
+		if err != nil {
+			return Plan{}, err
+		}
+		ids = append(append([]uuid.UUID{}, req.DeviceIDs...), inRings...)
+	}
+	devices, err := s.db.ScriptTargetDevices(ctx, tenantID, ids, req.GroupIDs)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -511,7 +528,7 @@ func (s *Service) Start(ctx context.Context, tenantID uuid.UUID, req RunRequest)
 	run := store.ScriptRun{
 		ID: store.NewID(), ScriptID: plan.Script.ID, Version: plan.Version.Version, ScriptName: plan.Script.Name,
 		Kind: plan.Script.Kind, Shell: plan.Version.Shell, Tier: plan.Tier, Mode: plan.Mode, Reason: reason,
-		TargetDeviceIDs: req.DeviceIDs, TargetGroupIDs: req.GroupIDs,
+		TargetDeviceIDs: req.DeviceIDs, TargetGroupIDs: req.GroupIDs, TargetRings: req.Rings,
 		RequestedBy: req.Actor.UserID, RequestedByEmail: req.Actor.Email,
 		ChangeApprovalID: req.ChangeApprovalID, Source: source, CreatedAt: now, ExpiresAt: now.Add(lifetime),
 	}
@@ -565,6 +582,9 @@ func (s *Service) Start(ctx context.Context, tenantID uuid.UUID, req RunRequest)
 		"digest": plan.Version.Digest, "tier": plan.Tier, "mode": plan.Mode, "shell": plan.Version.Shell,
 		"reason": reason, "devices": sent, "skipped": skipped, "device_ids": sentIDs,
 		"group_ids": req.GroupIDs, "source": source, "expires_at": run.ExpiresAt,
+	}
+	if len(req.Rings) > 0 {
+		detail["rings"] = req.Rings
 	}
 	if req.ApprovedBy != nil {
 		detail["approved_by"] = req.ApprovedBy.Email
