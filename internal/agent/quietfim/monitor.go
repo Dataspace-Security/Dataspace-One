@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -397,7 +398,9 @@ func signature(path string, fi fs.FileInfo) string {
 	case fi.Size() > maxHashBytes:
 		return "size:" + strconv.FormatInt(fi.Size(), 10) + "@" + strconv.FormatInt(fi.ModTime().UnixNano(), 10)
 	}
-	f, err := os.Open(path)
+	// Lstat said regular, but the path may have been swapped for a FIFO
+	// since: never block on it while holding the monitor's lock.
+	f, err := OpenRegular(path)
 	if err != nil {
 		return "unreadable"
 	}
@@ -408,6 +411,9 @@ func signature(path string, fi fs.FileInfo) string {
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
+
+// errNotRegular is OpenRegular refusing what is not a regular file.
+var errNotRegular = errors.New("quietfim: not a regular file")
 
 func groupKey(day, path, kind string) string { return day + "\x00" + kind + "\x00" + path }
 
