@@ -1106,6 +1106,21 @@ func (s *Server) routes() {
 
 	// Remote connect: helping a user at a device, with consent (remote.go).
 	s.remoteRoutes()
+
+	// --- gaps-p9 ---
+	// Admin extras from the mockups (gaps_p9_*.go): break-glass review and
+	// change counts (GC7), API usage (GC9), billing next invoice and invoice
+	// PDFs (GC11), workspace extras (GC12) and integration detail (GC8).
+	s.mux.Handle("GET /api/v1/break-glass/activity", s.authenticated(s.handleBreakGlassActivity))
+	s.mux.Handle("POST /api/v1/break-glass/{id}/review", s.authenticated(s.handleReviewBreakGlass))
+	s.mux.Handle("GET /api/v1/api-keys/usage", s.authenticated(s.handleAPIKeyUsage))
+	s.mux.Handle("GET /api/v1/billing/invoices/{id}/pdf", s.authenticated(s.handleInvoicePDF))
+	s.mux.Handle("GET /api/v1/workspace/profile", s.authenticated(s.handleGetWorkspaceProfile))
+	s.mux.Handle("PUT /api/v1/workspace/profile", s.authenticated(s.handlePutWorkspaceProfile))
+	s.mux.Handle("POST /api/v1/workspaces", s.authenticated(s.handleCreateWorkspace))
+	s.mux.Handle("GET /api/v1/siem/delivery", s.authenticated(s.handleSIEMDelivery))
+	s.mux.Handle("POST /api/v1/siem/test-all", s.authenticated(s.handleTestAllSIEM))
+	s.mux.Handle("PUT /api/v1/ticketing/{name}/options", s.authenticated(s.handlePutTicketingOptions))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

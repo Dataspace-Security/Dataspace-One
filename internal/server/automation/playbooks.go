@@ -115,9 +115,26 @@ func ParseSteps(raw json.RawMessage) ([]Step, error) {
 }
 
 // Matches says whether a playbook runs for an incident on a trigger. Every
-// condition must hold; an unset one holds for everything.
+// condition must hold; an unset one holds for everything. A playbook with a
+// device-group condition never matches here: use MatchesOnDevice, which is
+// told the incident's device group.
 func Matches(pb store.Playbook, inc store.Incident, trigger string) bool {
+	return MatchesOnDevice(pb, inc, trigger, nil)
+}
+
+// MatchesOnDevice is Matches told the group of the incident's device (nil
+// for none or unknown), for the device-group condition (0221, GC8).
+func MatchesOnDevice(pb store.Playbook, inc store.Incident, trigger string, deviceGroup *uuid.UUID) bool {
 	if !pb.Enabled || !slices.Contains(pb.Triggers, trigger) {
+		return false
+	}
+	// "When an incident passes its SLA": the escalation sweep sets
+	// escalated_at the first time the incident is still open past its SLA;
+	// an escalation for the risk threshold alone leaves it unset.
+	if pb.SLABreached && inc.EscalatedAt == nil {
+		return false
+	}
+	if len(pb.DeviceGroupIDs) > 0 && (deviceGroup == nil || !slices.Contains(pb.DeviceGroupIDs, *deviceGroup)) {
 		return false
 	}
 	if pb.MinSeverity != "" && severityRank(inc.Severity) < severityRank(pb.MinSeverity) {
@@ -147,8 +164,21 @@ func (s *Service) runPlaybooks(ctx context.Context, job store.AutomationJob, inc
 	if err != nil {
 		return err
 	}
+	var deviceGroup *uuid.UUID
+	if inc.DeviceID != nil {
+		for _, pb := range pbs {
+			if len(pb.DeviceGroupIDs) > 0 {
+				g, err := s.db.DeviceGroupOf(ctx, job.TenantID, *inc.DeviceID)
+				if err != nil && !errors.Is(err, errNoRows) {
+					return err
+				}
+				deviceGroup = g
+				break
+			}
+		}
+	}
 	for _, pb := range pbs {
-		if !Matches(pb, inc, job.Trigger) {
+		if !MatchesOnDevice(pb, inc, job.Trigger, deviceGroup) {
 			continue
 		}
 		runID, claimed, err := s.db.ClaimPlaybookRun(ctx, job.TenantID, pb, inc.ID, job.Trigger, job.TriggerKey)

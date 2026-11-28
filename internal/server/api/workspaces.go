@@ -54,6 +54,10 @@ type workspaceRow struct {
 	// switched off for the whole fleet (PUT /api/v1/enforcement).
 	EmergencyStop bool `json:"emergency_stop"`
 	Current       bool `json:"current"`
+	// TestData is the workspace's "test data only" label, and LastOpenedAt
+	// the last activity of the caller's own sessions there (GC12).
+	TestData     bool       `json:"test_data"`
+	LastOpenedAt *time.Time `json:"last_opened_at"`
 }
 
 // handleListWorkspaces lists the caller's workspaces with each one's
@@ -134,6 +138,8 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request) {
 			Enforcement:      enforcementMode(capability.InEnforce, capability.Monitoring),
 			EmergencyStop:    stopped,
 			Current:          m.TenantID == p.TenantID,
+			TestData:         m.TestData,
+			LastOpenedAt:     m.LastOpenedAt,
 		})
 	}
 
