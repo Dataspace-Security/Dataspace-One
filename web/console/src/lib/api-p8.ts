@@ -103,7 +103,8 @@ export const auditP8Api = {
       nextAfter: r.next_after,
     }));
   },
-  /** The CSV download for these filters; the browser fetches it. */
+  /** The CSV download for these filters; the browser fetches it, and saves
+   *  it under auditExportName. */
   exportURL: (f: AuditFilterP8) => {
     const qs = auditQuery(f);
     return `/api/v1/audit/export.csv${qs ? `?${qs}` : ""}`;
@@ -680,4 +681,12 @@ export function heldAccountMessage(result: unknown): string | undefined {
   return typeof m === "string" && m
     ? m
     : "This waits for a second Owner or Admin to approve it in Change approvals; nothing was created yet.";
+}
+
+/** The audit CSV's file name, by the viewer's own date: the server's
+ *  Content-Disposition names the UTC day, which near midnight is not the
+ *  day the person exported it on (Govern/Admin live test). */
+export function auditExportName(now: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `audit-log-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.csv`;
 }

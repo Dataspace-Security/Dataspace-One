@@ -34,6 +34,7 @@ import {
   auditP8Api,
   type AuditFilterP8,
   type AuditVerification,
+  auditExportName,
 } from "../lib/api-p8";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -248,7 +249,7 @@ export function Audit({
             </InfoTooltip>
             <InfoTooltip text="Downloads the filtered entries as CSV, with each entry's hash and the one before it so the copy can be checked later; the export is recorded in the audit log.">
               <Button variant="outline" intent="export" className="px-3.5" asChild>
-                <a href={auditP8Api.exportURL(filter)} download>
+                <a href={auditP8Api.exportURL(filter)} download={auditExportName(new Date())}>
                   <Download aria-hidden="true" />
                   Export CSV
                 </a>
