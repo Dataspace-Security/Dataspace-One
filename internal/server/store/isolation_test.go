@@ -38,6 +38,9 @@ var tenantScopedTables = []string{
 	"legal_holds",
 	// Record numbers (0150) and analysts' "Not sensitive?" reports (0151).
 	"record_numbers", "event_feedback",
+	// gaps-p9 (0220-0222): break-glass reviews, SIEM delivery per hour and
+	// API key usage per hour.
+	"break_glass_reviews", "siem_delivery_hourly", "api_key_usage_hourly",
 	"device_software", "device_commands", "approval_requests", "login_otps",
 	"service_account_tokens", "ticketing_destinations", "fingerprints",
 	"tenant_labels", "invitations", "custom_detectors",

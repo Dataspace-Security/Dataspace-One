@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -610,31 +611,29 @@ export function DataTable<T extends object>({
           32 px pager squares. Below 768 the paging collapses to
           "‹ Page n of m ›" (RESPONSIVE §4). */}
       {!paginate ? null : phone ? (
-        <Pager table={table} mobile />
+        // Phones keep "All" where a table offers it (MOCK-AUDIT-E NEW 3).
+        <span className="ml-auto flex items-center gap-2 text-foreground">
+          {allPageSize ? (
+            <PageSizeBadge
+              label="Rows"
+              value={pagination.pageSize}
+              sizes={pageSizes}
+              all
+              onChange={(pageSize) => setPagination({ pageIndex: 0, pageSize })}
+            />
+          ) : null}
+          <Pager table={table} mobile />
+        </span>
       ) : (
         <span className="ml-auto flex items-center gap-4 text-foreground">
-          <label className="flex items-center gap-1.5">
-            Rows per page
-            <select
-              value={pagination.pageSize}
-              // A new page size starts again at the first page.
-              onChange={(e) =>
-                setPagination({
-                  pageIndex: 0,
-                  pageSize: Number(e.target.value),
-                })
-              }
-              aria-label="Rows per page"
-              className="h-[22px] rounded-[7px] border border-border bg-transparent px-1.5 text-xs font-medium text-foreground-secondary"
-            >
-              {pageSizes.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-              {allPageSize ? <option value={ALL_ROWS}>All</option> : null}
-            </select>
-          </label>
+          <PageSizeBadge
+            label="Rows per page"
+            value={pagination.pageSize}
+            sizes={pageSizes}
+            all={!!allPageSize}
+            // A new page size starts again at the first page.
+            onChange={(pageSize) => setPagination({ pageIndex: 0, pageSize })}
+          />
           <Pager table={table} />
         </span>
       )}
@@ -878,11 +877,56 @@ function RowMenu<T>({
   );
 }
 
+/**
+ * "Rows per page 10 ⌄": the mockup's outline badge (`.badge-o`) over a
+ * native select, so it keeps the keyboard and screen-reader behaviour of
+ * one (MOCK-AUDIT-E V-M6).
+ */
+function PageSizeBadge({
+  label,
+  value,
+  sizes,
+  all,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  sizes: readonly number[];
+  all: boolean;
+  onChange: (size: number) => void;
+}) {
+  return (
+    <label className="flex items-center gap-1.5">
+      {label}
+      <span className="relative inline-flex h-[22px] items-center rounded-[7px] border border-border text-xs font-medium text-foreground-secondary focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring">
+        <select
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          aria-label="Rows per page"
+          className="h-full cursor-pointer appearance-none rounded-[7px] bg-transparent py-0 pr-6 pl-2 outline-none"
+        >
+          {sizes.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+          {all ? <option value={ALL_ROWS}>All</option> : null}
+        </select>
+        <ChevronDown
+          size={13}
+          aria-hidden="true"
+          className="pointer-events-none absolute right-1.5 text-muted-foreground"
+        />
+      </span>
+    </label>
+  );
+}
+
 /** The pager: the mockup's 32 px light-teal squares. Desktop reads
  *  "Page n of m" before first / previous / next / last; on phones just
  *  "‹ Page n of m ›". */
 const PAGER_SQUARE =
-  "inline-flex size-8 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--primary)_14%,var(--card))] bg-accent text-link hover:bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] disabled:pointer-events-none disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+  "inline-flex size-8 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--primary)_14%,var(--card))] bg-accent text-link hover:bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] disabled:pointer-events-none disabled:border-border disabled:bg-card disabled:text-muted-foreground disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 function Pager({ table, mobile }: { table: any; mobile?: boolean }) {
   const pages = Math.max(1, table.getPageCount());

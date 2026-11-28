@@ -33,6 +33,11 @@ type Membership struct {
 	// MayViewEvidence is the grant the person holds there, carried so a
 	// switch can answer the console the way sign-in does.
 	MayViewEvidence bool
+	// TestData is the workspace's test-data label (0223); LastOpenedAt is the
+	// most recent activity of this person's own sessions there, null when
+	// none are left (GC12).
+	TestData     bool
+	LastOpenedAt *time.Time
 }
 
 // MarkEmailVerified records that the person behind this user typed a code
@@ -75,7 +80,9 @@ func (db *DB) ListMemberships(ctx context.Context, email string) ([]Membership, 
 	var out []Membership
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select t.id, t.slug, t.name, t.region, t.plan, u.id, u.role, u.may_view_evidence
+			select t.id, t.slug, t.name, t.region, t.plan, u.id, u.role, u.may_view_evidence,
+			       t.test_data,
+			       (select max(s.last_seen_at) from sessions s where s.tenant_id = u.tenant_id and s.user_id = u.id)
 			from users u
 			join tenants t on t.id = u.tenant_id
 			where lower(u.email) = lower($1)
@@ -91,7 +98,7 @@ func (db *DB) ListMemberships(ctx context.Context, email string) ([]Membership, 
 		for rows.Next() {
 			var m Membership
 			if err := rows.Scan(&m.TenantID, &m.Slug, &m.Name, &m.Region, &m.Plan,
-				&m.UserID, &m.Role, &m.MayViewEvidence); err != nil {
+				&m.UserID, &m.Role, &m.MayViewEvidence, &m.TestData, &m.LastOpenedAt); err != nil {
 				return err
 			}
 			out = append(out, m)

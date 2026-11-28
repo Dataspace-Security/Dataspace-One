@@ -20,7 +20,8 @@ import {
 import { ApiError, api, type Invitation, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { identityApi } from "../lib/identity";
+import { identityApi, type MfaCoverageRow } from "../lib/identity";
+import { twoStepLabel } from "../lib/api-p9";
 import { directorySync } from "../lib/apiKeys";
 import { ConfirmReason, Notice } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
@@ -154,6 +155,16 @@ export function Members({
     { onUnauthenticated },
   );
   const syncedBy = directorySync(keys.data?.keys ?? []);
+  // Who has a second factor (GC4): the coverage read owners and admins
+  // already have; a failed read leaves the column as it was.
+  const coverage = useAsync(
+    () => (isAdmin ? identityApi.mfaCoverage().catch(() => undefined) : Promise.resolve(undefined)),
+    [isAdmin],
+    { onUnauthenticated },
+  );
+  const twoStep = new Map<string, MfaCoverageRow>(
+    (coverage.data ?? []).map((c) => [c.user_id, c]),
+  );
 
   const [query, setQuery] = useState("");
   // The table's own order (its sort), so the export matches the screen.
@@ -174,7 +185,7 @@ export function Members({
   const [inviting, setInviting] = useState(false);
   const [message, setMessage] = useState<Message | undefined>();
   const [pending, setPending] = useState<
-    { kind: "remove" | "suspend" | "evidence"; row: MemberRow } | undefined
+    { kind: "remove" | "suspend" | "evidence" | "reset2fa"; row: MemberRow } | undefined
   >();
   const [busy, setBusy] = useState<string | undefined>();
 
@@ -323,6 +334,15 @@ export function Members({
         : `${row.email} can no longer read evidence. Written to the audit log.`;
     });
 
+  // Step-up (a fresh second factor and a typed reason) is asked by the
+  // global prompt when the server answers step_up_required.
+  const resetTwoStep = (row: MemberRow) =>
+    run(row, "warning", async () => {
+      const r = await identityApi.resetUserMfa(row.id);
+      coverage.reload();
+      return `Reset ${row.email}'s 2-step; ${r.sessions_ended} session${r.sessions_ended === 1 ? "" : "s"} ended. Their next sign-in asks them to set up a second factor again. Written to the audit log.`;
+    });
+
   const remove = (row: MemberRow, reason: string) =>
     run(row, "warning", async () => {
       await api.removeUser(row.id, reason);
@@ -347,6 +367,8 @@ export function Members({
         return setPending({ kind: "suspend", row });
       case "remove":
         return setPending({ kind: "remove", row });
+      case "reset2fa":
+        return setPending({ kind: "reset2fa", row });
     }
   };
 
@@ -458,7 +480,9 @@ export function Members({
       header: "Sign-in method",
       meta: { label: "Sign-in method" },
       enableSorting: false,
-      cell: ({ row }) => <AuthCell row={row.original} />,
+      cell: ({ row }) => (
+        <AuthCell row={row.original} twoStep={twoStepOf(row.original)} />
+      ),
     },
     {
       id: "last",
@@ -487,10 +511,29 @@ export function Members({
     },
   ];
 
+  function twoStepOf(row: MemberRow) {
+    return row.kind === "member" && coverage.data ? twoStepLabel(twoStep.get(row.id)) : undefined;
+  }
+  // "Reset 2-step…" (GC4): never on yourself (your own factors are under
+  // Sign-in & SSO), an owner's only by an owner, and only when there is a
+  // factor to reset. The server enforces the same and asks for step-up.
+  const resetItem = (row: MemberRow): MemberActionItem[] => {
+    if (row.kind !== "member" || !coverage.data) return [];
+    const has = twoStep.get(row.id);
+    const why =
+      row.id === session.user_id
+        ? "Change your own second factors under Sign-in & SSO."
+        : row.role === "owner" && session.role !== "owner"
+          ? "Only an owner can do this to an owner."
+          : !has || (!has.totp && has.passkeys === 0)
+            ? "No second factor is enrolled."
+            : undefined;
+    return [{ id: "reset2fa", label: "Reset 2-step…", danger: true, disabled: !!why, title: why }];
+  };
   const menuFor = (row: MemberRow) => (
     <MemberMenu
       row={row}
-      items={memberActions(actor, row)}
+      items={[...memberActions(actor, row), ...resetItem(row)]}
       busy={busy === row.id}
       onAction={(id) => act(row, id)}
     />
@@ -517,12 +560,12 @@ export function Members({
         description="Who can sign in to this workspace's console and what each person may do."
         actions={
           <>
-          <InfoTooltip text="Downloads the people listed below as CSV: name, email, role, sign-in method, last activity and status.">
+          <InfoTooltip text="Downloads the people listed below as CSV: name, email, role, sign-in method, 2-step, last activity and status.">
             <Button
               type="button"
               intent="export"
               disabled={visible.length === 0}
-              onClick={() => downloadMembersCsv(sortedRows ?? visible)}
+              onClick={() => downloadMembersCsv(sortedRows ?? visible, coverage.data ? twoStep : undefined)}
             >
               <Download aria-hidden="true" />
               Export
@@ -599,6 +642,7 @@ export function Members({
                 busy={busy === row.id}
                 onChange={(role) => changeRole(row, role)}
                 menu={isAdmin ? menuFor(row) : null}
+                twoStep={twoStepOf(row)}
               />
             )}
             loading={members.loading && !members.data}
@@ -607,7 +651,37 @@ export function Members({
         </div>
       )}
 
-      {pending ? (
+      {pending?.kind === "reset2fa" ? (
+        <section
+          className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 shadow-sm"
+          aria-label="Confirm resetting 2-step"
+        >
+          <strong className="text-sm">Reset {pending.row.email}'s 2-step?</strong>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Removes their authenticator app and passkeys and ends their sessions now; their next
+            sign-in asks them to set up a second factor again. You'll confirm it's you and say why
+            first, and it goes in the audit log.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={busy === pending.row.id}
+              onClick={() => {
+                const row = pending.row;
+                setPending(undefined);
+                void resetTwoStep(row);
+              }}
+            >
+              {busy === pending.row.id ? "Working…" : "Reset 2-step"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => setPending(undefined)}>
+              Cancel
+            </Button>
+          </div>
+        </section>
+      ) : pending ? (
         <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
           <ConfirmReason
             title={
@@ -917,7 +991,13 @@ function RoleCell({
   );
 }
 
-function AuthCell({ row }: { row: MemberRow }) {
+function AuthCell({
+  row,
+  twoStep,
+}: {
+  row: MemberRow;
+  twoStep?: ReturnType<typeof twoStepLabel>;
+}) {
   if (row.kind === "invited") {
     return (
       <span
@@ -936,6 +1016,14 @@ function AuthCell({ row }: { row: MemberRow }) {
         <Mail className="size-4" aria-hidden="true" />
       )}
       {row.auth === "sso" ? "SSO" : "Email code"}
+      {twoStep ? (
+        <span
+          title={twoStep.detail}
+          className={cn(twoStep.enrolled ? "text-foreground-secondary" : "text-muted-foreground")}
+        >
+          · {twoStep.label}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -1018,6 +1106,7 @@ function MemberCard({
   busy,
   onChange,
   menu,
+  twoStep,
 }: {
   row: MemberRow;
   invitation?: Invitation;
@@ -1025,6 +1114,7 @@ function MemberCard({
   busy: boolean;
   onChange: (role: string) => void;
   menu: ReactNode;
+  twoStep?: ReturnType<typeof twoStepLabel>;
 }) {
   return (
     <div className="flex flex-col gap-2 py-1">
@@ -1037,7 +1127,7 @@ function MemberCard({
       </div>
       <div className="flex flex-wrap items-center gap-3 pl-[42px]">
         <RoleCell row={row} actor={actor} busy={busy} onChange={onChange} />
-        <AuthCell row={row} />
+        <AuthCell row={row} twoStep={twoStep} />
         <span className="text-[13px] text-foreground-secondary">
           {row.last_seen_at ? relativeTime(row.last_seen_at) : "never"}
         </span>
@@ -1387,14 +1477,20 @@ function InviteSheet({
 
 /** The rows on screen as CSV, built in the browser from data already
  *  loaded; nothing new is fetched. */
-export function membersCsv(rows: readonly MemberRow[]): string {
-  const head = ["Name", "Email", "Role", "Sign-in method", "Last active", "Status"];
+export function membersCsv(
+  rows: readonly MemberRow[],
+  twoStep?: ReadonlyMap<string, { totp: boolean; passkeys: number }>,
+): string {
+  const head = ["Name", "Email", "Role", "Sign-in method", ...(twoStep ? ["2-step"] : []), "Last active", "Status"];
   const lines = rows.map((r) =>
     [
       r.display_name ?? "",
       r.email,
       r.role,
       r.kind === "invited" ? "Not signed in yet" : r.auth === "sso" ? "SSO" : "Email code",
+      ...(twoStep
+        ? [r.kind === "invited" ? "" : (twoStepLabel(twoStep.get(r.id))?.detail ?? "Unknown (suspended)")]
+        : []),
       r.last_seen_at ?? "",
       r.kind === "invited"
         ? r.expired
@@ -1410,8 +1506,11 @@ export function membersCsv(rows: readonly MemberRow[]): string {
   return [head.join(","), ...lines].join("\r\n") + "\r\n";
 }
 
-function downloadMembersCsv(rows: readonly MemberRow[]) {
-  const blob = new Blob([membersCsv(rows)], { type: "text/csv;charset=utf-8" });
+function downloadMembersCsv(
+  rows: readonly MemberRow[],
+  twoStep?: ReadonlyMap<string, { totp: boolean; passkeys: number }>,
+) {
+  const blob = new Blob([membersCsv(rows, twoStep)], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

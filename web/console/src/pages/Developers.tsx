@@ -10,7 +10,9 @@ import {
   Gauge,
   KeyRound,
   Webhook,
+  Activity,
 } from "lucide-react";
+import { p9Api, bucketByLocalDay, type ApiUsage } from "../lib/api-p9";
 import {
   api,
   type APIKey,
@@ -78,6 +80,23 @@ export function Developers({
 
   const keys = useAsync(() => api.apiKeys(), [], { onUnauthenticated });
   const limits = useAsync(() => api.apiKeyLimits(), [], { onUnauthenticated });
+  // API usage (GC9): calls per key, counted by the server per hour. The
+  // 7-day read also feeds the stat; the card can switch to 24 hours.
+  const [usageRange, setUsageRange] = useState<"24h" | "7d">("7d");
+  const usage7 = useAsync(
+    () => (isAdmin ? p9Api.apiUsage("7d").catch(() => undefined) : Promise.resolve(undefined)),
+    [isAdmin],
+    { onUnauthenticated },
+  );
+  const usage24 = useAsync(
+    () =>
+      isAdmin && usageRange === "24h"
+        ? p9Api.apiUsage("24h").catch(() => undefined)
+        : Promise.resolve(undefined),
+    [isAdmin, usageRange],
+    { onUnauthenticated },
+  );
+  const usage = usageRange === "24h" ? usage24 : usage7;
   const [hooks, setHooks] = useState<WebhooksSummary | undefined>();
 
   const [creating, setCreating] = useState(false);
@@ -139,16 +158,25 @@ export function Developers({
           label: "webhooks",
           hint: "Only owners and admins can see webhook endpoints.",
         },
-    {
-      key: "limit",
-      icon: <Gauge />,
-      tileTone: "c3",
-      ...(req ? { value: req.limit } : { valueLabel: "—", countUp: false }),
-      label: req
-        ? `requests per key per ${req.window_seconds}s`
-        : "request limit per key",
-      hint: "The most requests one key may make in each rolling window; this server keeps no count of the API calls made.",
-    },
+    usage7.data
+      ? {
+          key: "calls",
+          icon: <Activity />,
+          tileTone: "c3",
+          value: usage7.data.total,
+          label: "API calls in 7 days",
+          hint: "Calls made with API keys in the last 7 days, counted by the server as each one is answered; console use isn't counted.",
+        }
+      : {
+          key: "limit",
+          icon: <Gauge />,
+          tileTone: "c3",
+          ...(req ? { value: req.limit } : { valueLabel: "—", countUp: false }),
+          label: req
+            ? `requests per key per ${req.window_seconds}s`
+            : "request limit per key",
+          hint: "The most requests one key may make in each rolling window.",
+        },
   ];
 
   return (
@@ -158,13 +186,20 @@ export function Developers({
           title="API & developers"
           description="Keys and webhooks for your own tools. A key acts for the whole workspace, so give each one only the scopes it needs."
           actions={
-            <InfoTooltip text="Opens the form for a new key. You see its secret once; after that only dsdlp_sat_ and the next 8 characters are shown.">
+            <InfoTooltip
+              text={
+                secret
+                  ? "Store the key shown below and tick the box first; you won't see it again."
+                  : "Opens the form for a new key. You see its secret once; after that only dsdlp_sat_ and the next 8 characters are shown."
+              }
+            >
+              {/* While a new key's secret is on screen and not yet marked as
+                  stored, a second create would replace it unseen: the
+                  button waits for the tick (MOCK-AUDIT-E NEW 1). */}
               <Button
                 aria-expanded={creating}
-                onClick={() => {
-                  setCreating(!creating);
-                  setSecret(undefined);
-                }}
+                disabled={!!secret}
+                onClick={() => setCreating(!creating)}
               >
                 <KeyRound aria-hidden="true" />
                 Create key
@@ -208,6 +243,7 @@ export function Developers({
           rows={rows}
           justCreated={secret?.id}
           onMessage={setMsg}
+          clients={usage7.data}
         />
       </motion.div>
 
@@ -232,7 +268,17 @@ export function Developers({
             </section>
           )}
         </div>
-        <LimitsCard limits={limits} />
+        {isAdmin && usage7.data ? (
+          <ApiUsageCard
+            usage={usage.data}
+            loading={usage.loading && !usage.data}
+            range={usageRange}
+            onRange={setUsageRange}
+            limits={limits}
+          />
+        ) : (
+          <LimitsCard limits={limits} />
+        )}
       </motion.div>
     </motion.div>
   );
@@ -562,7 +608,13 @@ function ExpiresCell({ k }: { k: APIKey }) {
   const days = `${left} day${left === 1 ? "" : "s"}`;
   if (exp.tone === "warning") {
     return (
-      <StatusChip tone="warning" title={exp.label}>
+      // May wrap inside a phone card instead of sticking out of it
+      // (MOCK-AUDIT-E NEW 2).
+      <StatusChip
+        tone="warning"
+        title={exp.label}
+        className="h-auto min-h-6 py-1 whitespace-normal leading-tight"
+      >
         {shortDate(at)} · {days} left
       </StatusChip>
     );
@@ -583,12 +635,17 @@ function APIKeysTable({
   rows,
   justCreated,
   onMessage,
+  clients,
 }: {
   keys: AsyncState<APIKeyList>;
   rows: APIKey[];
   justCreated?: string;
   onMessage: (msg: Message | undefined) => void;
+  clients?: ApiUsage;
 }) {
+  // The client a key was last used from (GC9), from the 7-day usage read.
+  const clientOf = (id: string) =>
+    clients?.keys.find((u) => u.key_id === id)?.last_client || undefined;
   const [confirm, setConfirm] = useState<string | undefined>();
   // "Created by": the creator's id resolved through the member list, as
   // Playbooks does; a reader who can't list members sees a dash.
@@ -749,7 +806,17 @@ function APIKeysTable({
                             {isNew && !k.last_used_at ? (
                               <StatusChip tone="info">Just created</StatusChip>
                             ) : (
-                              relativeTime(k.last_used_at)
+                              <>
+                                <div>{relativeTime(k.last_used_at)}</div>
+                                {clientOf(k.id) ? (
+                                  <div
+                                    className="max-w-[220px] truncate text-xs text-muted-foreground"
+                                    title={`Last call's client (User-Agent): ${clientOf(k.id)}`}
+                                  >
+                                    {clientOf(k.id)}
+                                  </div>
+                                ) : null}
+                              </>
                             )}
                           </td>
                           <td data-label="Expires" className="px-3 py-2 align-middle min-[900px]:whitespace-nowrap">
@@ -877,5 +944,159 @@ function LimitsCard({ limits }: { limits: AsyncState<APIKeyLimits> }) {
         </p>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * API usage (GC9): key calls over 24 hours or 7 days as an area sparkline,
+ * how they were answered, the busiest key, and the request limit the old
+ * Limits card showed. Every figure is the server's own hourly count.
+ */
+function ApiUsageCard({
+  usage,
+  loading,
+  range,
+  onRange,
+  limits,
+}: {
+  usage?: ApiUsage;
+  loading: boolean;
+  range: "24h" | "7d";
+  onRange: (r: "24h" | "7d") => void;
+  limits: AsyncState<APIKeyLimits>;
+}) {
+  const req = limits.data?.requests;
+  let points: { label: string; value: number; tip: string }[] = [];
+  if (usage && range === "7d") {
+    points = bucketByLocalDay(usage.hours, 7, (h) => h.calls).map((b, i, all) => ({
+      label: i === all.length - 1 ? "Today" : b.date.toLocaleDateString([], { day: "numeric", month: "short" }),
+      value: b.value,
+      tip: `${b.date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}: ${b.value.toLocaleString()} calls`,
+    }));
+  } else if (usage) {
+    const byHour = new Map(usage.hours.map((h) => [new Date(h.hour).getTime(), h.calls]));
+    const start = new Date(usage.since).getTime();
+    points = Array.from({ length: 24 }, (_, i) => {
+      const at = start + i * 3_600_000;
+      const d = new Date(at);
+      return {
+        label: i === 23 ? "Now" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        value: byHour.get(at) ?? 0,
+        tip: `${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: ${(byHour.get(at) ?? 0).toLocaleString()} calls`,
+      };
+    });
+  }
+  const max = Math.max(1, ...points.map((p) => p.value));
+  const W = 300;
+  const H = 84;
+  const x = (i: number) => (points.length <= 1 ? 0 : (i / (points.length - 1)) * W);
+  const y = (v: number) => H - 6 - (v / max) * (H - 14);
+  const line = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ");
+  const area = points.length ? `${line} L${W},${H} L0,${H} Z` : "";
+  const busiest = usage?.keys[0];
+  // The server's window is the last 7 x 24 (or 24) hours, so the figure
+  // says so rather than naming a calendar day it may not start on.
+  const sinceLabel = usage ? (range === "7d" ? "last 7 days" : "last 24 hours") : "";
+  const ticks = range === "7d" ? [0, 3, 6] : [0, 12, 23];
+
+  return (
+    <section className="rounded-lg border border-border bg-card p-5 shadow-sm" aria-label="API usage">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">API usage</h3>
+        <div className="seg flex rounded-[9px] bg-muted p-0.5 text-[12.5px]" role="radiogroup" aria-label="Period">
+          {(["24h", "7d"] as const).map((r) => (
+            <button
+              key={r}
+              type="button"
+              role="radio"
+              aria-checked={range === r}
+              onClick={() => onRange(r)}
+              className={cn(
+                "rounded-[7px] px-2.5 py-1 font-medium",
+                range === r
+                  ? "bg-[linear-gradient(180deg,#0a7e93,#076b7c)] text-white dark:bg-[linear-gradient(180deg,#4fd8ec,#22c3dc)] dark:text-[#04141a]"
+                  : "text-foreground-secondary",
+              )}
+            >
+              {r === "24h" ? "24 h" : "7 days"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {loading || !usage ? (
+        <BlockSkeleton className="mt-3 border-0 p-0 shadow-none" rows={4} />
+      ) : (
+        <>
+          <div className="mt-2.5">
+            <span className="text-[28px] leading-[1.1] font-[650] tracking-[-0.03em] text-foreground tabular-nums">
+              {usage.total.toLocaleString()}
+            </span>{" "}
+            <span className="text-xs text-muted-foreground">calls · {sinceLabel}</span>
+          </div>
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            className="mt-2 h-[84px] w-full overflow-visible"
+            role="img"
+            aria-label={`API calls ${range === "7d" ? "per day" : "per hour"}: ${points.map((p) => p.value).join(", ")}`}
+            preserveAspectRatio="none"
+          >
+            <defs>
+              <linearGradient id="p9-usage-fill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="var(--primary)" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <line x1="0" x2={W} y1={H / 3} y2={H / 3} stroke="var(--border)" strokeDasharray="3 4" />
+            <line x1="0" x2={W} y1={(2 * H) / 3} y2={(2 * H) / 3} stroke="var(--border)" strokeDasharray="3 4" />
+            {area ? <path d={area} fill="url(#p9-usage-fill)" /> : null}
+            {line ? <path d={line} fill="none" stroke="var(--primary)" strokeWidth="2" vectorEffect="non-scaling-stroke" /> : null}
+            {points.map((p, i) => (
+              <circle key={i} cx={x(i)} cy={y(p.value)} r="6" fill="transparent">
+                <title>{p.tip}</title>
+              </circle>
+            ))}
+          </svg>
+          <div className="mt-1 flex justify-between text-[11.5px] text-muted-foreground">
+            {ticks.map((t) => (
+              <span key={t}>{points[t]?.label}</span>
+            ))}
+          </div>
+          <div className="mt-3 text-[13px]">
+            <UsageRow label="Successful" value={usage.ok.toLocaleString()} />
+            <UsageRow label="Rate-limited (429)" value={usage.rate_limited.toLocaleString()} />
+            <UsageRow label="Server errors (5xx)" value={usage.server_errors.toLocaleString()} />
+            <UsageRow label="Refused (other 4xx)" value={usage.client_errors.toLocaleString()} />
+            <UsageRow
+              label="Busiest key"
+              value={busiest ? `${busiest.name} · ${busiest.share}%` : "—"}
+            />
+            {req ? (
+              <UsageRow label="Limit" value={`${req.limit} requests per ${req.window_seconds}s, per key`} />
+            ) : null}
+          </div>
+          {usage.total === 0 ? (
+            <p className="mt-2 text-[12.5px] text-foreground-secondary">
+              No API key has made a call in this period.
+            </p>
+          ) : null}
+        </>
+      )}
+      {req?.note ? (
+        <p className="mt-1 border-t border-border pt-2 text-[12.5px] text-foreground-secondary">
+          {req.note}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function UsageRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-3 border-t border-border py-[7px]">
+      <span className="text-foreground-secondary">{label}</span>
+      <b className="min-w-0 truncate text-right font-semibold tabular-nums" title={value}>
+        {value}
+      </b>
+    </div>
   );
 }

@@ -17,6 +17,7 @@ import {
 import { absoluteTime, relativeTime } from "../lib/format";
 import { canTestConnection } from "../lib/autoTicket";
 import { useAsync } from "../lib/useAsync";
+import { p9Api, type TicketingOptions } from "../lib/api-p9";
 import { looksLikeEmail } from "../lib/signup";
 import { ConfirmButton, Notice, Switch } from "../components/ui";
 import { PlanNotice } from "../components/PlanNotice";
@@ -237,6 +238,21 @@ export function Ticketing({
     }
   };
 
+  // The per-destination switches (GC8): close the ticket there on resolve,
+  // and real names on its tickets (turning that on is the owner's alone).
+  const setOptions = async (d: TicketingDestination, opts: TicketingOptions) => {
+    setError(undefined);
+    setFlippingID(d.id);
+    try {
+      await p9Api.putTicketingOptions(d.name, opts);
+      feed.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setFlippingID(undefined);
+    }
+  };
+
   const goToForm = () => {
     const el = document.getElementById("ticketing-name");
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -326,6 +342,8 @@ export function Ticketing({
                 testing={testingName === d.name}
                 testBusy={testingName !== undefined}
                 onToggle={(next) => toggleAutoFile(d, next)}
+                isOwner={session.role === "owner"}
+                onOptions={(opts) => void setOptions(d, opts)}
                 onTest={() => void testConnection(d.name)}
                 onDelete={() => remove(d.name)}
               />
@@ -544,7 +562,8 @@ export function Ticketing({
               cannot be read back — re-enter it to rotate, or leave it blank to keep the
               current one. A record carries the incident's summary and detector counts —
               never file contents, file names or matched values — and names the user as
-              your pseudonym setting shows them.
+              your pseudonym setting shows them, unless an owner turns on the destination's
+              real-name switch.
             </p>
           </form>
           ) : (
@@ -660,6 +679,8 @@ function TicketDestinationCard({
   testing,
   testBusy,
   onToggle,
+  isOwner,
+  onOptions,
   onTest,
   onDelete,
 }: {
@@ -669,6 +690,8 @@ function TicketDestinationCard({
   testing: boolean;
   testBusy: boolean;
   onToggle: (next: boolean) => void;
+  isOwner?: boolean;
+  onOptions?: (opts: TicketingOptions) => void;
   onTest: () => void;
   onDelete: () => void;
 }) {
@@ -746,6 +769,41 @@ function TicketDestinationCard({
           <span className="font-medium">{d.auto_file_ticket ? "On" : "Off"}</span>
         )}
       </div>
+      {nativeKind && d.close_on_resolve !== undefined ? (
+        <div className="flex items-center justify-between gap-3 text-[13px]">
+          <InfoTooltip text="When on, resolving an incident here closes its ticket there and copies the resolution as a comment; when off, the ticket stays open.">
+            <span className="text-foreground-secondary">Close the ticket when resolved here</span>
+          </InfoTooltip>
+          {isAdmin && onOptions ? (
+            <Switch
+              checked={!!d.close_on_resolve}
+              disabled={flipping}
+              onChange={(next) => onOptions({ close_on_resolve: next })}
+              label={d.close_on_resolve ? "On" : "Off"}
+            />
+          ) : (
+            <span className="font-medium">{d.close_on_resolve ? "On" : "Off"}</span>
+          )}
+        </div>
+      ) : null}
+      {d.include_real_name !== undefined ? (
+        <div className="flex items-center justify-between gap-3 text-[13px]">
+          <InfoTooltip text="Off: tickets name the person as your Employee privacy setting does. On: tickets carry the real name, where people outside the security team may see it. Only an owner can turn it on.">
+            <span className="text-foreground-secondary">Include the person's real name</span>
+          </InfoTooltip>
+          {isAdmin && onOptions ? (
+            <Switch
+              checked={!!d.include_real_name}
+              disabled={flipping || (!d.include_real_name && !isOwner)}
+              title={!d.include_real_name && !isOwner ? "Only an owner can put real names on tickets." : undefined}
+              onChange={(next) => onOptions({ include_real_name: next })}
+              label={d.include_real_name ? "On" : "Off"}
+            />
+          ) : (
+            <span className="font-medium">{d.include_real_name ? "On" : "Off"}</span>
+          )}
+        </div>
+      ) : null}
       <div className="mt-auto flex flex-wrap items-center gap-2">
         {isAdmin ? (
           <>

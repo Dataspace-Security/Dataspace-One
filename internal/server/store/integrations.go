@@ -274,15 +274,20 @@ type Playbook struct {
 	Steps       json.RawMessage `json:"steps"`
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`
+	// DeviceGroupIDs narrows the playbook to incidents on devices in these
+	// groups (empty = any); SLABreached to incidents past their SLA
+	// (0221, GC8).
+	DeviceGroupIDs []uuid.UUID `json:"device_group_ids"`
+	SLABreached    bool        `json:"sla_breached"`
 }
 
 const playbookColumns = `id, tenant_id, name, enabled, triggers, coalesce(min_severity, ''), min_risk,
-	policy_ids, channels, steps, created_at, updated_at`
+	policy_ids, channels, steps, created_at, updated_at, device_group_ids, sla_breached`
 
 func scanPlaybook(row pgx.Row) (Playbook, error) {
 	var p Playbook
 	err := row.Scan(&p.ID, &p.TenantID, &p.Name, &p.Enabled, &p.Triggers, &p.MinSeverity, &p.MinRisk,
-		&p.PolicyIDs, &p.Channels, &p.Steps, &p.CreatedAt, &p.UpdatedAt)
+		&p.PolicyIDs, &p.Channels, &p.Steps, &p.CreatedAt, &p.UpdatedAt, &p.DeviceGroupIDs, &p.SLABreached)
 	return p, err
 }
 
@@ -297,6 +302,9 @@ func (db *DB) SavePlaybook(ctx context.Context, p Playbook, by *uuid.UUID) (Play
 	if p.Channels == nil {
 		p.Channels = []string{}
 	}
+	if p.DeviceGroupIDs == nil {
+		p.DeviceGroupIDs = []uuid.UUID{}
+	}
 	if len(p.Steps) == 0 {
 		p.Steps = json.RawMessage(`[]`)
 	}
@@ -305,20 +313,21 @@ func (db *DB) SavePlaybook(ctx context.Context, p Playbook, by *uuid.UUID) (Play
 		if p.ID == uuid.Nil {
 			row = tx.QueryRow(ctx, `
 				insert into playbooks (id, tenant_id, name, enabled, triggers, min_severity, min_risk,
-				                       policy_ids, channels, steps, created_by)
-				values ($1, $2, $3, $4, $5, nullif($6, ''), $7, $8, $9, $10, $11)
+				                       policy_ids, channels, steps, created_by, device_group_ids, sla_breached)
+				values ($1, $2, $3, $4, $5, nullif($6, ''), $7, $8, $9, $10, $11, $12, $13)
 				returning `+playbookColumns,
 				NewID(), p.TenantID, p.Name, p.Enabled, p.Triggers, p.MinSeverity, p.MinRisk,
-				p.PolicyIDs, p.Channels, p.Steps, by)
+				p.PolicyIDs, p.Channels, p.Steps, by, p.DeviceGroupIDs, p.SLABreached)
 		} else {
 			row = tx.QueryRow(ctx, `
 				update playbooks
 				set name = $2, enabled = $3, triggers = $4, min_severity = nullif($5, ''), min_risk = $6,
-				    policy_ids = $7, channels = $8, steps = $9, updated_at = now()
+				    policy_ids = $7, channels = $8, steps = $9, updated_at = now(),
+				    device_group_ids = $10, sla_breached = $11
 				where id = $1
 				returning `+playbookColumns,
 				p.ID, p.Name, p.Enabled, p.Triggers, p.MinSeverity, p.MinRisk,
-				p.PolicyIDs, p.Channels, p.Steps)
+				p.PolicyIDs, p.Channels, p.Steps, p.DeviceGroupIDs, p.SLABreached)
 		}
 		var err error
 		p, err = scanPlaybook(row)
