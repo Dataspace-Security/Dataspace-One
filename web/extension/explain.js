@@ -83,7 +83,13 @@
     return {
       title,
       why,
-      message: answer.message || fallbackMessage || "",
+      message:
+        translatedMessage(answer.translations, browserLanguages()) ||
+        answer.message ||
+        fallbackMessage ||
+        "",
+      // The organisation's data-handling policy, when the policy names one.
+      policyLink: noticeLink(answer.policy_link),
       instead: answer.instead || "",
       tool,
       // The tenant's published employee notice, when there is one.
@@ -120,6 +126,36 @@
       return u.href;
     }
     return "";
+  }
+
+  /**
+   * translatedMessage picks the administrator's own translation of the
+   * policy message for the first of the browser's languages that has one:
+   * an exact tag ("pt-BR"), then its base language ("pt"). Null when none
+   * fits, so the English message shows. Never machine-translated.
+   */
+  function translatedMessage(translations, languages) {
+    if (!translations || typeof translations !== "object") return null;
+    const byTag = {};
+    for (const [tag, text] of Object.entries(translations)) {
+      if (typeof text === "string" && text.trim()) byTag[tag.toLowerCase()] = text;
+    }
+    for (const raw of languages || []) {
+      if (typeof raw !== "string" || !raw) continue;
+      const tag = raw.toLowerCase();
+      if (byTag[tag]) return byTag[tag];
+      const base = tag.split("-")[0];
+      if (base === "en") return null;
+      if (byTag[base]) return byTag[base];
+    }
+    return null;
+  }
+
+  function browserLanguages() {
+    const nav = globalThis.navigator;
+    if (!nav) return [];
+    if (Array.isArray(nav.languages) && nav.languages.length) return nav.languages;
+    return nav.language ? [nav.language] : [];
   }
 
   /** validReason is what the Send button waits for. */
@@ -193,6 +229,7 @@
         <p id="m"></p>
         <p id="i" class="instead"></p>
         <a id="tool" class="tool" target="_blank" rel="noopener noreferrer"></a>
+        <a id="policy" class="notice" target="_blank" rel="noopener noreferrer">Read the data-handling policy</a>
         <div class="row" id="actions">
           <button id="ask" type="button">Ask for an exception</button>
           <button id="close" type="button">Dismiss</button>
@@ -236,6 +273,11 @@
       $("tool").href = model.tool.url;
     } else {
       $("tool").hidden = true;
+    }
+    if (model.policyLink) {
+      $("policy").href = model.policyLink;
+    } else {
+      $("policy").hidden = true;
     }
     if (model.notice) {
       $("notice").href = model.notice;
@@ -315,6 +357,7 @@
     exceptionPayload,
     noticeLink,
     renderPanel,
+    translatedMessage,
     validReason,
   };
 })();

@@ -214,6 +214,10 @@ type Explanation struct {
 	DataTypes      []string
 	Instead        string
 	ApprovedAITool string
+	// Translations and PolicyLink: the deciding policy's message in other
+	// languages and its data-handling policy link.
+	Translations map[string]string
+	PolicyLink   string
 	// Coaching is the short "why this matters" notes the message links to,
 	// in English and Hindi, already in the tenant's wording; nil when the
 	// tenant switched coaching off or no note fits. See internal/coaching.
