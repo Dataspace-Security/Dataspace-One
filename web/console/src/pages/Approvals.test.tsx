@@ -385,6 +385,34 @@ describe("Exception requests parity", () => {
     expect(line.textContent).toContain("Use the managed drive instead");
   });
 
+  it("shows a withdrawn request as withdrawn, with the requester's notes, never as denied", async () => {
+    vi.mocked(api.decidedApprovals).mockResolvedValue([
+      {
+        ...decidedRow(1),
+        status: "withdrawn",
+        decided_by_email: undefined,
+        details: [
+          { id: "d-1", body: "The auditor is Deloitte", created_at: "2026-11-20T10:00:00Z" },
+        ],
+      },
+    ]);
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const row = await screen.findByTestId("decided-row");
+    expect(row.textContent).toContain("Withdrawn");
+    expect(row.textContent).toContain("The person who asked");
+    expect(row.textContent).not.toContain("Denied");
+    fireEvent.click(row.querySelector("td")!);
+    expect((await screen.findByTestId("sheet-details")).textContent).toContain(
+      "The auditor is Deloitte",
+    );
+    const line = await screen.findByTestId("sheet-decision");
+    expect(line.textContent).toContain("Withdrawn by the person who asked");
+  });
+
   it("titles the request sheet as a sentence that reads with any message", async () => {
     vi.mocked(api.decidedApprovals).mockResolvedValue([
       { ...decidedRow(0), actor_user: "sanjay", message: "Syncing branch-ledger.xlsx to Dropbox" },
