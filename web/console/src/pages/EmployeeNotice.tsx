@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusChip } from "@/components/ui/status-chip";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { looksLikeEmail } from "../lib/signup";
+import { retentionExtrasApi } from "../lib/api-p8-retention";
 
 const MAX_TEXT = 1000;
 
@@ -71,6 +72,10 @@ export function EmployeeNoticeCard({
   onUnauthenticated: () => void;
 }) {
   const state = useAsync(() => api.notice(), [], { onUnauthenticated });
+  // gaps-p8 (GC10): every published version, newest first. The card stands
+  // without it.
+  const versions = useAsync(() => retentionExtrasApi.noticeVersions(), [state.data]);
+  const latest = versions.data?.[0];
   const canEdit = session.role === "owner" || session.role === "admin";
 
   const [published, setPublished] = useState(false);
@@ -105,6 +110,18 @@ export function EmployeeNoticeCard({
         <p className="text-[13px] text-foreground-secondary">
           The plain-language page employees open to see what DSS ONE records on
           their device.
+          {latest ? (
+            <span data-testid="notice-version">
+              {" "}
+              v{latest.version} · published{" "}
+              {new Date(latest.published_at).toLocaleDateString(undefined, {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              })}
+              .
+            </span>
+          ) : null}
         </p>
       </div>
       {n ? (
@@ -158,6 +175,12 @@ export function EmployeeNoticeCard({
     published !== n.published ||
     contact.trim() !== n.contact_email ||
     text !== n.extra_text;
+  // Saving while published with a text or contact that differs from the
+  // newest version publishes a new one (the server numbers it).
+  const publishesVersion =
+    published &&
+    (!latest || latest.contact_email !== contact.trim() || latest.extra_text !== text) &&
+    (versions.data !== undefined);
   const contactProblem =
     // The same check Ticketing's contact field uses: a dot in the domain.
     contact.trim() && !looksLikeEmail(contact)
@@ -260,14 +283,56 @@ export function EmployeeNoticeCard({
 
         {canEdit ? (
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              onClick={save}
-              disabled={saving || !dirty || contactProblem !== undefined}
+            <InfoTooltip
+              text={
+                publishesVersion
+                  ? "Publishes this text as a new numbered version; the public notice shows it at once and earlier versions stay in the history."
+                  : "Saves these settings; the notice's version changes only when published text or contact changes."
+              }
             >
-              {saving ? "Saving…" : "Save"}
-            </Button>
+              <Button
+                size="sm"
+                onClick={save}
+                disabled={saving || !dirty || contactProblem !== undefined}
+              >
+                {saving
+                  ? "Saving…"
+                  : publishesVersion && dirty
+                    ? `Publish v${(latest?.version ?? 0) + 1}`
+                    : "Save"}
+              </Button>
+            </InfoTooltip>
           </div>
+        ) : null}
+        {versions.data && versions.data.length > 0 ? (
+          <details className="rounded-[10px] border border-border text-[13px]">
+            <summary className="cursor-pointer px-3 py-2 font-medium text-foreground">
+              Version history ({versions.data.length})
+            </summary>
+            <ul aria-label="Notice versions" className="m-0 list-none border-t border-border p-0">
+              {versions.data.map((v) => (
+                <li key={v.version} className="flex flex-wrap gap-x-3 border-b border-border px-3 py-2 last:border-b-0">
+                  <b className="font-medium tabular-nums text-foreground">v{v.version}</b>
+                  <span className="text-foreground-secondary tabular-nums">
+                    {new Date(v.published_at).toLocaleString(undefined, {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                  {v.published_by_email ? (
+                    <span className="text-foreground-secondary">by {v.published_by_email}</span>
+                  ) : null}
+                  <span className="basis-full truncate text-[12.5px] text-foreground-secondary" title={v.extra_text}>
+                    {v.extra_text ? `“${v.extra_text}”` : "Standard text only"}
+                    {v.contact_email ? ` · contact ${v.contact_email}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
         ) : null}
         {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
       </div>

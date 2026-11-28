@@ -1,17 +1,41 @@
 import { describe, expect, it } from "vitest";
 import {
+  badPerson,
   erasureKeptSummary,
+  LEGAL_HOLD_BANNER,
   LEGAL_HOLD_ERASURE,
   LEGAL_HOLD_ERASURE_KEPT,
+  legalHoldBanner,
+  legalHoldScopeSummary,
+  parsePeople,
 } from "./legalHold";
 
 // The server (store.EraseSubjectDataBy) erases nothing while a legal hold is
 // in force and erases as usual on a new request after release; the copy
 // has to say exactly that, and nothing about a partial erasure.
+describe("legal hold scope", () => {
+  const base = { held_at: "2026-11-03T10:00:00Z", reason: "r" };
+  it("summarises what a hold covers", () => {
+    expect(legalHoldScopeSummary(base)).toBe("Whole workspace");
+    expect(
+      legalHoldScopeSummary({ ...base, scope: "scoped", people: ["a@x.in", "b@x.in"], device_ids: ["d1"] }),
+    ).toBe("2 people and 1 device");
+    expect(legalHoldBanner(base)).toBe(LEGAL_HOLD_BANNER);
+    expect(legalHoldBanner({ ...base, scope: "scoped", people: ["a@x.in"] })).toMatch(
+      /^A legal hold is on for 1 person: /,
+    );
+  });
+  it("parses and checks typed addresses", () => {
+    expect(parsePeople(" A@x.in, b@x.in\nA@x.in ; ")).toEqual(["a@x.in", "b@x.in"]);
+    expect(badPerson(["a@x.in", "nope"])).toBe("nope");
+    expect(badPerson(["a@x.in"])).toBeUndefined();
+  });
+});
+
 describe("legal hold erasure copy", () => {
   it("says erasure keeps everything during a hold and erases on a new request after release", () => {
     expect(LEGAL_HOLD_ERASURE).toBe(
-      "Erasure requests during a hold erase nothing: everything of the person's is kept and the request is recorded. Once the hold is released, request erasure again to erase it.",
+      "Erasure requests for anyone a hold covers erase nothing: everything of the person's is kept and the request is recorded. Once the hold is released, request erasure again to erase it.",
     );
     expect(LEGAL_HOLD_ERASURE).not.toMatch(/linked to|other data/);
     expect(LEGAL_HOLD_ERASURE_KEPT).toMatch(/^Nothing was erased: a legal hold/);

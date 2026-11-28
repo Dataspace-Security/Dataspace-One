@@ -1,6 +1,8 @@
-import { useState } from "react";
-import { Crown, Gavel, Pause, UserX } from "lucide-react";
-import { api, type LegalHold } from "../lib/api";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { Crown, Gavel, Pause, UserX, Users } from "lucide-react";
+import { api, type Device, type LegalHold } from "../lib/api";
+import { retentionExtrasApi, type LegalHoldScopeKind } from "../lib/api-p8-retention";
 import {
   LEGAL_HOLD_CONFIRM_HINT,
   LEGAL_HOLD_COVERS,
@@ -20,7 +22,12 @@ import {
   LEGAL_HOLD_RELEASE_TITLE,
   LEGAL_HOLD_RELEASED,
   LEGAL_HOLD_STATUS_HINT,
+  LEGAL_HOLD_SCOPE,
+  LEGAL_HOLD_SCOPE_HINT,
+  badPerson,
+  legalHoldScopeSummary,
   legalHoldStatus,
+  parsePeople,
 } from "../lib/legalHold";
 import type { AsyncState } from "../lib/useAsync";
 import { Notice } from "./ui";
@@ -74,19 +81,58 @@ export function RetentionLegalHoldCard({
   const [error, setError] = useState<string | undefined>();
   const [done, setDone] = useState<string | undefined>();
 
+  // gaps-p8 (GC10): what the hold covers. Devices are read once, when the
+  // owner opens the scoped choice or a scoped hold names some.
+  const [scope, setScope] = useState<LegalHoldScopeKind>("workspace");
+  const [peopleText, setPeopleText] = useState("");
+  const [deviceIds, setDeviceIds] = useState<string[]>([]);
+  const [deviceFilter, setDeviceFilter] = useState("");
+  const [devices, setDevices] = useState<Device[] | undefined>();
+
   const current = hold.data;
   const trimmed = reason.trim();
+  const people = parsePeople(peopleText);
+  const personProblem = scope === "scoped" ? badPerson(people) : undefined;
+  const scopeEmpty = scope === "scoped" && people.length + deviceIds.length === 0;
+
+  const needDevices =
+    (placing && scope === "scoped") ||
+    (current?.scope === "scoped" && (current.device_ids?.length ?? 0) > 0);
+  useEffect(() => {
+    if (!needDevices || devices !== undefined) return;
+    let live = true;
+    api
+      .devices()
+      .then((d) => live && setDevices(d))
+      .catch(() => live && setDevices([]));
+    return () => {
+      live = false;
+    };
+  }, [needDevices, devices]);
+  const hostname = (id: string) =>
+    devices?.find((d) => d.ID === id)?.Hostname ?? id.slice(0, 8);
 
   const place = async () => {
     setTouched(true);
-    if (!trimmed) return;
+    if (!trimmed || personProblem || scopeEmpty) return;
     setBusy(true);
     setError(undefined);
     setDone(undefined);
     try {
-      await api.setLegalHold(trimmed);
+      if (scope === "scoped") {
+        await retentionExtrasApi.setLegalHold(trimmed, {
+          scope: "scoped",
+          people,
+          device_ids: deviceIds,
+        });
+      } else {
+        await api.setLegalHold(trimmed);
+      }
       setPlacing(false);
       setReason("");
+      setScope("workspace");
+      setPeopleText("");
+      setDeviceIds([]);
       setTouched(false);
       setDone(LEGAL_HOLD_PLACED);
       hold.reload();
@@ -156,6 +202,14 @@ export function RetentionLegalHoldCard({
               {current ? "Deletion is paused" : "No hold is active"}
             </b>
             <span className="block text-[12.5px] text-foreground-secondary">
+              {current ? (
+                <span data-testid="legal-hold-scope" className="block">
+                  Covers:{" "}
+                  <strong className="font-medium text-foreground">
+                    {legalHoldScopeSummary(current)}
+                  </strong>
+                </span>
+              ) : null}
               {current?.reason ? (
                 <>
                   Reason: <strong className="font-medium text-foreground">{current.reason}</strong>
@@ -215,6 +269,25 @@ export function RetentionLegalHoldCard({
         </div>
       )}
 
+      {current?.scope === "scoped" ? (
+        <div className="mb-3 flex flex-wrap gap-1.5 text-[12.5px]" aria-label="Held people and devices">
+          {(current.people ?? []).map((p) => (
+            <span key={p} className="rounded-md border border-border bg-muted px-2 py-0.5 text-foreground">
+              {p}
+            </span>
+          ))}
+          {(current.device_ids ?? []).map((id) => (
+            <Link
+              key={id}
+              to={`/devices/${id}`}
+              className="rounded-md border border-border bg-muted px-2 py-0.5 font-mono text-link underline-offset-4 hover:underline"
+            >
+              {hostname(id)}
+            </Link>
+          ))}
+        </div>
+      ) : null}
+
       {done ? (
         <div className="mb-3">
           <Notice tone="success">{done}</Notice>
@@ -236,6 +309,10 @@ export function RetentionLegalHoldCard({
           <span>{LEGAL_HOLD_ERASURE}</span>
         </li>
         <li className="flex items-start gap-2">
+          <Users aria-hidden="true" className="mt-0.5 size-[15px] shrink-0" />
+          <span>{LEGAL_HOLD_SCOPE}</span>
+        </li>
+        <li className="flex items-start gap-2">
           <Crown aria-hidden="true" className="mt-0.5 size-[15px] shrink-0" />
           <span>
             Only an owner can place or release a hold, and both are written to
@@ -251,6 +328,9 @@ export function RetentionLegalHoldCard({
           setPlacing(open);
           if (!open) {
             setReason("");
+            setScope("workspace");
+            setPeopleText("");
+            setDeviceIds([]);
             setTouched(false);
           }
         }}
@@ -285,6 +365,107 @@ export function RetentionLegalHoldCard({
                 </div>
               ) : null}
             </div>
+            <fieldset className="mt-3 flex flex-col gap-1.5">
+              <legend className="mb-1 text-sm font-medium text-foreground">
+                What the hold covers
+              </legend>
+              <Hint text={LEGAL_HOLD_SCOPE_HINT}>
+                <div role="radiogroup" aria-label="What the hold covers" className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      ["workspace", "Whole workspace"],
+                      ["scoped", "Only named people and devices"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <label
+                      key={value}
+                      className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-[13px] ${
+                        scope === value
+                          ? "border-primary bg-primary/10 text-foreground"
+                          : "border-border text-foreground-secondary"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="legal-hold-scope"
+                        value={value}
+                        checked={scope === value}
+                        onChange={() => setScope(value)}
+                        className="accent-[var(--primary)]"
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </Hint>
+              {scope === "scoped" ? (
+                <div className="mt-2 flex flex-col gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="legal-hold-people">People (email addresses)</Label>
+                    <Textarea
+                      id="legal-hold-people"
+                      value={peopleText}
+                      placeholder="name@company.com, one per line or separated by commas"
+                      aria-invalid={personProblem ? true : undefined}
+                      onChange={(e) => setPeopleText(e.target.value)}
+                    />
+                    {personProblem ? (
+                      <div role="alert" className="text-[12.5px] text-tone-danger-fg">
+                        &ldquo;{personProblem}&rdquo; is not an email address.
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="legal-hold-device-filter">
+                      Devices{deviceIds.length ? ` (${deviceIds.length} chosen)` : ""}
+                    </Label>
+                    <input
+                      id="legal-hold-device-filter"
+                      value={deviceFilter}
+                      onChange={(e) => setDeviceFilter(e.target.value)}
+                      placeholder="Filter by device name"
+                      className="h-8 rounded-md border border-border bg-card px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    <div className="max-h-40 overflow-y-auto rounded-md border border-border">
+                      {devices === undefined ? (
+                        <div className="px-3 py-2 text-[12.5px] text-foreground-secondary">Loading devices…</div>
+                      ) : devices.length === 0 ? (
+                        <div className="px-3 py-2 text-[12.5px] text-foreground-secondary">No devices to choose from.</div>
+                      ) : (
+                        devices
+                          .filter((d) =>
+                            d.Hostname.toLowerCase().includes(deviceFilter.trim().toLowerCase()),
+                          )
+                          .slice(0, 200)
+                          .map((d) => (
+                            <label
+                              key={d.ID}
+                              className="flex cursor-pointer items-center gap-2 border-b border-border px-3 py-1.5 text-[13px] last:border-b-0"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={deviceIds.includes(d.ID)}
+                                onChange={(e) =>
+                                  setDeviceIds((ids) =>
+                                    e.target.checked ? [...ids, d.ID] : ids.filter((x) => x !== d.ID),
+                                  )
+                                }
+                              />
+                              <span className="font-mono">{d.Hostname}</span>
+                              <span className="text-foreground-secondary">{d.OS}</span>
+                            </label>
+                          ))
+                      )}
+                    </div>
+                  </div>
+                  {touched && scopeEmpty ? (
+                    <div role="alert" className="text-[12.5px] text-tone-danger-fg">
+                      Name at least one person or device.
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </fieldset>
             {error ? (
               <div className="mt-3">
                 <Notice>{error}</Notice>
@@ -300,7 +481,7 @@ export function RetentionLegalHoldCard({
                 Cancel
               </Button>
               <Hint text={LEGAL_HOLD_CONFIRM_HINT}>
-                <Button type="submit" disabled={busy || !trimmed}>
+                <Button type="submit" disabled={busy || !trimmed || !!personProblem || scopeEmpty}>
                   {busy ? "Placing…" : "Place hold"}
                 </Button>
               </Hint>
