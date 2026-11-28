@@ -30,11 +30,13 @@ func sampleIncidentForNotification() (store.Tenant, store.Incident, []store.Even
 	events := []store.Event{
 		{
 			ID: uuid.New(), Label: "RESTRICTED",
-			Matches: []byte(`[{"detector":"aadhaar","count":412,"confidence":0.95}]`),
+			// The form ingest stores (ingest.encodeMatches): an object keyed
+			// by detector, not the agent's array.
+			Matches: []byte(`{"aadhaar":{"count":412,"confidence":0.95}}`),
 		},
 		{
 			ID: uuid.New(), Label: "RESTRICTED",
-			Matches: []byte(`[{"detector":"aadhaar","count":8,"confidence":0.9},{"detector":"pan","count":3,"confidence":0.88}]`),
+			Matches: []byte(`{"aadhaar":{"count":8,"confidence":0.9},"pan":{"count":3,"confidence":0.88}}`),
 		},
 	}
 	audit := []store.AuditEntry{
@@ -47,7 +49,7 @@ func sampleIncidentForNotification() (store.Tenant, store.Incident, []store.Even
 func TestDraftBreachNotificationIncludesTheFactsAlreadyKnown(t *testing.T) {
 	tenant, incident, events, audit := sampleIncidentForNotification()
 	var buf bytes.Buffer
-	if err := DraftBreachNotification(&buf, tenant, incident, events, audit, time.Now()); err != nil {
+	if err := DraftBreachNotification(&buf, tenant, incident, "ACME-BLR-002", events, audit, time.Now()); err != nil {
 		t.Fatalf("draft: %v", err)
 	}
 	out := buf.String()
@@ -58,8 +60,9 @@ func TestDraftBreachNotificationIncludesTheFactsAlreadyKnown(t *testing.T) {
 		"high", "92", "resolved", "true_positive",
 		"priya@alpha.example", "usb",
 		"analyst@alpha.example",
-		"aadhaar", "420", // 412 + 8
-		"pan", "3",
+		"ACME-BLR-002",
+		"420 match(es) across 2 event(s)", // aadhaar: 412 + 8
+		"3 match(es) across 1 event(s)",   // pan: one event only
 		"RESTRICTED",
 		"incident.assign", "incident.status",
 	} {
@@ -75,7 +78,7 @@ func TestDraftBreachNotificationIncludesTheFactsAlreadyKnown(t *testing.T) {
 func TestDraftBreachNotificationLeavesRegulatoryFactsForAHuman(t *testing.T) {
 	tenant, incident, events, audit := sampleIncidentForNotification()
 	var buf bytes.Buffer
-	if err := DraftBreachNotification(&buf, tenant, incident, events, audit, time.Now()); err != nil {
+	if err := DraftBreachNotification(&buf, tenant, incident, "ACME-BLR-002", events, audit, time.Now()); err != nil {
 		t.Fatalf("draft: %v", err)
 	}
 	out := buf.String()
@@ -107,7 +110,7 @@ func TestDraftBreachNotificationHandlesAnIncidentWithNoHistory(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := DraftBreachNotification(&buf, tenant, incident, nil, nil, time.Now()); err != nil {
+	if err := DraftBreachNotification(&buf, tenant, incident, "", nil, nil, time.Now()); err != nil {
 		t.Fatalf("draft: %v", err)
 	}
 	out := buf.String()
@@ -123,5 +126,35 @@ func TestDraftBreachNotificationHandlesAnIncidentWithNoHistory(t *testing.T) {
 	}
 	if !strings.Contains(out, "No audit entries recorded") {
 		t.Error("an incident with no audit history should say so, not print an empty section")
+	}
+}
+
+// TestDraftBreachNotificationReadsTheStoredMatchForm: the live finding was a
+// draft saying "No detector matches recorded" for an incident with Aadhaar
+// x412 on every event, because the reader expected the agent's array and
+// ingest stores an object keyed by detector. Both must read.
+func TestDraftBreachNotificationReadsTheStoredMatchForm(t *testing.T) {
+	for name, raw := range map[string]string{
+		"stored object": `{"aadhaar":{"count":412,"confidence":0.98}}`,
+		"legacy array":  `[{"detector":"aadhaar","count":412,"confidence":0.98}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			tenant, incident, _, audit := sampleIncidentForNotification()
+			events := []store.Event{{ID: uuid.New(), Matches: []byte(raw)}}
+			var buf bytes.Buffer
+			if err := DraftBreachNotification(&buf, tenant, incident, "", events, audit, time.Now()); err != nil {
+				t.Fatalf("draft: %v", err)
+			}
+			out := buf.String()
+			if strings.Contains(out, "No detector matches") {
+				t.Fatalf("draft dropped the detections:\n%s", out)
+			}
+			if !strings.Contains(out, "412 match(es) across 1 event(s)") {
+				t.Errorf("draft does not count aadhaar x412:\n%s", out)
+			}
+			if !strings.Contains(out, "hostname not known") {
+				t.Errorf("a device with no known hostname should say so:\n%s", out)
+			}
+		})
 	}
 }

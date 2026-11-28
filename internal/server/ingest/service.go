@@ -756,6 +756,13 @@ func severityFor(verdict, label string) string {
 	}
 }
 
+// EncodeMatches is encodeMatches for callers outside ingest that must write
+// or read events.matches in exactly the stored form -- tests seeding events
+// through the store, so a reader expecting another form fails there.
+func EncodeMatches(in []protocol.MatchSummary) (json.RawMessage, error) {
+	return encodeMatches(in)
+}
+
 // encodeMatches flattens detector summaries into an object keyed by detector,
 // which is what every dashboard query wants and what an array of objects makes
 // awkward.
