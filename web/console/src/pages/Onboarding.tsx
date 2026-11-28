@@ -335,7 +335,7 @@ export function Onboarding({
                 <dt>Enforcement</dt>
                 <dd>
                   {stepDetail(state.data, "enforcement_mode")}{" "}
-                  <Link to="/rollout">Rollout</Link>
+                  <Link to="/rollout" className="whitespace-nowrap">Rollout</Link>
                 </dd>
               </div>
               <div>
@@ -598,7 +598,6 @@ function InstallStep({
       {done ? (
         <Notice tone="success">
           <div className="onboarding-row">
-            <span className="onboarding-dot" aria-hidden="true" />
             <span className="onboarding-grow">
               <strong>{stepDetail(state, "install_agent")}</strong> That
               counts every device that has ever checked in; Overview&rsquo;s
@@ -863,7 +862,6 @@ function ProtectStep({
       ) : published || done ? (
         <Notice tone="success">
           <div className="onboarding-row">
-            <span className="onboarding-dot" aria-hidden="true" />
             <span className="onboarding-grow">
               {published && !isPendingPublish(published)
                 ? `Switched on and published as v${published.version}. Devices pick it up within a minute.`
@@ -994,7 +992,6 @@ function TeamStep({ state }: { state: OnboardingState | undefined }) {
       {done ? (
         <Notice tone="success">
           <div className="onboarding-row">
-            <span className="onboarding-dot" aria-hidden="true" />
             <span className="onboarding-grow">
               <strong>{stepDetail(state, "invite_team")}</strong>
             </span>

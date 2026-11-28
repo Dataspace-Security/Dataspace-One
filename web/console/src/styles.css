@@ -4205,10 +4205,11 @@ tr[aria-selected="true"] td {
   flex-shrink: 0;
   color: var(--text-muted);
 }
+/* One fact per line, so a fact's links stay on its own line (WV2). */
 .ck-facts {
   margin: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px 16px;
   font-size: 12px;
   color: var(--text-muted);
@@ -4544,16 +4545,38 @@ tr[aria-selected="true"] td {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* Phone: the mockup's tighter row (14 px padding, 28 px disc, 12 px gap),
+   so the text column keeps its width (WV4). The checklist card itself
+   stays unpadded: its rows run edge to edge (the phone .card padding is
+   for ordinary cards). */
+@media (max-width: 639.98px) {
+  .card.ck {
+    padding: 0;
+  }
+  .ck-i {
+    padding: 14px;
+  }
+  .ck-step {
+    gap: 12px;
+  }
+  .ck-body {
+    padding-left: 0;
+  }
+}
 @media (max-width: 479.98px) {
+  /* The Done chip or the action sits under the step's text, not under the
+     disc, and before the open step's panel (WV3). */
   .ck-i {
     grid-template-areas:
       "step"
-      "body"
-      "action";
+      "action"
+      "body";
     grid-template-columns: minmax(0, 1fr);
   }
   .ck-right {
     justify-self: start;
+    margin-top: 8px;
+    padding-left: 40px;
   }
   .ck-progress {
     min-width: 0;
