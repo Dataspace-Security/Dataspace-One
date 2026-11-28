@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/policy"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
@@ -336,6 +337,38 @@ func TestADirectoryGroupScopesAPolicyAndExpandsAtPublish(t *testing.T) {
 	groups := decode(t, rec.Body)["groups"].([]any)
 	if len(groups) != 1 || groups[0].(map[string]any)["members"] != float64(1) {
 		t.Errorf("directory groups = %v", groups)
+	}
+	// H4: no device has reported anita as its user yet, so the editor is
+	// told the rule cannot be enforced for her...
+	if groups[0].(map[string]any)["unmatched"] != float64(1) {
+		t.Errorf("unmatched before any device = %v, want 1", groups[0])
+	}
+	// ...a device reporting someone else changes nothing...
+	dev, err := f.env.DB.EnrollDevice(ctx, store.Device{TenantID: f.tenantA.ID, MachineID: "DIR-1", Hostname: "fin-1", OS: "windows"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		user      string
+		unmatched float64
+	}{
+		{`ALPHA\ravi`, 1},
+		{"anita@other.example", 1},
+		// ...and one reporting her Windows sign-in, DOMAIN\name, matches.
+		{`ALPHA\Anita`, 0},
+		{"anita", 0},
+	} {
+		if err := f.env.DB.UpsertDeviceFacts(ctx, f.tenantA.ID, dev.ID, store.DeviceFactsIn{PrimaryUser: c.user}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		rec = f.do(t, http.MethodGet, "/api/v1/directory-groups", "token-a-auditor")
+		got := decode(t, rec.Body)["groups"].([]any)[0].(map[string]any)["unmatched"]
+		if got != c.unmatched {
+			t.Errorf("device user %q: unmatched = %v, want %v", c.user, got, c.unmatched)
+		}
+		if want := c.unmatched == 0; policy.IdentityMatches("anita@alpha.example", c.user) != want {
+			t.Errorf("the SQL and policy.IdentityMatches disagree on %q", c.user)
+		}
 	}
 	rec = f.do(t, http.MethodGet, "/api/v1/directory-groups", "token-b")
 	if groups := decode(t, rec.Body)["groups"].([]any); len(groups) != 0 {
