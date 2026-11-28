@@ -175,7 +175,7 @@ func (s *Service) DocumentFor(ctx context.Context, tenantID, deviceID uuid.UUID,
 	for _, g := range doc.Grants {
 		pg := protocol.ExceptionGrant{
 			ID: "exception:" + g.ID.String(), PolicyID: g.PolicyID.String(), PolicyName: g.PolicyName,
-			Expires: g.ExpiresAt,
+			Expires: g.ExpiresAt, Once: g.Once,
 		}
 		if g.ApprovalID != nil {
 			pg.ApprovalID = g.ApprovalID.String()

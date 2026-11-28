@@ -319,6 +319,13 @@ func New(opt Options) (*Agent, error) {
 			DefaultUser:     user,
 			DeviceID:        opt.Identity.DeviceID,
 			OCR:             ocr,
+			// "Approve once": the first decision a single-use grant waives
+			// spends it.
+			GrantUsed: func(id string) {
+				if grants != nil && grants.ConsumeOnce(id) {
+					opt.Log.Info("single-use exception spent", "grant_id", id)
+				}
+			},
 		}),
 		client:     api,
 		collectors: enabled,
