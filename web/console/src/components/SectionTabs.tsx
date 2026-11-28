@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { LayoutGroup } from "motion/react";
 import { ArrowLeft, Lock } from "lucide-react";
 import {
   groupsFor,
@@ -15,6 +16,7 @@ import { integrationsApi } from "../lib/integrations";
 import { useAsync } from "../lib/useAsync";
 import { onNavCountsChanged, onSettingsCountsChanged } from "../lib/navCounts";
 import { DATA_TYPES_PATH, readDataTypeTabCounts } from "../lib/dataTypeCounts";
+import { TabInk } from "../lib/motion";
 
 /** A tab of a settings page the design draws as one page with tabs. */
 interface SettingsTab {
@@ -276,7 +278,12 @@ function TabRow({
   /** A count beside a tab, keyed by the tab's `to`. */
   counts?: Readonly<Record<string, number>>;
 }) {
+  // The page row's active tab carries the 3 px ink, which glides to the
+  // next tab on navigation (DESIGN-SYSTEM §5, CHARTS-AND-MOTION §4: the
+  // shared layoutId, scoped to this row). Sub-rows mark the active tab
+  // with a border instead.
   return (
+    <LayoutGroup id={sub ? "section-tabs-sub" : "section-tabs"}>
     <ul
       className={
         sub ? "section-tab-row section-tab-row-sub" : "section-tab-row"
@@ -318,10 +325,12 @@ function TabRow({
               {counts?.[it.to] !== undefined ? (
                 <span className="section-tab-count">{counts[it.to]}</span>
               ) : null}
+              {here && !sub ? <TabInk className="bottom-0 rounded-[2px]" /> : null}
             </Link>
           </li>
         );
       })}
     </ul>
+    </LayoutGroup>
   );
 }
