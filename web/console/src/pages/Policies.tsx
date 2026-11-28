@@ -382,7 +382,9 @@ function PolicyStatusBadge({
       tone={statusToneOf(b.tone)}
       title={b.title}
       tabIndex={b.title ? 0 : undefined}
-      className={b.title ? "cursor-help" : undefined}
+      // Wraps rather than widen the Status column: "Changed since v12" on
+      // two lines keeps the table inside its card at 1440 (Protect L3).
+      className={cn("max-w-[104px] whitespace-normal text-left leading-tight", b.title && "cursor-help")}
     >
       {b.label}
     </StatusChip>
@@ -1762,7 +1764,7 @@ export function Policies({
                 const line = [scope, desc].filter(Boolean).join(" · ");
                 return line ? (
                   <div
-                    className="mt-0.5 max-w-[172px] truncate text-[12.5px] text-muted-foreground min-[1440px]:max-w-[212px] min-[1600px]:max-w-[300px]"
+                    className="mt-0.5 max-w-[144px] truncate text-[12.5px] text-muted-foreground min-[1600px]:max-w-[200px] min-[1800px]:max-w-[300px]"
                     title={line}
                     data-slot="policy-description"
                   >
@@ -1881,7 +1883,7 @@ export function Policies({
             <span className="flex items-center justify-end gap-2">
               <span
                 aria-hidden="true"
-                className="hidden h-[5px] w-11 overflow-hidden rounded-full bg-muted min-[1440px]:block"
+                className="hidden h-[5px] w-11 overflow-hidden rounded-full bg-muted min-[1800px]:block"
               >
                 <span
                   className="block h-full rounded-full bg-primary"
@@ -1915,7 +1917,7 @@ export function Policies({
           return (
             <div className="leading-tight">
               <div
-                className="max-w-[100px] truncate text-[13px] text-foreground"
+                className="max-w-[88px] truncate text-[13px] text-foreground"
                 title={
                   sm?.last_changed_at
                     ? `${sm.last_changed_by || "Unknown"} · ${absoluteTime(sm.last_changed_at)}`
@@ -1924,7 +1926,7 @@ export function Policies({
               >
                 {who}
               </div>
-              <div className="flex items-center gap-1 whitespace-nowrap text-[12px] text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-x-1 text-[12px] text-muted-foreground">
                 {sm?.last_changed_at ? relativeTime(sm.last_changed_at) : null}
                 <PolicyVersion
                   policy={p}
@@ -1955,7 +1957,7 @@ export function Policies({
           // policy is in the publish lifecycle, and the stage (the select
           // for someone who may publish) with its evidence in the title.
           return (
-            <div className="flex flex-col items-start gap-1 whitespace-nowrap">
+            <div className="flex flex-col items-start gap-1">
               <PolicyStatusBadge
                 status={pending.data?.policies[p.ID]}
                 enabled={p.Enabled}
