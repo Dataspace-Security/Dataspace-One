@@ -59,6 +59,7 @@ import { cn } from "@/lib/utils";
 import { ToneTile } from "../components/SettingsTile";
 import {
   agentSecurityDetailApi,
+  auditP8Api,
   certStatHint,
   daysUntil,
   type AgentSecurityDetail,
@@ -1117,19 +1118,19 @@ export const RECENT_ACTIONS = [
   "identity.settings",
   "signin.recovery_code_rotated",
   "mfa.reset",
+  // gaps-p8 (GC5): the rotation schedule and the update mode.
+  "agent.security_policy",
 ] as const;
 
 function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void }) {
+  // One request for every action (the server takes several), not one per
+  // action: the card refreshes every minute and shares the per-person rate
+  // limit with the rest of the console.
   const recent = useAsync(
     () =>
-      Promise.all(
-        RECENT_ACTIONS.map((a) => api.auditLog({ action: a, limit: 4 })),
-      ).then((results) =>
-        results
-          .flatMap((r) => r.entries)
-          .sort((x, y) => y.occurred_at.localeCompare(x.occurred_at))
-          .slice(0, 6),
-      ),
+      auditP8Api
+        .list({ actions: [...RECENT_ACTIONS] }, { limit: 6 })
+        .then((r) => r.entries),
     [],
     { refreshMs: 60_000, onUnauthenticated },
   );

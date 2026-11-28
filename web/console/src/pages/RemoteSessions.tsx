@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   CalendarDays,
   Clock,
@@ -25,15 +25,17 @@ import {
   endedBy,
   isCapabilityOff,
   remoteApi,
+  liveLength,
   sessionLength,
   sessionStatus,
+  whenWords,
   stateLine,
   type RemoteConsent,
   type RemoteSession,
   type SessionStatusKey,
 } from "../lib/remote";
 import { osDisplay } from "../lib/agentInstall";
-import { absoluteTime, relativeTime } from "../lib/format";
+import { absoluteTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { itOpsApi } from "../lib/itOps";
 import { PageHeader } from "../components/PageHeader";
@@ -144,6 +146,13 @@ export function RemoteSessions({
 }) {
   const [params] = useSearchParams();
   const device = params.get("device") ?? undefined;
+  // An older link to one session (?session=, as notifications used to
+  // send) opens that session's own page, as the mock's rows do.
+  const navigate = useNavigate();
+  const sessionParam = params.get("session");
+  useEffect(() => {
+    if (sessionParam) navigate(`/remote/${encodeURIComponent(sessionParam)}`, { replace: true });
+  }, [sessionParam, navigate]);
   const list = useAsync(
     () =>
       remoteApi.list(device).catch((err: unknown) => {
@@ -245,6 +254,7 @@ export function RemoteSessions({
     setStatusF([]);
     setConsentF([]);
     setStarterF([]);
+    setHours(0);
   };
 
   /* The header band, every number from the same list() payload. */
@@ -408,7 +418,7 @@ export function RemoteSessions({
                       className="inline-block size-2 shrink-0 rounded-full bg-tone-danger-dot motion-safe:animate-pulse"
                     />
                   ) : null}
-                  {relativeTime(s.requested_at)}
+                  {whenWords(s.requested_at)}
                 </Link>
               </div>
             </div>
@@ -477,7 +487,10 @@ export function RemoteSessions({
           return (
             <div className="flex flex-col gap-0.5">
               <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                <StatusChip tone={st.tone}>{st.label}</StatusChip>
+                <StatusChip tone={st.tone}>
+                  {st.label}
+                  {s.state === "active" && liveLength(s) ? ` ${liveLength(s)}` : ""}
+                </StatusChip>
                 {length ? (
                   <span className="text-[12.5px] tabular-nums text-foreground-secondary">
                     {length}
@@ -737,6 +750,7 @@ export function RemoteSessions({
             }}
             facets={facets}
             onReset={reset}
+            resetActive={hours !== 0}
             toolbarEnd={
               <WindowChip
                 label="When"
@@ -769,14 +783,17 @@ export function RemoteSessions({
                           {CONSENT_LABEL[r.consent]}
                         </StatusChip>
                       ) : (
-                        <StatusChip tone={st.tone}>{st.label}</StatusChip>
+                        <StatusChip tone={st.tone}>
+                          {st.label}
+                          {r.state === "active" && liveLength(r) ? ` ${liveLength(r)}` : ""}
+                        </StatusChip>
                       )}
                     </span>
                   </div>
                   <div className="text-[13px] text-foreground-secondary">
                     {r.local_user || "No one signed in"} ·{" "}
                     {r.technician_name || r.technician_email} ·{" "}
-                    {relativeTime(r.requested_at)}
+                    {whenWords(r.requested_at)}
                   </div>
                   <div className="text-[12.5px] text-foreground-secondary">
                     {CONSENT_LABEL[r.consent]} ·{" "}
@@ -852,7 +869,7 @@ function ViewLogButton({
   const button = (
     <Button
       size="sm"
-      intent="neutral"
+      intent="configure"
       variant="secondary"
       aria-label="View log"
       onClick={onClick}

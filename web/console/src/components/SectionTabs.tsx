@@ -49,6 +49,9 @@ export const SETTINGS_TAB_SETS: readonly (readonly SettingsTab[])[] = [
 
 const pathOf = (to: string) => to.split("?")[0]!;
 
+/** Settings pages whose design has no strip or back link above the header. */
+const NO_STRIP_PATHS: ReadonlySet<string> = new Set(["/settings/retention", "/settings/security"]);
+
 /**
  * The tab counts, from the lists the tabs open: accounts and open
  * invitations (the Members page's own two reads), and playbooks. Read once
@@ -144,6 +147,11 @@ export function SectionTabs({
   // Notifications is a page of its own in the design (the bell's page, with
   // its own category tabs); the Settings strip stays on its siblings.
   if (path === "/notifications") return null;
+  // Data retention and Security controls are drawn with neither the back
+  // link nor a tab strip above their header (retention.html,
+  // security-controls.html); the breadcrumb's Settings crumb is the way
+  // back, and Retention carries the employee notice on the page itself.
+  if (NO_STRIP_PATHS.has(path)) return null;
   const mine = groupsFor(role).find((s) => s.id === section.id);
   if (!mine) return null;
 

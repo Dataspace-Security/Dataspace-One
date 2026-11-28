@@ -129,6 +129,14 @@ export function crumbTrailFor(
   );
 }
 
+/** The last crumb of a record page until the record's name is known
+ *  (loading, or not found): the kind of record, so the trail never reads
+ *  "Remote sessions › Remote sessions". */
+function detailPlaceholder(pathname: string, fallback: string): string {
+  if (/^\/remote\//.test(pathname)) return "Session";
+  return fallback;
+}
+
 /** The record pages whose last crumb names the record: one device
  *  (/devices/:id, not the static /devices/add), one incident and one
  *  remote session (its device). */
@@ -317,7 +325,7 @@ function baseCrumbs(pathname: string, tenantName?: string): Crumb[] {
       CHILD_TITLES[pathname] ??
       (exact !== pageTitleName(item.to) ? exact : undefined);
     if (ownName) out.push(...head, { label: ownName });
-    else if (isDetailPath(pathname)) out.push(...head, { label: itemName(item) });
+    else if (isDetailPath(pathname)) out.push(...head, { label: detailPlaceholder(pathname, itemName(item)) });
     else out.push(...head);
   }
   return out;
