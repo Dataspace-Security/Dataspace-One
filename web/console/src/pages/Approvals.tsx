@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import {
   CalendarDays,
   CheckCheck,
-  CirclePlus,
   Download,
   Hourglass,
   MoreHorizontal,
@@ -11,6 +10,7 @@ import {
   Timer,
   TimerOff,
   UserRoundSearch,
+  X,
 } from "lucide-react";
 import { api, type ApprovalRequest, type SessionInfo } from "../lib/api";
 import {
@@ -45,6 +45,7 @@ import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand } from "../components/StatBand";
+import { Facet } from "../components/Facet";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -56,10 +57,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   Sheet,
+  SheetClose,
   SheetContent,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { IconTile } from "@/components/ui/icon-tile";
+import { policyEditorLink } from "../lib/inbox";
 import { cn } from "@/lib/utils";
 import { toCsv } from "../lib/csv";
 
@@ -568,7 +572,7 @@ export function Approvals({
           {
             key: "expired",
             icon: <TimerOff size={16} />,
-            tileTone: "indigo",
+            tileTone: "neutral",
             valueLabel: "—",
             label: "auto-expired this week",
             hint: "Requests don't expire on their own yet; each one waits until someone decides it.",
@@ -638,65 +642,31 @@ export function Approvals({
             }}
           />
         </div>
-        <label
-          className={cn(
-            "inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-input bg-card px-2.5 text-[13px] font-medium text-foreground [&>select]:max-w-[130px] [&>select]:cursor-pointer [&>select]:border-0 [&>select]:bg-transparent [&>select]:text-[12.5px] [&>select]:font-normal [&>select]:text-foreground-secondary",
-            policy &&
-              "border-solid border-primary bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]",
-          )}
-        >
-          <CirclePlus size={14} aria-hidden="true" className="text-muted-foreground" />
-          <span>Policy</span>
-          <select
-            aria-label="Filter by policy"
-            value={policy}
-            onChange={(e) => {
-              setPolicy(e.target.value);
-            }}
-          >
-            <option value="">All</option>
-            {[
-              ...new Set(
-                [
-                  ...pendingRows,
-                  ...decidedInRange,
-                ]
-                  .map((r) => r.policy_name)
-                  .filter(Boolean),
-              ),
-            ].map((p) => (
-              <option key={p} value={p!}>
-                {p}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label
-          className={cn(
-            "inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-input bg-card px-2.5 text-[13px] font-medium text-foreground [&>select]:max-w-[130px] [&>select]:cursor-pointer [&>select]:border-0 [&>select]:bg-transparent [&>select]:text-[12.5px] [&>select]:font-normal [&>select]:text-foreground-secondary",
-            channel &&
-              "border-solid border-primary bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))]",
-          )}
-        >
-          <CirclePlus size={14} aria-hidden="true" className="text-muted-foreground" />
-          <span>Channel</span>
-          <select
-            aria-label="Filter by channel"
-            value={channel}
-            onChange={(e) => {
-              setChannel(e.target.value);
-            }}
-          >
-            <option value="">All</option>
-            {[...new Set([...pendingRows, ...decidedInRange].map((r) => r.channel))].map(
-              (c) => (
-                <option key={c} value={c}>
-                  {channelLabel(c)}
-                </option>
-              ),
-            )}
-          </select>
-        </label>
+        <Facet
+          label="Policy"
+          ariaLabel="Filter by policy"
+          anyLabel="All"
+          value={policy}
+          onChange={setPolicy}
+          options={[
+            ...new Set(
+              [...pendingRows, ...decidedInRange]
+                .map((r) => r.policy_name)
+                .filter((p): p is string => !!p),
+            ),
+          ].map((p) => ({ value: p, label: p }))}
+        />
+        <Facet
+          label="Channel"
+          ariaLabel="Filter by channel"
+          anyLabel="All"
+          value={channel}
+          shown={channel ? channelLabel(channel) : undefined}
+          onChange={setChannel}
+          options={[
+            ...new Set([...pendingRows, ...decidedInRange].map((r) => r.channel)),
+          ].map((c) => ({ value: c, label: channelLabel(c) }))}
+        />
         <label
           className="ml-auto inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[7px] border border-border px-2 text-xs font-medium text-foreground-secondary [&>select]:cursor-pointer [&>select]:border-0 [&>select]:bg-transparent [&>select]:text-xs [&>select]:font-medium [&>select]:text-foreground-secondary"
           title="The window the decided history, the counts and the export cover."
@@ -892,7 +862,7 @@ function PendingCard({
       ) : (
         <>
           <div className="overflow-x-auto">
-            <table className="table-cards rq-table">
+            <table className="table-cards rq-table" data-cards="lines">
               <thead>
                 <tr>
                   <th scope="col">Person</th>
@@ -982,11 +952,11 @@ function ApprovalRow({
           onOpen();
       }}
     >
-      <td data-label="Person" className="align-top">
+      <td data-label="Person" data-card="meta" className="align-top">
         <PersonCell request={request} />
       </td>
-      <td data-label="Request" data-wide className="align-top">
-        <div className="rq-request">
+      <td data-label="Request" data-wide data-card="title" className="align-top">
+        <div className="rq-request max-[899.98px]:font-normal">
           <strong className="text-[14px] font-semibold text-foreground">
             {full ? request.message : shortText(request.message, 72)}
           </strong>
@@ -1006,7 +976,7 @@ function ApprovalRow({
           <ExceptionDetail request={request} full={full} />
         </div>
       </td>
-      <td data-label="Asked" className="align-top">
+      <td data-label="Asked" data-card="meta" className="align-top">
         {/* Request expiry is not built yet, so the column is the ask-time,
             labelled as what it is. */}
         <span
@@ -1017,7 +987,7 @@ function ApprovalRow({
         </span>
       </td>
       {canDecide ? (
-        <td data-label="Decision" data-wide className="w-[240px] align-top">
+        <td data-label="Decision" data-wide data-card="full" className="w-[240px] align-top">
           <div className="approval-actions rq-actions">
             {exception ? (
               <>
@@ -1062,31 +1032,34 @@ function ApprovalRow({
               onClick={(e) => e.stopPropagation()}
               onChange={(e) => onNoteChange(e.target.value)}
             />
-            <button
-              className={cn(buttonVariants({ size: "sm" }), "w-full")}
-              data-decision="approve"
-              title={approveTitle(request, duration, narrow)}
-              onClick={(e) => {
-                e.stopPropagation();
-                onDecide(request.id, true);
-              }}
-            >
-              Approve
-            </button>
-            <button
-              className={cn(
-                buttonVariants({ intent: "danger", size: "sm" }),
-                "w-full",
-              )}
-              data-decision="deny"
-              title="Keeps the action blocked; the person sees your note."
-              onClick={(e) => {
-                e.stopPropagation();
-                onDecide(request.id, false);
-              }}
-            >
-              Deny
-            </button>
+            <div className="flex w-full gap-2">
+              <button
+                className={cn(
+                  buttonVariants({ variant: "outline", intent: "danger", size: "sm" }),
+                  "flex-1",
+                )}
+                data-decision="deny"
+                title="Keeps the action blocked; the person sees your note."
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDecide(request.id, false);
+                }}
+              >
+                <X aria-hidden="true" />
+                Deny
+              </button>
+              <button
+                className={cn(buttonVariants({ size: "sm" }), "flex-1")}
+                data-decision="approve"
+                title={approveTitle(request, duration, narrow)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDecide(request.id, true);
+                }}
+              >
+                Approve
+              </button>
+            </div>
           </div>
         </td>
       ) : null}
@@ -1178,7 +1151,7 @@ function DecidedCard({
       ) : (
         <>
           <div className="overflow-x-auto">
-            <table className="table-cards rq-table min-[900px]:[&_th]:!h-[42px] min-[900px]:[&_th]:!px-3 min-[900px]:[&_th]:!py-0 min-[900px]:[&_th]:!font-medium min-[900px]:[&_th]:!text-muted-foreground min-[900px]:[&_th_button]:!font-medium">
+            <table data-cards="lines" className="table-cards rq-table min-[900px]:[&_th]:!h-[42px] min-[900px]:[&_th]:!px-3 min-[900px]:[&_th]:!py-0 min-[900px]:[&_th]:!font-medium min-[900px]:[&_th]:!text-muted-foreground min-[900px]:[&_th_button]:!font-medium">
               <thead>
                 <tr>
                   <th
@@ -1239,6 +1212,7 @@ function DecidedCard({
                   >
                     <td
                       data-label="Decided"
+                      data-card="meta"
                       className="muted whitespace-nowrap"
                       title={
                         request.decided_at
@@ -1250,10 +1224,10 @@ function DecidedCard({
                         ? relativeTime(request.decided_at)
                         : "—"}
                     </td>
-                    <td data-label="Person">
+                    <td data-label="Person" data-card="meta">
                       <PersonCell request={request} showKind={false} />
                     </td>
-                    <td data-label="Request" data-wide title={request.message}>
+                    <td data-label="Request" data-wide data-card="title" title={request.message}>
                       <span
                         className="mr-1 inline-flex align-[-2px]"
                         data-channel={request.channel}
@@ -1270,8 +1244,8 @@ function DecidedCard({
                         : shortText(request.message, 60)}
                       <ExceptionDetail request={request} full={full} />
                     </td>
-                    <td data-label="Kind">{kindLabel(request)}</td>
-                    <td data-label="Outcome">
+                    <td data-label="Kind" data-card="meta">{kindLabel(request)}</td>
+                    <td data-label="Outcome" data-card="badge">
                       <StatusChip
                         tone={request.status === "approved" ? "success" : "danger"}
                       >
@@ -1284,11 +1258,12 @@ function DecidedCard({
                           : ""}
                       </StatusChip>
                     </td>
-                    <td data-label="By" className="text-foreground">
+                    <td data-label="By" data-card="meta" className="text-foreground">
                       {request.decided_by_email || "—"}
                     </td>
                     <td
                       data-label="Time to decide"
+                      data-card="meta"
                       className="muted tabular-nums"
                     >
                       {request.decided_at
@@ -1299,7 +1274,7 @@ function DecidedCard({
                           ).toFixed(1)} h`
                         : "—"}
                     </td>
-                    <td data-label="Note" title={request.note}>
+                    <td data-label="Note" data-card="hide" title={request.note}>
                       {request.note ? shortText(request.note, 48) : "—"}
                     </td>
                   </tr>
@@ -1406,8 +1381,11 @@ function RequestSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
+        showCloseButton={false}
         className={cn(
-          "rq-sheet gap-0 bg-card",
+          // The body scrolls between a fixed head and a decision bar pinned
+          // to the bottom (RV2); full width on a phone (RV3).
+          "rq-sheet gap-0 overflow-hidden bg-card p-0 max-sm:!w-full max-sm:!max-w-none",
           // The mockup's inset panel: 8 px off the window's edges, half the
           // window up to 760 px, 14 px radius.
           "sm:!top-2 sm:!right-2 sm:!bottom-2 sm:!h-auto sm:!w-[min(760px,calc(50vw-8px))] sm:!max-w-none sm:rounded-[14px] sm:border",
@@ -1422,12 +1400,12 @@ function RequestSheet({
       >
         {request ? (
           <>
-            <SheetHeader>
+            <SheetHeader className="shrink-0 border-b border-border px-5 pt-[18px] pb-4 max-sm:px-3.5 max-sm:pt-3.5 max-sm:pb-3">
               <div className="rq-sheet-head !flex-row items-start !gap-3.5">
-                <span className="rq-sheet-tile shrink-0" aria-hidden="true">
-                  <UserRoundSearch size={16} />
-                </span>
-                <div className="flex min-w-0 flex-col gap-1">
+                <IconTile tone="orange" className="shrink-0">
+                  <UserRoundSearch aria-hidden="true" />
+                </IconTile>
+                <div className="flex min-w-0 grow flex-col gap-1">
                 <div className="rq-sheet-idline">
                   {request.id.slice(0, 8)} · asked{" "}
                   {relativeTime(request.requested_at)}
@@ -1452,10 +1430,23 @@ function RequestSheet({
                   )}
                 </div>
                 </div>
+                <SheetClose asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    className="shrink-0"
+                    aria-label="Close"
+                    title="Close"
+                  >
+                    <X aria-hidden="true" />
+                  </Button>
+                </SheetClose>
               </div>
             </SheetHeader>
 
-            <div className="rq-sheet-section">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 [scrollbar-width:thin] max-sm:px-3.5">
+            <div className="rq-sheet-section !border-t-0">
               <h4>Their reason</h4>
               {request.reason ? (
                 <>
@@ -1486,7 +1477,14 @@ function RequestSheet({
                   <dt>Policy</dt>
                   <dd>
                     {request.policy_name ? (
-                      <Link to="/policies" className="linklike">
+                      <Link
+                        to={
+                          request.policy_id
+                            ? policyEditorLink(request.policy_id)
+                            : "/policies"
+                        }
+                        className="linklike"
+                      >
                         {request.policy_name}
                       </Link>
                     ) : (
@@ -1496,8 +1494,8 @@ function RequestSheet({
                 </div>
                 <div>
                   <dt>Device</dt>
-                  <dd className="mono">
-                    {request.device_id.slice(0, 8)}
+                  <dd>
+                    <SheetDevice deviceId={request.device_id} />
                   </dd>
                 </div>
               </dl>
@@ -1572,7 +1570,9 @@ function RequestSheet({
               ) : null}
             </div>
 
-            <div className="rq-sheet-foot">
+            </div>
+
+            <div className="rq-sheet-foot shrink-0 px-5 pb-3.5 max-sm:px-3.5">
               {pending ? (
                 <>
                   <label htmlFor="rq-sheet-note">
@@ -1591,12 +1591,12 @@ function RequestSheet({
                       type="button"
                       className={buttonVariants({
                         variant: "outline",
-                        size: "sm",
                         intent: "danger",
                       })}
                       title="Keeps the action blocked; the person sees your note."
                       onClick={() => onDecide(false)}
                     >
+                      <X aria-hidden="true" />
                       Deny
                     </button>
                     <span className="muted rq-recorded">
@@ -1608,7 +1608,7 @@ function RequestSheet({
                         plain "Approve". */}
                     <button
                       type="button"
-                      className={buttonVariants({ variant: "default", size: "sm" })}
+                      className={buttonVariants({ variant: "default" })}
                       data-decision="approve"
                       title={approveTitle(request, duration, grant.narrow ?? true)}
                       onClick={() =>
@@ -1653,13 +1653,30 @@ function ExceptionDetail({
   full?: boolean;
 }) {
   if (!isException(request)) return null;
-  const parts = [
-    request.policy_name ? `Policy: ${request.policy_name}` : "",
-    request.duration ? `For ${durationWords(request.duration)}` : "",
-  ].filter(Boolean);
+  const forWhat = request.duration ? `For ${durationWords(request.duration)}` : "";
   return (
     <div className="tile-note" data-testid="exception-detail">
-      {parts.length ? <div>{parts.join(" · ")}</div> : null}
+      {request.policy_name || forWhat ? (
+        <div>
+          {request.policy_name ? (
+            <>
+              Policy:{" "}
+              {request.policy_id ? (
+                <Link
+                  to={policyEditorLink(request.policy_id)}
+                  className="text-link hover:underline"
+                >
+                  {request.policy_name}
+                </Link>
+              ) : (
+                request.policy_name
+              )}
+            </>
+          ) : null}
+          {request.policy_name && forWhat ? " · " : ""}
+          {forWhat}
+        </div>
+      ) : null}
       {request.reason ? (
         <div title={request.reason}>
           Reason: {full ? request.reason : shortText(request.reason, 120)}
@@ -1712,7 +1729,7 @@ function ActiveExceptions({
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="table-cards rq-table">
+          <table className="table-cards rq-table" data-cards="lines">
             <thead>
               <tr>
                 <th scope="col">Policy</th>
@@ -1725,16 +1742,16 @@ function ActiveExceptions({
             <tbody>
               {(grants ?? []).map((g) => (
                 <tr key={g.id}>
-                  <td data-label="Policy">{g.policy_name || "—"}</td>
-                  <td data-label="Who and where">{grantScope(g)}</td>
-                  <td data-label="Ends" title={absoluteTime(g.expires_at)}>
+                  <td data-label="Policy" data-card="title">{g.policy_name || "—"}</td>
+                  <td data-label="Who and where" data-card="meta">{grantScope(g)}</td>
+                  <td data-label="Ends" data-card="meta" title={absoluteTime(g.expires_at)}>
                     {timeLeft(g.expires_at)}
                   </td>
-                  <td data-label="Granted by" className="muted">
+                  <td data-label="Granted by" data-card="meta" className="muted">
                     {g.created_by_email || "—"}
                   </td>
                   {canRevoke ? (
-                    <td>
+                    <td data-card="full">
                       <ConfirmButton
                         label="Revoke"
                         armedLabel="Confirm revoke"
@@ -1787,5 +1804,28 @@ function PersonCell({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** The sheet's Device line: the machine's name as a link to its page, once
+ *  the device record is read; its short id until then or if it can't be. */
+function SheetDevice({ deviceId }: { deviceId: string }) {
+  const device = useAsync(
+    () =>
+      api
+        .getDevice(deviceId)
+        .then((r) => r.device)
+        .catch(() => null),
+    [deviceId],
+  );
+  const name = device.data?.Hostname;
+  return (
+    <Link
+      to={`/devices/${encodeURIComponent(deviceId)}`}
+      className={cn("linklike", !name && "mono")}
+      title={deviceId}
+    >
+      {name || deviceId.slice(0, 8)}
+    </Link>
   );
 }
