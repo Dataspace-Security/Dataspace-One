@@ -69,6 +69,7 @@ func (a *Agent) fileApproval(ctx context.Context, filing browser.ApprovalFiling)
 
 		Destination: filing.Destination,
 		EventID:     filing.EventID,
+		Operation:   filing.Operation,
 	})
 	if err != nil {
 		a.log.Warn("could not file an approval request", "err", err)

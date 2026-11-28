@@ -55,6 +55,10 @@ type ApprovalRequest struct {
 	// stopped (Event.EventID), so the approver sees the file, detections and
 	// risk that event carries. Empty when nothing was recorded.
 	EventID string `json:"event_id,omitempty"`
+	// Operation is the stopped operation (collector.Op*: upload, paste_out,
+	// ...), so a single-use grant approved for an upload is not spent by a
+	// paste on the same channel. Empty from an older agent: any operation.
+	Operation string `json:"operation,omitempty"`
 }
 
 // Request kinds.

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -99,6 +100,9 @@ func (s *Server) handleCreateApproval(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// operationShape is an operation as collector.Op* spells it.
+var operationShape = regexp.MustCompile(`^[a-z_]{1,40}$`)
+
 // exceptionRequestOf checks an exception request and shapes it for the
 // store, or says what is wrong with it. The agent checks the same bounds
 // before filing; they are checked again here because an agent is a program
@@ -130,6 +134,12 @@ func exceptionRequestOf(req protocol.ApprovalRequest) (store.ExceptionRequest, s
 	// value costs nothing but the context.
 	if id := strings.TrimSpace(req.EventID); len(id) <= 64 && !strings.ContainsAny(id, " \t\r\n") {
 		in.EventID = id
+	}
+	// The operation, as collector.Op* spells it; anything else is dropped,
+	// which leaves the grant for any operation on the channel, as an older
+	// agent's request does.
+	if op := strings.TrimSpace(req.Operation); operationShape.MatchString(op) {
+		in.Operation = op
 	}
 	if req.PolicyID != "" {
 		id, err := uuid.Parse(req.PolicyID)

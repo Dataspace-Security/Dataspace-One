@@ -126,6 +126,10 @@ func TestAskingForAnExceptionFilesItWithReasonAndDuration(t *testing.T) {
 		if f.Destination != "mail.personal.example" {
 			t.Errorf("destination = %q, want the host the upload was going to", f.Destination)
 		}
+		// L-4: the operation too, so an approve-once is not spent by a paste.
+		if f.Operation != "upload" {
+			t.Errorf("operation = %q, want upload", f.Operation)
+		}
 		if !strings.Contains(f.Message, "customers.csv to mail.personal.example") ||
 			!strings.Contains(f.Message, "No customer data to personal webmail") {
 			t.Errorf("message = %q, want what and which policy", f.Message)

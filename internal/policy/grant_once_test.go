@@ -101,3 +101,29 @@ func TestATimeBoxIsPreferredOverASingleUse(t *testing.T) {
 		t.Errorf("WithoutGrants = %+v", got)
 	}
 }
+
+// L-4 (final review 2): a paste and an upload share browser_upload, so a
+// grant narrowed only to the channel let a paste spend the "approve once"
+// asked for an upload. A grant narrowed to an operation waives only that.
+func TestAGrantNarrowedToAnOperationCoversOnlyThat(t *testing.T) {
+	in := usbInput()
+	p := aadhaarToUSB()
+	p.Match.All[0] = Condition{Channel: []Channel{BrowserUpload}}
+	g := grantFor(in)
+	g.Once, g.Channels, g.Operations = true, []string{string(BrowserUpload)}, []string{"upload"}
+
+	in.Channel, in.Operation = BrowserUpload, "paste_out"
+	if d := Evaluate(bundle(p).WithGrants([]Grant{g}), in); d.Verdict != Block || len(d.GrantsUsed) != 0 {
+		t.Errorf("paste: %+v, want block and no grant used", d)
+	}
+	in.Operation = "upload"
+	if d := Evaluate(bundle(p).WithGrants([]Grant{g}), in); d.Verdict != Log || len(d.GrantsUsed) != 1 {
+		t.Errorf("upload: %+v, want the grant to waive it", d)
+	}
+	// A grant from an older agent's request names no operation: any.
+	g.Operations = nil
+	in.Operation = "paste_out"
+	if d := Evaluate(bundle(p).WithGrants([]Grant{g}), in); len(d.GrantsUsed) != 1 {
+		t.Errorf("no operation named: %+v, want the grant to waive a paste too", d)
+	}
+}

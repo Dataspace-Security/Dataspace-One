@@ -229,8 +229,8 @@ func (s *Store) Grants(now time.Time) []policy.Grant {
 		for _, g := range s.doc.Grants {
 			pg := policy.Grant{
 				ID: g.ID, PolicyID: g.PolicyID, Users: g.Users, Domains: g.Domains,
-				Channels: g.Channels,
-				Devices:  []string{s.opt.DeviceID}, Expires: g.Expires, Once: g.Once,
+				Channels: g.Channels, Operations: g.Operations,
+				Devices: []string{s.opt.DeviceID}, Expires: g.Expires, Once: g.Once,
 			}
 			if _, spent := s.used[onceKey(g.ID)]; g.Once && spent {
 				continue

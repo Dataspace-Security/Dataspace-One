@@ -40,8 +40,12 @@ type Grant struct {
 	// "ai_prompt"). Empty means any channel. A single-use grant carries the
 	// channel of the request it was approved for, so a paste on the same
 	// page cannot use up the "approve once" a person asked for a prompt.
-	Channels []string  `json:"channels,omitempty"`
-	Expires  time.Time `json:"expires"`
+	Channels []string `json:"channels,omitempty"`
+	// Operations narrows the grant to these operations (Input.Operation,
+	// e.g. upload); empty means any. A single-use grant carries the one its
+	// request was filed for, so a paste does not spend an upload's grant.
+	Operations []string  `json:"operations,omitempty"`
+	Expires    time.Time `json:"expires"`
 	// Once marks a single-use grant. The evaluator treats it like any other
 	// and lists it in Decision.GrantsUsed when it loosened a decision; the
 	// agent claims it for that one decision and stops offering it once the
@@ -69,6 +73,9 @@ func (g Grant) appliesTo(in Input, corporate []string) bool {
 		return false
 	}
 	if len(g.Channels) > 0 && !containsFold(g.Channels, string(in.Channel)) {
+		return false
+	}
+	if len(g.Operations) > 0 && !containsFold(g.Operations, in.Operation) {
 		return false
 	}
 	if len(g.Domains) > 0 {

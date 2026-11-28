@@ -189,6 +189,9 @@ func (s *Service) DocumentFor(ctx context.Context, tenantID, deviceID uuid.UUID,
 		if g.Channel != "" {
 			pg.Channels = []string{g.Channel}
 		}
+		if g.Operation != "" {
+			pg.Operations = []string{g.Operation}
+		}
 		out.Grants = append(out.Grants, pg)
 	}
 	for _, g := range doc.RevokedCodes {
