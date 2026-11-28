@@ -9,45 +9,79 @@ import type { OnboardingState, OnboardingStep, SessionInfo } from "./api";
  * step switches on is lib/home.ts's PROTECT_PACKS. Nothing here renders, so the tests call it directly.
  */
 
-/** The four steps the page walks, in order. The server reports two more
- *  (enforcement_mode, siem_or_ticketing) that are optional and shown as
- *  facts rather than steps. */
+/** The welcome page's six rows (welcome.md §4.2), in the server's order
+ *  (gaps-p3, GA2). The server also reports first_event, shown under "Add
+ *  your first device", and enforcement_mode, which the "When you're ready"
+ *  timeline covers; neither is a row. */
 export type StepID =
-  "install_agent" | "publish_bundle" | "first_event" | "invite_team";
+  | "verify_domain"
+  | "invite_team"
+  | "install_agent"
+  | "publish_bundle"
+  | "siem_or_ticketing"
+  | "alerts_routed";
 
 export interface StepCopy {
   id: StepID;
   n: number;
   title: string;
   sub: string;
+  /** Shown with an "Optional" chip; never holds "complete" back. */
+  optional?: boolean;
+  /** Rough minutes left for an undone row, for "About N minutes left". */
+  minutes: number;
 }
 
 export const STEPS: readonly StepCopy[] = [
   {
-    id: "install_agent",
+    id: "verify_domain",
     n: 1,
-    title: "Add devices",
-    sub: "Run the installer on your own laptop and see it check in.",
-  },
-  {
-    id: "publish_bundle",
-    n: 2,
-    title: "Choose what to protect",
-    sub: "Switch on a protection pack in Simulate. Nothing is blocked.",
-  },
-  {
-    id: "first_event",
-    n: 3,
-    title: "Send a test event",
-    sub: "Save a file of made-up data on that laptop and see it arrive.",
+    title: "Verify your email domain",
+    sub: "Publish one DNS TXT record to prove your company owns its email domain. People with addresses there then count as corporate, and the sign-in page knows where they sign in.",
+    minutes: 3,
   },
   {
     id: "invite_team",
+    n: 2,
+    title: "Invite your team",
+    sub: "Add the people who work incidents and policies. Analysts triage, auditors read, admins change policy.",
+    minutes: 2,
+  },
+  {
+    id: "install_agent",
+    n: 3,
+    title: "Add your first device",
+    sub: "Install the agent on one computer. It starts in Monitor mode: it reports what it finds and blocks nothing. First events usually arrive within a few minutes.",
+    minutes: 5,
+  },
+  {
+    id: "publish_bundle",
     n: 4,
-    title: "Invite a colleague",
-    sub: "Analysts work incidents, auditors read reports.",
+    title: "Turn on a starter policy",
+    sub: "Pick what matters most to you. Starter policies only log matches; you can change them to Warn or Block later in Policies.",
+    minutes: 2,
+  },
+  {
+    id: "siem_or_ticketing",
+    n: 5,
+    title: "Connect your SIEM",
+    sub: "Send events and incidents to Splunk, Microsoft Sentinel or syslog. Skip this if you don't use one.",
+    optional: true,
+    minutes: 2,
+  },
+  {
+    id: "alerts_routed",
+    n: 6,
+    title: "Choose who gets alerts",
+    sub: "Decide who hears about high-risk incidents, by email, Slack or Teams. Until you do, alerts reach each member only by their own email and this console.",
+    minutes: 1,
   },
 ];
+
+/** About how many minutes the undone rows take, from the fixed estimates. */
+export function minutesLeft(state: OnboardingState | undefined): number {
+  return STEPS.filter((s) => !stepDone(state, s.id)).reduce((n, s) => n + s.minutes, 0);
+}
 
 /** Where the people and their roles are listed (Settings › Members). */
 export const TEAM_PATH = "/members";
@@ -105,21 +139,15 @@ export function nextStep(state: OnboardingState | undefined): StepID {
 }
 
 /**
- * Whether a step may be opened from the stepper.
- *
- * A step is reachable when it is done, when the step before it is done, or
- * when it is first. Later steps stay dimmed until the earlier ones have
- * happened, as on the design board -- but the sidebar is never taken away,
- * so Events and Settings are always a click away regardless.
+ * Whether a step may be opened from the checklist. Never: the six rows are
+ * independent (a domain can be verified before or after a device is added),
+ * and the welcome page draws no locked state.
  */
 export function isLocked(
-  state: OnboardingState | undefined,
-  id: StepID,
+  _state: OnboardingState | undefined,
+  _id: StepID,
 ): boolean {
-  const index = STEPS.findIndex((s) => s.id === id);
-  if (index <= 0) return false;
-  if (stepDone(state, id)) return false;
-  return !stepDone(state, STEPS[index - 1]!.id);
+  return false;
 }
 
 export const POLL_FAST_MS = 5_000;
@@ -139,11 +167,13 @@ export function pollIntervalMs(
   tokenMinted: boolean,
 ): number {
   if (!state || state.complete) return POLL_SLOW_MS;
+  if (current === "install_agent" && stepDone(state, current) && !stepDone(state, "first_event"))
+    return POLL_FAST_MS;
   if (stepDone(state, current)) return POLL_SLOW_MS;
   if (current === "install_agent") {
-    return tokenMinted ? POLL_FAST_MS : POLL_SLOW_MS;
+    // Waiting on the first heartbeat after a token, then on the first event.
+    return tokenMinted || stepDone(state, "install_agent") ? POLL_FAST_MS : POLL_SLOW_MS;
   }
-  if (current === "first_event") return POLL_FAST_MS;
   return POLL_SLOW_MS;
 }
 
