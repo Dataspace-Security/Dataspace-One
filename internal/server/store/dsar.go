@@ -400,7 +400,7 @@ type ErasureWithheld struct {
 }
 
 // erasureWithheldScopedNote is erasureWithheldNote for a scoped hold.
-const erasureWithheldScopedNote = "A legal hold naming this person, or a device their records came from, " +
+const erasureWithheldScopedNote = "A legal hold naming this person, or a person or device one of their records relates to, " +
 	"was in force, so nothing was erased. Every row this request would have erased or blanked was kept " +
 	"as it is, and is counted here. Request erasure again once the hold is released to erase it."
 
@@ -457,10 +457,11 @@ func (db *DB) EraseSubjectDataBy(ctx context.Context, tenantID uuid.UUID, identi
 		// of a hold" about a hold that was released before the rows were
 		// read.
 		var (
-			since   time.Time
-			scope   string
-			people  []string
-			devices []uuid.UUID
+			since    time.Time
+			scope    string
+			people   []string
+			devices  []uuid.UUID
+			withheld ErasureWithheld
 		)
 		err := tx.QueryRow(ctx, `
 			select held_at, scope, people, device_ids from legal_holds where tenant_id = $1 for share`,
@@ -470,11 +471,17 @@ func (db *DB) EraseSubjectDataBy(ctx context.Context, tenantID uuid.UUID, identi
 			return fmt.Errorf("read legal hold: %w", err)
 		}
 		// A scoped hold (0214) keeps everything of the person when it names
-		// them, or when any record of theirs came from a device it names:
-		// erasing the name on a held device's records would alter held
-		// records, so the whole request is withheld, as under a workspace
-		// hold. A person the hold does not reach is erased as usual.
+		// them, or when ANY record this erasure would touch relates to a
+		// person or device the hold names: an event, archived event or
+		// incident from a held device, an exception request or grant filed
+		// there, a tamper report, clean-up task or remote session on it, a
+		// note on a held person's or held device's incident, an incident
+		// handled by a held person, and so on (each step's reach). Erasing
+		// the name on any one of those would alter a held record, so the
+		// whole request is withheld, as under a workspace hold. A person the
+		// hold does not reach is erased as usual.
 		note := erasureWithheldNote
+		steps := subjectErasureSteps(identifier, &counts, &withheld)
 		if held && scope == LegalHoldScoped {
 			note = erasureWithheldScopedNote
 			named := false
@@ -485,6 +492,9 @@ func (db *DB) EraseSubjectDataBy(ctx context.Context, tenantID uuid.UUID, identi
 				}
 			}
 			if !named && len(devices) > 0 {
+				// Events and incidents from a held device, matched without
+				// regard to case: a differently-cased copy of the address is
+				// still this person's record.
 				if err := tx.QueryRow(ctx, `
 					select exists (select 1 from events e
 					               where (lower(e.actor_user) = lower($1) or lower(e.unverified_mailbox) = lower($1))
@@ -498,14 +508,23 @@ func (db *DB) EraseSubjectDataBy(ctx context.Context, tenantID uuid.UUID, identi
 					return fmt.Errorf("read scoped legal hold: %w", err)
 				}
 			}
+			// Then every record the erasure would change, step by step.
+			for _, step := range steps {
+				if named {
+					break
+				}
+				if err := tx.QueryRow(ctx, step.reachSQL(), step.reachArgs(devices, people)...).Scan(&named); err != nil {
+					return fmt.Errorf("read scoped legal hold over %s: %w", step.table, err)
+				}
+			}
 			held = named
 		}
 
-		withheld := ErasureWithheld{Reason: ErasureWithheldLegalHold, HoldSince: since, Note: note}
+		withheld.Reason, withheld.HoldSince, withheld.Note = ErasureWithheldLegalHold, since, note
 		if held {
 			withheld.HoldScope = scope
 		}
-		for _, step := range subjectErasureSteps(identifier, &counts, &withheld) {
+		for _, step := range steps {
 			if held {
 				// +=: two steps can share one counter (events.actor_user and
 				// events.unverified_mailbox both count as kept events).
@@ -555,6 +574,34 @@ type subjectErasureStep struct {
 	setArgs  []any
 	erased   *int
 	withheld *int
+	// reach is the predicate, over the same alias, that says a matched row
+	// relates to what a scoped legal hold names: %[1]s is the held device
+	// ids (uuid[]) and %[2]s the held people (lower-cased text[]). Every
+	// step has one, so a new step cannot slip past a scoped hold; a table
+	// with no device and no other person says "false" and why.
+	reach string
+}
+
+// reachSQL asks whether any row this step would change relates to a held
+// device or person (see reach).
+func (s subjectErasureStep) reachSQL() string {
+	reach := s.reach
+	if strings.Contains(reach, "%[") {
+		reach = fmt.Sprintf(reach, "held.devices", "held.people")
+	}
+	return fmt.Sprintf(`with held (devices, people) as (select $%d::uuid[], $%d::text[])
+		select exists (select 1 from held, `, len(s.args)+1, len(s.args)+2) +
+		s.table + ` where (` + s.where + `) and (` + reach + `))`
+}
+
+func (s subjectErasureStep) reachArgs(devices []uuid.UUID, people []string) []any {
+	if devices == nil {
+		devices = []uuid.UUID{}
+	}
+	if people == nil {
+		people = []string{}
+	}
+	return append(append([]any{}, s.args...), devices, people)
 }
 
 func (s subjectErasureStep) countSQL() string {
@@ -581,27 +628,43 @@ func (s subjectErasureStep) eraseSQL() string {
 // pp-identity branch counted them together for the same reason; the step
 // form keeps that with the += in the loop above.
 func subjectErasureSteps(identifier string, erased *ErasedCounts, withheld *ErasureWithheld) []subjectErasureStep {
-	column := func(table, alias, col string, erased, withheld *int) subjectErasureStep {
+	column := func(table, alias, col, reach string, erased, withheld *int) subjectErasureStep {
 		return subjectErasureStep{
 			table: table + " " + alias, where: alias + "." + col + ` = $1`, args: []any{identifier},
 			set: col + ` = $2`, setArgs: []any{erasedPlaceholder},
-			erased: erased, withheld: withheld,
+			erased: erased, withheld: withheld, reach: reach,
 		}
 	}
+	// incidentReach: the incident is from a held device, is about a held
+	// person, or was handled (assigned, resolved) by one.
+	incidentReach := func(alias string) string {
+		return alias + `.device_id = any(%[1]s) or lower(` + alias + `.user_ref) = any(%[2]s)
+			or exists (select 1 from users u
+			           where u.id in (` + alias + `.assigned_to, ` + alias + `.resolved_by)
+			             and lower(u.email) = any(%[2]s))`
+	}
 	return append(subjectExtraErasureSteps(identifier, erased, withheld),
-		column("events", "e", "actor_user", &erased.Events, &withheld.Events),
-		column("events", "e", "unverified_mailbox", &erased.Events, &withheld.Events),
+		column("events", "e", "actor_user", `e.device_id = any(%[1]s)`, &erased.Events, &withheld.Events),
+		column("events", "e", "unverified_mailbox", `e.device_id = any(%[1]s)`, &erased.Events, &withheld.Events),
 		// The archive holds the same rows the archiving partition drop moved
 		// out of a partition (0133), and it holds them because a hold was in
 		// force -- the very situation DSAR erasure records what it kept.
 		// Blank the identifying columns on the archived copies too, sharing
 		// the events counter: a person's erasure reaches every row that
 		// names them, held row or not.
-		column("events_archive", "e", "actor_user", &erased.Events, &withheld.Events),
-		column("events_archive", "e", "unverified_mailbox", &erased.Events, &withheld.Events),
-		column("incidents", "i", "user_ref", &erased.Incidents, &withheld.Incidents),
-		column("incident_notes", "n", "author_email", &erased.IncidentNotes, &withheld.IncidentNotes),
-		column("approval_requests", "a", "actor_user", &erased.ApprovalRequests, &withheld.ApprovalRequests),
-		column("exception_grants", "g", "actor_user", &erased.ExceptionGrants, &withheld.ExceptionGrants),
+		column("events_archive", "e", "actor_user", `e.device_id = any(%[1]s)`, &erased.Events, &withheld.Events),
+		column("events_archive", "e", "unverified_mailbox", `e.device_id = any(%[1]s)`, &erased.Events, &withheld.Events),
+		column("incidents", "i", "user_ref", incidentReach("i"), &erased.Incidents, &withheld.Incidents),
+		// An analyst's note on a held incident is part of that incident's
+		// record: erasing the analyst must not rewrite it.
+		column("incident_notes", "n", "author_email", `exists (select 1 from incidents ni
+			where ni.id = n.incident_id and (`+incidentReach("ni")+`))`,
+			&erased.IncidentNotes, &withheld.IncidentNotes),
+		column("approval_requests", "a", "actor_user", `a.device_id = any(%[1]s)
+			or exists (select 1 from users u where u.id = a.decided_by and lower(u.email) = any(%[2]s))`,
+			&erased.ApprovalRequests, &withheld.ApprovalRequests),
+		column("exception_grants", "g", "actor_user", `g.device_id = any(%[1]s)
+			or exists (select 1 from users u where u.id in (g.created_by, g.revoked_by) and lower(u.email) = any(%[2]s))`,
+			&erased.ExceptionGrants, &withheld.ExceptionGrants),
 	)
 }
