@@ -35,7 +35,7 @@ export interface SessionMfa {
 // Declaration merging: the fields this work adds to two existing responses.
 declare module "./api" {
   interface SessionInfo {
-    auth_method?: "oidc" | "saml" | "otp" | "passkey" | "token" | "recovery";
+    auth_method?: "oidc" | "saml" | "otp" | "passkey" | "token" | "recovery" | "google";
     mfa?: SessionMfa;
     /** 0 or absent: no idle timeout. */
     idle_timeout_seconds?: number;

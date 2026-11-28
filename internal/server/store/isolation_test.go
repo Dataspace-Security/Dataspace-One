@@ -152,6 +152,8 @@ var tenantScopedTables = []string{
 	// gaps-p8 (GC5, GC6): the agent security policy (0216) and the
 	// change-approval policy (0217).
 	"agent_security_policy", "change_approval_policy",
+	// The shared "Sign in with Google" opt-in (0250).
+	"tenant_google_signin",
 }
 
 func pgCode(err error) string {
