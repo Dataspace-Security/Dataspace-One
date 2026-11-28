@@ -11,6 +11,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  MoreHorizontal,
   CircleCheck,
   CircleHelp,
   OctagonAlert,
@@ -357,18 +358,18 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
         <>
           {noCatalogue
             ? kpi.note
-            : `${kpi.value} patch compliance · against ${c.approved_packages} approved patch${c.approved_packages === 1 ? "" : "es"}`}
+            : `${kpi.value} · against ${c.approved_packages} approved patch${c.approved_packages === 1 ? "" : "es"}`}
           {flag(complianceTone(c) === "critical")}
         </>
       ),
-      hint: "Devices with every approved patch that applies to them, of the live fleet; the compliance figure the Overview shows.",
+      hint: "Devices with every approved patch that applies to them, of the live fleet; the percentage under it is the patch compliance the Overview shows.",
     },
     {
       key: "missing",
       icon: <Package aria-hidden="true" />,
       tileTone: "warn",
       ...(noCatalogue ? { valueLabel: "—" } : { value: c.missing }),
-      label: "devices missing updates",
+      label: "devices need updates",
       hint: "Live devices with a fresh inventory that are missing at least one approved patch.",
     },
     {
@@ -376,7 +377,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
       icon: <OctagonAlert aria-hidden="true" />,
       tileTone: "danger",
       value: c.kev_outstanding,
-      label: "known exploited (KEV), still missing",
+      label: "KEV still missing",
       note: (
         <>
           {data.data.kev_import
@@ -385,7 +386,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           {flag(c.kev_outstanding > 0)}
         </>
       ),
-      hint: "Approved patches for a flaw CISA lists as exploited in the wild that some device still misses; they are ranked first.",
+      hint: "Known exploited (CISA KEV): approved patches for a flaw exploited in the wild that some device still misses; they are ranked first.",
     },
     {
       key: "unknown",
@@ -851,7 +852,14 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                     className={picked.has(r.package_id) ? "bg-primary/[0.07]" : undefined}
                   >
                     {isAdmin ? (
-                      <td className="w-11" data-label="">
+                      <td
+                        className={cn(
+                          "w-11",
+                          r.kev.length > 0 &&
+                            "shadow-[inset_3px_0_0_var(--tone-danger-dot)]",
+                        )}
+                        data-label=""
+                      >
                         <Checkbox
                           aria-label={`Select ${r.title}`}
                           checked={picked.has(r.package_id)}
@@ -871,6 +879,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                       // Known-exploited rows carry a 3 px red edge (patches.md §4.2).
                       className={cn(
                         r.kev.length > 0 &&
+                          !isAdmin &&
                           "shadow-[inset_3px_0_0_var(--tone-danger-dot)]",
                       )}
                     >
@@ -880,14 +889,14 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                         </IconTile>
                         <div className="min-w-0">
                           <div
-                            className="text-sm leading-[21px] font-semibold min-[900px]:max-w-[340px] min-[900px]:truncate"
+                            className="text-sm leading-[21px] font-semibold min-[900px]:max-w-[230px] min-[900px]:truncate"
                             title={r.title}
                           >
                             {r.title}
                           </div>
                           {/* KB, vendor, classification and version, visible
                               at every width as before. */}
-                          <div className="font-mono text-xs leading-[18px] text-muted-foreground min-[900px]:max-w-[340px] min-[900px]:truncate">
+                          <div className="font-mono text-xs leading-[18px] text-muted-foreground min-[900px]:max-w-[230px] min-[900px]:truncate">
                             {[
                               r.kb,
                               r.vendor,
@@ -939,7 +948,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                         <span className="text-muted-foreground">—</span>
                       )}
                     </td>
-                    <td data-label="Devices" className="text-[13px] lg:min-w-[120px]">
+                    <td data-label="Devices" className="text-[13px] lg:min-w-[124px]">
                       {coverageLine(r)}
                       <DeviceNames list={missingOn.get(r.package_id)} />
                       {r.groups.length > 0 ? (
@@ -983,42 +992,14 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                       </div>
                     </td>
                     <td data-label="Actions" data-wide>
-                      <div className="flex flex-wrap justify-start gap-1.5 min-[900px]:justify-end 2xl:flex-nowrap">
-                        {rowActions(r, can).map((a) => (
-                          <Button
-                            key={a}
-                            type="button"
-                            size="sm"
-                            intent={rowIntent(a, r)}
-                            disabled={busy}
-                            onClick={() => start(a, r)}
-                          >
-                            {actionLabel(a)}
-                          </Button>
-                        ))}
-                        {isAdmin ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            intent="neutral"
-                            onClick={() => setEditing(r)}
-                            title="What kind of update this is and which CVEs it fixes"
-                          >
-                            CVEs
-                          </Button>
-                        ) : null}
-                        {isAdmin && r.status === "deferred" ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            intent="undo"
-                            disabled={busy}
-                            onClick={() => start("undefer", r)}
-                          >
-                            {actionLabel("undefer")}
-                          </Button>
-                        ) : null}
-                      </div>
+                      <RowActions
+                        row={r}
+                        actions={rowActions(r, can)}
+                        isAdmin={isAdmin}
+                        busy={busy}
+                        onAct={(act) => start(act, r)}
+                        onCves={() => setEditing(r)}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -1417,5 +1398,85 @@ function RunningNow({
         ))}
       </ul>
     </section>
+  );
+}
+
+/**
+ * A row's actions as patches.html draws them: its main action as one
+ * button, and the rest (Defer, Expedite now, Stop deferring, CVEs) behind
+ * a ⋯ menu, so the row stays one line. Every action is still there.
+ */
+function RowActions({
+  row,
+  actions,
+  isAdmin,
+  busy,
+  onAct,
+  onCves,
+}: {
+  row: PatchUpdate;
+  actions: RowAction[];
+  isAdmin: boolean;
+  busy: boolean;
+  onAct: (a: RowAction) => void;
+  onCves: () => void;
+}) {
+  const [primary, ...rest] = actions;
+  const more: RowAction[] = [
+    ...rest,
+    ...(isAdmin && row.status === "deferred" ? (["undefer"] as const) : []),
+  ];
+  return (
+    <div className="flex items-center justify-start gap-1.5 min-[900px]:justify-end">
+      {primary ? (
+        <Button
+          type="button"
+          size="sm"
+          intent={rowIntent(primary, row)}
+          disabled={busy}
+          onClick={() => onAct(primary)}
+          className="whitespace-nowrap"
+        >
+          {actionLabel(primary)}
+        </Button>
+      ) : null}
+      {more.length > 0 || isAdmin ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`More actions for ${row.title}`}
+              disabled={busy}
+            >
+              <MoreHorizontal aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" collisionPadding={8} className="min-w-44">
+            {more.map((a) => (
+              <DropdownMenuItem
+                key={a}
+                variant={a === "expedite" ? "destructive" : "default"}
+                onSelect={() => onAct(a)}
+              >
+                {actionLabel(a)}
+              </DropdownMenuItem>
+            ))}
+            {isAdmin ? (
+              <>
+                {more.length > 0 ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuItem
+                  onSelect={onCves}
+                  title="What kind of update this is and which CVEs it fixes"
+                >
+                  CVEs
+                </DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </div>
   );
 }

@@ -848,7 +848,7 @@ export function Devices({
       {/* The data-table toolbar (devices.html): search, dashed facet
           buttons, Reset, and the column switch on the right. */}
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:w-[280px]">
+        <div className="relative w-full sm:w-[240px]">
           <Search
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
@@ -956,7 +956,8 @@ export function Devices({
           <Hint text="Reads the device list, the not-seen list and the coverage again.">
             <button
               type="button"
-              className={buttonVariants({ intent: "refresh", size: "sm" })}
+              className={buttonVariants({ intent: "refresh", size: "icon-sm" })}
+              aria-label="Refresh"
               onClick={() => {
                 devices.reload();
                 quarantined.reload();
@@ -964,7 +965,6 @@ export function Devices({
               }}
             >
               <RefreshCw aria-hidden="true" />
-              Refresh
             </button>
           </Hint>
           <Hint text="Shows every column: web channel, detection, delivery, agent version, bundle and enrolment date; the table then scrolls sideways where it is too wide.">
