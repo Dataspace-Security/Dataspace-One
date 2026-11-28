@@ -9246,7 +9246,11 @@ li[data-done="true"] > .get-started-n {
   align-items: stretch;
 }
 .ovc-hero-acts > * { width: 100%; }
-.ovc-hero-acts [data-slot="button"] { justify-content: center; }
+/* Icon and words start at the left edge, as the mockup's hero buttons do
+   (OV2); !important because the button's own utility centres them. */
+.ovc-hero-acts > a,
+.ovc-hero-acts > button,
+.ovc-hero-acts [data-slot="button"] { justify-content: flex-start !important; }
 .ovc-headline {
   margin: 0 0 8px;
   font-size: 28px;

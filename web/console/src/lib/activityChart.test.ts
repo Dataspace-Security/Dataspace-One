@@ -312,3 +312,25 @@ describe("formatInt", () => {
     expect(formatInt(1.4)).toBe("1");
   });
 });
+
+describe("no previous series, no invented change (O1)", () => {
+  it("leaves the change out when the server sent no previous period", () => {
+    const now = new Date(2026, 10, 25, 12, 0);
+    const { buckets } = makeBucketsFromTotals({
+      range: "7d",
+      totals: [1, 2, 3, 4, 5, 6, 22],
+      now,
+    });
+    const summary = summarize(buckets, "7d");
+    expect(summary.delta).toBeNull();
+    expect(ariaLabel(summary, "7d")).not.toMatch(/percent|no change/);
+  });
+
+  it("names an hour, not a weekday, as the 24 h peak", () => {
+    const now = new Date(2026, 10, 25, 12, 0);
+    const totals = Array.from({ length: 24 }, (_, i) => (i === 20 ? 9 : 1));
+    const { buckets } = makeBucketsFromTotals({ range: "24h", totals, now });
+    const label = ariaLabel(summarize(buckets, "24h"), "24h");
+    expect(label).toMatch(/peak \d\d:00 with 9/);
+  });
+});

@@ -233,7 +233,9 @@ export function makeBucketsFromTotals(args: {
   buckets.forEach((b, i) => {
     const t = totals[i];
     b.total = typeof t === "number" && Number.isFinite(t) ? t : 0;
-    b.prevTotal = prevTotals?.[i] ?? 0;
+    // No previous series from the server (G1): NaN, so nothing downstream
+    // can print a change against a period it never had.
+    b.prevTotal = prevTotals ? (prevTotals[i] ?? 0) : Number.NaN;
   });
   return { buckets, hasChannelSplit: false };
 }
@@ -418,7 +420,8 @@ export function summarize(buckets: ActivityBucket[], range: Range): ActivitySumm
   const avgPerDay = Math.round(total / count);
 
   let delta: ActivityDelta | null = null;
-  if (total > 0 || prevTotal > 0) {
+  // Only against a previous period the data actually has.
+  if (Number.isFinite(prevTotal) && (total > 0 || prevTotal > 0)) {
     const percent =
       prevTotal > 0 ? Math.round(((total - prevTotal) / prevTotal) * 100) : total > 0 ? 100 : 0;
     delta = {
@@ -429,7 +432,13 @@ export function summarize(buckets: ActivityBucket[], range: Range): ActivitySumm
     };
   }
 
-  return { total, prevTotal, peak, avgPerDay, delta };
+  return {
+    total,
+    prevTotal: Number.isFinite(prevTotal) ? prevTotal : 0,
+    peak,
+    avgPerDay,
+    delta,
+  };
 }
 
 /* --- Accessibility summary -------------------------------------------- */
@@ -440,9 +449,13 @@ export function ariaLabel(summary: ActivitySummary, range: Range): string {
   let s = `${summary.total} event${summary.total === 1 ? "" : "s"} over ${span}`;
   if (summary.peak && summary.peak.value > 0) {
     const d = new Date(summary.peak.t);
-    const peakLabel = `${WEEKDAYS_FULL[d.getDay()] ?? ""} ${d.getDate()} ${
-      MONTHS_FULL[d.getMonth()] ?? ""
-    }`;
+    // Over 24 hours the peak is an hour, not a day.
+    const peakLabel =
+      range === "24h"
+        ? `${String(d.getHours()).padStart(2, "0")}:00`
+        : `${WEEKDAYS_FULL[d.getDay()] ?? ""} ${d.getDate()} ${
+            MONTHS_FULL[d.getMonth()] ?? ""
+          }`;
     s += `, peak ${peakLabel} with ${summary.peak.value}`;
     if (summary.delta) {
       if (summary.delta.percent > 0) s += `, up ${Math.abs(summary.delta.percent)} percent`;

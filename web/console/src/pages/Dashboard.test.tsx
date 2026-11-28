@@ -321,6 +321,35 @@ describe("Overview parity with the pre-revamp Home", () => {
     expect(card.textContent).not.toContain("user0@");
   });
 
+  it("opens an incident from the Overview: the Newest rows and the table rows link to it (O2)", async () => {
+    renderOverview();
+    const title = await screen.findByRole("heading", { name: "Open incidents" });
+    const card = title.closest(".card") as HTMLElement;
+    await vi.waitFor(() =>
+      expect(card.querySelector('[data-slot="newest-open"]')).not.toBeNull(),
+    );
+    const links = within(
+      card.querySelector('[data-slot="newest-open"]') as HTMLElement,
+    ).getAllByRole("link");
+    expect(links.length).toBeGreaterThan(0);
+    expect(links.length).toBeLessThanOrEqual(3);
+    expect(links[0]!.getAttribute("href")).toMatch(/^\/incidents\/.+/);
+    const table = (
+      await screen.findByRole("heading", { name: "Newest open incidents" })
+    ).closest(".card") as HTMLElement;
+    await vi.waitFor(() =>
+      expect(within(table).getAllByRole("link", { name: /Open the incident of/ }).length).toBeGreaterThan(0),
+    );
+  });
+
+  it("keeps the five stat tiles of the old Home, without repeating the requests cell (OV3)", async () => {
+    renderOverview();
+    await screen.findByText("Quarantined");
+    const strip = screen.getByRole("group", { name: "Key numbers" });
+    expect(strip.children).toHaveLength(5);
+    expect(strip.textContent).not.toContain("Exception requests");
+  });
+
   it("gives every Needs-you row its label chip", async () => {
     renderOverview();
     const title = await screen.findByRole("heading", {

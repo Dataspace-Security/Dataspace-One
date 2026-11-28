@@ -243,7 +243,11 @@ function HoverTip({
     <ActivityTooltipCard
       heading={tooltipHeading(datum.label)}
       total={datum.visibleTotal}
-      delta={datum.visibleTotal - datum.prevTotal}
+      delta={
+        Number.isFinite(datum.prevTotal)
+          ? datum.visibleTotal - datum.prevTotal
+          : undefined
+      }
       vsLabel={previousLabel(range)}
       rows={rowsFor(datum, series, split)}
     />
@@ -550,7 +554,11 @@ function FocusLayer({
           <ActivityTooltipCard
             heading={tooltipHeading(datum.label)}
             total={datum.visibleTotal}
-            delta={datum.visibleTotal - datum.prevTotal}
+            delta={
+        Number.isFinite(datum.prevTotal)
+          ? datum.visibleTotal - datum.prevTotal
+          : undefined
+      }
             vsLabel={previousLabel(range)}
             rows={rowsFor(datum, series, hasChannelSplit)}
           />

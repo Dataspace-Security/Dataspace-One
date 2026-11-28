@@ -27,8 +27,9 @@ export function vsLabelFor(range: Range): string {
 interface TooltipCardProps {
   heading: string;
   total: number;
-  /** total − prevTotal, signed. */
-  delta: number;
+  /** total − prevTotal, signed; undefined when there is no previous
+   *  period to compare with (the line is left out, never invented). */
+  delta?: number;
   /** What the delta compares against: "previous 7 days". */
   vsLabel: string;
   /** Visible series, largest first. Omitted for the single-series fallback,
@@ -67,11 +68,13 @@ export function ActivityTooltipCard({
         </span>
         <span className="text-xs text-muted-foreground">events</span>
       </div>
-      <div className="text-[11px] tabular-nums text-muted-foreground">
-        {flat
-          ? `no change vs ${vsLabel}`
-          : `${delta > 0 ? "↑" : "↓"} ${Math.abs(delta)} vs ${vsLabel}`}
-      </div>
+      {delta === undefined ? null : (
+        <div className="text-[11px] tabular-nums text-muted-foreground">
+          {flat
+            ? `no change vs ${vsLabel}`
+            : `${delta > 0 ? "↑" : "↓"} ${Math.abs(delta)} vs ${vsLabel}`}
+        </div>
+      )}
       {rows && rows.length > 0 && (
         <>
           <div className="border-t border-border/60" aria-hidden />
