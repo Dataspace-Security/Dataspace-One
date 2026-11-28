@@ -167,14 +167,20 @@ describe("permissions mirror members.go", () => {
   const row = (email: string): MemberRow =>
     rows.find((r) => r.email === email)!;
 
-  it("an admin never sees owner as a choice; an owner sees all four", () => {
+  it("an admin never sees owner as a choice; an owner sees all five", () => {
     expect(assignableRoles("owner")).toEqual([
       "owner",
       "admin",
       "analyst",
       "auditor",
+      "employee",
     ]);
-    expect(assignableRoles("admin")).toEqual(["admin", "analyst", "auditor"]);
+    expect(assignableRoles("admin")).toEqual([
+      "admin",
+      "analyst",
+      "auditor",
+      "employee",
+    ]);
   });
 
   it("nobody changes their own role", () => {

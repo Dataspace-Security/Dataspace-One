@@ -685,6 +685,9 @@ function SSOCard({
               <SelectItem value="admin">
                 Admin
               </SelectItem>
+              <SelectItem value="employee">
+                Employee (My activity only)
+              </SelectItem>
             </SelectContent>
           </Select>
         </div>

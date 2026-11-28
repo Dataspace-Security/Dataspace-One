@@ -291,12 +291,15 @@ export function Approvals({
   };
   const approvedRows = decidedInRange.filter((r) => r.status === "approved");
   const deniedRows = decidedInRange.filter((r) => r.status === "denied");
+  // Taken back by the person who asked (My activity): in the history, never
+  // counted as approved or denied -- nobody reviewed them.
+  const withdrawnRows = decidedInRange.filter((r) => r.status === "withdrawn");
   const shownDecided =
     status === "approved"
       ? approvedRows
       : status === "denied"
         ? deniedRows
-        : [...approvedRows, ...deniedRows];
+        : [...approvedRows, ...deniedRows, ...withdrawnRows];
 
   const weekFrom = rangeFrom("week");
   const decidedThisWeek = (decided.data ?? []).filter(
@@ -1246,12 +1249,8 @@ function DecidedCard({
                     </td>
                     <td data-label="Kind" data-card="meta">{kindLabel(request)}</td>
                     <td data-label="Outcome" data-card="badge">
-                      <StatusChip
-                        tone={request.status === "approved" ? "success" : "danger"}
-                      >
-                        {request.status === "approved"
-                          ? "Approved"
-                          : "Denied"}
+                      <StatusChip tone={decidedTone(request)}>
+                        {decidedLabel(request)}
                         {request.granted_duration &&
                         request.granted_duration !== request.duration
                           ? ` · for ${durationWords(request.granted_duration)}`
@@ -1259,7 +1258,9 @@ function DecidedCard({
                       </StatusChip>
                     </td>
                     <td data-label="By" data-card="meta" className="text-foreground">
-                      {request.decided_by_email || "—"}
+                      {request.status === "withdrawn"
+                        ? "The person who asked"
+                        : request.decided_by_email || "—"}
                     </td>
                     <td
                       data-label="Time to decide"
@@ -1416,12 +1417,8 @@ function RequestSheet({
                     : request.message}
                 </SheetTitle>
                 <div className="rq-sheet-badges">
-                  <StatusChip tone={pending ? "warning" : request.status === "approved" ? "success" : "danger"}>
-                    {pending
-                      ? "Pending"
-                      : request.status === "approved"
-                        ? "Approved"
-                        : "Denied"}
+                  <StatusChip tone={pending ? "warning" : decidedTone(request)}>
+                    {pending ? "Pending" : decidedLabel(request)}
                   </StatusChip>
                   {exception ? (
                     <span className="muted">Exception request</span>
@@ -1460,6 +1457,22 @@ function RequestSheet({
               ) : (
                 <p className="muted">No reason given.</p>
               )}
+              {request.details?.length ? (
+                <div data-testid="sheet-details" className="mt-3">
+                  <h4>Added after asking</h4>
+                  {request.details.map((d) => (
+                    <div key={d.id} className="mt-1.5">
+                      <div className="rq-sheet-quote">{d.body}</div>
+                      <p
+                        className="muted rq-sheet-note"
+                        title={absoluteTime(d.created_at)}
+                      >
+                        Added from My activity {relativeTime(d.created_at)}.
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </div>
 
             <div className="rq-sheet-section">
@@ -1551,6 +1564,10 @@ function RequestSheet({
                     {relativeTime(request.decided_at)}
                   </span>
                   <span>
+                    {request.status === "withdrawn" ? (
+                      "Withdrawn by the person who asked; nothing was sent"
+                    ) : (
+                      <>
                     {request.status === "approved" ? "Approved" : "Denied"}
                     {request.decided_by_email
                       ? ` by ${request.decided_by_email}`
@@ -1564,6 +1581,8 @@ function RequestSheet({
                       </>
                     ) : (
                       ", with no note"
+                    )}
+                      </>
                     )}
                   </span>
                 </div>
@@ -1828,4 +1847,18 @@ function SheetDevice({ deviceId }: { deviceId: string }) {
       {name || deviceId.slice(0, 8)}
     </Link>
   );
+}
+
+/** A decided request's outcome in words: approved, denied, or withdrawn
+ *  by the person who asked (which nobody reviewed). */
+function decidedLabel(request: ApprovalRequest): string {
+  if (request.status === "withdrawn") return "Withdrawn";
+  return request.status === "approved" ? "Approved" : "Denied";
+}
+
+function decidedTone(
+  request: ApprovalRequest,
+): "success" | "danger" | "neutral" {
+  if (request.status === "withdrawn") return "neutral";
+  return request.status === "approved" ? "success" : "danger";
 }

@@ -48,6 +48,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { cn } from "@/lib/utils";
+import { EmployeeExplanationCard } from "../components/EmployeeExplanationCard";
 import { Hint } from "@/components/ui/hint";
 import {
   APPROVE_SAFE_CHANNELS,
@@ -707,6 +708,7 @@ export function PolicyEditor({
         lists={destinationLists.data ?? []}
       />
     ) : step === "then" ? (
+      <>
       <ThenStep
         state={state}
         set={set}
@@ -731,6 +733,12 @@ export function PolicyEditor({
         }}
         document={document}
       />
+      {/* What the people it applies to read on My activity (GA18); a saved
+          policy only, since it is stored beside the policy. */}
+      {policyId ? (
+        <EmployeeExplanationCard policyId={policyId} className={CARD} />
+      ) : null}
+      </>
     ) : step === "who" ? (
       <WhoStep state={state} set={set} />
     ) : (
