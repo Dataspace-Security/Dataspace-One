@@ -88,7 +88,7 @@ describe("describeMatches", () => {
         pan: { count: 3, confidence: 0.7 },
         aadhaar: { count: 412, confidence: 0.95 },
       }),
-    ).toBe("aadhaar ×412, pan ×3");
+    ).toBe("Aadhaar ×412, PAN ×3");
   });
 
   it("is empty when nothing was detected", () => {

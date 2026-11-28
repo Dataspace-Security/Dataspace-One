@@ -466,7 +466,7 @@ export function storyItems(
 ): StoryItem[] {
   const groups =
     mode === "story"
-      ? groupRepeats(events)
+      ? groupRepeats(events, { splitOutcome: true })
       : events.map((e) => ({ rep: e, events: [e] }));
   const items: StoryItem[] = groups.map((group) => ({
     kind: "events",

@@ -178,14 +178,57 @@ export function describeDestination(e: DestinationFields): DestinationSummary {
   };
 }
 
-/** Detector summary as a readable list: "aadhaar ×412, pan ×3". */
+/** The short names a match list uses ("Aadhaar ×412"); a detector this
+ *  console does not know is humanized ("vendor_pack" → "Vendor pack"). */
+const DETECTOR_SHORT: Record<string, string> = {
+  aadhaar: "Aadhaar",
+  pan: "PAN",
+  gstin: "GSTIN",
+  ifsc: "IFSC",
+  payment_card: "Card number",
+  in_bank_account: "Bank account",
+  bank_account: "Bank account",
+  upi_vpa: "UPI ID",
+  in_mobile: "Mobile number",
+  email: "Email address",
+  aws_access_key: "AWS key",
+  private_key: "Private key",
+  jwt: "JWT",
+  in_passport: "Passport",
+  in_voter_id: "Voter ID",
+  in_driving_licence: "Driving licence",
+  iban: "IBAN",
+  swift_bic: "SWIFT/BIC",
+  micr: "MICR",
+  abha_number: "ABHA ID",
+  medical_record_number: "MRN",
+  icd10_code: "ICD-10 code",
+  us_ssn: "US SSN",
+  us_npi: "US NPI",
+  us_dea: "US DEA",
+  github_token: "GitHub token",
+  google_api_key: "Google API key",
+  slack_token: "Slack token",
+  stripe_live_key: "Stripe key",
+  azure_storage_key: "Azure key",
+  db_connection_string: "DB password",
+  macros_present: "Macros",
+  encrypted_file: "Encrypted file",
+};
+
+/** A detector id as the short name a match list shows. */
+export function detectorShort(id: string): string {
+  return DETECTOR_SHORT[id] ?? humanize(id);
+}
+
+/** Detector summary as a readable list: "Aadhaar ×412, PAN ×3". */
 export function describeMatches(
   matches: Record<string, { count: number; confidence: number }> | undefined,
 ): string {
   if (!matches) return "";
   const parts = Object.entries(matches)
     .sort(([, a], [, b]) => b.count - a.count)
-    .map(([name, m]) => `${name} ×${m.count}`);
+    .map(([name, m]) => `${detectorShort(name)} ×${m.count}`);
   return parts.join(", ");
 }
 
