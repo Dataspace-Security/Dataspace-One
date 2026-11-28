@@ -1106,6 +1106,11 @@ func (s *Server) routes() {
 
 	// Remote connect: helping a user at a device, with consent (remote.go).
 	s.remoteRoutes()
+
+	// --- gaps-p7 ---
+	// Fleet: device facts, device group, install on one device, patch
+	// rescan, software catalogue, FIM watched paths and review (fleet.go).
+	s.fleetRoutes()
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

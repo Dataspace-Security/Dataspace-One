@@ -246,6 +246,15 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Machine facts (gaps-p7): absent from older agents, which leaves what
+	// is stored as it was. Not fatal: the heartbeat's own job is done.
+	if hb.Facts != nil {
+		if err := s.db.UpsertDeviceFacts(r.Context(), device.TenantID, device.DeviceID,
+			deviceFactsIn(*hb.Facts), now); err != nil {
+			s.log.Warn("could not record device facts", "err", err, "device_id", device.DeviceID)
+		}
+	}
+
 	// Counted after the row is written, so the series and the column cannot
 	// disagree about how much was lost. No device label -- see the metrics
 	// package -- so this answers "is the fleet losing data", and the console's
