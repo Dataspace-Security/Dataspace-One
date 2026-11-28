@@ -79,6 +79,32 @@ export function relativeTime(iso: string | null | undefined): string {
   return new Date(iso).toLocaleDateString();
 }
 
+/**
+ * A day the way the mockups write it in history tables: "Wed 25 Nov", with
+ * the year added when it is not this year; "—" for no date. With `time`, the
+ * clock time follows ("Fri 2 Oct 09:40"), and today reads "Today 12:24".
+ */
+export function dayLabel(
+  iso: string | null | undefined,
+  opts: { time?: boolean; now?: Date } = {},
+): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const now = opts.now ?? new Date();
+  const clock = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  if (opts.time && d.toDateString() === now.toDateString()) return `Today ${clock}`;
+  const day = d
+    .toLocaleDateString("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+    })
+    .replace(",", "");
+  return opts.time ? `${day} ${clock}` : day;
+}
+
 export function absoluteTime(iso: string | null | undefined): string {
   if (!iso) return "";
   const date = new Date(iso);

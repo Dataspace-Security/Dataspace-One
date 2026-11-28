@@ -2,12 +2,12 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Check,
-  CircleAlert,
+  CircleCheck,
+  CircleX,
   Clock3,
   GitPullRequest,
   History,
   Hourglass,
-  ShieldCheck,
   Undo2,
   X,
 } from "lucide-react";
@@ -18,15 +18,16 @@ import {
   type ChangeAction,
   type SessionInfo,
 } from "../lib/api";
-import { absoluteTime, humanize, relativeTime, shortText } from "../lib/format";
+import { absoluteTime, dayLabel, humanize, relativeTime, shortText } from "../lib/format";
 import {
   ACTION_LABEL,
   CHANGE_ACTIONS,
-  DECIDED_STATUSES,
+  HISTORY_STATUSES,
+  decisionLabel,
+  endedAt,
   isDecidable,
   mayApproveAction,
   paramsLine,
-  statusLabel,
   statusTone,
 } from "../lib/changeApprovals";
 import { ApiError, policyApi, type SimulationResult } from "../lib/api";
@@ -83,9 +84,10 @@ export function ChangeApprovals({
   });
 
   const pendingRows = (all.data ?? []).filter((a) => a.status === "pending");
+  // History: every decision, and the requests the server expired unanswered.
   const decidedRows = (all.data ?? [])
-    .filter((a) => DECIDED_STATUSES.includes(a.status))
-    .sort((a, b) => (b.decided_at ?? "").localeCompare(a.decided_at ?? ""));
+    .filter((a) => HISTORY_STATUSES.includes(a.status))
+    .sort((a, b) => (endedAt(b) ?? "").localeCompare(endedAt(a) ?? ""));
 
   const canDecide = session.role !== "auditor";
 
@@ -95,8 +97,10 @@ export function ChangeApprovals({
     : undefined;
   const now = new Date();
   const monthAgo = new Date(now.getTime() - 30 * 24 * 3600_000);
-  const decided = (all.data ?? []).filter((a) => DECIDED_STATUSES.includes(a.status));
-  const in30d = decided.filter((a) => a.decided_at && new Date(a.decided_at) >= monthAgo);
+  const in30d = decidedRows.filter((a) => {
+    const at = endedAt(a);
+    return at !== undefined && new Date(at) >= monthAgo;
+  });
   const approved30 = in30d.filter((a) => a.status === "approved").length;
   const applyFailed30 = in30d.filter((a) => a.status === "approved_apply_failed").length;
   const rejectedExpired30 = in30d.filter(
@@ -107,7 +111,7 @@ export function ChangeApprovals({
     {
       key: "waiting",
       icon: <Hourglass aria-hidden="true" />,
-      tileTone: pendingRows.length ? "orange" : "emerald",
+      tileTone: pendingRows.length ? "warn" : "ok",
       value: pendingRows.length,
       label:
         pendingRows.length > 0
@@ -118,8 +122,8 @@ export function ChangeApprovals({
     {
       key: "oldest",
       icon: <Clock3 aria-hidden="true" />,
-      tileTone: oldestWaiting ? "orange" : "indigo",
-      valueLabel: oldestWaiting ? relativeTime(oldestWaiting).replace("ago", "") : "—",
+      tileTone: "neutral",
+      valueLabel: oldestWaiting ? waitedFor(oldestWaiting) : "—",
       label: oldestWaiting ? "oldest waiting" : "no one is waiting",
       hint: oldestWaiting
         ? "The request at the back of the queue; every one expires on its own 24-hour clock."
@@ -128,16 +132,16 @@ export function ChangeApprovals({
     },
     {
       key: "approved",
-      icon: <ShieldCheck aria-hidden="true" />,
-      tileTone: "emerald",
+      icon: <CircleCheck aria-hidden="true" />,
+      tileTone: "ok",
       value: approved30 + applyFailed30,
       label: `approved in 30 days${applyFailed30 ? ` · ${applyFailed30} apply failed` : ""}`,
       hint: "Second-person approvals in the last 30 days; ones whose application then failed are counted apart.",
     },
     {
       key: "rejected",
-      icon: <CircleAlert aria-hidden="true" />,
-      tileTone: rejectedExpired30 ? "orange" : "indigo",
+      icon: <CircleX aria-hidden="true" />,
+      tileTone: "danger",
       value: rejectedExpired30,
       label: "rejected or expired in 30 days",
       hint: "Decisions that kept a change from applying, or requests nobody decided before their 24 hours ran out.",
@@ -179,77 +183,88 @@ export function ChangeApprovals({
     }
   };
 
+  // The mockup's History: When · Change · Asked by · Decided by · Decision ·
+  // Note. The action and the requester's reason (both columns or lines at
+  // 934ea2b) stay, as a quiet line under the change.
   const decidedColumns: LegacyColumnDef<ChangeApproval>[] = [
     {
-      id: "decided",
-      meta: { label: "Decided" },
-      enableSorting: true,
-      sortFn: (x, y) =>
-        ((x.original as ChangeApproval).decided_at ?? "").localeCompare(
-          (y.original as ChangeApproval).decided_at ?? "",
-        ),
-      cell: ({ row }) => (
-        <span
-          className="text-[13px] text-foreground-secondary tabular-nums"
-          title={row.original.decided_at ? absoluteTime(row.original.decided_at) : ""}
-        >
-          {row.original.decided_at ? relativeTime(row.original.decided_at) : "—"}
-        </span>
-      ),
-    },
-    {
-      id: "outcome",
-      meta: { label: "Outcome" },
+      id: "when",
+      header: "When",
+      meta: { label: "When" },
       enableSorting: false,
-      cell: ({ row }) => <OutcomeBadge a={row.original} />,
-    },
-    {
-      id: "action",
-      meta: { label: "Action" },
-      enableSorting: false,
-      cell: ({ row }) =>
-        ACTION_LABEL[row.original.action] ?? row.original.action,
+      cell: ({ row }) => {
+        const at = endedAt(row.original);
+        return (
+          <span
+            className="whitespace-nowrap text-[13px] text-muted-foreground tabular-nums"
+            title={at ? absoluteTime(at) : ""}
+          >
+            {dayLabel(at)}
+          </span>
+        );
+      },
     },
     {
       id: "change",
+      header: "Change",
       meta: { label: "Change" },
       enableSorting: false,
       cell: ({ row }) => (
-        <div className="min-w-0">
-          <span className="text-[13px] text-foreground-secondary" title={paramsLine(row.original)}>
-            {shortText(paramsLine(row.original), 60) || "—"}
+        <div className="min-w-0 py-2">
+          <span className="text-[13.5px] font-medium" title={paramsLine(row.original)}>
+            {shortText(paramsLine(row.original), 60) ||
+              (ACTION_LABEL[row.original.action] ?? row.original.action)}
           </span>
-          <Why reason={row.original.reason} />
+          <span
+            className="block max-w-[420px] truncate text-[12px] text-muted-foreground"
+            title={row.original.reason || undefined}
+          >
+            {ACTION_LABEL[row.original.action] ?? row.original.action}
+            {row.original.reason ? ` · Why: ${row.original.reason}` : ""}
+          </span>
         </div>
       ),
     },
     {
       id: "requested_by",
-      meta: { label: "Requested by" },
+      header: "Asked by",
+      meta: { label: "Asked by" },
       enableSorting: false,
       cell: ({ row }) => (
-        <span className="text-[13px] text-foreground-secondary">
+        <span className="whitespace-nowrap text-[13px]">
           {row.original.requested_by_email || "—"}
         </span>
       ),
     },
     {
       id: "decided_by",
+      header: "Decided by",
       meta: { label: "Decided by" },
       enableSorting: false,
       cell: ({ row }) => (
-        <span className="text-[13px] text-foreground-secondary">
+        <span className="whitespace-nowrap text-[13px]">
           {row.original.decided_by_email || "—"}
         </span>
       ),
     },
     {
+      id: "decision",
+      header: "Decision",
+      meta: { label: "Decision" },
+      enableSorting: false,
+      cell: ({ row }) => <OutcomeBadge a={row.original} />,
+    },
+    {
       id: "note",
+      header: "Note",
       meta: { label: "Note" },
       enableSorting: false,
       cell: ({ row }) => (
-        <span className="block max-w-[320px] truncate text-[13px]" title={row.original.decision_note}>
-          {row.original.decision_note ? shortText(row.original.decision_note, 48) : "—"}
+        <span
+          className="block max-w-[320px] truncate text-[13px] text-foreground-secondary"
+          title={row.original.decision_note}
+        >
+          {row.original.decision_note || "—"}
         </span>
       ),
     },
@@ -341,7 +356,7 @@ export function ChangeApprovals({
                   History
                 </h2>
                 <span className="text-[12px] text-muted-foreground">
-                  All decisions
+                  Every decision, newest first
                 </span>
               </div>
               {/* One fetch feeds both lists; when it fails, the queue above
@@ -360,6 +375,11 @@ export function ChangeApprovals({
                 onRetry={all.reload}
                 totalRows={decidedRows.length}
                 viewMenu={false}
+                // The mockup pages History; "All" brings back the every-row
+                // list the page showed before it was paged.
+                allPageSize
+                footerText={({ shown, total }) => `Showing ${shown} of ${total}`}
+                renderRowCard={(r) => <HistoryCard a={r} />}
                 emptyTitle="Nothing has been decided yet."
                 emptyHint="Approved and rejected changes land here once someone weighs in."
                 ariaLive="decided change approvals"
@@ -426,49 +446,68 @@ function PendingCard({
     void onDecide(a, approve).finally(() => setBusy(false));
   };
 
+  const who = a.requested_by_email || "Someone";
+  const handle = (a.requested_by_email || "?").split("@")[0] || "?";
+
   return (
     <article
-      className={cn("border-l-[3px] px-5 py-3.5", open ? "border-l-ring bg-primary/5" : "border-l-transparent")}
+      className={cn(
+        "border-l-[3px]",
+        open ? "border-l-ring bg-[color-mix(in_srgb,var(--primary)_9%,var(--card))]" : "border-l-transparent",
+      )}
       aria-label={`${ACTION_LABEL[a.action] ?? a.action} requested by ${a.requested_by_email}`}
     >
-      <div className="flex flex-wrap items-start gap-3">
-        <span className="size-8 shrink-0 rounded-full bg-muted text-center text-xs font-semibold leading-8 text-foreground-secondary">
-          {((a.requested_by_email || "?").split("@")[0] ?? "A").slice(0, 2).toUpperCase()}
+      {/* The mockup's row: avatar · sentence and meta · chip and buttons;
+          below 640 the chip and buttons drop under the sentence. */}
+      <div className="grid grid-cols-[32px_minmax(0,1fr)] items-center gap-3 px-4 py-3.5 sm:grid-cols-[32px_minmax(0,1fr)_auto] sm:px-5">
+        <span
+          aria-hidden="true"
+          className="grid size-8 shrink-0 place-items-center rounded-full bg-(--tile-indigo-bg) text-[11.5px] font-semibold text-(--tile-indigo-fg)"
+        >
+          {handle.slice(0, 2).toUpperCase()}
         </span>
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold">
-            <strong>{humanize(a.requested_by_email || "Someone")}</strong>{" "}
+        <div className="min-w-0">
+          <div className="text-sm leading-[1.45] break-words">
+            {/* The address as the server stores it, never re-cased. */}
+            <strong className="font-semibold">{mine ? "You" : who}</strong>{" "}
             {paramsLine(a) ? (
-              <>wants to {paramsLine(a).toLowerCase()}</>
+              <>{mine ? "want" : "wants"} to {paramsLine(a).toLowerCase()}</>
             ) : (
-              <>{ACTION_LABEL[a.action] ?? a.action.toLowerCase()}.</>
+              <>{mine ? "asked for" : "asks for"}: {ACTION_LABEL[a.action] ?? a.action.toLowerCase()}</>
             )}
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5">
-              <GitPullRequest aria-hidden="true" className="size-3.5" />
-              {ACTION_LABEL[a.action] ?? a.action}
-            </span>
+          <div className="mt-[3px] flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted-foreground">
+            <GitPullRequest aria-hidden="true" className="size-3.5" />
+            <span>{ACTION_LABEL[a.action] ?? a.action}</span>
+            <span aria-hidden="true">·</span>
             <span title={absoluteTime(a.requested_at)} className="tabular-nums">
               asked {relativeTime(a.requested_at)}
             </span>
+            <span aria-hidden="true">·</span>
             {decidable ? (
               <span title={absoluteTime(a.expires_at)} className="tabular-nums">
-                expires in {relativeTime(a.expires_at).replace("in ", "")}
+                expires {relativeTime(a.expires_at)}
               </span>
             ) : (
               <span className="font-medium text-tone-danger-fg">expired</span>
             )}
           </div>
+          {/* Closed, the reason stays readable at a glance (it was in the
+              row at 934ea2b); open, it moves to the quote beside the diff. */}
+          {a.reason && !open ? (
+            <p className="mt-1 truncate text-[12.5px] text-foreground-secondary" title={a.reason}>
+              <span className="font-medium">Why:</span> {a.reason}
+            </p>
+          ) : null}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="col-start-2 flex flex-wrap items-center gap-2 sm:col-start-auto sm:justify-end">
           {mine ? (
             <>
               <StatusChip tone="neutral" dot>
                 Yours
               </StatusChip>
               <InfoTooltip text="Cancels your request; nothing changes, and the cancellation is recorded in the Audit log.">
-                <Button type="button" variant="outline" size="sm" intent="undo" onClick={onCancel}>
+                <Button type="button" variant="ghost" size="sm" className="text-foreground-secondary" onClick={onCancel}>
                   <Undo2 aria-hidden="true" />
                   Cancel request
                 </Button>
@@ -483,38 +522,49 @@ function PendingCard({
               Waiting on a second person
             </StatusChip>
           )}
-          <button
-            type="button"
-            className={buttonVariants({ size: "sm", intent: "neutral" })}
-            aria-expanded={open}
-            aria-controls={`diff-${a.id}`}
-            onClick={onToggle}
+          <InfoTooltip
+            text={
+              open
+                ? "Folds the details away again."
+                : actionable && decidable
+                  ? "Shows the details and lets you approve or reject with a note."
+                  : "Shows the details of this request."
+            }
           >
-            {open ? "Hide details" : "Review"}
-          </button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-expanded={open}
+              aria-controls={`diff-${a.id}`}
+              onClick={onToggle}
+            >
+              {open ? "Hide details" : "Review"}
+            </Button>
+          </InfoTooltip>
         </div>
       </div>
 
-      {a.reason ? <Why reason={a.reason} /> : null}
-
       {open ? (
-        <div id={`diff-${a.id}`} className={cn("mt-3 grid gap-4 border-t border-border pt-3", "sm:grid-cols-2")}>
-          <DiffBox a={a} impact={impact.data} loading={impact.loading && !impact.data} />
-          <div className="flex flex-col gap-3">
-            {decidable && actionable ? (
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor={`note-${a.id}`} className="text-[12px] text-muted-foreground">
-                  Your note (optional)
-                </Label>
-                <Textarea
-                  id={`note-${a.id}`}
-                  rows={3}
-                  placeholder="Why are you approving or rejecting? It goes in the Audit log with your decision."
-                  value={note}
-                  onChange={(e) => onNoteChange(e.target.value)}
-                />
+        <div
+          id={`diff-${a.id}`}
+          className="grid gap-4 px-4 pb-4 sm:px-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:pb-[18px] lg:pl-16"
+        >
+          <DiffBox a={a} />
+          <div className="flex min-w-0 flex-col gap-3">
+            {a.reason ? (
+              <div className="border-l-[3px] border-input py-0.5 pl-3 text-[13px] text-foreground-secondary">
+                <b className="mb-0.5 block text-[12px] font-medium text-muted-foreground">
+                  {handle}&apos;s reason
+                </b>
+                {a.reason}
               </div>
             ) : null}
+            {a.action === "bundle.publish" ? (
+              <ImpactCard read={impact.data} loading={impact.loading && !impact.data} />
+            ) : null}
+          </div>
+          <div className="border-t border-dashed border-input pt-3.5 lg:col-span-2">
             {mine ? (
               <p className="text-[12.5px] text-muted-foreground">
                 Your own request: a second, different person must decide it. You can
@@ -525,19 +575,26 @@ function PendingCard({
                 Only a decider who is not the requester can act.
               </p>
             ) : decidable ? (
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <InfoTooltip
-                    text={
-                      !decidable
-                        ? "This request expired; ask the requester to propose it again."
-                        : "Rejects the change; it does not apply and the requester sees your note."
-                    }
-                  >
+              <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor={`note-${a.id}`} className="text-[13px] font-medium">
+                    Your note <span className="font-normal text-muted-foreground">(optional)</span>
+                  </Label>
+                  <Textarea
+                    id={`note-${a.id}`}
+                    rows={2}
+                    placeholder="Why are you approving or rejecting? It goes in the Audit log with your decision."
+                    value={note}
+                    onChange={(e) => onNoteChange(e.target.value)}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <InfoTooltip text="Rejects the change; it does not apply and the requester sees your note.">
                     <Button
                       type="button"
                       size="sm"
-                      intent="danger"
-                      disabled={busy || !decidable}
+                      variant="destructive-outline"
+                      disabled={busy}
                       onClick={() => decide(false)}
                     >
                       <X aria-hidden="true" />
@@ -551,18 +608,22 @@ function PendingCard({
                         : "Applies the change now; your note and name are recorded in the Audit log."
                     }
                   >
-                    <Button
-                      type="button"
-                      size="sm"
-                      intent="approve"
-                      disabled={busy || !decidable || !mayApprove}
-                      onClick={() => decide(true)}
-                    >
-                      <Check aria-hidden="true" />
-                      {busy ? "Working…" : "Approve and apply"}
-                    </Button>
+                    {/* A disabled button takes no hover, so the wrapper
+                        carries the reason. */}
+                    <span className="inline-flex" tabIndex={!mayApprove ? 0 : undefined}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={busy || !mayApprove}
+                        onClick={() => decide(true)}
+                      >
+                        <Check aria-hidden="true" />
+                        {busy ? "Working…" : "Approve and apply"}
+                      </Button>
+                    </span>
                   </InfoTooltip>
                 </div>
+              </div>
             ) : (
               <p className="text-[13px] text-foreground-secondary">
                 This request expired; ask {a.requested_by_email || "the requester"} to propose it
@@ -579,17 +640,8 @@ function PendingCard({
 /** The last-week simulation for a publish: its result, or why there is none. */
 type ImpactRead = { result?: SimulationResult; refused?: boolean };
 
-/** The diff of what would change, with the last-week impact for publishes. */
-function DiffBox({
-  a,
-  impact: read,
-  loading,
-}: {
-  a: ChangeApproval;
-  impact?: ImpactRead;
-  loading: boolean;
-}) {
-  const impact = read?.result;
+/** The diff of what would change. */
+function DiffBox({ a }: { a: ChangeApproval }) {
   const p = (a.params ?? {}) as Record<string, unknown>;
   const lines: Array<{ sign?: "+" | "−"; field: string; value: string }> = [];
   if (a.action === "bundle.publish" && "draft" in p) {
@@ -609,53 +661,68 @@ function DiffBox({
   }
 
   return (
-    <div className="min-w-0 rounded-lg border border-border">
-      <div className="flex items-center justify-between border-b border-border bg-muted px-3 py-1.5 text-[12.5px]">
-        <span className="font-semibold">
+    <div
+      className="min-w-0 overflow-hidden rounded-[10px] border border-border bg-card font-mono text-[12.5px]"
+      aria-label="Changes in this request"
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-head px-3 py-2 font-sans text-[12px] text-foreground-secondary">
+        <b className="font-semibold text-foreground">
           {ACTION_LABEL[a.action] ?? a.action}
-        </span>
-        <span className="text-muted-foreground tabular-nums">
+        </b>
+        <span className="whitespace-nowrap tabular-nums">
           {lines.length} change{lines.length === 1 ? "" : "s"}
         </span>
       </div>
       {lines.length === 0 ? (
-        <p className="px-3 py-2 text-[13px] text-muted-foreground">No detail.</p>
+        <p className="px-3 py-2 font-sans text-[13px] text-muted-foreground">No detail.</p>
       ) : (
-        <ul className="divide-y divide-border">
+        <ul>
           {lines.map((l, i) => (
             <li
               key={`${l.field}-${i}`}
               className={cn(
-                "grid grid-cols-[22px_92px_minmax(0,1fr)] items-baseline gap-2 px-3 py-1.5 font-mono text-[12.5px]",
-                l.sign === "+" && "bg-tone-success-bg/40 text-tone-success-fg",
+                "grid grid-cols-[20px_72px_minmax(0,1fr)] py-1 pr-3 leading-[1.55] sm:grid-cols-[22px_92px_minmax(0,1fr)]",
+                l.sign === "+" && "bg-tone-success-bg text-tone-success-fg",
               )}
             >
-              <span aria-hidden="true">{l.sign ?? ""}</span>
-              <span className="text-foreground-secondary">{l.field}</span>
+              <span aria-hidden="true" className="text-center text-muted-foreground">{l.sign ?? ""}</span>
+              <span className="text-muted-foreground">{l.field}</span>
               <span className="min-w-0 break-words">{l.value}</span>
             </li>
           ))}
         </ul>
       )}
-      {a.action === "bundle.publish" ? (
-        loading ? (
-          <p className="border-t border-border px-3 py-2 text-[12.5px] text-muted-foreground">
-            Simulating the last week on the current settings…
-          </p>
-        ) : impact ? (
-          <p className="border-t border-border px-3 py-2 text-[12.5px] text-foreground-secondary">
-            <strong>Last 7 days:</strong> {impact.matched} match{impact.matched === 1 ? "" : "es"}
-            {impact.newly_blocked > 0 ? `, ${impact.newly_blocked} of them would be blocked at the new action` : ""}
-            . Based on events, not a forecast.
-          </p>
-        ) : (
-          <p className="border-t border-border px-3 py-2 text-[12.5px] text-muted-foreground">
-            {read?.refused
-              ? "The last-week impact needs permission to publish policies, which your role does not have."
-              : "The last-week impact could not be worked out just now."}
-          </p>
-        )
-      ) : null}
+    </div>
+  );
+}
+
+/** The last-week simulation for a publish: its result, or why there is none
+ *  (the mockup's separate "Last 7 days" card). */
+function ImpactCard({ read, loading }: { read?: ImpactRead; loading: boolean }) {
+  const impact = read?.result;
+  return (
+    <div className="rounded-[10px] border border-border bg-card px-3 py-2.5 text-[13px]">
+      {loading ? (
+        <span className="text-muted-foreground">Simulating the last week on the current settings…</span>
+      ) : impact ? (
+        <>
+          <b className="font-semibold">Last 7 days:</b> {impact.matched} match
+          {impact.matched === 1 ? "" : "es"}
+          {impact.newly_blocked > 0
+            ? `, ${impact.newly_blocked} of them would be blocked at the new action`
+            : ""}
+          .
+          <span className="mt-1 block text-[12px] text-muted-foreground">
+            Based on events, not a forecast.
+          </span>
+        </>
+      ) : (
+        <span className="text-muted-foreground">
+          {read?.refused
+            ? "The last-week impact needs permission to publish policies, which your role does not have."
+            : "The last-week impact could not be worked out just now."}
+        </span>
+      )}
     </div>
   );
 }
@@ -716,15 +783,51 @@ function RulesCard() {
 }
 
 function OutcomeBadge({ a }: { a: ChangeApproval }) {
-  const tone = statusTone(a.status);
-  const label =
-    a.status === "approved_apply_failed"
-      ? "approved, apply failed"
-      : statusLabel(a.status);
   return (
-    <StatusChip tone={statusToneOf(tone)} dot>
-      {label}
+    <StatusChip tone={statusToneOf(statusTone(a.status))} dot>
+      {decisionLabel(a.status)}
     </StatusChip>
+  );
+}
+
+/** "26 h" / "40 min" / "3 d": how long the oldest request has waited. */
+function waitedFor(iso: string, now = Date.now()): string {
+  const minutes = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours} h` : `${Math.round(hours / 24)} d`;
+}
+
+/** The phone view of a History row (RESPONSIVE §4: rows become cards). */
+function HistoryCard({ a }: { a: ChangeApproval }) {
+  const at = endedAt(a);
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-start gap-2">
+        <span className="min-w-0 flex-1 text-[13.5px] font-medium break-words">
+          {paramsLine(a) || (ACTION_LABEL[a.action] ?? a.action)}
+        </span>
+        <OutcomeBadge a={a} />
+      </div>
+      <div className="text-[12px] text-muted-foreground">
+        {ACTION_LABEL[a.action] ?? a.action}
+        {" · "}
+        <span title={at ? absoluteTime(at) : ""}>{dayLabel(at)}</span>
+      </div>
+      <div className="text-[12.5px] text-foreground-secondary">
+        Asked by {a.requested_by_email || "—"} · decided by {a.decided_by_email || "—"}
+      </div>
+      {a.reason ? (
+        <div className="text-[12.5px] text-foreground-secondary" title={a.reason}>
+          <span className="font-medium">Why:</span> {shortText(a.reason, 120)}
+        </div>
+      ) : null}
+      {a.decision_note ? (
+        <div className="text-[12.5px] text-foreground-secondary" title={a.decision_note}>
+          <span className="font-medium">Note:</span> {shortText(a.decision_note, 120)}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -874,15 +977,5 @@ function SettingsCard({
         </p>
       ) : null}
     </section>
-  );
-}
-
-/** The requester's stated reason, which the person deciding has to weigh. */
-function Why({ reason }: { reason: string }) {
-  if (!reason) return null;
-  return (
-    <p className="mt-1.5 border-l-2 border-border pl-2.5 text-[12.5px] text-foreground-secondary">
-      <strong className="font-medium">Why:</strong> {shortText(reason, 200)}
-    </p>
   );
 }
