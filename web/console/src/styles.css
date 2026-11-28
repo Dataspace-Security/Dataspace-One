@@ -1196,6 +1196,16 @@ th {
 thead th {
   background: var(--head);
 }
+/* Data tables (the mockup's .dt-wrap .t th): a 42 px head with 12 px
+   sides and no vertical padding, so a head holding a sort button or a
+   select-all checkbox stays 42 px instead of growing by the 11 px pads.
+   DataTable sets the same in its own classes; .table-cards marks the
+   pages' own data tables (the ones that become cards on a phone). */
+.table-cards th {
+  height: 42px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
 /* The mockup's table.t cells: 12 px sides on a 52 px row, a full hairline. */
 td {
   padding: 0 12px;
