@@ -17,7 +17,7 @@ import {
 } from "../lib/api";
 import { onUnreadChanged } from "../lib/notifications";
 import { shortcutHint } from "../lib/palette";
-import { crumbsFor, useDetailName, useShellBand } from "../lib/shellLayout";
+import { crumbTrailFor, useDetailName, useShellBand } from "../lib/shellLayout";
 import { useShellRail } from "../store/shellRail";
 import { useAsync } from "../lib/useAsync";
 import { unreadCount } from "../lib/status";
@@ -104,7 +104,7 @@ export function Topbar({
   // On a device or incident page the last crumb is the record's own name
   // (hostname, incident title) once the page has it.
   const detailName = useDetailName(pathname);
-  const crumbs = crumbsFor(pathname, tenantName, detailName);
+  const crumbs = crumbTrailFor(pathname, tenantName, detailName);
 
   return (
     <div className="topbar">
@@ -132,12 +132,18 @@ export function Topbar({
                 <ChevronRight size={12} strokeWidth={2.25} />
               </span>
             ) : null}
-            <span
-              className="topbar-crumb"
-              aria-current={i === crumbs.length - 1 ? "page" : undefined}
-            >
-              {crumb}
-            </span>
+            {crumb.to !== undefined ? (
+              <Link className="topbar-crumb topbar-crumb-link" to={crumb.to}>
+                {crumb.label}
+              </Link>
+            ) : (
+              <span
+                className="topbar-crumb"
+                aria-current={i === crumbs.length - 1 ? "page" : undefined}
+              >
+                {crumb.label}
+              </span>
+            )}
           </span>
         ))}
       </nav>

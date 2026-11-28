@@ -97,12 +97,36 @@ export function crumbsFor(
    *  once it is known; it becomes the last crumb on a detail path. */
   detailName?: string,
 ): string[] {
+  return crumbTrailFor(pathname, tenantName, detailName).map((c) => c.label);
+}
+
+/** One crumb: its label, and the page it opens when it is an ancestor. */
+export interface Crumb {
+  label: string;
+  /** The ancestor's own page; undefined on the last crumb (the page you
+   *  are on), which stays plain text. */
+  to?: string;
+}
+
+/**
+ * crumbsFor with each ancestor's route, so the top bar can make it a link:
+ * the tenant opens Workspaces (the page that lists it, as the sidebar's
+ * workspace card does), a section or a parent page opens that page. The
+ * last crumb never carries a route.
+ */
+export function crumbTrailFor(
+  pathname: string,
+  tenantName?: string,
+  detailName?: string,
+): Crumb[] {
   const out = baseCrumbs(pathname, tenantName);
   const name = detailName?.trim();
   if (name && isDetailPath(pathname) && out.length > 0) {
-    out[out.length - 1] = name;
+    out[out.length - 1] = { label: name };
   }
-  return out;
+  return out.map((c, i) =>
+    i === out.length - 1 || c.to === pathname ? { label: c.label } : c,
+  );
 }
 
 /** The record pages whose last crumb names the record: one device
@@ -218,37 +242,41 @@ function ownsPath(item: Item, pathname: string): boolean {
  * settings) is shown under that page with its own most specific name, so
  * "/devices/add" reads "Devices › Add devices", never "Devices › Devices".
  */
-function baseCrumbs(pathname: string, tenantName?: string): string[] {
-  const out: string[] = [];
-  if (tenantName) out.push(tenantName);
+function baseCrumbs(pathname: string, tenantName?: string): Crumb[] {
+  const out: Crumb[] = [];
+  if (tenantName) out.push({ label: tenantName, to: "/workspaces" });
   if (pathname === "/") {
-    out.push("Overview");
+    out.push({ label: "Overview" });
     return out;
   }
   const section = sectionOf(pathname);
   // Outside the sections, and the guided first run under Home: the page's
   // own name alone ("Get started", "My activity").
   if (!section || section.id === "home") {
-    out.push(pageTitleName(pathname));
+    out.push({ label: pageTitleName(pathname) });
     return out;
   }
   const landing = section.items.find((i) => i.to === section.to);
-  const parent = landing ? itemName(landing) : section.label;
+  const parent: Crumb = {
+    label: landing ? itemName(landing) : section.label,
+    to: section.to,
+  };
   if (pathname === section.to) {
-    out.push(parent);
+    out.push({ label: parent.label });
     return out;
   }
   const item = itemFor(section.items, pathname);
   if (!item) {
-    out.push(parent, pageTitleName(pathname));
+    out.push(parent, { label: pageTitleName(pathname) });
     return out;
   }
   const standalone = STANDALONE_ROWS.includes(item.to);
-  const head = standalone ? [itemName(item)] : [parent, itemName(item)];
+  const own: Crumb = { label: itemName(item), to: item.to };
+  const head = standalone ? [own] : [parent, own];
   const child = item.children ? itemFor(item.children, pathname) : undefined;
   if (child && child.to !== item.to) {
     // A tab page (Data types' "Your documents"): its page, then the tab.
-    out.push(...head, child.label);
+    out.push(...head, { label: child.label });
   } else if (ownsPath(item, pathname)) {
     out.push(...head);
   } else {
@@ -257,11 +285,11 @@ function baseCrumbs(pathname: string, tenantName?: string): string[] {
     // once it loads; a tab of the same page (Patches' "Deployments") adds
     // nothing.
     const exact = pageTitleName(pathname);
-    const own =
+    const ownName =
       CHILD_TITLES[pathname] ??
       (exact !== pageTitleName(item.to) ? exact : undefined);
-    if (own) out.push(...head, own);
-    else if (isDetailPath(pathname)) out.push(...head, itemName(item));
+    if (ownName) out.push(...head, { label: ownName });
+    else if (isDetailPath(pathname)) out.push(...head, { label: itemName(item) });
     else out.push(...head);
   }
   return out;
