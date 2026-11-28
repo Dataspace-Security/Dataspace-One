@@ -234,8 +234,8 @@ describe("Patches tabs", () => {
       .filter((l) => l !== "Page summary");
     expect(labels).toEqual([
       "fully patched",
-      "devices missing updates",
-      "known exploited (KEV), still missing",
+      "devices need updates",
+      "KEV still missing",
       "not confirmed",
       "restart pending",
     ]);
@@ -413,8 +413,14 @@ describe("Patches tabs", () => {
     // Deploy is the main action on a known-exploited row, a quiet one elsewhere.
     const deployKev = within(kevRow).getByRole("button", { name: "Deploy" });
     expect(deployKev.getAttribute("data-intent")).toBeNull();
-    expect(within(kevRow).getByRole("button", { name: "Expedite now" }).getAttribute("data-intent")).toBe("danger");
-    expect(within(kevRow).getByRole("button", { name: "Defer" }).getAttribute("data-intent")).toBe("undo");
+    // The rest sit behind the row's ⋯ (patches.html: one button per row).
+    fireEvent.pointerDown(
+      within(kevRow).getByRole("button", { name: /More actions for KB5051987/ }),
+      { button: 0, ctrlKey: false },
+    );
+    const items = (await screen.findAllByRole("menuitem")).map((m) => m.textContent);
+    expect(items).toEqual(["Defer", "Expedite now", "CVEs"]);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     const plainRow = screen.getByText("Chrome 131").closest("tr")!;
     expect(plainRow.getAttribute("data-kev")).toBeNull();
     expect(
