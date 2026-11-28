@@ -438,7 +438,7 @@ describe("Exception requests parity", () => {
   });
 });
 
-describe("Requests: the sheet's decisions", () => {
+describe("Requests: filters, the sheet's decisions and links", () => {
   const renderPage = () =>
     render(
       <MemoryRouter>
@@ -450,6 +450,23 @@ describe("Requests: the sheet's decisions", () => {
     fireEvent.click(cell.closest("tr")!.querySelector("td")!);
     return screen.findByRole("dialog");
   };
+
+  it("says the filters hide the pending requests, keeps the true count, and clears them", async () => {
+    window.history.replaceState(null, "", "/");
+    renderPage();
+    await screen.findByText(/customers\.csv/);
+    fireEvent.change(screen.getByLabelText("Filter by person or file"), {
+      target: { value: "nobody-matches-this" },
+    });
+    expect(await screen.findByText("No pending requests match these filters.")).toBeTruthy();
+    expect(screen.queryByText("Nothing is waiting on a decision.")).toBeNull();
+    expect(screen.getByText("2 requests are waiting on a decision.")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Pending/ }).textContent).toContain("0 of 2");
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(await screen.findByText(/customers\.csv/)).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Pending/ }).textContent).toContain("2");
+    expect(screen.getByRole("tab", { name: /Pending/ }).textContent).not.toContain("of");
+  });
 
   it("offers one approve in an exception's sheet, named for its time box and scope, sending what it did before", async () => {
     window.history.replaceState(null, "", "/");
@@ -510,6 +527,29 @@ describe("Requests: the sheet's decisions", () => {
     expect(sheet.textContent).not.toContain("has not happened");
   });
 
+  it("says an unknown ?id link names no request, and takes it off the address", async () => {
+    window.history.replaceState(null, "", "/approvals?id=does-not-exist&x=1");
+    renderPage();
+    const notice = await screen.findByTestId("request-not-found");
+    expect(notice.textContent).toContain(
+      "This request isn't in the queue or the decided history",
+    );
+    expect(notice.textContent).toContain("does-not");
+    expect(window.location.search).toBe("?x=1");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByTestId("request-not-found")).toBeNull();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("opens a known ?id link's sheet with no notice", async () => {
+    window.history.replaceState(null, "", "/approvals?id=a-2");
+    renderPage();
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    await screen.findByTestId("active-exceptions");
+    expect(screen.queryByTestId("request-not-found")).toBeNull();
+    window.history.replaceState(null, "", "/");
+  });
 });
 
 describe("Exception requests header on a phone", () => {
