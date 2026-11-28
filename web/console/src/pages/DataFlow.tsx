@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   ArrowRight,
   Ban,
+  Download,
   Gauge,
   Info,
   RefreshCw,
@@ -23,6 +25,7 @@ import {
   columnX,
   DEFAULT_WINDOW_HOURS,
   NODE_WIDTH,
+  dataFlowCsv,
   dataFlowTotals,
   destOf,
   edgeKey,
@@ -126,10 +129,25 @@ export function DataFlow({
           title="Data flow"
           description="Where labelled data moved: from label, through a channel, to the kind of destination, across every event."
           actions={
-            // One row that never wraps: the window choice, then Refresh as
-            // an icon button in the mockup's Export slot.
+            // One row that never wraps: the window choice, Refresh as an
+            // icon button, and the mockup's Export.
             <div className="flex shrink-0 items-center gap-2">
               <WindowControl value={windowHours} onChange={setWindowHours} />
+              <InfoTooltip text="Downloads the paths on this page, for this window, as a CSV file; nothing is sent anywhere.">
+                <Button
+                  intent="export"
+                  disabled={edges.length === 0}
+                  onClick={() =>
+                    downloadCsv(
+                      `data-flow-${windowLabel.toLowerCase().replace(/\s+/g, "-")}.csv`,
+                      dataFlowCsv(edges),
+                    )
+                  }
+                >
+                  <Download aria-hidden="true" />
+                  Export
+                </Button>
+              </InfoTooltip>
               <InfoTooltip text="Asks the server for this window's flows again; nothing else changes.">
                 <Button
                   variant="outline"
@@ -187,6 +205,18 @@ export function DataFlow({
       )}
     </motion.div>
   );
+}
+
+/** Hands a CSV built in the browser to the browser as a download. */
+function downloadCsv(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 /** The window as a segmented control (DESIGN-SYSTEM §5): solid teal when
@@ -286,8 +316,8 @@ function FlowCard({
       aria-labelledby="flow-title"
       className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
     >
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-4 px-5 pt-5">
-        <div className="min-w-0">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-4 px-5 pt-5 lg:flex-nowrap">
+        <div className="min-w-0 lg:shrink-0">
           <h2 id="flow-title" className="mb-0.5 text-[15px] font-semibold tracking-tight text-foreground">
             Label → channel → destination
           </h2>
@@ -296,7 +326,7 @@ function FlowCard({
             number of events
           </p>
         </div>
-        <ul className="m-0 flex list-none flex-wrap items-center gap-x-3.5 gap-y-1 p-0 text-xs leading-[18px] text-foreground-secondary" aria-label="Channels">
+        <ul className="m-0 flex list-none flex-wrap items-center gap-x-3.5 gap-y-1 p-0 text-xs leading-[18px] text-foreground-secondary lg:min-w-0 lg:flex-1 lg:justify-end lg:pt-0.5" aria-label="Channels">
           {channels.map((c) => (
             <li key={c} className="inline-flex items-center gap-1.5">
               <span
@@ -486,7 +516,18 @@ function PathsTable({
         <span>
           {edges.length.toLocaleString()} {edges.length === 1 ? "path" : "paths"} · busiest first
         </span>
-        <span>Full meter = {axisMax.toLocaleString()} events</span>
+        <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span>Full meter = {axisMax.toLocaleString()} events</span>
+          <InfoTooltip text="Opens the Events page; set its time range there to match this window.">
+            <Link
+              to="/events"
+              className="inline-flex items-center gap-1 font-medium text-link underline-offset-4 hover:underline"
+            >
+              Open all in Events
+              <ArrowRight aria-hidden="true" className="size-3.5" />
+            </Link>
+          </InfoTooltip>
+        </span>
       </div>
     </section>
   );
