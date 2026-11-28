@@ -57,6 +57,11 @@ describe("gaps-p8: the remaining keys read as sentences (A1)", () => {
   });
   it("names the ten keys that fell back to key words", () => {
     expect(actionSentence(e("device.pin_ring", { ring: "pilot" }))).toBe("Pinned a device to the pilot ring");
+    // Detect live test N3: the row records the ring's number.
+    expect(actionSentence(e("device.pin_ring", { ring: 0 }))).toBe("Pinned a device to the pilot ring");
+    expect(actionSentence(e("device.pin_ring", { ring: 3 }))).toBe("Pinned a device to the broad ring");
+    // N2: the Requests settings change reads as a sentence.
+    expect(actionSentence(e("approval.settings", { from: {}, to: {} }))).toBe("Changed the request settings");
     expect(actionSentence(e("device.query"))).toBe("Asked a device for its live status");
     expect(actionSentence(e("device_control.reorder"))).toBe("Reordered the device control rules");
     expect(actionSentence(e("patch.rule_created"))).toBe("Created a patch rule");
