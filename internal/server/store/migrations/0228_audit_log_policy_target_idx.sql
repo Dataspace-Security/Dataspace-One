@@ -1,6 +1,6 @@
 -- dssone:no-transaction
 --
--- 0225: the partial index "Last changed" on the Policies list reads (0180).
+-- 0228: the partial index "Last changed" on the Policies list reads (0180).
 --
 -- Built CONCURRENTLY so audit inserts keep flowing while it builds; a plain
 -- CREATE INDEX holds a SHARE lock on audit_log for the whole build. CREATE

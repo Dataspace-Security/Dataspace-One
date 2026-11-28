@@ -1,4 +1,4 @@
--- 0224: validate the CHECK constraints 0152 and 0210 added as NOT VALID.
+-- 0227: validate the CHECK constraints 0152 and 0210 added as NOT VALID.
 --
 -- Each was added NOT VALID so its migration took ACCESS EXCLUSIVE only for the
 -- catalogue change. VALIDATE CONSTRAINT scans the table under SHARE UPDATE
