@@ -260,6 +260,50 @@ describe("the events page", () => {
     );
   });
 
+  it("keeps the loaded pages when the minute rolls over, until Refresh", async () => {
+    const t0 = Date.UTC(2026, 10, 28, 9, 0, 30);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(t0);
+    const page = Array.from({ length: 100 }, (_, i) =>
+      row({ id: `e-${i}`, risk_score: 0 }),
+    );
+    const second = Array.from({ length: 100 }, (_, i) =>
+      row({ id: `f-${i}`, risk_score: 0 }),
+    );
+    vi.mocked(api.events).mockImplementation((async (q: { before?: string }) =>
+      q?.before
+        ? { events: second, nextBefore: at }
+        : { events: page, nextBefore: at }) as never);
+    renderEvents();
+    fireEvent.click(await screen.findByRole("button", { name: "Load 100 more" }));
+    await screen.findByText(/Showing 200 events so far/);
+    const sinceOf = (c: unknown[]) => (c[0] as { since?: string }).since;
+    const firstSince = sinceOf(vi.mocked(api.events).mock.calls[0]!);
+
+    // Two minutes later something re-renders the page (a row opens): the
+    // window keeps its anchor, so nothing refetches and both pages stay.
+    clock.mockReturnValue(t0 + 2 * 60_000);
+    const calls = vi.mocked(api.events).mock.calls.length;
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Show this event's detail" })[0]!,
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(vi.mocked(api.events).mock.calls.length).toBe(calls);
+    expect(screen.getByText(/Showing 200 events so far/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Load 100 more" })).toBeTruthy();
+
+    // Refresh re-anchors to now and starts again from the newest page.
+    fireEvent.click(screen.getByRole("button", { name: /^Refresh/ }));
+    await waitFor(() =>
+      expect(vi.mocked(api.events).mock.calls.length).toBeGreaterThan(calls),
+    );
+    const refreshed = sinceOf(vi.mocked(api.events).mock.calls.at(-1)!);
+    expect(new Date(refreshed!).getTime() - new Date(firstSince!).getTime()).toBe(
+      2 * 60_000,
+    );
+    await screen.findByText(/Showing 100 events so far/);
+    clock.mockRestore();
+  });
+
   it("shows the server's message when the first load fails", async () => {
     vi.mocked(api.events).mockRejectedValue(new Error("database is down"));
     renderEvents();
