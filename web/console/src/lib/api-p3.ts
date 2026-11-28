@@ -6,6 +6,7 @@ import {
 } from "./api";
 import { durationWords } from "./exceptions";
 import { detectorLabel } from "./policyForm";
+import { formatBytes } from "./format";
 
 /**
  * gaps-p3: the console side of request expiry and settings (GA10), "Approve
@@ -138,13 +139,12 @@ export function fileName(path: string | undefined): string {
   return parts[parts.length - 1] || path;
 }
 
-/** "412 KB" */
+/** "422 KB", or "" for an unknown size. The console's one byte formatter
+ *  (formatBytes, decimal units), so a file reads the same size here as on
+ *  the incident and events pages. */
 export function sizeWords(bytes: number | undefined): string {
   if (bytes === undefined || bytes < 0) return "";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  return formatBytes(bytes);
 }
 
 /** A decided request's outcome as the table's badge reads it. */

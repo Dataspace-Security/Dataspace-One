@@ -318,4 +318,30 @@ describe("Device 360", () => {
     expect(all.getAttribute("href")).toBe("/events");
     expect(screen.queryByText(/Open Events/)).toBeNull();
   });
+
+  it("keeps a warn and a block of the same file on separate lines, as Events does", async () => {
+    const base = {
+      device_id: "d1",
+      channel: "usb",
+      operation: "copy",
+      object_path: "C:\\Users\\s\\kyc-batch-07.xlsx",
+      destination_kind: "removable",
+      matches: {},
+      enforced: true,
+      risk_score: 40,
+    };
+    const t = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    answers.events = {
+      events: [
+        { ...base, id: "e1", event_id: "e1", occurred_at: t(1), received_at: t(1), verdict: "block" },
+        { ...base, id: "e2", event_id: "e2", occurred_at: t(2), received_at: t(2), verdict: "warn" },
+        { ...base, id: "e3", event_id: "e3", occurred_at: t(3), received_at: t(3), verdict: "warn" },
+      ],
+    };
+    renderAt("/devices/d1?tab=events");
+    await screen.findAllByText("kyc-batch-07.xlsx");
+    const table = screen.getByRole("table");
+    expect(within(table).getAllByText("kyc-batch-07.xlsx")).toHaveLength(2);
+    expect(within(table).getByText("×2")).toBeTruthy();
+  });
 });

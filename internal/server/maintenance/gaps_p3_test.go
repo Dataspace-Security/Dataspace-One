@@ -2,7 +2,9 @@ package maintenance
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -67,6 +69,51 @@ func TestExpireRequestsClosesAndAuditsEachRequest(t *testing.T) {
 	}
 	if r, _ := env.DB.GetApprovalRequest(ctx, b.ID, reqB.ID); r.Status != store.ApprovalPending {
 		t.Errorf("B's request = %s", r.Status)
+	}
+}
+
+// Low 3: the expiry and its audit row commit together, per tenant, so two
+// sweeps racing (one per replica) close each request once with one audit row.
+func TestRacingExpirySweepsAuditEachRequestOnce(t *testing.T) {
+	env, _ := coverageEnv(t)
+	ctx := context.Background()
+	a := env.NewTenant(t, "alpha")
+	dev, err := env.DB.EnrollDevice(ctx, store.Device{TenantID: a.ID, MachineID: "a1", Hostname: "a1", OS: "windows"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		req, err := env.DB.CreateApprovalRequest(ctx, a.ID, dev.ID, fmt.Sprintf("k-%d", i), "ai_prompt", "asha", "m")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := env.AdminConn(t).Exec(ctx,
+			`update approval_requests set expires_at = now() - interval '1 minute' where id = $1`, req.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	counts := make(chan int, 4)
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got, err := ExpireRequests(ctx, env.DB, time.Now())
+			if err != nil {
+				t.Error(err)
+			}
+			counts <- len(got)
+		}()
+	}
+	wg.Wait()
+	close(counts)
+	total := 0
+	for n := range counts {
+		total += n
+	}
+	audit, _ := env.DB.ListAuditEntries(ctx, a.ID, store.AuditFilter{Action: "approval.expire"})
+	if total != 5 || len(audit) != 5 {
+		t.Errorf("expired %d, audit rows %d; want 5 and 5", total, len(audit))
 	}
 }
 

@@ -73,27 +73,6 @@ export function groupRepeats(
   return groups;
 }
 
-/**
- * The footer line of an expanded group: "6 occurrences between 10:02 and
- * 10:09". Null for a lone event (nothing to span).
- */
-export function groupSpan(g: RepeatGroup): string | null {
-  if (g.events.length < 2) return null;
-  const t = (iso: string) => {
-    const d = new Date(iso);
-    return `${String(d.getHours()).padStart(2, "0")}:${String(
-      d.getMinutes(),
-    ).padStart(2, "0")}`;
-  };
-  // g.events is newest-first: first = oldest, last = newest.
-  const last = g.events[g.events.length - 1];
-  const first = g.events[0];
-  if (!last || !first) return "";
-  return `${g.events.length} occurrences between ${t(
-    last.occurred_at,
-  )} and ${t(first.occurred_at)}`;
-}
-
 /* --- The outcome chip ----------------------------------------------------- */
 
 export interface OutcomeLabel {

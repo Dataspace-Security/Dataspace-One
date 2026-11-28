@@ -673,7 +673,7 @@ func (c *Client) postJSONHeader(ctx context.Context, path string, in, out any, t
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return nil, &RateLimitedError{RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
 	case resp.StatusCode >= 300:
-		return nil, fmt.Errorf("client: %s: %s", path, statusDetail(resp))
+		return nil, &statusError{code: resp.StatusCode, msg: fmt.Sprintf("client: %s: %s", path, statusDetail(resp))}
 	}
 
 	if out == nil {
@@ -683,6 +683,23 @@ func (c *Client) postJSONHeader(ctx context.Context, path string, in, out any, t
 		return nil, fmt.Errorf("client: decode %s response: %w", path, err)
 	}
 	return resp.Header, nil
+}
+
+// statusError is a refusal by status, worded as before; IsBadRequest reads
+// its code.
+type statusError struct {
+	code int
+	msg  string
+}
+
+func (e *statusError) Error() string { return e.msg }
+
+// IsBadRequest reports whether err is the control plane refusing a request
+// as malformed (400): the request itself must change before a retry can
+// succeed.
+func IsBadRequest(err error) bool {
+	var se *statusError
+	return errors.As(err, &se) && se.code == http.StatusBadRequest
 }
 
 // statusDetail renders a failure without dumping an unbounded response body

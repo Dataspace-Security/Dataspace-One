@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -300,6 +301,57 @@ func TestScheduledRotationRunsWhenDueAndIsAudited(t *testing.T) {
 	done, _ = svc.AutoRotateOnce(t.Context(), time.Now().Add(31*24*time.Hour))
 	if len(done) != 0 {
 		t.Errorf("rotated again straight after: %v", done)
+	}
+}
+
+// M3: replicas starting together each run a pass at once. Racing passes
+// rotate once per cycle, so previous_key_sealed still holds the key the
+// offline devices know.
+func TestRacingScheduledRotationsRotateOnce(t *testing.T) {
+	az := newAuthzFixture(t)
+	f := az.fixture
+	if rec := az.sendJSON(t, http.MethodPut, "/api/v1/security/agent/policy", "token-a-owner",
+		map[string]any{"auto_rotate": true, "rotate_every_days": 30}); rec.Code != http.StatusOK {
+		t.Fatalf("schedule = %d %s", rec.Code, rec.Body)
+	}
+	before, err := f.env.DB.GetAgentSecurity(t.Context(), f.tenantA.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(31 * 24 * time.Hour)
+	const replicas = 6
+	var wg sync.WaitGroup
+	total := make(chan int, replicas)
+	start := make(chan struct{})
+	for i := 0; i < replicas; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			svc := tamper.New(f.env.DB, f.sealer, bundle.New(f.env.DB, f.sealer, time.Now), nil, nil)
+			<-start
+			done, err := svc.AutoRotateOnce(t.Context(), at)
+			if err != nil {
+				t.Error(err)
+			}
+			total <- len(done)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(total)
+	n := 0
+	for d := range total {
+		n += d
+	}
+	if n != 1 {
+		t.Fatalf("%d rotations from %d racing passes, want 1", n, replicas)
+	}
+	after, err := f.env.DB.GetAgentSecurity(t.Context(), f.tenantA.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.CodeGeneration != before.CodeGeneration+1 {
+		t.Errorf("code generation %d -> %d, want +1", before.CodeGeneration, after.CodeGeneration)
 	}
 }
 

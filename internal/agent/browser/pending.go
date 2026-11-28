@@ -120,9 +120,11 @@ func (s *Server) recordAbandoned(prompts []pendingPrompt) {
 		obs := p.obs
 		obs.Declined = true
 		s.denied.Add(1)
-		if _, err := s.opt.Decider.Evaluate(obs); err != nil {
+		r, err := s.opt.Decider.Evaluate(obs)
+		if err != nil {
 			s.failures.Add(1)
 			s.opt.Log.Warn("could not record an abandoned prompt", "err", err)
 		}
+		settle(r, false)
 	}
 }

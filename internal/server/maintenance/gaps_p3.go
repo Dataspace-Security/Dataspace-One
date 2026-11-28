@@ -2,7 +2,6 @@ package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -46,28 +45,17 @@ func RunRequestExpirySweep(ctx context.Context, db *store.DB, log *slog.Logger, 
 	}
 }
 
-// ExpireRequests closes every pending request past its expiry and writes one
-// audit entry per request on its tenant's chain, with no actor: nobody
-// decided, the window ran out. An exception request's device document moves
-// on so the device stops waiting fast for it. Exported for tests.
+// ExpireRequests closes every pending request past its expiry, each with
+// its audit entry on its tenant's chain in the same transaction
+// (store.ExpireDueApprovals), with no actor: nobody decided, the window ran
+// out. Exported for tests.
+//
+// The device is not told. Its exceptions document carries only approved and
+// denied decisions (an expiry is not a decline), so a device keeps treating
+// the request as outstanding until its own cache of it ages out
+// (browser.ApprovalCacheTTL); asking again then files a new request.
 func ExpireRequests(ctx context.Context, db *store.DB, now time.Time) ([]store.ExpiredApproval, error) {
-	expired, err := db.ExpireDueApprovals(ctx, now)
-	if err != nil {
-		return nil, err
-	}
-	var firstErr error
-	for _, e := range expired {
-		detail, _ := json.Marshal(map[string]any{
-			"kind": e.Kind, "device_id": e.DeviceID.String(), "expires_at": e.ExpiresAt,
-		})
-		if _, err := db.AppendAudit(ctx, store.AuditEntry{
-			TenantID: e.TenantID, OccurredAt: now, Action: "approval.expire",
-			TargetType: "approval_request", TargetID: e.ID.String(), Detail: detail,
-		}); err != nil && firstErr == nil {
-			firstErr = fmt.Errorf("audit expired request: %w", err)
-		}
-	}
-	return expired, firstErr
+	return db.ExpireDueApprovals(ctx, now)
 }
 
 // NoticeSweepInterval is how often the KEV and SIEM notices are looked for.

@@ -126,33 +126,87 @@ type ExpiredApproval struct {
 // ExpireDueApprovals moves every pending request whose expires_at has passed
 // to 'expired', across tenants, and returns them. decided_at is the expiry
 // itself, so the decided list orders it where it happened; decided_by stays
-// empty, because nobody decided. One statement, so two replicas sweeping at
-// once each close a disjoint set.
+// empty, because nobody decided.
+//
+// Each tenant's requests expire in one transaction with their audit rows
+// (approval.expire, no actor: the window ran out), so an expiry is never
+// recorded without its audit row, nor the other way round. Two replicas
+// sweeping at once each close a disjoint set: the UPDATE locks what it
+// closes, and the other re-checks status after the lock and skips it. A
+// tenant whose transaction fails is left pending for the next pass and its
+// error returned; the other tenants still expire.
 func (db *DB) ExpireDueApprovals(ctx context.Context, now time.Time) ([]ExpiredApproval, error) {
-	var out []ExpiredApproval
+	var tenants []uuid.UUID
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			update approval_requests
-			set status = 'expired', decided_at = expires_at
-			where status = 'pending' and expires_at is not null and expires_at <= $1
-			returning tenant_id, id, device_id, kind, expires_at`, now)
+			select distinct tenant_id from approval_requests
+			where status = 'pending' and expires_at is not null and expires_at <= $1`, now)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var e ExpiredApproval
-			if err := rows.Scan(&e.TenantID, &e.ID, &e.DeviceID, &e.Kind, &e.ExpiresAt); err != nil {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
 				return err
 			}
-			out = append(out, e)
+			tenants = append(tenants, id)
 		}
 		return rows.Err()
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: expire approvals: %w", err)
 	}
-	return out, nil
+	var (
+		out      []ExpiredApproval
+		firstErr error
+	)
+	for _, tenantID := range tenants {
+		var mine []ExpiredApproval
+		err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+			mine = mine[:0]
+			rows, err := tx.Query(ctx, `
+				update approval_requests
+				set status = 'expired', decided_at = expires_at
+				where tenant_id = $1 and status = 'pending' and expires_at is not null and expires_at <= $2
+				returning tenant_id, id, device_id, kind, expires_at`, tenantID, now)
+			if err != nil {
+				return err
+			}
+			for rows.Next() {
+				var e ExpiredApproval
+				if err := rows.Scan(&e.TenantID, &e.ID, &e.DeviceID, &e.Kind, &e.ExpiresAt); err != nil {
+					rows.Close()
+					return err
+				}
+				mine = append(mine, e)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			for _, e := range mine {
+				detail, _ := json.Marshal(map[string]any{
+					"kind": e.Kind, "device_id": e.DeviceID.String(), "expires_at": e.ExpiresAt,
+				})
+				if _, err := db.AppendAuditTx(ctx, tx, AuditEntry{
+					TenantID: e.TenantID, OccurredAt: now, Action: "approval.expire",
+					TargetType: "approval_request", TargetID: e.ID.String(), Detail: detail,
+				}); err != nil {
+					return fmt.Errorf("audit expired request: %w", err)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("store: expire approvals: %w", err)
+			}
+			continue
+		}
+		out = append(out, mine...)
+	}
+	return out, firstErr
 }
 
 // --- Notification claims and the filtered feed (GA3, GA4) -------------------

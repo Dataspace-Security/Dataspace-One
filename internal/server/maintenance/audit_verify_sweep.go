@@ -17,10 +17,14 @@ const AuditVerifySweepInterval = time.Hour
 // another: the "nightly" chain check the Audit log's Verified stat reports.
 const auditVerifyEvery = 24 * time.Hour
 
+// auditVerifyClaimKind is the notification_claims kind a replica takes before
+// checking a workspace's chain on schedule.
+const auditVerifyClaimKind = "audit_verify_sweep"
+
 // RunAuditVerifySweep re-checks each workspace's audit hash chain once a day
 // and records the outcome (gaps-p8, GC2), so the Audit log can say when the
 // chain was last verified even if nobody pressed "Verify chain". Read-only on
-// the log itself; two replicas racing at worst record two checks.
+// the log itself; replicas racing check each workspace once (a claim).
 func RunAuditVerifySweep(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry) {
 	if log == nil {
 		log = slog.Default()
@@ -57,6 +61,25 @@ func AuditVerifySweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, r
 			continue
 		}
 		if last != nil && now.Sub(last.VerifiedAt) < auditVerifyEvery {
+			continue
+		}
+		// One replica per due check: every replica runs a pass at start,
+		// and a full chain scan per workspace on each of them is load at
+		// deploy time for duplicate records. The claim names the check it
+		// replaces and the day, so a replica that claims and dies leaves
+		// the next day's pass free to try again.
+		prev := "none"
+		if last != nil {
+			prev = last.VerifiedAt.UTC().Format(time.RFC3339Nano)
+		}
+		claimed, err := db.ClaimNotification(ctx, t, auditVerifyClaimKind, prev+"|"+now.UTC().Format("2006-01-02"))
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if !claimed {
 			continue
 		}
 		v, err := db.VerifyAndRecordAuditChain(ctx, t, "")

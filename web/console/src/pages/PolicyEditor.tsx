@@ -51,6 +51,7 @@ import {
 import { useAsync } from "../lib/useAsync";
 import {
   directoryGroups,
+  directoryGroupDetail,
   discardPolicyDraft,
   type DirectoryGroup,
 } from "../lib/api-p5";
@@ -1887,7 +1888,7 @@ function WhoStep({
   directory: DirectoryGroup[];
   deviceGroups: DeviceGroup[];
 }) {
-  const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
+  const groupDetail = directoryGroupDetail;
   return (
     <>
       <StepCard
@@ -1897,11 +1898,11 @@ function WhoStep({
       >
         <GroupChecks
           legend="Directory groups"
-          groups={directory.map((g) => ({ id: g.id, name: g.name, detail: people(g.members) }))}
+          groups={directory.map((g) => ({ id: g.id, name: g.name, detail: groupDetail(g) }))}
           selected={state.directoryGroups}
           onChange={(v) => set("directoryGroups", v)}
           empty="No directory groups yet. They come from your identity provider over SCIM (Settings › Identity)."
-          hint="The people in these groups, by the address their device reports."
+          hint="The people in these groups. A device matches someone by their address, or by a sign-in name equal to the part before the @ (CORP\priya.n or priya.n); someone who signs in to their computer under another name is not covered."
         />
         <GroupChecks
           legend="Device groups"
@@ -1918,7 +1919,7 @@ function WhoStep({
             values={state.users}
             onChange={(v) => set("users", v)}
             placeholder="priya.n@acme.in"
-            hint="Addresses as the device reports the signed-in person."
+            hint="An address also matches a device sign-in name equal to the part before the @ (CORP\priya.n or priya.n)."
           />
           <ListInput
             id="pdeviceids"
@@ -1955,7 +1956,7 @@ function WhoStep({
       >
         <GroupChecks
           legend="Excluded directory groups"
-          groups={directory.map((g) => ({ id: g.id, name: g.name, detail: people(g.members) }))}
+          groups={directory.map((g) => ({ id: g.id, name: g.name, detail: groupDetail(g) }))}
           selected={state.excludedGroups}
           onChange={(v) => set("excludedGroups", v)}
           empty="No directory groups to exclude."

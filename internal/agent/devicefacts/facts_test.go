@@ -73,6 +73,24 @@ func TestCollectorLeavesUnknownEncryptionEmpty(t *testing.T) {
 	}
 }
 
+// Low 14: a probe that could not tell is asked again soon, not after 6 h.
+func TestAFailedEncryptionProbeIsRetriedSoon(t *testing.T) {
+	now := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
+	calls, state := 0, ""
+	c := NewWith(Probes{Encryption: func() (string, string) { calls++; return state, "" }}, func() time.Time { return now })
+	c.Collect()
+	now = now.Add(encryptionRetry)
+	state = protocol.DiskEncryptionOn
+	if f := c.Collect(); calls != 2 || f.DiskEncryption != "on" {
+		t.Fatalf("calls %d, facts %+v: want a retry after %s", calls, f, encryptionRetry)
+	}
+	now = now.Add(encryptionRetry)
+	c.Collect()
+	if calls != 2 {
+		t.Errorf("a known state was re-probed within its 6 h cache: %d calls", calls)
+	}
+}
+
 func TestRootSource(t *testing.T) {
 	mounts := "sysfs /sys sysfs rw 0 0\n/dev/mapper/vg-root / ext4 rw 0 0\nproc /proc proc rw 0 0\n"
 	if got := rootSource(strings.NewReader(mounts)); got != "/dev/mapper/vg-root" {

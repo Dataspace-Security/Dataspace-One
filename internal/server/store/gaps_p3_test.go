@@ -107,9 +107,34 @@ func TestApproveOnceMakesASingleUseGrant(t *testing.T) {
 	if err != nil || g == nil || g.Duration != "1h" || !g.ExpiresAt.Equal(now.Add(time.Hour).Truncate(time.Microsecond)) {
 		t.Fatalf("once on a 1h request = %+v, %v", g, err)
 	}
+	// M9: a single use is for the operation asked about -- its channel and
+	// destination -- even when the approver did not tick "narrow".
+	if g.Channel != "browser_upload" || g.Destination != "drive.google.com" {
+		t.Errorf("once grant channel %q destination %q, want the request's", g.Channel, g.Destination)
+	}
+	// A time box is not narrowed to a channel.
+	boxReq := fileTestException(t, tenant, device.ID, "asha3", "1h")
+	_, box, err := testDB.ApproveException(ctx, tenant.ID, store.ApproveExceptionInput{
+		ApprovalID: boxReq.ID, DecidedBy: approver,
+	}, now)
+	if err != nil || box == nil || box.Channel != "" || box.Destination != "" {
+		t.Fatalf("time box = %+v, %v", box, err)
+	}
 	doc, err := testDB.ExceptionDocumentFor(ctx, tenant.ID, device.ID, now)
-	if err != nil || len(doc.Grants) != 2 || !doc.Grants[0].Once || !doc.Grants[1].Once {
+	if err != nil || len(doc.Grants) != 3 {
 		t.Errorf("document grants = %+v, %v", doc.Grants, err)
+	}
+	once := 0
+	for _, dg := range doc.Grants {
+		if dg.Once {
+			once++
+			if dg.Channel != "browser_upload" {
+				t.Errorf("document once grant channel = %q", dg.Channel)
+			}
+		}
+	}
+	if once != 2 {
+		t.Errorf("%d single-use grants in the document, want 2", once)
 	}
 }
 

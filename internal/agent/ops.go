@@ -83,6 +83,9 @@ func (a *Agent) newOps(exe string) {
 		Post: func(ctx context.Context, r protocol.FIMReport) error {
 			return a.api().PostFIM(ctx, r)
 		},
+		// A server older than the permissions kind refuses a report with
+		// one in it; the monitor then sends it without them.
+		Refused: client.IsBadRequest,
 		// The administrator's options per path; only in force while FIM is.
 		Watches: func() []protocol.FIMWatch {
 			return a.ops.Settings().FIM.Watches
@@ -100,8 +103,14 @@ const fimScanBytes = 8 << 20
 // scanForFIM counts sensitive data in a changed watched file, with the same
 // detectors the decision loop runs. Only the counts leave the device; the
 // file itself, and what matched in it, stay here.
+//
+// It runs under the FIM monitor's lock, on a path in a watched directory
+// whoever the watch is about can write to: only a regular file is opened, a
+// symlink is not followed, and a FIFO swapped in is refused without waiting
+// for a writer (quietfim.OpenRegular), so nothing placed there can stall
+// every later check and report.
 func (a *Agent) scanForFIM(path string) []protocol.MatchSummary {
-	f, err := os.Open(path)
+	f, err := quietfim.OpenRegular(path)
 	if err != nil {
 		return nil
 	}
