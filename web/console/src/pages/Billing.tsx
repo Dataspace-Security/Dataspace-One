@@ -22,7 +22,7 @@ import {
   Laptop,
   MessageSquare,
   Minus,
-  Receipt,
+  ReceiptText,
 } from "lucide-react";
 import { motion } from "motion/react";
 import {
@@ -107,7 +107,10 @@ interface Loaded {
   ledger?: BillingLedgerPage;
 }
 
-const TITLE = "Billing & plan";
+// The mockup's title: the page shows the plan, the usage against it, the
+// payment method and the invoices. The Settings tile and the tab beside
+// Usage keep "Billing & plan".
+const TITLE = "Billing & usage";
 const DESCRIPTION =
   "What this workspace pays for, how much of it is in use, and every invoice so far. Owners change it; admins add seats; auditors can read.";
 
@@ -282,28 +285,28 @@ export function Billing({
     {
       key: "plan",
       icon: <Crown aria-hidden="true" />,
-      tileTone: "indigo",
+      tileTone: "c6",
       valueLabel: currentPlanTitle(b.plan, b.trial_of, b.plans),
       label: planLine,
     },
     {
       key: "seats",
       icon: <Laptop aria-hidden="true" />,
-      tileTone: b.seats.near_cap ? "orange" : "sky",
+      tileTone: b.seats.near_cap ? "warn" : "c1",
       valueLabel: `${b.seats.used}/${b.seats.limit}`,
       label: "device seats in use",
     },
     {
       key: "period",
       icon: <CalendarDays aria-hidden="true" />,
-      tileTone: "emerald",
+      tileTone: "c3",
       valueLabel: hasPeriod ? shortDate(b.period_ends_at) : "—",
       label: periodLabelText,
     },
     {
       key: "invoice",
-      icon: <Receipt aria-hidden="true" />,
-      tileTone: "orange",
+      icon: <ReceiptText aria-hidden="true" />,
+      tileTone: "c4",
       valueLabel: "—",
       label: "next invoice · not available yet",
       hint: "The server does not send the next invoice's amount or date yet; issued invoices are listed below.",
@@ -897,7 +900,12 @@ function DetailsForm({
                   onChange={(e) => r.set(e.target.value)}
                   maxLength={r.max}
                   placeholder={r.placeholder}
-                  className={cn("h-8 text-[13px]", r.mono && "font-mono")}
+                  // Mono for the typed value only; the placeholder is a
+                  // sentence, so it is set in the sans face.
+                  className={cn(
+                    "h-8 text-[13px]",
+                    r.mono && "font-mono placeholder:font-sans",
+                  )}
                 />
               ) : (
                 <span className={cn(r.mono && "font-mono")}>

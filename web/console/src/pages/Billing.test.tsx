@@ -175,6 +175,13 @@ describe("Billing & plan", () => {
     ).toBe("/api/v1/billing/invoices.csv");
   });
 
+  it("is titled Billing & usage, as the mockup, and sets the PO placeholder in the sans face", async () => {
+    page();
+    expect(await screen.findByRole("heading", { level: 1, name: "Billing & usage" })).toBeTruthy();
+    const po = await screen.findByLabelText("PO number (optional)");
+    expect(po.className).toContain("placeholder:font-sans");
+  });
+
   it("shows the card only as its last four digits and expiry", async () => {
     page();
     expect(await screen.findByText("•••• 4242")).toBeTruthy();
