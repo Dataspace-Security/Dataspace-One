@@ -35,4 +35,15 @@ describe("ConfirmButton", () => {
     expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
     expect(onConfirm).not.toHaveBeenCalled();
   });
+
+  it("draws a danger button in the red tint until armed, then the filled confirm", () => {
+    render(<ConfirmButton label="Delete" danger onConfirm={() => {}} />);
+    const b = screen.getByRole("button", { name: "Delete" });
+    expect(b.getAttribute("data-intent")).toBe("danger");
+    expect(b.getAttribute("data-variant")).toBe("outline");
+    fireEvent.click(b);
+    const armed = screen.getByRole("button", { name: "Confirm delete" });
+    expect(armed.getAttribute("data-variant")).toBe("destructive");
+    expect(armed.getAttribute("data-intent")).toBeNull();
+  });
 });
