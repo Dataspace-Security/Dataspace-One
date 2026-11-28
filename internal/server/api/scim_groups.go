@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"slices"
@@ -285,12 +286,28 @@ func (s *Server) handleSCIMCreateGroup(w http.ResponseWriter, r *http.Request) {
 		}
 		g.Role, g.RBACRole = ch.Role, ch.RBACRole
 	}
-	created, err := s.db.CreateSCIMGroup(r.Context(), g)
+	// M1: an Admin mapping waits for a second person when the workspace asks
+	// for one; the group is created without it meanwhile.
+	held, err := s.adminGrantHeld(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	heldMapping := held && g.Role != nil && adminRole(*g.Role)
+	if heldMapping {
+		g.Role = nil
+	}
+	hold := &store.AdminHold{Hold: held}
+	created, err := s.db.CreateSCIMGroup(store.WithAdminHold(r.Context(), hold), g)
 	if err != nil {
 		if !scimGroupStoreError(w, err) {
 			s.fail(w, r, err)
 		}
 		return
+	}
+	s.afterGroupRecompute(r.Context(), p, created.DisplayName, hold)
+	if heldMapping {
+		s.holdSCIMGroupRole(r, p, created)
 	}
 	s.auditOn(r, p, "scim.group.create", "scim_group", created.ID.String(), map[string]any{
 		"display_name": created.DisplayName, "members": len(created.Members),
@@ -324,12 +341,37 @@ func (s *Server) scimGroupExtError(w http.ResponseWriter, r *http.Request, err e
 
 // updateGroup applies a change, audits it and answers with the group.
 func (s *Server) updateGroup(w http.ResponseWriter, r *http.Request, p tenancy.Principal, id uuid.UUID, ch store.SCIMGroupChange, action string) {
-	g, affected, err := s.db.UpdateSCIMGroup(r.Context(), p.TenantID, id, ch)
+	held, err := s.adminGrantHeld(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// M1: mapping the group to Admin (when it is not already) waits for a
+	// second person; everything else in the push applies now.
+	heldMapping := false
+	if held && ch.SetRole && ch.Role != nil && adminRole(*ch.Role) {
+		cur, err := s.db.GetSCIMGroup(r.Context(), p.TenantID, id)
+		if err != nil {
+			if !scimGroupStoreError(w, err) {
+				s.fail(w, r, err)
+			}
+			return
+		}
+		if cur.Role == nil || !adminRole(*cur.Role) {
+			ch.SetRole, ch.Role, heldMapping = false, nil, true
+		}
+	}
+	hold := &store.AdminHold{Hold: held}
+	g, affected, err := s.db.UpdateSCIMGroup(store.WithAdminHold(r.Context(), hold), p.TenantID, id, ch)
 	if err != nil {
 		if !scimGroupStoreError(w, err) {
 			s.fail(w, r, err)
 		}
 		return
+	}
+	s.afterGroupRecompute(r.Context(), p, g.DisplayName, hold)
+	if heldMapping {
+		s.holdSCIMGroupRole(r, p, g)
 	}
 	s.auditOn(r, p, action, "scim_group", g.ID.String(), map[string]any{
 		"display_name": g.DisplayName, "members": len(g.Members), "users_affected": len(affected),
@@ -583,15 +625,44 @@ func (s *Server) handleSCIMDeleteGroup(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	members, err := s.db.RemoveSCIMGroup(r.Context(), p.TenantID, id, time.Now())
+	held, err := s.adminGrantHeld(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// Leaving a group can leave someone's highest remaining group an Admin
+	// one: the same hold applies.
+	hold := &store.AdminHold{Hold: held}
+	members, err := s.db.RemoveSCIMGroup(store.WithAdminHold(r.Context(), hold), p.TenantID, id, time.Now())
 	if err != nil {
 		if !scimGroupStoreError(w, err) {
 			s.fail(w, r, err)
 		}
 		return
 	}
+	s.afterGroupRecompute(r.Context(), p, g.DisplayName, hold)
 	s.auditOn(r, p, "scim.group.delete", "scim_group", id.String(), map[string]any{
 		"display_name": g.DisplayName, "users_affected": len(members),
 	})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// holdSCIMGroupRole files the Admin mapping a SCIM push asked for on g, once
+// however often the identity provider pushes it.
+func (s *Server) holdSCIMGroupRole(r *http.Request, p tenancy.Principal, g store.SCIMGroup) {
+	body, _ := json.Marshal(map[string]string{"role": "admin"})
+	summary := fmt.Sprintf("map SCIM group %q to Admin, so its members become Admins", g.DisplayName)
+	reason := fmt.Sprintf("The identity provider's SCIM push maps group %q to Admin. The group was saved without that mapping until a second Owner or Admin approves.", g.DisplayName)
+	id, dedup, err := s.requestPlainReplay(r.Context(), p, replayParams{
+		Route: "scim.group_role", PathValues: map[string]string{"id": g.ID.String()},
+		Plain: body, Summary: summary, Role: "admin", Via: "scim",
+	}, reason)
+	if err != nil {
+		s.log.Error("could not file the approval for a SCIM group's Admin mapping; the group keeps its current mapping",
+			"tenant", p.TenantID, "group", g.ID, "err", err)
+		return
+	}
+	s.auditOn(r, p, "scim.group.role_held", "scim_group", g.ID.String(), map[string]any{
+		"display_name": g.DisplayName, "role": "admin", "approval_id": id.String(), "already_waiting": dedup,
+	})
 }
