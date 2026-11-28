@@ -239,6 +239,9 @@ export interface QueueUrlState {
   channel: string;
   overdue: boolean;
   tag: string;
+  /** One person, as the list shows them (the Overview's people links);
+   *  "" for anyone. Optional so older callers keep compiling. */
+  user?: string;
 }
 
 /** The tab a link with no ?status= opens on: New, as the queue always has,
@@ -261,6 +264,9 @@ export function readQueueUrl(params: URLSearchParams): QueueUrlState {
     channel: params.get("channel") ?? "",
     overdue,
     tag: params.get("tag") ?? "",
+    // Only when present, so a plain queue's state (and a saved view made
+    // from it) has the same shape as before.
+    ...(params.get("user") ? { user: params.get("user")! } : {}),
   };
 }
 
@@ -278,6 +284,7 @@ export function writeQueueUrl(
   set("channel", s.channel);
   set("overdue", s.overdue ? "1" : "");
   set("tag", s.tag);
+  set("user", s.user ?? "");
   return next;
 }
 

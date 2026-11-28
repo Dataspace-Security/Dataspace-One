@@ -345,3 +345,77 @@ func (s *Server) handleEnforcementByOS(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"by_os": out})
 }
+
+// peopleRiskRoles are the roles that read incidents (handleListIncidents is
+// open to every console role): owner, admin, analyst and auditor. Anything
+// else -- a role added later for employees, say -- is refused.
+var peopleRiskRoles = map[string]bool{"owner": true, "admin": true, "analyst": true, "auditor": true}
+
+// PeopleRiskFormula is the score's one-sentence explanation; the console
+// shows it as the card's tooltip. Keep it in step with store.PeopleRisk.
+const PeopleRiskFormula = "Each person's score is the sum of the risk scores (0–100) of their incidents first seen in this period, leaving out incidents resolved as a false positive."
+
+type personRiskRow struct {
+	// UserRef is what the caller may see: a pseudonym while the workspace
+	// pseudonymises users and the caller cannot identify people, the
+	// recorded reference otherwise. Display is the same value.
+	UserRef          string `json:"user_ref"`
+	Display          string `json:"display"`
+	UserPseudonymous bool   `json:"user_pseudonymous,omitempty"`
+	// Dept is omitted: the product records no department for a user.
+	Dept      string `json:"dept,omitempty"`
+	Score     int    `json:"score"`
+	Events    int    `json:"events"`
+	Incidents int    `json:"incidents"`
+}
+
+// handlePeopleRisk is G4, "People with the most risk" on the Overview
+// (approved by the product owner 2026-11-28 as the one exception to the
+// no-employee-ranking rule): the top people by the score above, from
+// incidents and events only, under the caller's pseudonym view. The ranking
+// never reveals a pseudonym, not even for a person whose case was opened:
+// every row goes through the view with revealed=false.
+func (s *Server) handlePeopleRisk(w http.ResponseWriter, r *http.Request) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	if !peopleRiskRoles[p.Role] {
+		writeError(w, r, http.StatusForbidden, "insufficient permissions")
+		return
+	}
+	rng := store.SummaryRangeWeek
+	if raw := r.URL.Query().Get("range"); raw != "" {
+		var ok bool
+		if rng, ok = store.ParseSummaryRange(raw); !ok {
+			writeError(w, r, http.StatusBadRequest, "range must be one of 24h, 7d, 30d")
+			return
+		}
+	}
+	limit := 5
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 50 {
+			writeError(w, r, http.StatusBadRequest, "limit must be 1 to 50")
+			return
+		}
+		limit = n
+	}
+	now := time.Now()
+	ranked, err := s.db.PeopleRisk(r.Context(), p.TenantID, now.Add(-rng.Window()), now, limit)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	view := s.peopleView(r)
+	rows := make([]personRiskRow, 0, len(ranked))
+	for _, pr := range ranked {
+		ref, pseudo := view.User(pr.UserRef, false)
+		rows = append(rows, personRiskRow{UserRef: ref, Display: ref, UserPseudonymous: pseudo,
+			Score: pr.Score, Events: pr.Events, Incidents: pr.Incidents})
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"range": rng, "people": rows, "pseudonymous": view.Pseudonymous(), "formula": PeopleRiskFormula,
+	})
+}

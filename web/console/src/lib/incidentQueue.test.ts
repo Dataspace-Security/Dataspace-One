@@ -236,3 +236,13 @@ describe("filterQueue: Open, assignee and channel", () => {
     expect(ids({ ...base, tab: "all", channel: "usb" })).toEqual(["a", "b"]);
   });
 });
+
+describe("the queue's person filter in the URL", () => {
+  it("reads and writes ?user=, and leaves it out when empty", () => {
+    const s = readQueueUrl(new URLSearchParams("status=all&user=User+3F2A1C"));
+    expect(s.user).toBe("User 3F2A1C");
+    expect(writeQueueUrl(new URLSearchParams(), s).get("user")).toBe("User 3F2A1C");
+    expect(writeQueueUrl(new URLSearchParams("user=x"), { ...s, user: "" }).has("user")).toBe(false);
+    expect("user" in readQueueUrl(new URLSearchParams())).toBe(false);
+  });
+});

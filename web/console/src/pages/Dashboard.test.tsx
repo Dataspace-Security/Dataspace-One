@@ -54,6 +54,7 @@ vi.mock("../lib/api-p1", async () => {
       posture: vi.fn(() => Promise.reject(new Error("not served"))),
       topDestinations: vi.fn(() => Promise.reject(new Error("not served"))),
       enforcementByOS: vi.fn(() => Promise.reject(new Error("not served"))),
+      peopleRisk: vi.fn(() => Promise.reject(new Error("not served"))),
     },
   };
 });
@@ -192,6 +193,7 @@ afterEach(() => {
   vi.mocked(p1Api.posture).mockImplementation(() => Promise.reject(new Error("not served")));
   vi.mocked(p1Api.topDestinations).mockImplementation(() => Promise.reject(new Error("not served")));
   vi.mocked(p1Api.enforcementByOS).mockImplementation(() => Promise.reject(new Error("not served")));
+  vi.mocked(p1Api.peopleRisk).mockImplementation(() => Promise.reject(new Error("not served")));
 });
 
 function renderOverview(path = "/") {
@@ -672,5 +674,48 @@ describe("the Overview with the p1 server gaps", () => {
     expect(await screen.findByRole("heading", { name: "What each OS can block" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "Windows: 0 of 12 devices can block; 12 only record" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "Linux: 2 of 2 devices can block; 0 only record" })).toBeTruthy();
+  });
+});
+
+describe("People with the most risk (G4)", () => {
+  const card = async () =>
+    (await screen.findByRole("heading", { name: "People with the most risk" })).closest(".card") as HTMLElement;
+
+  it("ranks people as the server sends them and opens their incidents", async () => {
+    vi.mocked(p1Api.peopleRisk).mockResolvedValue({
+      range: "24h", pseudonymous: false,
+      formula: "Each person's score is the sum of the risk scores of their incidents.",
+      people: [
+        { user_ref: "ravi.k@acme.in", display: "ravi.k@acme.in", score: 438, events: 31, incidents: 6 },
+        { user_ref: "sanjay.b@acme.in", display: "sanjay.b@acme.in", score: 120, events: 4, incidents: 1 },
+      ],
+    });
+    renderOverview();
+    const c = await card();
+    const row = await within(c).findByRole("link", { name: /ravi\.k@acme\.in/ });
+    expect(row.getAttribute("href")).toBe("/incidents?status=all&user=ravi.k%40acme.in");
+    expect(row.textContent).toContain("438");
+    expect(row.textContent).toContain("6 incidents · 31 events");
+    expect(c.textContent).toContain("pseudonyms off");
+  });
+
+  it("shows pseudonyms as pseudonyms", async () => {
+    vi.mocked(p1Api.peopleRisk).mockResolvedValue({
+      range: "24h", pseudonymous: true, formula: "f",
+      people: [{ user_ref: "User 3F2A1C", display: "User 3F2A1C", user_pseudonymous: true, score: 70, events: 1, incidents: 1 }],
+    });
+    renderOverview();
+    const c = await card();
+    const row = await within(c).findByRole("link", { name: /User 3F2A1C/ });
+    expect(row.getAttribute("href")).toBe("/incidents?status=all&user=User+3F2A1C");
+    expect(c.textContent).toContain("pseudonyms on");
+  });
+
+  it("says the role can't see it when the server refuses", async () => {
+    const { ApiError } = await import("../lib/api");
+    vi.mocked(p1Api.peopleRisk).mockRejectedValue(new ApiError(403, "insufficient permissions"));
+    renderOverview();
+    const c = await card();
+    expect(await within(c).findByText("Your role can't see people with the most risk.")).toBeTruthy();
   });
 });

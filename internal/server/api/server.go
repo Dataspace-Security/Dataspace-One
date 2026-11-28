@@ -1114,6 +1114,9 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/posture", s.authenticated(s.handlePosture))
 	s.mux.Handle("GET /api/v1/destinations/top", s.authenticated(s.handleTopDestinations))
 	s.mux.Handle("GET /api/v1/enforcement/by-os", s.authenticated(s.handleEnforcementByOS))
+	// G4, people with the most risk: the incident-reading roles only, under
+	// the caller's pseudonym view.
+	s.mux.Handle("GET /api/v1/people/risk", s.authenticated(s.handlePeopleRisk))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

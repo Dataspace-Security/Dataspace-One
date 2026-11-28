@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import {
   api,
+  ApiError,
   type DataFlowEdge,
   type EnforcementCapability,
   type PatchNeeded,
@@ -76,6 +77,7 @@ import {
 import {
   p1Api,
   type OsCapability,
+  type PeopleRisk,
   type Posture,
   type TopDestination,
 } from "../lib/api-p1";
@@ -86,6 +88,8 @@ import {
   gradePill,
   hoursLabel,
   osName,
+  personHref,
+  personInitials,
   postureTooltip,
   quickWinClause,
   sparkPoints,
@@ -333,6 +337,17 @@ export function Dashboard({
     refreshMs: POLL_MS,
     onUnauthenticated,
   });
+  // G4: people with the most risk, for the roles that read incidents
+  // (null when the server says this role may not).
+  const people = useAsync(
+    () =>
+      p1Api.peopleRisk(range).catch((e: unknown) => {
+        if (e instanceof ApiError && e.status === 403) return null;
+        throw e;
+      }),
+    [range],
+    { refreshMs: POLL_MS, onUnauthenticated },
+  );
   // GA7: what each operating system can block.
   const byOS = useAsync(() => p1Api.enforcementByOS(), [], {
     refreshMs: POLL_MS,
@@ -388,6 +403,7 @@ export function Dashboard({
     destinations.reload();
     postureQ.reload();
     byOS.reload();
+    people.reload();
   };
 
   const s = summary.data;
@@ -570,15 +586,16 @@ export function Dashboard({
         <OpenIncidentsCard summary={s} stats={openStats} />
       </div>
 
-      {/* Row 2 (.r2): what wants a decision, and the newest new incidents
-          where the mockup has its people list (G4, not served yet). */}
+      {/* Row 2 (.r2): what wants a decision, and the people with the most
+          risk (G4). */}
       <div className={cn(ROW, "xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]")}>
         <NeedsAttentionCard needs={needs} />
-        <NewestIncidents
-          top={top}
-          loading={incidents.loading && !incidents.data}
-          error={incidents.error}
-          onRetry={incidents.reload}
+        <PeopleWithMostRisk
+          data={people.data}
+          range={range}
+          loading={people.loading && people.data === undefined}
+          error={people.error}
+          onRetry={people.reload}
         />
       </div>
 
@@ -619,6 +636,17 @@ export function Dashboard({
       ) : null}
 
       {cards.length > 0 ? <PostureRow cards={cards} /> : null}
+
+      {/* The pre-revamp Home's newest new incidents, kept below the mock's
+          rows now that row 2 holds the people list. */}
+      <div className={cn(ROW, "[&>*]:m-0")}>
+        <NewestIncidents
+          top={top}
+          loading={incidents.loading && !incidents.data}
+          error={incidents.error}
+          onRetry={incidents.reload}
+        />
+      </div>
 
       <KpiRow cells={kpi} className={cn(KPI_GRID, "mt-5")} />
 
@@ -1973,6 +2001,124 @@ function WhatFleetCanBlock({
   );
 }
 
+
+/* --- People with the most risk (index-home §4.6, G4) -------------------- */
+
+/**
+ * The top people by the server's score (the sum of their incidents' risk in
+ * the range, false positives left out: `data.formula`, the header tooltip).
+ * Names are exactly what the server sends under the caller's pseudonym view
+ * (displayUser): a pseudonym stays a pseudonym. Each row opens that
+ * person's incidents in the queue, never a profile.
+ */
+function PeopleWithMostRisk({
+  data,
+  range,
+  loading,
+  error,
+  onRetry,
+}: {
+  /** null: the server refused this role. */
+  data: PeopleRisk | null | undefined;
+  range: SummaryRange;
+  loading: boolean;
+  error?: string;
+  onRetry: () => void;
+}) {
+  const head = (hint?: string, formula?: string) => (
+    <div className={cn(SEC_H, "justify-between")}>
+      <h2 className={CARD_H}>People with the most risk</h2>
+      {hint ? (
+        formula ? (
+          <Hint text={formula}>
+            <span className="text-xs text-muted-foreground" tabIndex={0}>
+              {hint}
+            </span>
+          </Hint>
+        ) : (
+          <span className="text-xs text-muted-foreground">{hint}</span>
+        )
+      ) : null}
+    </div>
+  );
+  if (loading)
+    return (
+      <div className="card">
+        {head()}
+        <BlockSkeleton rows={5} />
+      </div>
+    );
+  if (data === null)
+    return (
+      <div className="card">
+        {head()}
+        <EmptyState title="Your role can't see people with the most risk." />
+      </div>
+    );
+  if (!data)
+    return (
+      <div className="card">
+        {head()}
+        <ErrorState what="people with the most risk" hint={error} onRetry={onRetry} />
+      </div>
+    );
+  const max = Math.max(1, ...data.people.map((p) => p.score));
+  return (
+    <div className="card">
+      {head(data.pseudonymous ? "pseudonyms on" : "pseudonyms off", data.formula)}
+      {data.people.length === 0 ? (
+        <EmptyState
+          title="No one has an incident in this period."
+          hint={`Nobody's incidents ${rangeLabel(range)} add up to a score.`}
+        />
+      ) : (
+        <ul className="m-0 grid list-none p-0">
+          {data.people.map((p) => {
+            const who = displayUser(p.user_ref, {
+              pseudonymous: !!p.user_pseudonymous,
+              max: 32,
+            });
+            const share = p.score / max;
+            return (
+              <li key={p.user_ref}>
+                <Link
+                  to={personHref(p.user_ref)}
+                  title={`${who.title}: score ${p.score} from ${p.incidents} ${pluralize(p.incidents, "incident")} — open them in Incidents`}
+                  className="grid grid-cols-[28px_minmax(0,1fr)_120px_44px] items-center gap-3 py-2 text-[13.5px] text-inherit no-underline hover:no-underline [&:hover_.ppl-name]:text-primary max-sm:grid-cols-[28px_minmax(0,1fr)_64px_36px]"
+                >
+                  <span
+                    className="grid size-7 place-items-center rounded-full bg-tone-info-bg text-[11px] font-semibold text-tone-info-fg"
+                    aria-hidden="true"
+                  >
+                    {personInitials(who.text)}
+                  </span>
+                  <span className="min-w-0">
+                    <b className="ppl-name block truncate font-semibold text-foreground">{who.text}</b>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {p.dept ? `${p.dept} · ` : ""}
+                      {p.incidents} {pluralize(p.incidents, "incident")} · {p.events}{" "}
+                      {pluralize(p.events, "event")}
+                    </span>
+                  </span>
+                  <span className="block h-2 overflow-hidden rounded bg-muted" aria-hidden="true">
+                    <i
+                      className="block h-full rounded"
+                      style={{
+                        width: `${Math.round(share * 100)}%`,
+                        background: share > 0.5 ? "var(--band-high)" : "var(--band-medium)",
+                      }}
+                    />
+                  </span>
+                  <span className="text-right font-semibold tabular-nums">{p.score}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /* --- What each OS can block (index-home §4.9, GA7) ---------------------- */
 

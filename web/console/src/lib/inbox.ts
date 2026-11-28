@@ -98,6 +98,9 @@ export interface QueueFilter {
   selfId?: string;
   /** Only this channel; empty for any. */
   channel?: string;
+  /** Only incidents whose user reads exactly this (the value the list
+   *  shows: a pseudonym while pseudonyms are on); empty for anyone. */
+  user?: string;
 }
 
 export function filterQueue<T extends Incident>(
@@ -117,6 +120,7 @@ export function filterQueue<T extends Incident>(
             ? !i.assigned_to
             : i.assigned_to === f.assignee)) &&
       (!f.channel || i.channel === f.channel) &&
+      (!f.user || i.user_ref === f.user) &&
       (!f.overdueOnly || isOverdue(i, now)) &&
       (!f.tag || (i.tags ?? []).includes(f.tag)),
   );
