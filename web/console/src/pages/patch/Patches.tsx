@@ -1080,7 +1080,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
 
         {/* patches.html: "Running now" under the table, beside "Rings and
             windows" (NEW-5). */}
-        <div className="mt-3 grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="mt-3 grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           {running.length > 0 ? (
             <RunningNow deployments={running} onOpen={() => goTab("deployments")} />
           ) : (
