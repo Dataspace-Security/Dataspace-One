@@ -43,7 +43,15 @@ func compileDeviceControl(name string, doc *policy.PolicyDocument) error {
 // deviceGroupsResolve refuses a rule scoped to a device group this tenant
 // does not have: expanded at compile time, it would match no device, and an
 // allow or block that applies to nobody looks enabled and does nothing.
+//
+// The same for a rule scoped to one computer: a device id that is not one of
+// this tenant's devices (another workspace's, or one since removed) would
+// apply to no device. Only UUID-shaped ids are checked; the device ids an
+// endpoint reports are UUIDs, and anything else already matches nothing.
 func (s *Server) deviceGroupsResolve(ctx context.Context, tenantID uuid.UUID, doc policy.PolicyDocument) error {
+	if err := s.devicesResolve(ctx, tenantID, doc.Match); err != nil {
+		return err
+	}
 	refs := policy.ReferencedDeviceGroups(policy.Policy{Match: doc.Match, Exceptions: doc.Exceptions})
 	if len(refs) == 0 {
 		return nil
@@ -56,6 +64,30 @@ func (s *Server) deviceGroupsResolve(ctx context.Context, tenantID uuid.UUID, do
 		if !have[g] {
 			return unresolvedReference{fmt.Sprintf("device.groups: %q is not a device group in this "+
 				"workspace, so the rule would apply to no device; create the group under Devices first", g)}
+		}
+	}
+	return nil
+}
+
+// devicesResolve is deviceGroupsResolve's check for device ids.
+func (s *Server) devicesResolve(ctx context.Context, tenantID uuid.UUID, match policy.Condition) error {
+	var ids []string
+	for _, id := range policy.ReferencedDeviceIDs(match) {
+		if _, err := uuid.Parse(id); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	have, err := s.db.ExistingDevices(ctx, tenantID, ids)
+	if err != nil {
+		return fmt.Errorf("list devices: %w", err)
+	}
+	for _, id := range ids {
+		if !have[strings.ToLower(id)] {
+			return unresolvedReference{fmt.Sprintf("device: %q is not a device in this workspace, "+
+				"so the rule would apply to no device", id)}
 		}
 	}
 	return nil

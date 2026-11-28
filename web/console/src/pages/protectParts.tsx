@@ -301,7 +301,7 @@ export function SectionHead({
         ) : null}
       </div>
       {actions ? (
-        <div className="flex flex-wrap items-center gap-2 md:ml-auto">
+        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2 md:ml-auto">
           {actions}
         </div>
       ) : null}

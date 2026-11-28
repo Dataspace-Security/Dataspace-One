@@ -79,6 +79,8 @@ var tenantScopedTables = []string{
 	"agent_security_settings", "device_agent_state", "device_tamper_reports",
 	// Named destination groups (0099).
 	"destination_groups",
+	// Built-in detectors a tenant switched off (0190).
+	"disabled_detectors",
 	// Risk-adaptive DLP: watchlist and stricter-on-repeat (0100).
 	"adaptive_settings", "adaptive_watchlist", "adaptive_escalations",
 	// Corporate email domains for destination.account (0101).

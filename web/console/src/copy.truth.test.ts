@@ -47,10 +47,14 @@ describe("copy that matches the product", () => {
     expect(src).not.toContain("filed in Report packs");
   });
 
-  it("U13: Test a sample does not promise a paste box it does not have", () => {
-    expect(read("./pages/Classifiers.tsx")).not.toContain(
-      "Paste text to see what would match and why.",
-    );
+  it("U13: Test a sample promises a paste box only where it has one", () => {
+    // The built-in tester exists since gaps-p6 (POST /api/v1/classifiers/test):
+    // the copy is true while the page has the sample box that runs it.
+    const src = read("./pages/Classifiers.tsx");
+    if (src.includes("Paste text to see what would match and why.")) {
+      expect(src).toContain('id="sample-text"');
+      expect(src).toContain("p6Api.testClassifiers");
+    }
   });
 
   it("U14: the SLA figure has no seven-day window", () => {

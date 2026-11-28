@@ -33,7 +33,14 @@ type dataFlowEdgeRow struct {
 // see their totals -- so it takes the same authentication and no additional
 // role, the same reasoning handleRemovableEstate already applies to its own
 // rollup of the same table.
+//
+// With ?by=group the answer is the team × channel × outcome rollup instead
+// (handleDataFlowByGroup, gaps_p6.go).
 func (s *Server) handleDataFlow(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("by") == "group" {
+		s.handleDataFlowByGroup(w, r)
+		return
+	}
 	tenantID, err := tenancy.TenantID(r.Context())
 	if err != nil {
 		writeError(w, r, http.StatusUnauthorized, "invalid credentials")

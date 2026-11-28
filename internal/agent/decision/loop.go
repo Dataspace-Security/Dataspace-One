@@ -122,6 +122,9 @@ type Loop struct {
 	// content caches the detector set built from the bundle's content pack, so
 	// that a regex is compiled when content changes rather than per file.
 	content contentHolder
+	// disabled caches the detector set with the tenant's switched-off
+	// built-ins left out (content.go, detectorsFor).
+	disabled disabledHolder
 	// serverTime is the latest time the control plane reported, in unix
 	// nanoseconds, 0 for none: decisions are never taken earlier (clock.go).
 	serverTime atomic.Int64

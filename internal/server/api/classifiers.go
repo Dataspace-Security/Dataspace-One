@@ -40,6 +40,10 @@ type classifierEntry struct {
 	// bundle carries it), or built_in.
 	Status string          `json:"status"`
 	UsedBy []classifierUse `json:"used_by"`
+	// Enabled is set for a built-in detector: false when the tenant switched
+	// it off. Its status is then "changed" until a publish carries the
+	// switch to devices (and again after switching it back on).
+	Enabled *bool `json:"enabled,omitempty"`
 }
 
 // handleListClassifiers is GET /api/v1/classifiers. Readable by every role,
@@ -142,8 +146,24 @@ func (s *Server) handleListClassifiers(w http.ResponseWriter, r *http.Request) {
 		out = append(out, e)
 	}
 
+	offList, err := s.db.DisabledDetectorIDs(ctx, tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	off := map[string]bool{}
+	for _, id := range offList {
+		off[id] = true
+	}
 	for _, id := range s.content.Detectors {
-		entry("detector", id, id, "built-in detector", "built_in", true)
+		st := "built_in"
+		_, liveOff := live[bundle.KindDetectorOff+"\x00"+strings.ToLower(id)]
+		if off[id] != liveOff {
+			st = "changed"
+		}
+		entry("detector", id, id, "built-in detector", st, true)
+		on := !off[id]
+		out[len(out)-1].Enabled = &on
 	}
 	custom, err := s.db.ListCustomDetectors(ctx, tenantID)
 	if err != nil {

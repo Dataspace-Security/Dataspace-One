@@ -18,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, type SessionInfo } from "../lib/api";
+import { p6Api, type DestinationGroupStat } from "../lib/api-p6";
 import {
   DESTINATION_KINDS,
   SUGGESTED_GROUPS,
@@ -95,10 +96,11 @@ import {
  * the endpoint runs.
  *
  * Laid out as the destinations mockup: one card per list with its websites
- * in a flush table (Host · Matched by · Events · 7 d · ⋯). The server
- * reports no per-host events (gap GB1), so that column and the "events ·
- * 7 d" stat keep their place with a dash and say why; "Matched by" is the
- * host match every list entry uses today. The "used by" badges read the
+ * in a flush table (Host · Matched by · Events · 7 d · ⋯). Events per host
+ * and per list, and the risky-events stat, come from the server
+ * (GET /api/v1/destination-groups/stats), which matches each event's host
+ * with the endpoint's own matcher; "Matched by" is the host match every
+ * list entry uses today. The "used by" badges read the
  * policies' own documents (the export), the same walk the server does
  * before it refuses a delete.
  */
@@ -117,7 +119,17 @@ const ACCOUNT_TILE: Record<DestinationGroup["account_kind"], IconTileTone> = {
 };
 
 const NO_EVENTS_HINT =
-  "The server does not report events per destination yet, so no count is shown.";
+  "Events per destination could not be loaded, so no count is shown.";
+
+const RISKY_HINT =
+  "Sensitive data sent in the last 7 days to a host in a list that is not marked as the company's accounts. Moves to the company's own lists are counted apart.";
+
+/** The meter colour of a list's hosts, by whose account it holds. */
+const METER_COLOR: Record<DestinationGroup["account_kind"], string> = {
+  personal: "var(--chart-4)",
+  mixed: "var(--chart-2)",
+  corporate: "var(--tone-success-dot)",
+};
 
 /** A policy that names a list, for the badges and the confirms. */
 interface PolicyRef {
@@ -172,6 +184,15 @@ export function Destinations({
   const exported = useAsync(() => api.exportPolicies(), [], {
     onUnauthenticated,
   });
+  // Events per list and host in the last 7 days; a failure only leaves the
+  // counts out.
+  const statsReq = useAsync(() => p6Api.destinationStats("7d"), [], {
+    onUnauthenticated,
+  });
+  const stats = {
+    ...statsReq,
+    data: Array.isArray(statsReq.data?.groups) ? statsReq.data : undefined,
+  };
   const [editing, setEditing] = useState<DestinationGroupInput | undefined>();
   // The "Add destination" dialog, with the list it opened on.
   const [adding, setAdding] = useState<{ slug: string } | undefined>();
@@ -297,14 +318,23 @@ export function Destinations({
           label: policiesUsing === 1 ? "policy uses them" : "policies use them",
           hint: "Policies, on or off, whose conditions name at least one of these lists.",
         },
-    {
-      key: "events",
-      icon: <Activity aria-hidden="true" />,
-      tileTone: "orange",
-      valueLabel: "—",
-      label: "events · 7 d",
-      hint: NO_EVENTS_HINT,
-    },
+    stats.data
+      ? {
+          key: "events",
+          icon: <Activity aria-hidden="true" />,
+          tileTone: "warn",
+          value: stats.data.risky_events,
+          label: "risky events · 7 d",
+          hint: RISKY_HINT,
+        }
+      : {
+          key: "events",
+          icon: <Activity aria-hidden="true" />,
+          tileTone: "warn",
+          valueLabel: "—",
+          label: "risky events · 7 d",
+          hint: stats.error ? NO_EVENTS_HINT : RISKY_HINT,
+        },
   ];
 
   return (
@@ -317,10 +347,7 @@ export function Destinations({
             canEdit ? (
               <>
                 <InfoTooltip text="Opens a form for a new list of websites. It does nothing until a policy names it.">
-                  <Button
-                    intent="approve"
-                    onClick={() => setEditing(NEW_LIST)}
-                  >
+                  <Button intent="approve" onClick={() => setEditing(NEW_LIST)}>
                     <FolderPlus aria-hidden="true" />
                     New list
                   </Button>
@@ -416,26 +443,42 @@ export function Destinations({
           </div>
         ) : (
           <div className="grid items-stretch gap-4 min-[1440px]:grid-cols-2">
-            {list.map((g) => (
-              <GroupCard
-                key={g.slug}
-                group={g}
-                canEdit={canEdit}
-                busy={busy}
-                policies={usage ? (usage[g.slug] ?? []) : undefined}
-                onAdd={() => setAdding({ slug: g.slug })}
-                onEdit={() => setEditing(inputOf(g))}
-                onDelete={() => setConfirm({ kind: "delete", group: g })}
-                onRemoveHost={(host) =>
-                  setConfirm({ kind: "remove-host", group: g, host })
-                }
-                onMoveHost={
-                  list.length > 1
-                    ? (host) => setMoving({ group: g, host })
-                    : undefined
-                }
-              />
-            ))}
+            {[...list]
+              .sort(
+                (a, b) =>
+                  Number(a.account_kind === "corporate") -
+                  Number(b.account_kind === "corporate"),
+              )
+              .map((g) => (
+                <GroupCard
+                  key={g.slug}
+                  group={g}
+                  canEdit={canEdit}
+                  busy={busy}
+                  policies={usage ? (usage[g.slug] ?? []) : undefined}
+                  stats={
+                    stats.data
+                      ? (stats.data.groups.find((x) => x.slug === g.slug) ?? {
+                          slug: g.slug,
+                          account_kind: g.account_kind,
+                          events: 0,
+                          hosts: [],
+                        })
+                      : undefined
+                  }
+                  onAdd={() => setAdding({ slug: g.slug })}
+                  onEdit={() => setEditing(inputOf(g))}
+                  onDelete={() => setConfirm({ kind: "delete", group: g })}
+                  onRemoveHost={(host) =>
+                    setConfirm({ kind: "remove-host", group: g, host })
+                  }
+                  onMoveHost={
+                    list.length > 1
+                      ? (host) => setMoving({ group: g, host })
+                      : undefined
+                  }
+                />
+              ))}
           </div>
         )}
       </motion.div>
@@ -616,7 +659,9 @@ function removeHostText(refs: PolicyRef[] | undefined, host: string): string {
     return "No policy names this list, so nothing changes on devices.";
   const enabled = refs.filter((r) => r.enabled).length;
   const who =
-    refs.length === 1 ? "1 policy names this list" : `${refs.length} policies name this list`;
+    refs.length === 1
+      ? "1 policy names this list"
+      : `${refs.length} policies name this list`;
   const live = enabled > 0 ? ` (${enabled} enabled)` : "";
   return `${who}${live}; from the next publish ${refs.length === 1 ? "it stops" : "they stop"} matching ${host}, and the list's other websites stay as they are.`;
 }
@@ -628,6 +673,7 @@ function GroupCard({
   canEdit,
   busy,
   policies,
+  stats,
   onAdd,
   onEdit,
   onDelete,
@@ -635,6 +681,8 @@ function GroupCard({
   onMoveHost,
 }: {
   group: DestinationGroup;
+  /** Events in the last 7 days; undefined while not loaded. */
+  stats?: DestinationGroupStat;
   canEdit: boolean;
   busy: boolean;
   /** undefined while the policies could not be read: no badge. */
@@ -656,6 +704,9 @@ function GroupCard({
         ? CloudUpload
         : Globe;
   const count = policies?.length ?? 0;
+  const hostEvents = (d: string) =>
+    stats?.hosts.find((h) => h.pattern === d)?.events ?? 0;
+  const maxHost = Math.max(1, ...g.domains.map(hostEvents));
   return (
     <section
       aria-label={g.name}
@@ -835,15 +886,24 @@ function GroupCard({
                       </InfoTooltip>
                     </td>
                     <td className="px-4 py-0 text-right">
-                      <InfoTooltip text={NO_EVENTS_HINT}>
-                        <span
-                          tabIndex={0}
-                          className="font-semibold text-foreground-secondary tabular-nums"
-                          aria-label="Not reported"
-                        >
-                          —
-                        </span>
-                      </InfoTooltip>
+                      {stats ? (
+                        <HostEvents
+                          host={d}
+                          events={hostEvents(d)}
+                          max={maxHost}
+                          color={METER_COLOR[g.account_kind]}
+                        />
+                      ) : (
+                        <InfoTooltip text={NO_EVENTS_HINT}>
+                          <span
+                            tabIndex={0}
+                            className="font-semibold text-foreground-secondary tabular-nums"
+                            aria-label="Not loaded"
+                          >
+                            —
+                          </span>
+                        </InfoTooltip>
+                      )}
                     </td>
                     {canEdit ? (
                       <td className="w-11 py-0 pr-2 text-right">
@@ -901,7 +961,9 @@ function GroupCard({
                               onSelect={() => onRemoveHost(d)}
                             >
                               <Trash2 aria-hidden="true" />
-                              {g.domains.length <= 1 ? "Last website" : "Remove…"}
+                              {g.domains.length <= 1
+                                ? "Last website"
+                                : "Remove…"}
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -917,14 +979,74 @@ function GroupCard({
 
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2.5 text-[13px] leading-normal text-muted-foreground">
         <span>
-          {g.domains.length} {g.domains.length === 1 ? "host" : "hosts"} ·
-          events not reported yet
+          {g.domains.length} {g.domains.length === 1 ? "host" : "hosts"}
+          {stats
+            ? ` · ${stats.events} ${stats.events === 1 ? "event" : "events"} in 7 days`
+            : ""}
         </span>
         <span title={absoluteTime(g.updated_at)}>
           Updated {relativeTime(g.updated_at)}
         </span>
       </div>
     </section>
+  );
+}
+
+/** A host's events in 7 days: a meter scaled to the list's busiest host
+ *  and the count. An exact host links to Events filtered to it. */
+function HostEvents({
+  host,
+  events,
+  max,
+  color,
+}: {
+  host: string;
+  events: number;
+  max: number;
+  color: string;
+}) {
+  if (events === 0)
+    return (
+      <span className="font-semibold text-muted-foreground tabular-nums">
+        0
+      </span>
+    );
+  const count = (
+    <span className="font-semibold text-foreground tabular-nums">{events}</span>
+  );
+  return (
+    <span className="inline-flex items-center justify-end gap-2.5">
+      <span
+        aria-hidden="true"
+        className="block h-[5px] w-12 overflow-hidden rounded-full bg-muted"
+      >
+        <span
+          className="block h-full rounded-full"
+          style={{
+            width: `${Math.max(8, Math.round((events / max) * 100))}%`,
+            background: color,
+          }}
+        />
+      </span>
+      {host.startsWith("*.") ? (
+        <InfoTooltip
+          text={`Sensitive events in the last 7 days to ${host.slice(2)} or any of its subdomains.`}
+        >
+          <span tabIndex={0}>{count}</span>
+        </InfoTooltip>
+      ) : (
+        <InfoTooltip
+          text={`Sensitive events in the last 7 days to ${host}. Opens Events for this host.`}
+        >
+          <Link
+            to={`/events?to=${encodeURIComponent(host)}&range=7d`}
+            className="underline-offset-4 hover:underline"
+          >
+            {count}
+          </Link>
+        </InfoTooltip>
+      )}
+    </span>
   );
 }
 
@@ -960,8 +1082,8 @@ function MoveHostForm({
         <DialogDescription>
           From “{from.name}” to another list. It is added there first and taken
           out of “{from.name}” only once that has saved, so it is never in
-          neither. Policies that name either list pick up the change at the
-          next publish.
+          neither. Policies that name either list pick up the change at the next
+          publish.
         </DialogDescription>
       </DialogHeader>
       <div>
@@ -980,13 +1102,18 @@ function MoveHostForm({
         </select>
         {target?.domains.includes(host) ? (
           <FieldNote>
-            “{target.name}” already has {host}, so the move only takes it out
-            of “{from.name}”.
+            “{target.name}” already has {host}, so the move only takes it out of
+            “{from.name}”.
           </FieldNote>
         ) : null}
       </div>
       <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={onCancel}
+          disabled={busy}
+        >
           Cancel
         </Button>
         <Button type="submit" disabled={busy || !to}>
