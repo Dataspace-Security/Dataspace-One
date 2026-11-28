@@ -343,6 +343,9 @@ func (s *session) answer(ice *protocol.RemoteICEConfig, offer string) error {
 			Used: func(c string) {
 				s.report(protocol.RemoteStateReport{Used: []string{c}})
 			},
+			Action: func(kind string, chars int) {
+				s.report(protocol.RemoteStateReport{Actions: []protocol.RemoteAction{{Kind: kind, Chars: chars}}})
+			},
 			Closed: func(reason string) { go s.end(reason) },
 		},
 	}
