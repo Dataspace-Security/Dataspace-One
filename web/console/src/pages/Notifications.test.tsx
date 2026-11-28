@@ -289,3 +289,62 @@ describe("the Email switch's confirm with several locked kinds", () => {
     );
   });
 });
+
+describe("the Delivery card when a read fails (N1)", () => {
+  it("says so with Retry, and the band does not count the channels as off", async () => {
+    vi.mocked(api.notifications).mockResolvedValue({ notifications: [], unread: 0 });
+    vi.mocked(api.notificationPreferences).mockRejectedValue(new Error("offline"));
+    vi.mocked(api.notificationRoutes).mockRejectedValue(new Error("offline"));
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <Notifications session={session} onUnauthenticated={() => {}} />
+        </MemoryRouter>
+      </TooltipProvider>,
+    );
+    expect(
+      await screen.findByText(/Couldn.t load the workspace channels/),
+    ).toBeTruthy();
+    expect(await screen.findByText(/Couldn.t load your email setting/)).toBeTruthy();
+    expect(screen.queryByText("Not connected")).toBeNull();
+    const band = screen.getByRole("group", { name: "Page summary" });
+    expect(within(band).queryByText(/of 4|\/4/)).toBeNull();
+    // Retry asks again.
+    const calls = vi.mocked(api.notificationRoutes).mock.calls.length;
+    fireEvent.click(screen.getAllByRole("button", { name: "Retry" }).at(-1)!);
+    await waitFor(() =>
+      expect(vi.mocked(api.notificationRoutes).mock.calls.length).toBeGreaterThan(calls),
+    );
+  });
+
+  it("names the delivery channels as the mockup does, and counts them as n/4", async () => {
+    vi.mocked(api.notifications).mockResolvedValue({ notifications: [], unread: 0 });
+    vi.mocked(api.notificationPreferences).mockResolvedValue({
+      email: "o@example.com",
+      channels: { email: { available: true }, push: { available: false }, slack_dm: { available: false } },
+      preferences: [
+        { kind: "incident.new", label: "New incident", note: "", email: true, push: false, slack_dm: false, timing: "instant" },
+      ],
+    } as never);
+    vi.mocked(api.notificationRoutes).mockResolvedValue({ routes: [] } as never);
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <Notifications session={session} onUnauthenticated={() => {}} />
+        </MemoryRouter>
+      </TooltipProvider>,
+    );
+    expect(await screen.findByText("Microsoft Teams")).toBeTruthy();
+    expect(screen.getByText("Slack")).toBeTruthy();
+    expect(await screen.findByText("1/4")).toBeTruthy();
+  });
+});
+
+describe("Today's date", () => {
+  it("dates the Today group too", () => {
+    const now = new Date(2026, 10, 26, 12, 0);
+    const [today] = dayGroups([row("a", new Date(2026, 10, 26, 9).toISOString())], now);
+    expect(today!.label).toBe("Today");
+    expect(today!.date).toBeTruthy();
+  });
+});
