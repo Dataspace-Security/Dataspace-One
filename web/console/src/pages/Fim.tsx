@@ -200,7 +200,7 @@ export function Fim({
         tileTone: "c1",
         value: extraPathCount,
         label: "watched paths",
-        note: "plus the built-in system files",
+        note: "plus built-in files",
         hint: "Paths the owner added on Security controls; hosts, sudoers, cron and services are always watched as well.",
       },
       {
@@ -232,7 +232,7 @@ export function Fim({
         icon: <Fingerprint aria-hidden="true" />,
         tileTone: "high",
         value: t?.suppressed ?? 0,
-        label: "hidden update changes",
+        label: "changes by updates",
         hint: "Changes made by package or agent updates, counted but folded away.",
       },
     ];
