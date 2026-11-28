@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/billing"
@@ -103,6 +104,30 @@ func (s *Server) handleTestAllSIEM(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]any{"results": results})
 }
 
+// ticketingOptionsSummary names what a held options change does, the way
+// the queue shows it: "turn ON real names on tickets for jira-prod".
+func ticketingOptionsSummary(name string, b ticketingOptionsBody) string {
+	var parts []string
+	if b.IncludeRealName != nil {
+		if *b.IncludeRealName {
+			parts = append(parts, "turn ON real names on tickets for "+name)
+		} else {
+			parts = append(parts, "turn off real names on tickets for "+name)
+		}
+	}
+	if b.CloseOnResolve != nil {
+		if *b.CloseOnResolve {
+			parts = append(parts, "close "+name+" tickets when the incident is resolved")
+		} else {
+			parts = append(parts, "stop closing "+name+" tickets when the incident is resolved")
+		}
+	}
+	if len(parts) == 0 {
+		return "change the options of ticketing destination " + name
+	}
+	return strings.Join(parts, ", and ")
+}
+
 type ticketingOptionsBody struct {
 	CloseOnResolve  *bool `json:"close_on_resolve"`
 	IncludeRealName *bool `json:"include_real_name"`
@@ -141,7 +166,7 @@ func (s *Server) handlePutTicketingOptions(w http.ResponseWriter, r *http.Reques
 	// held: it sends less, not more.
 	takingNamesOff := body.CloseOnResolve == nil && body.IncludeRealName != nil && !*body.IncludeRealName
 	if !takingNamesOff && s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "ticketing.options",
-		map[string]string{"name": name}, raw, "change the options of ticketing destination "+name) {
+		map[string]string{"name": name}, raw, ticketingOptionsSummary(name, body)) {
 		return
 	}
 	cur, err := s.db.ListTicketingDestinations(r.Context(), p.TenantID)
