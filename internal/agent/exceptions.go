@@ -167,7 +167,9 @@ func (d exceptionDesk) TakeNotices() []browser.ExceptionNotice {
 	var out []browser.ExceptionNotice
 	for _, n := range d.a.exceptions.TakeNotices() {
 		msg := ""
-		if n.Status == protocol.ApprovalStatusApproved && n.Until != nil {
+		if n.Status == protocol.ApprovalStatusApproved && n.Until != nil && n.Once {
+			msg = "Your exception for “" + nameOr(n.PolicyName) + "” is approved for one use, until " + untilWords(*n.Until) + ". Try again now."
+		} else if n.Status == protocol.ApprovalStatusApproved && n.Until != nil {
 			msg = "Your exception for “" + nameOr(n.PolicyName) + "” is approved until " + untilWords(*n.Until) + "."
 		} else {
 			msg = "Your exception request for “" + nameOr(n.PolicyName) + "” was declined"

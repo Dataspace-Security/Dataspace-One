@@ -1223,7 +1223,7 @@ function ApprovalRow({
                 <button
                   className={cn(buttonVariants({ size: "sm" }), "w-full")}
                   data-decision="approve-once"
-                  title={onceTitle(request, narrow)}
+                  title={onceTitle(request)}
                   onClick={(e) => {
                     e.stopPropagation();
                     onDecide(request.id, true, { once: true, narrow });
@@ -1561,12 +1561,14 @@ function approveTitle(
 }
 
 /** Approve once's tooltip: one use, within the window a single-use grant
- *  has (a day, or the hour asked for). */
-function onceTitle(request: RequestP3, narrow: boolean): string {
+ *  has (a day, or the hour asked for). A single use is always for the
+ *  action asked about -- its channel and destination -- whatever the
+ *  narrow box says (store.ApproveException). */
+function onceTitle(request: RequestP3): string {
   const who = request.actor_user ?? "the person";
   const what = request.object_path ? `upload ${fileName(request.object_path)}` : "do this";
-  const where = narrow && request.destination ? ` to ${request.destination}` : "";
-  return `Lets ${who} ${what}${where} once, within ${onceWindowWords(request.duration)}.`;
+  const where = request.destination ? ` to ${request.destination}` : "";
+  return `Lets ${who} ${what}${where} once, within ${onceWindowWords(request.duration)}, only in the same kind of action they asked about.`;
 }
 
 /** "4 Dec": when a time box granted now ends. */
@@ -2071,7 +2073,7 @@ function RequestSheet({
                           type="button"
                           className={buttonVariants({ variant: "default" })}
                           data-decision="approve-once"
-                          title={onceTitle(request, narrow)}
+                          title={onceTitle(request)}
                           onClick={() => onDecide(true, { once: true, narrow })}
                         >
                           Approve once
