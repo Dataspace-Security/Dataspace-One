@@ -462,7 +462,9 @@ export function RemoteSessionPage({
                   <span className="sr-only">Remote session · </span>
                   {sess.hostname}
                 </h1>
-                {live ? <StatusChip tone="danger">Live</StatusChip> : null}
+                {/* "Live" is a session in progress (remote-session.html);
+                    one still waiting for consent is not live yet. */}
+                {sess.state === "active" ? <StatusChip tone="danger">Live</StatusChip> : null}
                 <InfoTooltip
                   text={
                     sess.consent === "accepted"
