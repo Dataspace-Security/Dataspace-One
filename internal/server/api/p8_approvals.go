@@ -235,6 +235,10 @@ type replayParams struct {
 	// change or a cool-off passes (final review 2, NEW-M1). Empty for a
 	// change asked for in the console.
 	Basis string `json:"basis,omitempty"`
+	// Facts say what the change does, from the request's safe fields only
+	// (replayFacts): never a secret, never the sealed body. The approver
+	// reads them; the replay does not.
+	Facts []replayFact `json:"facts,omitempty"`
 }
 
 type replayKey struct{}
@@ -300,6 +304,9 @@ func (s *Server) p8GateReplayParams(w http.ResponseWriter, r *http.Request, p te
 		reason = "Proposed from the console: " + summary
 	}
 	rp.Sealed = base64.StdEncoding.EncodeToString(sealed)
+	if rp.Facts == nil {
+		rp.Facts = s.replayFacts(r.Context(), p.TenantID, rp.Route, rp.PathValues, body)
+	}
 	a, err := s.changes.Request(r.Context(), p, action, rp, reason)
 	if err != nil {
 		s.changeError(w, r, err)
