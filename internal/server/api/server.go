@@ -1106,6 +1106,12 @@ func (s *Server) routes() {
 
 	// Remote connect: helping a user at a device, with consent (remote.go).
 	s.remoteRoutes()
+
+	// --- gaps-p8 ---
+	// Remote & Govern extras: audit enrichment, remote notes and actions,
+	// compliance owners and evidence, report-pack formats, agent security
+	// detail, approval breadth, retention extras (p8_*.go).
+	s.p8Routes()
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

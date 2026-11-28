@@ -1,0 +1,77 @@
+package maintenance
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/store"
+)
+
+// AuditVerifySweepInterval is how often the sweep looks for workspaces whose
+// audit chain has not been checked for a day.
+const AuditVerifySweepInterval = time.Hour
+
+// auditVerifyEvery is how old the newest check may be before the sweep runs
+// another: the "nightly" chain check the Audit log's Verified stat reports.
+const auditVerifyEvery = 24 * time.Hour
+
+// RunAuditVerifySweep re-checks each workspace's audit hash chain once a day
+// and records the outcome (gaps-p8, GC2), so the Audit log can say when the
+// chain was last verified even if nobody pressed "Verify chain". Read-only on
+// the log itself; two replicas racing at worst record two checks.
+func RunAuditVerifySweep(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry) {
+	if log == nil {
+		log = slog.Default()
+	}
+	ticker := time.NewTicker(AuditVerifySweepInterval)
+	defer ticker.Stop()
+	for {
+		AuditVerifySweepOnce(ctx, db, log, reg, time.Now())
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// AuditVerifySweepOnce checks every workspace whose last recorded check is
+// older than a day (or that has none). Exported for tests.
+func AuditVerifySweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, now time.Time) int {
+	tenants, err := db.AllTenantIDs(ctx)
+	if err != nil {
+		reg.WorkerPass("audit_verify", err)
+		log.Warn("audit verify sweep: list tenants failed", "err", err)
+		return 0
+	}
+	var firstErr error
+	n := 0
+	for _, t := range tenants {
+		last, err := db.LastAuditVerification(ctx, t)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if last != nil && now.Sub(last.VerifiedAt) < auditVerifyEvery {
+			continue
+		}
+		v, err := db.VerifyAndRecordAuditChain(ctx, t, "")
+		if err != nil && v.Detail == "" {
+			log.Warn("audit verify sweep failed", "tenant", t, "err", err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if !v.Verified {
+			log.Error("audit chain does not verify", "tenant", t, "detail", v.Detail)
+		}
+		n++
+	}
+	reg.WorkerPass("audit_verify", firstErr)
+	return n
+}
