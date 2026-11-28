@@ -359,6 +359,28 @@ describe("the incident page", () => {
     expect(emptyCards).toHaveLength(0);
   });
 
+  it("links the device, words the timeline and offers the mockup's next steps", async () => {
+    renderAt(`/incidents/${overdue.id}`);
+    await screen.findByRole("heading", { name: "ravi.k on USB" });
+    const device = screen.getByRole("link", { name: /Device ACME-BLR-008/ });
+    expect(device.getAttribute("href")).toBe("/devices/dev-1");
+    expect(await screen.findByText("Copied to a USB drive")).toBeTruthy();
+    expect(screen.queryByText("file_copy")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: /Turn this policy to Block/ }).getAttribute("href"),
+    ).toBe("/policies?edit=p-1");
+    // Story and Raw events, Story first.
+    const view = screen.getByRole("group", { name: "Timeline view" });
+    expect(within(view).getByRole("button", { name: "Story" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(view).getByRole("button", { name: "Raw events" }));
+    expect(within(view).getByRole("button", { name: "Raw events" }).getAttribute("aria-pressed")).toBe("true");
+    // The note bar: input, Add note.
+    expect(screen.getByLabelText("Add a note for the team")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add note" })).toBeTruthy();
+    // No second back link: the breadcrumbs carry it.
+    expect(screen.queryByRole("link", { name: "Incidents" })).toBeNull();
+  });
+
   it("says so when the incident is not in the queue", async () => {
     renderAt("/incidents/not-a-real-id");
     expect(

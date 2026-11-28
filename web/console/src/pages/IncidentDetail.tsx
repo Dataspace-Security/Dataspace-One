@@ -1,17 +1,20 @@
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
-  ArrowLeft,
   CircleCheck,
   CloudUpload,
+  Eye,
   FileText,
   Info,
   Monitor,
+  ScreenShare,
+  ShieldBan,
   User,
   UserRoundPen,
 } from "lucide-react";
 import {
   api,
+  type Device,
   type EventRow,
   type Incident,
   type SessionInfo,
@@ -21,8 +24,10 @@ import {
   bandLabel,
   bandOf,
   channelLabel,
+  describeDestination,
   describeMatches,
   relativeTime,
+  sentence,
   shortPath,
 } from "../lib/format";
 import { useAsync, type AsyncState } from "../lib/useAsync";
@@ -35,10 +40,14 @@ import {
 } from "../lib/inbox";
 import { ticketDestinationChoices } from "../lib/autoTicket";
 import { displayUser, userContext } from "../lib/people";
-import { TriagePanel } from "../components/triage";
+import { EvidencePanel, TriagePanel } from "../components/triage";
+import { remoteApi } from "../lib/remote";
+import { osDisplay } from "../lib/agentInstall";
+import { OsMark } from "../components/OsMark";
+import { Segmented } from "../components/ui";
 import { TagEditor } from "../components/inbox";
 import { FileRetrievals } from "../components/FileRetrievals";
-import { Destination, Notice, RiskBadge } from "../components/ui";
+import { Notice, RiskBadge } from "../components/ui";
 import { UserName } from "../components/UserName";
 import { RevealButton } from "../components/RevealButton";
 import { AttributedUnverifiedMailbox } from "../components/UnverifiedMailbox";
@@ -108,20 +117,11 @@ export function IncidentDetail({
     }
   };
 
-  const back = (
-    <Link
-      to="/incidents"
-      className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium text-link hover:underline"
-    >
-      <ArrowLeft size={14} aria-hidden="true" />
-      Incidents
-    </Link>
-  );
-
+  // No back link of its own: the breadcrumbs above the page link to
+  // Incidents (DV3), and the not-found card keeps "Back to Incidents".
   if (incidents.loading && !incidents.data) {
     return (
       <div className="flex flex-col gap-4">
-        {back}
         <BlockSkeleton label="Loading the incident" rows={3} size="lg" />
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           {[0, 1, 2, 3].map((k) => (
@@ -138,7 +138,6 @@ export function IncidentDetail({
   if (incidents.error && !incidents.data) {
     return (
       <div className="flex flex-col gap-4">
-        {back}
         <div className="rounded-lg border border-border bg-card shadow-sm">
           <ErrorState
             what="this incident"
@@ -152,7 +151,6 @@ export function IncidentDetail({
   if (!incident) {
     return (
       <div className="flex flex-col gap-4">
-        {back}
         <div className="rounded-lg border border-border bg-card shadow-sm">
           <EmptyState
             title="This incident isn't in the queue"
@@ -171,7 +169,6 @@ export function IncidentDetail({
   return (
     <Detail
       key={incident.id}
-      back={back}
       incident={incident}
       all={all}
       session={session}
@@ -197,7 +194,6 @@ const BAND_VAR: Record<string, string> = {
 const CARD = "rounded-lg border border-border bg-card shadow-sm";
 
 function Detail({
-  back,
   incident,
   all,
   session,
@@ -207,7 +203,6 @@ function Detail({
   onResolve,
   onChanged,
 }: {
-  back: React.ReactNode;
   incident: Incident;
   all: Incident[];
   session: SessionInfo;
@@ -223,6 +218,33 @@ function Detail({
 }) {
   const events = useIncidentEvents(incident.id);
   const band = bandOf(incident.risk_score);
+  // Story folds repeats and adds the incident's own marks; Raw lists every
+  // event as it came (D4, D5).
+  const [mode, setMode] = useState<"story" | "raw">("story");
+  // Bumped on every change, so the Story's notes follow the notes box.
+  const [version, setVersion] = useState(0);
+  const changed = () => {
+    setVersion((v) => v + 1);
+    onChanged();
+  };
+  const notes = useAsync(
+    () => api.incidentNotes(incident.id).catch(() => []),
+    [incident.id, version],
+  );
+  // The device's name, system and last check-in for its card (D1, DV4).
+  const device = useAsync(
+    () =>
+      incident.device_id
+        ? api
+            .getDevice(incident.device_id)
+            .then((r) => r.device)
+            .catch(() => null)
+        : Promise.resolve(null),
+    [incident.device_id],
+  );
+  // The same gates Device 360 applies before offering Remote control.
+  const remote = useAsync(() => remoteApi.settings().catch(() => null), []);
+  const isAdmin = session.role === "owner" || session.role === "admin";
   const who = displayUser(incident.user_ref, userContext(incident));
   const latest = events.data?.[0];
   const overdue = isOverdue(incident);
@@ -241,7 +263,6 @@ function Detail({
 
   return (
     <div className="flex flex-col gap-4">
-      {back}
       {error ? <Notice>{error}</Notice> : null}
 
       {/* The detail header: ring, badges, title, one line, actions. */}
@@ -395,26 +416,12 @@ function Detail({
               : ""}
           </FactMeta>
         </FactCard>
-        <FactCard icon={<Monitor size={18} />} tone="sky" label="Device">
-          <div
-            className={cn(
-              "truncate font-semibold text-foreground",
-              !incident.hostname && "mono",
-            )}
-            title={incident.device_id}
-          >
-            {incident.hostname || shortPath(incident.device_id, 20) || "—"}
-          </div>
-          <FactMeta>{incident.hostname ? shortPath(incident.device_id, 20) : "No hostname reported"}</FactMeta>
-        </FactCard>
+        <DeviceFact incident={incident} device={device.data ?? null} />
         <FactCard icon={<FileText size={18} />} tone="sky" label="What">
           <LatestWhat events={events} latest={latest} />
         </FactCard>
         <FactCard icon={<CloudUpload size={18} />} tone="orange" label="Where to">
-          <div className="min-w-0 truncate font-semibold text-foreground">
-            {latest ? <Destination event={latest} /> : events.loading ? "…" : "—"}
-          </div>
-          <FactMeta>{channelLabel(incident.channel)}</FactMeta>
+          <WhereTo latest={latest} loading={events.loading} channel={incident.channel} />
         </FactCard>
       </div>
 
@@ -430,7 +437,9 @@ function Detail({
                 What happened
               </h2>
               <span className="inline-flex items-center gap-1.5 text-[13px] text-foreground-secondary">
-                Timeline · {incident.event_count} policy events
+                <span className="max-sm:hidden">
+                  {incident.event_count} policy events
+                </span>
                 <InfoTooltip text="Only the events this incident's policy matched. Nothing else the person did is recorded here.">
                   <button
                     type="button"
@@ -441,11 +450,30 @@ function Detail({
                   </button>
                 </InfoTooltip>
               </span>
+              <Segmented
+                label="Timeline view"
+                value={mode}
+                onChange={setMode}
+                options={[
+                  {
+                    value: "story",
+                    label: "Story",
+                    hint: "Repeats of the same file to the same place within an hour are folded, with the incident's own marks.",
+                  },
+                  {
+                    value: "raw",
+                    label: "Raw events",
+                    hint: "Every policy event as it came, unfolded.",
+                  },
+                ]}
+              />
             </div>
             <IncidentTimeline
               incident={incident}
               session={session}
               events={events}
+              mode={mode}
+              notes={notes.data ?? []}
             />
             <div
               id="incident-ownership"
@@ -464,7 +492,24 @@ function Detail({
                 incident={incident}
                 session={session}
                 canTriage={canTriage}
-                onChanged={onChanged}
+                onChanged={changed}
+                variant="detail"
+                showNotes={mode === "raw"}
+                noteExtra={
+                  latest ? (
+                    <InfoTooltip text="Shows the masked matches of the latest event; each view is written to the audit log.">
+                      <span className="inline-flex">
+                        <EvidencePanel
+                          eventID={latest.id}
+                          session={session}
+                          label="Evidence"
+                          intent="neutral"
+                          icon={<Eye aria-hidden="true" />}
+                        />
+                      </span>
+                    </InfoTooltip>
+                  ) : null
+                }
               />
             </div>
           </section>
@@ -489,6 +534,57 @@ function Detail({
                 ? "Resolve, park, ticket or escalate this incident."
                 : "Your role reads incidents and changes nothing on them."}
             </p>
+            <div className="mb-2 flex flex-col gap-2 empty:hidden">
+              {isAdmin &&
+              incident.policy_id &&
+              !(latest && latest.verdict === "block" && latest.enforced) ? (
+                <InfoTooltip text="Opens this policy in the editor, where you can set its mode to Block; nothing changes until you publish.">
+                  <Button asChild variant="outline" intent="configure" className="w-full justify-start">
+                    <Link to={policyEditorLink(incident.policy_id)}>
+                      <ShieldBan aria-hidden="true" />
+                      Turn this policy to Block
+                    </Link>
+                  </Button>
+                </InfoTooltip>
+              ) : null}
+              {incident.device_id && remote.data ? (
+                remote.data.enabled && remote.data.can.includes("view") ? (
+                  <InfoTooltip text="Opens this device's Remote tab, where you request a session; nothing starts until you do.">
+                    <Button asChild variant="outline" intent="remote" className="w-full justify-start">
+                      <Link
+                        to={`/devices/${encodeURIComponent(incident.device_id)}?tab=remote`}
+                      >
+                        <ScreenShare aria-hidden="true" />
+                        Remote control the device
+                      </Link>
+                    </Button>
+                  </InfoTooltip>
+                ) : (
+                  <InfoTooltip
+                    text={
+                      !remote.data.enabled
+                        ? "Remote connect is switched off for this workspace. An owner can switch it on in Settings, Security controls."
+                        : "Your role can't start a remote session."
+                    }
+                  >
+                    <span className="flex">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full justify-start disabled:border-border disabled:bg-muted disabled:text-foreground-secondary disabled:opacity-100"
+                        disabled
+                      >
+                        <ScreenShare aria-hidden="true" />
+                        Remote control the device
+                        <span className="ml-auto text-xs font-normal text-muted-foreground">
+                          {!remote.data.enabled ? "switched off" : "not your role"}
+                        </span>
+                      </Button>
+                    </span>
+                  </InfoTooltip>
+                )
+              ) : null}
+            </div>
             <IncidentActions
               incident={incident}
               session={session}
@@ -496,7 +592,7 @@ function Detail({
               ticketChoices={ticketChoices}
               events={events}
               onResolve={onResolve}
-              onChanged={onChanged}
+              onChanged={changed}
               onTrusted={() => {}}
               stacked
             />
@@ -512,7 +608,7 @@ function Detail({
             <TagEditor
               incident={incident}
               canTriage={canTriage}
-              onChanged={onChanged}
+              onChanged={changed}
             />
           </section>
           {/* The card is the panel's own element: when there is nothing to
@@ -525,6 +621,114 @@ function Detail({
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * The Device fact card: the machine's name as a link to its page, its
+ * system as the tile, and when it last checked in (D1, DV4). Before the
+ * device record loads, or when it can't be read, the name and id the
+ * incident carries.
+ */
+function DeviceFact({
+  incident,
+  device,
+}: {
+  incident: Incident;
+  device: Device | null;
+}) {
+  const name =
+    device?.Hostname ||
+    incident.hostname ||
+    shortPath(incident.device_id, 20) ||
+    "—";
+  const os = device ? osDisplay(device.OS, device.OSVersion) : undefined;
+  const meta = device
+    ? [
+        os?.name,
+        device.LastSeenAt
+          ? `seen ${relativeTime(device.LastSeenAt)}`
+          : "never checked in",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : incident.hostname
+      ? shortPath(incident.device_id, 20)
+      : "No hostname reported";
+  const body = (
+    <>
+      {os?.tone ? (
+        <IconTile tone={os.tone}>
+          <OsMark os={os.tone} />
+        </IconTile>
+      ) : (
+        <IconTile tone="sky">
+          <Monitor size={18} />
+        </IconTile>
+      )}
+      <div className="min-w-0 grow text-sm">
+        <div className="text-xs text-muted-foreground">Device</div>
+        <div
+          className={cn(
+            "truncate font-semibold",
+            incident.device_id ? "text-link" : "text-foreground",
+            !device?.Hostname && !incident.hostname && "mono",
+          )}
+          title={incident.device_id}
+        >
+          {name}
+          {incident.device_id ? " →" : ""}
+        </div>
+        <FactMeta>{meta}</FactMeta>
+      </div>
+    </>
+  );
+  const frame = cn(CARD, "flex min-w-0 items-start gap-3 p-4 sm:p-5");
+  return incident.device_id ? (
+    <Link
+      to={`/devices/${encodeURIComponent(incident.device_id)}`}
+      className={cn(frame, "text-inherit transition-colors hover:bg-muted/40 hover:no-underline")}
+      aria-label={`Device ${name}: open its page`}
+    >
+      {body}
+    </Link>
+  ) : (
+    <div className={frame}>{body}</div>
+  );
+}
+
+/** "Where to": the destination's own name in bold, its kind and the
+ *  channel under it (DV5). */
+function WhereTo({
+  latest,
+  loading,
+  channel,
+}: {
+  latest: EventRow | undefined;
+  loading: boolean;
+  channel?: string;
+}) {
+  if (!latest)
+    return (
+      <>
+        <div className="font-semibold text-foreground">{loading ? "…" : "—"}</div>
+        <FactMeta>{channelLabel(channel)}</FactMeta>
+      </>
+    );
+  const { device: kind, detail } = describeDestination(latest);
+  const name = detail || kind || "—";
+  return (
+    <>
+      <div
+        className="min-w-0 truncate font-semibold text-foreground"
+        title={latest.destination_detail || undefined}
+      >
+        {name}
+      </div>
+      <FactMeta>
+        {[detail ? kind : "", channelLabel(channel)].filter(Boolean).join(" · ")}
+      </FactMeta>
+    </>
   );
 }
 
@@ -639,7 +843,9 @@ function WhyCard({
               key={f.name + f.reason}
               className="flex items-center gap-3 border-t border-border py-2.5 text-sm first:border-t-0"
             >
-              <span className="grow text-foreground">{f.reason}</span>
+              <span className="grow text-foreground">
+                {sentence(f.reason).replace(/\.$/, "")}
+              </span>
               <span
                 className={cn(
                   CHIP_TINT,

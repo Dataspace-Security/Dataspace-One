@@ -51,6 +51,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 function message(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
@@ -381,7 +382,17 @@ export function EscalateControl({
           variant="outline"
           size={stacked ? "default" : "sm"}
           intent={stacked ? "share" : undefined}
-          className={stacked ? "w-full justify-start" : undefined}
+          className={
+            stacked
+              ? cn(
+                  "w-full justify-start",
+                  // Off, the row stays legible and says why on the right
+                  // (the mockup's "email not set up"), rather than fading.
+                  s && !s.available &&
+                    "disabled:border-border disabled:bg-muted disabled:text-foreground-secondary disabled:opacity-100",
+                )
+              : undefined
+          }
           type="button"
           disabled={!s?.available || busy}
           title={
@@ -395,9 +406,14 @@ export function EscalateControl({
         >
           {stacked ? <Mail aria-hidden="true" /> : null}
           Escalate to manager
+          {stacked && s && !s.available ? (
+            <span className="ml-auto min-w-0 truncate text-xs font-normal text-muted-foreground">
+              {s.reason}
+            </span>
+          ) : null}
         </Button>
       )}
-      {s && !s.available ? <span className="text-xs text-muted-foreground mt-1.5">{s.reason}</span> : null}
+      {s && !s.available && !stacked ? <span className="text-xs text-muted-foreground mt-1.5">{s.reason}</span> : null}
       {escalated ? (
         <span className="text-xs text-muted-foreground mt-1.5" title={absoluteTime(escalated)}>
           Manager emailed {relativeTime(escalated)}
