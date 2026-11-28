@@ -735,6 +735,12 @@ const CATEGORY_ICON: Record<string, React.ReactNode> = {
   system: <Settings aria-hidden="true" />,
 };
 
+/** "a", "a and b", "a, b and c". */
+function joinWords(words: readonly string[]): string {
+  if (words.length <= 1) return words.join("");
+  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
 /** The workspace route kinds the Delivery card shows a row for. */
 const DELIVERY_ROUTE_KINDS: readonly NotificationRouteKind[] = [
   "slack",
@@ -798,6 +804,9 @@ function DeliveryCard({
 
   const { emailOn, emailAvailable } = deliveryChannels(prefs.data, undefined);
   const unlocked = (prefs.data?.preferences ?? []).filter((p) => !p.locked);
+  // The kinds the email switch leaves alone (setEmail skips locked rows),
+  // named from the same rows so the confirm says exactly which.
+  const locked = (prefs.data?.preferences ?? []).filter((p) => p.locked);
   const emailKindsOn = unlocked.filter((p) => p.email).length;
   const mixedEmail = emailKindsOn > 0 && emailKindsOn < unlocked.length;
 
@@ -812,7 +821,9 @@ function DeliveryCard({
     setMsg(undefined);
     try {
       // Every unlocked kind: the switch turns the personal channel, not a
-      // row. Locked rows (assigned incidents) keep their own.
+      // row. Locked rows (the server marks them: an incident assigned to
+      // you, break-glass access, an unattended remote session) keep their
+      // own.
       await api.setNotificationPreferences(
         prefs.data.preferences.map((p) =>
           p.locked ? p : { ...p, email: on },
@@ -961,8 +972,10 @@ function DeliveryCard({
               <AlertDialogDescription>
                 You chose email kind by kind under Your preferences ({emailKindsOn} of{" "}
                 {unlocked.length} on). This sets every one of them to{" "}
-                {emailConfirm ? "on" : "off"} and replaces those choices; incidents
-                assigned to you keep their own setting.
+                {emailConfirm ? "on" : "off"} and replaces those choices.
+                {locked.length > 0
+                  ? ` ${joinWords(locked.map((p) => p.label))} keep${locked.length === 1 ? "s" : ""} ${locked.length === 1 ? "its" : "their"} own setting.`
+                  : ""}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

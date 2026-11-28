@@ -237,6 +237,8 @@ describe("the Delivery card's Email switch", () => {
     fireEvent.click(toggle);
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toContain("(1 of 2 on)");
+    // It names exactly the rows the switch leaves alone: the locked ones.
+    expect(dialog.textContent).toContain("Assigned to you keeps its own setting.");
     expect(api.setNotificationPreferences).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(api.setNotificationPreferences).not.toHaveBeenCalled();
@@ -253,3 +255,37 @@ describe("the Delivery card's Email switch", () => {
   });
 });
 
+describe("the Email switch's confirm with several locked kinds", () => {
+  it("lists every kind the switch keeps, from the locked rows", async () => {
+    vi.mocked(api.notifications).mockResolvedValue({ notifications: [], unread: 0 });
+    vi.mocked(api.notificationPreferences).mockResolvedValue({
+      email: "o@example.com",
+      channels: {
+        email: { available: true },
+        push: { available: false },
+        slack_dm: { available: false },
+      },
+      preferences: [
+        { kind: "incident.high", label: "High incident opened", note: "", email: true, push: false, slack_dm: false, timing: "instant" },
+        { kind: "weekly.summary", label: "Weekly summary", note: "", email: false, push: false, slack_dm: false, timing: "instant" },
+        { kind: "incident.assigned", label: "Incident assigned to me", note: "", email: true, push: false, slack_dm: false, timing: "instant", locked: true },
+        { kind: "breakglass.requested", label: "Break-glass access requested", note: "", email: true, push: false, slack_dm: false, timing: "instant", locked: true },
+        { kind: "remote.unattended", label: "Unattended remote session started", note: "", email: true, push: false, slack_dm: false, timing: "instant", locked: true },
+      ],
+    } as never);
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <Notifications session={session} onUnauthenticated={() => {}} />
+        </MemoryRouter>
+      </TooltipProvider>,
+    );
+    const toggle = await screen.findByRole("switch", { name: "Email delivery" });
+    await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(toggle);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain(
+      "Incident assigned to me, Break-glass access requested and Unattended remote session started keep their own setting.",
+    );
+  });
+});
