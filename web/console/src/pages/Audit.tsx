@@ -1049,9 +1049,15 @@ function AuditTable({
                       </td>
                     ) : null}
                     <td className="max-w-0 px-3">
-                      <div className="truncate text-sm text-foreground" title={e.action}>
-                        <PartsText parts={actionParts(e)} />
-                        {e.sensitive ? <SensitiveMark /> : null}
+                      <div className="flex min-w-0 items-baseline text-sm text-foreground" title={e.action}>
+                        <span className="min-w-0 truncate">
+                          <PartsText parts={actionParts(e)} />
+                        </span>
+                        {e.sensitive ? (
+                          <span className="shrink-0">
+                            <SensitiveMark />
+                          </span>
+                        ) : null}
                       </div>
                       {detail ? (
                         <div
