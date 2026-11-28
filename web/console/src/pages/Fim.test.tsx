@@ -20,7 +20,23 @@ vi.mock("../lib/itOps", async () => {
   };
 });
 
+vi.mock("../lib/api-p7", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p7")>("../lib/api-p7");
+  return {
+    ...actual,
+    fleetApi: {
+      ...actual.fleetApi,
+      fimWatches: vi.fn(),
+      fimChanges: vi.fn(),
+      reviewFimChange: vi.fn(),
+      addFimWatch: vi.fn(),
+    },
+  };
+});
+
 import { itOpsApi, type FimLoad } from "../lib/itOps";
+import { fleetApi } from "../lib/api-p7";
 import { Fim } from "./Fim";
 
 const summary: FimLoad = {
@@ -78,6 +94,10 @@ beforeEach(() => {
       }) as unknown as MediaQueryList,
   );
   vi.mocked(itOpsApi.fimSummary).mockResolvedValue(summary);
+  vi.mocked(fleetApi.fimWatches).mockResolvedValue({
+    capability_enabled: true, days: 7, watches: [], from_security_controls: [], can_edit: true,
+  });
+  vi.mocked(fleetApi.fimChanges).mockResolvedValue({ capability_enabled: true, days: 7, changes: [] });
   vi.mocked(itOpsApi.capabilities).mockResolvedValue({ can_change: false, capabilities: [] });
 });
 
@@ -145,7 +165,7 @@ describe("File integrity as fim.html draws it", () => {
       capabilities: [{ name: "fim", enabled: true, options: { extra_paths: ["/opt/a", "/opt/b"] } }],
     } as never);
     page();
-    const label = await screen.findByText("watched paths");
+    const label = await screen.findByText(/watched paths ·/);
     await within(label.parentElement!).findByText("2");
   });
 });
@@ -165,5 +185,68 @@ describe("fim table helpers", () => {
     const now = new Date("2026-11-28T12:00:00");
     expect(whenWords("2026-11-28T10:42:00", now)).toBe("Today, 10:42");
     expect(whenWords("2026-11-25T16:31:00", now)).toBe("25 Nov, 16:31");
+  });
+});
+
+describe("File integrity: watched paths and change detail (GB7)", () => {
+  it("lists the watched paths per group with their change kinds, scan mode and switch", async () => {
+    vi.mocked(itOpsApi.capabilities).mockResolvedValue({ capabilities: [] } as never);
+    vi.mocked(fleetApi.fimWatches).mockResolvedValue({
+      capability_enabled: true, days: 7, can_edit: true, from_security_controls: [],
+      watches: [
+        { id: "w1", device_group_id: "g1", group_name: "Finance laptops", path: "C:\\Finance\\Payroll",
+          ops: ["created", "modified", "deleted", "permissions"], scan_sensitive: true, enabled: true,
+          changes: 19, devices: 2, created_at: "", updated_at: "" },
+      ],
+    });
+    page();
+    const card = await screen.findByRole("region", { name: "Watched paths" });
+    expect(await within(card).findByText("Finance laptops")).toBeTruthy();
+    expect(within(card).getByText("19 in 7 d")).toBeTruthy();
+    expect(within(card).getByRole("switch", { name: /Watch C:/ })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Permissions" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("shows owner, mode change and found data, filters to Need review, and marks one reviewed", async () => {
+    vi.mocked(itOpsApi.capabilities).mockResolvedValue({ capabilities: [] } as never);
+    vi.mocked(itOpsApi.fimSummary).mockResolvedValue({
+      forbidden: false,
+      capability_enabled: true,
+      days: [
+        {
+          day: "2026-11-26", devices: 1, changes: 2, suppressed: 0,
+          groups: [
+            { device_id: "d1", hostname: "rr-linux-01", path: "/etc/sudoers", kind: "permissions", category: "sudoers",
+              count: 1, suppressed_count: 0, first_at: "2026-11-26T10:00:00Z", last_at: "2026-11-26T10:00:00Z" },
+            { device_id: "d1", hostname: "rr-linux-01", path: "/root/Documents/pay.csv", kind: "changed", category: "custom",
+              count: 1, suppressed_count: 0, first_at: "2026-11-26T09:00:00Z", last_at: "2026-11-26T09:00:00Z" },
+          ],
+        },
+      ],
+    } as never);
+    vi.mocked(fleetApi.fimChanges).mockResolvedValue({
+      capability_enabled: true, days: 7,
+      changes: [
+        { device_id: "d1", hostname: "rr-linux-01", day: "2026-11-26", path: "/etc/sudoers", kind: "permissions",
+          category: "sudoers", count: 1, suppressed_count: 0, first_at: "", last_at: "",
+          mode_before: "0440", mode_after: "0644", owner: "root", review_state: "needs_review", matches: [] },
+        { device_id: "d1", hostname: "rr-linux-01", day: "2026-11-26", path: "/root/Documents/pay.csv", kind: "changed",
+          category: "custom", count: 1, suppressed_count: 0, first_at: "", last_at: "",
+          matches: [{ detector: "pan", count: 41 }] },
+      ],
+    });
+    vi.mocked(fleetApi.reviewFimChange).mockResolvedValue({} as never);
+    page();
+    expect(await screen.findByText("mode 0440 → mode 0644")).toBeTruthy();
+    expect(screen.getByText("root")).toBeTruthy();
+    expect(screen.getByText(/×41/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Need review 1/ }));
+    expect(screen.queryByText("/root/Documents/pay.csv")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Mark reviewed" }));
+    await vi.waitFor(() =>
+      expect(vi.mocked(fleetApi.reviewFimChange)).toHaveBeenCalledWith(
+        expect.objectContaining({ path: "/etc/sudoers", kind: "permissions" }),
+      ),
+    );
   });
 });
