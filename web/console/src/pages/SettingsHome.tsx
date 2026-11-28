@@ -322,11 +322,13 @@ export function SettingsHome({
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const q = query.trim().toLowerCase();
+  // Hyphens and spaces read alike and a lone "2" reads "two", so "2-step"
+  // finds the tile that says "two-step".
+  const norm = (s: string) =>
+    s.toLowerCase().replace(/[-\s]+/g, " ").replace(/\b2\b/g, "two");
+  const q = norm(query.trim());
   const match = (t: TileDef) =>
-    !q ||
-    t.title.toLowerCase().includes(q) ||
-    t.description.toLowerCase().includes(q);
+    !q || norm(t.title).includes(q) || norm(t.description).includes(q);
 
   const shown = groups
     .map((g) => ({ ...g, tiles: g.tiles.filter(match) }))
