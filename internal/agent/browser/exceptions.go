@@ -213,6 +213,10 @@ func (s *Server) explained(req Request, obs collector.Observation, result Result
 	resp.PolicyName = result.PolicyName
 	resp.DataTypes = result.DataTypes
 	resp.Instead = result.Instead
+	resp.Translations = result.Translations
+	if link, _ := toolLink(result.PolicyLink); link != "" {
+		resp.PolicyLink = link
+	}
 	if obs.Channel == collector.ChannelAIPrompt {
 		resp.ApprovedToolURL, resp.ApprovedToolName = toolLink(result.ApprovedAITool)
 	}

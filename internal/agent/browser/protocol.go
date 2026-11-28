@@ -258,6 +258,12 @@ type Response struct {
 	// redacted: "Use <name> instead".
 	ApprovedToolURL  string `json:"approved_tool_url,omitempty"`
 	ApprovedToolName string `json:"approved_tool_name,omitempty"`
+	// Translations are the policy's message in other languages, keyed by
+	// language tag, as the administrator wrote them; the extension shows the
+	// one for the browser's language in place of Message. PolicyLink is the
+	// organisation's data-handling policy, already checked to be https.
+	Translations map[string]string `json:"translations,omitempty"`
+	PolicyLink   string            `json:"policy_link,omitempty"`
 	// ExceptionToken, when set, means the prompt may offer "Ask for an
 	// exception": a KindException request quoting it files one. Opaque,
 	// single-use, and good for ExceptionOfferTTL.
