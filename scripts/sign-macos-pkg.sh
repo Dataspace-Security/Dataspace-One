@@ -71,6 +71,8 @@ else
 fi
 
 mv "$work/signed.pkg" "$pkg"
+chmod 0644 "$pkg"
 sum="$(shasum -a 256 "$pkg" | awk '{print $1}')"
 echo "$sum  $name  $scheme  $verified" >>"$dir/SIGNATURES"
+chmod 0644 "$dir/SIGNATURES"
 echo "sign-macos-pkg: $name $scheme, verified by $verified"
