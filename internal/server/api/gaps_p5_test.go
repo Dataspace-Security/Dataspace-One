@@ -212,6 +212,32 @@ func TestDiscardingADraftNeverTouchesTheLiveBundle(t *testing.T) {
 	}
 }
 
+// Low 2: a version a device group's bundle already runs is published, not a
+// draft. Discarding goes back to it, not to the older tenant-wide version,
+// so the group's next publish does not roll its devices back.
+func TestDiscardingADraftKeepsAVersionAGroupRuns(t *testing.T) {
+	f := newFixture(t)
+	id, _ := f.policy(t, "Block USB", true)
+	// Tenant-wide bundle: v1. The group's bundle: v2. The draft: v3.
+	f.publish(t, map[string]any{})
+	group := createGroup(t, f, "token-a", "branch-laptops")
+	f.updatePolicy(t, id, "Block USB v2", "block")
+	f.publish(t, map[string]any{"device_group_id": group["ID"].(string), "note": "branch first"})
+	f.updatePolicy(t, id, "Block USB v3", "block")
+
+	rec := f.postJSON(t, "/api/v1/policies/"+id+"/discard-draft", "token-a", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("discard = %d %s", rec.Code, rec.Body)
+	}
+	if res := decode(t, rec.Body); res["from"] != float64(3) || res["to"] != float64(2) {
+		t.Errorf("discard = %v, want from 3 to 2 (the group's version)", res)
+	}
+	detail := f.do(t, http.MethodGet, "/api/v1/policies/"+id, "token-a")
+	if got := decode(t, detail.Body); got["Name"] != "Block USB v2" || got["CurrentVersion"] != float64(2) {
+		t.Errorf("after discard the policy is %v v%v, want Block USB v2 v2", got["Name"], got["CurrentVersion"])
+	}
+}
+
 func TestDiscardingANeverPublishedPolicyPointsAtDelete(t *testing.T) {
 	f := newFixture(t)
 	id, _ := f.policy(t, "Never shipped", true)
