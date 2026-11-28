@@ -180,7 +180,10 @@ export function PackageCards({
           const title =
             os === "linux"
               ? list.length > 0
-                ? [...new Set(list.map((i) => `.${i.kind}`))].join(" / ")
+                ? (["deb", "rpm"] as const)
+                    .filter((k) => list.some((i) => i.kind === k))
+                    .map((k) => `.${k}`)
+                    .join(" / ")
                 : ".deb / .rpm"
               : (primary?.file ?? (os === "windows" ? "Windows MSI" : "macOS .pkg"));
           return (
