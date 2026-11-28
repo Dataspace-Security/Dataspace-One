@@ -23,7 +23,12 @@ import {
   ShieldX,
   Unplug,
   UserRound,
+  Package,
+  PackageCheck,
+  RadioTower,
+  UserCheck,
 } from "lucide-react";
+import { inboxApi3, type InboxCategory } from "../lib/api-p3";
 import {
   api,
   type NotificationPreference,
@@ -140,6 +145,8 @@ const TAB_KINDS: Record<string, string[]> = {
     "rollout.halted",
     "fim.changes",
     "remote.unattended",
+    "patch.kev",
+    "rollout.waiting",
   ],
   system: [
     "enforcement.disabled",
@@ -147,6 +154,8 @@ const TAB_KINDS: Record<string, string[]> = {
     "breakglass.activated",
     "breakglass.ended",
     "adaptive.strict_repeat",
+    "siem.delivery",
+    "member.joined",
   ],
 };
 
@@ -160,7 +169,9 @@ function categoryOf(kind: string): string | undefined {
 /** The row's tone tile, from its kind: incidents are the danger, the
  *  things that wait on someone the amber, the rest quiet. */
 function rowTone(kind: string): "dan" | "warn" | "info" | "neu" | "ok" {
-  if (kind.startsWith("incident.")) return "dan";
+  if (kind.startsWith("incident.") || kind === "patch.kev") return "dan";
+  if (kind === "rollout.waiting") return "info";
+  if (kind === "member.joined") return "ok";
   if (
     kind.startsWith("approval.") ||
     kind.startsWith("breakglass.requested") ||
@@ -189,11 +200,43 @@ function actionLabel(kind: string): string {
   if (kind === "fim.changes") return "Review";
   if (kind === "remote.unattended") return "Open session";
   if (kind === "agent.tamper") return "Open device";
+  if (kind === "patch.kev") return "Patch";
+  if (kind === "rollout.waiting") return "Review";
+  if (kind === "siem.delivery") return "Details";
+  if (kind === "member.joined") return "View member";
   return "Open";
 }
 
-/** How many notices the inbox asks for: the newest, as before the redesign. */
-const FEED_LIMIT = 30;
+/** What a row's action does, for its tooltip (notifications.md §4.4). */
+function actionTitle(kind: string): string {
+  switch (kind) {
+    case "incident.overdue":
+      return "Opens the incident queue filtered to overdue cases.";
+    case "patch.kev":
+      return "Opens the patch with the device that still needs it; nothing installs until you confirm.";
+    case "rollout.waiting":
+      return "Shows what changed in the bundle before you promote it to the next ring.";
+    case "approval.requested":
+    case "breakglass.requested":
+      return "Opens the request so you can allow once, allow for a time, or deny.";
+    case "siem.delivery":
+      return "Shows the delivery log for the SIEM connection.";
+    case "device.coverage_gap":
+      return "Opens Devices filtered to the machines without full protection.";
+    case "member.joined":
+      return "Opens Members & roles.";
+    default:
+      return kind.startsWith("incident.")
+        ? "Opens the incident; nothing is changed until you act on it."
+        : "Opens the console page this notice points to, and marks the notice read.";
+  }
+}
+
+/** The inbox covers the last week; older notices stay in the feed. */
+const INBOX_DAYS = 7;
+
+/** How many notices the inbox asks for per view: the newest of the week. */
+const FEED_LIMIT = 100;
 
 /** "Thu 26 Nov" -- a day group's date, in the viewer's locale, with the
  *  year when it is not this year. The server's own "now" is not in the
@@ -281,10 +324,19 @@ export function Notifications({
   // The feed the bell counts: re-asked each minute while the tab is
   // visible (useAsync's poll is visibility-guarded), so the list and the
   // badge beside it never sit more than a minute apart.
-  const feed = useAsync(() => api.notifications({ limit: FEED_LIMIT }), [], {
-    refreshMs: 60_000,
-    onUnauthenticated,
-  });
+  // GA4: the server filters by tab and window and counts unread per tab
+  // over everything, so the pills never depend on how many rows loaded.
+  const feed = useAsync(
+    () =>
+      inboxApi3.feed({
+        category: tab as InboxCategory,
+        unread: show === "unread",
+        since: new Date(Date.now() - INBOX_DAYS * 86_400_000).toISOString(),
+        limit: FEED_LIMIT,
+      }),
+    [tab, show],
+    { refreshMs: 60_000, onUnauthenticated },
+  );
 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Message | undefined>();
@@ -354,9 +406,11 @@ export function Notifications({
   // Tab counts are over the same fetched set, so the pills never claim a
   // notice the page does not also show.
   const unreadInTab = (id: string) =>
+    feed.data?.unread_by_category?.[id as InboxCategory] ??
     fetched.filter(
       (n) => !n.read_at && (id === "all" || categoryOf(n.kind) === id),
     ).length;
+  const matching = feed.data?.matching ?? visible.length;
 
   // Day groups, newest first within a day (the feed's own order).
   const groups = dayGroups(visible);
@@ -445,7 +499,7 @@ export function Notifications({
       ? "You're all caught up."
       : tab === "all"
         ? "Nothing yet. Incidents, approvals and fleet notices land here as they happen."
-        : `No ${TABS.find((t) => t.id === tab)?.noun ?? "matching"} notifications${atLimit ? ` among your ${FEED_LIMIT} most recent` : " yet"}.`;
+        : `No ${TABS.find((t) => t.id === tab)?.noun ?? "matching"} notifications in the last ${INBOX_DAYS} days.`;
 
   return (
     <>
@@ -634,9 +688,7 @@ export function Notifications({
                               </span>
                             </span>
                             {n.link ? (
-                              <InfoTooltip
-                                text="Opens the console page this notice points to, and marks the notice read."
-                              >
+                              <InfoTooltip text={actionTitle(n.kind)}>
                                 <Link
                                   to={n.link}
                                   className={cn(
@@ -676,13 +728,14 @@ export function Notifications({
                   <span>
                     {/* Both figures are over the rows this tab shows: the
                         workspace-wide unread count is the band's first cell. */}
-                    {visible.length} notification
-                    {visible.length === 1 ? "" : "s"} ·{" "}
+                    {matching} notification
+                    {matching === 1 ? "" : "s"} ·{" "}
                     {unreadLabel(visible.filter((n) => !n.read_at).length)}
                   </span>
-                  {atLimit ? (
-                    <span>Your {FEED_LIMIT} most recent notices</span>
-                  ) : null}
+                  <span>
+                    Showing the last {INBOX_DAYS} days
+                    {atLimit && matching > fetched.length ? ` · newest ${fetched.length}` : ""}
+                  </span>
                 </div>
               </>
             )}
@@ -764,6 +817,10 @@ function rowIcon(kind: string): React.ReactNode {
   if (kind === "remote.unattended") return <MonitorSmartphone />;
   if (kind === "enforcement.disabled") return <OctagonX />;
   if (kind === "weekly.summary") return <BarChart3 />;
+  if (kind === "patch.kev") return <Package />;
+  if (kind === "rollout.waiting") return <PackageCheck />;
+  if (kind === "siem.delivery") return <RadioTower />;
+  if (kind === "member.joined") return <UserCheck />;
   if (kind.startsWith("breakglass.")) return <KeyRound />;
   return <Bell />;
 }
