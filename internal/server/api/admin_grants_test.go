@@ -583,6 +583,9 @@ func TestASCIMGroupAdminMappingWaitsForASecondPerson(t *testing.T) {
 	gid := g["id"].(string)
 	if ext := g["urn:dssone:params:scim:schemas:extension:2.0:Group"].(map[string]any); ext["role"] != nil {
 		t.Fatalf("the group was saved with the held mapping: %v", ext)
+	} else if ext["pendingRole"] != "admin" || ext["pendingApprovalId"] == nil {
+		// Govern N5: the groups page is told the mapping waits.
+		t.Errorf("the held mapping is not marked pending: %v", ext)
 	}
 	if f.userIn(t, "analyst@alpha.example").Role != "analyst" {
 		t.Fatal("a member became an admin before approval")
@@ -609,7 +612,14 @@ func TestASCIMGroupAdminMappingWaitsForASecondPerson(t *testing.T) {
 	if rec := f.sendJSON(t, http.MethodPost, changeBackend+"/"+id+"/approve", "token-a", map[string]any{}); rec.Code != http.StatusForbidden {
 		t.Fatalf("the SCIM key's minter approving = %d %s, want 403", rec.Code, rec.Body)
 	}
+	// Read back, the group still says so until it is decided.
+	if rec := f.scim(t, http.MethodGet, "/scim/v2/Groups/"+gid, token, nil); !strings.Contains(rec.Body.String(), `"pendingRole":"admin"`) {
+		t.Errorf("GET group does not mark the pending mapping: %s", rec.Body)
+	}
 	approve(t, f, id, "token-a-owner")
+	if rec := f.scim(t, http.MethodGet, "/scim/v2/Groups/"+gid, token, nil); strings.Contains(rec.Body.String(), "pendingRole") {
+		t.Errorf("an approved mapping is still marked pending: %s", rec.Body)
+	}
 	if f.userIn(t, "analyst@alpha.example").Role != "admin" {
 		t.Fatal("after approval the group's member is not an admin")
 	}

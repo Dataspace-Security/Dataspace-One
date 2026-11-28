@@ -754,6 +754,18 @@ export interface ScimGroupExt {
   role?: ScimRole | "" | null;
   /** A custom role from /api/v1/rbac/roles; "" clears it. */
   rbacRole?: string | null;
+  /** Read-only: an Admin mapping the push asked for that waits for a
+   *  second person, and its change request. */
+  pendingRole?: string;
+  pendingApprovalId?: string;
+}
+
+/** The note a create or update shows when its Admin mapping was held. */
+export function scimGroupHeldNote(g: ScimGroup | undefined): string | undefined {
+  const pending = g?.[SCIM_GROUP_EXT]?.pendingRole;
+  if (!pending) return undefined;
+  const role = pending.charAt(0).toUpperCase() + pending.slice(1);
+  return `The ${role} mapping waits for a second Owner or Admin to approve it in Change approvals; until then the group keeps its current mapping.`;
 }
 
 export interface ScimGroup {
