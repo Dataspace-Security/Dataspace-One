@@ -106,6 +106,9 @@ func TestEventGroupsFoldRepeatsByGapNotClockHour(t *testing.T) {
 	}
 
 	counts := body["counts"].(map[string]any)
+	if counts["blocked_enforced"].(float64) != 0 {
+		t.Errorf("blocked_enforced = %v, want 0 (every device here only monitors)", counts["blocked_enforced"])
+	}
 	if counts["blocked"].(float64) != 7 || counts["warned"].(float64) != 2 || counts["justified"].(float64) != 2 {
 		t.Errorf("counts = %v, want blocked 7, warned 2, justified 2", counts)
 	}
