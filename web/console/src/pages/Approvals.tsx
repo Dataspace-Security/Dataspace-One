@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { api, type ApprovalRequest, type SessionInfo } from "../lib/api";
+import { requestRef } from "../lib/api-p2";
 import {
   absoluteTime,
   channelLabel,
@@ -1407,7 +1408,7 @@ function RequestSheet({
                 </IconTile>
                 <div className="flex min-w-0 grow flex-col gap-1">
                 <div className="rq-sheet-idline">
-                  {request.id.slice(0, 8)} · asked{" "}
+                  {requestRef(request)} · asked{" "}
                   {relativeTime(request.requested_at)}
                 </div>
                 <SheetTitle className="rq-sheet-title">
