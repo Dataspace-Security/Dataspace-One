@@ -145,9 +145,7 @@ export function Rollout({
   const data = status.data;
   // Every scope rolls on its own; a server from before that sends only the
   // newest as "active".
-  const rolling: RollingRollout[] =
-    data?.rolling ??
-    (data?.active ? [{ ...data.active, assessment: data.assessment }] : []);
+  const rolling: RollingRollout[] = rollingOf(data);
 
   const act = async (label: string, fn: () => Promise<string>) => {
     setBusy(label);
@@ -164,15 +162,9 @@ export function Rollout({
   };
 
   const rollBack = (row: RolloutRow, note: string) =>
-    act("rollback", async () => {
-      const result = await api.rollbackRollout(row.id, note);
-      return `Rolled back: v${result.version} carries v${result.restored_from}'s content and starts at the pilot ring. v${row.bundle_version} is no longer offered to devices that have not taken it.`;
-    });
+    act("rollback", () => rollBackRollout(row, note));
   const promote = (row: RolloutRow, force: boolean) =>
-    act("promote", async () => {
-      const result = await api.promoteRollout(row.id, force);
-      return `Bundle v${row.bundle_version} is now at the ${result.ring_name} ring.`;
-    });
+    act("promote", () => promoteRollout(row, force));
   const promoteAll = (row: RolloutRow) =>
     act("promote-all", async () =>
       walkNotice(
@@ -245,6 +237,7 @@ export function Rollout({
       <ScopeActions
         row={row}
         canPromote={canPromote}
+        nextRing={nextRingName(data, row)}
         busy={busy}
         onPromote={() => promote(row, false)}
         onHalt={() => setDialog({ kind: "halt", row })}
@@ -407,6 +400,47 @@ export function Rollout({
   );
 }
 
+/* --- The actions, shared with the Policies rollout card -------------------- */
+
+/** Every rollout still moving; a server from before per-scope rollouts
+ *  sends only the newest as "active", with the shared assessment. */
+export function rollingOf(data: RolloutStatus | undefined): RollingRollout[] {
+  return (
+    data?.rolling ??
+    (data?.active ? [{ ...data.active, assessment: data.assessment }] : [])
+  );
+}
+
+/** Promote one ring, and the sentence that says where it landed. */
+export async function promoteRollout(
+  row: RolloutRow,
+  force: boolean,
+): Promise<string> {
+  const result = await api.promoteRollout(row.id, force);
+  return `Bundle v${row.bundle_version} is now at the ${result.ring_name} ring.`;
+}
+
+/** Roll back with the operator's reason, and the sentence that says what
+ *  was published. */
+export async function rollBackRollout(
+  row: RolloutRow,
+  note: string,
+): Promise<string> {
+  const result = await api.rollbackRollout(row.id, note);
+  return `Rolled back: v${result.version} carries v${result.restored_from}'s content and starts at the pilot ring. v${row.bundle_version} is no longer offered to devices that have not taken it.`;
+}
+
+/** The ring after the one the rollout is in, by the server's own list;
+ *  undefined at the last ring. */
+export function nextRingName(
+  data: RolloutStatus,
+  row: RolloutRow,
+): string | undefined {
+  return [...data.rings]
+    .sort((a, b) => a.ring - b.ring)
+    .find((r) => r.ring > row.ring)?.name;
+}
+
 /* --- Header pieces ---------------------------------------------------------- */
 
 function SectionHead({
@@ -447,6 +481,7 @@ function SectionHead({
 function ScopeActions({
   row,
   canPromote,
+  nextRing,
   busy,
   onPromote,
   onHalt,
@@ -455,6 +490,8 @@ function ScopeActions({
 }: {
   row: RollingRollout;
   canPromote: boolean;
+  /** The ring a promote moves it to, named on the button. */
+  nextRing?: string;
   busy: string | undefined;
   onPromote: () => void;
   onHalt: () => void;
@@ -483,14 +520,18 @@ function ScopeActions({
       ) : null}
       {showPromote ? (
         <InfoTooltip
-          text={`Moves bundle v${row.bundle_version} from the ${row.ring_name} ring to the next ring now.`}
+          text={`Moves bundle v${row.bundle_version} from the ${row.ring_name} ring to the ${nextRing ? `${nextRing} ring` : "next ring"} now.`}
         >
           <Button
             onClick={onPromote}
             disabled={busy !== undefined || needsForce}
           >
             <ChevronsRight aria-hidden="true" />
-            {busy === "promote" ? "Promoting…" : "Promote to the next ring"}
+            {busy === "promote"
+              ? "Promoting…"
+              : nextRing
+                ? `Promote to ${nextRing}`
+                : "Promote to the next ring"}
           </Button>
         </InfoTooltip>
       ) : null}
@@ -525,7 +566,7 @@ function ScopeActions({
 
 /** Overriding a health failure is a separate, deliberate act. Overriding an
  *  unelapsed soak is not: the operator watching is the evidence. */
-function needsForceOf(row: RollingRollout): boolean {
+export function needsForceOf(row: RollingRollout): boolean {
   const a = row.assessment;
   const canPromoteCleanly =
     a?.promote !== false ||
@@ -597,7 +638,7 @@ function statCells(data: RolloutStatus, rolling: RollingRollout[]): StatCell[] {
           icon: <History aria-hidden="true" />,
           tileTone: "sky",
           value: notYet,
-          label: "devices in rings it has not reached",
+          label: `devices not offered v${single!.bundle_version} yet`,
           hint: `Devices in the rings after ${single!.ring_name}; they stay on an earlier bundle until v${single!.bundle_version} reaches their ring.`,
         }
       : {
@@ -912,7 +953,7 @@ function StopState({ state }: { state: RolloutStatus["enforcement"] }) {
 
 /* --- Roll back and halt (dialogs) ------------------------------------------ */
 
-function RollBackDialog({
+export function RollBackDialog({
   row,
   busy,
   onClose,
@@ -1136,26 +1177,29 @@ export function RingLadder({
                   "bg-[color-mix(in_srgb,var(--primary)_9%,var(--card))] shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--primary)_70%,transparent)]",
               )}
             >
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
                 <Icon
                   size={18}
                   aria-hidden="true"
-                  className={isCurrent ? "text-primary" : "text-muted-foreground"}
+                  className={cn(
+                    "shrink-0",
+                    isCurrent ? "text-primary" : "text-muted-foreground",
+                  )}
                 />
                 <span
                   className={cn(
-                    "text-[15px] font-semibold capitalize",
+                    "shrink-0 text-[15px] font-semibold capitalize",
                     isCurrent && "text-link",
                   )}
                 >
                   {ring.name}
                 </span>
                 {reached && liveVersion !== undefined ? (
-                  <span className="rounded-md border border-border px-1.5 font-mono text-xs">
+                  <span className="shrink-0 rounded-md border border-border px-1.5 font-mono text-xs">
                     v{liveVersion}
                   </span>
                 ) : null}
-                <span className="ml-auto">
+                <span className="ml-auto shrink-0">
                   {/* The mockup's three words: the ring the bundle is in
                       is being checked, rings before it have it, rings
                       after it wait. */}
