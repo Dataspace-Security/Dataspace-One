@@ -503,7 +503,7 @@ function PendingCard({
             {autoElevationLine(a, mine) ? (
               <>{autoElevationLine(a, mine)}</>
             ) : paramsLine(a) ? (
-              <>{mine ? "want" : "wants"} to {paramsLine(a).toLowerCase()}</>
+              <>{mine ? "want" : "wants"} to {lowerFirst(paramsLine(a))}</>
             ) : (
               <>{mine ? "asked for" : "asks for"}: {ACTION_LABEL[a.action] ?? a.action.toLowerCase()}</>
             )}
@@ -672,6 +672,13 @@ function PendingCard({
       ) : null}
     </article>
   );
+}
+
+/** "Make Priya Admin" -> "make Priya Admin": only the sentence's first
+ *  letter, so names, roles and acronyms keep their case (Govern live test). */
+export function lowerFirst(text: string): string {
+  if (text.length < 2 || text[1] !== text[1]!.toLowerCase()) return text;
+  return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
 /** The last-week simulation for a publish: its result, or why there is none. */
