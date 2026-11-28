@@ -9659,6 +9659,72 @@ li[data-done="true"] > .get-started-n {
   padding: 0;
   gap: 2px;
 }
+/* A nav list taller than the window fades at the edge that has more past
+   it (data-fade, set by Sidebar's useScrollFade), so a short window shows
+   there is more to scroll to -- the rail draws no scrollbar. */
+.sidebar > .nav-groups[data-fade="bottom"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+}
+.sidebar > .nav-groups[data-fade="top"] {
+  -webkit-mask-image: linear-gradient(to top, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to top, #000 calc(100% - 40px), transparent);
+}
+.sidebar > .nav-groups[data-fade="both"] {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 40px,
+    #000 calc(100% - 40px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 40px,
+    #000 calc(100% - 40px),
+    transparent
+  );
+}
+/* With more below, a hairline over the footer marks where the list is cut. */
+.sidebar > .nav-groups[data-fade="bottom"] + .sidebar-footer,
+.sidebar > .nav-groups[data-fade="both"] + .sidebar-footer {
+  box-shadow: 0 -1px 0 var(--border);
+}
+/* The rail's footer is compact, so the 44 px nav rows above it keep the
+   room: a 32 px posture ring and 36 px-high footer items, no bottom gap. */
+.sidebar.rail .sidebar-posture {
+  padding: 4px 0 2px;
+}
+.sidebar.rail .posture-ring,
+.sidebar.rail .posture-ring svg {
+  width: 32px;
+  height: 32px;
+}
+.sidebar.rail .posture-ring b {
+  font-size: 11px;
+}
+.sidebar.rail .sidebar-footer .nav-item {
+  height: 36px;
+  min-height: 36px;
+}
+.sidebar.rail .sidebar-version-row {
+  padding-bottom: 0;
+}
+/* The rail's fixed blocks above the list sit a little tighter too, so the
+   whole list fits a 900 px-high window. */
+.sidebar.rail {
+  gap: 2px;
+}
+.sidebar.rail .brand {
+  padding-bottom: 6px;
+}
+.sidebar.rail .ws-switcher {
+  padding: 2px;
+}
+.sidebar.rail .nav-group-label {
+  margin-top: 6px;
+}
 .sidebar-rail-item {
   border: 0;
   background: transparent;
