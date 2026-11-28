@@ -236,8 +236,8 @@ func (db *DB) DropEventPartition(ctx context.Context, name string) error {
 // twice -- the archive's own primary key would refuse a second insert of a
 // row that is already there. The move itself is one statement,
 //
-// 	with moved as (delete from events where <protected> returning *)
-// 	insert into events_archive select * from moved
+//	with moved as (delete from events where <protected> returning *)
+//	insert into events_archive select * from moved
 //
 // so the delete and the insert see the same rows: the returned row count is
 // the number of rows deleted and archived together, and a row ingest commits
