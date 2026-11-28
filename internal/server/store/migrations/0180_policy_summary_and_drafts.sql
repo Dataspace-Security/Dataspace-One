@@ -81,7 +81,7 @@ end $$;
 grant select, insert on policy_version_discards to dlp_app, dlp_system;
 
 -- "Last changed" on the Policies list reads the newest policy change per
--- policy from the audit log. Partial, so it carries only policy rows.
-create index if not exists audit_log_policy_target_idx
-    on audit_log (tenant_id, target_id, occurred_at desc)
-    where target_type = 'policy';
+-- policy from the audit log, through audit_log_policy_target_idx. 0225 builds
+-- that index CONCURRENTLY, outside a transaction: built here, inside this
+-- migration's transaction, it would hold a SHARE lock on audit_log and block
+-- every audit insert for the length of the build.

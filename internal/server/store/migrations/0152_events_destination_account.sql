@@ -12,7 +12,23 @@
 -- events is partitioned (0076): adding a column to the parent adds it to
 -- every partition, and the archive (0133) takes rows by column name.
 
-alter table events add column if not exists destination_account text
-    constraint events_destination_account_check
-        check (destination_account is null or destination_account in ('personal', 'corporate'));
+--
+-- The column is added bare and the CHECK separately as NOT VALID: a CHECK
+-- attached to ADD COLUMN, or added without NOT VALID, scans every partition
+-- under ACCESS EXCLUSIVE, which stops ingest and every events read for the
+-- whole scan while the old server is still live during the deploy. NOT VALID
+-- takes the lock only for the catalogue change and still enforces the CHECK
+-- on every new and updated row; every existing row is null, which passes it.
+-- 0224 validates it later under a lock that lets reads and writes go on.
+
+alter table events add column if not exists destination_account text;
+
+do $$
+begin
+    if not exists (select 1 from pg_constraint where conname = 'events_destination_account_check') then
+        alter table events add constraint events_destination_account_check
+            check (destination_account is null or destination_account in ('personal', 'corporate'))
+            not valid;
+    end if;
+end$$;
 alter table events_archive add column if not exists destination_account text;
