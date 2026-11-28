@@ -32,6 +32,20 @@ type AgentSecurity struct {
 	CodeGeneration   int        `json:"code_generation"`
 	SecretsRotatedAt *time.Time `json:"secrets_rotated_at,omitempty"`
 	UpdatedAt        *time.Time `json:"updated_at,omitempty"`
+	// CertsRotatedAt and CodesRotatedAt are the separate rotation clocks
+	// (0216): a full rotation sets both, a certificate or code rotation one.
+	CertsRotatedAt *time.Time `json:"certs_rotated_at,omitempty"`
+	CodesRotatedAt *time.Time `json:"codes_rotated_at,omitempty"`
+}
+
+// CertCutoff is the time before which a device's certificate is renewed on
+// its next heartbeat: the last certificate rotation, or (rows from before
+// 0216 was applied in memory) the last full rotation.
+func (s AgentSecurity) CertCutoff() *time.Time {
+	if s.CertsRotatedAt != nil {
+		return s.CertsRotatedAt
+	}
+	return s.SecretsRotatedAt
 }
 
 // AgentSecurityKeys are the sealed uninstall keys. Ciphertext only; the
@@ -64,9 +78,10 @@ func getAgentSecurityTx(ctx context.Context, tx pgx.Tx) (AgentSecurity, error) {
 		updated time.Time
 	)
 	err := tx.QueryRow(ctx, `
-		select tamper_protection, version, code_generation, secrets_rotated_at, updated_at
+		select tamper_protection, version, code_generation, secrets_rotated_at, updated_at,
+		       certs_rotated_at, codes_rotated_at
 		from agent_security_settings`).Scan(&s.TamperProtection, &s.Version, &s.CodeGeneration,
-		&s.SecretsRotatedAt, &updated)
+		&s.SecretsRotatedAt, &updated, &s.CertsRotatedAt, &s.CodesRotatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentSecurity{}, nil
 	}
@@ -154,14 +169,17 @@ func (db *DB) SetTamperProtection(ctx context.Context, tenantID uuid.UUID, on bo
 // is meaningful before protection is ever switched on, for the certificates.
 func RotateAgentSecretsTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, sealedKey []byte, by *uuid.UUID, at time.Time) (AgentSecurity, error) {
 	if _, err := tx.Exec(ctx, `
-		insert into agent_security_settings (tenant_id, uninstall_key_sealed, secrets_rotated_at, rotated_by, updated_by)
-		values ($1, $2, $3, $4, $4)
+		insert into agent_security_settings (tenant_id, uninstall_key_sealed, secrets_rotated_at,
+		    certs_rotated_at, codes_rotated_at, rotated_by, updated_by)
+		values ($1, $2, $3, $3, $3, $4, $4)
 		on conflict (tenant_id) do update
 		set previous_key_sealed = agent_security_settings.uninstall_key_sealed,
 		    uninstall_key_sealed = excluded.uninstall_key_sealed,
 		    code_generation = agent_security_settings.code_generation + 1,
 		    version = agent_security_settings.version + 1,
 		    secrets_rotated_at = excluded.secrets_rotated_at,
+		    certs_rotated_at = excluded.certs_rotated_at,
+		    codes_rotated_at = excluded.codes_rotated_at,
 		    rotated_by = excluded.rotated_by,
 		    updated_by = excluded.updated_by, updated_at = now()`,
 		tenantID, sealedKey, at, by); err != nil {
@@ -502,6 +520,7 @@ func (db *DB) AgentRotationProgressFor(ctx context.Context, tenantID uuid.UUID) 
 			return err
 		}
 		p.RotatedAt = s.SecretsRotatedAt
+		cut := s.CertCutoff()
 		return tx.QueryRow(ctx, `
 			select count(*),
 			       count(*) filter (where $1::timestamptz is not null and exists (
@@ -513,7 +532,7 @@ func (db *DB) AgentRotationProgressFor(ctx context.Context, tenantID uuid.UUID) 
 			from devices d
 			left join device_agent_state st on st.tenant_id = d.tenant_id and st.device_id = d.id
 			where d.retired_at is null`,
-			s.SecretsRotatedAt, s.CodeGeneration, s.Version).Scan(&p.Devices, &p.Renewed, &p.CodesCurrent, &p.SettingsCurrent)
+			cut, s.CodeGeneration, s.Version).Scan(&p.Devices, &p.Renewed, &p.CodesCurrent, &p.SettingsCurrent)
 	})
 	if err != nil {
 		return RotationProgress{}, fmt.Errorf("store: rotation progress: %w", err)

@@ -729,6 +729,8 @@ func run(cfg config, log *slog.Logger) error {
 	var tamperSvc *tamper.Service
 	if sealer != nil && bundleSvc != nil {
 		tamperSvc = tamper.New(db, sealer, bundleSvc, notifySvc, log)
+		// gaps-p8 (GC5): the owner's rotation schedule, if one is set.
+		go tamperSvc.RunAutoRotate(ctx, log)
 	}
 
 	// Approved exceptions and offline codes: shared by the console (approve,
@@ -1261,6 +1263,11 @@ func run(cfg config, log *slog.Logger) error {
 		}
 		consoleOpts.MailRecorder = mailIngest
 		consoleAPI := api.New(db, consoleOpts)
+		// gaps-p8 (GC5): the agent listener's certificate, for Security
+		// controls' "Server certificate" row, when this process has it.
+		if cert, err := agentCertificate(cfg); err == nil && cert.Leaf != nil {
+			consoleAPI.SetAgentServerCertificate(cert.Leaf, cfg.agentURL)
+		}
 		if lakeReader != nil {
 			consoleAPI.WithLake(lakeReader, true)
 		}

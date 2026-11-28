@@ -125,6 +125,9 @@ var tenantScopedTables = []string{
 	// gaps-p8 (GC10): the deletion log, the data-request log (0214) and
 	// employee notice versions (0215).
 	"retention_runs", "dsar_requests", "notice_versions",
+	// gaps-p8 (GC5, GC6): the agent security policy (0216) and the
+	// change-approval policy (0217).
+	"agent_security_policy", "change_approval_policy",
 }
 
 func pgCode(err error) string {

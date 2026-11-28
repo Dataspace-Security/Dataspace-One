@@ -77,6 +77,9 @@ const (
 	// or kiosk: nobody at the device was asked, so the owners are told
 	// (0115).
 	RemoteUnattended Kind = "remote.unattended"
+	// ChangeApprovalRequested is a change waiting for a second person's
+	// approval, sent to the workspace's approvers (gaps-p8, GC6).
+	ChangeApprovalRequested Kind = "change_approval.requested"
 )
 
 // Timing is how often a person wants email for a kind.
@@ -155,6 +158,11 @@ var Catalog = []Definition{
 	{Kind: RemoteUnattended, Label: "Unattended remote session started",
 		Note:         "A technician connected to a server or kiosk without anyone there to ask. Always on.",
 		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true},
+	// Instant: a request expires on its own clock, and a second person who
+	// hears about it tomorrow may hear about it too late.
+	{Kind: ChangeApprovalRequested, Label: "Change waiting for approval",
+		Note:         "Someone proposed a change that needs a second Owner or Admin to approve it",
+		DefaultEmail: true, DefaultTiming: TimingInstant},
 }
 
 // Lookup finds a kind's definition.
@@ -181,6 +189,10 @@ type Payload struct {
 	// Recipient narrows the event to one person -- an incident assigned to
 	// them. Nil means everyone in the tenant whose preference is on.
 	Recipient *uuid.UUID
+	// SkipRoutes leaves the workspace's routes (Slack, Teams, webhooks)
+	// out: for the second and later of several per-person emits of one
+	// event, so a channel hears about it once.
+	SkipRoutes bool
 }
 
 // Options configure a Service. Every field is optional; a nil Mailer means
@@ -312,7 +324,9 @@ func (s *Service) Emit(ctx context.Context, tenantID uuid.UUID, kind Kind, p Pay
 		ctx, cancel := context.WithTimeout(base, emitTimeout)
 		defer cancel()
 		s.deliverInstant(ctx, tenantID, kind, rows, instant, recipients)
-		s.deliverToRoutes(ctx, tenantID, kind, p)
+		if !p.SkipRoutes {
+			s.deliverToRoutes(ctx, tenantID, kind, p)
+		}
 	}
 	if s.sync {
 		deliver()

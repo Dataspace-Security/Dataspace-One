@@ -165,6 +165,15 @@ func (s *Server) savePlaybook(w http.ResponseWriter, r *http.Request, id uuid.UU
 	if !ok {
 		return
 	}
+	// gaps-p8 (GC6): an integration change may need a second person.
+	if id == uuid.Nil {
+		if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "playbook.create", nil, nil, "add a playbook") {
+			return
+		}
+	} else if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "playbook.update",
+		map[string]string{"id": id.String()}, nil, "change a playbook") {
+		return
+	}
 	var req playbookRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed body")
@@ -223,6 +232,10 @@ func (s *Server) handleDeletePlaybook(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed playbook id")
+		return
+	}
+	if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "playbook.delete",
+		map[string]string{"id": id.String()}, []byte{}, "remove a playbook") {
 		return
 	}
 	name, err := s.db.DeletePlaybook(r.Context(), p.TenantID, id)
