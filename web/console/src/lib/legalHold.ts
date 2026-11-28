@@ -139,7 +139,18 @@ export const LEGAL_HOLD_SCOPE_HINT =
 /** The banner while a scoped hold is on. */
 export function legalHoldBanner(hold: LegalHold): string {
   if (hold.scope !== "scoped") return LEGAL_HOLD_BANNER;
-  return `A legal hold is on for ${legalHoldScopeSummary(hold)}: retention deletes nothing of theirs until an owner releases it.`;
+  // "of theirs" fits people, not devices (Govern/Admin live test).
+  const people = hold.people?.length ?? 0;
+  const devices = hold.device_ids?.length ?? 0;
+  const what =
+    people && devices
+      ? "nothing of theirs or from those devices"
+      : devices
+        ? devices === 1
+          ? "nothing from that device"
+          : "nothing from those devices"
+        : "nothing of theirs";
+  return `A legal hold is on for ${legalHoldScopeSummary(hold)}: retention deletes ${what} until an owner releases it.`;
 }
 
 function plural(n: number, one: string, many: string): string {
