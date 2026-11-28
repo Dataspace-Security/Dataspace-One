@@ -44,10 +44,21 @@ function hourOf(e: EventRow): string {
  * Fold a loaded page of events into repeat groups, newest group first.
  * Pure: the caller passes the page and keeps its own ordering.
  */
-export function groupRepeats(events: readonly EventRow[]): RepeatGroup[] {
+export function groupRepeats(
+  events: readonly EventRow[],
+  opts: {
+    /** Keep events with a different outcome apart: a warn and a block of
+     *  the same file are two facts, and one line would show only one. */
+    splitOutcome?: boolean;
+  } = {},
+): RepeatGroup[] {
   const m = new Map<string, RepeatGroup>();
   for (const e of events) {
-    const k = repeatKey(e) + "\u0000" + hourOf(e);
+    const k =
+      repeatKey(e) +
+      "\u0000" +
+      hourOf(e) +
+      (opts.splitOutcome ? `\u0000${e.verdict}\u0000${e.enforced}` : "");
     const g = m.get(k);
     if (g) g.events.push(e);
     else m.set(k, { rep: e, events: [e] });

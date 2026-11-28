@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 
 const { pending, known } = vi.hoisted(() => ({
   pending: () => new Promise(() => {}),
@@ -29,7 +29,7 @@ vi.mock("../lib/api", async () => {
 });
 
 import { api, type EventRow } from "../lib/api";
-import { Events } from "./Events";
+import { Events, eventsCsv, eventsUrl, filtersFromUrl } from "./Events";
 
 globalThis.ResizeObserver ??= class {
   observe() {}
@@ -336,5 +336,106 @@ describe("the events page", () => {
     expect(screen.getByText("ravi@acme.example")).toBeTruthy();
     fireEvent.click(screen.getByText("kyc-batch-07.xlsx"));
     expect(screen.queryByRole("link", { name: /Open incident/ })).toBeNull();
+  });
+});
+
+function Where() {
+  const loc = useLocation();
+  return <output data-testid="where">{loc.search}</output>;
+}
+
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Where />
+      <Events session={session} onUnauthenticated={() => {}} />
+    </MemoryRouter>,
+  );
+}
+
+describe("the events page: the mockup's functions", () => {
+  it("writes the filters to the URL, reads them back, and Reset clears them", async () => {
+    vi.mocked(api.events).mockResolvedValue({ events: [row({})] } as never);
+    renderAt("/events?range=30d&outcome=block");
+    await screen.findByText("Would block");
+    expect(vi.mocked(api.events).mock.calls[0]![0]!.verdict).toBe("block");
+    fireEvent.change(screen.getByLabelText("Channel"), {
+      target: { value: "usb" },
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("where").textContent).toBe(
+        "?range=30d&outcome=block&channel=usb",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Reset/ }));
+    await waitFor(() =>
+      expect(screen.getByTestId("where").textContent).toBe(""),
+    );
+  });
+
+  it("folds repeats into one line with ×N, and lists each when asked", async () => {
+    vi.mocked(api.events).mockResolvedValue({
+      events: [row({ id: "a" }), row({ id: "b" }), row({ id: "c" })],
+    } as never);
+    renderAt("/events");
+    expect(await screen.findByText("×3")).toBeTruthy();
+    expect(screen.getAllByText("kyc-batch-07.xlsx")).toHaveLength(1);
+    expect(screen.getByText(/Showing 3 events · 1 line with repeats folded/)).toBeTruthy();
+    fireEvent.click(screen.getByText("kyc-batch-07.xlsx"));
+    expect(screen.getByText(/3 occurrences between/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "show each" }));
+    // Off: every event is its own line, and the address says so.
+    fireEvent.click(screen.getByLabelText("Group repeats"));
+    expect(screen.getAllByText("kyc-batch-07.xlsx")).toHaveLength(3);
+    expect(screen.getByTestId("where").textContent).toBe("?repeats=each");
+  });
+
+  it("hides a column from the View menu", async () => {
+    localStorage.clear();
+    vi.mocked(api.events).mockResolvedValue({ events: [row({})] } as never);
+    renderAt("/events");
+    await screen.findByText("Would block");
+    expect(screen.getByRole("columnheader", { name: "Label" })).toBeTruthy();
+    fireEvent.pointerDown(screen.getByRole("button", { name: /View/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Label" }));
+    expect(screen.queryByRole("columnheader", { name: "Label" })).toBeNull();
+    expect(localStorage.getItem("dlp-events-hidden-columns")).toContain("label");
+  });
+
+  it("offers Evidence in an opened row", async () => {
+    vi.mocked(api.events).mockResolvedValue({ events: [row({})] } as never);
+    renderAt("/events");
+    await screen.findByText("Would block");
+    fireEvent.click(screen.getByText("kyc-batch-07.xlsx"));
+    // Without the grant the page says the grant exists.
+    expect(screen.getByText("Evidence requires a separate grant")).toBeTruthy();
+  });
+});
+
+describe("events export and URL helpers", () => {
+  it("exports the loaded rows with the formula guard on every cell", () => {
+    const csv = eventsCsv(
+      [row({ actor_user: "=HYPERLINK(1)", device_id: "d1", policy_id: "p1" })],
+      () => "ACME-1",
+      () => "USB policy",
+    );
+    const [head, line] = csv.split("\n");
+    expect(head).toContain("Occurred at,Channel,Operation,File");
+    expect(line).toContain("'=HYPERLINK(1)");
+    expect(line).toContain("ACME-1");
+    expect(line).toContain("USB policy");
+    expect(line).toContain("Would block");
+  });
+
+  it("round-trips the filters through the address", () => {
+    const f = { channel: "usb", min_risk: 60, actor: "ravi", device_id: "d1" };
+    const p = eventsUrl(new URLSearchParams("x=1"), f, 24, false);
+    expect(p.get("x")).toBe("1");
+    expect(p.get("range")).toBe("24h");
+    expect(p.get("repeats")).toBe("each");
+    expect(filtersFromUrl(p)).toEqual(f);
   });
 });
