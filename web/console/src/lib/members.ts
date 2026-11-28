@@ -11,7 +11,9 @@ import type { Invitation, Member } from "./api";
  * refuse.
  */
 
-export const ROLES = ["owner", "admin", "analyst", "auditor"] as const;
+/** "employee" (0170) signs in to My activity only: their own events,
+ *  requests and the notice. It holds no console permission. */
+export const ROLES = ["owner", "admin", "analyst", "auditor", "employee"] as const;
 export type Role = (typeof ROLES)[number];
 
 export type MemberTab = "all" | "admins" | "invited" | "suspended";

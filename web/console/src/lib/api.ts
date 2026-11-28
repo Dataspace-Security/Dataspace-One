@@ -516,7 +516,8 @@ export interface ApprovalRequest {
   destination?: string;
   granted_duration?: string;
   requested_at: string;
-  status: "pending" | "approved" | "denied";
+  /** "withdrawn": the person who asked took it back (My activity). */
+  status: "pending" | "approved" | "denied" | "withdrawn";
   decided_at?: string;
   decided_by?: string;
   // Resolved from decided_by the same way Device.RetiredByEmail and
@@ -527,6 +528,8 @@ export interface ApprovalRequest {
   note?: string;
   /** actor_user is a pseudonym (lib/people.ts). */
   user_pseudonymous?: boolean;
+  /** Notes the person who asked added afterwards, oldest first. */
+  details?: { id: string; body: string; created_at: string }[];
 }
 
 export interface RiskFactor {
