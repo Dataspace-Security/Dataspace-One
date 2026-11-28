@@ -36,9 +36,11 @@ function renderLink(e: EventRow, session: SessionInfo = admin) {
 }
 
 describe("AllowDeviceLink", () => {
-  it('says "Allow this USB device" and carries the group and deciding policy', () => {
+  it('says "Allow this USB device…" and carries the group and deciding policy', () => {
     renderLink(event({ device_group_id: "g1", policy_id: "p1" }));
-    const link = screen.getByRole("link", { name: "Allow this USB device" });
+    const link = screen.getByRole("link", { name: "Allow this USB device…" });
+    // The mockups' violet "configure" button, not grey small text.
+    expect(link.className).toContain("bg-intent-configure");
     const href = link.getAttribute("href")!;
     expect(href).toContain("allow_serial=S1");
     expect(href).toContain("group=g1");
