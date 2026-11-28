@@ -7,12 +7,11 @@ import {
   ChevronsUpDown,
   Crown,
   Download,
-  Info,
   KeyRound,
   Mail,
   MoreHorizontal,
   Send,
-  UserCog,
+  ShieldUser,
   UserPlus,
   UserRoundCheck,
   Users,
@@ -21,6 +20,7 @@ import {
 import { ApiError, api, type Invitation, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { identityApi } from "../lib/identity";
 import { directorySync } from "../lib/apiKeys";
 import { ConfirmReason, Notice } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
@@ -135,6 +135,15 @@ export function Members({
     [isAdmin],
     { onUnauthenticated },
   );
+  // Whether SSO is required (not just set up), as Settings home reads it;
+  // a failed read leaves the cell and the sheet note unsaid, never guessed.
+  const identity = useAsync(
+    () =>
+      isAdmin ? identityApi.securityIdentity().catch(() => undefined) : Promise.resolve(undefined),
+    [isAdmin],
+    { onUnauthenticated },
+  );
+  const ssoRequired = identity.data?.sso_required;
 
   // A key scoped "scim" means an identity provider creates and suspends
   // accounts; the sign-in panel says so rather than claiming nothing syncs.
@@ -355,15 +364,15 @@ export function Members({
     {
       key: "members",
       icon: <Users aria-hidden="true" />,
-      tileTone: "sky",
+      tileTone: "c1",
       value: memberCount,
       label: `members · ${activeMembers} active`,
       hint: "Every account in this workspace, suspended ones included; active ones can sign in now.",
     },
     {
       key: "admins",
-      icon: <UserCog aria-hidden="true" />,
-      tileTone: "indigo",
+      icon: <ShieldUser aria-hidden="true" />,
+      tileTone: "c2",
       value: counts.admins,
       label: "admins incl. owners",
       hint: "Everyone with the Owner or Admin role, invitations and suspended accounts included.",
@@ -371,8 +380,8 @@ export function Members({
     isAdmin
       ? {
           key: "invited",
-          icon: <Mail aria-hidden="true" />,
-          tileTone: "indigo",
+          icon: <MailForward />,
+          tileTone: "c6",
           value: counts.invited,
           label:
             expiredInvites > 0
@@ -382,30 +391,34 @@ export function Members({
         }
       : {
           key: "invited",
-          icon: <Mail aria-hidden="true" />,
-          tileTone: "indigo",
+          icon: <MailForward />,
+          tileTone: "c6",
           valueLabel: "—",
           label: "pending invites",
           hint: "Only owners and admins can see invitations.",
         },
-    isAdmin && sso.data
+    // The mockup's "Off · SSO required": whether members must use the
+    // identity provider, with whether one is set up in the hint.
+    isAdmin && ssoRequired !== undefined
       ? {
           key: "sso",
           icon: <KeyRound aria-hidden="true" />,
-          tileTone: "orange",
-          valueLabel: ssoOn ? "On" : "Off",
-          label: "SSO sign-in",
-          hint: ssoOn
-            ? "An identity provider is set up; members sign in through it. Change it in Sign-in settings."
-            : "No identity provider is set up, so every member signs in with an emailed code.",
+          tileTone: ssoRequired ? "ok" : "warn",
+          valueLabel: ssoRequired ? "On" : "Off",
+          label: "SSO required",
+          hint: ssoRequired
+            ? "Members must sign in through the identity provider; the emailed code is refused for them. Change it in Sign-in settings."
+            : ssoOn
+              ? "An identity provider is set up but not required, so members can still sign in with an emailed code; turn on Require SSO in Sign-in settings to stop that."
+              : "No identity provider is set up, so every member signs in with an emailed code.",
           to: "/settings/sign-in",
         }
       : {
           key: "sso",
           icon: <KeyRound aria-hidden="true" />,
-          tileTone: "orange",
+          tileTone: "warn",
           valueLabel: "—",
-          label: "SSO sign-in",
+          label: "SSO required",
           hint: isAdmin
             ? "The sign-in settings have not loaded."
             : "Only owners and admins can see the sign-in settings.",
@@ -745,6 +758,8 @@ export function Members({
         <InviteSheet
           open={inviting}
           session={session}
+          ssoRequired={ssoRequired}
+          ssoSetUp={ssoOn}
           onClose={() => setInviting(false)}
           onSent={(text, tone) => {
             setInviting(false);
@@ -1093,15 +1108,32 @@ function StatusPill({ status }: { status: MemberStatus }) {
  * is sent: the server has no notion of an organisation domain unless SSO
  * restricts one, so the inviter's is the best proxy.
  */
+/** The mockup's Tabler mail-forward glyph, drawn like a lucide icon. */
+function MailForward() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 18h-7a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v7.5" />
+      <path d="M3 6l9 6l9 -6" />
+      <path d="M15 18h6" />
+      <path d="M18 15l3 3l-3 3" />
+    </svg>
+  );
+}
+
 function InviteSheet({
   open,
   session,
+  ssoRequired,
+  ssoSetUp,
   onClose,
   onSent,
   onUnauthenticated,
 }: {
   open: boolean;
   session: SessionInfo;
+  /** Whether SSO is required; undefined when it could not be read. */
+  ssoRequired?: boolean;
+  ssoSetUp: boolean;
   onClose: () => void;
   onSent: (text: string, tone: Message["tone"]) => void;
   onUnauthenticated: () => void;
@@ -1170,7 +1202,7 @@ function InviteSheet({
         }}
         className="inset-y-2 right-2 h-auto w-[440px] max-w-[calc(100vw-16px)] gap-0 overflow-hidden rounded-[14px] border border-border bg-card p-0 sm:max-w-[440px]"
       >
-        <div className="flex items-start gap-3 border-t-[3px] border-b border-t-primary border-b-border bg-head px-[22px] pt-5 pb-[18px]">
+        <div className="flex items-start gap-3 border-t-[3px] border-b border-t-primary border-b-border bg-[color-mix(in_srgb,var(--primary)_7%,var(--card))] px-[22px] pt-5 pb-[18px]">
           <div className="min-w-0">
             <SheetTitle className="text-lg font-semibold tracking-tight">
               Invite people
@@ -1182,9 +1214,9 @@ function InviteSheet({
           <InfoTooltip text="Closes the form without sending anything.">
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="icon-sm"
-              className="ml-auto"
+              className="ml-auto text-foreground-secondary"
               aria-label="Close"
               onClick={onClose}
             >
@@ -1302,8 +1334,18 @@ function InviteSheet({
             </Notice>
           ) : null}
 
+          {ssoRequired === false ? (
+            <div className="flex items-start gap-2.5 rounded-[10px] bg-tone-warning-bg px-3 py-2.5 text-[13px] text-tone-warning-fg">
+              <KeyRound className="mt-px size-4 shrink-0" aria-hidden="true" />
+              <span>
+                <b>SSO isn&apos;t required yet.</b> They can sign in with a code emailed
+                to them{ssoSetUp ? ", or through your identity provider" : ""}.
+              </span>
+            </div>
+          ) : null}
+
           <div className="flex items-start gap-2.5 rounded-[10px] bg-tone-info-bg px-3 py-2.5 text-[13px] text-tone-info-fg">
-            <Info className="mt-px size-4 shrink-0" aria-hidden="true" />
+            <Mail className="mt-px size-4 shrink-0" aria-hidden="true" />
             <span>
               Until they sign in, they show here as <b>Invited</b>; resend or
               revoke an invitation from its row menu.
