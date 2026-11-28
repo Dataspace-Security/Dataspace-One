@@ -1,18 +1,22 @@
-import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
+  ChevronLeft,
+  ChevronRight,
   CircleCheck,
   FileCode2,
+  Info,
   ListPlus,
   Play,
   Plus,
   ScrollText,
   TerminalSquare,
   UserCheck,
+  X,
 } from "lucide-react";
 import { motion } from "motion/react";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
-import { api, type SessionInfo } from "../lib/api";
+import { api, type ChangeApproval, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import {
   KIND_LABEL,
@@ -54,6 +58,21 @@ import { DataTable } from "../components/DataTable";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { ErrorState } from "../components/ErrorState";
 import { RunOutput } from "../components/ScriptRunOutput";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+import {
+  APPROVAL_LABEL,
+  HISTORY_PAGE,
+  SCRIPT_OS_LABEL,
+  approvalKey,
+  countBy,
+  filterScripts,
+  osWords,
+  pendingScriptRuns,
+  shellOses,
+  type ApprovalKey,
+  type ScriptOs,
+} from "../lib/scriptsTable";
+import { paramsLine } from "../lib/changeApprovals";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -182,6 +201,22 @@ export function Scripts({
   const [error, setError] = useState<string>();
   // the filter is by name or description, case-insensitive.
   const [libQuery, setLibQuery] = useState("");
+  // scripts.html's facets: OS (from the shell), Language and Approval.
+  const [osF, setOsF] = useState<ScriptOs[]>([]);
+  const [langF, setLangF] = useState<Shell[]>([]);
+  const [apprF, setApprF] = useState<ApprovalKey[]>([]);
+  // High-tier runs waiting for a second person: change approvals, not runs
+  // yet (scripts.md §7). A role that can't read them just doesn't see them.
+  const approvals = useAsync(
+    () => api.changeApprovals("pending").catch(() => undefined),
+    [],
+    { onUnauthenticated, refreshMs: 30_000 },
+  );
+  const waiting = approvals.data ? pendingScriptRuns(approvals.data) : undefined;
+  // ?run=<script id>&device=<device id>: Device 360's "Run script" and
+  // others land on the run sheet, prefilled.
+  const [params, setParams] = useSearchParams();
+  const [prefill, setPrefill] = useState<string[]>([]);
 
   const data = lib.data;
   const blocked = data ? runBlocked(data) : undefined;
@@ -221,7 +256,7 @@ export function Scripts({
       {
         key: "scripts",
         icon: <ScrollText aria-hidden="true" />,
-        tileTone: "indigo",
+        tileTone: "c2",
         value: stats.scripts,
         label: "scripts in the library",
         hint: "Signed, tiered scripts this workspace may run on its devices.",
@@ -229,7 +264,7 @@ export function Scripts({
       {
         key: "runs",
         icon: <TerminalSquare aria-hidden="true" />,
-        tileTone: "sky",
+        tileTone: "c1",
         value: stats.runs7d,
         label: "runs · 7 d",
         hint: `Script runs started in the last 7 days, all tiers.${capNote}`,
@@ -241,7 +276,7 @@ export function Scripts({
         ? {
             key: "ok",
             icon: <CircleCheck aria-hidden="true" />,
-            tileTone: "emerald",
+            tileTone: "ok",
             value: stats.okShare,
             unit: "%",
             label: "device results OK",
@@ -250,27 +285,37 @@ export function Scripts({
         : {
             key: "ok",
             icon: <CircleCheck aria-hidden="true" />,
-            tileTone: "emerald",
+            tileTone: "ok",
             valueLabel: "—",
             label: "device results OK",
             hint: "No run has finished in the last 30 days, so there is no share to give yet.",
           },
     );
+    if (waiting)
+      c.push({
+        key: "approval",
+        icon: <UserCheck aria-hidden="true" />,
+        tileTone: "warn",
+        value: waiting.length,
+        label: "runs awaiting approval",
+        hint: "High-tier script runs waiting for a second person under Change approvals; they start once approved.",
+        to: "/change-approvals",
+      });
     c.push({
       key: "pending",
-      icon: <UserCheck aria-hidden="true" />,
-      tileTone: "orange",
+      icon: <TerminalSquare aria-hidden="true" />,
+      tileTone: "slate",
       value: stats.awaitingDevices,
-      label: "runs · devices still to report",
+      label: "runs still reporting",
       hint: `Runs from the last 7 days where at least one target device has not reported a result yet.${capNote}`,
     });
     return c;
-  }, [stats]);
+  }, [stats, waiting]);
 
   const libraryRows = useMemo<LibraryRow[]>(() => {
     if (!data) return [];
     const q = libQuery.trim().toLowerCase();
-    return data.scripts
+    return filterScripts(data.scripts, { os: osF, language: langF, approval: apprF })
       .filter(
         (script) =>
           !q ||
@@ -281,7 +326,7 @@ export function Scripts({
         script,
         success: scriptSuccess30d(runsList, script.id),
       }));
-  }, [data, runsList, libQuery]);
+  }, [data, runsList, libQuery, osF, langF, apprF]);
 
   const columns = useMemo<LegacyColumnDef<LibraryRow>[]>(
     () => [
@@ -300,13 +345,28 @@ export function Scripts({
                 <div className="truncate text-sm font-semibold text-foreground">
                   {script.name}
                 </div>
-                <div className="truncate text-[12.5px] text-foreground-secondary">
-                  {script.description || SHELL_LABEL[script.current.shell]}
+                {/* Version and kind, the old table's columns, on the meta line. */}
+                <div
+                  className="truncate text-[12.5px] text-foreground-secondary"
+                  title={absoluteTime(script.updated_at)}
+                >
+                  {script.description || SHELL_LABEL[script.current.shell]} · v
+                  {script.current_version} · {KIND_LABEL[script.kind]}
                 </div>
               </div>
             </div>
           );
         },
+      },
+      {
+        id: "os",
+        meta: { label: "OS" },
+        header: "OS",
+        cell: ({ row }) => (
+          <span className="text-[13px] whitespace-nowrap text-foreground-secondary">
+            {osWords((row.original as LibraryRow).script.current.shell)}
+          </span>
+        ),
       },
       {
         id: "language",
@@ -384,62 +444,63 @@ export function Scripts({
           const tier = (row.original as LibraryRow).script.current.tier;
           // A second approver is the server's rule for the high tier only;
           // read-only and change run as soon as a reason is given
-          // (lib/scripts runRequirement).
+          // (lib/scripts runRequirement). The tier (the old Tier column)
+          // leads the cell.
           if (tier === "high") {
             return (
-              <InfoTooltip
-                text="Each run that is not a dry run asks you for a fresh second factor and waits for another person to approve it."
-              >
-                <span>
-                  <StatusChip tone="warning" variant="tint">
-                    Second approver
-                  </StatusChip>
-                </span>
-              </InfoTooltip>
+              <span className="flex flex-wrap items-center gap-1.5">
+                <TierBadge tier={tier} />
+                <InfoTooltip
+                  text="Each run that is not a dry run asks you for a fresh second factor and waits for another person to approve it."
+                >
+                  <span>
+                    <StatusChip tone="warning" variant="tint">
+                      Second approver
+                    </StatusChip>
+                  </span>
+                </InfoTooltip>
+              </span>
             );
           }
           return (
-            <span className="text-[13px] text-foreground-secondary">
-              Not needed
+            <span className="flex flex-wrap items-center gap-1.5">
+              <TierBadge tier={tier} />
+              <span className="text-[13px] text-foreground-secondary">
+                Not needed
+              </span>
             </span>
           );
         },
       },
       {
-        id: "version",
-        meta: { label: "Version" },
-        header: "Version",
-        cell: ({ row }) => (
-          <span
-            className="font-mono text-[12.5px] text-foreground-secondary"
-            title={absoluteTime(
-              (row.original as LibraryRow).script.updated_at,
-            )}
-          >
-            v{(row.original as LibraryRow).script.current_version}
-          </span>
-        ),
-      },
-      {
-        id: "kind",
-        meta: { label: "Kind" },
-        header: "Kind",
-        cell: ({ row }) => (
-          <span className="text-[13px] text-foreground-secondary">
-            {KIND_LABEL[(row.original as LibraryRow).script.kind]}
-          </span>
-        ),
-      },
-      {
-        id: "tier",
-        meta: { label: "Tier" },
-        header: "Tier",
-        cell: ({ row }) => (
-          <TierBadge tier={(row.original as LibraryRow).script.current.tier} />
-        ),
+        // scripts.html's visible "Run…" on every row; Dry run, Edit and
+        // Archive stay in the ⋯ menu.
+        id: "run",
+        meta: { label: "Run" },
+        header: () => <span className="sr-only">Run</span>,
+        cell: ({ row }) => {
+          const { script } = row.original as LibraryRow;
+          const mode = modesFor(script.kind)[0];
+          if (!canRun || !mode) return null;
+          return (
+            <InfoTooltip text={blocked ?? `Opens the run sheet for ${script.name}.`}>
+              <span className="inline-flex">
+                <Button
+                  intent="neutral"
+                  size="sm"
+                  disabled={Boolean(blocked)}
+                  onClick={() => openRun(script, mode)}
+                >
+                  Run…
+                </Button>
+              </span>
+            </InfoTooltip>
+          );
+        },
       },
     ],
-    [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canRun, blocked],
   );
 
   const addTemplate = async (key: string) => {
@@ -474,11 +535,33 @@ export function Scripts({
     );
   };
 
-  const openRun = (script: Script, mode: RunMode) => {
+  const openRun = (script: Script, mode: RunMode, devices: string[] = []) => {
     setNotice(undefined);
     setEditing(undefined);
+    setPrefill(devices);
     setRunning({ script, mode });
   };
+
+  // The deep link opens the sheet once the library is read, then leaves the
+  // address (a reload must not open it again).
+  const linkRun = params.get("run");
+  const linkDevice = params.get("device");
+  useEffect(() => {
+    if (!data || (!linkRun && !linkDevice)) return;
+    const live = data.scripts.filter((x) => !x.archived_at);
+    const script =
+      (linkRun && live.find((x) => x.id === linkRun)) ||
+      live.find((x) => x.current.tier !== "high") ||
+      live[0];
+    const mode = script ? modesFor(script.kind)[0] : undefined;
+    if (script && mode && canRun && !blocked)
+      openRun(script, mode, linkDevice ? [linkDevice] : []);
+    const p = new URLSearchParams(params);
+    p.delete("run");
+    p.delete("device");
+    setParams(p, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, linkRun, linkDevice]);
 
   const stagger = useStaggerContainer();
 
@@ -620,9 +703,11 @@ export function Scripts({
 
             {running ? (
               <RunForm
-                key={running.script.id}
+                key={`${running.script.id}:${prefill.join(",")}`}
                 script={running.script}
                 mode={running.mode}
+                scripts={data.scripts.filter((x) => !x.archived_at)}
+                initialDevices={prefill}
                 onCancel={() => setRunning(undefined)}
                 onDone={(text, link) => {
                   setRunning(undefined);
@@ -642,12 +727,94 @@ export function Scripts({
                 placeholder: "Filter scripts…",
                 onSearch: setLibQuery,
               }}
+              facets={[
+                {
+                  id: "os",
+                  label: "OS",
+                  hint: "Shows scripts for the chosen systems: PowerShell runs on Windows, bash and zsh on Linux and macOS.",
+                  counts: countBy(data.scripts, (x) => shellOses(x.current.shell)),
+                  valueLabels: SCRIPT_OS_LABEL,
+                  appliedValues: osF,
+                  onToggle: (v) =>
+                    setOsF((l) => toggleValue(l, v as ScriptOs)),
+                  onClear: () => setOsF([]),
+                },
+                {
+                  id: "language",
+                  label: "Language",
+                  hint: "Shows scripts written for the chosen shells.",
+                  counts: countBy(data.scripts, (x) => [x.current.shell]),
+                  valueLabels: SHELL_LABEL,
+                  appliedValues: langF,
+                  onToggle: (v) => setLangF((l) => toggleValue(l, v as Shell)),
+                  onClear: () => setLangF([]),
+                },
+                {
+                  id: "approval",
+                  label: "Approval",
+                  hint: "Shows scripts by whether each run needs a second approver (the high tier).",
+                  counts: countBy(data.scripts, (x) => [approvalKey(x)]),
+                  valueLabels: APPROVAL_LABEL,
+                  appliedValues: apprF,
+                  onToggle: (v) =>
+                    setApprF((l) => toggleValue(l, v as ApprovalKey)),
+                  onClear: () => setApprF([]),
+                },
+              ]}
               // Reset clears the filter (the mockup's toolbar Reset), so a
               // search that matches nothing always has a way back.
-              onReset={() => setLibQuery("")}
+              onReset={() => {
+                setLibQuery("");
+                setOsF([]);
+                setLangF([]);
+                setApprF([]);
+              }}
               viewMenu={false}
               // Every script on one page, as the library showed before.
               paginate={false}
+              renderRowCard={(row) => {
+                const { script, success } = row as unknown as LibraryRow;
+                const mode = modesFor(script.kind)[0];
+                return (
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+                        {script.name}
+                      </span>
+                      <TierBadge tier={script.current.tier} />
+                    </div>
+                    <div className="text-[12.5px] text-foreground-secondary">
+                      {osWords(script.current.shell)} ·{" "}
+                      {SHELL_LABEL[script.current.shell]} · v
+                      {script.current_version} · {KIND_LABEL[script.kind]} ·
+                      last run{" "}
+                      {script.last_run_at ? relativeTime(script.last_run_at) : "never"}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <StatusChip variant="tint" tone={success ? (success.pct === 100 ? "success" : "warning") : "neutral"}>
+                        {success ? `${success.pct}% · ${success.ok} of ${success.total}` : "No runs yet"}
+                      </StatusChip>
+                      {script.current.tier === "high" ? (
+                        <StatusChip tone="warning" variant="tint">
+                          Second approver
+                        </StatusChip>
+                      ) : null}
+                      {canRun && mode ? (
+                        <Button
+                          intent="neutral"
+                          size="sm"
+                          className="ml-auto"
+                          disabled={Boolean(blocked)}
+                          title={blocked}
+                          onClick={() => openRun(script, mode)}
+                        >
+                          Run…
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              }}
               rowActions={(row) => {
                 const { script } = row as unknown as LibraryRow;
                 const modes = modesFor(script.kind);
@@ -683,12 +850,18 @@ export function Scripts({
               }}
               // A filter that matches nothing is not an empty library.
               emptyTitle={
-                libQuery.trim() && (data?.scripts.length ?? 0) > 0
+                (libQuery.trim() || osF.length || langF.length || apprF.length) &&
+                (data?.scripts.length ?? 0) > 0
+                  ? libQuery.trim()
+                    ? `No scripts match “${libQuery.trim()}”.`
+                    : "No scripts match these filters."
+                  : libQuery.trim() && (data?.scripts.length ?? 0) > 0
                   ? `No scripts match “${libQuery.trim()}”.`
                   : "No scripts yet."
               }
               emptyHint={
-                libQuery.trim() && (data?.scripts.length ?? 0) > 0
+                (libQuery.trim() || osF.length || langF.length || apprF.length) &&
+                (data?.scripts.length ?? 0) > 0
                   ? "Reset clears the filter and shows every script."
                   : templates.data && templates.data.length > 0
                     ? "Add one from a template below, or write your own."
@@ -752,12 +925,12 @@ export function Scripts({
               hint={runs.error}
             />
           </div>
-        ) : (runs.data ?? []).length === 0 ? (
+        ) : (runs.data ?? []).length === 0 && !waiting?.length ? (
           <div className="rounded-lg border border-border bg-card shadow-sm">
             <EmptyState>No script has run yet.</EmptyState>
           </div>
         ) : (
-          <HistoryTable runs={runs.data ?? []} />
+          <HistoryTable runs={runs.data ?? []} waiting={waiting ?? []} />
         )}
       </motion.div>
 
@@ -774,6 +947,10 @@ export function Scripts({
       ) : null}
     </motion.div>
   );
+}
+
+function toggleValue<T>(list: T[], v: T): T[] {
+  return list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
 }
 
 /* The two-stage archive item, the behavioural control the page keeps:
@@ -831,10 +1008,128 @@ function SectionHead({
 
 /* --- Run history: the expandable rows -------------------------------------- */
 
-function HistoryTable({ runs }: { runs: RunSummary[] }) {
+function HistoryTable({
+  runs: allRuns,
+  waiting,
+}: {
+  runs: RunSummary[];
+  /** High-tier runs waiting for a second person (change approvals). */
+  waiting: ChangeApproval[];
+}) {
   const [open, setOpen] = useState<string>();
+  const [page, setPage] = useState(0);
+  const phone = useMediaQuery("(max-width: 767.98px)");
+  const pages = Math.max(1, Math.ceil(allRuns.length / HISTORY_PAGE));
+  const pageNow = Math.min(page, pages - 1);
+  const runs = allRuns.slice(pageNow * HISTORY_PAGE, pageNow * HISTORY_PAGE + HISTORY_PAGE);
+  const weekAgo = Date.now() - 7 * 86_400_000;
+  const inWeek = allRuns.filter((s) => Date.parse(s.run.created_at) >= weekAgo).length;
+  const from = allRuns.length ? pageNow * HISTORY_PAGE + 1 : 0;
+  const to = pageNow * HISTORY_PAGE + runs.length;
+  const footer = (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-[13px] text-foreground-secondary">
+      <span className="tabular-nums">
+        {runsCapped(allRuns)
+          ? `Showing ${from}–${to} of the newest ${allRuns.length} runs`
+          : `Showing ${from}–${to} of ${allRuns.length} runs · ${inWeek} in 7 days`}
+      </span>
+      <span className="flex items-center gap-2">
+        <span aria-live="polite" className="tabular-nums">
+          Page {pageNow + 1} of {pages}
+        </span>
+        <button
+          type="button"
+          aria-label="Previous page"
+          disabled={pageNow === 0}
+          onClick={() => setPage(pageNow - 1)}
+          className="inline-flex size-8 items-center justify-center rounded-lg border border-input bg-card hover:bg-muted disabled:opacity-40"
+        >
+          <ChevronLeft className="size-4" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-label="Next page"
+          disabled={pageNow >= pages - 1}
+          onClick={() => setPage(pageNow + 1)}
+          className="inline-flex size-8 items-center justify-center rounded-lg border border-input bg-card hover:bg-muted disabled:opacity-40"
+        >
+          <ChevronRight className="size-4" aria-hidden="true" />
+        </button>
+      </span>
+    </div>
+  );
+  const waitingRows = waiting.map((a) => (
+    <li
+      key={a.id}
+      className="flex flex-wrap items-center gap-3 border-b border-border/60 px-3 py-2.5 text-sm"
+    >
+      <StatusChip tone="warning">Waiting for approval</StatusChip>
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-medium">{paramsLine(a)}</div>
+        <div className="truncate text-[12.5px] text-foreground-secondary">
+          {a.requested_by_email} ·{" "}
+          <span title={absoluteTime(a.requested_at)}>{relativeTime(a.requested_at)}</span>
+          {a.reason ? ` · ${a.reason}` : ""}
+        </div>
+      </div>
+      <Link to="/change-approvals" className="text-[13px] text-link">
+        Open change approvals
+      </Link>
+    </li>
+  ));
+  if (phone) {
+    // RESPONSIVE §4: a card per run below 768; tapping opens its devices.
+    return (
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+        {waitingRows.length ? <ul className="m-0 list-none p-0">{waitingRows}</ul> : null}
+        <ul className="m-0 list-none p-0" aria-label="Runs">
+          {runs.map((s) => {
+            const isOpen = open === s.run.id;
+            return (
+              <li key={s.run.id} className="border-b border-border/60 px-3 py-2.5 last:border-b-0">
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpen(isOpen ? undefined : s.run.id)}
+                  className="flex w-full cursor-pointer flex-col gap-1 border-0 bg-transparent p-0 text-left"
+                >
+                  <span className="flex w-full items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+                      {s.run.script_name}{" "}
+                      <span className="font-normal text-foreground-secondary">v{s.run.version}</span>
+                    </span>
+                    <RunStatus s={s} />
+                  </span>
+                  <span className="text-[12.5px] text-foreground-secondary">
+                    {relativeTime(s.run.created_at)} · {s.run.requested_by_email || s.run.source} ·{" "}
+                    {runTargetLabel(s.run)}
+                  </span>
+                  <span className="text-[12.5px] text-foreground-secondary">
+                    {MODE_LABEL[s.run.mode]} · {summaryLine(s)}
+                  </span>
+                </button>
+                {s.run.reason ? (
+                  <div className="mt-0.5 text-[12.5px] break-words text-foreground-secondary">
+                    {s.run.reason}
+                    {s.run.approved_by_email ? ` · approved by ${s.run.approved_by_email}` : ""}
+                  </div>
+                ) : null}
+                {isOpen ? (
+                  <div className="mt-2 border-l-[3px] border-primary pl-3">
+                    <RunOutput runId={s.run.id} defaultOpen />
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+        {footer}
+      </div>
+    );
+  }
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+      {waitingRows.length ? <ul className="m-0 list-none p-0">{waitingRows}</ul> : null}
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-sm">
           <thead>
@@ -971,7 +1266,7 @@ function HistoryTable({ runs }: { runs: RunSummary[] }) {
                             id={`run-detail-${s.run.id}`}
                             className="ml-14 border-l-[3px] border-primary bg-[color-mix(in_srgb,var(--primary)_4%,var(--card))] px-4 py-3"
                           >
-                            <HistoryDetail runId={s.run.id} />
+                            <RunOutput runId={s.run.id} defaultOpen />
                           </div>
                         </td>
                       </tr>
@@ -983,26 +1278,20 @@ function HistoryTable({ runs }: { runs: RunSummary[] }) {
           </tbody>
         </table>
       </div>
-      <div className="flex items-center justify-between border-t border-border px-3 py-2 text-[13px] text-foreground-secondary">
-        <span className="tabular-nums">
-          {runsCapped(runs)
-            ? `Showing the newest ${runs.length} runs`
-            : `Showing ${runs.length} of ${runs.length} runs`}
-        </span>
-        <span aria-live="polite" className="tabular-nums">
-          Page 1 of 1
-        </span>
-      </div>
+      {footer}
     </div>
   );
 }
 
-function HistoryDetail({ runId }: { runId: string }) {
-  return (
-    <div>
-      <RunOutput runId={runId} />
-    </div>
-  );
+/** A run's state chip: done, done with errors, or still running. */
+function RunStatus({ s }: { s: RunSummary }) {
+  if (s.done)
+    return (
+      <StatusChip tone={s.failed > 0 ? "warning" : "success"}>
+        {s.failed > 0 ? "Finished with errors" : "Done"}
+      </StatusChip>
+    );
+  return <StatusChip tone="info">Running</StatusChip>;
 }
 
 /** A main + detail row pair with the detail hidden-managed, not display:none. */
@@ -1330,19 +1619,30 @@ function ScriptEditor({
 }
 
 function RunForm({
-  script,
-  mode,
+  script: initialScript,
+  mode: initialMode,
+  scripts,
+  initialDevices = [],
   onCancel,
   onDone,
 }: {
   script: Script;
   mode: RunMode;
+  /** The library, for the sheet's Script picker. */
+  scripts: Script[];
+  /** Devices ticked on arrival (the ?device= deep link). */
+  initialDevices?: string[];
   onCancel: () => void;
   onDone: (text: string, approvalLink?: boolean) => void;
 }) {
   const devices = useAsync(() => api.devices(), []);
   const groups = useAsync(() => api.deviceGroups(), []);
-  const [deviceIds, setDeviceIds] = useState<string[]>([]);
+  // scripts.html's sheet: the script can be changed here, and a detect and
+  // fix pair's Dry run is a switch rather than a separate menu item.
+  const [script, setScript] = useState(initialScript);
+  const [mode, setMode] = useState<RunMode>(initialMode);
+  const [target, setTarget] = useState<"devices" | "groups">("devices");
+  const [deviceIds, setDeviceIds] = useState<string[]>(initialDevices);
   const [groupIds, setGroupIds] = useState<string[]>([]);
   const [filter, setFilter] = useState("");
   const [reason, setReason] = useState("");
@@ -1350,6 +1650,7 @@ function RunForm({
   const [error, setError] = useState<string>();
   // the filter is by name or description, case-insensitive.
   const tier: Tier = mode === "dry_run" ? "read_only" : script.current.tier;
+  const canDryRun = modesFor(script.kind).includes("dry_run");
 
   const visible = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -1357,6 +1658,16 @@ function RunForm({
       .filter((d) => !d.RetiredAt)
       .filter((d) => !q || d.Hostname.toLowerCase().includes(q));
   }, [devices.data, filter]);
+  const byId = useMemo(
+    () => new Map((devices.data ?? []).map((d) => [d.ID, d])),
+    [devices.data],
+  );
+  // Targets ticked that have not checked in for a day: the run waits for
+  // them (a signed job stays runnable 24 h, scripts.DefaultLifetime).
+  const offline = deviceIds.filter((id) => {
+    const d = byId.get(id);
+    return d && (!d.LastSeenAt || Date.now() - Date.parse(d.LastSeenAt) > 86_400_000);
+  }).length;
 
   const toggle = (list: string[], id: string) =>
     list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
@@ -1397,6 +1708,8 @@ function RunForm({
     }
   };
 
+  const label = "mb-1 block text-[12.5px] text-foreground-secondary";
+
   return (
     <Sheet
       open
@@ -1409,23 +1722,11 @@ function RunForm({
         className="bg-card w-[480px] max-w-[92vw] gap-0 p-0 sm:max-w-[480px]"
       >
         <SheetHeader className="border-b border-border p-4">
-          <SheetTitle>
-            {MODE_LABEL[mode]} {script.name}
-          </SheetTitle>
+          <SheetTitle>Run script</SheetTitle>
           <SheetDescription className="text-[13px]">
-            {MODE_LABEL[mode]}: {script.name}{" "}
-            <span className="text-foreground-secondary">
-              v{script.current_version}
-            </span>{" "}
-            <TierBadge tier={tier} />
-            <div className="mt-1.5 text-[13px]">
-              {mode === "dry_run"
-                ? "Sends detect alone and changes nothing: you will see how many devices would be fixed. "
-                : mode === "detect_fix"
-                  ? "Runs detect on each device, and fix only where detect says it needs fixing. "
-                  : ""}
-              {runRequirement(tier)}
-            </div>
+            Runs under the agent's service account: SYSTEM on Windows, root on
+            Linux and macOS. A per-user install runs it only if this workspace
+            allows it.
           </SheetDescription>
         </SheetHeader>
         {/* A real form again, so Enter in the reason submits the run as it
@@ -1438,65 +1739,161 @@ function RunForm({
             if (!busy) void submit();
           }}
         >
-        <div className="flex-1 space-y-3 overflow-y-auto p-4">
+        <div className="flex-1 space-y-4 overflow-y-auto p-4">
           <div>
-            <label
-              htmlFor="run-filter"
-              className="mb-1 block text-[12.5px] text-foreground-secondary"
-            >
-              Devices
+            <label htmlFor="run-script" className={label}>
+              Script
             </label>
-            <Input
-              id="run-filter"
-              placeholder="Filter by name"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            />
+            <select
+              id="run-script"
+              className="h-9 w-full rounded-[8px] border border-input bg-card px-2.5 text-sm"
+              value={script.id}
+              onChange={(e) => {
+                const next = scripts.find((x) => x.id === e.target.value);
+                if (!next) return;
+                setScript(next);
+                setMode(modesFor(next.kind)[0] ?? "run");
+              }}
+            >
+              {scripts.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name} · v{x.current_version} · {TIER_LABEL[x.current.tier]}
+                </option>
+              ))}
+            </select>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-foreground-secondary">
+              {MODE_LABEL[mode]} · {SHELL_LABEL[script.current.shell]} ·{" "}
+              {osWords(script.current.shell)} <TierBadge tier={tier} />
+            </div>
           </div>
-          <div
-            style={{ maxHeight: 180, overflowY: "auto" }}
-            role="group"
-            aria-label="Devices"
-            className="rounded-lg border border-border bg-card p-2"
-          >
-            {devices.loading && !devices.data ? (
-              <div className="px-1 py-0.5 text-[13px] text-foreground-secondary">
-                Loading devices…
+
+          <div>
+            <span className={label}>Run on</span>
+            <div
+              role="radiogroup"
+              aria-label="Run on"
+              className="inline-flex rounded-[8px] bg-muted p-0.5"
+            >
+              {(["devices", "groups"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  role="radio"
+                  aria-checked={target === t}
+                  onClick={() => setTarget(t)}
+                  className={cn(
+                    "h-8 rounded-[6px] px-3 text-[13px] font-medium",
+                    target === t
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-foreground-secondary hover:bg-primary/10",
+                  )}
+                >
+                  {t === "devices" ? "Devices" : "Group"}
+                  {t === "devices" && deviceIds.length
+                    ? ` · ${deviceIds.length}`
+                    : t === "groups" && groupIds.length
+                      ? ` · ${groupIds.length}`
+                      : ""}
+                </button>
+              ))}
+            </div>
+            {deviceIds.length + groupIds.length > 0 ? (
+              <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Chosen targets">
+                {deviceIds.map((id) => (
+                  <span
+                    key={id}
+                    className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-selection px-2 text-xs text-selection-foreground"
+                  >
+                    {byId.get(id)?.Hostname ?? id}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${byId.get(id)?.Hostname ?? id}`}
+                      onClick={() => setDeviceIds(toggle(deviceIds, id))}
+                      className="inline-flex cursor-pointer"
+                    >
+                      <X className="size-3" aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+                {groupIds.map((id) => (
+                  <span
+                    key={id}
+                    className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-selection px-2 text-xs text-selection-foreground"
+                  >
+                    {(groups.data ?? []).find((g) => g.ID === id)?.Name ?? id}
+                    <button
+                      type="button"
+                      aria-label="Remove group"
+                      onClick={() => setGroupIds(toggle(groupIds, id))}
+                      className="inline-flex cursor-pointer"
+                    >
+                      <X className="size-3" aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
               </div>
             ) : null}
-            {devices.data && visible.length === 0 && filter.trim() ? (
+          </div>
+
+          {target === "devices" ? (
+            <>
+              <div>
+                <label htmlFor="run-filter" className={label}>
+                  Devices
+                </label>
+                <Input
+                  id="run-filter"
+                  placeholder="Filter by name"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                />
+              </div>
               <div
-                role="status"
-                className="px-1 py-0.5 text-[13px] text-foreground-secondary"
+                style={{ maxHeight: 180, overflowY: "auto" }}
+                role="group"
+                aria-label="Devices"
+                className="rounded-lg border border-border bg-card p-2"
               >
-                No devices match “{filter.trim()}”.
+                {devices.loading && !devices.data ? (
+                  <div className="px-1 py-0.5 text-[13px] text-foreground-secondary">
+                    Loading devices…
+                  </div>
+                ) : null}
+                {devices.data && visible.length === 0 && filter.trim() ? (
+                  <div
+                    role="status"
+                    className="px-1 py-0.5 text-[13px] text-foreground-secondary"
+                  >
+                    No devices match “{filter.trim()}”.
+                  </div>
+                ) : null}
+                {visible.map((d) => (
+                  <label
+                    key={d.ID}
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-sm hover:bg-muted"
+                  >
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-primary"
+                      checked={deviceIds.includes(d.ID)}
+                      onChange={() => setDeviceIds(toggle(deviceIds, d.ID))}
+                    />{" "}
+                    {d.Hostname}{" "}
+                    <span className="text-foreground-secondary">{d.OS}</span>
+                  </label>
+                ))}
               </div>
-            ) : null}
-            {visible.map((d) => (
-              <label
-                key={d.ID}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-sm hover:bg-muted"
-              >
-                <input
-                  type="checkbox"
-                  className="size-4 accent-primary"
-                  checked={deviceIds.includes(d.ID)}
-                  onChange={() => setDeviceIds(toggle(deviceIds, d.ID))}
-                />{" "}
-                {d.Hostname}{" "}
-                <span className="text-foreground-secondary">{d.OS}</span>
-              </label>
-            ))}
-          </div>
-          {(groups.data ?? []).length > 0 ? (
-            <div role="group" aria-label="Device groups">
-              <span className="text-[12.5px] text-foreground-secondary">
-                Groups:
-              </span>{" "}
+            </>
+          ) : (groups.data ?? []).length > 0 ? (
+            <div
+              role="group"
+              aria-label="Device groups"
+              className="rounded-lg border border-border bg-card p-2"
+            >
               {(groups.data ?? []).map((g) => (
                 <label
                   key={g.ID}
-                  className="ml-3 inline-flex cursor-pointer items-center gap-1 text-sm"
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-sm hover:bg-muted"
                 >
                   <input
                     type="checkbox"
@@ -1508,12 +1905,52 @@ function RunForm({
                 </label>
               ))}
             </div>
+          ) : (
+            <p className="m-0 text-[13px] text-foreground-secondary">
+              No device groups yet: groups are made on Add devices, with an
+              enrolment token.
+            </p>
+          )}
+          {offline > 0 ? (
+            <p className="m-0 flex items-start gap-2 text-[12.5px] text-foreground-secondary">
+              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              {offline === 1 ? "1 chosen device is" : `${offline} chosen devices are`}{" "}
+              offline; the run waits up to 24 h for {offline === 1 ? "it" : "them"} to check in.
+            </p>
           ) : null}
+
           <div>
-            <label
-              htmlFor="run-reason"
-              className="mb-1 block text-[12.5px] text-foreground-secondary"
+            <span className={label}>What it runs</span>
+            <pre
+              className="m-0 max-h-48 overflow-auto rounded-[10px] bg-[#0f172a] px-3.5 py-3 font-mono text-[12px] leading-[1.5] whitespace-pre-wrap text-[#e2e8f0]"
+              aria-label={`${script.name} v${script.current_version}, read only`}
             >
+              {script.kind === "detect_fix"
+                ? `# Detect\n${script.current.body}${mode === "dry_run" ? "" : `\n\n# Fix (only where detect exits 1)\n${script.current.fix_body ?? ""}`}`
+                : script.current.body}
+            </pre>
+          </div>
+
+          {canDryRun ? (
+            <div className="rounded-[10px] border border-border bg-card p-3">
+              <Switch
+                checked={mode === "dry_run"}
+                onChange={(on) => setMode(on ? "dry_run" : "detect_fix")}
+                label={
+                  <span className="text-sm">
+                    <span className="font-medium">Dry run</span>
+                    <span className="block text-[12.5px] text-foreground-secondary">
+                      Sends detect alone and changes nothing: you will see how
+                      many devices would be fixed.
+                    </span>
+                  </span>
+                }
+              />
+            </div>
+          ) : null}
+
+          <div>
+            <label htmlFor="run-reason" className={label}>
               Reason (recorded in the audit log)
             </label>
             <Input
@@ -1523,25 +1960,34 @@ function RunForm({
               onChange={(e) => setReason(e.target.value)}
             />
           </div>
+          <p
+            className={cn(
+              "m-0 rounded-[10px] px-3 py-2.5 text-[13px]",
+              tier === "high"
+                ? "bg-tone-warning-bg text-tone-warning-fg"
+                : "bg-tone-info-bg text-tone-info-fg",
+            )}
+          >
+            {mode === "detect_fix"
+              ? "Runs detect on each device, and fix only where detect says it needs fixing. "
+              : ""}
+            {runRequirement(tier)}
+          </p>
           {error ? (
             <p className="attention text-sm text-destructive" role="alert">
               {error}
             </p>
           ) : null}
         </div>
-        <SheetFooter className="border-t border-border">
+        <SheetFooter className="flex-row justify-end gap-2 border-t border-border">
           <Button
             type="button"
-            variant="outline"
+            intent="neutral"
             onClick={() => void onCancel()}
           >
             Cancel
           </Button>
-          <Button
-            type="submit"
-            disabled={busy}
-            intent={tier === "high" ? "primary" : "remote"}
-          >
+          <Button type="submit" disabled={busy}>
             {busy
               ? "Sending…"
               : tier === "high"
@@ -1568,9 +2014,11 @@ function Templates({
     <Accordion type="single" collapsible className="w-full">
       <AccordionItem value="starters" className="border border-border rounded-lg bg-card">
         <AccordionTrigger className="px-4 py-3 text-sm">
-          Starters{" "}
-          <span className="text-[13px] text-foreground-secondary">
-            read-only and change tier, each saying what its exit code means
+          <span className="flex min-w-0 flex-1 flex-col items-start text-left">
+            <span className="font-medium">Starters</span>
+            <span className="text-[13px] font-normal text-foreground-secondary">
+              read-only and change tier, each saying what its exit code means
+            </span>
           </span>
         </AccordionTrigger>
         <AccordionContent className="px-4 pb-3">
