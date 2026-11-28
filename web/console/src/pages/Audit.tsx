@@ -1,19 +1,23 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
   CircleCheck,
+  ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   CirclePlus,
+  FileDiff,
   Copy,
   Download,
   FileText,
   History,
   ServerCog,
   ShieldCheck,
-  Tags,
   Users,
   X,
 } from "lucide-react";
@@ -25,8 +29,12 @@ import {
   type SessionInfo,
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
-import { saveText } from "../lib/reportPacks";
 import { useAsync } from "../lib/useAsync";
+import {
+  auditP8Api,
+  type AuditFilterP8,
+  type AuditVerification,
+} from "../lib/api-p8";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { useMediaQuery } from "@/lib/useMediaQuery";
@@ -39,7 +47,7 @@ import { EmptyState } from "../components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { csvCell } from "../lib/csv";
-import { actionParts, actionSentence } from "../lib/auditWords";
+import { actionParts, detailLine } from "../lib/auditWords";
 import { PartsText } from "./remoteActivity";
 import { SearchBox, WindowChip } from "./govParts";
 import {
@@ -48,6 +56,7 @@ import {
   ResultFacet,
   ViewColumns,
   type AuditColumn,
+  type AuditResult,
 } from "./auditFilters";
 
 const PAGE = 100;
@@ -86,25 +95,52 @@ export function Audit({
   session: SessionInfo;
   onUnauthenticated: () => void;
 }) {
-  // A link can open the log on one target (a remote session's View log):
-  // ?target_type=&target_id=, shown over all time.
-  const [params] = useSearchParams();
+  // Every filter lives in the URL (?q=&actor=&action=&result=&target_type=
+  // &target_id=&window=&order=asc), so a link opens the same view; a
+  // remote session's View log links here with its target.
+  const [params, setParams] = useSearchParams();
   const linkedTarget = params.get("target_type") ?? undefined;
-  const [filters, setFilters] = useState<AuditQuery>(() =>
-    linkedTarget
-      ? { target_type: linkedTarget, target_id: params.get("target_id") ?? undefined }
-      : {},
-  );
-  const [windowHours, setWindowHours] = useState(linkedTarget ? 0 : 24 * 7);
-  // Action type: one action is the server's filter (as the old Action
-  // select was); several narrow the loaded entries.
-  const [actionSel, setActionSel] = useState<string[]>([]);
-  const [q, setQ] = useState("");
-  const [oldestFirst, setOldestFirst] = useState(false);
+  const filters: AuditQuery = {
+    actor: params.get("actor") ?? undefined,
+    target_type: linkedTarget,
+    target_id: params.get("target_id") ?? undefined,
+  };
+  const actionSel = params.getAll("action");
+  const resultSel = (params.get("result") ?? undefined) as AuditResult | undefined;
+  const windowParam = params.get("window");
+  const windowHours =
+    windowParam !== null ? Number(windowParam) || 0 : linkedTarget ? 0 : 24 * 7;
+  const oldestFirst = params.get("order") === "asc";
+  const urlQ = params.get("q") ?? "";
+  const [q, setQ] = useState(urlQ);
   const [hidden, setHidden] = useState<ReadonlySet<AuditColumn>>(new Set());
   const [extraPages, setExtraPages] = useState<AuditEntry[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | undefined>();
+  const [pageSize, setPageSize] = useState(25);
+  const [page, setPage] = useState(0);
+
+  const update = (patch: Record<string, string | string[] | undefined>) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        for (const [k, v] of Object.entries(patch)) {
+          next.delete(k);
+          if (Array.isArray(v)) for (const x of v) next.append(k, x);
+          else if (v !== undefined && v !== "") next.set(k, v);
+        }
+        return next;
+      },
+      { replace: true },
+    );
+
+  // The search goes to the server a moment after typing stops.
+  useEffect(() => {
+    if (q === urlQ) return;
+    const t = setTimeout(() => update({ q: q.trim() || undefined }), 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
 
   const mayRead = session.role !== "analyst";
 
@@ -116,29 +152,75 @@ export function Audit({
     windowHours > 0
       ? new Date(minute - windowHours * 3600_000).toISOString()
       : undefined;
+  const since30 = new Date(minute - 30 * 24 * 3600_000).toISOString();
 
-  const query: AuditQuery = {
+  const filter: AuditFilterP8 = {
     ...filters,
-    action: actionSel.length === 1 ? actionSel[0] : undefined,
+    actions: actionSel,
+    result: resultSel,
+    q: urlQ || undefined,
     since,
-    limit: PAGE,
   };
-  const key = JSON.stringify(query);
+  const key = JSON.stringify([filter, oldestFirst]);
 
-  const log = useAsync(() => api.auditLog(query), [key], { onUnauthenticated });
-  const actions = useAsync(() => api.auditActions(), [], {});
-  // The same endpoint the Compliance Center's audit_chain_intact probe uses,
-  // not a second implementation of the check. Shown here because an auditor
-  // reading entries needs to know they are intact *on this page* — a log you
-  // can read and cannot trust is half of one.
-  const chain = useAsync(() => api.verifyAudit(), [], {});
+  const log = useAsync(
+    () =>
+      mayRead
+        ? auditP8Api.list(filter, { limit: PAGE, order: oldestFirst ? "asc" : undefined })
+        : Promise.resolve({ entries: [], nextBefore: undefined, nextAfter: undefined }),
+    [key],
+    { onUnauthenticated },
+  );
+  const actions = useAsync(() => (mayRead ? api.auditActions() : Promise.resolve([])), [], {});
+  const stats = useAsync(
+    () => (mayRead ? auditP8Api.stats(since30) : Promise.resolve(undefined)),
+    [mayRead],
+    {},
+  );
   const stagger = useStaggerContainer();
+
+  // The chain check. The newest recorded check (by a person, or the daily
+  // run) is shown; when there is none from the last day, one runs now and
+  // is recorded, so the page never claims more than was checked.
+  const [chainNow, setChainNow] = useState<AuditVerification | undefined>();
+  const [chainError, setChainError] = useState<string | undefined>();
+  const [verifying, setVerifying] = useState(false);
+  const autoRan = useRef(false);
+  const runVerify = async (announce: boolean) => {
+    setVerifying(true);
+    setChainError(undefined);
+    try {
+      const r = await auditP8Api.verify();
+      setChainNow({ ...r, verified_by: session.email });
+      if (announce) {
+        if (r.verified)
+          toast.success(`Chain verified · ${r.rows_checked.toLocaleString()} entries checked`);
+        else toast.error(`The chain does not verify after #${r.head_seq.toLocaleString()}`);
+      }
+      stats.reload();
+      log.reload();
+    } catch (err) {
+      setChainError(err instanceof Error ? err.message : "Could not verify");
+    } finally {
+      setVerifying(false);
+    }
+  };
+  useEffect(() => {
+    if (!mayRead || autoRan.current || !stats.data || chainNow) return;
+    const last = stats.data.last_verification;
+    if (!last || Date.now() - Date.parse(last.verified_at) > 24 * 3600_000) {
+      autoRan.current = true;
+      void runVerify(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stats.data, mayRead]);
+  const chain = chainNow ?? stats.data?.last_verification;
 
   useEffect(() => {
     setExtraPages([]);
     setMoreError(undefined);
+    setPage(0);
   }, [key]);
-  const exportRows = [...(log.data?.entries ?? []), ...extraPages];
 
   const header = (withActions: boolean) => (
     <PageHeader
@@ -152,35 +234,24 @@ export function Audit({
         withActions ? (
           // One row that never wraps, as in the mockup.
           <div className="flex shrink-0 items-center gap-2">
-            <InfoTooltip text="Re-runs the hash-chain check and reads the entries again, so the count it verified matches the list.">
+            <InfoTooltip text="Re-checks every entry's hash against the one before it and reports the first break, if any. The check is recorded.">
               <Button
                 variant="outline"
                 intent="refresh"
                 className="px-3.5"
-                onClick={() => {
-                  // Both, not just the chain: the chain statement names how
-                  // many entries it verified, and one left behind the list
-                  // reads as "20 verified" beside 23 rows.
-                  log.reload();
-                  chain.reload();
-                }}
+                disabled={verifying}
+                onClick={() => void runVerify(true)}
               >
                 <ShieldCheck aria-hidden="true" />
-                Verify chain
+                {verifying ? "Verifying…" : "Verify chain"}
               </Button>
             </InfoTooltip>
-            <InfoTooltip text="Downloads the entries loaded on this page as CSV, with each entry's hash so the copy can be checked later.">
-              <Button
-                variant="outline"
-                intent="export"
-                className="px-3.5"
-                disabled={exportRows.length === 0}
-                onClick={() =>
-                  saveText("audit-log.csv", auditCsv(exportRows), "text/csv")
-                }
-              >
-                <Download aria-hidden="true" />
-                Export CSV
+            <InfoTooltip text="Downloads the filtered entries as CSV, with each entry's hash and the one before it so the copy can be checked later; the export is recorded in the audit log.">
+              <Button variant="outline" intent="export" className="px-3.5" asChild>
+                <a href={auditP8Api.exportURL(filter)} download>
+                  <Download aria-hidden="true" />
+                  Export CSV
+                </a>
               </Button>
             </InfoTooltip>
           </div>
@@ -203,26 +274,19 @@ export function Audit({
   }
 
   const loaded = [...(log.data?.entries ?? []), ...extraPages];
-  const needle = q.trim().toLowerCase();
-  const narrowed = loaded.filter(
-    (e) =>
-      (actionSel.length <= 1 || actionSel.includes(e.action)) &&
-      (!needle || entryText(e).includes(needle)),
-  );
-  const rows = oldestFirst ? [...narrowed].reverse() : narrowed;
-  const local = actionSel.length > 1 || needle.length > 0;
-  const cursor =
-    extraPages.length > 0
-      ? extraPages[extraPages.length - 1]!.seq
-      : log.data?.nextBefore;
-  const more = Boolean(cursor) && loaded.length > 0 && loaded.length % PAGE === 0;
+  const lastPage = extraPages.length > 0 ? extraPages : log.data?.entries ?? [];
+  const cursor = loaded.length > 0 ? loaded[loaded.length - 1]!.seq : undefined;
+  const more = Boolean(cursor) && lastPage.length === PAGE;
 
   const loadMore = async () => {
     if (!cursor) return;
     setLoadingMore(true);
     setMoreError(undefined);
     try {
-      const next = await api.auditLog({ ...query, before: cursor });
+      const next = await auditP8Api.list(
+        filter,
+        oldestFirst ? { after: cursor, limit: PAGE } : { before: cursor, limit: PAGE },
+      );
       setExtraPages((pages) => [...pages, ...next.entries]);
     } catch (err) {
       setMoreError(err instanceof Error ? err.message : "Could not load more");
@@ -233,60 +297,69 @@ export function Audit({
 
   const filtered =
     Object.values(filters).some(Boolean) ||
-    windowHours > 0 ||
     actionSel.length > 0 ||
-    needle.length > 0;
+    Boolean(resultSel) ||
+    urlQ.length > 0;
   const windowLabel =
     WINDOWS.find((w) => w.hours === windowHours)?.label ?? "All time";
   const firstLoad = log.loading && !log.data;
 
-  const actors = new Set(rows.map((e) => e.actor ?? "")).size;
-  const actionKinds = new Set(rows.map((e) => e.action)).size;
+  // Rows per page slices what is loaded; the last page reads the next 100
+  // from the server when there are more.
+  const pages = Math.max(1, Math.ceil(loaded.length / pageSize));
+  const current = Math.min(page, pages - 1);
+  const rows = loaded.slice(current * pageSize, current * pageSize + pageSize);
+  const goNext = async () => {
+    if (current < pages - 1) setPage(current + 1);
+    else if (more) {
+      await loadMore();
+      setPage(current + 1);
+    }
+  };
+
   const actorChoices = [
     ...new Set(loaded.map((e) => e.actor).filter((a): a is string => Boolean(a))),
   ].sort();
+  const st = stats.data;
   const cells: StatCell[] = [
     {
       key: "entries",
       icon: <History />,
       tileTone: "c1",
-      valueLabel: `${rows.length.toLocaleString()}${more ? "+" : ""}`,
-      label: `entries loaded · ${windowLabel.toLowerCase()}`,
-      hint: more
-        ? "Entries on this page so far; older ones load 100 at a time with Load older."
-        : "Every entry that matches the filters below.",
+      valueLabel: st ? st.entries.toLocaleString() : "—",
+      label: "entries · 30 days",
+      hint: "Every entry written in the last 30 days, counted by the server.",
     },
     {
       key: "actors",
       icon: <Users />,
       tileTone: "c2",
-      value: actors,
-      label: actors === 1 ? "person or job" : "people and jobs",
-      hint: "Distinct actors among the entries loaded; a scheduled job such as the retention sweep counts as one.",
+      valueLabel: st ? st.actors.toLocaleString() : "—",
+      label: st?.actors === 1 ? "person active" : "people active",
+      hint: "Distinct people with at least one entry in the last 30 days; scheduled jobs are not counted.",
     },
     {
-      key: "actions",
-      icon: <Tags />,
+      key: "sensitive",
+      icon: <AlertTriangle />,
       tileTone: "warn",
-      value: actionKinds,
-      label: actionKinds === 1 ? "kind of action" : "kinds of action",
-      hint: "Distinct action names among the entries loaded.",
+      valueLabel: st ? st.sensitive.toLocaleString() : "—",
+      label: "sensitive changes",
+      hint: "Changes to policies, retention, sign-in, enrollment, remote access and the agent's own protection, in the last 30 days.",
     },
-    chainCell(chain.data, chain.error),
+    chainCell(chain, chainError, verifying),
   ];
+  const brokenChain = chainError || (chain && !chain.verified);
 
   return (
     <motion.div {...stagger} className="flex flex-col gap-5">
       <motion.div variants={StaggerChildVariants} className="flex flex-col gap-[18px]">
         {header(true)}
-        <StatBand cells={cells} loading={firstLoad} />
+        <StatBand cells={cells} loading={stats.loading && !stats.data} />
       </motion.div>
 
       {/* A problem with the chain is said before any entry is read; the
           quiet "verified" sentence sits under the table instead. */}
-      {chain.error || (chain.data && !chain.data.verified) ? (
-        <ChainState state={chain.data} error={chain.error} />
-      ) : null}
+      {brokenChain ? <ChainState state={chain} error={chainError} /> : null}
       {log.error ? (
         <motion.div
           variants={StaggerChildVariants}
@@ -297,12 +370,12 @@ export function Audit({
       ) : (
         <motion.div variants={StaggerChildVariants} className="flex min-w-0 flex-col gap-3">
           <div data-slot="dt-bar" className="flex flex-wrap items-center gap-2">
-            <InfoTooltip text="Narrows the entries loaded on this page to those whose action, target, actor or detail contain these words.">
+            <InfoTooltip text="Finds entries whose action name, actor, target or IP address contain these words, across the whole log.">
               <span className="inline-flex">
                 <SearchBox
                   value={q}
                   onChange={setQ}
-                  placeholder="Filter by action, target or actor…"
+                  placeholder="Filter by action, target or IP…"
                 />
               </span>
             </InfoTooltip>
@@ -310,14 +383,14 @@ export function Audit({
             <ActorFacet
               value={filters.actor}
               actors={actorChoices}
-              onChange={(actor) => setFilters((f) => ({ ...f, actor }))}
+              onChange={(actor) => update({ actor })}
             />
             <ActionTypeFacet
               actions={actions.data ?? []}
               selected={actionSel}
-              onChange={setActionSel}
+              onChange={(next) => update({ action: next })}
             />
-            <ResultFacet />
+            <ResultFacet value={resultSel} onChange={(result) => update({ result })} />
 
             {filters.target_type ? (
               <span
@@ -335,25 +408,21 @@ export function Audit({
                   type="button"
                   aria-label="Remove the target filter"
                   className="rounded p-0.5 text-foreground-secondary hover:text-foreground"
-                  onClick={() =>
-                    setFilters((f) => ({ ...f, target_type: undefined, target_id: undefined }))
-                  }
+                  onClick={() => update({ target_type: undefined, target_id: undefined })}
                 >
                   <X aria-hidden="true" className="size-3" />
                 </button>
               </span>
             ) : null}
-            {filtered || filters.actor ? (
-              <InfoTooltip text="Clears the search, actor, action type and target filters and shows all time.">
+            {filtered || windowHours !== 24 * 7 ? (
+              <InfoTooltip text="Clears the search, actor, action type, result and target filters and goes back to the last 7 days.">
                 <Button
                   variant="ghost"
                   size="sm"
                   className="h-[30px] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] px-2.5 text-[13px] font-medium text-link hover:bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] hover:text-link"
                   onClick={() => {
-                    setFilters({});
-                    setActionSel([]);
                     setQ("");
-                    setWindowHours(0);
+                    setParams(new URLSearchParams(), { replace: true });
                   }}
                 >
                   Reset
@@ -368,7 +437,7 @@ export function Audit({
               label="When"
               hours={windowHours}
               options={WINDOWS}
-              onChange={setWindowHours}
+              onChange={(h) => update({ window: String(h) })}
               hint="Date range for the entries shown and exported."
             />
             <ViewColumns
@@ -384,13 +453,6 @@ export function Audit({
             />
           </div>
 
-          {local && actionSel.length > 1 ? (
-            <p className="-mt-1 text-[12.5px] text-muted-foreground">
-              Several action types narrow the {loaded.length.toLocaleString()} entries
-              loaded{more ? "; Load older reads further back" : ""}.
-            </p>
-          ) : null}
-
           {moreError ? <Notice>{moreError}</Notice> : null}
 
           <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
@@ -399,65 +461,128 @@ export function Audit({
             ) : rows.length === 0 ? (
               <EmptyState
                 title={
-                  filtered
-                    ? "Nothing matches these filters."
-                    : "Nothing has been recorded yet."
+                  filtered || windowHours > 0
+                    ? "No entries match these filters."
+                    : "Nothing has been recorded yet, so there is no chain to verify."
                 }
-                hint={
-                  filtered
-                    ? "Widen the window or clear a filter."
-                    : undefined
-                }
+                hint={filtered || windowHours > 0 ? "Widen the window or clear a filter." : undefined}
               />
             ) : (
               <AuditTable
                 rows={rows}
                 hidden={hidden}
                 oldestFirst={oldestFirst}
-                onSort={() => setOldestFirst((o) => !o)}
-                chain={chain.data}
-                onTarget={(target_type, target_id) =>
-                  setFilters((f) => ({ ...f, target_type, target_id }))
-                }
+                onSort={() => update({ order: oldestFirst ? undefined : "asc" })}
+                chain={chain}
+                onTarget={(target_type, target_id) => update({ target_type, target_id })}
               />
             )}
           </div>
 
-          {!firstLoad ? (
+          {!firstLoad && loaded.length > 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-0.5 text-[13px] text-muted-foreground">
               <span>
-                {local
-                  ? `Showing ${rows.length.toLocaleString()} of ${loaded.length.toLocaleString()}${more ? "+" : ""} loaded ${loaded.length === 1 ? "entry" : "entries"} · ${windowLabel.toLowerCase()}`
-                  : `Showing ${rows.length.toLocaleString()}${more ? "+" : ""} ${rows.length === 1 ? "entry" : "entries"} · ${windowLabel.toLowerCase()}`}
+                Showing {(current * pageSize + 1).toLocaleString()}–
+                {(current * pageSize + rows.length).toLocaleString()} of{" "}
+                {loaded.length.toLocaleString()}
+                {more ? "+" : ""} {loaded.length === 1 ? "entry" : "entries"}{" "}
+                {oldestFirst ? "oldest first" : "newest first"} · {windowLabel.toLowerCase()}
+                {st ? ` · ${st.entries.toLocaleString()} in 30 days` : ""}
               </span>
-              {more ? (
-                <InfoTooltip text="Adds the next 100 older entries below; the filters stay as they are.">
-                  <Button
-                    intent="export"
-                    size="sm"
-                    onClick={loadMore}
-                    disabled={loadingMore}
+              <div className="flex w-full items-center justify-end gap-3 md:w-auto">
+                <label className="hidden items-center gap-2 md:flex">
+                  Rows per page
+                  <select
+                    aria-label="Rows per page"
+                    value={pageSize}
+                    onChange={(e) => {
+                      setPageSize(Number(e.target.value));
+                      setPage(0);
+                    }}
+                    className="h-8 rounded-md border border-input bg-card px-2 text-[13px] text-foreground"
                   >
-                    <History aria-hidden="true" />
-                    {loadingMore ? "Loading…" : "Load older"}
-                  </Button>
-                </InfoTooltip>
-              ) : null}
+                    {[25, 50, 100].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span className="tabular-nums text-foreground">
+                  Page {current + 1} of {pages}
+                  {more ? "+" : ""}
+                </span>
+                <span className="flex items-center gap-1">
+                  <PagerButton label="First page" disabled={current === 0} onClick={() => setPage(0)}>
+                    <ChevronsLeft aria-hidden="true" />
+                  </PagerButton>
+                  <PagerButton label="Previous page" disabled={current === 0} onClick={() => setPage(current - 1)}>
+                    <ChevronLeft aria-hidden="true" />
+                  </PagerButton>
+                  <PagerButton
+                    label={current < pages - 1 ? "Next page" : "Load older entries"}
+                    disabled={(current >= pages - 1 && !more) || loadingMore}
+                    onClick={() => void goNext()}
+                  >
+                    <ChevronRight aria-hidden="true" />
+                  </PagerButton>
+                  <PagerButton
+                    label="Last loaded page"
+                    disabled={current >= pages - 1}
+                    onClick={() => setPage(pages - 1)}
+                  >
+                    <ChevronsRight aria-hidden="true" />
+                  </PagerButton>
+                </span>
+              </div>
             </div>
           ) : null}
-          {!chain.error && chain.data?.verified ? (
-            <ChainState state={chain.data} />
-          ) : null}
+          {!chainError && chain?.verified ? <ChainState state={chain} /> : null}
         </motion.div>
       )}
     </motion.div>
   );
 }
 
-/** The chain stat: the live check's answer, never a guess. */
+function PagerButton({
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="grid size-8 place-items-center rounded-md border border-input bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] text-link disabled:bg-card disabled:text-muted-foreground disabled:opacity-60 [&>svg]:size-4"
+    >
+      {children}
+    </button>
+  );
+}
+
+/** HH:MM in the browser's time zone, with the date when not today. */
+function checkedAt(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const today = new Date().toDateString() === d.toDateString();
+  return today ? time : `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${time}`;
+}
+
+/** The chain stat: the recorded check's answer, never a guess. */
 function chainCell(
-  state: { verified: boolean; rows_checked: number; detail?: string } | undefined,
+  state: AuditVerification | undefined,
   error: string | undefined,
+  verifying: boolean,
 ): StatCell {
   const n = state?.rows_checked ?? 0;
   const entries = `${n.toLocaleString()} ${n === 1 ? "entry" : "entries"}`;
@@ -476,18 +601,21 @@ function chainCell(
       key: "chain",
       icon: <ShieldCheck />,
       tileTone: "primary",
-      valueLabel: "Checking…",
+      valueLabel: verifying ? "Checking…" : "Not checked",
       label: "hash chain",
+      hint: "No chain check has been recorded yet.",
     };
   }
+  const when = checkedAt(state.verified_at);
+  const by = state.verified_by ? ` by ${state.verified_by}` : " by the daily check";
   if (!state.verified) {
     return {
       key: "chain",
       icon: <AlertTriangle />,
       tileTone: "danger",
       valueLabel: "Broken",
-      label: `after ${entries}`,
-      hint: "The hash chain does not verify; see the notice below the summary.",
+      label: `after #${state.head_seq.toLocaleString()}`,
+      hint: `The hash chain did not verify when checked at ${when}${by}; see the notice below the summary.`,
     };
   }
   if (n === 0) {
@@ -505,8 +633,8 @@ function chainCell(
     icon: <CircleCheck />,
     tileTone: "ok",
     valueLabel: "Verified",
-    label: `${entries} checked`,
-    hint: `Hash chain verified — ${entries}, each one covering the hash of the one before it. The log is append-only: the application role cannot update or delete a row.`,
+    label: `chain checked ${when}`,
+    hint: `Every entry up to #${state.head_seq.toLocaleString()} (${entries}) matched its hash when checked at ${when}${by}; newer entries are checked on the next daily run or when you press Verify chain.`,
   };
 }
 
@@ -571,7 +699,7 @@ function initialsOf(email: string): string {
  *  entry with no actor is the retention sweep; said in words rather than
  *  left blank, because an empty cell reads as missing data about a
  *  deletion. */
-function Actor({ actor }: { actor?: string }) {
+function Actor({ actor, role }: { actor?: string; role?: string }) {
   return (
     <span className="flex min-w-0 items-center gap-2.5">
       <span
@@ -586,36 +714,101 @@ function Actor({ actor }: { actor?: string }) {
         {actor ? initialsOf(actor) : <ServerCog className="size-3.5" />}
       </span>
       {actor ? (
-        <span className="truncate text-[13px] text-foreground">{actor}</span>
+        <span className="flex min-w-0 flex-col leading-tight">
+          <span className="truncate text-[13px] text-foreground">{actor}</span>
+          {role ? (
+            <span className="truncate text-[11.5px] text-muted-foreground">{roleWord(role)}</span>
+          ) : null}
+        </span>
       ) : (
-        <span className="text-[13px] text-muted-foreground">system</span>
+        <span className="flex min-w-0 flex-col leading-tight">
+          <span className="text-[13px] text-foreground">DSS ONE</span>
+          <span className="text-[11.5px] text-muted-foreground">System</span>
+        </span>
       )}
     </span>
+  );
+}
+
+/** "security_analyst" → "Security analyst". */
+function roleWord(role: string): string {
+  const w = role.replace(/[_-]+/g, " ");
+  return w ? w[0]!.toUpperCase() + w.slice(1) : role;
+}
+
+/** A short client name from a user agent: "Chrome 131 · Windows". Only
+ *  what the header says; an unknown client is shown as recorded. */
+export function clientName(ua?: string): string {
+  if (!ua) return "";
+  const browser =
+    /Edg\/(\d+)/.exec(ua)?.[1] !== undefined
+      ? `Edge ${/Edg\/(\d+)/.exec(ua)![1]}`
+      : /Firefox\/(\d+)/.exec(ua)
+        ? `Firefox ${/Firefox\/(\d+)/.exec(ua)![1]}`
+        : /Chrome\/(\d+)/.exec(ua)
+          ? `Chrome ${/Chrome\/(\d+)/.exec(ua)![1]}`
+          : /Version\/(\d+).*Safari/.exec(ua)
+            ? `Safari ${/Version\/(\d+).*Safari/.exec(ua)![1]}`
+            : "";
+  const os = /Windows/.test(ua)
+    ? "Windows"
+    : /Android/.test(ua)
+      ? "Android"
+      : /iPhone|iPad/.test(ua)
+        ? "iOS"
+        : /Mac OS X/.test(ua)
+          ? "macOS"
+          : /Linux/.test(ua)
+            ? "Linux"
+            : "";
+  if (!browser && !os) return ua.length > 48 ? `${ua.slice(0, 45)}…` : ua;
+  return [browser, os].filter(Boolean).join(" · ");
+}
+
+const RESULT_TONE: Record<string, { label: string; cls: string; dot: string }> = {
+  success: { label: "Success", cls: "text-tone-success-fg", dot: "bg-tone-success-dot" },
+  denied: { label: "Denied", cls: "text-tone-danger-fg", dot: "bg-tone-danger-dot" },
+  failed: { label: "Failed", cls: "text-tone-warning-fg", dot: "bg-tone-warning-dot" },
+};
+
+/** The result as an outline badge with a dot. */
+function ResultBadge({ result }: { result?: string }) {
+  const t = RESULT_TONE[result ?? "success"] ?? RESULT_TONE.success!;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2 py-0.5 text-[12px] font-medium whitespace-nowrap",
+        t.cls,
+      )}
+    >
+      <span aria-hidden="true" className={cn("size-1.5 rounded-full", t.dot)} />
+      {t.label}
+    </span>
+  );
+}
+
+/** The "⚠ Sensitive" marker after an entry's sentence. */
+function SensitiveMark() {
+  return (
+    <InfoTooltip text="Sensitive change: a change to policies, retention, sign-in, enrollment, remote access or the agent's own protection, counted in the stat above.">
+      <span
+        tabIndex={0}
+        className="ml-2 inline-flex cursor-help items-center gap-1 align-baseline text-[11px] font-semibold text-tone-warning-fg"
+      >
+        <AlertTriangle aria-hidden="true" className="size-3" />
+        Sensitive
+      </span>
+    </InfoTooltip>
   );
 }
 
 /** The hideable columns between the caret and Action, and after it. */
 const AUDIT_SHOWN: AuditColumn[] = ["seq", "time", "actor", "target", "ip", "result"];
 
-/** What the search matches: the sentence, the key, the target, the actor
- *  and the detail. */
-function entryText(e: AuditEntry): string {
-  return [
-    actionSentence(e),
-    e.action,
-    e.target_type ?? "",
-    e.target_id ?? "",
-    e.actor ?? "system",
-    describeDetail(e.detail),
-  ]
-    .join(" ")
-    .toLowerCase();
-}
-
 const TH =
   "h-[42px] px-3 text-left align-middle font-sans text-xs font-medium text-muted-foreground";
 
-type ChainCheck = { verified: boolean; rows_checked: number; detail?: string };
+type ChainCheck = AuditVerification;
 
 /** Every loaded entry, newest first, grouped under a row per day. A row
  *  opens to the entry itself: its detail as recorded, its place in the
@@ -676,8 +869,14 @@ function AuditTable({
                   )}
                 >
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className="font-medium text-foreground" title={e.action}>
+                    <span className="min-w-0 font-medium text-foreground" title={e.action}>
                       <PartsText parts={actionParts(e)} />
+                      {e.sensitive ? <SensitiveMark /> : null}
+                      {e.result && e.result !== "success" ? (
+                        <span className="ml-2 align-middle">
+                          <ResultBadge result={e.result} />
+                        </span>
+                      ) : null}
                     </span>
                     {/* The desktop row's expand: the entry as recorded, its
                         place in the chain and its hash, Copy JSON and All
@@ -707,9 +906,9 @@ function AuditTable({
                     </span>{" "}
                     · <Target entry={e} inline />
                   </div>
-                  {describeDetail(e.detail) ? (
+                  {detailLine(e) ? (
                     <div className="text-[12.5px] [overflow-wrap:anywhere] text-muted-foreground">
-                      {describeDetail(e.detail)}
+                      {detailLine(e)}
                     </div>
                   ) : null}
                   {isOpen ? (
@@ -770,14 +969,14 @@ function AuditTable({
             ) : null}
             {show("ip") ? (
               <th scope="col" className={cn(TH, "w-[116px]")}>
-                <InfoTooltip text="Audit entries do not record the address an action came from.">
+                <InfoTooltip text="The address the action came from, as the server saw it. Entries written before addresses were recorded show a dash.">
                   <span tabIndex={0} className="cursor-help">IP address</span>
                 </InfoTooltip>
               </th>
             ) : null}
             {show("result") ? (
               <th scope="col" className={cn(TH, "w-[111px]")}>
-                <InfoTooltip text="An entry records an action that was taken; no separate result is stored with it.">
+                <InfoTooltip text="Whether the action succeeded, was refused or failed.">
                   <span tabIndex={0} className="cursor-help">Result</span>
                 </InfoTooltip>
               </th>
@@ -797,7 +996,7 @@ function AuditTable({
             </tr>
             {g.entries.map((e) => {
               const isOpen = open.has(e.seq);
-              const detail = describeDetail(e.detail);
+              const detail = detailLine(e);
               return (
                 <Fragment key={e.seq}>
                   <tr
@@ -846,12 +1045,13 @@ function AuditTable({
                     ) : null}
                     {show("actor") ? (
                       <td className="max-w-[174px] px-3">
-                        <Actor actor={e.actor} />
+                        <Actor actor={e.actor} role={e.actor_role} />
                       </td>
                     ) : null}
                     <td className="max-w-0 px-3">
                       <div className="truncate text-sm text-foreground" title={e.action}>
                         <PartsText parts={actionParts(e)} />
+                        {e.sensitive ? <SensitiveMark /> : null}
                       </div>
                       {detail ? (
                         <div
@@ -868,11 +1068,18 @@ function AuditTable({
                       </td>
                     ) : null}
                     {show("ip") ? (
-                      <td className="whitespace-nowrap px-3 font-mono text-xs text-foreground-secondary">
-                        —
+                      <td
+                        className="whitespace-nowrap px-3 font-mono text-xs text-foreground-secondary"
+                        title={e.ip ? undefined : "Not recorded: this entry predates address recording, or no person made it"}
+                      >
+                        {e.ip || "—"}
                       </td>
                     ) : null}
-                    {show("result") ? <td className="px-3 text-foreground-secondary">—</td> : null}
+                    {show("result") ? (
+                      <td className="px-3">
+                        <ResultBadge result={e.result} />
+                      </td>
+                    ) : null}
                   </tr>
                   {isOpen ? (
                     <tr className="border-b border-border/60 bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))] last:border-0">
@@ -892,8 +1099,41 @@ function AuditTable({
   );
 }
 
-/** The open row: the entry's detail as recorded, numbered line by line,
- *  beside its place in the chain. */
+/** One line of the Before → after panel. */
+export type DiffLine = { sign: "+" | "-" | " "; text: string };
+
+/**
+ * The changed fields of an entry, as JSON lines: removed values with "-",
+ * added values with "+", unchanged fields as context. Built only from the
+ * before and after the server recorded; an entry without them has no diff.
+ */
+export function diffLines(
+  before?: Record<string, unknown>,
+  after?: Record<string, unknown>,
+): DiffLine[] {
+  const b = before ?? {};
+  const a = after ?? {};
+  const keys = [...new Set([...Object.keys(b), ...Object.keys(a)])].sort();
+  const out: DiffLine[] = [{ sign: " ", text: "{" }];
+  const fmt = (k: string, v: unknown, last: boolean) =>
+    `  "${k}": ${JSON.stringify(v)}${last ? "" : ","}`;
+  keys.forEach((k, idx) => {
+    const last = idx === keys.length - 1;
+    const inB = k in b;
+    const inA = k in a;
+    const same = inB && inA && JSON.stringify(b[k]) === JSON.stringify(a[k]);
+    if (same) out.push({ sign: " ", text: fmt(k, a[k], last) });
+    else {
+      if (inB) out.push({ sign: "-", text: fmt(k, b[k], last) });
+      if (inA) out.push({ sign: "+", text: fmt(k, a[k], last) });
+    }
+  });
+  out.push({ sign: " ", text: "}" });
+  return out;
+}
+
+/** The open row: what changed (before → after) or the detail as recorded,
+ *  numbered line by line, beside the entry's place in the chain. */
 function EntryDetail({
   entry: e,
   chain,
@@ -904,30 +1144,69 @@ function EntryDetail({
   onTarget: (type: string, id?: string) => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const lines = e.detail ? JSON.stringify(e.detail, null, 2).split("\n") : [];
-  const hash = e.row_hash
-    ? `sha256:${e.row_hash.slice(0, 4)}…${e.row_hash.slice(-4)}`
-    : "—";
-  // "Links to" only when the live check passed over this entry: a broken
+  const hasDiff = Boolean(e.before || e.after);
+  const lines: DiffLine[] = hasDiff
+    ? diffLines(e.before, e.after)
+    : e.detail
+      ? JSON.stringify(e.detail, null, 2)
+          .split("\n")
+          .map((text) => ({ sign: " " as const, text }))
+      : [];
+  const added = lines.filter((l) => l.sign === "+").length;
+  const removed = lines.filter((l) => l.sign === "-").length;
+  const short = (h?: string) => (h ? `sha256:${h.slice(0, 4)}…${h.slice(-4)}` : "—");
+  // "Links to" only when the recorded check passed over this entry: a broken
   // or unchecked chain makes no such claim.
-  const linked = chain?.verified && e.seq <= chain.rows_checked;
+  const linked = chain?.verified && e.seq <= chain.head_seq;
+  const client = clientName(e.user_agent);
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_280px] min-[1500px]:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
       <div className="overflow-hidden rounded-[10px] border border-border bg-card">
-        <div className="flex items-center gap-2.5 border-b border-border bg-head px-3 py-2 text-[12.5px] text-foreground-secondary">
-          <FileText aria-hidden="true" className="size-3.5" />
-          <b className="font-semibold text-foreground">Detail</b>
-          <span className="ml-auto text-muted-foreground">As recorded with the entry</span>
+        <div className="flex flex-wrap items-center gap-2.5 border-b border-border bg-head px-3 py-2 text-[12.5px] text-foreground-secondary">
+          {hasDiff ? (
+            <>
+              <FileDiff aria-hidden="true" className="size-3.5" />
+              <b className="font-semibold text-foreground">Before → after</b>
+              <span className="font-mono text-tone-success-fg">+{added}</span>
+              <span className="font-mono text-tone-danger-fg">−{removed}</span>
+              <span className="ml-auto text-muted-foreground">
+                {added || removed ? "Changed fields only, plus context" : "Recorded state · nothing changed"}
+              </span>
+            </>
+          ) : (
+            <>
+              <FileText aria-hidden="true" className="size-3.5" />
+              <b className="font-semibold text-foreground">Detail</b>
+              <span className="ml-auto text-muted-foreground">As recorded with the entry</span>
+            </>
+          )}
         </div>
         {lines.length > 0 ? (
           <pre className="m-0 overflow-x-auto py-1.5 font-mono text-[12.5px] leading-[1.65] text-foreground-secondary">
             {lines.map((l, i) => (
-              <span key={i} className="grid grid-cols-[36px_18px_minmax(0,1fr)] pr-3 whitespace-pre">
+              <span
+                key={i}
+                data-sign={l.sign === " " ? undefined : l.sign}
+                className={cn(
+                  "grid grid-cols-[36px_18px_minmax(0,1fr)] pr-3 whitespace-pre",
+                  l.sign === "+" && "bg-[color-mix(in_srgb,var(--tone-success-dot)_12%,transparent)] text-foreground",
+                  l.sign === "-" && "bg-[color-mix(in_srgb,var(--tone-danger-dot)_12%,transparent)] text-foreground",
+                )}
+              >
                 <span className="select-none pr-2 text-right text-muted-foreground opacity-80">
                   {i + 1}
                 </span>
-                <span aria-hidden="true" />
-                <span>{l}</span>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "select-none",
+                    l.sign === "+" && "text-tone-success-fg",
+                    l.sign === "-" && "text-tone-danger-fg",
+                  )}
+                >
+                  {l.sign === " " ? "" : l.sign === "-" ? "−" : "+"}
+                </span>
+                <span>{l.text}</span>
               </span>
             ))}
           </pre>
@@ -939,16 +1218,24 @@ function EntryDetail({
       </div>
       <div className="rounded-[10px] border border-border bg-card px-3.5 py-3">
         <dl className="m-0 grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-[7px] text-[12.5px]">
+          <dt className="text-muted-foreground">Entry</dt>
+          <dd className="m-0 truncate font-mono text-xs text-foreground-secondary">#{e.seq}</dd>
           <dt className="text-muted-foreground">Action</dt>
           <dd className="m-0 truncate font-mono text-xs text-foreground-secondary" title={e.action}>
             {e.action}
           </dd>
-          <dt className="text-muted-foreground">Entry</dt>
-          <dd className="m-0 truncate font-mono text-xs text-foreground-secondary">#{e.seq}</dd>
           <dt className="text-muted-foreground">Hash</dt>
           <dd className="m-0 truncate font-mono text-xs text-foreground-secondary" title={e.row_hash}>
-            {hash}
+            {short(e.row_hash)}
           </dd>
+          {e.prev_hash ? (
+            <>
+              <dt className="text-muted-foreground">Previous hash</dt>
+              <dd className="m-0 truncate font-mono text-xs text-foreground-secondary" title={e.prev_hash}>
+                {short(e.prev_hash)}
+              </dd>
+            </>
+          ) : null}
           <dt className="text-muted-foreground">Chain</dt>
           <dd className="m-0 truncate">
             {linked ? (
@@ -957,7 +1244,7 @@ function EntryDetail({
                 {e.seq > 1 ? `Links to #${e.seq - 1}` : "First entry"}
               </span>
             ) : (
-              <span className="text-foreground-secondary">Not verified</span>
+              <span className="text-foreground-secondary">Not verified yet</span>
             )}
           </dd>
           <dt className="text-muted-foreground">When</dt>
@@ -966,9 +1253,31 @@ function EntryDetail({
           <dd className="m-0 truncate text-foreground" title={e.target_id}>
             {e.target_type ? `${e.target_type}${e.target_id ? ` · ${e.target_id}` : ""}` : "—"}
           </dd>
+          {e.ip ? (
+            <>
+              <dt className="text-muted-foreground">IP address</dt>
+              <dd className="m-0 truncate font-mono text-xs text-foreground-secondary">{e.ip}</dd>
+            </>
+          ) : null}
+          {client ? (
+            <>
+              <dt className="text-muted-foreground">Client</dt>
+              <dd className="m-0 truncate text-foreground" title={e.user_agent}>
+                {client}
+              </dd>
+            </>
+          ) : null}
+          {e.hash_version === 1 ? (
+            <>
+              <dt className="text-muted-foreground">Recorded</dt>
+              <dd className="m-0 text-foreground-secondary">
+                Before roles, addresses and clients were stored
+              </dd>
+            </>
+          ) : null}
         </dl>
         <div className="mt-3 flex flex-wrap gap-2">
-          <InfoTooltip text="Copies this entry as JSON, including its hash.">
+          <InfoTooltip text="Copies this entry as JSON, including both hashes.">
             <Button
               variant="outline"
               intent="share"
@@ -985,7 +1294,7 @@ function EntryDetail({
             </Button>
           </InfoTooltip>
           {e.target_type ? (
-            <InfoTooltip text="Narrows the list to the entries about this target, within the time window and filters already set.">
+            <InfoTooltip text="Shows every entry about this target, within the time window and filters already set.">
               <Button
                 variant="ghost"
                 size="sm"
@@ -1041,7 +1350,7 @@ function ChainState({
   state,
   error,
 }: {
-  state?: { verified: boolean; rows_checked: number; detail?: string };
+  state?: AuditVerification;
   error?: string;
 }) {
   if (error) return <Notice tone="warning">Could not verify: {error}</Notice>;
@@ -1050,11 +1359,9 @@ function ChainState({
   if (!state.verified) {
     return (
       <Notice>
-        The hash chain does not verify after{" "}
-        {state.rows_checked.toLocaleString()}{" "}
-        {state.rows_checked === 1 ? "entry" : "entries"}
-        {state.detail ? `: ${state.detail}` : ""}. Entries below that point
-        cannot be relied on. This is append-only storage, so the likely causes
+        The hash chain does not verify after #{state.head_seq.toLocaleString()}
+        {state.detail ? `: ${state.detail}` : ""}. Entries after that point
+        can&apos;t be trusted. This is append-only storage, so the likely causes
         are a restore from an inconsistent backup or direct database access.
       </Notice>
     );
@@ -1069,7 +1376,8 @@ function ChainState({
   return (
     <p className="flex items-center gap-1.5 text-[12.5px] text-foreground-secondary">
       <ShieldCheck aria-hidden="true" className="size-3.5 text-tone-success-dot" />
-      Hash chain verified — {state.rows_checked.toLocaleString()}{" "}
+      Hash chain verified at {checkedAt(state.verified_at)} —{" "}
+      {state.rows_checked.toLocaleString()}{" "}
       {state.rows_checked === 1 ? "entry" : "entries"}, each one covering the
       hash of the one before it.
     </p>
