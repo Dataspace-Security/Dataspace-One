@@ -141,6 +141,25 @@ describe("File integrity", () => {
   });
 });
 
+describe("File integrity while it is off", () => {
+  it("still opens Add watched path, and says nothing is watched until it is switched on", async () => {
+    vi.mocked(itOpsApi.fimSummary).mockResolvedValue({ ...summary, capability_enabled: false, days: [] });
+    page();
+    expect(await screen.findByText("File integrity is turned off in Security controls.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Add watched path/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/nothing is watched until it is switched on/)).toBeTruthy();
+    vi.mocked(fleetApi.addFimWatch).mockResolvedValue({
+      id: "w1", path: "/etc", group_name: "", ops: ["modified"], enabled: true, scan_sensitive: false,
+    } as unknown as Awaited<ReturnType<typeof fleetApi.addFimWatch>>);
+    fireEvent.change(within(dialog).getByLabelText("Path"), { target: { value: "/etc" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /Add path/ }));
+    expect(
+      await screen.findByText(/\/etc added for every device\. Nothing is watched until File integrity is switched on/),
+    ).toBeTruthy();
+  });
+});
+
 describe("File integrity as fim.html draws it", () => {
   it("links each device to its Device 360 Files tab and labels the change", async () => {
     page();

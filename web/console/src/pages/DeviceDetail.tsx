@@ -128,7 +128,8 @@ import {
 } from "./pageTabs";
 
 /** Names only, as on the Devices page (the shares are on Rollout). */
-const RING_NAMES = ["internal", "canary", "early", "broad", "general"];
+// Ring 0 is "pilot", as the pin dialog, Rollout and the server (rollout.RingName) call it.
+const RING_NAMES = ["pilot", "canary", "early", "broad", "general"];
 
 /** The window the Events tab and the Events KPI read. */
 const EVENT_DAYS = 7;

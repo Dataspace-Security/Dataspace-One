@@ -64,7 +64,11 @@ describe("the move history (GA28)", () => {
     expect(screen.getByText("Checking")).toBeTruthy();
     expect(screen.getByText("Done")).toBeTruthy();
     expect(screen.getByText("2 of 2 moves")).toBeTruthy();
-    expect(screen.queryByText("old list")).toBeNull();
+    // The per-rollout list stays under the moves (live L8: after the first
+    // recorded move, rollouts from before it vanished).
+    const moves = screen.getByText("Promote and rollback history");
+    const old = screen.getByText("old list");
+    expect(moves.compareDocumentPosition(old) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 

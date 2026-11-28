@@ -180,6 +180,9 @@ export function Compliance({
   const [fwId, setFwId] = useState<string | undefined>();
   const [recording, setRecording] = useState(false);
   const [note, setNote] = useState<string | undefined>();
+  // A snapshot already taken today is not a success, and a failure is not
+  // either: the notice's tone follows what happened.
+  const [noteTone, setNoteTone] = useState<"success" | "info" | "error">("success");
   const stagger = useStaggerContainer();
 
   const reevaluate = () => {
@@ -193,9 +196,11 @@ export function Compliance({
     setNote(undefined);
     try {
       const result = await api.takeComplianceSnapshot();
-      setNote(result.note);
+      setNoteTone(result.taken ? "success" : "info");
+      setNote(sentence(result.note));
       history.reload();
     } catch (err) {
+      setNoteTone("error");
       setNote(err instanceof Error ? err.message : "Could not record today");
     } finally {
       setRecording(false);
@@ -435,7 +440,7 @@ export function Compliance({
         />
       </motion.div>
 
-      {note ? <Notice tone="success">{note}</Notice> : null}
+      {note ? <Notice tone={noteTone}>{note}</Notice> : null}
 
       <motion.div variants={StaggerChildVariants}>
         <StatBand cells={cells} />
@@ -1887,10 +1892,14 @@ const clockToMinutes = (clock: string) => {
  */
 export function DataSubjectRequests({
   layout = "section",
+  onLogged,
 }: {
   /** "card": Data retention's right-column card (retention.html
    *  "Requests about a person's data"), the same function. */
   layout?: "section" | "card";
+  /** After a search or an erasure the server logged, so a request list
+   *  beside the card re-reads at once. */
+  onLogged?: () => void;
 } = {}) {
   const card = layout === "card";
   const [identifier, setIdentifier] = useState("");
@@ -1930,6 +1939,7 @@ export function DataSubjectRequests({
     setEraseConfirmText("");
     try {
       setResult(await api.dsarExport(trimmed));
+      onLogged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not search");
     } finally {
@@ -1963,6 +1973,7 @@ export function DataSubjectRequests({
       // that directly, the same "prove it, don't just claim it" reasoning
       // the operation-selector's own live verification used.
       setResult(await api.dsarExport(result.identifier));
+      onLogged?.();
     } catch (err) {
       setEraseError(err instanceof Error ? err.message : "Could not erase");
     } finally {

@@ -50,6 +50,9 @@ describe("the sidebar's count refresh", () => {
 describe("the Settings tab counts' refresh", () => {
   it("is due after an invite, a revoke, a removal or a playbook change, not a read", () => {
     expect(changesSettingsCounts("/api/v1/invitations", "POST")).toBe(true);
+    expect(changesSettingsCounts("/api/v1/detectors", "POST")).toBe(true);
+    expect(changesSettingsCounts("/api/v1/fingerprints/f1", "DELETE")).toBe(true);
+    expect(changesSettingsCounts("/api/v1/detectors", "GET")).toBe(false);
     expect(changesSettingsCounts("/api/v1/invitations/i1", "DELETE")).toBe(true);
     expect(changesSettingsCounts("/api/v1/users/u1", "DELETE")).toBe(true);
     expect(changesSettingsCounts("/api/v1/playbooks", "POST")).toBe(true);

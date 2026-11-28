@@ -13,6 +13,7 @@ import {
   type OnboardingState,
   type SessionInfo,
 } from "./lib/api";
+import { TENANT_RENAMED_EVENT } from "./lib/workspace";
 import { shouldOfferWelcome, welcomeOfferedKey } from "./lib/onboarding";
 import { PlanContext } from "./components/PlanNotice";
 import { RouteTransition } from "./components/RouteTransition";
@@ -288,14 +289,32 @@ function Shell({
   const [tenantName, setTenantName] = useState<string | undefined>();
   useEffect(() => {
     let cancelled = false;
-    api
-      .tenant()
-      .then((t) => {
-        if (!cancelled && t.name) setTenantName(t.name);
-      })
-      .catch(() => {});
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A rate-limited read (429) is asked again after the server's
+    // Retry-After, a few times, so a busy minute does not leave the raw
+    // tenant id in the workspace chip for the whole session.
+    const read = (tries: number) =>
+      api
+        .tenant()
+        .then((t) => {
+          if (!cancelled && t.name) setTenantName(t.name);
+        })
+        .catch((err) => {
+          if (cancelled || tries <= 0) return;
+          if (err instanceof ApiError && err.status === 429)
+            timer = setTimeout(() => void read(tries - 1), Math.max(1, err.retryAfterSeconds ?? 5) * 1000);
+        });
+    void read(3);
+    // A rename on the Workspaces page shows here at once (Workspaces.tsx).
+    const renamed = (e: Event) => {
+      const name = (e as CustomEvent<string>).detail;
+      if (name) setTenantName(name);
+    };
+    window.addEventListener(TENANT_RENAMED_EVENT, renamed);
     return () => {
       cancelled = true;
+      if (timer) clearTimeout(timer);
+      window.removeEventListener(TENANT_RENAMED_EVENT, renamed);
     };
   }, []);
 

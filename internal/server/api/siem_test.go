@@ -47,6 +47,11 @@ func TestInternalDestinationsAreRefusedOnTheHostedService(t *testing.T) {
 		"https://127.0.0.1:9200/_bulk",
 		"https://192.168.1.10/hook",
 		"https://100.64.0.1/hook",
+		// RFC 6761 loopback names: accepted at save before, then refused at
+		// every send.
+		"https://localhost:9200/_bulk",
+		"https://LocalHost./hook",
+		"https://collector.localhost/hook",
 	} {
 		rec := f.putSIEM(t, "token-a", webhook(target))
 		if rec.Code != http.StatusBadRequest {
@@ -61,6 +66,12 @@ func TestInternalDestinationsAreRefusedOnTheHostedService(t *testing.T) {
 	})
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("syslog to the metadata service = %d, want 400", rec.Code)
+	}
+	rec = f.putSIEM(t, "token-a", map[string]any{
+		"name": "soc", "kind": "syslog_tcp", "url": "localhost:9",
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("syslog to localhost = %d, want 400", rec.Code)
 	}
 }
 

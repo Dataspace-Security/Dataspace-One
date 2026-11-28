@@ -279,6 +279,34 @@ describe("a policy's version history", () => {
     const v3 = screen.getByText(/^v3 — saved/);
     expect(v3.textContent).toMatch(/in the live bundle/);
   });
+
+  it("marks a discarded draft, as the Discard draft dialog promises", async () => {
+    vi.mocked(policyApi.versions).mockResolvedValue([
+      {
+        version: 5,
+        created_at: "2026-11-21T10:00:00Z",
+        discarded: true,
+        document: { match: {}, action: { verdict: "block" } },
+      },
+      {
+        version: 4,
+        created_at: "2026-11-20T10:00:00Z",
+        document: { match: {}, action: { verdict: "block" } },
+      },
+    ] as never);
+    page();
+    await screen.findByText("anita.m");
+    await settle();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Version history of Aadhaar to removable media",
+      }),
+    );
+    const v5 = await screen.findByText(/^v5 — saved/);
+    expect(v5.textContent).toMatch(/· discarded draft/);
+    const v4 = screen.getByText(/^v4 — saved/);
+    expect(v4.textContent).not.toMatch(/discarded/);
+  });
 });
 
 describe("the Mode column", () => {

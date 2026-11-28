@@ -40,7 +40,9 @@ export function changesSettingsCounts(
 ): boolean {
   const m = (method ?? "GET").toUpperCase();
   if (m === "GET" || m === "HEAD") return false;
-  return /^\/api\/v1\/(users|invitations|playbooks)(\/|\?|$)/.test(path);
+  // detectors, fingerprints and datasets: the Data types tab counts
+  // (Your patterns, Your documents, Datasets) re-read the same way.
+  return /^\/api\/v1\/(users|invitations|playbooks|detectors|fingerprints|datasets)(\/|\?|$)/.test(path);
 }
 
 /** Call after something that may change the Settings tab counts. */

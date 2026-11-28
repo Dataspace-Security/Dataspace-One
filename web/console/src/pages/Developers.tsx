@@ -33,7 +33,7 @@ import {
   scopesLabel,
   toggleScope,
 } from "../lib/apiKeys";
-import { relativeTime } from "../lib/format";
+import { describeUserAgent, relativeTime } from "../lib/format";
 import { heldAccountMessage } from "../lib/api-p8";
 import { useAsync, type AsyncState } from "../lib/useAsync";
 import { Notice } from "../components/ui";
@@ -821,7 +821,9 @@ function APIKeysTable({
                                     className="max-w-[220px] truncate text-xs text-muted-foreground"
                                     title={`Last call's client (User-Agent): ${clientOf(k.id)}`}
                                   >
-                                    {clientOf(k.id)}
+                                    {/* "Chrome on Linux", not 150 characters of
+                                        Mozilla/AppleWebKit; the full string is the title. */}
+                                    {describeUserAgent(clientOf(k.id))}
                                   </div>
                                 ) : null}
                               </>

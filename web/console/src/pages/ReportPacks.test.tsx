@@ -122,6 +122,20 @@ describe("Report packs", () => {
     expect(await screen.findByText(/Ready:/)).toBeTruthy();
   });
 
+  it("keeps the framework cards inside a phone's width (390 px overflowed)", async () => {
+    // jsdom has no layout, so this pins the two rules that stop the
+    // overflow: a column that may shrink below its content, and an action
+    // row that wraps. The browser check measured scrollWidth at 390.
+    setup();
+    page();
+    const pdf = (await screen.findAllByRole("button", { name: "Generate PDF" }))[0]!;
+    const card = pdf.closest("article")!;
+    expect(card.className).toMatch(/\bmin-w-0\b/);
+    expect(card.parentElement!.className).toMatch(/grid-cols-\[minmax\(0,1fr\)\]/);
+    const actions = pdf.closest("div.mt-auto")!;
+    expect(actions.className).toMatch(/\bflex-wrap\b/);
+  });
+
   it("generates the ticked frameworks for the chosen period", async () => {
     setup();
     m.generateReportPacks.mockResolvedValue([{ ...pack, id: "pk-2" }]);

@@ -267,7 +267,9 @@ export function resultGroups(res: SearchResults): PaletteGroup[] {
         return {
           key: `incident:${i.id}`,
           group: "incidents",
-          title: `${i.id.slice(0, 8)} · ${i.user || "unknown actor"}`,
+          // INC-0006, as every other page names it; ids share their first
+          // characters (UUIDv7), so a prefix told incidents apart badly.
+          title: `${i.number ? `INC-${String(i.number).padStart(4, "0")}` : i.id.slice(0, 8)} · ${i.user || "unknown actor"}`,
           sub: `${i.summary} · ${cap(i.status)}`,
           badge: {
             label: `${bandLabel(band)} ${i.risk_score}`,

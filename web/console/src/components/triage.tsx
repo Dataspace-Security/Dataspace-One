@@ -31,7 +31,9 @@ export function TriagePanel({
   incident: Incident;
   session: SessionInfo;
   canTriage: boolean;
-  onChanged: () => void;
+  /** message: what happened, for a page that reports it (Reopen says so,
+   *  replacing a stale "resolved as" line). */
+  onChanged: (message?: string) => void;
   /** "detail": the incident page's foot -- the owner line, then one row of
    *  note input, "Add note" and `noteExtra` (the mockup's note bar). */
   variant?: "panel" | "detail";
@@ -51,12 +53,12 @@ export function TriagePanel({
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState("");
 
-  const act = async (fn: () => Promise<unknown>) => {
+  const act = async (fn: () => Promise<unknown>, message?: string) => {
     setBusy(true);
     setError(undefined);
     try {
       await fn();
-      onChanged();
+      onChanged(message);
       notes.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
@@ -74,7 +76,7 @@ export function TriagePanel({
     (u) => u.id !== incident.assigned_to,
   );
   const reopen = () =>
-    act(() => api.setIncidentStatus(incident.id, "investigating"));
+    act(() => api.setIncidentStatus(incident.id, "investigating"), "Reopened.");
 
   const addNote = (event: React.FormEvent) => {
     event.preventDefault();

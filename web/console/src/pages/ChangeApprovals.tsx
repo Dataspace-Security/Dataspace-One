@@ -666,10 +666,23 @@ function PendingCard({
 /** The last-week simulation for a publish: its result, or why there is none. */
 type ImpactRead = { result?: SimulationResult; refused?: boolean };
 
+/** One parameter as words: a list joined, a nested object as key: value. */
+function diffValue(v: unknown): string {
+  if (Array.isArray(v)) return v.map(diffValue).join(", ");
+  if (v && typeof v === "object")
+    return Object.entries(v as Record<string, unknown>)
+      .filter(([, x]) => x !== undefined && x !== null)
+      .map(([k, x]) => `${humanize(k)}: ${diffValue(x)}`)
+      .join(" · ");
+  return String(v);
+}
+
 /** The diff of what would change. */
 function DiffBox({ a }: { a: ChangeApproval }) {
   const p = (a.params ?? {}) as Record<string, unknown>;
   const lines: Array<{ sign?: "+" | "−"; field: string; value: string }> = [];
+  // A replayed change is one change, its summary; the rest is a note.
+  const replay = "route" in p && "summary" in p;
   if (a.action === "bundle.publish" && "draft" in p) {
     const speed = String(p.speed ?? "standard");
     const n = Number(p.policies ?? 0);
@@ -680,9 +693,19 @@ function DiffBox({ a }: { a: ChangeApproval }) {
     // The request carries the scope, speed, note and policy count -- no
     // action -- so nothing else is claimed here.
     if (typeof p.note === "string" && p.note.trim()) lines.push({ field: "Note", value: p.note });
+  } else if (replay) {
+    // A replayed change (role grant, integration): its server-written
+    // summary is the change. The body is sealed until it applies, so it is
+    // never shown, and the route and path values are internal.
+    lines.push({ field: "Change", value: String(p.summary) });
+    if (typeof p.sealed === "string" && p.sealed)
+      lines.push({
+        field: "Details",
+        value: "Sealed until it applies. On approval it runs as the approver, with every check repeated.",
+      });
   } else {
     for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== null) {
-      lines.push({ field: humanize(k), value: String(v) });
+      lines.push({ field: humanize(k), value: diffValue(v) });
     }
   }
 
@@ -695,9 +718,11 @@ function DiffBox({ a }: { a: ChangeApproval }) {
         <b className="font-semibold text-foreground">
           {ACTION_LABEL[a.action] ?? a.action}
         </b>
-        <span className="whitespace-nowrap tabular-nums">
-          {lines.length} change{lines.length === 1 ? "" : "s"}
-        </span>
+        {replay ? null : (
+          <span className="whitespace-nowrap tabular-nums">
+            {lines.length} {lines.length === 1 ? "detail" : "details"}
+          </span>
+        )}
       </div>
       {lines.length === 0 ? (
         <p className="px-3 py-2 font-sans text-[13px] text-muted-foreground">No detail.</p>

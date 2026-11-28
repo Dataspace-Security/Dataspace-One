@@ -38,6 +38,7 @@ import {
   bandLabel,
   bandOf,
   channelLabel,
+  dayLabel,
   describeDestination,
   describeMatches,
   formatBytes,
@@ -563,7 +564,7 @@ function Detail({
               incident={incident}
               session={session}
               canTriage={canTriage}
-              onChanged={() => changed()}
+              onChanged={changed}
               variant="detail"
               showNotes={false}
               noteExtra={
@@ -1114,7 +1115,9 @@ function RawEvents({ incidentId }: { incidentId: string }) {
           {rows.map((e) => (
             <tr key={e.id}>
               <td className={cn(td, "whitespace-nowrap text-muted-foreground")} title={absoluteTime(e.occurred_at)}>
-                {new Date(e.occurred_at).toLocaleString(undefined, { hour12: false })}
+                {/* The console's own day and clock ("Wed 25 Nov 16:02"), as
+                    the Story uses, not the browser locale's. */}
+                {dayLabel(e.occurred_at, { time: true })}
               </td>
               <td className={td}>{e.operation}</td>
               <td className={cn(td, "max-w-[260px] [overflow-wrap:anywhere]")} title={e.object_path}>

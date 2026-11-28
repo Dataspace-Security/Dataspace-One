@@ -150,7 +150,7 @@ export function runTargetLabel(run: {
 }
 
 /** The rollout rings' names, by index (as on Devices and Rollout). */
-const RING_WORDS = ["internal", "canary", "early", "broad", "general"];
+const RING_WORDS = ["pilot", "canary", "early", "broad", "general"];
 function capitalise(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
@@ -578,6 +578,13 @@ export function Scripts({
     const mode = script ? modesFor(script.kind)[0] : undefined;
     if (script && mode && canRun && !blocked)
       openRun(script, mode, linkDevice ? [linkDevice] : []);
+    else if ((!linkRun || named) && (blocked || !canRun))
+      // The hand-off (Device 360's Run script, a ?run= link) cannot open
+      // the run form; say why instead of dropping it silently.
+      setNotice({
+        tone: "info",
+        text: `The run form did not open: ${blocked ?? "Running scripts needs the script.run permission."}`,
+      });
     const p = new URLSearchParams(params);
     p.delete("run");
     p.delete("device");

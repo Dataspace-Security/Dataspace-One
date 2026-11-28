@@ -947,7 +947,15 @@ export interface BundleSummary {
 
 /** What kind of thing a publish changes. */
 export type BundleChangeKind =
-  "policy" | "detector" | "fingerprint" | "dataset" | "label";
+  | "policy"
+  | "detector"
+  | "fingerprint"
+  | "dataset"
+  | "label"
+  | "destination_group"
+  /** A built-in detector switched off: "added" when it goes off, "removed"
+   *  when it comes back on (bundle/manifest.go KindDetectorOff). */
+  | "detector_off";
 
 /**
  * One difference between two bundles (or between the live bundle and what a
@@ -4712,6 +4720,8 @@ export interface SearchResults {
   users: { id: string; email: string; display_name: string; role: string }[];
   incidents: {
     id: string;
+    /** The record number, shown as INC-0006; absent when it has none. */
+    number?: number;
     summary: string;
     risk_score: number;
     status: string;

@@ -216,7 +216,7 @@ export function ReportPacks({
       <div className="flex flex-col gap-5">
         {header}
         <StatBand cells={statCells([], [], undefined)} loading />
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
           {Array.from({ length: 4 }).map((_, i) => (
             <BlockSkeleton key={i} rows={4} className="min-h-[220px]" />
           ))}
@@ -521,7 +521,9 @@ function Generate({
       ) : null}
       <fieldset className="m-0 min-w-0 border-0 p-0">
         <legend className="sr-only">Frameworks</legend>
-        <div className="grid gap-4 md:grid-cols-2">
+        {/* minmax(0,1fr): a card may not widen its column past a phone's
+            viewport (it did at 390, with the ring and buttons clipped). */}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
           {frameworks.map((f, i) => (
             <FrameworkCard
               key={f.id}
@@ -699,7 +701,7 @@ function FrameworkCard({
     <article
       className={cn(
         CARD,
-        "flex flex-col gap-4 p-5 transition-shadow",
+        "flex min-w-0 flex-col gap-4 p-5 transition-shadow",
         chosen &&
           "border-primary bg-[color-mix(in_srgb,var(--primary)_5%,var(--card))] shadow-[0_0_0_1px_var(--primary),0_0_0_5px_color-mix(in_srgb,var(--primary)_12%,transparent)]",
       )}
@@ -799,7 +801,7 @@ function FrameworkCard({
           </dd>
         </div>
       </dl>
-      <div className="mt-auto flex items-center gap-2">
+      <div className="mt-auto flex flex-wrap items-center gap-2">
         <InfoTooltip text={`Builds this framework's PDF for ${period} from live data now; it is added to Pack history and nothing is sent.`}>
           <Button
             size="sm"

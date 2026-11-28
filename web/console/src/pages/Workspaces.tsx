@@ -16,6 +16,7 @@ import { motion } from "motion/react";
 import { api, type WorkspaceRow } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { relativeTime } from "../lib/format";
+import { TENANT_RENAMED_EVENT } from "../lib/workspace";
 import { p9Api, type CreateWorkspaceStarted } from "../lib/api-p9";
 import { ApiError } from "../lib/api";
 import { Input } from "@/components/ui/input";
@@ -239,7 +240,7 @@ export function Workspaces({
         </motion.div>
       )}
 
-      {current ? <ProfileCard current={current} /> : null}
+      {current ? <ProfileCard current={current} onSaved={list.reload} /> : null}
 
       <motion.section
         id="create"
@@ -513,7 +514,7 @@ export function workspaceRegion(code: string): string {
  * The current workspace's profile (GC12): its name and test-data label,
  * which an owner may change; the address and region are fixed.
  */
-function ProfileCard({ current }: { current: WorkspaceRow }) {
+function ProfileCard({ current, onSaved }: { current: WorkspaceRow; onSaved: () => void }) {
   const profile = useAsync(() => p9Api.workspaceProfile(), [current.id]);
   const isOwner = current.role === "owner";
   const [name, setName] = useState<string | undefined>();
@@ -530,6 +531,11 @@ function ProfileCard({ current }: { current: WorkspaceRow }) {
       setMsg({ tone: "success", text: "Saved. The change is in the audit log." });
       setName(undefined);
       profile.reload();
+      // The workspace card above and the sidebar chip show the new name now,
+      // not after a reload.
+      onSaved();
+      if (input.name)
+        window.dispatchEvent(new CustomEvent(TENANT_RENAMED_EVENT, { detail: input.name.trim() }));
     } catch (err) {
       setMsg({ tone: "error", text: err instanceof Error ? err.message : "Could not save" });
     } finally {
