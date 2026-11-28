@@ -192,6 +192,20 @@ is fine because order is the sorted filename, not the number. An applied migrati
 content is fixed: a correction is a new file (`0021`'s header is the precedent). Ones that
 need care on a populated database:
 
+- **Lock waits.** Every migration waits at most 5 s for any one table lock
+  (`lock_timeout`, set per transaction, and per session around a `-- dssone:no-transaction`
+  file). A migration refused for a lock (SQLSTATE `55P03`) is rolled back and retried up
+  to 6 times with a growing pause (2 s, 4 s, ...), then `-migrate` fails with the lock
+  error and records nothing; run it again when the long query has finished. This keeps a
+  live deploy's DDL from queuing every events or audit query behind one long reader. It
+  bounds the wait for a lock, not how long a granted lock is held: `0227` validates the
+  `0152`/`0210` checks by scanning `events` and `audit_log` under `SHARE UPDATE EXCLUSIVE`,
+  which lets reads and writes go on; the one thing it can hold up is partition
+  maintenance's `CREATE TABLE ... PARTITION OF events`, which gives up after its own 5 s
+  (`events_create_month_partition`) and leaves the month for the next hourly pass, so
+  ingest never queues behind it for longer than that. `0228` builds its index
+  `CONCURRENTLY` and is safe to re-run.
+
 - **`0018_composite_set_null.sql`** re-creates every composite `on delete set null` foreign
   key, revalidating the one on `events` under `ACCESS EXCLUSIVE`. On a large event table
   this is the long step; it is why migrations are a job the operator runs and times, not
