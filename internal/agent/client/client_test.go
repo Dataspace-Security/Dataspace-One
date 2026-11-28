@@ -116,3 +116,15 @@ func TestUploadStillMapsForbiddenToUnauthorized(t *testing.T) {
 		t.Errorf("Upload error = %v, want ErrUnauthorized", err)
 	}
 }
+
+// M10: a 400 is told apart from other refusals, so a caller can change the
+// request rather than retry it as it is.
+func TestIsBadRequestTellsA400Apart(t *testing.T) {
+	for code, want := range map[int]bool{http.StatusBadRequest: true, http.StatusInternalServerError: false, http.StatusNotFound: false} {
+		c := testClient(t, func(w http.ResponseWriter, r *http.Request) { http.Error(w, "unknown change kind", code) })
+		err := c.PostFIM(context.Background(), protocol.FIMReport{})
+		if err == nil || IsBadRequest(err) != want {
+			t.Errorf("%d: err %v, IsBadRequest %v, want %v", code, err, IsBadRequest(err), want)
+		}
+	}
+}
