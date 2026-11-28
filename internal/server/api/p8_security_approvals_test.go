@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/api"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tamper"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 // gaps-p8: GC5 (agent security detail) and GC6 (approval policy breadth).
@@ -478,5 +480,56 @@ func TestPublishBeyondPilotStartsOnPilotAndWideningWaits(t *testing.T) {
 	}
 	if ring != store.RingCanary || !auto {
 		t.Fatalf("after approval ring=%d auto=%v, want canary and walking on its own", ring, auto)
+	}
+}
+
+// gaps security L3: a ticketing destination's options -- real names on
+// tickets above all -- are an integration change, and wait for a second
+// person when the workspace asks, like saving the destination does.
+func TestTicketingOptionsAreUnderTheIntegrationChangeGate(t *testing.T) {
+	var verifier stubVerifier
+	f := newFixtureWithOptions(t, func(o *api.Options) { verifier = o.Auth.(stubVerifier) })
+	for _, tok := range []string{"token-a-owner", "token-a-owner2"} {
+		u, err := f.env.DB.CreateUser(t.Context(), store.User{TenantID: f.tenantA.ID, Email: tok + "@alpha.example", Role: "owner"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		verifier[tok] = tenancy.Principal{UserID: u.ID, TenantID: f.tenantA.ID, Email: u.Email, Role: "owner"}
+	}
+	if _, err := f.env.DB.PutTicketingDestination(t.Context(), store.TicketingDestination{
+		TenantID: f.tenantA.ID, Name: "hook", URL: "https://tickets.example/hook", Enabled: true,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	setChangeMode(t, f, store.ChangeActionIntegrationChange, store.ChangeModeTwoPerson)
+	realNames := func() bool {
+		for _, d := range decode(t, f.do(t, http.MethodGet, "/api/v1/ticketing", "token-a").Body)["destinations"].([]any) {
+			if m := d.(map[string]any); m["name"] == "hook" {
+				return m["include_real_name"] == true
+			}
+		}
+		t.Fatal("destination missing")
+		return false
+	}
+
+	rec := f.sendJSON(t, http.MethodPut, "/api/v1/ticketing/hook/options", "token-a-owner", map[string]any{"include_real_name": true})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("real names on with the gate = %d %s, want 202", rec.Code, rec.Body)
+	}
+	if realNames() {
+		t.Fatal("real names went on before anyone approved it")
+	}
+	approve(t, f, approvalID(t, rec, rec.Body.Bytes()), "token-a-owner2")
+	if !realNames() {
+		t.Fatal("real names are still off after a second owner approved")
+	}
+
+	// Taking real names off sends less, so it is never held.
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/ticketing/hook/options", "token-a",
+		map[string]any{"include_real_name": false}); rec.Code != http.StatusOK {
+		t.Fatalf("real names off = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if realNames() {
+		t.Fatal("real names still on")
 	}
 }
