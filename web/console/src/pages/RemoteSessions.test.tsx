@@ -335,6 +335,7 @@ describe("Remote sessions rows", () => {
         { seq: 7, occurred_at: "2026-11-28T10:41:08Z", actor: "tech@example.com", action: "remote.session.request", target_type: "remote_session", target_id: "rs-0", row_hash: "h" },
         { seq: 8, occurred_at: "2026-11-28T10:42:15Z", action: "remote.session.consent", target_type: "remote_session", target_id: "rs-0", detail: { outcome: "accepted", local_user: "asha" }, row_hash: "h" },
       ],
+      nextBefore: undefined,
     });
     renderAs("owner");
     await screen.findByText("host-0");
