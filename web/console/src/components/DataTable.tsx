@@ -122,6 +122,10 @@ export interface DataTableProps<T extends object> {
   facets?: DataTableFacet[];
   /** "Reset" clears every facet and the search (the caller wires it). */
   onReset?: () => void;
+  /** A filter outside the facets and search (a date range chip in
+   *  toolbarEnd) is applied, so Reset is live. Optional; absent, only the
+   *  facets and search count. */
+  resetActive?: boolean;
   /** Extra controls at the toolbar's right, before View (a date-range
    *  chip). Absent, the toolbar is exactly as before. */
   toolbarEnd?: React.ReactNode;
@@ -192,6 +196,7 @@ export function DataTable<T extends object>({
   search,
   facets = [],
   onReset,
+  resetActive,
   toolbarEnd,
   viewMenu = true,
   selectable = false,
@@ -358,6 +363,7 @@ export function DataTable<T extends object>({
 
   const m = totalRows ?? data.length;
   const anyFilterApplied =
+    Boolean(resetActive) ||
     facets.some((f) => (f.appliedValues?.length ?? 0) > 0) ||
     (search?.value?.length ?? 0) > 0;
 

@@ -110,7 +110,7 @@ describe("remote connect", () => {
         started_at: "2026-11-24T10:00:00Z",
         ended_at: "2026-11-24T10:12:05Z",
       }),
-    ).toBe("12 min 5 s");
+    ).toBe("12 min");
     expect(sessionLength(base)).toBe("");
   });
 

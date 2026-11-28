@@ -646,6 +646,19 @@ func (s *Server) handlePutChangeSettings(w http.ResponseWriter, r *http.Request)
 		s.fail(w, r, err)
 		return
 	}
+	// gaps-p8 (GC6): "always on" security approvals cannot be switched off
+	// action by action; unlocking them is the owner's, on the policy.
+	if body.Mode == store.ChangeModeDirect && store.SecurityLockedAction(body.Action) {
+		locked, err := s.securityLocked(r.Context(), p.TenantID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if locked {
+			writeError(w, r, http.StatusConflict, "security approvals are locked on for this workspace; an owner can unlock them under Rules first")
+			return
+		}
+	}
 	// Putting a gate up is any administrator's call. Taking it down is not: an
 	// administrator whose retention or kill-switch change was waiting could
 	// switch the gate to direct, apply the change alone, and switch it back,
@@ -706,6 +719,11 @@ func gatedPermission(action string) (rbac.Permission, bool) {
 		// leave a workspace with a single owner unable to approve anything. An
 		// administrator holds approval.configure, and that is the level the
 		// second person has to be at.
+		return rbac.ApprovalConfigure, true
+	case store.ChangeActionRoleGrantAdmin, store.ChangeActionIntegrationChange:
+		// gaps-p8 (GC6): an administrator's change, approved by another
+		// administrator; the replayed handler checks the rest (only an
+		// owner can make an owner).
 		return rbac.ApprovalConfigure, true
 	case store.ChangeActionBreakGlassActivate:
 		// The one who asks for the elevation is the analyst (breakglass.request);

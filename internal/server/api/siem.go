@@ -70,6 +70,10 @@ func (s *Server) handlePutSIEMDestination(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	// gaps-p8 (GC6): an integration change may need a second person.
+	if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "siem.put", nil, nil, "save a SIEM destination") {
+		return
+	}
 
 	var req siemRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
@@ -137,6 +141,10 @@ func (s *Server) handleDeleteSIEMDestination(w http.ResponseWriter, r *http.Requ
 	}
 
 	name := r.PathValue("name")
+	if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "siem.delete",
+		map[string]string{"name": name}, []byte{}, "remove SIEM destination "+name) {
+		return
+	}
 	if err := s.db.DeleteSIEMDestination(r.Context(), p.TenantID, name); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "not found")

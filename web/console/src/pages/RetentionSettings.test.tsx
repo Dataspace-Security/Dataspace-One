@@ -164,11 +164,14 @@ describe("retention settings", () => {
     expect(kinds.getByText("Audit log")).toBeTruthy();
     // What used to be the Default / Plan cap / Applies columns.
     expect(kinds.getByText(/Default 90 days · Plan cap No cap/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Audit log" }).getAttribute("href")).toBe("/audit");
+    // gaps-p8: the header's Deletion log (its sheet links to the audit log).
+    expect(screen.getByRole("button", { name: "Deletion log" })).toBeTruthy();
     expect(screen.getByText("Not adjustable")).toBeTruthy();
-    expect(screen.getByText(/Deletion runs every six hours/)).toBeTruthy();
+    expect(screen.getByText(/runs every 6 hours and at each server start/)).toBeTruthy();
     expect(screen.getByText(/by owner@alpha\.example/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "audit log" }).getAttribute("href")).toBe("/audit");
+    expect(screen.getByRole("link", { name: "audit log" }).getAttribute("href")).toBe(
+      "/audit?action=retention.swept",
+    );
     // The band: what applies, and the hold.
     const band = screen.getByRole("group", { name: "Page summary" });
     expect(within(band).getByText("180 d")).toBeTruthy();

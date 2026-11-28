@@ -55,6 +55,10 @@ var tenantScopedTables = []string{
 	// behind an invoice, tenant-scoped with forced RLS exactly like invoices;
 	// the dunning_state columns ride on tenants, which is already here.
 	"invoice_lines",
+	// gaps-p8 (0210): the record of audit chain checks.
+	"audit_verifications",
+	// gaps-p8 (0211): technician notes on a remote session.
+	"remote_session_notes",
 	// Superadmin plane (0073-0074). platform_audit (0073) and
 	// feature_kill_switches (0074) are deployment-wide: they have no tenant_id
 	// and no RLS, so they are deliberately absent here, like deployment_key,
@@ -139,6 +143,15 @@ var tenantScopedTables = []string{
 	// gaps-p7 fleet: device facts, the software catalogue policy and FIM
 	// watched paths (0200-0202).
 	"device_facts", "software_policy", "fim_watch_paths",
+	// gaps-p8 (GB9, GC3): compliance control owners and outside evidence
+	// (0212); report-pack links and settings (0213).
+	"compliance_control_owners", "compliance_evidence", "report_pack_links", "report_pack_settings",
+	// gaps-p8 (GC10): the deletion log, the data-request log (0214) and
+	// employee notice versions (0215).
+	"retention_runs", "dsar_requests", "notice_versions",
+	// gaps-p8 (GC5, GC6): the agent security policy (0216) and the
+	// change-approval policy (0217).
+	"agent_security_policy", "change_approval_policy",
 }
 
 func pgCode(err error) string {

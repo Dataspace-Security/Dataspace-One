@@ -22,6 +22,8 @@ import {
   Repeat,
   ShieldAlert,
   UserSearch,
+  Users,
+  Video,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -48,6 +50,8 @@ import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { capNote, DataSubjectRequests } from "./Compliance";
 import { EmployeeNoticeCard } from "./EmployeeNotice";
 import { LegalHoldNotice } from "../components/LegalHold";
+import { DeletionLogButton, DsarRequestLog, dayTime } from "../components/RetentionExtras";
+import { retentionExtrasApi, type RetentionExtras } from "../lib/api-p8";
 
 type Field = keyof RetentionWindows;
 
@@ -72,6 +76,7 @@ const KIND_TILE: Record<string, { icon: LucideIcon; tone: TileTone }> = {
   report_packs: { icon: FileText, tone: "violet" },
   compliance_snapshots: { icon: CalendarCheck, tone: "emerald" },
   audit: { icon: History, tone: "indigo" },
+  recordings: { icon: Video, tone: "violet" },
 };
 const GENERIC_TILE: { icon: LucideIcon; tone: TileTone } = {
   icon: Database,
@@ -112,6 +117,11 @@ export function RetentionSettings({
   // The legal hold is the owner's alone: the server refuses an admin.
   const isOwner = session.role === "owner";
   const hold = useAsync(() => api.legalHold(), [], { onUnauthenticated });
+  // gaps-p8 (GC10): the sweep's schedule, recordings, the 90-day request
+  // count and the notice version. The page stands without it.
+  const extras = useAsync(() => retentionExtrasApi.extras(), [hold.data], {
+    onUnauthenticated,
+  });
   const gate = useAsync(
     () => (canEdit ? api.changeSettings() : Promise.resolve(undefined)),
     [canEdit],
@@ -226,18 +236,9 @@ export function RetentionSettings({
         <PageHeader
           title={TITLE}
           description={DESCRIPTION}
-          actions={
-            <InfoTooltip text="Opens the audit log, where each retention pass that deletes anything is recorded.">
-              <Button asChild intent="export" size="sm">
-                <Link to="/audit">
-                  <History aria-hidden="true" />
-                  Audit log
-                </Link>
-              </Button>
-            </InfoTooltip>
-          }
+          actions={canEdit || session.role === "auditor" ? <DeletionLogButton /> : undefined}
         />
-        <StatBand cells={statCells(classes, hold.data)} />
+        <StatBand cells={statCells(classes, hold.data, extras.data)} />
       </motion.div>
 
       <LegalHoldNotice hold={hold.data} />
@@ -255,9 +256,9 @@ export function RetentionSettings({
             Retention by kind of data
           </h2>
           <p className="text-[13px] text-foreground-secondary">
-            {configured} Deletion runs every six hours, in batches, and each
-            pass that deletes anything is written to the{" "}
-            <Link to="/audit" className={LINK}>
+            {configured} {sweepSentence(extras.data)} Each pass that
+            deletes anything is written to the{" "}
+            <Link to="/audit?action=retention.swept" className={LINK}>
               audit log
             </Link>
             .
@@ -405,6 +406,35 @@ export function RetentionSettings({
                   </div>
                 </li>
               ))}
+              {extras.data && !classes.some((c) => c.key === "recordings") ? (
+                <li
+                  key="recordings"
+                  data-testid="retention-recordings"
+                  className={`${ROW_GRID} grid items-center border-t border-border py-3.5`}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <KindTile kind="recordings" />
+                    <div className="min-w-0">
+                      <b className="block font-semibold text-foreground">Remote session recordings</b>
+                      <span className="block text-[12px] text-foreground-secondary">
+                        Only sessions where recording was on
+                      </span>
+                    </div>
+                  </div>
+                  <div>
+                    <InfoTooltip text="Remote session recording is not available yet, so no recording is ever stored and there is nothing to delete.">
+                      <span className={`${KEEP} justify-between border-transparent bg-muted text-foreground-secondary`}>
+                        Not recorded
+                        <Lock aria-hidden="true" className="size-4 shrink-0" />
+                      </span>
+                    </InfoTooltip>
+                  </div>
+                  <div className="text-[13px] leading-[1.45] text-foreground-secondary md:col-span-2 lg:col-span-1">
+                    Session recording isn&rsquo;t available, so no recording is kept.
+                    The activity log of every session is kept with the audit log.
+                  </div>
+                </li>
+              ) : null}
             </ul>
 
             <div className="flex flex-wrap items-center gap-2.5 border-t border-border bg-head px-4 py-3 text-[13px] text-foreground-secondary md:px-5">
@@ -480,9 +510,12 @@ export function RetentionSettings({
         {/* retention.html's "Requests about a person's data": the same
             search, export and erasure as Compliance › Data subject
             requests (admin-only on the server). */}
-        <div id="data-requests" className="min-w-0 [&>section]:h-full">
+        <div id="data-requests" className="flex min-w-0 flex-col gap-4">
           {canEdit ? (
-            <DataSubjectRequests layout="card" />
+            <>
+              <DataSubjectRequests layout="card" />
+              <DsarRequestLog />
+            </>
           ) : (
             <section
               aria-labelledby="dsar-readonly-title"
@@ -588,12 +621,14 @@ function placeholderCells(): StatCell[] {
 }
 
 /** The band (mockup: events kept, legal hold, data requests, next run).
- *  Only real numbers: the event and evidence windows the sweep applies
- *  (after the plan cap), the hold, and how often the sweep runs. The
- *  mockup's data-request count and next-run time have no source. */
+ *  Only real numbers: the event window the sweep applies (after the plan
+ *  cap), the hold, the data requests run in 90 days and when the sweep
+ *  next runs (gaps-p8). Without the extras the last two fall back to the
+ *  evidence window and the sweep's interval, as before. */
 function statCells(
   classes: RetentionClass[],
-  hold: { held_at: string } | null | undefined,
+  hold: { held_at: string; scope?: string } | null | undefined,
+  extras?: RetentionExtras,
 ): StatCell[] {
   const kept = (field: Field) => {
     const c = classes.find((k) => k.field === field);
@@ -610,36 +645,82 @@ function statCells(
       icon: <Database aria-hidden="true" />,
       tileTone: "sky",
       valueLabel: events,
-      label: "policy events kept",
+      label: "events kept",
       hint,
     });
   cells.push({
     key: "legal-hold",
     icon: <Gavel aria-hidden="true" />,
     tileTone: hold ? "orange" : "indigo",
-    valueLabel: hold === undefined ? "—" : hold ? "On" : "Off",
+    valueLabel: hold === undefined ? "—" : hold ? (hold.scope === "scoped" ? "Scoped" : "On") : "Off",
     label: "legal hold",
-    hint: "Whether a legal hold is on for this workspace; only an owner can place or release one.",
+    hint: "Whether a legal hold is on for this workspace, and whether it covers everyone or only named people and devices; only an owner can place or release one.",
   });
-  const evidence = kept("evidence_days");
-  if (evidence !== undefined)
+  if (extras) {
     cells.push({
-      key: "evidence",
-      icon: <FileSearch aria-hidden="true" />,
-      tileTone: "orange",
-      valueLabel: evidence,
-      label: "match evidence kept",
-      hint,
+      key: "requests",
+      icon: <Users aria-hidden="true" />,
+      tileTone: "violet",
+      value: extras.data_requests_90d,
+      label: "data requests · 90 days",
+      hint: "Exports and erasures of one person's data run from this page or Compliance in the last 90 days.",
     });
-  cells.push({
-    key: "sweep",
-    icon: <Clock aria-hidden="true" />,
-    tileTone: "emerald",
-    valueLabel: "6 h",
-    label: "between deletion runs",
-    hint: "The retention sweep runs every six hours and deletes in batches.",
-  });
+  } else {
+    const evidence = kept("evidence_days");
+    if (evidence !== undefined)
+      cells.push({
+        key: "evidence",
+        icon: <FileSearch aria-hidden="true" />,
+        tileTone: "orange",
+        valueLabel: evidence,
+        label: "match evidence kept",
+        hint,
+      });
+  }
+  const next = extras?.sweep.next_run_at;
+  cells.push(
+    next
+      ? {
+          key: "sweep",
+          icon: <Clock aria-hidden="true" />,
+          tileTone: "emerald",
+          valueLabel: new Date(next).toLocaleTimeString(undefined, {
+            hour: "2-digit",
+            minute: "2-digit",
+            hourCycle: "h23",
+          }),
+          label: `next deletion run · ${dayWord(next)}`,
+          hint: `The retention sweep runs every ${extras!.sweep.interval_hours} hours and once each time the server starts; this is the last pass plus ${extras!.sweep.interval_hours} hours.`,
+        }
+      : {
+          key: "sweep",
+          icon: <Clock aria-hidden="true" />,
+          tileTone: "emerald",
+          valueLabel: `${extras?.sweep.interval_hours ?? 6} h`,
+          label: "between deletion runs",
+          hint: "The retention sweep runs every six hours and deletes in batches.",
+        },
+  );
   return cells;
+}
+
+/** "today", "tonight" (after 18:00 today) or "tomorrow", else the date. */
+export function dayWord(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+  if (sameDay(d, now)) return d.getHours() >= 18 ? "tonight" : "today";
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  if (sameDay(d, tomorrow)) return "tomorrow";
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+/** The table's sub-line about when deletion happens, from the real schedule. */
+export function sweepSentence(extras?: RetentionExtras): string {
+  const h = extras?.sweep.interval_hours ?? 6;
+  const base = `Anything older than its period is deleted by the sweep, which runs every ${h} hours and at each server start`;
+  if (extras?.sweep.next_run_at) return `${base}; the next run is due ${dayTime(extras.sweep.next_run_at)}.`;
+  return `${base}.`;
 }
 
 /** What is wrong with a typed number of days, or undefined when the server

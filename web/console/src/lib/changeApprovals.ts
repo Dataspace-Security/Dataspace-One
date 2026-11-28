@@ -17,6 +17,9 @@ export const CHANGE_ACTIONS: readonly ChangeAction[] = [
   "bundle.publish",
   "agent.secrets.rotate",
   "patch.expedite",
+  // gaps-p8 (GC6)
+  "role.grant_admin",
+  "integration.change",
 ];
 
 export const ACTION_LABEL: Record<ChangeAction, string> = {
@@ -27,6 +30,8 @@ export const ACTION_LABEL: Record<ChangeAction, string> = {
   "agent.secrets.rotate": "Rotate all agent secrets",
   "patch.expedite": "Expedite a known-exploited patch",
   "breakglass.activate": "Break-glass elevation",
+  "role.grant_admin": "Make someone an Owner or Admin",
+  "integration.change": "Change an integration",
 };
 
 /** Actions that are always two-person, so have no mode to set and are not
@@ -54,6 +59,17 @@ export function paramsLine(a: ChangeApproval): string {
   if (!p || typeof p !== "object") return "";
   // A rotation has no parameters: the action says it all.
   if (Object.keys(p).length === 0) return "";
+  // gaps-p8: a replayed change (role grant, integration) carries its own
+  // summary; a widen request names the rollout; a scoped rotation its scope.
+  if ("route" in p && "summary" in p) return String(p.summary);
+  if ("rollout_id" in p)
+    return `widen policy bundle v${String(p.bundle_version)} past the pilot ring`;
+  if ("scope" in p) {
+    if (p.scope === "schedule")
+      return `turn on automatic rotation${p.every_days ? ` every ${p.every_days} days` : ""}`;
+    if (p.scope === "codes") return "uninstall codes only";
+    if (p.scope === "certificates") return "device certificates only";
+  }
   if ("session_id" in p && "hostname" in p)
     return `connect to ${String(p.hostname)} with nobody there to ask`;
   if ("restore_from" in p)

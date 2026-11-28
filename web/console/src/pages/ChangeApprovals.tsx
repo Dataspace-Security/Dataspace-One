@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Check,
@@ -45,6 +45,14 @@ import { ErrorState } from "../components/ErrorState";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { Notice } from "../components/ui";
 import { cn } from "@/lib/utils";
+import { Lock } from "lucide-react";
+import { Segmented } from "../components/ui";
+import {
+  approverChannels,
+  changePolicyApi,
+  expiryLabel,
+  type ChangePolicyRead,
+} from "../lib/api-p8";
 
 /**
  * Two-person change approval: a tenant can require a second, different
@@ -59,8 +67,9 @@ import { cn } from "@/lib/utils";
  * first place -- with the server's own warning that two-person approval on
  * the panic button delays the panic button.
  *
- * The expiry is the server's 24 hours: a pending request the nobody acts
- * on lapses after a day, and the queue shows each one's own deadline.
+ * The expiry is the workspace's own window (24 h unless it chose 72 h or
+ * 7 d, gaps-p8 GC6): a pending request nobody acts on lapses then, and the
+ * queue shows each one's own deadline.
  */
 export function ChangeApprovals({
   session,
@@ -82,6 +91,11 @@ export function ChangeApprovals({
     refreshMs: 10_000,
     onUnauthenticated,
   });
+  // gaps-p8 (GC6): the workspace's approval rules.
+  const policy = useAsync(() => changePolicyApi.get().catch(() => undefined), [], {
+    onUnauthenticated,
+  });
+  const expiry = expiryLabel(policy.data?.policy.expiry_hours ?? 24);
 
   const pendingRows = (all.data ?? []).filter((a) => a.status === "pending");
   // History: every decision, and the requests the server expired unanswered.
@@ -126,7 +140,7 @@ export function ChangeApprovals({
       valueLabel: oldestWaiting ? waitedFor(oldestWaiting) : "—",
       label: oldestWaiting ? "oldest waiting" : "no one is waiting",
       hint: oldestWaiting
-        ? "The request at the back of the queue; every one expires on its own 24-hour clock."
+        ? `The request at the back of the queue; every one expires on its own ${expiry} clock.`
         : "Nothing is in the queue, so there is no waiting time to report.",
       countUp: false,
     },
@@ -144,7 +158,7 @@ export function ChangeApprovals({
       tileTone: "danger",
       value: rejectedExpired30,
       label: "rejected or expired in 30 days",
-      hint: "Decisions that kept a change from applying, or requests nobody decided before their 24 hours ran out.",
+      hint: `Decisions that kept a change from applying, or requests nobody decided within the workspace's ${expiry} window.`,
     },
   ];
 
@@ -303,7 +317,7 @@ export function ChangeApprovals({
                   Waiting for approval
                 </h2>
                 <span className="text-[12px] text-muted-foreground">
-                  Requests expire after 24 h
+                  Requests expire after {expiry}
                 </span>
               </div>
               {all.loading && !all.data ? (
@@ -389,8 +403,17 @@ export function ChangeApprovals({
         </div>
 
         <aside className="flex h-fit flex-col gap-4">
-          <SettingsCard session={session} onUnauthenticated={onUnauthenticated} />
-          <RulesCard />
+          <SettingsCard
+            session={session}
+            onUnauthenticated={onUnauthenticated}
+            policy={policy.data}
+            onPolicyChanged={policy.reload}
+          />
+          <RulesCard
+            session={session}
+            read={policy.data}
+            onChanged={policy.reload}
+          />
         </aside>
       </div>
     </>
@@ -729,33 +752,109 @@ function ImpactCard({ read, loading }: { read?: ImpactRead; loading: boolean }) 
 
 /* --- The rules card: how long, who is told, and what skips the queue ------ */
 
-function RulesCard() {
+function RulesCard({
+  session,
+  read,
+  onChanged,
+}: {
+  session: SessionInfo;
+  read?: ChangePolicyRead;
+  onChanged: () => void;
+}) {
+  const canConfigure = session.role === "owner" || session.role === "admin";
+  const [message, setMessage] = useState<{ tone: "success" | "error"; text: string }>();
+  const [busy, setBusy] = useState(false);
+  const save = async (change: Parameters<typeof changePolicyApi.set>[0], done: string) => {
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await changePolicyApi.set(change);
+      onChanged();
+      setMessage({ tone: "success", text: done });
+    } catch (err) {
+      setMessage({ tone: "error", text: err instanceof Error ? err.message : "Could not save the rule" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const hours = read?.policy.expiry_hours ?? 24;
   return (
     <section
       className="rounded-lg border border-border bg-card p-5 shadow-sm"
       aria-label="Rules"
     >
       <h3 className="text-[15px] leading-[1.5] font-semibold text-foreground">Rules</h3>
+      {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
       <dl className="mt-0.5 flex flex-col divide-y divide-border border-t border-border text-[13px] [&>div:last-child]:pb-0">
-        <div className="flex items-start gap-3 py-3">
+        <div className="flex flex-wrap items-start gap-3 py-3">
           <div className="min-w-0 flex-1">
             <dt className="text-[13.5px] leading-[1.5] font-semibold">Expire unanswered requests after</dt>
             <dd className="ms-0 text-[12px] leading-[1.5] text-muted-foreground">
               A request nobody decides in that time lapses and the requester can propose it
-              again.
+              again. A change applies to requests made after it.
             </dd>
           </div>
-          <dd className="ms-0 flex shrink-0 items-center gap-1.5">
-            <span className="inline-flex h-7 items-center rounded-md bg-primary px-2.5 text-[12.5px] font-semibold text-primary-foreground tabular-nums">
-              24 h
-            </span>
-            <InfoTooltip text="The server's own clock expires a pending request after 24 hours; a longer window would need a server change that does not exist yet.">
-              <button
-                type="button"
-                className="text-[12px] font-medium text-link underline-offset-2 hover:underline"
+          <dd className="ms-0 shrink-0">
+            {read ? (
+              <span className={cn(!canConfigure || busy ? "pointer-events-none opacity-60" : undefined)}>
+                <Segmented<"24" | "72" | "168">
+                  label="Expire unanswered requests after"
+                  value={String(hours) as "24" | "72" | "168"}
+                  onChange={(v) =>
+                    void save({ expiry_hours: Number(v) as 24 | 72 | 168 }, `Requests now expire after ${expiryLabel(Number(v))}.`)
+                  }
+                  options={[
+                    { value: "24", label: "24 h", hint: "A pending request lapses a day after it was made." },
+                    { value: "72", label: "72 h", hint: "A pending request lapses three days after it was made." },
+                    { value: "168", label: "7 d", hint: "A pending request lapses a week after it was made." },
+                  ]}
+                />
+              </span>
+            ) : (
+              <span className="text-[12.5px] text-muted-foreground">24 h</span>
+            )}
+          </dd>
+        </div>
+        <div className="flex flex-wrap items-start gap-3 py-3">
+          <div className="min-w-0 flex-1">
+            <dt className="text-[13.5px] leading-[1.5] font-semibold">Tell approvers by</dt>
+            <dd className="ms-0 text-[12px] leading-[1.5] text-muted-foreground">
+              {read ? approverChannels(read) : "Each approver's own notification settings."}
+              {read && read.approvers === 0 ? " Nobody else holds that role yet." : ""}
+            </dd>
+            {read && canConfigure ? (
+              <dd className="ms-0 mt-1.5">
+                <label className="inline-flex items-center gap-2 text-[12.5px] text-foreground-secondary">
+                  <span>Who</span>
+                  <select
+                    aria-label="Who is told a change is waiting"
+                    className="h-7 rounded-md border border-border bg-background px-2 text-[12.5px]"
+                    value={read.policy.notify_roles}
+                    disabled={busy}
+                    onChange={(e) =>
+                      void save(
+                        { notify_roles: e.target.value as "owners_admins" | "owners" },
+                        e.target.value === "owners"
+                          ? "Only Owners are told a change is waiting."
+                          : "Owners and Admins are told a change is waiting.",
+                      )
+                    }
+                  >
+                    <option value="owners_admins">Owners and Admins</option>
+                    <option value="owners">Owners only</option>
+                  </select>
+                </label>
+              </dd>
+            ) : null}
+          </div>
+          <dd className="ms-0 shrink-0 pt-0.5">
+            <InfoTooltip text="Where each person gets the notice, and which team channels carry it, is set in Notifications.">
+              <Link
+                to="/notifications"
+                className="text-[13px] font-medium text-link underline-offset-2 hover:underline"
               >
-                why
-              </button>
+                Change
+              </Link>
             </InfoTooltip>
           </dd>
         </div>
@@ -831,6 +930,36 @@ function HistoryCard({ a }: { a: ChangeApproval }) {
   );
 }
 
+/** gaps-p8 (GC6): the mockup's row order -- policies, security controls,
+ *  role grants, retention, integrations -- then the actions it does not
+ *  draw. "lock" is the security-approvals lock. */
+const SETTINGS_ORDER: readonly (ChangeAction | "lock")[] = [
+  "bundle.publish",
+  "lock",
+  "agent.secrets.rotate",
+  "enforcement.disable",
+  "role.grant_admin",
+  "retention.change",
+  "integration.change",
+  "billing.change",
+  "patch.expedite",
+];
+
+/** gaps-p8 (GC6): rows in the mockup's words where an action maps to one. */
+const SETTING_TITLE: Partial<Record<ChangeAction, string>> = {
+  "role.grant_admin": "Making someone Owner or Admin",
+  "retention.change": "Data retention",
+  "integration.change": "Integrations",
+};
+const SETTING_SUB: Partial<Record<ChangeAction, string>> = {
+  "role.grant_admin": "Waits for a second person; other role changes apply straight away.",
+  "integration.change": "SIEM, ticketing and playbooks wait for a second person.",
+};
+const SETTING_SUB_DIRECT: Partial<Record<ChangeAction, string>> = {
+  "role.grant_admin": "Applies directly; when on, a role change to Owner or Admin (or an invitation as one) waits.",
+  "integration.change": "SIEM, ticketing and playbooks apply directly.",
+};
+
 /**
  * The mode of every covered action, and the warning that putting the
  * panic button behind two people delays the panic button. Only
@@ -840,9 +969,14 @@ function HistoryCard({ a }: { a: ChangeApproval }) {
 function SettingsCard({
   session,
   onUnauthenticated,
+  policy,
+  onPolicyChanged,
 }: {
   session: SessionInfo;
   onUnauthenticated: () => void;
+  /** gaps-p8 (GC6): the workspace's rules (lock, publish scope). */
+  policy?: ChangePolicyRead;
+  onPolicyChanged?: () => void;
 }) {
   const isOwner = session.role === "owner";
   const canConfigure = session.role === "owner" || session.role === "admin";
@@ -853,6 +987,19 @@ function SettingsCard({
   const settings = useAsync(() => api.changeSettings(), [], {
     onUnauthenticated,
   });
+  const locked = policy?.policy.security_locked ?? false;
+  const scope = policy?.policy.publish_scope ?? "all_rings";
+  const setPolicy = async (change: Parameters<typeof changePolicyApi.set>[0], done: string) => {
+    setMessage(undefined);
+    try {
+      await changePolicyApi.set(change);
+      onPolicyChanged?.();
+      settings.reload();
+      setMessage({ tone: "success", text: done });
+    } catch (err) {
+      setMessage({ tone: "error", text: err instanceof Error ? err.message : "Could not change the rule" });
+    }
+  };
 
   const setMode = async (
     action: ChangeAction,
@@ -916,25 +1063,107 @@ function SettingsCard({
       ) : null}
       </div>
       <div className="flex flex-col divide-y divide-border border-t border-border">
-        {CHANGE_ACTIONS.map((action) => {
+        {SETTINGS_ORDER.map((action) => {
+          if (action === "lock")
+            return policy ? (
+              <Fragment key="lock">
+
+          <div className="flex items-center gap-3 px-5 py-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[13.5px] leading-[1.5] font-semibold">Security controls</div>
+              <div className="text-[12px] leading-[1.5] text-muted-foreground">
+                {locked ? (
+                  <span className="inline-flex items-start gap-1">
+                    <Lock aria-hidden="true" className="mt-[3px] size-3.5 shrink-0" />
+                    Always on: rotating agent secrets and turning enforcement off always need a second approver
+                  </span>
+                ) : (
+                  "Lock rotating agent secrets and turning enforcement off behind a second approver"
+                )}
+              </div>
+            </div>
+            <InfoTooltip
+              text={
+                locked
+                  ? "Locked on: those two switches below can't be turned off. Only an owner can unlock it."
+                  : "When on, rotating agent secrets and turning enforcement off always need a second approver and can't be switched off one by one."
+              }
+            >
+              <span className="inline-flex" tabIndex={0}>
+                <Switch
+                  checked={locked}
+                  onCheckedChange={(v) =>
+                    void setPolicy(
+                      { security_locked: v },
+                      v ? "Security approvals are locked on." : "Security approvals can be switched one by one again.",
+                    )
+                  }
+                  aria-label="Security controls: always need a second approver"
+                  disabled={!canConfigure || (locked && !isOwner)}
+                />
+              </span>
+            </InfoTooltip>
+          </div>
+                      </Fragment>
+            ) : null;
           const mode = s?.settings[action] ?? "direct";
           const warning = s?.warnings[action];
+          const lockedRow =
+            locked && (action === "agent.secrets.rotate" || action === "enforcement.disable");
+          const pilotOnly = action === "bundle.publish" && mode === "two_person" && scope === "beyond_pilot";
           return (
-            <div key={action} className="flex items-center gap-3 px-5 py-3">
+            <div key={action} className="flex flex-wrap items-center gap-3 px-5 py-3">
               <div className="min-w-0 flex-1">
-                <div className="text-[13.5px] leading-[1.5] font-semibold">{ACTION_LABEL[action]}</div>
+                <div className="text-[13.5px] leading-[1.5] font-semibold">
+                  {pilotOnly ? "Policies on broad or general rings" : (SETTING_TITLE[action] ?? ACTION_LABEL[action])}
+                </div>
                 <div className="text-[12px] leading-[1.5] text-muted-foreground">
-                  {mode === "two_person"
+                  {lockedRow ? (
+                    <span className="inline-flex items-center gap-1">
+                      <Lock aria-hidden="true" className="size-3.5" />
+                      Always on
+                    </span>
+                  ) : pilotOnly ? (
+                    "Pilot ring changes apply straight away; widening past the pilot ring waits for a second person."
+                  ) : mode === "two_person"
                     ? (warning ??
                       (action === "bundle.publish"
                         ? "Every publish and restore waits for a second person. Rolling back a rollout never does."
-                        : "Waits for a second person to decide it."))
+                        : (SETTING_SUB[action] ?? "Waits for a second person to decide it.")))
                     : action === "bundle.publish"
                       ? "Applies directly, except an emergency publish, which always waits for a second person."
-                      : "Applies directly; no approval."}
+                      : (SETTING_SUB_DIRECT[action] ?? "Applies directly; no approval.")}
                 </div>
+                {action === "bundle.publish" && mode === "two_person" && policy ? (
+                  <div className={cn("mt-1.5", !canConfigure ? "pointer-events-none opacity-60" : undefined)}>
+                    <Segmented<"all_rings" | "beyond_pilot">
+                      label="Which publishes need a second person"
+                      value={scope}
+                      onChange={(v) =>
+                        void setPolicy(
+                          { publish_scope: v },
+                          v === "beyond_pilot"
+                            ? "Publishes start on the pilot ring at once; widening past it waits for a second person."
+                            : "Every publish waits for a second person before it starts.",
+                        )
+                      }
+                      options={[
+                        { value: "all_rings", label: "Every ring", hint: "A publish waits for a second person before it reaches any device." },
+                        { value: "beyond_pilot", label: "Broad and general only", hint: "A publish starts on the pilot ring at once and stops there; widening it waits for a second person. Only an owner can choose this." },
+                      ]}
+                    />
+                  </div>
+                ) : null}
               </div>
               {(() => {
+                if (lockedRow)
+                  return (
+                    <InfoTooltip text="Can't be turned off while security approvals are locked on; an owner can unlock them above.">
+                      <span className="inline-flex" tabIndex={0}>
+                        <Switch checked aria-label={`${ACTION_LABEL[action]}: two-person approval`} disabled />
+                      </span>
+                    </InfoTooltip>
+                  );
                 const ownerOnly = canConfigure && mode === "two_person" && !isOwner;
                 const sw = (
                   <Switch

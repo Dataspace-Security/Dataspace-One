@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   Copy,
+  FileBadge,
   GitPullRequest,
   History,
   ChevronRight,
@@ -56,6 +57,14 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { ToneTile } from "../components/SettingsTile";
+import {
+  agentSecurityDetailApi,
+  auditP8Api,
+  certStatHint,
+  daysUntil,
+  type AgentSecurityDetail,
+} from "../lib/api-p8";
+import { CertificatesGroup, ScopedRotate, UpdateModeControl } from "./securityExtras";
 
 /**
  * Security controls: whether agents resist being removed, the switch that
@@ -67,10 +76,10 @@ import { ToneTile } from "../components/SettingsTile";
  * where the workspace says so, waits for a second person. Administrators and
  * auditors read the page; the server enforces every rule again.
  *
- * The "until certificates rotate" figure, a per-certificate rotation and a
- * server-certificate card are the GC5 gap: no such data exists, so the page
- * shows only the one real control (rotate every agent secret, with its
- * progress) and does not invent the others.
+ * gaps-p8 (GC5): the "until certificates rotate" figure, the Certificates
+ * section (device certificate expiry, the rotation schedule, the server
+ * certificate), separate code and certificate rotation and the standing
+ * "Hold at pilot" update mode come from GET /api/v1/security/agent/detail.
  */
 export function SecurityControls({
   session,
@@ -103,6 +112,11 @@ export function SecurityControls({
     [],
     { refreshMs: 30_000, onUnauthenticated },
   );
+  // gaps-p8 (GC5): certificates, the rotation schedule and the update mode.
+  const detail = useAsync(() => agentSecurityDetailApi.get().catch(() => undefined), [], {
+    refreshMs: 30_000,
+    onUnauthenticated,
+  });
   const [message, setMessage] = useState<
     { tone: "success" | "error" | "warning" | "info"; text: string } | undefined
   >();
@@ -133,6 +147,8 @@ export function SecurityControls({
   const waiting = (pending.data ?? []).filter(
     (a) => a.action === "agent.secrets.rotate",
   ).length;
+  const d: AgentSecurityDetail | undefined = detail.data;
+  const renewDays = daysUntil(d?.certificates.next_renewal);
 
   const scriptCap = caps.data?.capabilities.find((c) => c.name === "script.run");
   const pilotVersion =
@@ -173,19 +189,19 @@ export function SecurityControls({
         : "The newest agent version the pilot ring is offered; updates roll through the rings on Publish & rollout.",
       countUp: false,
     },
-    // The mockup's "until certificates rotate" has no source (GC5: no
-    // certificate expiry or schedule exists). Certificates rotate with every
-    // agent secret, so the fourth cell is when that last happened -- a fact
-    // the page already shows under Uninstall codes.
+    // gaps-p8 (GC5): the first device certificate due to renew. Each
+    // device renews its own half-way through its validity.
     {
-      key: "rotated",
-      icon: <KeyRound aria-hidden="true" />,
-      tileTone: s.secrets_rotated_at ? "sky" : "orange",
-      valueLabel: s.secrets_rotated_at
-        ? `${Math.max(0, Math.floor((Date.now() - new Date(s.secrets_rotated_at).getTime()) / 86_400_000))} d`
-        : "Never",
-      label: s.secrets_rotated_at ? "since agent secrets rotated" : "agent secrets rotated",
-      hint: "Rotating every agent secret replaces uninstall codes, device certificates and signed settings together; the Audit log records each rotation.",
+      key: "certs",
+      icon: <FileBadge aria-hidden="true" />,
+      tileTone: d && d.certificates.expired > 0 ? "orange" : "violet",
+      valueLabel: renewDays !== undefined ? `${renewDays} d` : "—",
+      label: "until certificates rotate",
+      hint: d
+        ? d.certificates.with_cert > 0
+          ? certStatHint(d)
+          : "No device holds a valid certificate yet, so nothing is due to renew."
+        : "Certificate dates could not be read.",
       countUp: false,
     },
   ];
@@ -249,6 +265,21 @@ export function SecurityControls({
         <div className="min-w-0 flex flex-col gap-5">
           <ProtectionCard
             sec={s}
+            rotateCodes={
+              isOwner && s.configured ? (
+                <ScopedRotate
+                  scope="codes"
+                  gated={s.approval_mode === "two_person"}
+                  available={s.available}
+                  onDone={(text, tone) => {
+                    sec.reload();
+                    detail.reload();
+                    say(tone, text);
+                  }}
+                  onError={(text) => say("error", text)}
+                />
+              ) : undefined
+            }
             canChange={canChange}
             onChanged={(next) => {
               sec.reload();
@@ -282,7 +313,34 @@ export function SecurityControls({
               together. */}
           <RemoteConnectSettings session={session} capsVersion={capsVersion} />
 
-          <AgentUpdates updates={updates} canHold={canChange} />
+          <AgentUpdates
+            updates={updates}
+            canHold={canChange}
+            mode={
+              <UpdateModeControl
+                detail={d}
+                canChange={canChange}
+                onChanged={(text) => {
+                  detail.reload();
+                  updates.reload();
+                  say("success", text);
+                }}
+                onError={(text) => say("error", text)}
+              />
+            }
+          />
+
+          <CertificatesGroup
+            detail={d}
+            isOwner={isOwner}
+            gated={s.approval_mode === "two_person"}
+            onDone={(text, tone) => {
+              detail.reload();
+              sec.reload();
+              say(tone, text);
+            }}
+            onError={(text) => say("error", text)}
+          />
 
           <TamperReports
             summary={summary}
@@ -309,6 +367,7 @@ function ProtectionCard({
   onChanged,
   onError,
   children,
+  rotateCodes,
 }: {
   sec: AgentSecurity;
   canChange: boolean;
@@ -316,6 +375,8 @@ function ProtectionCard({
   onError: (text: string) => void;
   /** The rotate-every-secret row, the card's last row. */
   children?: ReactNode;
+  /** gaps-p8 (GC5): the owner's "Rotate codes…" control. */
+  rotateCodes?: ReactNode;
 }) {
   // The value the person asked for, waiting for their one confirmation.
   const [asking, setAsking] = useState<boolean>();
@@ -438,7 +499,7 @@ function ProtectionCard({
 
       {/* Uninstall codes + rotation, one card: rotating is the single
           action that moves codes, certificates and signed settings together. */}
-      <UninstallCodes sec={sec} canChange={canChange} />
+      <UninstallCodes sec={sec} canChange={canChange} rotate={rotateCodes} />
       {children}
     </Group>
   );
@@ -471,9 +532,11 @@ function Group({
 function UninstallCodes({
   sec,
   canChange,
+  rotate,
 }: {
   sec: AgentSecurity;
   canChange: boolean;
+  rotate?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -486,11 +549,11 @@ function UninstallCodes({
       <div className="min-w-[min(100%,220px)] flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm leading-[21px] font-semibold">Uninstall codes</h3>
-          {sec.secrets_rotated_at ? (
+          {(sec.codes_rotated_at ?? sec.secrets_rotated_at) ? (
             <span className="text-[12.5px] text-muted-foreground">
               Last rotated{" "}
-              <span title={absoluteTime(sec.secrets_rotated_at)}>
-                {relativeTime(sec.secrets_rotated_at)}
+              <span title={absoluteTime((sec.codes_rotated_at ?? sec.secrets_rotated_at)!)}>
+                {relativeTime((sec.codes_rotated_at ?? sec.secrets_rotated_at)!)}
               </span>
               {rotationComplete(sec.progress) ? " · every active device has caught up" : ""}
             </span>
@@ -502,15 +565,18 @@ function UninstallCodes({
           Needed to remove the agent while tamper protection is on. Each device has its
           own code; it stays the same, and can be shown again, until agent secrets are
           rotated. Every time a code is shown it is recorded in the Audit log with the
-          reason. Certificates rotate together with every agent secret.
+          reason.
         </p>
       </div>
-      {canChange && sec.available ? (
-        <Button type="button" size="sm" intent="configure" className="shrink-0" onClick={() => setOpen(true)}>
-          <KeyRound aria-hidden="true" />
-          Get a code…
-        </Button>
-      ) : null}
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        {canChange && sec.available ? (
+          <Button type="button" size="sm" intent="configure" className="shrink-0" onClick={() => setOpen(true)}>
+            <KeyRound aria-hidden="true" />
+            Get a code…
+          </Button>
+        ) : null}
+        {rotate}
+      </div>
       <CodeDialog sec={sec} open={open} onOpenChange={setOpen} />
     </div>
   );
@@ -873,9 +939,12 @@ function RotateCard({
 function AgentUpdates({
   updates,
   canHold,
+  mode,
 }: {
   updates: AsyncState<Awaited<ReturnType<typeof agentUpdateApi.status>> | undefined>;
   canHold: boolean;
+  /** gaps-p8 (GC5): the Automatic | Hold at pilot control. */
+  mode?: ReactNode;
 }) {
   const [holding, setHolding] = useState(false);
   const [haltReason, setHaltReason] = useState("");
@@ -935,11 +1004,16 @@ function AgentUpdates({
         <RefreshCw aria-hidden="true" />
       </ToneTile>
       <div className="min-w-0 flex-1">
-        <h3 className="text-sm leading-[21px] font-semibold">Self-update by ring</h3>
-        <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
-          New agent versions reach the pilot ring first, then each ring in turn, the same
-          way a policy rollout walks the rings.
-        </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm leading-[21px] font-semibold">Self-update by ring</h3>
+            <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
+              New agent versions reach the pilot ring first, then each ring in turn, the same
+              way a policy rollout walks the rings.
+            </p>
+          </div>
+          {mode}
+        </div>
 
         {active?.status === "superseded" || (!active && !rolling && !halted) ? (
           !active || active.status === "superseded" ? (
@@ -1044,19 +1118,19 @@ export const RECENT_ACTIONS = [
   "identity.settings",
   "signin.recovery_code_rotated",
   "mfa.reset",
+  // gaps-p8 (GC5): the rotation schedule and the update mode.
+  "agent.security_policy",
 ] as const;
 
 function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void }) {
+  // One request for every action (the server takes several), not one per
+  // action: the card refreshes every minute and shares the per-person rate
+  // limit with the rest of the console.
   const recent = useAsync(
     () =>
-      Promise.all(
-        RECENT_ACTIONS.map((a) => api.auditLog({ action: a, limit: 4 })),
-      ).then((results) =>
-        results
-          .flatMap((r) => r.entries)
-          .sort((x, y) => y.occurred_at.localeCompare(x.occurred_at))
-          .slice(0, 6),
-      ),
+      auditP8Api
+        .list({ actions: [...RECENT_ACTIONS] }, { limit: 6 })
+        .then((r) => r.entries),
     [],
     { refreshMs: 60_000, onUnauthenticated },
   );

@@ -87,6 +87,14 @@ describe("SectionTabs", () => {
     expect(screen.getByRole("link", { name: "See plans" })).toBeTruthy();
   });
 
+  it("draws no strip or back link on Data retention and Security controls, as their mocks", () => {
+    for (const path of ["/settings/retention", "/settings/security"]) {
+      const { container, unmount } = tabs(path, "owner");
+      expect(container.innerHTML).toBe("");
+      unmount();
+    }
+  });
+
   it("shows nothing on Home, which has no other pages", () => {
     const { container } = tabs("/");
     expect(container.innerHTML).toBe("");

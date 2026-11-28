@@ -75,6 +75,10 @@ func (s *Server) handlePutTicketingDestination(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
+	// gaps-p8 (GC6): an integration change may need a second person.
+	if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "ticketing.put", nil, nil, "save a ticketing destination") {
+		return
+	}
 
 	var req ticketingRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
@@ -170,6 +174,10 @@ func (s *Server) handleDeleteTicketingDestination(w http.ResponseWriter, r *http
 	}
 
 	name := r.PathValue("name")
+	if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "ticketing.delete",
+		map[string]string{"name": name}, []byte{}, "remove ticketing destination "+name) {
+		return
+	}
 	if err := s.db.DeleteTicketingDestination(r.Context(), p.TenantID, name); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "not found")

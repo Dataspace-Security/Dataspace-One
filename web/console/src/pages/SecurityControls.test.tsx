@@ -56,7 +56,8 @@ vi.mock("../lib/api", async () => {
 import { agentSecurityApi, type AgentSecurity } from "../lib/agentSecurity";
 import { agentUpdateApi } from "../lib/agentUpdate";
 import { api } from "../lib/api";
-import { holdsUninstallCode, RECENT_ACTIONS, SecurityControls } from "./SecurityControls";
+import { holdsUninstallCode, SecurityControls } from "./SecurityControls";
+import { auditP8Api } from "../lib/api-p8";
 
 const m = vi.mocked(agentSecurityApi);
 
@@ -423,30 +424,29 @@ describe("Agent updates", () => {
 });
 
 describe("Security controls: Recent changes", () => {
-  it("reads every action this page can change, and words a capability change", async () => {
+  it("reads every action this page can change in one request, and words a capability change", async () => {
     m.get.mockResolvedValue(settings());
     m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
-    vi.mocked(api.auditLog).mockImplementation(async (q) => ({
-      entries:
-        q?.action === "capability.enable"
-          ? [
-              {
-                seq: 9,
-                occurred_at: new Date().toISOString(),
-                actor: "samiran@acme.in",
-                action: "capability.enable",
-                target_type: "capability",
-                target_id: "remote_connect",
-                row_hash: "h",
-              },
-            ]
-          : [],
+    const list = vi.spyOn(auditP8Api, "list").mockResolvedValue({
+      entries: [
+        {
+          seq: 9,
+          occurred_at: new Date().toISOString(),
+          actor: "samiran@acme.in",
+          action: "capability.enable",
+          target_type: "capability",
+          target_id: "remote_connect",
+          row_hash: "h",
+        },
+      ],
       nextBefore: undefined,
-    }));
+      nextAfter: undefined,
+    });
     page("owner");
     const card = await screen.findByRole("region", { name: "Recent changes" });
     await waitFor(() => expect(card.textContent).toMatch(/turned on Remote connect/));
-    const asked = vi.mocked(api.auditLog).mock.calls.map((c) => c[0]!.action);
+    expect(list).toHaveBeenCalledTimes(1);
+    const asked = list.mock.calls[0]![0]!.actions!;
     for (const a of [
       "capability.enable",
       "capability.disable",
@@ -457,8 +457,11 @@ describe("Security controls: Recent changes", () => {
       "signin.recovery_code_rotated",
       "mfa.reset",
       "agent.tamper_protection",
+      "agent.security_policy",
     ])
       expect(asked).toContain(a);
-    expect(RECENT_ACTIONS.length).toBe(12);
+    expect(list.mock.calls[0]![1]).toEqual({ limit: 6 });
+    expect(vi.mocked(api.auditLog)).not.toHaveBeenCalled();
+    list.mockRestore();
   });
 });

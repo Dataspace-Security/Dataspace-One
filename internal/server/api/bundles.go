@@ -177,6 +177,10 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 	// publishing behind two people. The request pins what is in the draft
 	// now, so the approver approves exactly what was reviewed.
 	needsApproval := speed == rollout.SpeedEmergency
+	// gaps-p8 (GC6): a workspace that approves publishes beyond the pilot
+	// ring only starts this one on the pilot ring now, without widening on
+	// its own; widening it waits for a second person (gateWiden).
+	pilotOnly := false
 	if !needsApproval {
 		mode, err := s.changes.Mode(r.Context(), p.TenantID, store.ChangeActionBundlePublish)
 		if err != nil {
@@ -184,6 +188,13 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		needsApproval = mode == store.ChangeModeTwoPerson
+		if needsApproval {
+			if pilotOnly, err = s.publishBeyondPilot(r.Context(), p.TenantID); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			needsApproval = !pilotOnly
+		}
 	}
 	if needsApproval {
 		a, err := s.changes.Request(r.Context(), p, store.ChangeActionBundlePublish, publishParams{
@@ -203,8 +214,12 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	superseded := s.supersedable(r.Context(), p.TenantID, req.DeviceGroupID)
+	opts := rollout.RolloutOptionsFor(speed)
+	if pilotOnly {
+		opts.AutoPromote = false
+	}
 	record, err := s.bundles.PublishWith(r.Context(), p.TenantID, req.DeviceGroupID, &p.UserID, note,
-		rollout.RolloutOptionsFor(speed))
+		opts)
 	if err != nil {
 		if errors.Is(err, bundle.ErrBundleTooLarge) {
 			writeError(w, r, http.StatusUnprocessableEntity, err.Error())

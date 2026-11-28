@@ -1,0 +1,221 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// gaps-p8, GC3: report-pack formats, link delivery and file retention (0213).
+
+// Report pack formats.
+const (
+	PackFormatPDF    = "pdf"
+	PackFormatCSVZip = "csv_zip"
+)
+
+func packFormatOr(f string) string {
+	if f == "" {
+		return PackFormatPDF
+	}
+	return f
+}
+
+// Report pack settings defaults: three years of files, seven-day links.
+const (
+	DefaultPackKeepDays = 1095
+	DefaultPackLinkDays = 7
+)
+
+// ReportPackSettings is how long a workspace keeps generated files and how
+// long an emailed link works.
+type ReportPackSettings struct {
+	KeepDays       int        `json:"keep_days"`
+	LinkDays       int        `json:"link_days"`
+	UpdatedAt      *time.Time `json:"updated_at,omitempty"`
+	UpdatedByEmail string     `json:"updated_by_email,omitempty"`
+}
+
+// GetReportPackSettings returns the workspace's settings, or the defaults.
+func (db *DB) GetReportPackSettings(ctx context.Context, tenantID uuid.UUID) (ReportPackSettings, error) {
+	out := ReportPackSettings{KeepDays: DefaultPackKeepDays, LinkDays: DefaultPackLinkDays}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var at time.Time
+		err := tx.QueryRow(ctx, `
+			select s.keep_days, s.link_days, s.updated_at, coalesce(u.email, '')
+			from report_pack_settings s left join users u on u.id = s.updated_by`).
+			Scan(&out.KeepDays, &out.LinkDays, &at, &out.UpdatedByEmail)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err == nil {
+			out.UpdatedAt = &at
+		}
+		return err
+	})
+	if err != nil {
+		return ReportPackSettings{}, fmt.Errorf("store: get report pack settings: %w", err)
+	}
+	return out, nil
+}
+
+// SetReportPackSettings saves the workspace's settings.
+func (db *DB) SetReportPackSettings(ctx context.Context, tenantID uuid.UUID, keepDays, linkDays int, by uuid.UUID) (ReportPackSettings, error) {
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			insert into report_pack_settings (tenant_id, keep_days, link_days, updated_by)
+			values ($1, $2, $3, $4)
+			on conflict (tenant_id) do update
+			set keep_days = excluded.keep_days, link_days = excluded.link_days,
+			    updated_by = excluded.updated_by, updated_at = now()`,
+			tenantID, keepDays, linkDays, by)
+		return err
+	})
+	if err != nil {
+		return ReportPackSettings{}, fmt.Errorf("store: set report pack settings: %w", err)
+	}
+	return db.GetReportPackSettings(ctx, tenantID)
+}
+
+// PurgeExpiredReportPacks deletes packs older than each workspace's keep
+// period (the default where none is set), across every tenant, and skips any
+// workspace under a legal hold: a hold freezes every deletion. System-scoped,
+// as the app role cannot delete a pack.
+func (db *DB) PurgeExpiredReportPacks(ctx context.Context, now time.Time) (int64, error) {
+	var n int64
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			delete from report_packs p
+			where p.generated_at < $1::timestamptz - make_interval(days => coalesce(
+			        (select s.keep_days from report_pack_settings s where s.tenant_id = p.tenant_id), $2::int))
+			  and not exists (select 1 from legal_holds h where h.tenant_id = p.tenant_id)`,
+			now, DefaultPackKeepDays)
+		if err != nil {
+			return err
+		}
+		n = tag.RowsAffected()
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("store: purge expired report packs: %w", err)
+	}
+	return n, nil
+}
+
+// ReportPackLink is one emailed download link.
+type ReportPackLink struct {
+	ID             uuid.UUID  `json:"id"`
+	PackID         uuid.UUID  `json:"pack_id"`
+	Recipient      string     `json:"recipient"`
+	CreatedAt      time.Time  `json:"created_at"`
+	ExpiresAt      time.Time  `json:"expires_at"`
+	Downloads      int        `json:"downloads"`
+	LastDownloadAt *time.Time `json:"last_download_at,omitempty"`
+}
+
+// InsertReportPackLink records a link whose token hashes to tokenHash.
+func (db *DB) InsertReportPackLink(ctx context.Context, tenantID, packID uuid.UUID, recipient string,
+	tokenHash []byte, created, expires time.Time) (ReportPackLink, error) {
+	l := ReportPackLink{ID: NewID(), PackID: packID, Recipient: recipient, CreatedAt: created, ExpiresAt: expires}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			insert into report_pack_links (id, tenant_id, pack_id, token_hash, recipient, created_at, expires_at)
+			values ($1, $2, $3, $4, $5, $6, $7)`,
+			l.ID, tenantID, packID, tokenHash, recipient, created, expires)
+		return err
+	})
+	if err != nil {
+		return ReportPackLink{}, fmt.Errorf("store: insert report pack link: %w", err)
+	}
+	return l, nil
+}
+
+// ListReportPackLinks returns the links sent for the workspace's packs,
+// newest first.
+func (db *DB) ListReportPackLinks(ctx context.Context, tenantID uuid.UUID, limit int) ([]ReportPackLink, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	out := []ReportPackLink{}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select id, pack_id, recipient, created_at, expires_at, downloads, last_download_at
+			from report_pack_links order by created_at desc, id limit $1`, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var l ReportPackLink
+			if err := rows.Scan(&l.ID, &l.PackID, &l.Recipient, &l.CreatedAt, &l.ExpiresAt,
+				&l.Downloads, &l.LastDownloadAt); err != nil {
+				return err
+			}
+			out = append(out, l)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: list report pack links: %w", err)
+	}
+	return out, nil
+}
+
+// ErrReportPackLinkExpired is a link past its expiry.
+var ErrReportPackLinkExpired = errors.New("store: report pack link expired")
+
+// RedeemReportPackLink finds the link whose token hashes to tokenHash, in any
+// workspace, and returns its tenant, the link and the pack with its file,
+// counting the download. An unknown token is ErrReportPackNotFound; an
+// expired one ErrReportPackLinkExpired (nothing is counted).
+func (db *DB) RedeemReportPackLink(ctx context.Context, tokenHash []byte, now time.Time) (uuid.UUID, ReportPackLink, ReportPack, error) {
+	var (
+		tenantID uuid.UUID
+		link     ReportPackLink
+		pack     ReportPack
+	)
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `
+			select tenant_id, id, pack_id, recipient, created_at, expires_at, downloads, last_download_at
+			from report_pack_links where token_hash = $1`, tokenHash).
+			Scan(&tenantID, &link.ID, &link.PackID, &link.Recipient, &link.CreatedAt, &link.ExpiresAt,
+				&link.Downloads, &link.LastDownloadAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrReportPackNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !now.Before(link.ExpiresAt) {
+			return ErrReportPackLinkExpired
+		}
+		pack, err = scanReportPack(tx.QueryRow(ctx,
+			`select `+reportPackColumns+` `+reportPackFrom+` where p.id = $1 and p.tenant_id = $2`,
+			link.PackID, tenantID))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrReportPackNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `select pdf from report_packs where id = $1`, link.PackID).Scan(&pack.PDF); err != nil {
+			return err
+		}
+		link.Downloads++
+		link.LastDownloadAt = &now
+		_, err = tx.Exec(ctx, `update report_pack_links set downloads = downloads + 1, last_download_at = $2
+			where id = $1`, link.ID, now)
+		return err
+	})
+	if errors.Is(err, ErrReportPackNotFound) || errors.Is(err, ErrReportPackLinkExpired) {
+		return uuid.Nil, ReportPackLink{}, ReportPack{}, err
+	}
+	if err != nil {
+		return uuid.Nil, ReportPackLink{}, ReportPack{}, fmt.Errorf("store: redeem report pack link: %w", err)
+	}
+	return tenantID, link, pack, nil
+}
