@@ -36,6 +36,9 @@ var tenantScopedTables = []string{
 	// Tenant legal holds (0120): the switch that keeps an open investigation
 	// (or a regulator's records) out of the retention sweep and DSAR erasure.
 	"legal_holds",
+	// gaps-p9 (0220-0222): break-glass reviews, SIEM delivery per hour and
+	// API key usage per hour.
+	"break_glass_reviews", "siem_delivery_hourly", "api_key_usage_hourly",
 	"device_software", "device_commands", "approval_requests", "login_otps",
 	"service_account_tokens", "ticketing_destinations", "fingerprints",
 	"tenant_labels", "invitations", "custom_detectors",
