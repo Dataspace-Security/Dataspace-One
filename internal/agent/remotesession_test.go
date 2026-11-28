@@ -29,7 +29,9 @@ func (f *remoteAPI) RemoteState(_ context.Context, _ string, rep protocol.Remote
 func (f *remoteAPI) RemoteSignals(context.Context, string, int64) (protocol.RemoteSignalBatch, error) {
 	return protocol.RemoteSignalBatch{State: protocol.RemoteStateEnded}, nil
 }
-func (f *remoteAPI) PostRemoteSignal(context.Context, string, protocol.RemoteSignal) error { return nil }
+func (f *remoteAPI) PostRemoteSignal(context.Context, string, protocol.RemoteSignal) error {
+	return nil
+}
 func (f *remoteAPI) RemoteICE(context.Context, string) (protocol.RemoteICEConfig, error) {
 	return protocol.RemoteICEConfig{}, nil
 }

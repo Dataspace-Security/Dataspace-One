@@ -236,7 +236,7 @@ func (s *sentinelSink) Send(ctx context.Context, host string, events []store.Eve
 			RiskScore: e.RiskScore, Severity: Severity(e.RiskScore), Detectors: det,
 			DestinationKind: e.DestinationKind, DestinationDetail: e.DestinationDetail,
 			UnverifiedMailbox: e.UnverifiedMailbox,
-			SourceHost: host, Vendor: Vendor, Product: Product,
+			SourceHost:        host, Vendor: Vendor, Product: Product,
 		}
 		if e.IncidentID != nil {
 			r.IncidentId = e.IncidentID.String()

@@ -291,10 +291,10 @@ const RetrievalGrantContext = "dssone-retrieval-grant:v1\n"
 type RetrievalGrant struct {
 	Purpose string `json:"purpose"`
 	// Retrieval is the command's retrieval id; a grant is for one retrieval.
-	Retrieval string    `json:"retrieval"`
-	DeviceID  string    `json:"device_id"`
+	Retrieval string `json:"retrieval"`
+	DeviceID  string `json:"device_id"`
 	// Allowed is the one path the agent may read for this retrieval.
-	Allowed []string `json:"allowed"`
+	Allowed  []string  `json:"allowed"`
 	IssuedAt time.Time `json:"issued_at"`
 }
 

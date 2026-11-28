@@ -125,7 +125,7 @@ func TestJustifyStillWorksOnPromptChannels(t *testing.T) {
 // employee would never actually see a question from.
 func TestJustifyIsRefusedOnChannelsThatCannotShowAPrompt(t *testing.T) {
 	for name, match := range map[string]map[string]any{
-		"usb alone": {"channel": []string{"usb"}},
+		"usb alone":   {"channel": []string{"usb"}},
 		"print alone": {"channel": []string{"print"}},
 		"an OR branch is enough": {"any": []any{
 			map[string]any{"channel": []string{"usb"}},

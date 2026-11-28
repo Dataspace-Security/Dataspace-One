@@ -871,10 +871,10 @@ func TestConcurrentRolloutAdvancesReachEveryRingExactlyOnce(t *testing.T) {
 
 	const attempts = store.MaxRing + 2
 	var (
-		mu          sync.Mutex
-		fromRings   = map[int16]int{}
-		failed      []error
-		stale       int
+		mu        sync.Mutex
+		fromRings = map[int16]int{}
+		failed    []error
+		stale     int
 	)
 	// Each racer loops: read the ring the row holds, judge that ring, and
 	// advance from it. The guard makes a success consume that ring as its
