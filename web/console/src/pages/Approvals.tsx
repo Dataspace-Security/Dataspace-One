@@ -302,9 +302,13 @@ export function Approvals({
         : [...approvedRows, ...deniedRows, ...withdrawnRows];
 
   const weekFrom = rangeFrom("week");
+  // A withdrawn request was not decided by anyone: it counts toward
+  // neither "decided this week" nor the time to decide.
   const decidedThisWeek = (decided.data ?? []).filter(
     (r) =>
-      r.decided_at && new Date(r.decided_at).getTime() >= (weekFrom ?? 0),
+      r.status !== "withdrawn" &&
+      r.decided_at &&
+      new Date(r.decided_at).getTime() >= (weekFrom ?? 0),
   );
   const medianMs: number[] = decidedThisWeek
     .filter((r) => r.decided_at)
@@ -1120,7 +1124,7 @@ function DecidedCard({
         <span className="text-[12.5px] text-foreground-secondary">
           {loading || (error && !hasData) || total === 0
             ? "What happened to a request once it left the queue, and who decided it."
-            : `${total} decision${total === 1 ? "" : "s"} in range`}
+            : decidedSummary(rows, total)}
         </span>
       </div>
       <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
@@ -1645,7 +1649,8 @@ function RequestSheet({
                 </>
               ) : (
                 <p className="muted rq-recorded">
-                  Decided {request.decided_at ? relativeTime(request.decided_at) : ""}
+                  {request.status === "withdrawn" ? "Withdrawn" : "Decided"}{" "}
+                  {request.decided_at ? relativeTime(request.decided_at) : ""}
                   {request.decided_by_email
                     ? ` by ${request.decided_by_email}`
                     : ""}
@@ -1861,4 +1866,13 @@ function decidedTone(
 ): "success" | "danger" | "neutral" {
   if (request.status === "withdrawn") return "neutral";
   return request.status === "approved" ? "success" : "danger";
+}
+
+/** "3 decisions in range", with any withdrawn requests counted apart:
+ *  nobody decided those. */
+function decidedSummary(rows: ApprovalRequest[], total: number): string {
+  const withdrawn = rows.filter((r) => r.status === "withdrawn").length;
+  const decided = total - withdrawn;
+  const base = `${decided} decision${decided === 1 ? "" : "s"} in range`;
+  return withdrawn ? `${base} · ${withdrawn} withdrawn` : base;
 }

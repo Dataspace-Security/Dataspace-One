@@ -60,12 +60,10 @@ export function outcomeTone(event: EventRow): Tone {
   }
 }
 
-/** Recorded without anything shown to the person: the "logged only" rows. */
+/** Recorded without anything shown to the person: the "logged only" rows
+ *  (a log verdict, or an allow nobody had to approve). */
 export function isLoggedOnly(event: EventRow): boolean {
-  return (
-    event.verdict === "log" ||
-    (event.verdict === "allow" && Object.keys(event.matches ?? {}).length > 0)
-  );
+  return event.verdict === "log" || (event.verdict === "allow" && !event.approved);
 }
 
 /** The person saw something on screen: a warning or a request for a reason. */
