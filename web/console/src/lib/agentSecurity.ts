@@ -32,6 +32,9 @@ export interface AgentSecurity {
   code_generation: number;
   secrets_rotated_at?: string;
   updated_at?: string;
+  /** gaps-p8 (GC5): the separate rotation clocks. */
+  certs_rotated_at?: string;
+  codes_rotated_at?: string;
   progress: RotationProgress;
   /** How a rotation is applied: directly, or after a second person. */
   approval_mode: "direct" | "two_person";

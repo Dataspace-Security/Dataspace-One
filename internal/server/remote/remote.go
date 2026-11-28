@@ -892,7 +892,7 @@ func (s *Service) DeviceReport(ctx context.Context, tenantID, deviceID, sessionI
 		s.notify.Emit(context.WithoutCancel(ctx), tenantID, notify.RemoteUnattended, notify.Payload{
 			Title: "Unattended remote session on " + out.Hostname,
 			Body:  out.TechnicianEmail + " connected without anyone at the device to ask. Reason: " + reasonLine(out),
-			Link:  "/remote?session=" + out.ID.String(),
+			Link:  "/remote/" + out.ID.String(),
 		})
 	}
 	return out, nil
@@ -943,7 +943,89 @@ func (s *Service) capabilitiesTx(ctx context.Context, tx pgx.Tx, sess *store.Rem
 			sess.CapabilitiesUsed = append(sess.CapabilitiesUsed, c)
 		}
 	}
+	return s.actionsTx(ctx, tx, sess, rep.Actions, device)
+}
+
+// remoteActionAudit names the audit action for each control action.
+var remoteActionAudit = map[string]string{
+	protocol.RemoteActionSecureAttention: "remote.session.secure_attention",
+	protocol.RemoteActionPaste:           "remote.session.paste",
+}
+
+// actionsTx records the one-off control actions the device applied
+// (gaps-p8, GB8): Ctrl+Alt+Del and clipboard pastes. They ride on control,
+// so they count only while the session is active and the person has granted
+// control; a paste is recorded by its length, never its text.
+func (s *Service) actionsTx(ctx context.Context, tx pgx.Tx, sess *store.RemoteSession, actions []protocol.RemoteAction, device Actor) error {
+	if len(actions) == 0 {
+		return nil
+	}
+	if sess.State != protocol.RemoteStateActive || !slices.Contains(sess.CapabilitiesGranted, protocol.RemoteCapControl) {
+		return nil
+	}
+	if len(actions) > 20 {
+		actions = actions[:20]
+	}
+	for _, a := range actions {
+		action, ok := remoteActionAudit[a.Kind]
+		if !ok {
+			continue
+		}
+		detail := map[string]any{
+			"local_user": sess.LocalUser, "device_id": sess.DeviceID.String(),
+			"hostname": sess.Hostname, "technician": sess.TechnicianEmail,
+		}
+		if a.Kind == protocol.RemoteActionPaste {
+			detail["chars"] = min(max(a.Chars, 0), protocol.RemotePasteMax)
+		}
+		if err := s.audit(ctx, tx, sess.TenantID, device, action, "remote_session", sess.ID.String(), detail); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// AddNote saves a technician's note on a session and writes it to the audit
+// log in the same transaction (gaps-p8, GB8). The person at the device never
+// sees it. Notes can be added after the session ends: what was found is often
+// written up afterwards.
+func (s *Service) AddNote(ctx context.Context, tenantID, sessionID uuid.UUID, by Actor, body string) (store.RemoteSessionNote, error) {
+	body = strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
+	if body == "" {
+		return store.RemoteSessionNote{}, fmt.Errorf("%w: the note is empty", ErrInvalid)
+	}
+	if n := utf8.RuneCountInString(body); n > store.RemoteNoteMax {
+		return store.RemoteSessionNote{}, fmt.Errorf("%w: a note is at most %d characters", ErrInvalid, store.RemoteNoteMax)
+	}
+	for _, r := range body {
+		if (r < 0x20 && r != '\n' && r != '\t') || r == 0x7f {
+			return store.RemoteSessionNote{}, fmt.Errorf("%w: the note contains a control character", ErrInvalid)
+		}
+	}
+	var out store.RemoteSessionNote
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		sess, err := store.RemoteSessionTx(ctx, tx, tenantID, sessionID, false)
+		if err != nil {
+			return err
+		}
+		var author *uuid.UUID
+		if by.UserID != uuid.Nil {
+			uid := by.UserID
+			author = &uid
+		}
+		out, err = store.AddRemoteSessionNoteTx(ctx, tx, tenantID, sess.ID, author, by.Email, body, s.now())
+		if err != nil {
+			return err
+		}
+		return s.audit(ctx, tx, tenantID, by, "remote.session.note", "remote_session", sess.ID.String(), map[string]any{
+			"note": body, "chars": utf8.RuneCountInString(body),
+			"device_id": sess.DeviceID.String(), "hostname": sess.Hostname,
+		})
+	})
+	if err != nil {
+		return store.RemoteSessionNote{}, err
+	}
+	return out, nil
 }
 
 func cleanReason(r string) string {

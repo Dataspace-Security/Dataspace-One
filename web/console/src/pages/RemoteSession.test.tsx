@@ -4,13 +4,21 @@
 // (mayAskControl), the ticket stays in the header, and the recording tooltip
 // does not promise a fixed retention.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 const requestControl = vi.fn();
+const viewerSpy = vi.hoisted(() => ({
+  on: undefined as undefined | Record<string, (...a: never[]) => void>,
+  sas: vi.fn(),
+  paste: vi.fn(),
+}));
 vi.mock("../lib/remoteViewer", () => ({
   RemoteViewer: class {
+    constructor(_id: string, _token: string, on: Record<string, (...a: never[]) => void>) {
+      viewerSpy.on = on;
+    }
     start() {
       return Promise.resolve();
     }
@@ -18,6 +26,12 @@ vi.mock("../lib/remoteViewer", () => ({
     send() {}
     requestControl() {
       requestControl();
+    }
+    secureAttention() {
+      viewerSpy.sas();
+    }
+    paste(text: string) {
+      viewerSpy.paste(text);
     }
   },
 }));
@@ -28,6 +42,19 @@ vi.mock("../lib/remote", async () => {
     ...actual,
     tokenFor: () => "token",
     remoteApi: { ...actual.remoteApi, get: vi.fn() },
+  };
+});
+
+vi.mock("../lib/api-p8", async () => {
+  const actual = await vi.importActual<typeof import("../lib/api-p8")>("../lib/api-p8");
+  return {
+    ...actual,
+    remoteNotesApi: {
+      list: vi.fn().mockResolvedValue([
+        { id: "n1", session_id: "rs-1", author_email: "tech@example.com", body: "Reinstalled the add-in.", created_at: "2026-11-28T10:50:00Z" },
+      ]),
+      add: vi.fn().mockResolvedValue({ id: "n2", session_id: "rs-1", author_email: "me@example.com", body: "x", created_at: "2026-11-28T10:55:00Z" }),
+    },
   };
 });
 
@@ -46,6 +73,7 @@ vi.mock("../lib/api", async () => {
 import { remoteApi, type RemoteSession } from "../lib/remote";
 import { ApiError, api } from "../lib/api";
 import { RemoteSessionPage } from "./RemoteSession";
+import { remoteNotesApi } from "../lib/api-p8";
 
 function sess(over: Partial<RemoteSession> = {}): RemoteSession {
   return {
@@ -152,6 +180,7 @@ describe("Remote session: Activity, Session card and toolbar", () => {
     const card = await screen.findByRole("region", { name: "Activity" });
     expect(api.auditLog).toHaveBeenCalledWith({ target_type: "remote_session", target_id: "rs-1", limit: 100 });
     await vi.waitFor(() => expect(card.textContent).toMatch(/Request sent by tech@example\.com/), { timeout: 4000 });
+    await vi.waitFor(() => expect(card.textContent).toMatch(/accepted/), { timeout: 4000 });
     // Oldest first.
     expect(card.textContent!.indexOf("Request sent")).toBeLessThan(card.textContent!.indexOf("accepted"));
     expect(card.textContent).toMatch(/Also in the audit log/);
@@ -174,6 +203,44 @@ describe("Remote session: Activity, Session card and toolbar", () => {
     const files = screen.getByRole("button", { name: /File transfer/ }) as HTMLButtonElement;
     expect(files.disabled).toBe(true);
     expect(screen.getByText("Encrypted")).toBeTruthy();
+  });
+});
+
+describe("Remote session: Ctrl+Alt+Del, clipboard and notes (GB8)", () => {
+  it("offers Ctrl+Alt+Del and Clipboard only when the device can, and only under control", async () => {
+    vi.mocked(remoteApi.get).mockResolvedValue(sess({ capabilities_requested: ["view", "control"] }));
+    page();
+    await screen.findByRole("toolbar", { name: "Session controls" });
+    expect(screen.queryByRole("button", { name: /Ctrl\+Alt\+Del/ })).toBeNull();
+    await act(async () => {
+      (viewerSpy.on!.features as unknown as (f: string[]) => void)(["paste", "sas"]);
+    });
+    const sas = screen.getByRole("button", { name: /Ctrl\+Alt\+Del/ }) as HTMLButtonElement;
+    const clip = screen.getByRole("button", { name: /Clipboard/ }) as HTMLButtonElement;
+    expect(sas.disabled).toBe(true);
+    expect(clip.disabled).toBe(true);
+    await act(async () => {
+      (viewerSpy.on!.control as unknown as (g: boolean) => void)(true);
+    });
+    expect(sas.disabled).toBe(false);
+    fireEvent.click(sas);
+    expect(viewerSpy.sas).toHaveBeenCalledTimes(1);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { readText: async () => "hello world", writeText: async () => {} },
+    });
+    fireEvent.click(clip);
+    await vi.waitFor(() => expect(viewerSpy.paste).toHaveBeenCalledWith("hello world"));
+  });
+
+  it("lists saved notes and saves a new one", async () => {
+    vi.mocked(remoteApi.get).mockResolvedValue(sess());
+    page();
+    const card = await screen.findByRole("region", { name: "Notes" });
+    await vi.waitFor(() => expect(card.textContent).toMatch(/Reinstalled the add-in\./));
+    fireEvent.change(screen.getByRole("textbox", { name: "Note" }), { target: { value: "Save works now." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await vi.waitFor(() => expect(vi.mocked(remoteNotesApi.add)).toHaveBeenCalledWith("rs-1", "Save works now."));
   });
 });
 

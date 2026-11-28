@@ -17,12 +17,14 @@ import (
 
 // ReportSchedule is one standing order for report packs.
 type ReportSchedule struct {
-	ID             uuid.UUID  `json:"id"`
-	TenantID       uuid.UUID  `json:"-"`
-	Name           string     `json:"name"`
-	FrameworkIDs   []string   `json:"framework_ids"`
-	Cadence        string     `json:"cadence"`
-	Delivery       string     `json:"delivery"`
+	ID           uuid.UUID `json:"id"`
+	TenantID     uuid.UUID `json:"-"`
+	Name         string    `json:"name"`
+	FrameworkIDs []string  `json:"framework_ids"`
+	Cadence      string    `json:"cadence"`
+	Delivery     string    `json:"delivery"`
+	// Format is "pdf" or "csv_zip" (gaps-p8, GC3).
+	Format         string     `json:"format"`
 	Recipients     []string   `json:"recipients"`
 	Enabled        bool       `json:"enabled"`
 	NextRunAt      time.Time  `json:"next_run_at"`
@@ -34,7 +36,7 @@ type ReportSchedule struct {
 }
 
 const reportScheduleColumns = `s.id, s.tenant_id, s.name, s.framework_ids, s.cadence, s.delivery,
-	s.recipients, s.enabled, s.next_run_at, s.last_run_at, coalesce(s.last_error, ''),
+	s.format, s.recipients, s.enabled, s.next_run_at, s.last_run_at, coalesce(s.last_error, ''),
 	s.created_by, coalesce(u.email, ''), s.created_at`
 
 const reportScheduleFrom = `from report_pack_schedules s left join users u on u.id = s.created_by`
@@ -42,7 +44,7 @@ const reportScheduleFrom = `from report_pack_schedules s left join users u on u.
 func scanReportSchedule(row pgx.Row) (ReportSchedule, error) {
 	var s ReportSchedule
 	err := row.Scan(&s.ID, &s.TenantID, &s.Name, &s.FrameworkIDs, &s.Cadence, &s.Delivery,
-		&s.Recipients, &s.Enabled, &s.NextRunAt, &s.LastRunAt, &s.LastError,
+		&s.Format, &s.Recipients, &s.Enabled, &s.NextRunAt, &s.LastRunAt, &s.LastError,
 		&s.CreatedBy, &s.CreatedByEmail, &s.CreatedAt)
 	if s.Recipients == nil {
 		s.Recipients = []string{}
@@ -61,10 +63,10 @@ func (db *DB) CreateReportSchedule(ctx context.Context, s ReportSchedule) (Repor
 		id := NewID()
 		if _, err := tx.Exec(ctx, `
 			insert into report_pack_schedules
-				(id, tenant_id, name, framework_ids, cadence, delivery, recipients, enabled, next_run_at, created_by)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+				(id, tenant_id, name, framework_ids, cadence, delivery, recipients, enabled, next_run_at, created_by, format)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			id, s.TenantID, s.Name, s.FrameworkIDs, s.Cadence, s.Delivery, nonNilStrings(s.Recipients),
-			s.Enabled, s.NextRunAt, s.CreatedBy); err != nil {
+			s.Enabled, s.NextRunAt, s.CreatedBy, packFormatOr(s.Format)); err != nil {
 			return err
 		}
 		var err error
@@ -86,10 +88,10 @@ func (db *DB) UpdateReportSchedule(ctx context.Context, s ReportSchedule) (Repor
 		tag, err := tx.Exec(ctx, `
 			update report_pack_schedules
 			set name = $2, framework_ids = $3, cadence = $4, delivery = $5, recipients = $6,
-			    enabled = $7, next_run_at = $8, updated_at = now()
+			    enabled = $7, next_run_at = $8, format = $9, updated_at = now()
 			where id = $1`,
 			s.ID, s.Name, s.FrameworkIDs, s.Cadence, s.Delivery, nonNilStrings(s.Recipients),
-			s.Enabled, s.NextRunAt)
+			s.Enabled, s.NextRunAt, packFormatOr(s.Format))
 		if err != nil {
 			return err
 		}
@@ -264,15 +266,17 @@ type ReportPack struct {
 	ScheduleID       *uuid.UUID `json:"schedule_id,omitempty"`
 	ScheduleName     string     `json:"schedule_name,omitempty"`
 	Trigger          string     `json:"trigger"`
-	Total            int        `json:"-"`
-	Satisfied        int        `json:"-"`
-	Gaps             int        `json:"-"`
-	Manual           int        `json:"-"`
-	Unknown          int        `json:"-"`
-	SizeBytes        int        `json:"size_bytes"`
-	SHA256           []byte     `json:"-"`
-	EmailedTo        []string   `json:"emailed_to"`
-	EmailError       string     `json:"email_error,omitempty"`
+	// Format is "pdf" or "csv_zip"; the file's bytes are in PDF either way.
+	Format     string   `json:"format"`
+	Total      int      `json:"-"`
+	Satisfied  int      `json:"-"`
+	Gaps       int      `json:"-"`
+	Manual     int      `json:"-"`
+	Unknown    int      `json:"-"`
+	SizeBytes  int      `json:"size_bytes"`
+	SHA256     []byte   `json:"-"`
+	EmailedTo  []string `json:"emailed_to"`
+	EmailError string   `json:"email_error,omitempty"`
 	// PDF is only loaded by ReportPackPDF.
 	PDF []byte `json:"-"`
 }
@@ -280,7 +284,7 @@ type ReportPack struct {
 const reportPackColumns = `p.id, p.tenant_id, p.framework_id, p.framework_name, p.period_from, p.period_to,
 	p.generated_at, p.generated_by, coalesce(u.email, ''), p.schedule_id, coalesce(s.name, ''),
 	p.trigger, p.total, p.satisfied, p.gaps, p.manual, p.unknown, octet_length(p.pdf), p.sha256,
-	p.emailed_to, coalesce(p.email_error, '')`
+	p.emailed_to, coalesce(p.email_error, ''), p.format`
 
 const reportPackFrom = `from report_packs p
 	left join users u on u.id = p.generated_by
@@ -291,7 +295,7 @@ func scanReportPack(row pgx.Row) (ReportPack, error) {
 	err := row.Scan(&p.ID, &p.TenantID, &p.FrameworkID, &p.FrameworkName, &p.PeriodFrom, &p.PeriodTo,
 		&p.GeneratedAt, &p.GeneratedBy, &p.GeneratedByEmail, &p.ScheduleID, &p.ScheduleName,
 		&p.Trigger, &p.Total, &p.Satisfied, &p.Gaps, &p.Manual, &p.Unknown, &p.SizeBytes, &p.SHA256,
-		&p.EmailedTo, &p.EmailError)
+		&p.EmailedTo, &p.EmailError, &p.Format)
 	if p.EmailedTo == nil {
 		p.EmailedTo = []string{}
 	}
@@ -310,11 +314,11 @@ func (db *DB) InsertReportPack(ctx context.Context, p ReportPack) (ReportPack, e
 			insert into report_packs
 				(id, tenant_id, framework_id, framework_name, period_from, period_to, generated_at,
 				 generated_by, schedule_id, trigger, total, satisfied, gaps, manual, unknown,
-				 pdf, sha256)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+				 pdf, sha256, format)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
 			id, p.TenantID, p.FrameworkID, p.FrameworkName, p.PeriodFrom, p.PeriodTo, p.GeneratedAt,
 			p.GeneratedBy, p.ScheduleID, p.Trigger, p.Total, p.Satisfied, p.Gaps, p.Manual, p.Unknown,
-			p.PDF, p.SHA256); err != nil {
+			p.PDF, p.SHA256, packFormatOr(p.Format)); err != nil {
 			return err
 		}
 		var err error

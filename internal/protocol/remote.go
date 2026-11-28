@@ -225,7 +225,28 @@ type RemoteStateReport struct {
 	Revoked string `json:"revoked,omitempty"`
 	// Used names capabilities exercised since the last report.
 	Used []string `json:"used,omitempty"`
+	// Actions are one-off things the technician did through the control
+	// capability since the last report (gaps-p8, GB8): Ctrl+Alt+Del and
+	// clipboard pastes. The device reports them, so the audit log records
+	// what reached the desktop rather than what the console says it sent.
+	Actions []RemoteAction `json:"actions,omitempty"`
 }
+
+// RemoteAction is one control action applied on the device. A paste records
+// how many characters were typed, never the text.
+type RemoteAction struct {
+	Kind  string `json:"kind"`
+	Chars int    `json:"chars,omitempty"`
+}
+
+// Remote control actions.
+const (
+	RemoteActionSecureAttention = "secure_attention"
+	RemoteActionPaste           = "paste"
+)
+
+// RemotePasteMax is the most characters one paste may type.
+const RemotePasteMax = 2000
 
 // RemoteStateAnswer is the control plane's view after a report.
 type RemoteStateAnswer struct {

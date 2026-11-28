@@ -114,7 +114,7 @@ describe("review nits", () => {
     const src = read("./pages/Audit.tsx");
     expect(src).not.toContain('"Shows every entry about this target."');
     expect(src).toContain("within the time window and filters already set");
-    expect(src).toContain("Clears the search, actor, action type and target filters");
+    expect(src).toContain("Clears the search, actor, action type, result and target filters");
   });
 
   it("N12: a switched-off SIEM destination is not counted as connected", () => {

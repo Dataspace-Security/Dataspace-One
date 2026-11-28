@@ -24,6 +24,11 @@ export interface ViewerEvents {
   track: (stream: MediaStream) => void;
   control: (granted: boolean) => void;
   closed: (reason: string) => void;
+  /** The one-off actions this device's helper can perform ("sas",
+   *  "paste"), from its welcome. A helper that predates them sends none. */
+  features?: (features: string[]) => void;
+  /** The device's answer to a Ctrl+Alt+Del or a paste. */
+  action?: (answer: { kind: string; ok: boolean; reason?: string; chars?: number }) => void;
 }
 
 export class RemoteViewer {
@@ -130,6 +135,13 @@ export class RemoteViewer {
     switch (m.t) {
       case "welcome":
         this.on.status("Connected. You can see the screen.");
+        this.on.features?.(m.features ?? []);
+        break;
+      case "done":
+        this.on.action?.({ kind: m.reason ?? "", ok: true, chars: m.chars });
+        break;
+      case "refused":
+        this.on.action?.({ kind: "", ok: false, reason: m.reason });
         break;
       case "screen":
         this.on.screen(m.w ?? 0, m.h ?? 0, m.sw ?? 0, m.sh ?? 0);
@@ -191,6 +203,18 @@ export class RemoteViewer {
 
   requestControl(): void {
     this.send({ t: "control_request" });
+  }
+
+  /** Sends Ctrl+Alt+Del; the device applies it only while the person has
+   *  granted control. */
+  secureAttention(): void {
+    this.send({ t: "sas" });
+  }
+
+  /** Types text on the device (text only); the device applies it only
+   *  while the person has granted control. */
+  paste(text: string): void {
+    this.send({ t: "paste", text });
   }
 
   /** Ends the connection; with bye, tells the device first. */

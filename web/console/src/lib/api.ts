@@ -868,7 +868,11 @@ export type ChangeAction =
    * (sign-in settings, 0131): the elevation takes effect only when a
    * different, step-up-proven owner or admin approves it.
    */
-  | "breakglass.activate";
+  | "breakglass.activate"
+  /** gaps-p8 (GC6): making someone an Owner or Admin. */
+  | "role.grant_admin"
+  /** gaps-p8 (GC6): saving or removing a SIEM, ticketing or playbook. */
+  | "integration.change";
 
 export type ChangeApprovalMode = "direct" | "two_person";
 
@@ -3074,6 +3078,8 @@ export const api = {
     framework_ids: string[];
     from: string;
     to: string;
+    /** gaps-p8 (GC3): "pdf" (the default) or "csv_zip". */
+    format?: "pdf" | "csv_zip";
   }) =>
     request<{ packs: ReportPack[] | null }>("/api/v1/report-packs", {
       method: "POST",
@@ -4106,6 +4112,11 @@ export interface LegalHold {
   /** Empty when the holder's account has since been deleted. */
   held_by_email?: string;
   reason: string;
+  /** gaps-p8: "workspace" (everything) or "scoped" (only the named people
+   *  and devices). Absent from a server that predates scoped holds. */
+  scope?: "workspace" | "scoped";
+  people?: string[];
+  device_ids?: string[];
 }
 
 /* --- Report packs --------------------------------------------------------- */
@@ -4113,11 +4124,28 @@ export interface LegalHold {
 export type ReportCadence = "weekly" | "monthly" | "quarterly";
 
 export interface ReportPackFrameworks {
-  frameworks: { id: string; name: string; authority: string }[];
+  frameworks: {
+    id: string;
+    name: string;
+    authority: string;
+    /** gaps-p8 (GC3): what a pack generated now lists, control by control. */
+    contents?: {
+      ref: string;
+      title: string;
+      status: ControlStatus;
+      covered: boolean;
+      outside_docs?: number;
+    }[];
+  }[];
   cadences: ReportCadence[];
   /** Whether the deployment can send email at all. Without it a schedule
    *  can only save its packs for download. */
   mail_configured: boolean;
+  /** gaps-p8 (GC3): the pack formats and deliveries the server accepts, and
+   *  whether link delivery can work here (a mail relay and a public address). */
+  formats?: ("pdf" | "csv_zip")[];
+  deliveries?: ("email" | "link" | "download")[];
+  link_ready?: boolean;
 }
 
 export interface ReportPack {
@@ -4137,14 +4165,19 @@ export interface ReportPack {
   sha256: string;
   emailed_to: string[] | null;
   email_error?: string;
+  /** gaps-p8 (GC3): "pdf" or "csv_zip" (a ZIP of CSV files). */
+  format?: "pdf" | "csv_zip";
 }
 
 export interface ReportScheduleInput {
   name: string;
   framework_ids: string[];
   cadence: ReportCadence;
-  delivery: "email" | "download";
+  /** "link" (gaps-p8, GC3) emails an expiring download link instead of the file. */
+  delivery: "email" | "download" | "link";
   recipients: string[];
+  /** gaps-p8 (GC3): "pdf" (the default) or "csv_zip". */
+  format?: "pdf" | "csv_zip";
 }
 
 export interface ReportSchedule extends ReportScheduleInput {
@@ -4267,6 +4300,17 @@ export interface AuditEntry {
   /** Hex SHA-256. Lets a reader re-derive the chain with nothing but a hash
    *  implementation, which is why the column it covers is stored as text. */
   row_hash: string;
+  /* gaps-p8 (GC2) enrichment, present on servers that have it. Entries
+   * written before it (hash_version 1) have no role, address or client. */
+  prev_hash?: string;
+  hash_version?: number;
+  actor_role?: string;
+  ip?: string;
+  user_agent?: string;
+  result?: "success" | "denied" | "failed";
+  sensitive?: boolean;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
 }
 
 export interface AuditQuery {
@@ -4301,6 +4345,8 @@ export interface ErasureWithheld {
   tamper_reports?: number;
   cleanup_tasks?: number;
   remote_sessions?: number;
+  /** gaps-p8: the scope of the hold that kept the rows. */
+  hold_scope?: "workspace" | "scoped";
 }
 
 /**

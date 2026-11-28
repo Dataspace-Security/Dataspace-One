@@ -729,6 +729,8 @@ func run(cfg config, log *slog.Logger) error {
 	var tamperSvc *tamper.Service
 	if sealer != nil && bundleSvc != nil {
 		tamperSvc = tamper.New(db, sealer, bundleSvc, notifySvc, log)
+		// gaps-p8 (GC5): the owner's rotation schedule, if one is set.
+		go tamperSvc.RunAutoRotate(ctx, log)
 	}
 
 	// Approved exceptions and offline codes: shared by the console (approve,
@@ -839,6 +841,9 @@ func run(cfg config, log *slog.Logger) error {
 		go scripts.RunSweeps(ctx, db, log)
 
 		go maintenance.RunFleetGauges(ctx, db, log, reg)
+		// gaps-p8 (GC2): the daily audit chain check behind the Audit log's
+		// "chain checked" stat. Read-only on the log.
+		go maintenance.RunAuditVerifySweep(ctx, db, log, reg)
 		// Account clocks: dunning steps, read-only marks, day-30 suspension.
 		// Independent of SMTP -- the sweep records state, it does not email --
 		// so it runs whether or not a relay is configured.
@@ -1271,6 +1276,12 @@ func run(cfg config, log *slog.Logger) error {
 		// week" (G2). Console roles only, like the compliance snapshot; safe
 		// on every replica (unique tenant/day key).
 		go consoleAPI.RunPostureSnapshots(ctx)
+
+		// gaps-p8 (GC5): the agent listener's certificate, for Security
+		// controls' "Server certificate" row, when this process has it.
+		if cert, err := agentCertificate(cfg); err == nil && cert.Leaf != nil {
+			consoleAPI.SetAgentServerCertificate(cert.Leaf, cfg.agentURL)
+		}
 		if lakeReader != nil {
 			consoleAPI.WithLake(lakeReader, true)
 		}

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { waitingForApproval } from "../lib/api-p8";
 import {
   Check,
   Clock4,
@@ -162,8 +163,9 @@ export function Siem({
             : undefined,
       });
       setResult(
-        `${saved.name} saved. Forwarding starts from now — events already in ` +
-          `the console are not replayed.`,
+        waitingForApproval(saved) ??
+          `${saved.name} saved. Forwarding starts from now — events already in ` +
+            `the console are not replayed.`,
       );
       form.reset();
       setEditing(undefined);
@@ -201,7 +203,8 @@ export function Siem({
   const remove = async (name: string) => {
     setError(undefined);
     try {
-      await api.deleteSIEMDestination(name);
+      const waiting = waitingForApproval(await api.deleteSIEMDestination(name));
+      if (waiting) setResult(waiting);
       feed.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete");

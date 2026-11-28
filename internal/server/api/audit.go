@@ -4,7 +4,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -42,6 +41,20 @@ type auditRow struct {
 	// was chosen to preserve. Not a secret: it is a hash of fields already in
 	// this response.
 	RowHash string `json:"row_hash"`
+
+	// gaps-p8 (GC2) enrichment. PrevHash is the predecessor's row_hash,
+	// so one entry can be checked against the one before it. HashVersion 1
+	// rows predate the enrichment: their role, address and client are
+	// unknown (empty), and Result and Sensitive are derived from the action.
+	PrevHash    string          `json:"prev_hash"`
+	HashVersion int16           `json:"hash_version"`
+	ActorRole   string          `json:"actor_role,omitempty"`
+	IP          string          `json:"ip,omitempty"`
+	UserAgent   string          `json:"user_agent,omitempty"`
+	Result      string          `json:"result"`
+	Sensitive   bool            `json:"sensitive"`
+	Before      json.RawMessage `json:"before,omitempty"`
+	After       json.RawMessage `json:"after,omitempty"`
 }
 
 // auditRowFromEntry renders one log entry the way the console reads it.
@@ -53,6 +66,9 @@ func auditRowFromEntry(e store.AuditEntry) auditRow {
 		Actor: e.ActorEmail, Action: e.Action,
 		TargetType: e.TargetType, TargetID: e.TargetID,
 		Detail: e.Detail, RowHash: hex.EncodeToString(e.RowHash),
+		PrevHash: hex.EncodeToString(e.PrevHash), HashVersion: e.HashVersion,
+		ActorRole: e.ActorRole, IP: e.IP, UserAgent: e.UserAgent,
+		Result: e.Result, Sensitive: e.Sensitive, Before: e.Before, After: e.After,
 	}
 }
 
@@ -65,42 +81,12 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	q := r.URL.Query()
-	filter := store.AuditFilter{
-		Action:     q.Get("action"),
-		ActorEmail: q.Get("actor"),
-		TargetType: q.Get("target_type"),
-		TargetID:   q.Get("target_id"),
-		Limit:      store.AuditPageSize(queryLimit(r)),
+	filter, msg := auditFilterFromQuery(r)
+	if msg != "" {
+		writeError(w, r, http.StatusBadRequest, msg)
+		return
 	}
-
-	for _, tf := range []struct {
-		name string
-		dst  **time.Time
-	}{
-		{"since", &filter.Since},
-		{"until", &filter.Until},
-	} {
-		raw := q.Get(tf.name)
-		if raw == "" {
-			continue
-		}
-		t, err := time.Parse(time.RFC3339Nano, raw)
-		if err != nil {
-			writeError(w, r, http.StatusBadRequest, tf.name+" must be RFC3339")
-			return
-		}
-		*tf.dst = &t
-	}
-
-	if raw := q.Get("before"); raw != "" {
-		n, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil {
-			writeError(w, r, http.StatusBadRequest, "before must be a sequence number")
-			return
-		}
-		filter.Before = &n
-	}
+	filter.Limit = store.AuditPageSize(queryLimit(r))
 
 	entries, err := s.db.ListAuditEntries(r.Context(), p.TenantID, filter)
 	if err != nil {
@@ -118,7 +104,11 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 	// has reached the beginning of the log, which they cannot otherwise work
 	// out without asking for one more page.
 	if len(rows) == filter.Limit {
-		body["next_before"] = rows[len(rows)-1].Seq
+		if filter.Ascending {
+			body["next_after"] = rows[len(rows)-1].Seq
+		} else {
+			body["next_before"] = rows[len(rows)-1].Seq
+		}
 	}
 	writeJSON(w, r, http.StatusOK, body)
 }

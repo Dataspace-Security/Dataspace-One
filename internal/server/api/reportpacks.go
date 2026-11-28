@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/compliance"
 	"github.com/dataspace-security/dssone/internal/server/reportpack"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
@@ -65,22 +66,45 @@ func (s *Server) reportPacksOr503(w http.ResponseWriter, r *http.Request) bool {
 
 // handleReportPackFrameworks lists what a pack can be produced for.
 func (s *Server) handleReportPackFrameworks(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAuditor(w, r); !ok {
+	p, ok := s.requireAuditor(w, r)
+	if !ok {
 		return
 	}
 	type fw struct {
 		ID        string `json:"id"`
 		Name      string `json:"name"`
 		Authority string `json:"authority"`
+		// Contents is what a pack generated now lists, control by control
+		// (gaps-p8, GC3). Absent when the evaluation could not run.
+		Contents []compliance.PackContentItem `json:"contents,omitempty"`
+	}
+	// gaps-p8 (GC3): the live evaluation behind each framework's "What's
+	// included", the same one Compliance shows.
+	contents := map[string][]compliance.PackContentItem{}
+	if s.compliance != nil && s.reportPacks != nil {
+		if frameworks, err := s.compliance.Evaluate(r.Context(), p.TenantID); err == nil {
+			_, outside, err := s.reportPacks.ControlExtras(r.Context(), p.TenantID)
+			if err == nil {
+				for _, f := range frameworks {
+					contents[f.ID] = compliance.PackContents(f, outside[f.ID])
+				}
+			}
+		} else {
+			s.log.Warn("report pack contents: evaluate failed", "err", err)
+		}
 	}
 	out := []fw{}
 	for _, f := range reportpack.Frameworks() {
-		out = append(out, fw{ID: f.ID, Name: f.Name, Authority: f.Authority})
+		out = append(out, fw{ID: f.ID, Name: f.Name, Authority: f.Authority, Contents: contents[f.ID]})
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"frameworks":      out,
 		"cadences":        []string{reportpack.Weekly, reportpack.Monthly, reportpack.Quarterly},
 		"mail_configured": s.reportPacks != nil && s.reportPacks.MailConfigured(),
+		// gaps-p8 (GC3).
+		"formats":    []string{reportpack.FormatPDF, reportpack.FormatCSVZip},
+		"deliveries": []string{reportpack.DeliverEmail, reportpack.DeliverLink, reportpack.DeliverDownload},
+		"link_ready": s.reportPacks != nil && s.reportPacks.LinkReady(),
 	})
 }
 
@@ -107,6 +131,8 @@ type generateReportPacksRequest struct {
 	FrameworkIDs []string `json:"framework_ids"`
 	From         string   `json:"from"`
 	To           string   `json:"to"`
+	// Format is "pdf" (the default) or "csv_zip" (gaps-p8, GC3).
+	Format string `json:"format"`
 }
 
 // handleGenerateReportPacks produces one pack per framework now.
@@ -129,7 +155,7 @@ func (s *Server) handleGenerateReportPacks(w http.ResponseWriter, r *http.Reques
 	by := p.UserID
 	packs, err := s.reportPacks.Generate(r.Context(), reportpack.Request{
 		TenantID: p.TenantID, FrameworkIDs: req.FrameworkIDs, From: from, To: to,
-		By: &by, ByLabel: p.Email,
+		By: &by, ByLabel: p.Email, Format: req.Format,
 	})
 	if errors.Is(err, reportpack.ErrInvalid) {
 		writeError(w, r, http.StatusBadRequest, strings.TrimPrefix(err.Error(), reportpack.ErrInvalid.Error()+": "))
@@ -146,7 +172,7 @@ func (s *Server) handleGenerateReportPacks(w http.ResponseWriter, r *http.Reques
 		ids = append(ids, pk.ID.String())
 	}
 	s.auditOn(r, p, "report_pack.generate", "report_pack", strings.Join(ids, ","), map[string]any{
-		"frameworks": req.FrameworkIDs, "from": req.From, "to": req.To,
+		"frameworks": req.FrameworkIDs, "from": req.From, "to": req.To, "format": formatOrPDF(req.Format),
 	})
 	writeJSON(w, r, http.StatusCreated, map[string]any{"packs": rows})
 }
@@ -173,11 +199,10 @@ func (s *Server) handleReportPackPDF(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditOn(r, p, "report_pack.download", "report_pack", pack.ID.String(), map[string]any{
-		"framework": pack.FrameworkID,
+		"framework": pack.FrameworkID, "format": pack.Format,
 	})
-	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="dssone-%s-%s-to-%s.pdf"`,
-		pack.FrameworkID, pack.PeriodFrom.Format(time.DateOnly), pack.PeriodTo.Format(time.DateOnly)))
+	w.Header().Set("Content-Type", reportpack.PackContentType(pack.Format))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, reportpack.PackFilename(pack)))
 	w.Header().Set("X-Content-SHA256", hex.EncodeToString(pack.SHA256))
 	w.Header().Set("Cache-Control", "private, no-store")
 	_, _ = w.Write(pack.PDF)
@@ -190,7 +215,9 @@ type reportScheduleRequest struct {
 	FrameworkIDs []string `json:"framework_ids"`
 	Cadence      string   `json:"cadence"`
 	Delivery     string   `json:"delivery"`
-	Recipients   []string `json:"recipients"`
+	// Format is "pdf" (the default) or "csv_zip" (gaps-p8, GC3).
+	Format     string   `json:"format"`
+	Recipients []string `json:"recipients"`
 	// Enabled is read on update only; a new schedule is enabled.
 	Enabled *bool `json:"enabled"`
 }
@@ -207,9 +234,14 @@ func (req *reportScheduleRequest) validate() string {
 	if !reportpack.ValidCadence(req.Cadence) {
 		return "cadence must be weekly, monthly or quarterly"
 	}
-	if req.Delivery != reportpack.DeliverEmail && req.Delivery != reportpack.DeliverDownload {
-		return "delivery must be email or download"
+	if req.Delivery != reportpack.DeliverEmail && req.Delivery != reportpack.DeliverDownload &&
+		req.Delivery != reportpack.DeliverLink {
+		return "delivery must be email, link or download"
 	}
+	if !reportpack.ValidFormat(req.Format) {
+		return "format must be pdf or csv_zip"
+	}
+	req.Format = formatOrPDF(req.Format)
 	seen := map[string]bool{}
 	var clean []string
 	for _, raw := range req.Recipients {
@@ -229,7 +261,7 @@ func (req *reportScheduleRequest) validate() string {
 	if len(clean) > reportpack.MaxRecipients {
 		return fmt.Sprintf("at most %d recipients", reportpack.MaxRecipients)
 	}
-	if req.Delivery == reportpack.DeliverEmail && len(clean) == 0 {
+	if (req.Delivery == reportpack.DeliverEmail || req.Delivery == reportpack.DeliverLink) && len(clean) == 0 {
 		return "email delivery needs at least one recipient"
 	}
 	if clean == nil {
@@ -269,7 +301,7 @@ func (s *Server) handleCreateReportSchedule(w http.ResponseWriter, r *http.Reque
 	by := p.UserID
 	sc, err := s.db.CreateReportSchedule(r.Context(), store.ReportSchedule{
 		TenantID: p.TenantID, Name: req.Name, FrameworkIDs: req.FrameworkIDs,
-		Cadence: req.Cadence, Delivery: req.Delivery, Recipients: req.Recipients,
+		Cadence: req.Cadence, Delivery: req.Delivery, Format: req.Format, Recipients: req.Recipients,
 		Enabled: true, NextRunAt: reportpack.NextRun(req.Cadence, time.Now()), CreatedBy: &by,
 	})
 	if err != nil {
@@ -321,7 +353,7 @@ func (s *Server) handleUpdateReportSchedule(w http.ResponseWriter, r *http.Reque
 	}
 	sc, err := s.db.UpdateReportSchedule(r.Context(), store.ReportSchedule{
 		ID: id, TenantID: p.TenantID, Name: req.Name, FrameworkIDs: req.FrameworkIDs,
-		Cadence: req.Cadence, Delivery: req.Delivery, Recipients: req.Recipients,
+		Cadence: req.Cadence, Delivery: req.Delivery, Format: req.Format, Recipients: req.Recipients,
 		Enabled: enabled, NextRunAt: next,
 	})
 	if errors.Is(err, store.ErrReportScheduleNotFound) {
@@ -373,5 +405,6 @@ func scheduleAuditDetail(sc store.ReportSchedule) map[string]any {
 	return map[string]any{
 		"name": sc.Name, "frameworks": sc.FrameworkIDs, "cadence": sc.Cadence,
 		"delivery": sc.Delivery, "recipients": sc.Recipients, "enabled": sc.Enabled,
+		"format": sc.Format,
 	}
 }

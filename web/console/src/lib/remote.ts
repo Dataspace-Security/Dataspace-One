@@ -367,12 +367,37 @@ export function sessionLength(s: RemoteSession): string {
     0,
     Math.round((Date.parse(s.ended_at) - Date.parse(s.started_at)) / 1000),
   );
+  return lengthWords(secs);
+}
+
+/** "1 h 5 min", "9 min", "40 s": minutes once there is a whole one, as
+ *  the mock writes a session's length. */
+export function lengthWords(secs: number): string {
   const h = Math.floor(secs / 3600);
   const m = Math.floor((secs % 3600) / 60);
   const r = secs % 60;
   if (h) return `${h} h ${m} min`;
-  if (m) return `${m} min ${r} s`;
+  if (m) return `${m} min`;
   return `${r} s`;
+}
+
+/** How long a live session has been running ("12 min"), from its start. */
+export function liveLength(s: RemoteSession, now: number = Date.now()): string {
+  if (!s.started_at) return "";
+  return lengthWords(Math.max(0, Math.round((now - Date.parse(s.started_at)) / 1000)));
+}
+
+/** "Today 10:41", "Yesterday 18:02", "25 Nov 09:12": when a session was
+ *  asked for, in 24-hour form. */
+export function whenWords(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86_400_000);
+  if (diff === 0) return `Today ${time}`;
+  if (diff === 1) return `Yesterday ${time}`;
+  return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${time}`;
 }
 
 /* --- The screen channel ------------------------------------------------- */
@@ -440,6 +465,12 @@ export interface CtlMessage {
   sh?: number;
   granted?: boolean;
   reason?: string;
+  /** paste: the text to type (gaps-p8). */
+  text?: string;
+  /** done (paste): characters typed. */
+  chars?: number;
+  /** welcome: the actions the device can perform. */
+  features?: string[];
 }
 
 /** A pointer position over the picture, as 0..1 across it. */

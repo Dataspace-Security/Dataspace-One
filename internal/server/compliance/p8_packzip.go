@@ -1,0 +1,205 @@
+package compliance
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/csv"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// gaps-p8, GC3: a report pack as CSV files in a ZIP.
+//
+// The same evidence as PackPDF, for an auditor who wants to sort and join it
+// in their own tools: one row per control, one per finding, one per control
+// per recorded day, and the outside-evidence documents on file. A manifest
+// lists every file with its SHA-256, so a single file lifted out of the ZIP
+// can still be checked; the ZIP's own SHA-256 is the one History shows.
+//
+// Evidence summaries are masked exactly as the PDF masks them.
+
+// PackZipFiles are the files a CSV pack contains, in order.
+var PackZipFiles = []string{
+	"README.txt", "controls.csv", "evidence.csv", "daily.csv", "outside_evidence.csv", "manifest.json",
+}
+
+// PackContentItem is one line of "what's included": a control and whether
+// the pack covers it (evidenced), lists it as an open item (gap), or lists
+// it as not covered (needs outside evidence, or could not be checked).
+type PackContentItem struct {
+	Ref    string `json:"ref"`
+	Title  string `json:"title"`
+	Status Status `json:"status"`
+	// Covered is true for an evidenced control.
+	Covered bool `json:"covered"`
+	// OutsideDocs counts outside-evidence documents on file for it.
+	OutsideDocs int `json:"outside_docs,omitempty"`
+}
+
+// PackContents is what a pack of fw would list, control by control, in the
+// order the pack prints them (evidenced first, then gaps, then the rest).
+func PackContents(fw FrameworkStatus, outside map[string][]OutsideDoc) []PackContentItem {
+	out := make([]PackContentItem, 0, len(fw.Controls))
+	for _, c := range fw.Controls {
+		out = append(out, PackContentItem{Ref: c.Ref, Title: c.Title, Status: c.Status,
+			Covered: c.Status == StatusSatisfied, OutsideDocs: len(outside[c.Ref])})
+	}
+	rank := map[Status]int{StatusSatisfied: 0, StatusGap: 1, StatusManual: 2, StatusUnknown: 3}
+	sort.SliceStable(out, func(i, j int) bool { return rank[out[i].Status] < rank[out[j].Status] })
+	return out
+}
+
+type zipFileEntry struct {
+	Name   string `json:"name"`
+	SHA256 string `json:"sha256"`
+	Bytes  int    `json:"bytes"`
+}
+
+func csvBytes(rows [][]string) ([]byte, error) {
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	for _, r := range rows {
+		for i, v := range r {
+			// A spreadsheet must not read a cell as a formula.
+			if v != "" && strings.ContainsRune("=+-@\t\r", rune(v[0])) {
+				r[i] = "'" + v
+			}
+		}
+		if err := w.Write(r); err != nil {
+			return nil, err
+		}
+	}
+	w.Flush()
+	return buf.Bytes(), w.Error()
+}
+
+func dateOrEmpty(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.DateOnly)
+}
+
+// PackCSVZip writes one framework's report pack as a ZIP of CSV files.
+func PackCSVZip(w io.Writer, in PackInput) error {
+	fw := in.Framework
+	periods := Periods(in.History)
+
+	controls := [][]string{{"ref", "title", "requirement", "severity", "status", "status_label",
+		"evidenced_days", "recorded_days", "first_recorded", "last_recorded", "owner", "outside_documents", "note"}}
+	evidence := [][]string{{"ref", "probe_id", "status", "summary", "measured_at"}}
+	for _, c := range fw.Controls {
+		p := periods[c.Ref]
+		controls = append(controls, []string{c.Ref, c.Title, c.Requirement, string(c.Severity),
+			string(c.Status), statusLabel(c.Status), strconv.Itoa(p.Satisfied), strconv.Itoa(p.Recorded),
+			dateOrEmpty(p.First), dateOrEmpty(p.Last), in.Owners[c.Ref],
+			strconv.Itoa(len(in.Outside[c.Ref])), c.Note})
+		for _, f := range c.Findings {
+			measured := ""
+			if !f.MeasuredAt.IsZero() {
+				measured = f.MeasuredAt.UTC().Format(time.RFC3339)
+			}
+			evidence = append(evidence, []string{c.Ref, f.ProbeID, string(f.Status), MaskEvidence(f.Summary), measured})
+		}
+	}
+
+	daily := [][]string{{"date", "ref", "status"}}
+	for _, d := range in.History {
+		for _, c := range d.Framework.Controls {
+			daily = append(daily, []string{d.On.UTC().Format(time.DateOnly), c.Ref, string(c.Status)})
+		}
+	}
+
+	outside := [][]string{{"ref", "filename", "sha256", "size_bytes", "uploaded_at", "uploaded_by"}}
+	refs := make([]string, 0, len(in.Outside))
+	for ref := range in.Outside {
+		refs = append(refs, ref)
+	}
+	sort.Strings(refs)
+	for _, ref := range refs {
+		for _, d := range in.Outside[ref] {
+			outside = append(outside, []string{ref, d.Filename, d.SHA256Hex, strconv.Itoa(d.SizeBytes),
+				d.UploadedAt.UTC().Format(time.RFC3339), d.UploadedBy})
+		}
+	}
+
+	period := fmt.Sprintf("%s to %s", in.From.UTC().Format(packDate), in.To.UTC().Format(packDate))
+	readme := strings.Join([]string{
+		"Compliance report pack (CSV)",
+		fw.Name + " - " + fw.Authority,
+		"Organisation: " + in.TenantName,
+		"Period: " + period,
+		"Generated: " + in.GeneratedAt.UTC().Format("2 January 2006 15:04") + " UTC",
+		"Generated by: " + in.GeneratedBy,
+		"",
+		fmt.Sprintf("%d controls: %d evidenced, %d gap(s), %d not verifiable by this product, %d could not be checked.",
+			fw.Summary.Total, fw.Summary.Satisfied, fw.Summary.Gaps, fw.Summary.Manual, fw.Summary.Unknown),
+		"",
+		"Files:",
+		"  controls.csv          one row per control: status at generation, days evidenced over the period, owner",
+		"  evidence.csv          one row per check behind a control (masked)",
+		"  daily.csv             one row per control per recorded daily snapshot in the period",
+		"  outside_evidence.csv  documents uploaded for controls this product cannot see; listed, not checked",
+		"  manifest.json         every file with its SHA-256",
+		"",
+		"Every status is measured from the system's own data, not declared. \"not verifiable by this",
+		"product\" is never counted as evidenced, including when an outside document is on file.",
+		"Evidence summaries are masked: email addresses, long numbers, IP addresses and PANs.",
+		"",
+	}, "\n")
+
+	files := map[string][]byte{"README.txt": []byte(readme)}
+	for name, rows := range map[string][][]string{
+		"controls.csv": controls, "evidence.csv": evidence, "daily.csv": daily, "outside_evidence.csv": outside,
+	} {
+		b, err := csvBytes(rows)
+		if err != nil {
+			return fmt.Errorf("compliance: csv pack %s: %w", name, err)
+		}
+		files[name] = b
+	}
+
+	var entries []zipFileEntry
+	for _, name := range PackZipFiles[:len(PackZipFiles)-1] {
+		sum := sha256.Sum256(files[name])
+		entries = append(entries, zipFileEntry{Name: name, SHA256: hex.EncodeToString(sum[:]), Bytes: len(files[name])})
+	}
+	manifest, err := json.MarshalIndent(map[string]any{
+		"format":        "dssone-report-pack-csv/1",
+		"framework_id":  fw.ID,
+		"framework":     fw.Name,
+		"authority":     fw.Authority,
+		"organisation":  in.TenantName,
+		"period_from":   in.From.UTC().Format(time.DateOnly),
+		"period_to":     in.To.UTC().Format(time.DateOnly),
+		"generated_at":  in.GeneratedAt.UTC().Format(time.RFC3339),
+		"generated_by":  in.GeneratedBy,
+		"summary":       fw.Summary,
+		"recorded_days": recordedDays(in.History),
+		"files":         entries,
+	}, "", "  ")
+	if err != nil {
+		return err
+	}
+	files["manifest.json"] = manifest
+
+	zw := zip.NewWriter(w)
+	for _, name := range PackZipFiles {
+		fh := &zip.FileHeader{Name: name, Method: zip.Deflate, Modified: in.GeneratedAt.UTC()}
+		f, err := zw.CreateHeader(fh)
+		if err != nil {
+			return err
+		}
+		if _, err := f.Write(files[name]); err != nil {
+			return err
+		}
+	}
+	return zw.Close()
+}

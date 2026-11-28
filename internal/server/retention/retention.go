@@ -207,6 +207,12 @@ type Report struct {
 	// moved there by an archiving partition drop (0133), and expire exactly
 	// like the rows they were copied out of.
 	ArchivedEvents int64 `json:"archived_events,omitempty"`
+	// EmployeeReports is the employees' "this was wrong" reports that
+	// expired with their events (gaps-p8: the deletion log counts them).
+	EmployeeReports int64 `json:"employee_reports,omitempty"`
+	// Held is the scope of the legal hold in force during the pass
+	// ("workspace", "scoped") or empty.
+	Held string `json:"held,omitempty"`
 
 	// Capped names the classes that hit MaxPerTenantPerClass and so have more
 	// to delete on the next pass.
@@ -611,9 +617,11 @@ func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID, settings store
 
 	// An employee's "this was a false positive" report, and its comment,
 	// expire with the events they are about.
-	if _, _, err = s.drain(ctx, "employee_reports", func(limit int) (int64, error) {
+	n, _, err = s.drain(ctx, "employee_reports", func(limit int) (int64, error) {
 		return s.db.PurgeEmployeeReportsBefore(ctx, tenantID, days(now, settings.EventDays), limit)
-	}); err != nil {
+	})
+	report.EmployeeReports = n
+	if err != nil {
 		return report, err
 	}
 
@@ -633,12 +641,28 @@ func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID, settings store
 	// log line that tells the operator why a tenant's data kept its age, not
 	// a second guard.
 	if hold, err := s.db.GetLegalHold(ctx, tenantID); err == nil {
+		report.Held = hold.Scope
 		s.log.Info("retention paused by a legal hold (events, evidence, employee reports, incidents)",
-			"tenant", tenantID, "held_at", hold.HeldAt, "reason", hold.Reason)
+			"tenant", tenantID, "held_at", hold.HeldAt, "scope", hold.Scope, "reason", hold.Reason)
 	}
 
 	s.audit(ctx, report)
+	s.recordRun(ctx, now, report)
 	return report, nil
+}
+
+// recordRun appends the pass to the tenant's deletion log (gaps-p8, GC10):
+// what it deleted by kind, never what the rows said. A pass that deleted
+// nothing is recorded too, so the console can say when the sweep last ran
+// and when it runs next. Best effort, like the audit entry.
+func (s *Sweeper) recordRun(ctx context.Context, at time.Time, r Report) {
+	if err := s.db.RecordRetentionRun(ctx, r.TenantID, store.RetentionRun{
+		RanAt: at, Events: r.Events, Evidence: r.Evidence, Incidents: r.Incidents,
+		ArchivedEvents: r.ArchivedEvents, EmployeeReports: r.EmployeeReports,
+		Capped: r.Capped, Held: r.Held,
+	}); err != nil {
+		s.log.Warn("could not record retention run", "tenant", r.TenantID, "err", err)
+	}
 }
 
 // drain calls one batch delete until it stops finding rows or hits the cap.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AuditEntry } from "./api";
-import { actionCategory, actionParts, actionSentence, lowerFirst } from "./auditWords";
+import { actionCategory, actionParts, actionSentence, detailLine, lowerFirst } from "./auditWords";
 
 const e = (action: string, over: Partial<AuditEntry> = {}): AuditEntry => ({
   seq: 1,
@@ -48,5 +48,57 @@ describe("actionSentence", () => {
   });
   it("groups by the key's first part", () => {
     expect(actionCategory("remote.session.request")).toBe("remote");
+  });
+});
+
+describe("gaps-p8: the remaining keys read as sentences (A1)", () => {
+  const e = (action: string, detail?: Record<string, unknown>, extra: Partial<AuditEntry> = {}): AuditEntry => ({
+    seq: 1, occurred_at: "", action, row_hash: "", detail, ...extra,
+  });
+  it("names the ten keys that fell back to key words", () => {
+    expect(actionSentence(e("device.pin_ring", { ring: "pilot" }))).toBe("Pinned a device to the pilot ring");
+    expect(actionSentence(e("device.query"))).toBe("Asked a device for its live status");
+    expect(actionSentence(e("device_control.reorder"))).toBe("Reordered the device control rules");
+    expect(actionSentence(e("patch.rule_created"))).toBe("Created a patch rule");
+    expect(actionSentence(e("patch.rule_updated", { name: "Chrome" }))).toBe("Changed patch rule Chrome");
+    expect(actionSentence(e("patch.rule_deleted"))).toBe("Deleted a patch rule");
+    expect(actionSentence(e("incident.resolve"))).toBe("Resolved an incident");
+    expect(actionSentence(e("incident.breach_notification_draft"))).toBe("Drafted a breach notification for an incident");
+    expect(actionSentence(e("mail_addin.token_issue"))).toBe("Issued the Outlook add-in token");
+    expect(actionSentence(e("mail_addin.token_revoke"))).toBe("Revoked the Outlook add-in token");
+    expect(actionSentence(e("rollout.ring_skipped"))).toBe("Skipped a ring in a rollout");
+  });
+  it("keeps acronyms upper case", () => {
+    expect(actionSentence(e("api_key.create"))).toBe("Created API key");
+    expect(actionSentence(e("rbac.role.update"))).toBe("Changed RBAC role");
+    expect(actionSentence(e("scim.group.create"))).toBe("Created SCIM group");
+    expect(actionSentence(e("siem.delete"))).toBe("Deleted SIEM");
+  });
+  it("finds the verb at the end of an underscored last part", () => {
+    expect(actionSentence(e("report.pack_created"))).toBe("Created report pack");
+  });
+  it("reads the remote extras and the rotation scope", () => {
+    expect(actionSentence(e("remote.session.paste", { hostname: "ACME-BLR-005", chars: 38 }))).toBe(
+      "Pasted text to ACME-BLR-005 (38 characters)",
+    );
+    expect(actionSentence(e("remote.session.secure_attention", { hostname: "ACME-BLR-005" }))).toBe(
+      "Sent Ctrl+Alt+Del to ACME-BLR-005",
+    );
+    expect(actionSentence(e("remote.session.note", { hostname: "ACME-BLR-005" }))).toBe(
+      "Added a note to the remote session on ACME-BLR-005",
+    );
+    expect(actionSentence(e("agent.secrets.rotate", { scope: "codes" }))).toBe("Rotated the uninstall codes");
+    expect(actionSentence(e("agent.secrets.rotate", { scope: "certificates" }))).toBe("Rotated the device certificates");
+    expect(actionSentence(e("compliance.owner_set", { ref: "RBI-2" }, { after: { owner: "a@b.in" } }))).toBe(
+      "Made a@b.in the owner of RBI-2",
+    );
+  });
+  it("writes a human sub-line instead of a key=value dump", () => {
+    expect(detailLine(e("policy.enable", { enabled: false, version: 3, policy_id: "x" }))).toBe("Enabled: no · Version: 3");
+    expect(detailLine(e("remote.session.request", { reason: "Excel crashes", capabilities: ["view", "control"], step_up: { f: 1 } }))).toBe(
+      "“Excel crashes” · Capabilities: view, control",
+    );
+    expect(detailLine(e("retention.configure", { event_days: { from: 180, to: 400 } }))).toBe("Event days: 180 → 400");
+    expect(detailLine(e("x.y"))).toBe("");
   });
 });

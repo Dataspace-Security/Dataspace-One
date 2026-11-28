@@ -132,6 +132,12 @@ func (s *Server) serveAuthenticated(w http.ResponseWriter, r *http.Request, p te
 		writeError(w, r, http.StatusForbidden, "This account can only see its own activity.")
 		return
 	}
+
+	// gaps-p8 (GC2): every audit row this request writes carries the role,
+	// address and client of the person acting.
+	r = r.WithContext(store.WithAuditContext(r.Context(), store.AuditContext{
+		ActorRole: p.Role, IP: clientIP(r), UserAgent: r.UserAgent(),
+	}))
 	state, err := s.accountStateFor(r.Context(), p)
 	if err != nil {
 		s.log.Warn("account state unavailable; allowing the request",

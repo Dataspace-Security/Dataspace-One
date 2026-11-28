@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { waitingForApproval } from "../lib/api-p8";
 import { Link } from "react-router-dom";
 import { Plus, Search, Zap } from "lucide-react";
 import { api, type SessionInfo } from "../lib/api";
@@ -142,7 +143,7 @@ export function Playbooks({
       const saved = editing.id
         ? await integrationsApi.updatePlaybook(editing.id, editing.input)
         : await integrationsApi.createPlaybook(editing.input);
-      setResult(`${saved.name} saved.`);
+      setResult(waitingForApproval(saved) ?? `${saved.name} saved.`);
       setEditing(undefined);
       playbooks.reload();
     } catch (err) {
@@ -179,8 +180,8 @@ export function Playbooks({
     // An earlier "… saved." must not outlive the playbook it named.
     setResult(undefined);
     try {
-      await integrationsApi.deletePlaybook(p.id);
-      setResult(`Deleted ${p.name}.`);
+      const r = await integrationsApi.deletePlaybook(p.id);
+      setResult(waitingForApproval(r) ?? `Deleted ${p.name}.`);
       playbooks.reload();
       runs.reload();
     } catch (err) {

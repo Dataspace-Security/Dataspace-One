@@ -136,9 +136,9 @@ export function ActorFacet({
   );
 }
 
-/** Action type: any number of action names, grouped by kind. One name is
- *  sent to the server (as the old Action filter did); several narrow the
- *  loaded entries, and the page says so. */
+/** Action type: any number of action names, grouped by kind, all sent to
+ *  the server (gaps-p8), so ticking a second kind widens the list rather
+ *  than narrowing what happened to be loaded. */
 export function ActionTypeFacet({
   actions,
   selected,
@@ -168,7 +168,7 @@ export function ActionTypeFacet({
   return (
     <span data-facet="action" data-applied={selected.length ? true : undefined} className="inline-flex">
       <Popover>
-        <InfoTooltip text="Shows only the kinds of action you tick. One kind is filtered by the server; several narrow the entries already loaded.">
+        <InfoTooltip text="Shows only the kinds of action you tick, searched across the whole log.">
           <PopoverTrigger asChild>
             <button type="button" className={cn(FACET, selected.length ? APPLIED : IDLE)}>
               <FacetFace label="Action type" chips={chips} />
@@ -223,22 +223,47 @@ export function ActionTypeFacet({
   );
 }
 
-/** Result: drawn as in the design, off, because an entry stores no
- *  separate result. */
-export function ResultFacet() {
+export type AuditResult = "success" | "denied" | "failed";
+
+const RESULT_LABEL: Record<AuditResult, string> = {
+  success: "Success",
+  denied: "Denied",
+  failed: "Failed",
+};
+
+/** Result: success, denied or failed, filtered by the server. Entries
+ *  written before results were stored take theirs from the action name
+ *  ("evidence.denied" is a refusal). */
+export function ResultFacet({
+  value,
+  onChange,
+}: {
+  value?: AuditResult;
+  onChange: (v: AuditResult | undefined) => void;
+}) {
   return (
-    <InfoTooltip text="Not available: an audit entry records an action that was taken, with no separate result to filter on.">
-      <span tabIndex={0} data-facet="result" className="inline-flex">
-        <button
-          type="button"
-          disabled
-          aria-label="Result filter, not available"
-          className={cn(FACET, IDLE, "pointer-events-none opacity-55")}
-        >
-          <FacetFace label="Result" chips={[]} />
-        </button>
-      </span>
-    </InfoTooltip>
+    <span data-facet="result" data-applied={value ? true : undefined} className="inline-flex">
+      <DropdownMenu>
+        <InfoTooltip text="Shows only the entries that succeeded, were refused, or failed.">
+          <DropdownMenuTrigger asChild>
+            <button type="button" className={cn(FACET, value ? APPLIED : IDLE)}>
+              <FacetFace label="Result" chips={value ? [RESULT_LABEL[value]] : []} />
+            </button>
+          </DropdownMenuTrigger>
+        </InfoTooltip>
+        <DropdownMenuContent align="start" className="w-44">
+          {(Object.keys(RESULT_LABEL) as AuditResult[]).map((r) => (
+            <DropdownMenuCheckboxItem
+              key={r}
+              checked={value === r}
+              onCheckedChange={() => onChange(value === r ? undefined : r)}
+            >
+              {RESULT_LABEL[r]}
+            </DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </span>
   );
 }
 

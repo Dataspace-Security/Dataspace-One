@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -107,6 +108,14 @@ func (s *Server) handleChangeRole(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Role != "owner" && s.lastOwner(w, r, p, m) {
 		return
+	}
+	// gaps-p8 (GC6): making someone an Owner or Admin may need a second person.
+	if req.Role == "owner" || req.Role == "admin" {
+		body, _ := json.Marshal(req)
+		if s.p8GateReplay(w, r, p, store.ChangeActionRoleGrantAdmin, "user.role",
+			map[string]string{"id": m.ID.String()}, body, "make "+m.Email+" "+roleTitle(req.Role)) {
+			return
+		}
 	}
 
 	if err := s.db.SetUserRole(r.Context(), p.TenantID, m.ID, req.Role); err != nil {
