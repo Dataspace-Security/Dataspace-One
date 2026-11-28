@@ -217,7 +217,6 @@
   --shadow-sm: var(--shadow-sm);
   /* Overlays (dialogs, sheets): DESIGN-SYSTEM / mockup .dlg and .sheet. */
   --shadow-overlay: var(--shadow-overlay);
-  --shadow-sheet: var(--shadow-sheet);
 
   /* `font-sans` is Geist, the console's text face (styles.css --font). */
   --font-sans: var(--font);
@@ -949,6 +948,12 @@ tr:hover .row-menu-trigger {
 @layer base {
   * {
     border-color: var(--border);
+  }
+  /* A sheet's lift (mockup .sheet): in the base layer, not a class, so a
+     caller's own shadow utility (the nav sheet's) replaces it; the class
+     merger does not know a named theme shadow is a shadow. */
+  [data-slot="sheet-content"] {
+    box-shadow: var(--shadow-sheet);
   }
   body {
     background-color: var(--shell-canvas);
