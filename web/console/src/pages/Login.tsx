@@ -19,6 +19,9 @@ import { passkeyErrorMessage, webauthnSupported } from "../lib/webauthn";
 import { Notice, ProviderIcon, ThemeToggle } from "../components/ui";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { GoogleSignInButton } from "../components/GoogleSignInButton";
+import { GoogleWorkspaceChooser } from "../components/GoogleWorkspaceChooser";
+import { googleSignInApi } from "../lib/googleSignIn";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -76,6 +79,26 @@ export function Login({
   const [error, setError] = useState<string | undefined>();
   // Why the console signed itself out (lib/idle.ts), read once.
   const [signedOutNotice] = useState(takeSignOutNotice);
+  // The shared "Continue with Google" (lib/googleSignIn.ts): shown only when
+  // this deployment has it configured.
+  const [sharedGoogle, setSharedGoogle] = useState(false);
+  // Back from Google with more than one workspace to pick from.
+  const [googleChoosing, setGoogleChoosing] = useState(
+    () => new URLSearchParams(window.location.search).get("google_choose") === "1",
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void googleSignInApi.available().then((on) => {
+      if (!cancelled) setSharedGoogle(on);
+    });
+    if (new URLSearchParams(window.location.search).get("google_choose")) {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // The identity provider redirects failures back here with a message rather
   // than leaving the user staring at JSON with no way back.
@@ -177,8 +200,11 @@ export function Login({
           {/* Email first (gaps-p3, GA8): the workspace's own provider
               button when the workspace is known, then the work email, which
               finds the workspace by its verified domain. */}
-          {activeTab === "sso" || activeTab === "otp" ? (
+          {googleChoosing ? (
+            <GoogleWorkspaceChooser onBack={() => setGoogleChoosing(false)} />
+          ) : activeTab === "sso" || activeTab === "otp" ? (
             <EmailFirst
+              sharedGoogle={sharedGoogle}
               methods={methods}
               organisation={organisation}
               setOrganisation={setOrganisation}
@@ -958,12 +984,15 @@ function RecoveryTab({
  * workspace name, as the page always has.
  */
 function EmailFirst({
+  sharedGoogle,
   methods,
   organisation,
   setOrganisation,
   onSignedIn,
   setError,
 }: {
+  /** The shared Google button is configured on this deployment. */
+  sharedGoogle?: boolean;
   methods: AuthMethods;
   organisation: string;
   setOrganisation: (v: string) => void;
@@ -1087,13 +1116,18 @@ function EmailFirst({
   }
 
   const idp = found?.oidc ? idpButton(found.oidc_provider) : undefined;
-  const showProviderRow = known && (found?.oidc || found?.saml);
+  const ownProviderRow = known && (found?.oidc || found?.saml);
+  // The shared Google button, unless the workspace's own provider button
+  // already says "Continue with Google".
+  const showSharedGoogle =
+    !!sharedGoogle && !(ownProviderRow && found?.oidc && found.oidc_provider === "google");
+  const showProviderRow = ownProviderRow || showSharedGoogle;
 
   return (
     <div data-testid="email-first">
       {showProviderRow ? (
         <div className="flex flex-col gap-2.5">
-          {found?.oidc ? (
+          {ownProviderRow && found?.oidc ? (
             <InfoTooltip
               text={idp ? idp.title : providerTooltip(found)}
             >
@@ -1113,7 +1147,7 @@ function EmailFirst({
               </Button>
             </InfoTooltip>
           ) : null}
-          {found?.saml ? (
+          {ownProviderRow && found?.saml ? (
             <InfoTooltip text="Signs you in through your organisation's SAML identity provider.">
               <Button
                 className={cn("button-sso idp-btn", "w-full")}
@@ -1126,6 +1160,7 @@ function EmailFirst({
               </Button>
             </InfoTooltip>
           ) : null}
+          {showSharedGoogle ? <GoogleSignInButton /> : null}
           <div
             className="my-[22px] flex items-center gap-3 text-xs text-muted-foreground"
             aria-hidden="true"

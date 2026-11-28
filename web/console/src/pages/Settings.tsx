@@ -26,6 +26,7 @@ import { PlanNotice } from "../components/PlanNotice";
 import { heldAccountMessage, heldPartMessage } from "../lib/api-p8";
 import { TwoStepCard } from "../components/TwoStep";
 import { SamlCard } from "../components/SamlCard";
+import { GoogleSignInCard } from "../components/GoogleSignInCard";
 import { SupportAccessCard } from "../components/SupportAccess";
 import { identityApi, type WorkspaceSession } from "../lib/identity";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -108,6 +109,7 @@ export function Settings({
             <OwnerOnlySignIn data={config.data} />
           )}
           {isOwner ? <SamlCard onUnauthenticated={onUnauthenticated} /> : null}
+          {isAdmin ? <GoogleSignInCard onUnauthenticated={onUnauthenticated} /> : null}
         </div>
 
         <div className="split-aside">
@@ -543,8 +545,10 @@ function SSOCard({
         Single sign-on
       </h2>
       <p className="tile-note" style={{ marginTop: -6, marginBottom: 16 }}>
-        Each organisation on this platform brings its own identity provider —
-        there is no Dataspace-wide Google or Microsoft account. Register this
+        Your organisation brings its own identity provider here. The only
+        Dataspace-wide option is the shared Sign in with Google button (its
+        card is below), when this deployment offers it and the workspace turns
+        it on; there is no Dataspace-wide Microsoft account. Register this
         deployment as an OIDC application with your provider first (the redirect
         URI it needs is shown on the sign-in page once this is saved), then fill
         in what it gives you back.
