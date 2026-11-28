@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   CalendarDays,
@@ -199,9 +199,33 @@ export function Approvals({
     else url.searchParams.delete("id");
     window.history.replaceState(null, "", url.toString());
   };
-  const openRequest =
-    (approvals.data ?? []).find((r) => r.id === openId) ??
-    (decided.data ?? []).find((r) => r.id === openId);
+  const findRequest = (id: string | undefined) =>
+    id === undefined
+      ? undefined
+      : ((approvals.data ?? []).find((r) => r.id === id) ??
+        (decided.data ?? []).find((r) => r.id === id));
+  const openRequest = findRequest(openId);
+
+  // A link to a request that is in neither list (the pending queue nor the
+  // decided history) said nothing at all. Once both lists have loaded, the
+  // link the page arrived with is checked once: unknown, it gets the
+  // not-found notice Incidents gives an unknown incident, and the ?id= is
+  // taken off the address. Only the arrival link is checked -- a request
+  // decided elsewhere while its sheet is open just leaves the queue.
+  const [arrivalId] = useState(openId);
+  const [arrivalChecked, setArrivalChecked] = useState(false);
+  const [missingId, setMissingId] = useState<string | undefined>();
+  const listsLoaded = approvals.data !== undefined && decided.data !== undefined;
+  useEffect(() => {
+    if (arrivalChecked || !arrivalId || !listsLoaded) return;
+    setArrivalChecked(true);
+    if (!findRequest(arrivalId)) {
+      setMissingId(arrivalId);
+      setSheet(undefined);
+    }
+    // findRequest/setSheet read the lists this effect waits on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrivalChecked, arrivalId, listsLoaded]);
 
   /* --- The view state: which list, narrowed by what, over which window. */
   const [status, setStatus] = useState<"pending" | "approved" | "denied">(
@@ -252,6 +276,15 @@ export function Approvals({
   });
 
   const pendingRows = (approvals.data ?? []).filter(matchFilters);
+  const pendingTotal = approvals.data?.length ?? 0;
+  // The person, policy and channel filters narrow every list; the window
+  // only narrows the decided history.
+  const filtersOn = q.trim() !== "" || policy !== "" || channel !== "";
+  const clearFilters = () => {
+    setQ("");
+    setPolicy("");
+    setChannel("");
+  };
   const approvedRows = decidedInRange.filter((r) => r.status === "approved");
   const deniedRows = decidedInRange.filter((r) => r.status === "denied");
   const shownDecided =
@@ -460,6 +493,28 @@ export function Approvals({
 
       {error ? <Notice>{error}</Notice> : null}
 
+      {missingId ? (
+        <div
+          className="rounded-lg border border-border bg-card shadow-sm"
+          data-testid="request-not-found"
+        >
+          <EmptyState
+            title="This request isn't in the queue or the decided history"
+            hint={`The link named request ${missingId.slice(0, 8)}. It may no longer exist, or the link may be wrong.`}
+            action={
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setMissingId(undefined)}
+              >
+                Dismiss
+              </Button>
+            }
+          />
+        </div>
+      ) : null}
+
       {(approvals.data ?? []).some(isException) ? (
         <p
           className="m-0 text-[12.5px] leading-relaxed text-foreground-secondary"
@@ -542,6 +597,13 @@ export function Approvals({
               type="button"
               role="tab"
               aria-selected={status === id}
+              // Pending keeps the true count beside what the filters show,
+              // so it agrees with the band's "pending" figure.
+              title={
+                id === "pending" && filtersOn && count !== pendingTotal
+                  ? `${count} of ${pendingTotal} pending requests match the filters`
+                  : undefined
+              }
               className={cn(
                 "inline-flex h-7 items-center gap-1.5 rounded-[6px] px-3 text-[13px] font-medium text-foreground-secondary transition-colors hover:bg-muted hover:text-foreground",
                 status === id &&
@@ -551,7 +613,12 @@ export function Approvals({
                 setStatus(id);
                 }}
             >
-              {label} <span className="tabular-nums opacity-85">{count}</span>
+              {label}{" "}
+              <span className="tabular-nums opacity-85">
+                {id === "pending" && filtersOn && count !== pendingTotal
+                  ? `${count} of ${pendingTotal}`
+                  : count}
+              </span>
             </button>
           ))}
         </div>
@@ -653,6 +720,8 @@ export function Approvals({
       {status === "pending" ? (
         <PendingCard
           rows={pendingRows}
+          total={pendingTotal}
+          onClearFilters={filtersOn ? clearFilters : undefined}
           loading={approvals.loading && !approvals.data}
           error={approvals.error}
           hasData={approvals.data !== undefined}
@@ -730,6 +799,8 @@ export function Approvals({
 
 function PendingCard({
   rows,
+  total,
+  onClearFilters,
   loading,
   error,
   hasData,
@@ -745,6 +816,10 @@ function PendingCard({
   openId,
 }: {
   rows: ApprovalRequest[];
+  /** Every pending request, before the filters. */
+  total: number;
+  /** Clears the person, policy and channel filters; set while any is on. */
+  onClearFilters?: () => void;
   /** The first load is still out. */
   loading: boolean;
   /** The last load failed (the server's message). */
@@ -785,6 +860,20 @@ function PendingCard({
           onRetry={onRetry}
           hint={error}
         />
+      ) : rows.length === 0 && total > 0 && onClearFilters ? (
+        // Requests are waiting; the filters hide them. Saying "nothing is
+        // waiting" here contradicted the band's pending count.
+        <div className="rq-pad">
+          <EmptyState
+            title="No pending requests match these filters."
+            hint={`${total} ${total === 1 ? "request is" : "requests are"} waiting on a decision.`}
+            action={
+              <Button type="button" variant="outline" size="sm" onClick={onClearFilters}>
+                Clear filters
+              </Button>
+            }
+          />
+        </div>
       ) : rows.length === 0 ? (
         <div className="rq-pad">
           <EmptyState
