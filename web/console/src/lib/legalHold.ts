@@ -24,7 +24,7 @@ import type { ErasureWithheld, LegalHold } from "./api";
  * (gaps-p8, 0214) to named people and devices: then retention, evidence
  * expiry and erasure keep only what names those people or came from those
  * devices, and an erasure request is withheld when the hold names the
- * person or a device their records came from. Either scope keeps the log
+ * person, or a person or device one of their records relates to. Either scope keeps the log
  * archive whole, because its files are not per person.
  *
  * If the server changes what a hold keeps, change the sentences here and
