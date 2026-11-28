@@ -217,20 +217,45 @@ export function describeConditions(p: {
   channels?: string[];
   policy_ids?: string[];
 }): string {
+  return describeConditionParts(p)
+    .map((x) => x.text)
+    .join("");
+}
+
+/**
+ * The same sentence in pieces, with the values that decide a match (the
+ * trigger, severity, risk, channels, policy count) marked `key`, so the
+ * row can highlight them as the mockup does.
+ */
+export function describeConditionParts(p: {
+  triggers: PlaybookTrigger[];
+  min_severity?: string;
+  min_risk?: number;
+  channels?: string[];
+  policy_ids?: string[];
+}): { text: string; key?: boolean }[] {
   const when = p.triggers
     .map((t) => (t === "opened" ? "opens" : "escalates"))
     .join(" or ");
-  const parts = [`When an incident ${when || "opens"}`];
-  if (p.min_severity) parts.push(`severity ${p.min_severity} or above`);
+  const out: { text: string; key?: boolean }[] = [
+    { text: "When an incident " },
+    { text: when || "opens", key: true },
+  ];
+  if (p.min_severity)
+    out.push({ text: ", severity " }, { text: p.min_severity, key: true }, { text: " or above" });
   if (p.min_risk !== undefined && p.min_risk !== null && p.min_risk > 0)
-    parts.push(`risk ${p.min_risk} or above`);
+    out.push({ text: ", risk " }, { text: String(p.min_risk), key: true }, { text: " or above" });
   if (p.channels && p.channels.length > 0)
-    parts.push(`on ${p.channels.join(", ")}`);
+    out.push({ text: ", on " }, { text: p.channels.join(", "), key: true });
   if (p.policy_ids && p.policy_ids.length > 0)
-    parts.push(
-      `from ${p.policy_ids.length} ${p.policy_ids.length === 1 ? "policy" : "policies"}`,
+    out.push(
+      { text: ", from " },
+      {
+        text: `${p.policy_ids.length} ${p.policy_ids.length === 1 ? "policy" : "policies"}`,
+        key: true,
+      },
     );
-  return parts.join(", ");
+  return out;
 }
 
 const TAG_RE = /^[a-z0-9][a-z0-9 _.:/-]{0,39}$/;
