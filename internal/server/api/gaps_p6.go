@@ -414,6 +414,11 @@ type removableSeenRow struct {
 	// vendor and product) whose match and scope cover this device on this
 	// computer, if any.
 	AllowedRuleID string `json:"allowed_rule_id,omitempty"`
+	// AllowedEnforcing is true when that rule is in Enforce: an allow takes
+	// a device away from the rules below it only while it enforces
+	// (policy.ApplyDeviceControlOrder), so one in Simulate or Notify lists
+	// the device without exempting it yet.
+	AllowedEnforcing bool `json:"allowed_enforcing,omitempty"`
 }
 
 // handleDeviceControlSeen lists every removable device seen on each computer
@@ -464,7 +469,10 @@ func (s *Server) handleDeviceControlSeen(w http.ResponseWriter, r *http.Request)
 			Events7d: sn.Events7d, Blocked7d: sn.Blocked7d, WouldBlock7d: sn.WouldBlock7d,
 			Copies7d: sn.Copies7d, TopLabel: sn.TopLabel,
 		}
-		row.AllowedRuleID = allowRuleFor(rules, sn, now)
+		if rule := allowRuleFor(rules, sn, now); rule != nil {
+			row.AllowedRuleID = rule.PolicyID.String()
+			row.AllowedEnforcing = rule.Stage == "enforce"
+		}
 		row.UserRef, row.UserPseudonym = view.User(sn.UserRef, false)
 		out = append(out, row)
 	}
@@ -476,9 +484,10 @@ func (s *Server) handleDeviceControlSeen(w http.ResponseWriter, r *http.Request)
 // allowRuleFor is the first enabled, unexpired allow-list rule (serial or
 // vendor/product) that covers a device seen on a computer: its match fits
 // the device and its scope fits the computer, the group or the person last
-// signed in. "" when none does.
-func allowRuleFor(rules []store.DeviceControlRule, sn store.RemovableSeen, now time.Time) string {
-	for _, r := range rules {
+// signed in. nil when none does.
+func allowRuleFor(rules []store.DeviceControlRule, sn store.RemovableSeen, now time.Time) *store.DeviceControlRule {
+	for i := range rules {
+		r := rules[i]
 		rule := r.Rule
 		if !r.Enabled || rule.Action != policy.DeviceAllow {
 			continue
@@ -513,9 +522,9 @@ func allowRuleFor(rules []store.DeviceControlRule, sn store.RemovableSeen, now t
 				continue
 			}
 		}
-		return r.PolicyID.String()
+		return &rules[i]
 	}
-	return ""
+	return nil
 }
 
 // --- Data flow by team and outcome -------------------------------------------

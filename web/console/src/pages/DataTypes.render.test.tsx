@@ -333,22 +333,22 @@ describe("Data types toolbar", () => {
   it("hides and shows columns from View", async () => {
     const table = await mount();
     expect(
-      within(table).getByRole("columnheader", { name: "Kind" }),
+      within(table).getByRole("columnheader", { name: "Status" }),
     ).toBeTruthy();
     await openMenu(screen.getByRole("button", { name: "View" }));
     fireEvent.click(
-      await screen.findByRole("menuitemcheckbox", { name: "Kind" }),
+      await screen.findByRole("menuitemcheckbox", { name: "Status" }),
     );
     await waitFor(() =>
       expect(
-        within(table).queryByRole("columnheader", { name: "Kind" }),
+        within(table).queryByRole("columnheader", { name: "Status" }),
       ).toBeNull(),
     );
-    expect(within(table).queryByText("Custom detector")).toBeNull();
+    expect(within(table).queryByText("Changed")).toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: "Show all columns" }));
     await waitFor(() =>
       expect(
-        within(table).getByRole("columnheader", { name: "Kind" }),
+        within(table).getByRole("columnheader", { name: "Status" }),
       ).toBeTruthy(),
     );
   });

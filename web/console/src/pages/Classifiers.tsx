@@ -233,7 +233,7 @@ export function Classifiers({
   const [unused, setUnused] = useState(false);
   const [status, setStatus] = useState<StatusFilter>("all");
   const [region, setRegion] = useState<RegionFilter>("all");
-  const [hidden, setHidden] = useState<Column[]>([]);
+  const [hidden, setHidden] = useState<Column[]>(["kind"]);
   const [switching, setSwitching] = useState<string | undefined>();
   const [confirmOff, setConfirmOff] = useState<ClassifierEntry | undefined>();
   const [switchError, setSwitchError] = useState<string | undefined>();
