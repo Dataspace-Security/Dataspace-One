@@ -10,6 +10,7 @@ import {
   LifeBuoy,
   ShieldCheck,
   Timer,
+  UserCheck,
 } from "lucide-react";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import { api, type BreakGlassGrant, type SessionInfo } from "../lib/api";
@@ -24,6 +25,7 @@ import {
   reasonProblem,
 } from "../lib/breakGlass";
 import { useAsync } from "../lib/useAsync";
+import { p9Api, type BreakGlassActivity } from "../lib/api-p9";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -100,6 +102,15 @@ export function BreakGlass({
     [session.role],
     { onUnauthenticated },
   );
+  // Changes made under each grant and its review (GC7). Refreshed with the
+  // list; a read that fails hides the columns rather than showing zeros.
+  const activity = useAsync(() => p9Api.breakGlassActivity(), [grants.data], {
+    onUnauthenticated,
+  });
+  const activityOf = (id: string): BreakGlassActivity | undefined =>
+    activity.data?.activity.find((a) => a.grant_id === id);
+  const [reviewing, setReviewing] = useState<BreakGlassGrant | undefined>();
+  const [reviewNote, setReviewNote] = useState("");
   const owners = useAsync(
     () => api.members().catch(() => []),
     [],
@@ -182,6 +193,36 @@ export function BreakGlass({
     }
   };
 
+  const review = async () => {
+    if (!reviewing) return;
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await p9Api.reviewBreakGlass(reviewing.id, reviewNote.trim());
+      setMessage({
+        tone: "success",
+        text: `Marked the session of ${reviewing.user_email} as reviewed. Your note is in the Audit log.`,
+      });
+      setReviewing(undefined);
+      setReviewNote("");
+      activity.reload();
+    } catch (err) {
+      setMessage({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Could not record the review",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Owners and admins review; never their own grant (the server refuses).
+  const mayReview = (g: BreakGlassGrant) =>
+    (session.role === "owner" || session.role === "admin") &&
+    g.user_id !== session.user_id &&
+    !grantState(g).live &&
+    !!activity.data &&
+    !activityOf(g.id)?.review;
+
   const problem = reasonProblem(reason);
   const live = (grants.data ?? []).filter((g) => grantState(g).live);
   // One live grant per user, not per tenant: the 409 the server answers
@@ -236,6 +277,17 @@ export function BreakGlass({
     label: "sessions this year",
     hint: "Every start and end is a break_glass row in the Audit log.",
   });
+  if (activity.data) {
+    cells.push({
+      key: "reviewed",
+      icon: <UserCheck aria-hidden="true" />,
+      tileTone: activity.data.ended > 0 && activity.data.reviewed === activity.data.ended ? "ok" : "neutral",
+      valueLabel: `${activity.data.reviewed} of ${activity.data.ended}`,
+      label: "sessions reviewed",
+      hint: "An owner or admin who did not hold the grant marks each ended session as reviewed, with a note in the Audit log.",
+      countUp: false,
+    });
+  }
   // The longest choice the form offers: two hours, or the workspace's
   // shorter limit.
   const longest = durationChoices[durationChoices.length - 1]?.minutes;
@@ -313,6 +365,24 @@ export function BreakGlass({
         </span>
       ),
     },
+    ...(activity.data
+      ? ([
+          {
+            id: "changes",
+            header: "Changes",
+            meta: { label: "Changes" },
+            enableSorting: false,
+            cell: ({ row }) => (
+              <span
+                className="text-[13px] tabular-nums"
+                title="Audit log entries written while acting under this grant."
+              >
+                {activityOf(row.original.id)?.changes ?? 0}
+              </span>
+            ),
+          },
+        ] as LegacyColumnDef<BreakGlassGrant>[])
+      : []),
     {
       id: "status",
       header: "Status",
@@ -320,6 +390,27 @@ export function BreakGlass({
       enableSorting: false,
       cell: ({ row }) => <GrantChip g={row.original} ender={enderName(row.original.revoked_by)} />,
     },
+    ...(activity.data
+      ? ([
+          {
+            id: "reviewed",
+            header: "Reviewed by",
+            meta: { label: "Reviewed by" },
+            enableSorting: false,
+            cell: ({ row }) => (
+              <ReviewCell
+                g={row.original}
+                act={activityOf(row.original.id)}
+                canReview={mayReview(row.original)}
+                onReview={() => {
+                  setReviewing(row.original);
+                  setReviewNote("");
+                }}
+              />
+            ),
+          },
+        ] as LegacyColumnDef<BreakGlassGrant>[])
+      : []),
     {
       id: "audit",
       header: () => <span className="sr-only">Audit log</span>,
@@ -362,6 +453,7 @@ export function BreakGlass({
         <div key={g.id}>
           <LiveBanner
             grant={g}
+            changes={activityOf(g.id)?.changes}
             canEnd={mayRevoke(g, session.user_id, isOwner)}
             isAuditor={isAuditor}
             onEnd={() => {
@@ -385,6 +477,18 @@ export function BreakGlass({
       ))}
 
       {message ? <div className="mt-4"><Notice tone={message.tone}>{message.text}</Notice></div> : null}
+
+      {reviewing ? (
+        <ConfirmReview
+          grant={reviewing}
+          changes={activityOf(reviewing.id)?.changes ?? 0}
+          note={reviewNote}
+          busy={busy}
+          onNote={setReviewNote}
+          onSave={() => void review()}
+          onCancel={() => setReviewing(undefined)}
+        />
+      ) : null}
 
       <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <section
@@ -589,6 +693,12 @@ export function BreakGlass({
               title="It ends on time"
               text="After the time you picked (at most two hours, or the workspace's shorter limit). It can't be extended; start a new session with a new reason."
             />
+            <SessionRow
+              tone="violet"
+              icon={<UserCheck aria-hidden="true" />}
+              title="Someone reviews it"
+              text="Another owner or admin marks each ended session as reviewed, with a note; the review is in the Audit log."
+            />
           </ul>
         </section>
       </div>
@@ -635,7 +745,16 @@ export function BreakGlass({
             paginate={false}
             viewMenu={false}
             renderRowCard={(row) => (
-              <EndedCardRow g={row} ender={enderName(row.revoked_by)} />
+              <EndedCardRow
+                g={row}
+                ender={enderName(row.revoked_by)}
+                act={activityOf(row.id)}
+                canReview={mayReview(row)}
+                onReview={() => {
+                  setReviewing(row);
+                  setReviewNote("");
+                }}
+              />
             )}
           />
         )}
@@ -655,11 +774,13 @@ export function BreakGlass({
 
 function LiveBanner({
   grant,
+  changes,
   canEnd,
   isAuditor,
   onEnd,
 }: {
   grant: BreakGlassGrant;
+  changes?: number;
   canEnd: boolean;
   isAuditor: boolean;
   onEnd: () => void;
@@ -704,6 +825,15 @@ function LiveBanner({
           {" · started "}
           {relativeTime(grant.requested_at)}
           {grant.client_ip ? ` · from ${grant.client_ip}` : ""}
+          {changes != null ? (
+            <>
+              {" · "}
+              <strong className="font-semibold text-foreground">
+                {changes} change{changes === 1 ? "" : "s"}
+              </strong>{" "}
+              so far, all recorded
+            </>
+          ) : null}
         </p>
         <p className="mt-0.5 text-[13px] text-foreground-secondary">
           Reason: {shortText(grant.reason, 120)}
@@ -903,7 +1033,19 @@ function memberName(
   return m.display_name || m.email.split("@")[0] || m.email;
 }
 
-function EndedCardRow({ g, ender }: { g: BreakGlassGrant; ender: string }) {
+function EndedCardRow({
+  g,
+  ender,
+  act,
+  canReview,
+  onReview,
+}: {
+  g: BreakGlassGrant;
+  ender: string;
+  act?: BreakGlassActivity;
+  canReview?: boolean;
+  onReview?: () => void;
+}) {
   const st = grantState(g);
   return (
     <div className="flex flex-col gap-1">
@@ -922,8 +1064,14 @@ function EndedCardRow({ g, ender }: { g: BreakGlassGrant; ender: string }) {
         {st.live
           ? ""
           : ` · ${st.label === "revoked" ? `ended by ${g.revoked_by ? ender : "an owner"}` : "the sweep ended it"}`}
+        {act ? ` · ${act.changes} change${act.changes === 1 ? "" : "s"}` : ""}
       </div>
-      <div className="flex justify-end">
+      <div className="flex items-center justify-between gap-2">
+        {act ? (
+          <ReviewCell g={g} act={act} canReview={!!canReview} onReview={onReview ?? (() => {})} />
+        ) : (
+          <span />
+        )}
         <Link
           to="/audit"
           className="text-[12px] font-medium text-link underline-offset-2 hover:underline"
@@ -949,5 +1097,102 @@ function Label({
     >
       {children}
     </label>
+  );
+}
+
+/** Reviewed by: the reviewer, a Review button for who may sign off, or a dash. */
+function ReviewCell({
+  g,
+  act,
+  canReview,
+  onReview,
+}: {
+  g: BreakGlassGrant;
+  act?: BreakGlassActivity;
+  canReview: boolean;
+  onReview: () => void;
+}) {
+  if (act?.review) {
+    return (
+      <span
+        className="whitespace-nowrap text-[13px]"
+        title={`Reviewed ${absoluteTime(act.review.reviewed_at)}: ${act.review.note}`}
+      >
+        {act.review.reviewer_email.split("@")[0]}
+      </span>
+    );
+  }
+  if (grantState(g).live) return <span className="text-[13px] text-muted-foreground">—</span>;
+  if (canReview) {
+    return (
+      <InfoTooltip text="Records that you checked what was done in this session, with a note; it goes in the Audit log and cannot be undone.">
+        <Button type="button" size="sm" intent="approve" onClick={onReview}>
+          <UserCheck aria-hidden="true" />
+          Review
+        </Button>
+      </InfoTooltip>
+    );
+  }
+  return <span className="text-[13px] text-muted-foreground">Not reviewed</span>;
+}
+
+/** The review sign-off: a required note, then one audited write. */
+function ConfirmReview({
+  grant,
+  changes,
+  note,
+  busy,
+  onNote,
+  onSave,
+  onCancel,
+}: {
+  grant: BreakGlassGrant;
+  changes: number;
+  note: string;
+  busy: boolean;
+  onNote: (n: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    ref.current?.focus({ preventScroll: true });
+    ref.current?.closest("form")?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+  return (
+    <form
+      className="mt-4 rounded-lg border border-border bg-card p-4 shadow-sm"
+      aria-label="Review the session"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!busy && note.trim()) onSave();
+      }}
+    >
+      <strong className="text-sm">Review the session of {grant.user_email}</strong>
+      <p className="mt-0.5 text-[13px] text-foreground-secondary">
+        {changes} change{changes === 1 ? " was" : "s were"} recorded under it. Check them in the{" "}
+        <Link to="/audit" className="text-link underline-offset-2 hover:underline">
+          Audit log
+        </Link>
+        , then say what you checked.
+      </p>
+      <Textarea
+        ref={ref}
+        value={note}
+        onChange={(e) => onNote(e.target.value)}
+        placeholder="What did you check, and was it what the reason said?"
+        aria-label="Review note"
+        className="mt-3 min-h-[72px]"
+        maxLength={2000}
+      />
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button type="submit" size="sm" intent="approve" disabled={busy || !note.trim()}>
+          {busy ? "Saving…" : "Mark as reviewed"}
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={busy}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }
