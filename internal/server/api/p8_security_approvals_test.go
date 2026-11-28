@@ -225,6 +225,56 @@ func TestRotationScheduleIsTheOwnersAndWaitsForASecondPersonWhenRequired(t *test
 	}
 }
 
+// gaps security H1: the second-person rule on the rotation schedule used to
+// be skipped when the same request also set update_mode.
+func TestRotationScheduleGateHoldsWhateverElseTheRequestCarries(t *testing.T) {
+	az := newAuthzFixture(t)
+	setChangeMode(t, az.fixture, store.ChangeActionAgentSecretsRotate, store.ChangeModeTwoPerson)
+	policy := func() map[string]any {
+		return decode(t, az.do(t, http.MethodGet, "/api/v1/security/agent/detail", "token-a").Body)["policy"].(map[string]any)
+	}
+
+	mixed := map[string]any{"auto_rotate": true, "rotate_every_days": 90, "update_mode": "hold_at_pilot",
+		"reason": "rotate every quarter"}
+	rec := az.sendJSON(t, http.MethodPut, "/api/v1/security/agent/policy", "token-a-owner", mixed)
+	if rec.Code == http.StatusOK {
+		t.Fatalf("schedule with update_mode skipped the second person: %s", rec.Body)
+	}
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("schedule with update_mode = %d %s, want 400", rec.Code, rec.Body)
+	}
+	if pol := policy(); pol["auto_rotate"] == true || pol["update_mode"] != "automatic" {
+		t.Fatalf("a refused request changed the policy: %v", pol)
+	}
+
+	// Each part on its own: the update mode applies at once, the schedule
+	// still waits for a second person.
+	if rec := az.sendJSON(t, http.MethodPut, "/api/v1/security/agent/policy", "token-a-owner",
+		map[string]any{"update_mode": "hold_at_pilot"}); rec.Code != http.StatusOK {
+		t.Fatalf("update mode alone = %d %s", rec.Code, rec.Body)
+	}
+	delete(mixed, "update_mode")
+	if rec := az.sendJSON(t, http.MethodPut, "/api/v1/security/agent/policy", "token-a-owner", mixed); rec.Code != http.StatusAccepted {
+		t.Fatalf("schedule alone = %d %s, want 202", rec.Code, rec.Body)
+	}
+	if pol := policy(); pol["auto_rotate"] == true {
+		t.Fatalf("the schedule turned on before anyone approved it: %v", pol)
+	}
+
+	// With the gate off, the mixed request is still one change.
+	if rec := az.sendJSON(t, http.MethodPut, changeBackend+"/settings", "token-a-owner",
+		map[string]any{"action": store.ChangeActionAgentSecretsRotate, "mode": store.ChangeModeDirect}); rec.Code != http.StatusOK {
+		t.Fatalf("switch the gate off = %d %s", rec.Code, rec.Body)
+	}
+	mixed["update_mode"] = "automatic"
+	if rec := az.sendJSON(t, http.MethodPut, "/api/v1/security/agent/policy", "token-a-owner", mixed); rec.Code != http.StatusOK {
+		t.Fatalf("ungated mixed request = %d %s", rec.Code, rec.Body)
+	}
+	if pol := policy(); pol["auto_rotate"] != true || pol["update_mode"] != "automatic" {
+		t.Fatalf("ungated mixed request left %v", pol)
+	}
+}
+
 func TestScheduledRotationRunsWhenDueAndIsAudited(t *testing.T) {
 	az := newAuthzFixture(t)
 	f := az.fixture
