@@ -244,6 +244,10 @@ type ServiceAccountPrincipal struct {
 	// Scopes is what the token may do within what its role allows. Empty
 	// is a token minted before scopes existed: everything the role allows.
 	Scopes []string
+	// MintedBy is the person who minted the token (created_by), nil for a
+	// token with none recorded. A change request the token files is that
+	// person's for the two-person rule (store.ChangeApproval.RequestedByHuman).
+	MintedBy *uuid.UUID
 }
 
 // LookupServiceAccountToken resolves a bearer token to a principal.
@@ -261,7 +265,7 @@ func (db *DB) LookupServiceAccountToken(ctx context.Context, hash []byte, now ti
 	var p ServiceAccountPrincipal
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
-			select t.id, t.tenant_id, t.user_id, u.email, u.role, u.may_view_evidence, t.scopes
+			select t.id, t.tenant_id, t.user_id, u.email, u.role, u.may_view_evidence, t.scopes, t.created_by
 			from service_account_tokens t
 			join users u on u.tenant_id = t.tenant_id and u.id = t.user_id
 			join tenants ten on ten.id = t.tenant_id
@@ -272,7 +276,7 @@ func (db *DB) LookupServiceAccountToken(ctx context.Context, hash []byte, now ti
 			  and not u.disabled
 			  and ten.deleted_at is null`,
 			hash, now,
-		).Scan(&p.TokenID, &p.TenantID, &p.UserID, &p.Email, &p.Role, &p.MayViewEvidence, &p.Scopes)
+		).Scan(&p.TokenID, &p.TenantID, &p.UserID, &p.Email, &p.Role, &p.MayViewEvidence, &p.Scopes, &p.MintedBy)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ServiceAccountPrincipal{}, ErrServiceAccountTokenInvalid

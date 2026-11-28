@@ -161,6 +161,9 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 				ServiceAccountTokenID: sa.TokenID,
 				Scopes:                sa.Scopes,
 			}
+			if sa.MintedBy != nil {
+				principal.TokenMintedBy = *sa.MintedBy
+			}
 			if !s.checkAPIRateLimit(w, r, principal) {
 				return
 			}

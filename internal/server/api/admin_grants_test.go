@@ -603,7 +603,12 @@ func TestASCIMGroupAdminMappingWaitsForASecondPerson(t *testing.T) {
 	}
 	id, _ := f.newestGrant(t, "scim.group_role")
 	f.tenantBSeesNothing(t, id)
-	approve(t, f, id, "token-a")
+	// The SCIM key's minter (token-a's admin) holds the key that filed it,
+	// so cannot be the second person (final review 2, NEW-H1).
+	if rec := f.sendJSON(t, http.MethodPost, changeBackend+"/"+id+"/approve", "token-a", map[string]any{}); rec.Code != http.StatusForbidden {
+		t.Fatalf("the SCIM key's minter approving = %d %s, want 403", rec.Code, rec.Body)
+	}
+	approve(t, f, id, "token-a-owner")
 	if f.userIn(t, "analyst@alpha.example").Role != "admin" {
 		t.Fatal("after approval the group's member is not an admin")
 	}

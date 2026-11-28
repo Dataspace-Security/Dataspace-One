@@ -10,7 +10,12 @@
 // The rules, all enforced in Go and the first also in the schema:
 //
 //   - the approver is never the requester (ErrSelfApproval; 0083 has the same
-//     rule as a CHECK, so a bug here cannot write such a row);
+//     rule as a CHECK, so a bug here cannot write such a row), nor the person
+//     behind the request -- the minter of the service-account token that
+//     filed it (0240 has that CHECK too);
+//   - a request is decided only by a person signed in, never by a
+//     service-account or API-key token (ErrMachineDecider): a token is a
+//     credential its minter holds, so it cannot be the second person;
 //   - a request that has passed its expiry cannot be approved, and trying to
 //     marks it expired and audits that;
 //   - the decision, the action's own write and the audit row commit in one
@@ -58,6 +63,9 @@ var (
 	ErrNotPending     = errors.New("changeapproval: request is not pending")
 	ErrExpired        = errors.New("changeapproval: request has expired")
 	ErrSelfApproval   = errors.New("changeapproval: the requester cannot decide their own request")
+	// ErrMachineDecider is a decision attempted with a service-account or
+	// API-key token, or as a service account however signed in.
+	ErrMachineDecider = errors.New("changeapproval: a change request is decided by a person signed in to the console, not by an API token")
 	ErrNotRequester   = errors.New("changeapproval: only the requester can cancel")
 	ErrApplyFailed    = errors.New("changeapproval: approved, but applying the change failed")
 	// ErrInvalidParams is wrapped by an Executor's Validate so a caller can
@@ -196,6 +204,9 @@ func (s *Service) Request(ctx context.Context, p tenancy.Principal, action strin
 		RequestedBy: p.UserID, RequestedByEmail: p.Email, RequestedAt: now,
 		ExpiresAt: now.Add(ExpiryWindow), Status: store.ChangeStatusPending,
 	}
+	if human := RequesterHuman(p); human != uuid.Nil {
+		a.RequestedByHuman = &human
+	}
 	var policy store.ChangeApprovalPolicy
 	err = s.db.InTenant(ctx, p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		// The tenant's own window (gaps-p8, GC6; 24 hours unless set).
@@ -278,6 +289,16 @@ func ActionPhrase(action string) string {
 	return action
 }
 
+// RequesterHuman is the person behind a request p files: p itself for a
+// console session, the token's minter for a service-account token (zero
+// when no minter is recorded).
+func RequesterHuman(p tenancy.Principal) uuid.UUID {
+	if p.ServiceAccountTokenID != uuid.Nil {
+		return p.TokenMintedBy
+	}
+	return p.UserID
+}
+
 // Decide approves or denies a pending request.
 //
 // One transaction: the row is locked FOR UPDATE so two deciders serialise, the
@@ -294,7 +315,21 @@ func (s *Service) Decide(ctx context.Context, approver tenancy.Principal, id uui
 		out     store.ChangeApproval
 		expired bool
 	)
+	// A token is a credential its minter holds: it is never the second
+	// person, whichever account it is on. Checked before anything is read,
+	// for a deny as much as an approve -- a veto is a decision too.
+	if approver.ServiceAccountTokenID != uuid.Nil {
+		return store.ChangeApproval{}, ErrMachineDecider
+	}
 	err := s.db.InTenant(ctx, approver.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// Nor is a service account, however it came to hold a principal.
+		var machine bool
+		if err := tx.QueryRow(ctx, `select is_service_account from users where id = $1`, approver.UserID).Scan(&machine); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if machine {
+			return ErrMachineDecider
+		}
 		a, err := store.LockChangeApprovalTx(ctx, tx, id)
 		if err != nil {
 			return err
@@ -302,7 +337,8 @@ func (s *Service) Decide(ctx context.Context, approver tenancy.Principal, id uui
 		if a.Status != store.ChangeStatusPending {
 			return ErrNotPending
 		}
-		if a.RequestedBy == approver.UserID {
+		if a.RequestedBy == approver.UserID ||
+			(a.RequestedByHuman != nil && *a.RequestedByHuman == approver.UserID) {
 			return ErrSelfApproval
 		}
 		now := s.now()
