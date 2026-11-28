@@ -200,6 +200,9 @@ func (s *Service) compiledPolicies(ctx context.Context, tenantID uuid.UUID) ([]p
 	if err := ExpandDeviceGroups(ctx, s.db, tenantID, compiled); err != nil {
 		return nil, err
 	}
+	if err := ExpandDirectoryGroups(ctx, s.db, tenantID, compiled); err != nil {
+		return nil, err
+	}
 	return compiled, nil
 }
 
@@ -222,6 +225,29 @@ func ExpandDeviceGroups(ctx context.Context, db *store.DB, tenantID uuid.UUID, c
 	}
 	for i := range compiled {
 		policy.ExpandDeviceGroups(&compiled[i], members)
+	}
+	return nil
+}
+
+// ExpandDirectoryGroups replaces every directory-group reference in the
+// compiled policies' subjects with the group's current members' email
+// addresses (policy.ExpandDirectoryGroups, gap GA23), so the endpoint matches
+// the user it reports. Membership is read at compile time. Shared with the
+// simulator, which must expand exactly as a publish does.
+func ExpandDirectoryGroups(ctx context.Context, db *store.DB, tenantID uuid.UUID, compiled []policy.Policy) error {
+	var refs []string
+	for _, p := range compiled {
+		refs = append(refs, policy.ReferencedDirectoryGroups(p)...)
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	members, err := db.DirectoryGroupMembers(ctx, tenantID, refs)
+	if err != nil {
+		return fmt.Errorf("bundle: directory groups: %w", err)
+	}
+	for i := range compiled {
+		policy.ExpandDirectoryGroups(&compiled[i], members)
 	}
 	return nil
 }

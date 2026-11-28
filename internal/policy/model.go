@@ -191,6 +191,15 @@ type Action struct {
 	// has sanctioned. When a rule on ai_prompt stops or redacts a prompt, the
 	// prompt offers "Use <tool> instead" linking here. Optional.
 	ApprovedAITool string `json:"approved_ai_tool,omitempty"`
+	// Translations are the Message in other languages, keyed by a language
+	// tag ("hi", "ta", "pt-BR"), entered by the administrator -- never
+	// machine-translated. The prompt shows the one matching the language the
+	// person's browser uses and falls back to Message. Empty keeps every
+	// earlier bundle byte-identical (gap GA24).
+	Translations map[string]string `json:"translations,omitempty"`
+	// PolicyLink is the https URL of the organisation's own data-handling
+	// policy, which the prompt links to. Optional (gap GA24).
+	PolicyLink string `json:"policy_link,omitempty"`
 }
 
 // Exception suppresses a policy for a subset of subjects or devices. Exceptions

@@ -137,6 +137,11 @@ type Decision struct {
 	PolicyName     string
 	Instead        string
 	ApprovedAITool string
+	// Translations and PolicyLink are the deciding policy's message in other
+	// languages and its data-handling policy link (Action.Translations,
+	// Action.PolicyLink).
+	Translations map[string]string
+	PolicyLink   string
 	// Detectors are the detector ids the deciding policy names anywhere in
 	// its condition, so a prompt can say which data type it was about
 	// rather than listing everything the scan happened to find.
@@ -247,6 +252,8 @@ func Evaluate(b *Bundle, in Input) Decision {
 		PolicyName:         winner.Name,
 		Instead:            winner.Action.Instead,
 		ApprovedAITool:     winner.Action.ApprovedAITool,
+		Translations:       winner.Action.Translations,
+		PolicyLink:         winner.Action.PolicyLink,
 		Detectors:          winner.Match.Detectors(),
 	}
 }

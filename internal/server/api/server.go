@@ -1106,6 +1106,17 @@ func (s *Server) routes() {
 
 	// Remote connect: helping a user at a device, with consent (remote.go).
 	s.remoteRoutes()
+
+	// --- gaps-p5 ---
+	// Policies, editor, templates and rollout (gaps_p5_*.go).
+	s.mux.Handle("GET /api/v1/policies/summary", s.authenticated(s.handlePolicySummary))
+	s.mux.Handle("POST /api/v1/policies/{id}/discard-draft", s.authenticated(s.handleDiscardPolicyDraft))
+	s.mux.Handle("GET /api/v1/policy-templates/in-use", s.authenticated(s.handlePolicyTemplateUses))
+	s.mux.Handle("GET /api/v1/directory-groups", s.authenticated(s.handleDirectoryGroups))
+	s.mux.Handle("GET /api/v1/rollouts/history", s.authenticated(s.handleRolloutHistory))
+	s.mux.Handle("GET /api/v1/rollouts/gates", s.authenticated(s.handleRingGates))
+	s.mux.Handle("PUT /api/v1/rollouts/gates/{ring}", s.authenticated(s.handleSetRingGate))
+	s.mux.Handle("GET /api/v1/rollouts/{id}/devices", s.authenticated(s.handleRolloutDevices))
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.
