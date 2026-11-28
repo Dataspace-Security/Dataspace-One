@@ -195,10 +195,10 @@ describe("Patches tabs", () => {
   it("draws all five KPI cards the same way: padded, each with an icon tile", async () => {
     renderAt("/patches/needed");
     await screen.findByText("Patch compliance");
-    const row = screen.getByLabelText("Patch compliance", {
-      selector: "div.tile-row",
-    });
-    const cards = row.querySelectorAll('[data-slot="card"]');
+    // The five figures now sit in one stat band (DESIGN-SYSTEM §8.1), a
+    // cell each, rather than five separate tiles.
+    const row = screen.getByRole("group", { name: "Patch compliance" });
+    const cards = row.querySelectorAll('[data-slot="stat-cell"]');
     expect(cards).toHaveLength(5);
     for (const card of cards) {
       expect(card.className).toMatch(/(^|\s)px-4(\s|$)/);
@@ -250,6 +250,67 @@ describe("Patches tabs", () => {
     expect(screen.queryByText("Needed one")).toBeNull();
   });
 
+  it("searches the loaded rows by package, KB or CVE, and Reset clears it", async () => {
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance,
+      updates: [
+        { ...update("p1", "Cumulative Update for Windows 11", "needed"), kb: "KB5044284" },
+        { ...update("p2", "Chrome 131", "needed"), cves: ["CVE-2026-1234"] },
+        update("p3", "7-Zip 24.08", "needed"),
+      ],
+      groups: [],
+      classifications: [],
+      kev_import: null,
+    });
+    renderAt("/patches/needed");
+    const search = await screen.findByRole("textbox", { name: "Search patches" });
+    expect(await screen.findByText("7-Zip 24.08")).toBeTruthy();
+    const calls = vi.mocked(patchLiveApi.updates).mock.calls.length;
+    fireEvent.change(search, { target: { value: "kb5044" } });
+    expect(screen.getByText("Cumulative Update for Windows 11")).toBeTruthy();
+    expect(screen.queryByText("Chrome 131")).toBeNull();
+    fireEvent.change(search, { target: { value: "cve-2026-1234" } });
+    expect(screen.getByText("Chrome 131")).toBeTruthy();
+    expect(screen.queryByText("7-Zip 24.08")).toBeNull();
+    // No new request: the search narrows what is loaded.
+    expect(vi.mocked(patchLiveApi.updates).mock.calls.length).toBe(calls);
+    // The status filter keeps its address and its meaning.
+    expect(
+      (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement).value,
+    ).toBe("needed");
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect((search as HTMLInputElement).value).toBe("");
+    expect(screen.getByText("7-Zip 24.08")).toBeTruthy();
+  });
+
+  it("shows KB, vendor, classification, version and up to four CVEs at every width", async () => {
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance,
+      updates: [
+        {
+          ...update("p1", "Cumulative Update for Windows 11", "needed"),
+          kb: "KB5044284",
+          version: "26100.2314",
+          cves: ["CVE-2026-1", "CVE-2026-2", "CVE-2026-3", "CVE-2026-4", "CVE-2026-5"],
+        },
+      ],
+      groups: [],
+      classifications: [],
+      kev_import: null,
+    });
+    renderAt("/patches/needed");
+    const pkg = (await screen.findByText("Cumulative Update for Windows 11")).closest("td")!;
+    expect(pkg.textContent).toContain("KB5044284 · Contoso · ");
+    expect(pkg.textContent).toContain("26100.2314");
+    // The package cell carries the CVEs below 1440 (no CVEs column there).
+    const cves = pkg.querySelector('[data-slot="package-cves"]')!;
+    expect(cves.textContent).toBe("CVE-2026-1, CVE-2026-2, CVE-2026-3, CVE-2026-4 +1");
+    expect(cves.className).toContain("min-[1440px]:hidden");
+    // From 1440 the CVEs column shows the same four.
+    const col = pkg.closest("tr")!.querySelector('td[data-label="CVEs"]')!;
+    expect(col.textContent).toBe("CVE-2026-1, CVE-2026-2, CVE-2026-3, CVE-2026-4 +1");
+  });
+
   it("says — and 'No catalogue yet' while nothing is approved", async () => {
     renderAt("/patches/needed");
     const tile = await screen.findByText("Patch compliance");
@@ -257,5 +318,39 @@ describe("Patches tabs", () => {
     expect(card.textContent).toContain("—");
     expect(card.textContent).toContain("No catalogue yet");
     expect(card.textContent).not.toContain("%");
+  });
+
+  it("marks a known-exploited row and colours each row action by its purpose", async () => {
+    const kev = {
+      ...update("p1", "KB5051987 cumulative update", "approved"),
+      package_state: "approved" as const,
+      severity: "critical",
+      kev: [{ cve: "CVE-2026-21412" }] as unknown as PatchUpdate["kev"],
+    };
+    const plain = {
+      ...update("p2", "Chrome 131", "approved"),
+      package_state: "approved" as const,
+    };
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance,
+      updates: [kev, plain],
+      groups: [],
+      classifications: [],
+      kev_import: null,
+    });
+    renderAt("/patches/needed?status=approved");
+    const kevRow = (await screen.findByText("KB5051987 cumulative update")).closest("tr")!;
+    expect(kevRow.getAttribute("data-kev")).toBe("true");
+    expect(within(kevRow).getByText("Known exploited").getAttribute("data-variant")).toBe("tint");
+    // Deploy is the main action on a known-exploited row, a quiet one elsewhere.
+    const deployKev = within(kevRow).getByRole("button", { name: "Deploy" });
+    expect(deployKev.getAttribute("data-intent")).toBeNull();
+    expect(within(kevRow).getByRole("button", { name: "Expedite now" }).getAttribute("data-intent")).toBe("danger");
+    expect(within(kevRow).getByRole("button", { name: "Defer" }).getAttribute("data-intent")).toBe("undo");
+    const plainRow = screen.getByText("Chrome 131").closest("tr")!;
+    expect(plainRow.getAttribute("data-kev")).toBeNull();
+    expect(
+      within(plainRow).getByRole("button", { name: "Deploy" }).getAttribute("data-intent"),
+    ).toBe("neutral");
   });
 });

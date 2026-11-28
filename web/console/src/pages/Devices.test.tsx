@@ -113,12 +113,21 @@ describe("Devices table (L3)", () => {
         "macOS 14",
       ),
     ).toBeTruthy();
-    // Under 1280 px Detection and Rollout ring go; the drawer has both.
-    for (const name of ["Detection", "Rollout ring"]) {
+    // In a narrow table Detection and the ring go; the drawer has both.
+    for (const name of ["Detection", "Ring"]) {
       expect(screen.getByRole("columnheader", { name }).className).toContain(
-        "max-[1280px]:hidden",
+        "@max-[52rem]:hidden",
       );
     }
+  });
+
+  it("scrolls sideways when every column is shown, so Agent, Bundle and Enrolled stay reachable", async () => {
+    renderPage();
+    const host = await screen.findByRole("button", { name: "ACME-BLR-002" });
+    const wrap = host.closest(".table-wrap")!;
+    const cls = wrap.className.split(/\s+/);
+    expect(cls).toContain("overflow-x-auto");
+    expect(cls).not.toContain("overflow-hidden");
   });
 
   it("puts what no extension means in a tooltip, not a second line", async () => {
@@ -160,6 +169,47 @@ describe("Device drawer (L7)", () => {
     expect(overlay.className).toContain("bg-overlay");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Device: ACME-BLR-002" })).toBeNull();
+  });
+});
+
+describe("Phone cards (QA5)", () => {
+  it("opens the device when the card is tapped anywhere, not only on the hostname", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("899.98px"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      renderPage();
+      const host = await screen.findByRole("button", { name: "ACME-BLR-002" });
+      const row = host.closest("tr")!;
+      fireEvent.click(row.querySelector('td[data-label="Status"]')!);
+      expect(
+        await screen.findByRole("dialog", { name: "Device: ACME-BLR-002" }),
+      ).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("leaves inner buttons to their own job", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("899.98px"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      renderPage();
+      const host = await screen.findByRole("button", { name: "ACME-BLR-002" });
+      const row = host.closest("tr")!;
+      const menu = within(row).getAllByRole("button").find((b) => b !== host)!;
+      fireEvent.click(menu);
+      expect(screen.queryByRole("dialog", { name: "Device: ACME-BLR-002" })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -210,5 +260,44 @@ describe("Quarantine in the row (D-2)", () => {
     expect(
       (await screen.findAllByText(/has not checked in for 60 days/)).length,
     ).toBeGreaterThan(0);
+  });
+});
+
+describe("Header stat band", () => {
+  it("shows only figures this page loads: devices not seen in 60 days, no invented protected or patch counts", async () => {
+    renderPage();
+    const band = await screen.findByTestId("devices-stat-band");
+    expect(band.textContent).toContain("not seen in 60 d");
+    expect(band.textContent).not.toMatch(/protected/i);
+    expect(band.textContent).not.toMatch(/patch/i);
+    // The coverage read is still out in this test, so its cell is left out
+    // rather than shown as 0.
+    expect(band.textContent).not.toContain("coverage gaps");
+  });
+});
+
+describe("Header stat band, once the server answers", () => {
+  it("shows the server's protected count, never an estimate", async () => {
+    answers.home = {
+      devices: [],
+      counts: {
+        live: 2,
+        protected: 1,
+        enforcing: 0,
+        monitoring: 2,
+        offline: 1,
+        quarantined: 1,
+        no_policies: 0,
+        os_cannot_block: 0,
+        emergency_stop: 0,
+        uninstalled: 0,
+      },
+    };
+    renderPage();
+    const band = await screen.findByTestId("devices-stat-band");
+    await vi.waitFor(() => expect(band.textContent).toContain("1/3"));
+    expect(band.textContent).toContain("protected");
+    // Without Patcher on the plan there is no patch figure at all.
+    expect(band.textContent).not.toMatch(/patch/i);
   });
 });

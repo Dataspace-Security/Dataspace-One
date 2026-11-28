@@ -24,6 +24,7 @@ vi.mock("../lib/api", async () => {
       revokeEnrollmentToken: vi.fn(),
       createDeviceGroup: vi.fn(),
       devices: vi.fn(),
+      home: vi.fn(),
     },
   };
 });
@@ -86,6 +87,9 @@ beforeEach(() => {
   m.authMethods!.mockResolvedValue({ agent_distribution_enabled: true });
   m.createEnrollmentToken!.mockResolvedValue(minted);
   m.devices!.mockResolvedValue([]);
+  m.home!.mockResolvedValue({
+    counts: { live: 9, offline: 2, protected: 8, quarantined: 1 },
+  });
   writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText },
@@ -148,15 +152,15 @@ describe("Add devices: one device", () => {
     fireEvent.click(osTile("Windows"));
     expect(osTile("Windows").getAttribute("aria-checked")).toBe("true");
     expect(commandText(container)).toContain("install/windows.ps1");
-    expect(screen.getByText("as administrator, in PowerShell")).toBeTruthy();
+    expect(screen.getByText("Or run this as administrator, in PowerShell:")).toBeTruthy();
 
     fireEvent.click(osTile("macOS"));
     expect(commandText(container)).toContain("install/unix.sh");
-    expect(screen.getByText("in Terminal")).toBeTruthy();
+    expect(screen.getByText("Or run this in Terminal:")).toBeTruthy();
 
     fireEvent.click(osTile("Linux"));
     expect(commandText(container)).toContain("install/unix.sh");
-    expect(screen.getByText("in a terminal, with sudo")).toBeTruthy();
+    expect(screen.getByText("Or run this in a terminal, with sudo:")).toBeTruthy();
     // Until it is copied, the code is a placeholder.
     expect(commandText(container)).toContain("dsone1.…");
   });
@@ -284,7 +288,7 @@ describe("Add devices: one device", () => {
     ).toBe(true);
     expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
     // The steps are all there.
-    expect(screen.getByText("Run this on the device")).toBeTruthy();
+    expect(screen.getByText("Install it")).toBeTruthy();
     expect(screen.getByText("Device joins")).toBeTruthy();
 
     // The reason is the tooltip on the focusable wrapper.
@@ -327,6 +331,20 @@ describe("Add devices: many devices and the token list", () => {
   });
 
   it("shows the token once and a tab per management tool after Create", async () => {
+    // This server's agent list names the MSI, so Intune wraps it.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        text: async () =>
+          [
+            "aa  dssone-agent-windows-amd64.exe",
+            "bb  dssone-agent-darwin-arm64",
+            "cc  dssone-agent-linux-amd64",
+            "dd  DataspaceOneAgent-x64.msi",
+          ].join("\n"),
+      }),
+    );
     m.createEnrollmentToken!.mockResolvedValue({
       ...minted,
       label: "Finance laptops",
@@ -357,6 +375,21 @@ describe("Add devices: many devices and the token list", () => {
     const panel = screen.getByRole("tabpanel");
     expect(panel.textContent).toContain(`msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code}`);
     expect(panel.textContent).toContain("EXTENSION_UPDATE_URL also installs");
+  });
+
+  it("offers the windows.ps1 line, not a missing MSI, when the server has no MSI", async () => {
+    renderPage("admin", "/devices/add?mode=fleet");
+    fireEvent.change(await screen.findByLabelText("Label"), {
+      target: { value: "Finance laptops" },
+    });
+    await act(async () => {
+      fireEvent.submit(screen.getByRole("form", { name: "New fleet token" }));
+    });
+    await screen.findByText("Copy this now — it will not be shown again.");
+    const panel = screen.getByRole("tabpanel");
+    expect(panel.textContent).toContain("doesn't host the Windows MSI");
+    expect(panel.textContent).toContain("/install/windows.ps1");
+    expect(panel.textContent).not.toContain("DataspaceOneAgent-x64.msi");
   });
 
   it("gives each token status its chip tone, and hides single-use codes", async () => {
@@ -406,5 +439,38 @@ describe("Add devices: many devices and the token list", () => {
     expect(screen.queryByText("One device · Windows")).toBeNull();
     fireEvent.click(screen.getByRole("switch"));
     expect(await screen.findByText("One device · Windows")).toBeTruthy();
+  });
+});
+
+describe("Add devices: header stat band", () => {
+  it("counts usable tokens and says what this server serves, and reads no device list on arrival", async () => {
+    m.enrollmentTokens!.mockResolvedValue([
+      token({ id: "a", label: "A", usable: true }),
+      token({ id: "b", label: "B", usable: true, max_uses: 1 }),
+      token({ id: "c", label: "C", usable: false, revoked_at: "2026-01-01T00:00:00Z" }),
+    ]);
+    renderPage();
+    const band = await screen.findByTestId("add-devices-stat-band");
+    await waitFor(() =>
+      expect(within(band).getByText("active tokens")).toBeTruthy(),
+    );
+    await waitFor(() =>
+      expect(within(band).getByText("Windows, macOS, Linux ready")).toBeTruthy(),
+    );
+    expect(within(band).getByText("3 OS")).toBeTruthy();
+    expect(within(band).getByText("On")).toBeTruthy();
+    expect(within(band).getByText("agent downloads from this server")).toBeTruthy();
+    // The fleet's size is the Overview's figure, live plus offline.
+    expect(within(band).getByText("enrolled")).toBeTruthy();
+    expect(within(band).getByText("11")).toBeTruthy();
+    expect(m.devices).not.toHaveBeenCalled();
+  });
+
+  it("says Off, not a locked button, when this server serves no agent", async () => {
+    m.authMethods!.mockResolvedValue({ agent_distribution_enabled: false });
+    renderPage();
+    const band = await screen.findByTestId("add-devices-stat-band");
+    await waitFor(() => expect(within(band).getByText("Off")).toBeTruthy());
+    expect(within(band).queryByText(/OS$/)).toBeNull();
   });
 });

@@ -1,0 +1,350 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { Link, MemoryRouter } from "react-router-dom";
+
+/*
+ * The Members page after the restyle: the same calls, gates, inline
+ * confirmations and messages as before, and a summary band whose numbers
+ * are the table's own tab counts.
+ */
+
+vi.mock("../lib/api", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: {
+      members: vi.fn(),
+      invitations: vi.fn(),
+      oidcConfig: vi.fn(),
+      apiKeys: vi.fn(),
+      createInvitations: vi.fn(),
+      changeRole: vi.fn(),
+      suspendUser: vi.fn(),
+      revokeUserSessions: vi.fn(),
+    },
+  };
+});
+
+import { api } from "../lib/api";
+import { Members, membersCsv } from "./Members";
+
+type Mock = ReturnType<typeof vi.fn>;
+const m = api as unknown as {
+  members: Mock;
+  invitations: Mock;
+  oidcConfig: Mock;
+  apiKeys: Mock;
+  createInvitations: Mock;
+  changeRole: Mock;
+  suspendUser: Mock;
+  revokeUserSessions: Mock;
+};
+
+// Radix measures an open tooltip; jsdom has no ResizeObserver.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
+const session = (role: string) => ({
+  user_id: "u-owner",
+  tenant_id: "t",
+  email: "owner@acme.in",
+  role,
+  may_view_evidence: true,
+});
+
+const members = [
+  {
+    id: "u-owner",
+    email: "owner@acme.in",
+    display_name: "Owner One",
+    role: "owner",
+    may_view_evidence: true,
+    disabled: false,
+    auth: "sso",
+    last_seen_at: new Date().toISOString(),
+  },
+  {
+    id: "u-owner2",
+    email: "second@acme.in",
+    role: "owner",
+    may_view_evidence: false,
+    disabled: false,
+    auth: "email_code",
+  },
+  {
+    id: "u-ana",
+    email: "ana@acme.in",
+    role: "analyst",
+    may_view_evidence: false,
+    disabled: false,
+    auth: "email_code",
+  },
+  {
+    id: "u-sus",
+    email: "gone@acme.in",
+    role: "auditor",
+    may_view_evidence: false,
+    disabled: true,
+    auth: "email_code",
+  },
+];
+
+const invitations = [
+  {
+    id: "inv-1",
+    email: "new@acme.in",
+    role: "auditor",
+    invited_by_email: "owner@acme.in",
+    created_at: "2026-11-20T10:00:00Z",
+    expires_at: "2026-11-27T10:00:00Z",
+    expired: false,
+  },
+];
+
+const view = (role = "owner") =>
+  render(
+    <MemoryRouter>
+      <Members session={session(role)} onUnauthenticated={() => {}} />
+    </MemoryRouter>,
+  );
+
+/** Opens a row's ⋯ menu (Radix opens on pointer down). */
+const openMenu = (email: string) =>
+  fireEvent.pointerDown(
+    screen.getByRole("button", { name: `Actions for ${email}` }),
+    { button: 0, ctrlKey: false },
+  );
+
+beforeEach(() => {
+  m.members.mockResolvedValue(members);
+  m.invitations.mockResolvedValue(invitations);
+  m.oidcConfig.mockResolvedValue({
+    issuer: "",
+    allowed_domains: [],
+    provision_users: false,
+    default_role: "analyst",
+  });
+  m.apiKeys.mockResolvedValue({ keys: [], scopes: [] });
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("the Members page", () => {
+  it("lists members and invitations, more than one owner, and no passwords", async () => {
+    view();
+    expect(await screen.findByText("Owner One")).toBeTruthy();
+    expect(screen.getByText("second@acme.in")).toBeTruthy();
+    expect(screen.getByText("new@acme.in")).toBeTruthy();
+    // Two owners: the server allows it and the page shows both. The
+    // signed-in owner cannot change their own role, so theirs is a fixed
+    // pill; the other owner's is a select another owner may change.
+    expect(screen.getByLabelText("Role: Owner")).toBeTruthy();
+    const selects = screen.getAllByLabelText("Role") as HTMLSelectElement[];
+    expect(selects.filter((s) => s.value === "owner")).toHaveLength(1);
+    expect(screen.getByText("SSO")).toBeTruthy();
+    expect(screen.getAllByText("Email code").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/password/i)).toBeNull();
+    // The built-in role names, as the console has always shown them.
+    const analyst = selects.find((s) => s.value === "analyst")!;
+    expect(within(analyst).getByRole("option", { name: "Analyst" })).toBeTruthy();
+    expect(within(analyst).getByRole("option", { name: "Auditor" })).toBeTruthy();
+    expect(within(analyst).getByRole("option", { name: "Admin" })).toBeTruthy();
+    expect(within(analyst).getByRole("option", { name: "Owner" })).toBeTruthy();
+  });
+
+  it("counts the band from the rows it loaded, and says SSO is off", async () => {
+    view();
+    await screen.findByText("Owner One");
+    const band = screen.getByRole("group", { name: "Page summary" });
+    // 4 accounts, 3 of them active; 2 owners/admins; 1 invitation; no IdP.
+    await waitFor(() => {
+      expect(within(band).getByLabelText("members · 3 active").textContent).toBe("4");
+      expect(within(band).getByLabelText("admins incl. owners").textContent).toBe("2");
+      expect(within(band).getByLabelText("pending invite").textContent).toBe("1");
+      expect(within(band).getByLabelText("SSO sign-in").textContent).toBe("Off");
+    });
+  });
+
+  it("opens on everyone but the suspended, as the old All tab did", async () => {
+    view();
+    await screen.findByText("Owner One");
+    expect(screen.queryByText("gone@acme.in")).toBeNull();
+    // Clearing the Status filter brings the suspended back.
+    fireEvent.click(screen.getByRole("button", { name: "Clear Status filter" }));
+    expect(await screen.findByText("gone@acme.in")).toBeTruthy();
+  });
+
+  it("opens on the open invitations from Settings' Invitations tab, and back on Members", async () => {
+    render(
+      <MemoryRouter initialEntries={["/members?tab=invited"]}>
+        <Link to="/members">Members tab</Link>
+        <Members session={session("owner")} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("new@acme.in")).toBeTruthy();
+    // Only the invitation: no member rows.
+    expect(screen.queryByText("Owner One")).toBeNull();
+    expect(screen.queryByText("ana@acme.in")).toBeNull();
+    // The Members tab (same page, no query) opens on the usual rows again.
+    fireEvent.click(screen.getByRole("link", { name: "Members tab" }));
+    expect(await screen.findByText("Owner One")).toBeTruthy();
+    expect(screen.getByText("new@acme.in")).toBeTruthy();
+    expect(screen.queryByText("gone@acme.in")).toBeNull();
+  });
+
+  it("gives an analyst the list without admin reads or controls", async () => {
+    view("analyst");
+    await screen.findByText("Owner One");
+    expect(screen.getByText("Only an administrator can change this.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Invite people/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Actions for/ })).toBeNull();
+    expect(m.invitations).not.toHaveBeenCalled();
+    expect(m.oidcConfig).not.toHaveBeenCalled();
+    expect(m.apiKeys).not.toHaveBeenCalled();
+    const band = screen.getByRole("group", { name: "Page summary" });
+    // Invitations are an admin read: the cell says so rather than "0".
+    expect(within(band).getByLabelText("pending invites").textContent).toBe("—");
+  });
+
+  it("sends invitations from the invite form", async () => {
+    m.createInvitations.mockResolvedValue({
+      invitations: [{ id: "x" }, { id: "y" }],
+      skipped: [],
+      mail: "sent",
+    });
+    view();
+    await screen.findByText("Owner One");
+    fireEvent.click(screen.getByRole("button", { name: /Invite people/ }));
+    const box = await screen.findByLabelText(/Email addresses/);
+    fireEvent.change(box, { target: { value: "a@acme.in, b@acme.in" } });
+    expect(screen.getByText("2 addresses")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Send 2 invites" }));
+    await waitFor(() =>
+      expect(m.createInvitations).toHaveBeenCalledWith(
+        ["a@acme.in", "b@acme.in"],
+        "analyst",
+      ),
+    );
+    expect(
+      await screen.findByText(/Sent 2 invites as Analyst\. They expire in 7 days\./),
+    ).toBeTruthy();
+  });
+
+  it("names the entries that are not addresses instead of dropping them", async () => {
+    view();
+    await screen.findByText("Owner One");
+    fireEvent.click(screen.getByRole("button", { name: /Invite people/ }));
+    const box = await screen.findByLabelText(/Email addresses/);
+    fireEvent.change(box, { target: { value: "not-an-email, qa1@" } });
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Not email addresses: not-an-email, qa1@. Fix or remove them to send.",
+    );
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+
+    fireEvent.change(box, { target: { value: "a@acme.in, qa1@" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/^Not an email address: qa1@\./);
+    expect(
+      (screen.getByRole("button", { name: /Send 1 invite/ }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    fireEvent.change(box, { target: { value: "a@acme.in" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      (screen.getByRole("button", { name: /Send 1 invite/ }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    expect(m.createInvitations).not.toHaveBeenCalled();
+  });
+
+  it("asks for a reason inline before suspending", async () => {
+    m.suspendUser.mockResolvedValue({ sessions_ended: 2 });
+    view();
+    await screen.findByText("Owner One");
+    openMenu("ana@acme.in");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Suspend…" }));
+    expect(screen.getByText("Suspend ana@acme.in?")).toBeTruthy();
+    const confirm = screen.getByRole("button", { name: "Suspend" });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "left the team" },
+    });
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(m.suspendUser).toHaveBeenCalledWith("u-ana", "left the team"),
+    );
+    expect(
+      await screen.findByText(
+        "Suspended ana@acme.in; 2 sessions ended. Written to the audit log.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("ends a member's sessions from the row menu", async () => {
+    m.revokeUserSessions.mockResolvedValue({ sessions_ended: 1 });
+    view();
+    await screen.findByText("Owner One");
+    openMenu("ana@acme.in");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "End all sessions" }));
+    expect(
+      await screen.findByText(
+        "Ended 1 session for ana@acme.in. Written to the audit log.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("Tab out of a row menu closes it and moves on, not stuck on its first item", async () => {
+    view();
+    await screen.findByText("Owner One");
+    const trigger = screen.getByRole("button", { name: "Actions for ana@acme.in" });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    const first = (await screen.findAllByRole("menuitem"))[0]!;
+    await waitFor(() => expect(document.activeElement).toBe(first));
+    fireEvent.keyDown(first, { key: "Tab" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => {
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).not.toBe(trigger);
+      // Focus went forward in the page, past the trigger.
+      expect(
+        trigger.compareDocumentPosition(document.activeElement!) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+  });
+
+  it("shows the server's message when the list fails to load", async () => {
+    m.members.mockRejectedValue(new Error("database is down"));
+    view();
+    expect(await screen.findByText("Couldn't load members")).toBeTruthy();
+    expect(screen.getByText("database is down")).toBeTruthy();
+  });
+});
+
+describe("membersCsv", () => {
+  it("lists each row with its status, quoting and defusing what a spreadsheet would misread", () => {
+    const csv = membersCsv([
+      { kind: "member", id: "1", email: "a@x.in", display_name: "Rao, Arjun", role: "admin", auth: "sso", last_seen_at: "2026-11-01T00:00:00Z", disabled: false, expired: false, isYou: false, mayViewEvidence: false },
+      { kind: "member", id: "2", email: "b@x.in", display_name: "=SUM(A1)", role: "analyst", auth: "email_code", disabled: true, expired: false, isYou: false, mayViewEvidence: false },
+      { kind: "invited", id: "3", email: "c@x.in", role: "auditor", auth: "email_code", disabled: false, expired: true, isYou: false, mayViewEvidence: false },
+    ]);
+    const lines = csv.trimEnd().split("\r\n");
+    expect(lines[0]).toBe("Name,Email,Role,Sign-in method,Last active,Status");
+    expect(lines[1]).toBe('"Rao, Arjun",a@x.in,admin,SSO,2026-11-01T00:00:00Z,Active');
+    expect(lines[2]).toBe("'=SUM(A1),b@x.in,analyst,Email code,,Suspended");
+    expect(lines[3]).toBe(",c@x.in,auditor,Not signed in yet,,Invite expired");
+  });
+});

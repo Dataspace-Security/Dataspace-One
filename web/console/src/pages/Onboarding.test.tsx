@@ -1,0 +1,273 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+vi.mock("../lib/api", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: {
+      onboarding: vi.fn(),
+      authMethods: vi.fn(),
+      tenant: vi.fn(),
+      notice: vi.fn(),
+      dismissOnboarding: vi.fn(),
+      policies: vi.fn(),
+      createEnrollmentToken: vi.fn(),
+    },
+  };
+});
+
+import { api, type OnboardingState, type SessionInfo } from "../lib/api";
+import { Onboarding } from "./Onboarding";
+
+const session = { user_id: "u", email: "a@b.c", role: "owner" } as SessionInfo;
+
+function state(done: Partial<Record<string, boolean>>): OnboardingState {
+  return {
+    complete: false,
+    dismissed: false,
+    mode: "monitor",
+    steps: (
+      [
+        "install_agent",
+        "publish_bundle",
+        "first_event",
+        "enforcement_mode",
+        "invite_team",
+        "siem_or_ticketing",
+      ] as const
+    ).map((id) => ({ id, done: !!done[id], detail: `${id} detail` })),
+  };
+}
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.mocked(api.authMethods).mockResolvedValue({} as never);
+  vi.mocked(api.tenant).mockResolvedValue({ name: "Acme", slug: "acme" } as never);
+  vi.mocked(api.notice).mockResolvedValue(undefined as never);
+  vi.mocked(api.policies).mockResolvedValue([]);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function renderAt(step?: string) {
+  return render(
+    <MemoryRouter initialEntries={[step ? `/welcome?step=${step}` : "/welcome"]}>
+      <Onboarding session={session} onUnauthenticated={() => {}} />
+    </MemoryRouter>,
+  );
+}
+
+describe("each step keeps its own heading and explanation", () => {
+  it("install", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(state({}));
+    renderAt();
+    expect(
+      await screen.findByRole("heading", { name: "Enrol your first device" }),
+    ).toBeTruthy();
+    expect(screen.getByText(/A token is a bearer credential/)).toBeTruthy();
+  });
+
+  it("protect", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(
+      state({ install_agent: true }),
+    );
+    renderAt("protect");
+    expect(
+      await screen.findByRole("heading", {
+        name: "What do you want to protect?",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/Each choice switches on a policy in Simulate/),
+    ).toBeTruthy();
+  });
+
+  it("test event, and its arrived wording", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(
+      state({ install_agent: true, publish_bundle: true, first_event: true }),
+    );
+    renderAt("test");
+    expect(
+      await screen.findByRole("heading", { name: "Your test event arrived." }),
+    ).toBeTruthy();
+    expect(screen.getByText(/Made-up data that looks real/)).toBeTruthy();
+  });
+
+  it("invite", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(
+      state({ install_agent: true, publish_bundle: true, first_event: true }),
+    );
+    renderAt("invite");
+    expect(
+      await screen.findByRole("heading", { name: "Invite your team" }),
+    ).toBeTruthy();
+    expect(screen.getByText(/Nobody needs to share a login/)).toBeTruthy();
+  });
+});
+
+describe("the invite step's links", () => {
+  it("opens sign-in settings at /settings/sign-in and the people under Members", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(
+      state({ install_agent: true, publish_bundle: true, first_event: true }),
+    );
+    renderAt("invite");
+    await screen.findByRole("heading", { name: "Invite your team" });
+    expect(
+      screen
+        .getByRole("link", { name: "Open sign-in settings" })
+        .getAttribute("href"),
+    ).toBe("/settings/sign-in");
+    expect(
+      screen.getByRole("link", { name: "Members" }).getAttribute("href"),
+    ).toBe("/members");
+  });
+});
+
+describe("when the progress cannot be read", () => {
+  it("says why and still shows the steps, so a token can be minted", async () => {
+    vi.mocked(api.onboarding).mockRejectedValue(new Error("onboarding store unavailable"));
+    renderAt();
+    expect(await screen.findByText(/onboarding store unavailable/)).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Enrol your first device" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Create token" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Try again|Retry/ })).toBeTruthy();
+  });
+});
+
+describe("truthful tooltips", () => {
+  it("Skip does not promise a way back from the checklist it hides", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(state({}));
+    renderAt();
+    const skip = await screen.findByRole("button", { name: "Skip for now" });
+    await act(async () => {
+      fireEvent.focus(skip);
+    });
+    const tip = (await screen.findAllByText(/Hides the Get started checklist/))[0]!;
+    expect(tip.textContent).toContain("/welcome");
+    expect(tip.textContent).not.toContain("reopen it from the checklist");
+  });
+
+  it("Switch on says Simulate, not Monitor", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(
+      state({ install_agent: true }),
+    );
+    renderAt("protect");
+    const button = await screen.findByRole("button", {
+      name: /Switch on \d in Simulate/,
+    });
+    await act(async () => {
+      fireEvent.focus(button);
+    });
+    const tip = (await screen.findAllByText(/packs' policies in Simulate/))[0]!;
+    expect(tip.textContent).not.toContain("Monitor");
+  });
+});
+
+describe("the header and the device step say only what is true", () => {
+  it("counts the steps the checklist really has", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(state({}));
+    renderAt();
+    await screen.findByRole("heading", { name: "Enrol your first device" });
+    expect(screen.getByText(/^Four steps to protect/)).toBeTruthy();
+    expect(document.querySelector(".ck-progress-n")?.textContent).toMatch(/^0\s*of\s*4 done$/);
+  });
+
+  it("calls checked-in devices checked in, not reporting", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(state({ install_agent: true }));
+    renderAt("devices");
+    await screen.findByText("install_agent detail");
+    const body = document.body.textContent ?? "";
+    expect(body).toMatch(/has ever checked in/);
+    expect(body).not.toMatch(/running and reporting/);
+  });
+});
+
+describe("the install step's fleet disclosure follows the MSI on this server", () => {
+  const origin = "https://one.example.com";
+  const code = "dsone1.aHR0cHM6Ly9kbHAuYmFuay5leGFtcGxlOjg0NDN8eA";
+  const minted = {
+    id: "t1",
+    token: "dsdlp_ent_ABC123",
+    label: "Pilot laptops",
+    max_uses: 5,
+    expires_at: "2026-12-01T00:00:00Z",
+    enrolment_code: code,
+    installer_url: origin,
+  };
+
+  async function mintWithSums(sums: string[]) {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      text: async () => sums.join("\n"),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.mocked(api.authMethods).mockResolvedValue({
+      agent_distribution_enabled: true,
+    } as never);
+    vi.mocked(api.onboarding).mockResolvedValue(state({}));
+    vi.mocked(api.createEnrollmentToken).mockResolvedValue(minted as never);
+    const view = renderAt();
+    const create = await screen.findByRole("button", { name: "Create token" });
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/downloads/agent/SHA256SUMS", {
+        credentials: "omit",
+      }),
+    );
+    await act(async () => {
+      fireEvent.click(create);
+    });
+    await screen.findByText(/Copy this now/);
+    return view;
+  }
+
+  it("offers the MSI command when SHA256SUMS lists the MSI", async () => {
+    const { container } = await mintWithSums([
+      "aa  dssone-agent-windows-amd64.exe",
+      "dd  DataspaceOneAgent-x64.msi",
+    ]);
+    await waitFor(() =>
+      expect(
+        container.querySelector("details.agent-install-fleet")?.textContent,
+      ).toContain("msiexec /i"),
+    );
+  });
+
+  it("gives the windows.ps1 one-liner and the note when the MSI is not hosted", async () => {
+    const { container } = await mintWithSums([
+      "aa  dssone-agent-windows-amd64.exe",
+      "cc  dssone-agent-linux-amd64",
+    ]);
+    const fleet = container.querySelector("details.agent-install-fleet");
+    expect(fleet).not.toBeNull();
+    expect(container.textContent).not.toContain("msiexec");
+    expect(fleet!.querySelector("[role=note]")?.textContent).toContain(
+      "This server doesn't host the Windows MSI",
+    );
+    expect(fleet!.textContent).toContain("$env:DSSONE_REQUIRE_SYSTEM='1'");
+    expect(fleet!.textContent).toContain(`${origin}/install/windows.ps1`);
+  });
+});

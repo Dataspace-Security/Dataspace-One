@@ -54,10 +54,14 @@ describe("muted text on a muted surface", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("keeps .muted readable on the Needs-you rows and the current-page footer", () => {
+  it("keeps .muted readable on the Needs-you rows", () => {
     expect(css).toMatch(/\.needs-row \.muted\s*\{[^}]*foreground-secondary/);
-    expect(css).toMatch(
-      /\.sidebar-footer-who \.muted\s*\{[^}]*foreground-secondary/,
-    );
+    // The user row's new home, the avatar menu's label: its role line is
+    // pinned to the readable secondary text, as the old row's .muted was.
+    expect(css).toMatch(/\.avatar-menu-who span\s*\{[^}]*foreground-secondary/);
+    // The sidebar's user row (`.sidebar-footer-who .muted`) is gone as of S1:
+    // the profile moved to the top bar's avatar menu, and its readability pin
+    // moved with it (markup legitimately relocated, not weakened). The
+    // Needs-you rows pin above keeps the behaviour this test guards.
   });
 });

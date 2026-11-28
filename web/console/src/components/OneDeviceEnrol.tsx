@@ -57,6 +57,13 @@ import { StatusChip } from "@/components/ui/status-chip";
 import { StepCard } from "@/components/ui/step-card";
 
 /** How often Step 3 asks whether the code has been used. */
+/** The file Download installer saves, per system (installerFiles' names). */
+const INSTALLER_NAME: Record<OsId, string> = {
+  windows: "Install-DSS-ONE.cmd",
+  macos: "Install-DSS-ONE.zip",
+  linux: "install-dss-one.sh",
+};
+
 export const JOIN_POLL_MS = 3000;
 /** After this long with no device, the waiting line says what to check. */
 export const JOIN_PATIENCE_MS = 10 * 60_000;
@@ -310,11 +317,13 @@ export function OneDeviceEnrol({
                 data-os={c.id}
                 onClick={() => setPicked(c.id)}
                 className={cn(
-                  "flex min-w-0 items-center gap-2.5 rounded-xl border border-border bg-card p-3 text-left outline-none transition-colors",
+                  "flex min-w-0 items-center gap-3.5 rounded-[10px] border border-border bg-card px-4 py-3.5 text-left outline-none transition-[border-color,box-shadow,background-color]",
                   "hover:border-input focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
                   "disabled:cursor-not-allowed disabled:hover:border-border",
+                  // DESIGN-SYSTEM §5 selectable card: teal border, 1 px ring
+                  // plus a 5 px halo, a 5 % teal fill.
                   selected &&
-                    "border-primary shadow-[0_0_0_1px_var(--primary)] hover:border-primary",
+                    "border-primary bg-primary/5 shadow-[0_0_0_1px_var(--primary),0_0_0_5px_color-mix(in_srgb,var(--primary)_12%,transparent)] hover:border-primary",
                 )}
               >
                 <IconTile
@@ -324,10 +333,24 @@ export function OneDeviceEnrol({
                   <OsMark os={c.id} />
                 </IconTile>
                 <span className="flex min-w-0 flex-col">
-                  <span className="text-sm font-medium">{c.name}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {ok ? osCaption(c, arches) : "Not available on this server"}
+                  <span className="text-sm leading-[21px] font-semibold">{c.name}</span>
+                  <span className="text-xs leading-[18px] text-muted-foreground">
+                    {ok
+                      ? c.versions ?? osCaption(c, [])
+                      : "Not available on this server"}
                   </span>
+                  {ok && arches.length > 0 ? (
+                    <span className="mt-1 flex flex-wrap gap-1">
+                      {arches.map((a) => (
+                        <span
+                          key={a}
+                          className="inline-flex h-[18px] items-center rounded-[5px] border border-border px-1.5 text-[11px] font-medium text-foreground-secondary"
+                        >
+                          {a}
+                        </span>
+                      ))}
+                    </span>
+                  ) : null}
                 </span>
               </button>
             );
@@ -367,8 +390,8 @@ export function OneDeviceEnrol({
 
       <StepCard
         step={2}
-        title="Run this on the device"
-        hint={downloadsOff ? "as administrator, or with sudo" : choice.hint}
+        title={downloadsOff ? "Run this on the device" : "Install it"}
+        hint={downloadsOff ? "as administrator, or with sudo" : undefined}
       >
         {downloadsOff ? (
           <DownloadsOffNotice>
@@ -389,6 +412,57 @@ export function OneDeviceEnrol({
           </DownloadsOffNotice>
         ) : (
           <>
+            {/* add-devices.html: the installer file first, with its
+                download and Send to device; the command below it. */}
+            <div className="flex flex-wrap items-center gap-3">
+              <IconTile tone="sky">
+                <Download aria-hidden="true" />
+              </IconTile>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm leading-[21px] font-semibold">
+                  {INSTALLER_NAME[os]}
+                </div>
+                <div className="text-xs leading-[18px] text-muted-foreground">
+                  {choice.name} installer · your single-use code is built in,
+                  so the person just runs it
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {adminOnly(
+                  <Button
+                    type="button"
+                    onClick={() => void download()}
+                    disabled={!isAdmin || !shown}
+                  >
+                    <Download aria-hidden="true" />
+                    Download installer
+                  </Button>,
+                )}
+                {isAdmin ? (
+                  <Hint text="Show the command as a QR code, so a phone can carry it to the machine.">
+                    <Button
+                      type="button"
+                      intent="neutral"
+                      onClick={() => void sendToDevice()}
+                      disabled={!shown}
+                    >
+                      <QrCode aria-hidden="true" />
+                      Send to device
+                    </Button>
+                  </Hint>
+                ) : (
+                  adminOnly(
+                    <Button type="button" intent="neutral" disabled>
+                      <QrCode aria-hidden="true" />
+                      Send to device
+                    </Button>,
+                  )
+                )}
+              </div>
+            </div>
+            <p className="mt-4 mb-1.5 text-xs text-muted-foreground">
+              Or run this {choice.hint}:
+            </p>
             {shown ? (
               <CodeBlock
                 code={shown}
@@ -407,46 +481,13 @@ export function OneDeviceEnrol({
                 <Button
                   type="button"
                   size="sm"
+                  intent="share"
                   onClick={() => void copyCommand()}
                   disabled={!isAdmin || !shown}
                 >
                   <Copy aria-hidden="true" />
                   {copied ? "Copied" : "Copy command"}
                 </Button>,
-              )}
-              {adminOnly(
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void download()}
-                  disabled={!isAdmin || !shown}
-                >
-                  <Download aria-hidden="true" />
-                  Download installer
-                </Button>,
-              )}
-              {isAdmin ? (
-                <Hint text="Show the command as a QR code, so a phone can carry it to the machine.">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="link"
-                    className="px-1"
-                    onClick={() => void sendToDevice()}
-                    disabled={!shown}
-                  >
-                    <QrCode aria-hidden="true" />
-                    Send to device
-                  </Button>
-                </Hint>
-              ) : (
-                adminOnly(
-                  <Button type="button" size="sm" variant="link" className="px-1" disabled>
-                    <QrCode aria-hidden="true" />
-                    Send to device
-                  </Button>,
-                )
               )}
               <span aria-live="polite" className="sr-only">
                 {copied ? "Command copied" : ""}

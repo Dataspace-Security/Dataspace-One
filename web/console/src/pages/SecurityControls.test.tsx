@@ -21,12 +21,41 @@ vi.mock("../lib/agentSecurity", async () => {
       rotate: vi.fn(),
       summary: vi.fn(),
       acknowledge: vi.fn(),
+      revealCode: vi.fn(),
+    },
+  };
+});
+
+vi.mock("../lib/agentUpdate", async () => {
+  const actual = await vi.importActual<typeof import("../lib/agentUpdate")>(
+    "../lib/agentUpdate",
+  );
+  return {
+    ...actual,
+    agentUpdateApi: {
+      ...actual.agentUpdateApi,
+      // Pending unless a test says otherwise: the card shows its skeleton.
+      status: vi.fn(() => new Promise(() => {})),
+    },
+  };
+});
+
+vi.mock("../lib/api", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      devices: vi.fn(async () => [{ ID: "d-1", Hostname: "fin-lt-07" }]),
     },
   };
 });
 
 import { agentSecurityApi, type AgentSecurity } from "../lib/agentSecurity";
-import { SecurityControls } from "./SecurityControls";
+import { agentUpdateApi } from "../lib/agentUpdate";
+import { api } from "../lib/api";
+import { holdsUninstallCode, SecurityControls } from "./SecurityControls";
 
 const m = vi.mocked(agentSecurityApi);
 
@@ -204,5 +233,190 @@ describe("Security controls", () => {
     page("admin");
     fireEvent.click(await screen.findByText("Dealt with"));
     await waitFor(() => expect(m.acknowledge).toHaveBeenCalledWith("d-1"));
+  });
+
+  it("keeps the honesty notes and says what the switch does not stop", async () => {
+    m.get.mockResolvedValue(settings());
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
+    page("admin");
+    expect(await screen.findByText(/No kernel component/)).toBeTruthy();
+    expect(
+      screen.getByText(/Windows service hardening has not yet been run on a real fleet/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/local admins included/)).toBeNull();
+    expect(screen.queryByText(/Each code works once/)).toBeNull();
+    // The Audit log does not read URL filters, so the link carries none.
+    for (const a of screen.getAllByRole("link"))
+      expect(a.getAttribute("href") ?? "").not.toMatch(/^\/audit\?/);
+  });
+
+  it("says only rotation needs a second approver when the workspace asks for one", async () => {
+    m.get.mockResolvedValue(settings({ approval_mode: "two_person" }));
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
+    page("owner");
+    expect(
+      await screen.findByText("Rotating every agent secret needs a second approver."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Changes on this page need a second approver/)).toBeNull();
+  });
+
+  it("shows the server's message when the page cannot load", async () => {
+    m.get.mockRejectedValue(new Error("the database is not reachable"));
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
+    page("admin");
+    expect(await screen.findByText("the database is not reachable")).toBeTruthy();
+  });
+
+  it("shows the server's note with a revealed code", async () => {
+    m.get.mockResolvedValue(
+      settings({ configured: true, tamper_protection: true, code_generation: 2 }),
+    );
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
+    m.revealCode.mockResolvedValue({
+      code: "ABCD-EFGH",
+      generation: 1,
+      current_generation: 2,
+      device_generation: 1,
+      note: "This device has not checked in since secrets were rotated, so it still expects its previous code.",
+    });
+    page("admin");
+    fireEvent.click(await screen.findByText("Get a code…"));
+    await screen.findByRole("option", { name: "fin-lt-07" });
+    fireEvent.change(screen.getByLabelText("Device"), {
+      target: { value: "d-1" },
+    });
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), {
+      target: { value: "Reimaging the laptop" },
+    });
+    fireEvent.click(screen.getByText("Show code"));
+    expect(await screen.findByText("ABCD-EFGH")).toBeTruthy();
+    expect(screen.getByText(/still expects its previous code/)).toBeTruthy();
+    expect(m.revealCode).toHaveBeenCalledWith("d-1", "Reimaging the laptop");
+  });
+
+  it("offers only agents still in the fleet in the code's device picker", async () => {
+    m.get.mockResolvedValue(
+      settings({ configured: true, tamper_protection: true, code_generation: 2 }),
+    );
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
+    vi.mocked(api.devices).mockResolvedValueOnce([
+      { ID: "d-1", Hostname: "fin-lt-07", OS: "windows", AgentVersion: "1.4.0" },
+      {
+        ID: "d-2",
+        Hostname: "old-lt-01",
+        OS: "windows",
+        AgentVersion: "1.3.0",
+        RetiredAt: "2026-11-01T00:00:00Z",
+      },
+      { ID: "d-3", Hostname: "Outlook add-in", OS: "m365", AgentVersion: "outlook-addin" },
+    ] as never);
+    page("admin");
+    fireEvent.click(await screen.findByText("Get a code…"));
+    await screen.findByRole("option", { name: "fin-lt-07" });
+    // The devices offered (the disabled "Choose a device…" placeholder aside).
+    const names = (screen.getAllByRole("option") as HTMLOptionElement[])
+      .filter((o) => o.value !== "")
+      .map((o) => o.textContent);
+    expect(names).toEqual(["fin-lt-07"]);
+  });
+});
+
+describe("the uninstall-code dialog", () => {
+  const ready = () => {
+    m.get.mockResolvedValue(
+      settings({ configured: true, tamper_protection: true, code_generation: 2 }),
+    );
+    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+  };
+
+  it("lets a single device be chosen, and reveals that one", async () => {
+    ready();
+    m.revealCode.mockResolvedValue({ code: "ONE-CODE", generation: 2, current_generation: 2, device_generation: 2 } as never);
+    page("admin");
+    fireEvent.click(await screen.findByText("Get a code…"));
+    await screen.findByRole("option", { name: "fin-lt-07" });
+    const select = screen.getByLabelText("Device") as HTMLSelectElement;
+    // Nothing is chosen until it is picked, so the pick always fires.
+    expect(select.value).toBe("");
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), { target: { value: "Reimage" } });
+    expect((screen.getByText("Show code").closest("button") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(select, { target: { value: "d-1" } });
+    fireEvent.click(screen.getByText("Show code"));
+    expect(await screen.findByText("ONE-CODE")).toBeTruthy();
+    expect(m.revealCode).toHaveBeenCalledWith("d-1", "Reimage");
+  });
+
+  it("never reveals a device the filter has hidden", async () => {
+    ready();
+    vi.mocked(api.devices).mockResolvedValueOnce([
+      { ID: "d-a", Hostname: "alpha-lt", OS: "windows", AgentVersion: "1.4.0" },
+      { ID: "d-b", Hostname: "beta-lt", OS: "windows", AgentVersion: "1.4.0" },
+    ] as never);
+    page("admin");
+    fireEvent.click(await screen.findByText("Get a code…"));
+    await screen.findByRole("option", { name: "alpha-lt" });
+    fireEvent.change(screen.getByLabelText("Device"), { target: { value: "d-a" } });
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), { target: { value: "Reimage" } });
+    // Filtering alpha out leaves the select on its placeholder, not on beta.
+    fireEvent.change(screen.getByPlaceholderText("Filter by name…"), { target: { value: "beta" } });
+    expect((screen.getByLabelText("Device") as HTMLSelectElement).value).toBe("");
+    expect((screen.getByText("Show code").closest("button") as HTMLButtonElement).disabled).toBe(true);
+    expect(m.revealCode).not.toHaveBeenCalled();
+  });
+
+  it("says a failed reveal in the dialog", async () => {
+    ready();
+    m.revealCode.mockRejectedValue(new Error("device has no code yet"));
+    page("admin");
+    fireEvent.click(await screen.findByText("Get a code…"));
+    await screen.findByRole("option", { name: "fin-lt-07" });
+    fireEvent.change(screen.getByLabelText("Device"), { target: { value: "d-1" } });
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), { target: { value: "Reimage" } });
+    fireEvent.click(screen.getByText("Show code"));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("device has no code yet");
+    expect(screen.getByRole("dialog").contains(alert)).toBe(true);
+  });
+});
+
+describe("holdsUninstallCode", () => {
+  it("is an agent still in the fleet: not retired, not the Outlook add-in", () => {
+    expect(holdsUninstallCode({ OS: "windows", AgentVersion: "1.4.0" })).toBe(true);
+    expect(holdsUninstallCode({ OS: "linux", AgentVersion: "0.0.0-dev" })).toBe(true);
+    expect(
+      holdsUninstallCode({ OS: "windows", AgentVersion: "1.4.0", RetiredAt: "2026-11-01T00:00:00Z" }),
+    ).toBe(false);
+    expect(holdsUninstallCode({ OS: "m365", AgentVersion: "outlook-addin" })).toBe(false);
+  });
+});
+
+describe("Agent updates", () => {
+  it("says a failed read with the server's message and Try again, not a skeleton forever", async () => {
+    m.get.mockResolvedValue(settings({ configured: true }));
+    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+    vi.mocked(agentUpdateApi.status).mockRejectedValue(new Error("update service unavailable"));
+    page("admin");
+    expect(await screen.findByText(/update service unavailable/)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /Try again/ }).length).toBeGreaterThan(0);
   });
 });

@@ -1,13 +1,18 @@
 import type { ReactNode } from "react";
 import type { SessionInfo } from "../../lib/api";
 import type { PatchTone } from "../../lib/patch";
-import { Badge, type BadgeVariant } from "@/components/ui/badge";
+import type { BadgeVariant } from "@/components/ui/badge";
+import {
+  CHIP_TINT,
+  StatusChip,
+  chipToneClass,
+  statusToneOf,
+} from "@/components/ui/status-chip";
+import { cn } from "@/lib/utils";
 
 /**
- * Maps the app's status tones to a shadcn badge variant. Kept in shared so the
- * Patcher pages (and anything else that imports it) share one mapping, and the
- * legacy soft-fill + dot look is preserved by keeping the "badge" class on the
- * element alongside the shadcn one (styles.css still styles `.badge[data-tone]`).
+ * Maps the app's status tones to a shadcn badge variant. Kept for anything
+ * that still imports it; the Patcher pages draw their chips with ToneBadge.
  */
 export function badgeToneVariant(tone: string): BadgeVariant {
   switch (tone) {
@@ -38,25 +43,111 @@ export function isPatchAdmin(session: SessionInfo): boolean {
   return session.role === "owner" || session.role === "admin";
 }
 
-/** A status badge: a colour plus the word, never colour alone. */
+/**
+ * A status chip: a colour plus the word, never colour alone
+ * (DESIGN-SYSTEM §6). `outline` (default) is a workflow state: card
+ * background, border and a toned dot. `tint` is a value or severity: the
+ * tone's background and text, no dot.
+ */
 export function ToneBadge({
   tone,
   children,
   title,
+  variant = "outline",
 }: {
   tone: PatchTone;
   children: ReactNode;
   title?: string;
+  variant?: "outline" | "tint";
+}) {
+  if (variant === "tint") {
+    return (
+      <span
+        data-slot="status-chip"
+        data-tone={tone}
+        data-variant="tint"
+        className={cn(CHIP_TINT, chipToneClass(tone))}
+        title={title}
+      >
+        {children}
+      </span>
+    );
+  }
+  return (
+    <StatusChip tone={statusToneOf(tone)} title={title}>
+      {children}
+    </StatusChip>
+  );
+}
+
+/** A card (DESIGN-SYSTEM §3): 12 px radius, tinted card, soft shadow. */
+export const CARD =
+  "rounded-lg border border-border bg-card p-5 text-card-foreground shadow-sm";
+
+/**
+ * A list table flush in its card, with the data table's header row (the
+ * --head background, 12 px 600 text, no capitals). The legacy table classes
+ * stay underneath for their phone card layout and sticky action cell.
+ */
+export const TABLE_CARD =
+  "table-wrap overflow-hidden rounded-lg border border-border bg-card shadow-sm [&_th]:h-[42px] [&_th]:bg-head [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted-foreground [&_td]:h-[54px]";
+
+/** A card's title (15 px / 600) and its one-line description. */
+export function CardHead({
+  title,
+  description,
+  as: Tag = "h3",
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  as?: "h2" | "h3";
 }) {
   return (
-    <Badge
-      variant={badgeToneVariant(tone)}
-      className="badge"
-      data-tone={tone}
-      title={title}
+    <div className="mb-3">
+      <Tag className="m-0 text-[15px] font-semibold tracking-tight text-foreground">
+        {title}
+      </Tag>
+      {description ? (
+        <p className="mt-0.5 text-[13px] text-foreground-secondary">
+          {description}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** A tab panel's own heading row: title and description left, actions right. */
+export function PanelHead({
+  title,
+  description,
+  actions,
+  className,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "mb-3 flex flex-wrap items-end justify-between gap-3",
+        className,
+      )}
     >
-      <span className="badge-dot" aria-hidden="true" />
-      {children}
-    </Badge>
+      <div className="min-w-0">
+        <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
+          {title}
+        </h2>
+        {description ? (
+          <p className="mt-0.5 max-w-3xl text-[13px] text-foreground-secondary">
+            {description}
+          </p>
+        ) : null}
+      </div>
+      {actions ? (
+        <div className="flex flex-wrap items-center gap-2">{actions}</div>
+      ) : null}
+    </div>
   );
 }

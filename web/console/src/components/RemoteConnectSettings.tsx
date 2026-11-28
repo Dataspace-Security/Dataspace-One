@@ -13,7 +13,8 @@ import { itOpsApi } from "../lib/itOps";
 import { absoluteTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { LoadError, Notice, Switch } from "./ui";
-import { Card } from "@/components/ui/card";
+import { MonitorSmartphone } from "lucide-react";
+import { ToneTile } from "./SettingsTile";
 import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
 import {
   Tooltip,
@@ -98,9 +99,18 @@ export function RemoteConnectSettings({
     />
   ) : null;
   return (
-    <Card className="card" role="region" aria-label="Remote connect">
+    <section
+      role="region"
+      aria-label="Remote connect"
+      className="rounded-xl border border-border bg-card shadow-sm"
+    >
+      <div className="flex items-start gap-4 px-5 py-4">
+      <ToneTile tone="primary">
+        <MonitorSmartphone />
+      </ToneTile>
+      <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="card-title">Remote connect</h2>
+        <h2 className="text-sm leading-[21px] font-semibold text-foreground">Remote connect</h2>
         {state ? (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -117,14 +127,21 @@ export function RemoteConnectSettings({
           </Tooltip>
         ) : null}
       </div>
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
+      <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
         Lets a technician see a device's screen to help its user — only after
         that person sees who is asking and why, and says yes. No answer in a
         minute means no. Control of the mouse and keyboard is a second question
         the person answers during the session, and a banner with Disconnect
         stays on their screen throughout. Who may ask is set per person with the
-        remote.* permissions under <Link to="/roles">Roles</Link>.
+        remote.* permissions under{" "}
+        <Link to="/roles" className="text-link underline-offset-2 hover:underline">
+          Roles
+        </Link>
+        .
       </p>
+      </div>
+      </div>
+      <div className="flex flex-col gap-3 border-t border-border px-5 py-4 pl-[72px]">
       {settings.error ? (
         <LoadError message={settings.error} onRetry={settings.reload} />
       ) : null}
@@ -173,21 +190,22 @@ export function RemoteConnectSettings({
             label="Record sessions — not available yet"
           />
           {s.enabled && !s.turn ? (
-            <p className="text-xs text-muted-foreground mt-1.5">
+            <p className="text-[12.5px] text-muted-foreground">
               No TURN relay is configured, so only devices your browser can
               reach directly will connect. See the remote connect deployment
               guide.
             </p>
           ) : null}
           {s.updated_at ? (
-            <p className="text-xs text-muted-foreground mt-1.5">
+            <p className="text-[12.5px] text-muted-foreground">
               Last changed {absoluteTime(s.updated_at)}
               {s.updated_by_email ? ` by ${s.updated_by_email}` : ""}.{" "}
-              <Link to="/remote">Session history</Link>
+              <Link to="/remote" className="text-link underline-offset-2 hover:underline">Session history</Link>
             </p>
           ) : null}
         </>
       ) : null}
-    </Card>
+      </div>
+    </section>
   );
 }

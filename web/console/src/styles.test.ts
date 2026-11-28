@@ -85,7 +85,7 @@ describe("severity and channel colours", () => {
   });
 });
 
-describe("slate + indigo tokens (theme §1-§3)", () => {
+describe("DSS ONE teal tokens (final, DESIGN-SYSTEM §2)", () => {
   // The first value of a token in the light :root and in the forced-dark
   // block of index.css.
   function token(name: string, theme: "light" | "dark"): string | undefined {
@@ -97,15 +97,17 @@ describe("slate + indigo tokens (theme §1-§3)", () => {
   }
 
   it("sets the core light and dark values", () => {
-    expect(token("background", "light")).toBe("#f8fafc");
-    expect(token("background", "dark")).toBe("#0b0f17");
-    expect(token("card", "light")).toBe("#ffffff");
-    expect(token("card", "dark")).toBe("#111827");
-    expect(token("primary", "light")).toBe("#4f46e5");
-    expect(token("link", "light")).toBe("#4338ca");
-    expect(token("link", "dark")).toBe("#a5b4fc");
-    expect(token("ring", "light")).toBe("#6366f1");
-    expect(token("ring", "dark")).toBe("#818cf8");
+    // "Airy" light surfaces: no pure white anywhere (DESIGN-SYSTEM §1).
+    expect(token("background", "light")).toBe("#ecf5f7");
+    expect(token("background", "dark")).toBe("#0a1120");
+    expect(token("card", "light")).toBe("#f6fbfc");
+    expect(token("card", "dark")).toBe("#0e1628");
+    expect(token("primary", "light")).toBe("#0a7e93");
+    expect(token("primary", "dark")).toBe("#22c3dc");
+    expect(token("link", "light")).toBe("#076f80");
+    expect(token("link", "dark")).toBe("#5fdcf0");
+    expect(token("ring", "light")).toBe("#0fa9c2");
+    expect(token("ring", "dark")).toBe("#5fdcf0");
     expect(token("destructive", "light")).toBe("#dc2626");
   });
 
@@ -118,11 +120,21 @@ describe("slate + indigo tokens (theme §1-§3)", () => {
       "shadow-sm",
       "foreground-secondary",
       "input",
+      // The chart channel colours and the button-intent families.
+      "chart-1",
+      "chart-2",
+      "chart-3",
+      "chart-4",
+      "chart-5",
+      "chart-6",
+      "intent-neutral",
+      "intent-approve",
+      "intent-danger",
     ]) {
       expect(token(name, "light"), name).toBeTruthy();
       expect(token(name, "dark"), name).toBeTruthy();
       expect(tokens).toMatch(
-        new RegExp(`@theme inline \\{[^}]*--[a-z-]*${name}:`),
+        new RegExp(`@theme inline \\{[^}]*--[a-z0-9-]*${name}:`),
       );
     }
   });
@@ -144,7 +156,57 @@ describe("slate + indigo tokens (theme §1-§3)", () => {
     ]) {
       expect(tokens).toMatch(new RegExp(`--tint-${s}:\\s*var\\(--primary\\)`));
     }
-    // No cyan left anywhere.
-    expect(css + tokens).not.toMatch(/#0a7e93|#22c3dc/i);
+    // Teal is the only theme: the old slate/indigo accent set is gone.
+    expect(tokens).not.toMatch(/--primary:\s*#4f46e5/);
+    expect(tokens).toMatch(/--primary:\s*#0a7e93/);
+    expect(tokens).toMatch(/--primary:\s*#22c3dc/);
+  });
+});
+
+describe("UI revamp parity", () => {
+  it("draws the sidebar's groups without list bullets", () => {
+    const body = rule(".nav-group-items");
+    expect(body).toMatch(/list-style:\s*none/);
+    expect(body).toMatch(/padding:\s*0/);
+  });
+
+  it("lets a long sidebar label wrap rather than cutting it off", () => {
+    const body = rule(".nav-item .nav-label");
+    expect(body).not.toMatch(/text-overflow:\s*ellipsis/);
+    expect(body).not.toMatch(/white-space:\s*nowrap/);
+  });
+
+  it("shows the SIEM, Ticketing and Playbooks tabs once: the shell's settings strip, no page-level copy to hide", () => {
+    expect(css).not.toMatch(/integrations-tabs/);
+  });
+});
+
+describe("stacked and card table rows size to their content", () => {
+  // Every table cell is 52 px (the design's row). A cell restyled as a
+  // block -- a phone or tablet card, a stacked row -- would be pinned at
+  // 52 px and spill into the row below, so those cells set height: auto.
+  it("lets a card cell grow with its content", () => {
+    expect(rule("td")).toMatch(/height:\s*52px/);
+    expect(rule(".table-cards td")).toMatch(/height:\s*auto/);
+  });
+
+  it("does not pin the stacked phone cells or the device cards", async () => {
+    const fs = await import("node:" + "fs");
+    const read = (p: string) =>
+      fs.readFileSync(new URL(p, import.meta.url), "utf8") as string;
+    // Compliance's What to fix and My activity's console actions stack below
+    // sm: each of their cells drops the row height there.
+    for (const page of ["./pages/Compliance.tsx", "./pages/MyActivity.tsx"]) {
+      const src = read(page);
+      const stackedRow = /max-sm:flex[^"]*max-sm:h-auto/.exec(src);
+      expect(stackedRow, page).not.toBeNull();
+      const after = src.slice(stackedRow!.index, stackedRow!.index + 2500);
+      const cells = after.match(/<td\b[^>]*className="[^"]*"/g)!.slice(0, 3);
+      expect(cells.length).toBe(3);
+      for (const td of cells) expect(td, page).toContain("max-sm:h-auto");
+    }
+    // Devices keeps its 54 px rows only while it is a table (from 900 px).
+    expect(read("./pages/Devices.tsx")).toContain("min-[900px]:[&_td]:h-[54px]");
+    expect(read("./pages/Devices.tsx")).not.toMatch(/table-cards \[&_td\]:h-\[54px\]/);
   });
 });

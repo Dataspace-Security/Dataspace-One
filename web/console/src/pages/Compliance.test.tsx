@@ -1,0 +1,250 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+vi.mock("../lib/api", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      compliance: vi.fn(),
+      complianceGaps: vi.fn(async () => []),
+      complianceHistory: vi.fn(async () => []),
+      complianceSnapshot: vi.fn(),
+      retention: vi.fn(() => new Promise(() => {})),
+      workingHours: vi.fn(() => new Promise(() => {})),
+      privilegedUsers: vi.fn(() => new Promise(() => {})),
+      dsarExport: vi.fn(),
+    },
+  };
+});
+
+import { api, type ComplianceFramework } from "../lib/api";
+import { Compliance } from "./Compliance";
+
+const m = vi.mocked(api);
+
+const session = {
+  user_id: "u-1",
+  tenant_id: "t-1",
+  email: "auditor@alpha.example",
+  role: "auditor",
+  may_view_evidence: false,
+};
+
+const measured = new Date(Date.now() - 10 * 60_000).toISOString();
+
+const iso: ComplianceFramework = {
+  id: "iso27001",
+  name: "ISO 27001",
+  authority: "ISO/IEC",
+  summary: { total: 2, satisfied: 0, gaps: 1, manual: 0, unknown: 1 },
+  controls: [
+    {
+      ref: "A.8.16",
+      title: "Monitoring activities",
+      requirement: "Networks and systems are monitored",
+      severity: "high",
+      status: "gap",
+      note: "Measured over the last 7 days.",
+      findings: [
+        {
+          probe_id: "agent_heartbeat",
+          status: "gap",
+          summary: "3 devices have not reported in a day",
+          measured_at: measured,
+        },
+        {
+          probe_id: "policy_enforcing",
+          status: "satisfied",
+          summary: "Every policy is enforcing",
+          measured_at: measured,
+        },
+      ],
+    },
+    {
+      ref: "A.5.1",
+      title: "Policies",
+      requirement: "A policy set exists",
+      severity: "low",
+      status: "unknown",
+      findings: [
+        {
+          probe_id: "clock_sanity",
+          status: "unknown",
+          summary: "The clock probe did not run",
+          measured_at: measured,
+        },
+      ],
+    },
+  ],
+};
+
+const empty: ComplianceFramework = {
+  id: "nis2",
+  name: "NIS2",
+  authority: "EU",
+  summary: { total: 0, satisfied: 0, gaps: 0, manual: 0, unknown: 0 },
+  controls: [],
+};
+
+const page = () =>
+  render(
+    <MemoryRouter>
+      <Compliance session={session} onUnauthenticated={() => {}} />
+    </MemoryRouter>,
+  );
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("Compliance", () => {
+  it("lists every framework, shows the could-not-check tile, and every check behind a control", async () => {
+    m.compliance.mockResolvedValue({
+      frameworks: [iso, empty],
+      totals: { total: 2, satisfied: 0, gaps: 1, manual: 0, unknown: 1 },
+    } as never);
+    page();
+    expect(await screen.findByRole("radio", { name: /NIS2/ })).toBeTruthy();
+    expect(screen.getByText("could not check")).toBeTruthy();
+    expect(screen.getByLabelText("could not check").textContent).toBe("1");
+
+    // The gap control's note and every one of its checks.
+    expect(screen.getAllByText("Measured over the last 7 days.").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByText("2 checks")[0]!);
+    expect(screen.getAllByText("agent_heartbeat").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("policy_enforcing").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/measured .* ago/).length).toBeGreaterThan(0);
+  });
+
+  it("opens a stored snapshot down to its controls and evidence", async () => {
+    m.compliance.mockResolvedValue({
+      frameworks: [iso],
+      totals: iso.summary,
+    } as never);
+    m.complianceHistory.mockResolvedValue([
+      {
+        id: "s-1",
+        taken_on: "2026-11-20",
+        taken_at: "2026-11-20T00:05:00Z",
+        controls_total: 2,
+        controls_satisfied: 0,
+        controls_gaps: 1,
+        controls_manual: 0,
+      },
+    ] as never);
+    m.complianceSnapshot.mockResolvedValue({
+      document: { frameworks: [iso] },
+    } as never);
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "View" }));
+    const detail = await screen.findByText("Reference");
+    const table = detail.closest("table")!;
+    expect(within(table).getByText("A.8.16")).toBeTruthy();
+    expect(within(table).getByText("Could not check")).toBeTruthy();
+    fireEvent.click(within(table).getByText("2 checks"));
+    expect(within(table).getByText("agent_heartbeat")).toBeTruthy();
+  });
+
+  it("shows the server's message when the checks cannot load", async () => {
+    m.compliance.mockRejectedValue(new Error("the database is not reachable"));
+    page();
+    expect(
+      await screen.findByText("the database is not reachable"),
+    ).toBeTruthy();
+  });
+  it("labels a known framework card short, keeps its full name, and lists every control unpaged", async () => {
+    const many: ComplianceFramework = {
+      id: "gdpr",
+      name: "General Data Protection Regulation (EU) 2016/679",
+      authority: "European Parliament and Council of the European Union",
+      summary: { total: 14, satisfied: 14, gaps: 0, manual: 0, unknown: 0 },
+      controls: Array.from({ length: 14 }, (_, i) => ({
+        ref: `Art. ${i + 1}`,
+        title: `Control number ${i + 1}`,
+        requirement: "Something is done",
+        severity: "low" as const,
+        status: "satisfied" as const,
+        findings: [
+          {
+            probe_id: `probe_${i}`,
+            status: "satisfied" as const,
+            summary: "it holds",
+            measured_at: measured,
+          },
+        ],
+      })),
+    };
+    m.compliance.mockResolvedValue({
+      frameworks: [many],
+      totals: many.summary,
+    } as never);
+    page();
+    const card = await screen.findByRole("radio", {
+      name: /General Data Protection Regulation.*European Parliament/,
+    });
+    expect(within(card).getByText("GDPR")).toBeTruthy();
+    expect(within(card).getByText("EU")).toBeTruthy();
+    // Every control is on the page: no "Rows per page" paging.
+    expect(screen.getByText("Control number 14")).toBeTruthy();
+    expect(screen.queryByLabelText("Rows per page")).toBeNull();
+  });
+
+  it("refuses a data subject search that is not an email, without asking the server", async () => {
+    m.compliance.mockResolvedValue({
+      frameworks: [iso],
+      totals: { total: 2, satisfied: 0, gaps: 1, manual: 0, unknown: 1 },
+    } as never);
+    render(
+      <MemoryRouter>
+        <Compliance session={{ ...session, role: "owner" }} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const box = await screen.findByLabelText("Email address to search for");
+    fireEvent.change(box, { target: { value: "not-an-email" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/Enter an email address/);
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+    expect(m.dsarExport).not.toHaveBeenCalled();
+
+    // Typing clears the message; a real address is sent.
+    m.dsarExport.mockResolvedValue(new Promise(() => {}) as never);
+    fireEvent.change(box, { target: { value: "person@bank.example" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(m.dsarExport).toHaveBeenCalledWith("person@bank.example");
+  });
+});
+
+describe("Compliance recorded history", () => {
+  it("says a failed read, with the server's message and Retry, not that nothing was recorded", async () => {
+    m.compliance.mockResolvedValue({
+      frameworks: [iso],
+      totals: iso.summary,
+    } as never);
+    m.complianceHistory.mockRejectedValueOnce(new Error("snapshot store offline"));
+    page();
+    const alert = await screen.findByRole("alert", {
+      name: "Couldn't load the recorded history",
+    });
+    expect(within(alert).getByText("snapshot store offline")).toBeTruthy();
+    expect(screen.queryByText("Nothing recorded yet.")).toBeNull();
+    m.complianceHistory.mockResolvedValueOnce([]);
+    fireEvent.click(within(alert).getByRole("button", { name: /Retry/ }));
+    expect(await screen.findByText("Nothing recorded yet.")).toBeTruthy();
+    expect(
+      screen.queryByRole("alert", { name: "Couldn't load the recorded history" }),
+    ).toBeNull();
+  });
+});

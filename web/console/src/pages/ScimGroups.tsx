@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Plus, Trash2 } from "lucide-react";
 import {
@@ -12,10 +12,28 @@ import {
   type User,
 } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
-import { Chip, EmptyState, Loading, Notice, PageHead } from "../components/ui";
-import { Badge } from "@/components/ui/badge";
+import { Chip, Notice } from "../components/ui";
+import { PageHeader } from "../components/PageHeader";
+import { EmptyState } from "../components/EmptyState";
+import { ErrorState } from "../components/ErrorState";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { StatusChip } from "@/components/ui/status-chip";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+
+const CARD = "rounded-lg border border-border bg-card shadow-sm";
+const LABEL = "mb-1 block text-[12.5px] font-medium text-foreground-secondary";
+const SELECT =
+  "h-9 rounded-md border border-input bg-card px-3 text-sm text-foreground";
+
+function CardTitle({ children }: { children: ReactNode }) {
+  return (
+    <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+      {children}
+    </h2>
+  );
+}
 
 type Message = { tone: "success" | "warning" | "error"; text: string };
 
@@ -141,30 +159,32 @@ export function ScimGroups({
   };
 
   return (
-    <>
-      <PageHead
+    <div className="flex flex-col gap-5">
+      <PageHeader
         title="SCIM groups"
-        subtitle="How the identity provider says “these people are auditors”: a group of members, each group mapping to a built-in role or a custom role."
+        description="How the identity provider says “these people are auditors”: a group of members, each group mapping to a built-in role or a custom role."
       />
 
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
 
-      <section className="card">
-        <h2 className="card-title">SCIM key</h2>
-        <p className="tile-note" style={{ marginTop: -6 }}>
+      <section className={`${CARD} p-4`}>
+        <CardTitle>SCIM key</CardTitle>
+        <p className="mt-1 max-w-3xl text-[13px] text-foreground-secondary">
           The groups resource is the identity provider’s endpoint — a session is
           refused at the door. Paste this workspace’s own{" "}
-          <span className="mono">scim</span>-scoped key (Developers ▸ API keys)
-          to manage the groups from here. It is kept in memory for this visit
-          only, never stored, and is the same credential an Okta or Entra
+          <span className="font-mono">scim</span>-scoped key (Developers ▸ API
+          keys) to manage the groups from here. It is kept in memory for this
+          visit only, never stored, and is the same credential an Okta or Entra
           connector would use against{" "}
-          <span className="mono">/scim/v2/Groups</span>.
+          <span className="font-mono">/scim/v2/Groups</span>.
         </p>
-        <div className="field" style={{ margin: "10px 0 0" }}>
-          <label htmlFor="scim-key">API key</label>
+        <div className="mt-3 max-w-md">
+          <label htmlFor="scim-key" className={LABEL}>
+            API key
+          </label>
           <Input
             id="scim-key"
-            className="input mono"
+            className="font-mono"
             type="password"
             placeholder="dsdlp_sat_…"
             value={token}
@@ -175,19 +195,27 @@ export function ScimGroups({
           />
         </div>
         {!token ? (
-          <p className="tile-note" style={{ margin: "10px 0 0" }}>
-            No key yet? <Link to="/developers">Developers</Link> mints one
-            scoped <span className="mono">scim</span>; the server answers what a
-            key that cannot manage is refused with.
+          <p className="mt-3 text-[12.5px] text-foreground-secondary">
+            No key yet?{" "}
+            <Link
+              to="/developers"
+              className="font-medium text-link hover:underline"
+            >
+              Developers
+            </Link>{" "}
+            mints one scoped <span className="font-mono">scim</span>; the server
+            answers what a key that cannot manage is refused with.
           </p>
         ) : null}
       </section>
 
       {creating ? (
-        <section className="card" style={{ marginTop: 16 }}>
-          <h2 className="card-title">New group</h2>
-          <div className="field" style={{ margin: "10px 0" }}>
-            <label htmlFor="group-name">Display name</label>
+        <section className={`${CARD} flex flex-col gap-3 p-4`}>
+          <CardTitle>New group</CardTitle>
+          <div className="max-w-md">
+            <label htmlFor="group-name" className={LABEL}>
+              Display name
+            </label>
             <Input
               id="group-name"
               value={newName}
@@ -196,13 +224,13 @@ export function ScimGroups({
               onChange={(e) => setNewName(e.target.value)}
             />
           </div>
-          <div className="field" style={{ margin: "10px 0" }}>
-            <label htmlFor="group-role">
+          <div>
+            <label htmlFor="group-role" className={LABEL}>
               Maps members to the built-in role
             </label>
             <select
               id="group-role"
-              className="select"
+              className={`${SELECT} w-full max-w-md`}
               value={newRole}
               onChange={(e) => setNewRole(e.target.value as ScimRole | "")}
             >
@@ -213,11 +241,13 @@ export function ScimGroups({
               ))}
             </select>
           </div>
-          <div className="field" style={{ margin: "10px 0" }}>
-            <label htmlFor="group-rbac">…and to the custom role</label>
+          <div>
+            <label htmlFor="group-rbac" className={LABEL}>
+              …and to the custom role
+            </label>
             <select
               id="group-rbac"
-              className="select"
+              className={`${SELECT} w-full max-w-md`}
               value={newRbacRole}
               onChange={(e) => setNewRbacRole(e.target.value)}
             >
@@ -228,14 +258,14 @@ export function ScimGroups({
                 </option>
               ))}
             </select>
-            <span className="tile-note" style={{ margin: "4px 0 0" }}>
+            <span className="mt-1 block text-[12.5px] text-foreground-secondary">
               The key may only hand out a role it holds completely; a 403 names
               the permission it cannot pass on.
             </span>
           </div>
-          <div className="field" style={{ margin: "10px 0" }}>
-            <label>Members</label>
-            <div className="chips">
+          <div>
+            <span className={LABEL}>Members</span>
+            <div className="flex flex-wrap gap-1.5">
               {(users.data ?? []).map((u) => (
                 <Chip
                   key={u.id}
@@ -253,62 +283,91 @@ export function ScimGroups({
               ))}
             </div>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button
-              className={buttonVariants({ variant: "default" })}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
               disabled={busy !== undefined || !newName.trim()}
               onClick={() => void create()}
             >
               {busy === "create" ? "Creating…" : "Create group"}
-            </button>
-            <button className={buttonVariants({ variant: "outline" })} onClick={() => setCreating(false)}>
+            </Button>
+            <Button
+              size="sm"
+              intent="neutral"
+              variant="outline"
+              onClick={() => setCreating(false)}
+            >
               Cancel
-            </button>
+            </Button>
           </div>
         </section>
       ) : null}
 
-      <section className="card" style={{ marginTop: 16 }}>
-        <div className="hooks-head">
-          <h2 className="card-title">Groups</h2>
-          <button
-            type="button"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-            onClick={() => setCreating((v) => !v)}
-            disabled={!token}
+      <section className={CARD}>
+        <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+          <CardTitle>Groups</CardTitle>
+          <InfoTooltip
+            text={
+              token
+                ? "Opens the form for a new group; it is created with the pasted key when you submit it."
+                : "Paste a scim-scoped key first; groups are managed with that key, not your session."
+            }
           >
-            <Plus size={14} aria-hidden="true" /> New group
-          </button>
+            {/* A span keeps the tooltip reachable while the button is
+                disabled (a disabled button takes no pointer or focus). */}
+            <span tabIndex={!token ? 0 : undefined}>
+              <Button
+                type="button"
+                intent="approve"
+                size="sm"
+                onClick={() => setCreating((v) => !v)}
+                disabled={!token}
+              >
+                <Plus aria-hidden="true" /> New group
+              </Button>
+            </span>
+          </InfoTooltip>
         </div>
 
         {!token ? (
-          <EmptyState>Paste a key above to load the groups.</EmptyState>
+          <EmptyState title="Paste a key above to load the groups." />
         ) : groups.loading && !groups.data ? (
-          <Loading />
+          <BlockSkeleton
+            label="Loading groups"
+            className="rounded-none border-0 shadow-none"
+          />
         ) : groups.error ? (
-          <Notice>{groups.error}</Notice>
+          <ErrorState
+            what="groups"
+            hint={groups.error}
+            onRetry={groups.reload}
+            retrying={groups.loading}
+          />
         ) : (groups.data ?? []).length === 0 ? (
-          <EmptyState>
-            No groups yet. The identity provider creates them, or add one here.
-          </EmptyState>
+          <EmptyState
+            title="No groups yet."
+            hint="The identity provider creates them, or add one here."
+          />
         ) : (
-          (groups.data ?? []).map((g) => (
-            <GroupCard
-              key={g.id}
-              group={g}
-              token={token}
-              users={users.data ?? []}
-              roles={(roles.data ?? []).map((r) => r.name)}
-              who={memberCell}
-              onSaved={(text, tone) => {
-                setMessage({ tone, text });
-                reload();
-              }}
-            />
-          ))
+          <div>
+            {(groups.data ?? []).map((g) => (
+              <GroupCard
+                key={g.id}
+                group={g}
+                token={token}
+                users={users.data ?? []}
+                roles={(roles.data ?? []).map((r) => r.name)}
+                who={memberCell}
+                onSaved={(text, tone) => {
+                  setMessage({ tone, text });
+                  reload();
+                }}
+              />
+            ))}
+          </div>
         )}
       </section>
-    </>
+    </div>
   );
 }
 
@@ -417,63 +476,51 @@ function GroupCard({
     draftMembers.join("\n") !== currentMemberIds.join("\n");
 
   return (
-    <div className="hooks-row">
-      <div style={{ minWidth: 0, flexGrow: 1 }}>
-        <span className="hooks-url" style={{ display: "block" }}>
+    <div className="flex flex-wrap items-start gap-4 border-t border-border px-4 py-3 first:border-t-0">
+      <div className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-foreground">
           {group.displayName}
           {group.externalId ? (
-            <span className="muted"> · {group.externalId}</span>
+            <span className="font-normal text-foreground-secondary">
+              {" "}
+              · {group.externalId}
+            </span>
           ) : null}
         </span>
-        <div
-          style={{ marginTop: 4, display: "flex", flexWrap: "wrap", gap: 4 }}
-        >
-          <Badge
-            className="badge"
-            data-tone="neutral"
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          <StatusChip
+            variant="tint"
+            tone="neutral"
             title="The built-in role the group maps its members to; owner is granted in the console only."
           >
-            <span className="badge-dot" aria-hidden="true" />
             role: {ext?.role || "—"}
-          </Badge>
-          <Badge
-            className="badge"
-            data-tone="neutral"
+          </StatusChip>
+          <StatusChip
+            variant="tint"
+            tone="neutral"
             title="The custom role the group adds on top of the built-in one."
           >
-            <span className="badge-dot" aria-hidden="true" />
             custom: {ext?.rbacRole || "—"}
-          </Badge>
-          <Badge className="badge" data-tone="info" title="The group's members.">
-            <span className="badge-dot" aria-hidden="true" />
+          </StatusChip>
+          <StatusChip variant="tint" tone="info" title="The group's members.">
             {(group.members ?? []).length} member
             {(group.members ?? []).length === 1 ? "" : "s"}
-          </Badge>
+          </StatusChip>
         </div>
         {!editing && currentMemberIds.length > 0 ? (
-          <span
-            className="muted"
-            style={{ fontSize: 12, display: "block", marginTop: 4 }}
-          >
+          <span className="mt-1.5 block text-[12.5px] text-foreground-secondary">
             {currentMemberIds.map(who).join(", ")}
           </span>
         ) : null}
       </div>
 
       {editing ? (
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: 8,
-            minWidth: 220,
-          }}
-        >
-          <div className="field" style={{ margin: 0 }}>
-            <label>Maps to</label>
-            <div style={{ display: "flex", gap: 8 }}>
+        <div className="flex min-w-[220px] flex-col gap-3">
+          <div>
+            <span className={LABEL}>Maps to</span>
+            <div className="flex flex-wrap gap-2">
               <select
-                className="select"
+                className={SELECT}
                 value={draftRole}
                 onChange={(e) => setDraftRole(e.target.value as ScimRole | "")}
                 aria-label="Built-in role"
@@ -485,7 +532,7 @@ function GroupCard({
                 ))}
               </select>
               <select
-                className="select"
+                className={SELECT}
                 value={draftRbac}
                 onChange={(e) => setDraftRbac(e.target.value)}
                 aria-label="Custom role"
@@ -499,9 +546,9 @@ function GroupCard({
               </select>
             </div>
           </div>
-          <div className="field" style={{ margin: 0 }}>
-            <label>Members</label>
-            <div className="chips">
+          <div>
+            <span className={LABEL}>Members</span>
+            <div className="flex flex-wrap gap-1.5">
               {users.map((u) => (
                 <Chip
                   key={u.id}
@@ -520,59 +567,67 @@ function GroupCard({
             </div>
           </div>
           {error ? <Notice tone="error">{error}</Notice> : null}
-          <div style={{ display: "flex", gap: 8 }}>
-            <button
-              className={buttonVariants({ variant: "default", size: "sm" })}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
               disabled={busy || !dirty}
               onClick={() => void save()}
             >
               {busy ? "Saving…" : "Save"}
-            </button>
-            <button
-              className={buttonVariants({ variant: "outline", size: "sm" })}
+            </Button>
+            <Button
+              size="sm"
+              intent="neutral"
+              variant="outline"
               onClick={() => setEditing(false)}
               disabled={busy}
             >
               Cancel
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
-        <div className="hooks-actions">
-          <button
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
             type="button"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
+            intent="configure"
+            size="sm"
             onClick={() => setEditing(true)}
           >
             Edit
-          </button>
+          </Button>
           {confirming ? (
             <>
-              <button
+              <Button
                 type="button"
-                className={buttonVariants({ variant: "destructive", size: "sm" })}
+                variant="destructive"
+                size="sm"
                 disabled={busy}
                 onClick={() => void del()}
               >
                 {busy ? "Deleting…" : "Delete"}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className={buttonVariants({ variant: "outline", size: "sm" })}
+                intent="neutral"
+                variant="outline"
+                size="sm"
                 onClick={() => setConfirming(false)}
                 disabled={busy}
               >
                 Keep
-              </button>
+              </Button>
             </>
           ) : (
-            <button
+            <Button
               type="button"
-              className={buttonVariants({ variant: "destructive", size: "sm" })}
+              intent="danger"
+              variant="outline"
+              size="sm"
               onClick={() => setConfirming(true)}
             >
-              <Trash2 size={14} aria-hidden="true" /> Delete
-            </button>
+              <Trash2 aria-hidden="true" /> Delete
+            </Button>
           )}
         </div>
       )}

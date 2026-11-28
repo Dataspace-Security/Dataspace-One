@@ -5,6 +5,7 @@ import {
   impactComparison,
   nextStage,
   perDeviceDay,
+  ringStage,
   rolloutState,
   speedSentence,
   stageBadge,
@@ -216,5 +217,35 @@ describe("promotion windows", () => {
     ).toBe(
       "Rollouts widen on their own only Mon–Fri, 10:00–16:00 (Asia/Kolkata).",
     );
+  });
+});
+
+describe("ring stage (the rollout page's words, shared by the Policies strip)", () => {
+  const row = (ring: number, status: "rolling" | "complete") => ({
+    id: "r",
+    bundle_id: "b",
+    bundle_version: 3,
+    ring,
+    ring_name: "x",
+    status,
+    started_at: "2026-11-27T00:00:00Z",
+    ring_entered_at: "2026-11-27T00:00:00Z",
+    auto_promote: true,
+  });
+
+  it("checks the ring a rollout is in, even an empty one, and waits after it", () => {
+    const st = { active: row(0, "rolling"), recent: [] };
+    expect(ringStage(st, 0)).toBe("checking");
+    expect(ringStage(st, 1)).toBe("waiting");
+    expect(ringStage({ active: row(2, "rolling"), recent: [] }, 1)).toBe(
+      "delivered",
+    );
+  });
+
+  it("has every ring delivered once the last rollout completed, and none before any", () => {
+    expect(ringStage({ recent: [row(4, "complete")] }, 0)).toBe("delivered");
+    expect(ringStage({ recent: [row(4, "complete")] }, 4)).toBe("delivered");
+    expect(ringStage({ recent: [] }, 0)).toBe("waiting");
+    expect(ringStage({ recent: null }, 3)).toBe("waiting");
   });
 });

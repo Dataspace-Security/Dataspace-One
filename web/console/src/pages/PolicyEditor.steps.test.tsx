@@ -27,6 +27,7 @@ vi.mock("../lib/api", async () => {
       simulate: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      setEnabled: vi.fn(),
     },
   };
 });
@@ -34,6 +35,7 @@ vi.mock("../lib/api", async () => {
 import { api, policyApi, type PolicyDocument } from "../lib/api";
 import { stateFromDetail } from "../lib/policyForm";
 import { PolicyEditor } from "./PolicyEditor";
+import { MemoryRouter } from "react-router-dom";
 
 /** A template's pre-fill, built the way the gallery builds it. */
 function templateState() {
@@ -152,6 +154,98 @@ describe("the three-step editor", () => {
     );
   });
 
+  it("creates an enabled policy in Simulate switched off, sets the stage, then switches it on", async () => {
+    const calls: string[] = [];
+    vi.mocked(policyApi.create).mockImplementation(async (input) => {
+      calls.push(`create enabled=${input.enabled}`);
+      return { ID: "new-id" } as never;
+    });
+    vi.mocked(api.setPolicyStage).mockImplementation(async (_id, stage) => {
+      calls.push(`stage ${stage}`);
+      return { stage, previous: "enforce" } as never;
+    });
+    vi.mocked(policyApi.setEnabled).mockImplementation(async (_id, on) => {
+      calls.push(`enabled ${on}`);
+      return {} as never;
+    });
+    const state = templateState();
+    state.enabled = true;
+    const onSaved = vi.fn();
+    render(
+      <PolicyEditor initial={state} onSaved={onSaved} onCancel={() => {}} />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create policy in Simulate" }),
+    );
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(calls).toEqual([
+      "create enabled=false",
+      "stage simulate",
+      "enabled true",
+    ]);
+    expect(vi.mocked(policyApi.setEnabled).mock.calls[0]![0]).toBe("new-id");
+  });
+
+  it("leaves a new policy switched off when its stage cannot be set, and Save again finishes the same one", async () => {
+    vi.mocked(api.setPolicyStage)
+      .mockRejectedValueOnce(new Error("step_up_required"))
+      .mockResolvedValue({ stage: "simulate", previous: "enforce" } as never);
+    vi.mocked(policyApi.setEnabled).mockResolvedValue({} as never);
+    const state = templateState();
+    state.enabled = true;
+    const onSaved = vi.fn();
+    render(
+      <PolicyEditor initial={state} onSaved={onSaved} onCancel={() => {}} />,
+    );
+    const create = screen.getByRole("button", { name: "Create policy in Simulate" });
+    fireEvent.click(create);
+    expect(await screen.findByText("step_up_required")).toBeTruthy();
+    expect(onSaved).not.toHaveBeenCalled();
+    // Created switched off, and never switched on at Enforce.
+    expect(vi.mocked(policyApi.create).mock.calls[0]![0].enabled).toBe(false);
+    expect(policyApi.setEnabled).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Create policy in Simulate" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    // No second policy: the same one is finished.
+    expect(policyApi.create).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(policyApi.update).mock.calls[0]![0]).toBe("new-id");
+    expect(vi.mocked(policyApi.update).mock.calls[0]![1].enabled).toBe(false);
+    expect(policyApi.setEnabled).toHaveBeenCalledWith("new-id", true);
+  });
+
+  it("brings a failed create's message into view from the sticky footer", async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+      scrolled.push(this);
+    });
+    vi.mocked(policyApi.create).mockRejectedValueOnce(new Error("name already in use"));
+    render(
+      <PolicyEditor initial={templateState()} onSaved={() => {}} onCancel={() => {}} />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create policy in Simulate" }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("name already in use");
+    await waitFor(() => expect(scrolled).toContain(alert));
+  });
+
+  it("creates an Enforce policy in one call, as asked", async () => {
+    const onSaved = vi.fn();
+    const state = templateState();
+    state.enabled = true;
+    render(
+      <PolicyEditor initial={state} onSaved={onSaved} onCancel={() => {}} />,
+    );
+    goTo(/What happens/);
+    fireEvent.click(rung("Block"));
+    fireEvent.click(screen.getByRole("button", { name: /Create policy in/ }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(vi.mocked(policyApi.create).mock.calls[0]![0].enabled).toBe(true);
+    expect(api.setPolicyStage).not.toHaveBeenCalled();
+    expect(policyApi.setEnabled).not.toHaveBeenCalled();
+  });
+
   it("moves an existing trial to Block through the stage API alone", async () => {
     const onSaved = vi.fn();
     render(
@@ -225,5 +319,50 @@ describe("the three-step editor", () => {
       ).toBeTruthy(),
     );
     expect(policyApi.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("Warn and Justify outside the browser and email channels", () => {
+  const note = () =>
+    document.querySelector('[data-slot="prompt-channels-note"]');
+
+  it("says before Create that a Simulate trial of Warn on USB is refused, and goes when the trial is Block", () => {
+    render(
+      <PolicyEditor initial={templateState()} onSaved={() => {}} onCancel={() => {}} />,
+    );
+    goTo(/What happens/);
+    expect(rung("Simulate").getAttribute("aria-pressed")).toBe("true");
+    // The template's Block trial: nothing to say.
+    expect(note()).toBeNull();
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Trial of" })).getByRole("button", {
+        name: "Warn",
+      }),
+    );
+    expect(note()?.textContent).toMatch(/Warn shows the employee a notice, even as a trial,/);
+    expect(note()?.textContent).toMatch(/refuses it for any other channel, such as USB/);
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Trial of" })).getByRole("button", {
+        name: "Block",
+      }),
+    );
+    expect(note()).toBeNull();
+  });
+
+  it("says it for the Justify rung on USB, and not for Warn on Browser upload", () => {
+    render(
+      <MemoryRouter>
+        <PolicyEditor initial={templateState()} onSaved={() => {}} onCancel={() => {}} />
+      </MemoryRouter>,
+    );
+    goTo(/What happens/);
+    fireEvent.click(rung("Justify"));
+    expect(note()?.textContent).toMatch(/^Justify asks the employee why only on the Browser upload, AI prompt and Email channels/);
+    goTo(/Where/);
+    fireEvent.click(screen.getByRole("button", { name: "USB", pressed: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Browser upload", pressed: false }));
+    goTo(/What happens/);
+    fireEvent.click(rung("Warn"));
+    expect(note()).toBeNull();
   });
 });

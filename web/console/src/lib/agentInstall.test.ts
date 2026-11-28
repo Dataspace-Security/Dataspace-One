@@ -7,8 +7,10 @@ import {
   modeLabel,
   oneDeviceCommand,
   osDisplay,
+  NO_MSI_NOTE,
   parseAgentSums,
   previewCommand,
+  sumsListMsi,
   tokenStatus,
 } from "./agentInstall";
 
@@ -78,10 +80,13 @@ describe("commands", () => {
   });
 
   it("builds the fleet tabs only when the server hosts the agent", () => {
-    const tabs = fleetRecipes({
-      ...token,
-      extension_update_url: `${origin}/downloads/extension/update.xml`,
-    });
+    const tabs = fleetRecipes(
+      {
+        ...token,
+        extension_update_url: `${origin}/downloads/extension/update.xml`,
+      },
+      { msiHosted: true },
+    );
     expect(tabs.map((t) => t.id)).toEqual(["intune", "gpo", "jamf", "linux", "image"]);
     expect(tabs[0]!.code).toBe(
       `msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code} EXTENSION_UPDATE_URL=${origin}/downloads/extension/update.xml /quiet`,
@@ -89,6 +94,29 @@ describe("commands", () => {
     // The extension note belongs to the Windows tabs only.
     expect(tabs.filter((t) => t.extensionNote).map((t) => t.id)).toEqual(["intune", "gpo"]);
     expect(fleetRecipes({ ...token, installer_url: undefined })).toEqual([]);
+  });
+
+  it("never offers the MSI when this server's SHA256SUMS does not list it", () => {
+    const tabs = fleetRecipes({
+      ...token,
+      extension_update_url: `${origin}/downloads/extension/update.xml`,
+    });
+    expect(tabs.map((t) => t.id)).toEqual(["intune", "gpo", "jamf", "linux", "image"]);
+    for (const t of tabs.slice(0, 2)) {
+      expect(t.code).toBe(
+        `$env:DSSONE_CODE='${code}'; $env:DSSONE_REQUIRE_SYSTEM='1'; irm ${origin}/install/windows.ps1 | iex`,
+      );
+      expect(t.note).toBe(NO_MSI_NOTE);
+      expect(t.extensionNote).toBeFalsy();
+    }
+    expect(tabs.map((t) => `${t.code} ${t.howTo.join(" ")}`).join(" ")).not.toMatch(/\.msi/);
+  });
+
+  it("reads whether the agent list names the MSI", () => {
+    expect(sumsListMsi("aa  dssone-agent-windows-amd64.exe\nbb  DataspaceOneAgent-x64.msi\n")).toBe(true);
+    expect(sumsListMsi("aa *DataspaceOneAgent-x64.msi")).toBe(true);
+    expect(sumsListMsi("aa  dssone-agent-windows-amd64.exe\n")).toBe(false);
+    expect(sumsListMsi("")).toBe(false);
   });
 });
 

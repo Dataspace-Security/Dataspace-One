@@ -4,12 +4,13 @@ import type { CreatedToken } from "../lib/api";
 import {
   enrolmentUnavailable,
   fleetInstallCommand,
+  fleetScriptCommand,
   installCommands,
   installerFiles,
   manualInstallCommand,
   type InstallerFile,
 } from "../lib/format";
-import { fleetRecipes } from "../lib/agentInstall";
+import { fleetRecipes, NO_MSI_NOTE } from "../lib/agentInstall";
 import { zipOneFile } from "../lib/zip";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
@@ -71,15 +72,23 @@ export function DownloadsOffNotice({ children }: { children?: ReactNode }) {
  * offered at all, because this server cannot serve the agent, and the one-line
  * enrol command stays — the agent listener is a separate setting and may well
  * be reachable even when the binaries are not.
+ *
+ * `msiHosted` is whether this server's SHA256SUMS lists the Windows MSI (see
+ * sumsListMsi). When it is false the fleet disclosure offers no MSI command,
+ * which would download a 404, and gives FleetInstall's note and the
+ * windows.ps1 one-liner instead. Left out, the disclosure keeps its MSI
+ * command, as for a caller that has not read the list.
  */
 export function AgentInstall({
   token,
   groupName,
   agentDistributionEnabled,
+  msiHosted,
 }: {
   token: CreatedToken;
   groupName?: string;
   agentDistributionEnabled?: boolean;
+  msiHosted?: boolean;
 }) {
   const unavailable = enrolmentUnavailable(token);
   if (unavailable)
@@ -120,6 +129,15 @@ export function AgentInstall({
   const commands = installCommands(token);
   const files = installerFiles(token);
   const fleet = fleetInstallCommand(token);
+  const fleetScript = fleetScriptCommand(token);
+  // Without the MSI on this server, the same Windows wording the fleet
+  // recipes use when there is no MSI (Intune and Configuration Manager/GPO).
+  const noMsi =
+    msiHosted === false
+      ? fleetRecipes(token, { msiHosted: false }).filter(
+          (r) => r.id === "intune" || r.id === "gpo",
+        )
+      : [];
 
   return (
     <div className="agent-install flex min-w-0 flex-col gap-2">
@@ -180,7 +198,7 @@ export function AgentInstall({
         The files contain this token: delete them once the device shows up.
       </div>
 
-      {fleet ? (
+      {fleet && msiHosted !== false ? (
         <details className="agent-install-fleet mt-1 text-sm">
           <summary className="cursor-pointer text-foreground-secondary">
             Fleet deployment (Intune / Configuration Manager / Group Policy)
@@ -188,6 +206,36 @@ export function AgentInstall({
           <CodeBlock className="mt-2" code={fleet} label="MSI command" />
           {fleet.includes("EXTENSION_UPDATE_URL") ? (
             <ExtensionNote />
+          ) : null}
+        </details>
+      ) : null}
+      {msiHosted === false && fleetScript ? (
+        <details className="agent-install-fleet mt-1 text-sm">
+          <summary className="cursor-pointer text-foreground-secondary">
+            Fleet deployment (Intune / Configuration Manager / Group Policy)
+          </summary>
+          <p
+            role="note"
+            className="m-0 mt-2 rounded-[10px] border border-tone-warning-dot/40 bg-tone-warning-bg px-3 py-2 text-xs text-tone-warning-fg"
+          >
+            {NO_MSI_NOTE}
+          </p>
+          <CodeBlock
+            className="mt-2"
+            code={fleetScript}
+            label="PowerShell fleet command"
+          />
+          {noMsi.length > 0 ? (
+            <p className="m-0 mt-1.5 text-xs text-muted-foreground">
+              {noMsi.map((r, i) => (
+                <span key={r.id}>
+                  {i > 0 ? <br /> : null}
+                  {r.label}: {r.howTo[0]}
+                </span>
+              ))}
+              <br />
+              {noMsi[0]!.howTo[1]}
+            </p>
           ) : null}
         </details>
       ) : null}
@@ -216,18 +264,23 @@ export function FleetInstall({
   token,
   groupName,
   agentDistributionEnabled,
+  msiHosted = false,
 }: {
   token: CreatedToken;
   groupName?: string;
   agentDistributionEnabled?: boolean;
+  /** This server's SHA256SUMS lists the Windows MSI (see sumsListMsi). */
+  msiHosted?: boolean;
 }) {
-  const recipes = agentDistributionEnabled === false ? [] : fleetRecipes(token);
+  const recipes =
+    agentDistributionEnabled === false ? [] : fleetRecipes(token, { msiHosted });
   if (recipes.length === 0) {
     return (
       <AgentInstall
         token={token}
         groupName={groupName}
         agentDistributionEnabled={agentDistributionEnabled}
+        msiHosted={msiHosted}
       />
     );
   }
@@ -246,6 +299,11 @@ export function FleetInstall({
       </div>
       {recipes.map((r) => (
         <TabsContent key={r.id} value={r.id} className="flex min-w-0 flex-col gap-2">
+          {r.note ? (
+            <p role="note" className="m-0 rounded-[10px] border border-tone-warning-dot/40 bg-tone-warning-bg px-3 py-2 text-xs text-tone-warning-fg">
+              {r.note}
+            </p>
+          ) : null}
           <CodeBlock code={r.code} label={`${r.label} command`} />
           <p className="m-0 text-xs text-muted-foreground">
             {r.howTo[0]}

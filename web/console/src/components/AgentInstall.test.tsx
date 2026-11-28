@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AgentInstall } from "./AgentInstall";
 import type { CreatedToken } from "../lib/api";
+import { NO_MSI_NOTE } from "../lib/agentInstall";
 
 afterEach(() => {
   cleanup();
@@ -56,6 +57,41 @@ describe("AgentInstall", () => {
     // The MSI appears once, and nothing assumes the agent is already there.
     expect(container.textContent!.match(/msiexec/g)).toHaveLength(1);
     expect(container.textContent).not.toMatch(/dssone-agent(\.exe)? install/);
+  });
+
+  it("offers the MSI in the fleet disclosure when this server hosts it", () => {
+    const { container } = render(<AgentInstall token={token} msiHosted />);
+    const fleet = container.querySelector("details.agent-install-fleet");
+    expect(fleet?.textContent).toContain("msiexec /i");
+    expect(fleet?.querySelector("[role=note]")).toBeNull();
+  });
+
+  it("offers no MSI command when this server does not host the MSI", () => {
+    const { container } = render(
+      <AgentInstall token={token} msiHosted={false} />,
+    );
+    const fleets = container.querySelectorAll("details.agent-install-fleet");
+    expect(fleets).toHaveLength(1);
+    const fleet = fleets[0]!;
+    expect(fleet.querySelector("summary")?.textContent).toBe(
+      "Fleet deployment (Intune / Configuration Manager / Group Policy)",
+    );
+    // Nothing anywhere that would download the missing MSI.
+    expect(container.textContent).not.toContain("msiexec");
+    expect(container.textContent).not.toContain("DataspaceOneAgent-x64.msi");
+    expect(
+      screen.queryByRole("button", { name: "Copy MSI command" }),
+    ).toBeNull();
+    // The fleet recipes' own note, and the windows.ps1 one-liner run as SYSTEM.
+    expect(fleet.querySelector("[role=note]")?.textContent).toBe(NO_MSI_NOTE);
+    expect(fleet.textContent).toContain(
+      `$env:DSSONE_CODE='${code}'; $env:DSSONE_REQUIRE_SYSTEM='1'; irm ${origin}/install/windows.ps1 | iex`,
+    );
+    expect(
+      screen.getByRole("button", { name: "Copy PowerShell fleet command" }),
+    ).toBeTruthy();
+    expect(fleet.textContent).toContain("Intune:");
+    expect(fleet.textContent).toContain("Configuration Manager / GPO:");
   });
 
   it("names the device group when there is one", () => {

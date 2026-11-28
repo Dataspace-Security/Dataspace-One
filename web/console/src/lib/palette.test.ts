@@ -134,6 +134,19 @@ describe("pages", () => {
   });
 });
 
+describe("the notification pages in the palette", () => {
+  it("lists the inbox and its preferences as two pages with distinct names", () => {
+    for (const role of ["owner", "analyst", "auditor"]) {
+      const pages = pagesFor(role);
+      const inbox = pages.find((p) => p.to === "/notifications");
+      const prefs = pages.find((p) => p.to === "/notifications/settings");
+      expect(inbox?.label, role).toBe("Notifications");
+      expect(prefs?.label, role).toBe("Notification settings");
+      expect(prefs?.hint).toMatch(/Email, Slack, Teams and PagerDuty/);
+    }
+  });
+});
+
 describe("actionItems", () => {
   it("offers the three actions and names the theme state", () => {
     const all = actionItems("", "Dark");
@@ -284,5 +297,21 @@ describe("withoutRecordLink", () => {
     expect(withoutRecordLink("?tab=open&id=abc&q=usb")).toBe("tab=open&q=usb");
     expect(withoutRecordLink("?tab=open")).toBe("tab=open");
     expect(withoutRecordLink("")).toBe("");
+  });
+});
+
+describe("page names", () => {
+  it("finds Incidents by what the sidebar calls it, and by Cases", () => {
+    const hit = pageItems("owner", "incid");
+    expect(hit[0]!.to).toBe("/incidents");
+    expect(hit[0]!.title).toBe("Incidents");
+    expect(pageItems("owner", "cases")[0]!.to).toBe("/incidents");
+  });
+
+  it("finds the renamed sidebar rows by their sidebar labels and their old names", () => {
+    expect(pageItems("owner", "requests")[0]!.to).toBe("/approvals");
+    expect(pageItems("owner", "exception")[0]!.to).toBe("/approvals");
+    expect(pageItems("owner", "overview")[0]!.to).toBe("/");
+    expect(pageItems("owner", "events")[0]!.to).toBe("/events");
   });
 });

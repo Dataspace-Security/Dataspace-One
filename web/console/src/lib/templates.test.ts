@@ -6,6 +6,7 @@ import {
 import type { PolicyDetail } from "./policyForm";
 import {
   nextEvalOrder,
+  templateDocument,
   templateEditorState,
   verdictBadge,
 } from "./templates";
@@ -211,5 +212,45 @@ describe("verdictBadge", () => {
     expect(verdictBadge("log")).toBe("Record");
     expect(verdictBadge("warn")).toBe("Warn");
     expect(verdictBadge("block")).toBe("Block");
+  });
+});
+
+describe("the template's employee message", () => {
+  // The catalogue sends the message at the top level and leaves the
+  // document's action.message empty.
+  const withMessage = {
+    ...dpdpMaster,
+    message: "Customer master files stay on company storage.",
+  };
+
+  it("prefills the editor from the top-level message", () => {
+    const state = templateEditorState(withMessage, 100);
+    expect(state.message).toBe(
+      "Customer master files stay on company storage.",
+    );
+  });
+
+  it("puts it in the document a simulation sends", () => {
+    expect(templateDocument(withMessage).action.message).toBe(
+      "Customer master files stay on company storage.",
+    );
+    // The catalogue entry itself is not changed.
+    expect(withMessage.document.action.message).toBe("");
+  });
+
+  it("keeps the document's own message when it has one", () => {
+    const own = {
+      ...withMessage,
+      document: {
+        ...withMessage.document,
+        action: { ...withMessage.document.action, message: "Own words." },
+      },
+    };
+    expect(templateDocument(own).action.message).toBe("Own words.");
+    expect(templateEditorState(own, 100).message).toBe("Own words.");
+  });
+
+  it("leaves a template without a message alone", () => {
+    expect(templateDocument(dpdpMaster)).toBe(dpdpMaster.document);
   });
 });
