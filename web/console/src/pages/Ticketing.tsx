@@ -1,9 +1,6 @@
 import { useState } from "react";
 import {
-  Boxes,
   Check,
-  CircleGauge,
-  Mail,
   Plus,
   SquareKanban,
   Ticket as TicketIcon,
@@ -29,11 +26,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { PageHeader } from "../components/PageHeader";
-import { StatBand } from "../components/StatBand";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { EmptyState } from "../components/EmptyState";
 import { cn } from "@/lib/utils";
 import {
+  IntegrationsBand,
   CardHead,
   INTEGRATIONS_DESCRIPTION,
   INTEGRATIONS_TITLE,
@@ -62,6 +59,15 @@ const KINDS: { value: TicketingKind; label: string }[] = [
   { value: "jira_cloud", label: "Jira Cloud" },
   { value: "jira_dc", label: "Jira Data Center" },
   { value: "webhook", label: "Signed webhook" },
+];
+
+/** The risk scale's labelled ticks, where the bands begin. */
+const SCALE_TICKS: readonly { at: number; band?: string }[] = [
+  { at: 0, band: "Low" },
+  { at: 40, band: "Medium" },
+  { at: 70, band: "High" },
+  { at: 90, band: "Critical" },
+  { at: 100 },
 ];
 
 function kindLabel(k?: TicketingKind): string {
@@ -134,52 +140,6 @@ export function Ticketing({
   // Only a destination with auto-file on files a ticket at the threshold.
   const autoFileOn = destinations.some((d) => d.enabled && d.auto_file_ticket);
 
-  const cells = [
-    {
-      key: "tool",
-      icon: <TicketIcon aria-hidden="true" />,
-      tileTone: "indigo" as const,
-      valueLabel: destinations.length
-        ? kindLabel(destinations.find((d) => d.enabled)?.kind)
-        : "—",
-      label:
-        threshold.data?.threshold != null
-          ? `tickets at risk ${threshold.data.threshold}+`
-          : "tickets",
-      hint: "The enabled destination's tool; when a risk threshold is set, destinations with auto-file on get a ticket at or above it.",
-      countUp: false,
-    },
-    {
-      key: "created",
-      icon: <Boxes aria-hidden="true" />,
-      tileTone: "emerald" as const,
-      value: destinations.reduce((n, d) => n + d.tickets_created, 0),
-      label: "tickets created",
-      hint: "Every record DSS ONE has opened across the destinations on this page.",
-    },
-    {
-      key: "open",
-      icon: <CircleGauge aria-hidden="true" />,
-      tileTone: "sky" as const,
-      ...(incidentsFailed
-        ? { valueLabel: "—" }
-        : { value: openIncidents.length }),
-      label: incidentsCapped
-        ? `open of the newest ${INCIDENT_PAGE} incidents`
-        : "open incidents",
-      hint: incidentsFailed
-        ? "Couldn't read the incidents just now."
-        : "The incidents this threshold can file for; a ticket opens per incident, never per event.",
-    },
-    {
-      key: "contacts",
-      icon: <Mail aria-hidden="true" />,
-      tileTone: "orange" as const,
-      value: contacts.data?.emails.length ?? 0,
-      label: "escalation contacts",
-      hint: "Addresses emailed about an escalation beyond the incident's assignee.",
-    },
-  ];
 
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -302,7 +262,13 @@ export function Ticketing({
       <PlanNotice feature="ticketing" />
 
       <div className="mt-4">
-        <StatBand cells={cells} loading={feed.loading && !feed.data} />
+        <IntegrationsBand
+          own="ticketing"
+          ticketing={feed.data?.destinations}
+          threshold={threshold.data?.threshold}
+          loading={feed.loading && !feed.data}
+          onUnauthenticated={onUnauthenticated}
+        />
       </div>
 
       {error ? (
@@ -742,6 +708,7 @@ function TicketDestinationCard({
           { label: "Tickets created", value: d.tickets_created.toLocaleString() },
           {
             label: "Opens a record",
+            text: true,
             value: nativeKind ? opens : "—",
             title: nativeKind
               ? d.auto_create
@@ -751,6 +718,12 @@ function TicketDestinationCard({
           },
           {
             label: "Resolved there",
+            text: true,
+            title: nativeKind
+              ? d.on_external_resolve === "resolve"
+                ? "When the record is resolved in the tool, the incident is resolved here too"
+                : "When the record is resolved in the tool, a note is added to the incident here"
+              : undefined,
             value: nativeKind
               ? d.on_external_resolve === "resolve"
                 ? "resolves here"
@@ -1035,18 +1008,42 @@ function RiskThresholdCard({
               />
             ))}
             {value !== null ? (
-              <span
-                className="absolute top-1/2 size-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-primary bg-card shadow-sm"
-                style={{ left: `${value}%` }}
-              />
+              <>
+                <span
+                  className="absolute top-1/2 size-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-primary bg-card shadow-sm"
+                  style={{ left: `${value}%` }}
+                />
+                {/* The threshold's value pinned above the knob (the mockup). */}
+                <span
+                  data-slot="scale-pin"
+                  className="absolute -top-[22px] -translate-x-1/2 text-[11.5px] font-semibold text-foreground tabular-nums"
+                  style={{ left: `${value}%` }}
+                >
+                  {value}
+                </span>
+              </>
             ) : null}
           </div>
-          <div className="mt-2 flex justify-between text-[11.5px] text-muted-foreground">
-            <span>0 · Low</span>
-            <span>40 · Medium</span>
-            <span>70 · High</span>
-            <span>90 · Critical</span>
-            <span>100</span>
+          {/* Each label sits under its own tick: 0, 40, 70, 90 and 100 on
+              the 0-100 scale. The band names drop on phones. */}
+          <div className="relative mt-2 h-4 text-[11.5px] text-muted-foreground" data-slot="scale-labels">
+            {SCALE_TICKS.map((t, i) => (
+              <span
+                key={t.at}
+                className={cn(
+                  "absolute top-0 whitespace-nowrap tabular-nums",
+                  i === 0
+                    ? ""
+                    : i === SCALE_TICKS.length - 1
+                      ? "-translate-x-full"
+                      : "-translate-x-1/2",
+                )}
+                style={{ left: `${t.at}%` }}
+              >
+                {t.at}
+                {t.band ? <span className="max-md:hidden"> · {t.band}</span> : null}
+              </span>
+            ))}
           </div>
         </div>
       ) : null}

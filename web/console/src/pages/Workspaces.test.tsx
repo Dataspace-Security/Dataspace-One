@@ -78,6 +78,9 @@ describe("All workspaces", () => {
     expect(other.textContent).toContain("Emergency stop");
     expect(other.textContent).toContain("Auditor");
     expect(other.textContent).toContain("14 of 20");
+    // The region by name, as sign-up offers it; the code stays in the tooltip.
+    expect(current.textContent).toContain("India · Mumbai");
+    expect(current.querySelector('[title="ap-south-1"]')).not.toBeNull();
     expect(screen.getAllByRole("img", { name: "14/20 seats used" }).length).toBe(2);
     expect(screen.getByRole("link", { name: "Current" }).getAttribute("href")).toBe("/");
     expect(

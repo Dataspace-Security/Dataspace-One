@@ -34,7 +34,20 @@ vi.mock("../lib/api", async () => {
   };
 });
 
+vi.mock("../lib/identity", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/identity")>("../lib/identity");
+  return {
+    ...actual,
+    identityApi: {
+      ...actual.identityApi,
+      securityIdentity: vi.fn(async () => ({ sso_required: false })),
+    },
+  };
+});
+
 import { api } from "../lib/api";
+import { identityApi } from "../lib/identity";
 import { Members, membersCsv } from "./Members";
 
 type Mock = ReturnType<typeof vi.fn>;
@@ -166,6 +179,20 @@ describe("the Members page", () => {
     expect(within(analyst).getByRole("option", { name: "Owner" })).toBeTruthy();
   });
 
+  it("says SSO isn't required yet in the invite sheet, and On when it is", async () => {
+    view();
+    fireEvent.click(await screen.findByRole("button", { name: /Invite people/ }));
+    expect(await screen.findByText("SSO isn't required yet.")).toBeTruthy();
+    cleanup();
+    vi.mocked(identityApi.securityIdentity).mockResolvedValueOnce({ sso_required: true } as never);
+    view();
+    await screen.findByText("Owner One");
+    const band = screen.getByRole("group", { name: "Page summary" });
+    await waitFor(() =>
+      expect(within(band).getByLabelText("SSO required").textContent).toBe("On"),
+    );
+  });
+
   it("counts the band from the rows it loaded, and says SSO is off", async () => {
     view();
     await screen.findByText("Owner One");
@@ -175,7 +202,7 @@ describe("the Members page", () => {
       expect(within(band).getByLabelText("members · 3 active").textContent).toBe("4");
       expect(within(band).getByLabelText("admins incl. owners").textContent).toBe("2");
       expect(within(band).getByLabelText("pending invite").textContent).toBe("1");
-      expect(within(band).getByLabelText("SSO sign-in").textContent).toBe("Off");
+      expect(within(band).getByLabelText("SSO required").textContent).toBe("Off");
     });
   });
 

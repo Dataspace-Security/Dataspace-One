@@ -182,3 +182,63 @@ describe("a publish request's detail", () => {
     expect(screen.queryByText(/not available on this deployment/)).toBeNull();
   });
 });
+
+describe("History", () => {
+  const decided = (i: number, c: Partial<ChangeApproval> = {}) =>
+    row({
+      id: `d-${i}`,
+      status: i % 2 ? "approved" : "denied",
+      decided_at: new Date(Date.now() - (i + 1) * 3600_000).toISOString(),
+      decided_by_email: "Decider@alpha.example",
+      decision_note: `note ${i}`,
+      ...c,
+    });
+
+  it("names every column, as the mockup does", async () => {
+    m.changeApprovals.mockResolvedValue([decided(1)]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    const { container } = page("admin");
+    await screen.findByText("note 1");
+    const heads = Array.from(
+      container.querySelector('section[aria-label="History"]')!.querySelectorAll("th"),
+    ).map((th) => th.textContent);
+    expect(heads).toEqual(["When", "Change", "Asked by", "Decided by", "Decision", "Note"]);
+  });
+
+  it("writes decisions as words, lists expired requests, and keeps addresses as stored", async () => {
+    m.changeApprovals.mockResolvedValue([
+      decided(1),
+      decided(2),
+      row({ id: "x-1", status: "expired", expires_at: ago, requested_by_email: "Mixed.Case@alpha.example" }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    expect((await screen.findAllByText("Approved")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Rejected").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Expired").length).toBeGreaterThan(0);
+    expect(screen.getByText("Mixed.Case@alpha.example")).toBeTruthy();
+    expect(screen.queryByText("denied")).toBeNull();
+  });
+
+  it("does not re-case the requester's address in the queue", async () => {
+    m.changeApprovals.mockResolvedValue([row({ requested_by_email: "priya.d@alpha.example" })]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    expect(await screen.findByText("priya.d@alpha.example")).toBeTruthy();
+    expect(screen.queryByText("Priya.d@alpha.example")).toBeNull();
+  });
+
+  it("pages ten rows with Showing N of M, and All lists every row as before", async () => {
+    m.changeApprovals.mockResolvedValue(Array.from({ length: 14 }, (_, i) => decided(i)));
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    const { container } = page("admin");
+    expect(await screen.findByText("Showing 10 of 14")).toBeTruthy();
+    const select = screen.getByLabelText("Rows per page") as HTMLSelectElement;
+    const all = Array.from(select.options).find((o) => o.text === "All")!;
+    fireEvent.change(select, { target: { value: all.value } });
+    expect(screen.getByText("Showing 14 of 14")).toBeTruthy();
+    expect(
+      container.querySelector('section[aria-label="History"]')!.querySelectorAll("tbody tr").length,
+    ).toBe(14);
+  });
+});

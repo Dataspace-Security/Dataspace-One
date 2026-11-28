@@ -456,3 +456,18 @@ describe("shortText", () => {
     expect(shortText(undefined, 10)).toBe("");
   });
 });
+
+describe("dayLabel", () => {
+  const now = new Date(2026, 10, 28, 15, 0);
+  it("writes a day the mockup's way, adding the year only when it differs", async () => {
+    const { dayLabel } = await import("./format");
+    expect(dayLabel(new Date(2026, 10, 25, 9, 40).toISOString(), { now })).toBe("Wed 25 Nov");
+    expect(dayLabel(new Date(2025, 9, 2, 9, 40).toISOString(), { now })).toBe("Thu 2 Oct 2025");
+    expect(dayLabel(undefined)).toBe("—");
+  });
+  it("adds the clock time, and says Today for today", async () => {
+    const { dayLabel } = await import("./format");
+    expect(dayLabel(new Date(2026, 10, 28, 12, 24).toISOString(), { now, time: true })).toBe("Today 12:24");
+    expect(dayLabel(new Date(2026, 9, 2, 9, 40).toISOString(), { now, time: true })).toBe("Fri 2 Oct 09:40");
+  });
+});

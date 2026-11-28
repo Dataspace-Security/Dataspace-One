@@ -94,6 +94,40 @@ export const DECIDED_STATUSES: readonly ChangeApprovalStatus[] = [
   "approved_apply_failed",
 ];
 
+/** What the History table lists: every decided row, plus the requests the
+ *  server expired because nobody decided them in time. */
+export const HISTORY_STATUSES: readonly ChangeApprovalStatus[] = [
+  ...DECIDED_STATUSES,
+  "expired",
+];
+
+/** When a History row ended: its decision, else (an expired request) its
+ *  deadline. */
+export function endedAt(a: ChangeApproval): string | undefined {
+  return a.decided_at ?? (a.status === "expired" ? a.expires_at : undefined);
+}
+
+/** The Decision chip's word, capitalised as the mockup writes it. "denied"
+ *  is "Rejected", the word this page's Reject button uses. */
+export function decisionLabel(status: ChangeApprovalStatus): string {
+  switch (status) {
+    case "approved":
+      return "Approved";
+    case "denied":
+      return "Rejected";
+    case "expired":
+      return "Expired";
+    case "cancelled":
+      return "Cancelled";
+    case "approved_apply_failed":
+      return "Approved, apply failed";
+    case "pending":
+      return "Pending";
+    default:
+      return statusLabel(status);
+  }
+}
+
 /** A pending row is decidable only while it is still pending and unexpired. */
 export function isDecidable(a: ChangeApproval, now = Date.now()): boolean {
   return a.status === "pending" && new Date(a.expires_at).getTime() > now;

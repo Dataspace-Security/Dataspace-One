@@ -1,5 +1,15 @@
 import * as React from "react";
+import { Clock4, Radio, Ticket as TicketIcon, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  api,
+  type SIEMDestination,
+  type TicketingDestination,
+  type TicketingKind,
+} from "../lib/api";
+import { integrationsApi, type Playbook } from "../lib/integrations";
+import { useAsync } from "../lib/useAsync";
+import { StatBand, type StatCell } from "../components/StatBand";
 
 /**
  * Page-only building blocks shared by the three Integrations pages (SIEM,
@@ -49,7 +59,8 @@ export function KeyValues({
   items,
   className,
 }: {
-  items: { label: string; value: React.ReactNode; title?: string }[];
+  /** `text`: a phrase rather than a figure, set a size smaller so it fits. */
+  items: { label: string; value: React.ReactNode; title?: string; text?: boolean }[];
   className?: string;
 }) {
   return (
@@ -67,7 +78,13 @@ export function KeyValues({
           title={it.title}
         >
           <span className="block text-[11.5px] text-muted-foreground">{it.label}</span>
-          <b className="block truncate text-base font-semibold tabular-nums text-foreground">
+          {/* Values wrap rather than clip, so a short phrase stays readable. */}
+          <b
+            className={cn(
+              "block leading-snug font-semibold tabular-nums text-foreground [overflow-wrap:anywhere]",
+              it.text ? "text-[13.5px]" : "text-base",
+            )}
+          >
             {it.value}
           </b>
         </div>
@@ -143,3 +160,108 @@ export function SentLine({
 export const INTEGRATIONS_TITLE = "Integrations";
 export const INTEGRATIONS_DESCRIPTION =
   "Send detections to your SIEM, open tickets, and run playbooks when incidents match.";
+
+const TICKETING_TOOL: Record<TicketingKind, string> = {
+  servicenow: "ServiceNow",
+  jira_cloud: "Jira Cloud",
+  jira_dc: "Jira Data Center",
+  webhook: "Signed webhook",
+};
+
+/**
+ * The one stat band every Integrations tab shows (the mockup): SIEM
+ * connected, delivery lag, the ticketing tool and its threshold, and
+ * playbooks on. The tab passes what it already reads (`own`), and the band
+ * reads the rest itself; a read that fails or is refused shows a dash.
+ */
+export function IntegrationsBand({
+  own,
+  siem,
+  ticketing,
+  threshold,
+  playbooks,
+  loading,
+  onUnauthenticated,
+}: {
+  own: "siem" | "ticketing" | "playbooks";
+  siem?: { destinations: SIEMDestination[]; lagSeconds: number };
+  ticketing?: TicketingDestination[];
+  threshold?: number | null;
+  playbooks?: Playbook[];
+  loading?: boolean;
+  onUnauthenticated: () => void;
+}) {
+  const siemRead = useAsync(
+    () => (own === "siem" ? Promise.resolve(undefined) : api.siem().catch(() => undefined)),
+    [own],
+    { onUnauthenticated },
+  );
+  const ticketingRead = useAsync(
+    () =>
+      own === "ticketing"
+        ? Promise.resolve(undefined)
+        : Promise.all([
+            api.ticketing().catch(() => undefined),
+            api.riskTicketThreshold().catch(() => undefined),
+          ]),
+    [own],
+    { onUnauthenticated },
+  );
+  const playbooksRead = useAsync(
+    () =>
+      own === "playbooks" ? Promise.resolve(undefined) : integrationsApi.playbooks().catch(() => undefined),
+    [own],
+    { onUnauthenticated },
+  );
+
+  const s = own === "siem" ? siem : siemRead.data;
+  const t = own === "ticketing" ? ticketing : ticketingRead.data?.[0]?.destinations;
+  const th = own === "ticketing" ? threshold : ticketingRead.data?.[1]?.threshold;
+  const p = own === "playbooks" ? playbooks : playbooksRead.data;
+
+  // A switched-off destination sends nothing, so it is not "connected"
+  // however it last fared.
+  const connected = s?.destinations.filter((d) => d.enabled && d.last_ok_at && !d.last_error).length;
+  const tool = t?.find((d) => d.enabled);
+
+  const cells: StatCell[] = [
+    {
+      key: "connected",
+      icon: <Radio aria-hidden="true" />,
+      tileTone: "ok",
+      valueLabel: s ? `${connected} of ${s.destinations.length}` : "—",
+      label: "SIEM connected",
+      hint: "Switched-on SIEM destinations with a past success and no standing error, of every SIEM destination.",
+      countUp: false,
+    },
+    {
+      key: "lag",
+      icon: <Clock4 aria-hidden="true" />,
+      tileTone: "c1",
+      valueLabel: s ? `${s.lagSeconds} s` : "—",
+      label: "delivery lag",
+      hint: "SIEM delivery is at-least-once and runs about this far behind live, one figure for the whole feed.",
+      countUp: false,
+    },
+    {
+      key: "tool",
+      icon: <TicketIcon aria-hidden="true" />,
+      tileTone: "c2",
+      // With no destination enabled there is no tool to name.
+      valueLabel: tool ? TICKETING_TOOL[tool.kind ?? "webhook"] : t?.length ? "None enabled" : "—",
+      label: th != null ? `tickets at risk ${th}+` : "tickets",
+      hint: "The enabled ticketing destination's tool; when a risk threshold is set, destinations with auto-file on get a ticket at or above it.",
+      countUp: false,
+    },
+    {
+      key: "playbooks",
+      icon: <Zap aria-hidden="true" />,
+      tileTone: "c4",
+      valueLabel: p ? `${p.filter((x) => x.enabled).length} of ${p.length}` : "—",
+      label: "playbooks on",
+      hint: "Playbooks that run when an incident matches; the rest are off but kept.",
+      countUp: false,
+    },
+  ];
+  return <StatBand cells={cells} loading={loading} />;
+}

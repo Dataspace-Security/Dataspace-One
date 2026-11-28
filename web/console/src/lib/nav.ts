@@ -428,6 +428,9 @@ export const SECTIONS: readonly NavSection[] = [
       {
         to: "/billing",
         label: "Billing & plan",
+        // The page's own title (the mockup's); the tab beside Usage and the
+        // Settings tile keep the shorter label.
+        title: "Billing & usage",
         icon: CreditCard,
         roles: ADMINS,
         group: "Billing & usage",
