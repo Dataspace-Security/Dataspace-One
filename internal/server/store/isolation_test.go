@@ -50,6 +50,8 @@ var tenantScopedTables = []string{
 	// behind an invoice, tenant-scoped with forced RLS exactly like invoices;
 	// the dunning_state columns ride on tenants, which is already here.
 	"invoice_lines",
+	// gaps-p8 (0210): the record of audit chain checks.
+	"audit_verifications",
 	// Superadmin plane (0073-0074). platform_audit (0073) and
 	// feature_kill_switches (0074) are deployment-wide: they have no tenant_id
 	// and no RLS, so they are deliberately absent here, like deployment_key,
