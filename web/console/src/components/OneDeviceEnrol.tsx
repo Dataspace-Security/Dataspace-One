@@ -24,6 +24,9 @@ import {
 import { installerFiles } from "../lib/format";
 import { encodeQr, qrPath } from "../lib/qr";
 import { DownloadsOffNotice, downloadInstaller } from "./AgentInstall";
+import { PackageLine, TrustBadge } from "./InstallerPackages";
+import type { InstallersManifest } from "../lib/api-p10";
+import { osTrust, primaryInstaller } from "../lib/installers";
 import { GroupPicker } from "./GroupPicker";
 import { OsMark } from "./OsMark";
 import { Notice } from "./ui";
@@ -87,6 +90,7 @@ export function OneDeviceEnrol({
   reloadGroups,
   agentDistributionEnabled,
   availability,
+  installers,
   onMinted,
 }: {
   isAdmin: boolean;
@@ -95,6 +99,9 @@ export function OneDeviceEnrol({
   agentDistributionEnabled?: boolean;
   /** Architectures per system from this server's SHA256SUMS; undefined when unknown. */
   availability?: Record<OsId, string[]>;
+  /** This server's installers.json (G7): the OS cards' trust chips and the
+   *  installer package line. Undefined when it has none. */
+  installers?: InstallersManifest;
   /** A code was minted: the token list should reload. */
   onMinted?: () => void;
 }) {
@@ -277,6 +284,8 @@ export function OneDeviceEnrol({
     </p>
   ) : null;
 
+  const pkg = primaryInstaller(installers, os);
+
   const waitingTooLong = !!minted && now - minted.at >= JOIN_PATIENCE_MS;
   const joinedAgo = joined
     ? Math.max(0, Math.round((now - new Date(joined.EnrolledAt).getTime()) / 1000))
@@ -307,6 +316,7 @@ export function OneDeviceEnrol({
             const ok = available(c.id);
             const selected = os === c.id;
             const arches = availability?.[c.id] ?? DEFAULT_ARCHES[c.id];
+            const trust = ok ? osTrust(installers, c.id) : undefined;
             return (
               <button
                 key={c.id}
@@ -315,6 +325,7 @@ export function OneDeviceEnrol({
                 aria-checked={selected}
                 disabled={!ok}
                 data-os={c.id}
+                title={trust ? `${c.name}: ${trust.label}. ${trust.hint}` : undefined}
                 onClick={() => setPicked(c.id)}
                 className={cn(
                   "flex min-w-0 items-center gap-3.5 rounded-[10px] border border-border bg-card px-4 py-3.5 text-left outline-none transition-[border-color,box-shadow,background-color]",
@@ -366,6 +377,9 @@ export function OneDeviceEnrol({
                     </span>
                   ) : null}
                 </span>
+                {trust ? (
+                  <TrustBadge trust={trust} plain className="ml-auto self-start" />
+                ) : null}
               </button>
             );
           })}
@@ -507,6 +521,16 @@ export function OneDeviceEnrol({
                 {copied ? "Command copied" : ""}
               </span>
             </div>
+            {pkg ? (
+              <PackageLine
+                installer={pkg}
+                howToEnrol={
+                  os === "windows"
+                    ? "enrols with msiexec /i … TOKEN=<code>"
+                    : "enrols from TOKEN=<code> in /etc/dssone/agent.env"
+                }
+              />
+            ) : null}
           </>
         )}
       </StepCard>

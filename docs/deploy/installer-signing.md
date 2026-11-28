@@ -42,7 +42,7 @@ A base64 value for a secret: `base64 -w0 cert.pfx` (Linux) or
 | MSI | Authenticode (osslsigncode, SHA-256, timestamped) | `osslsigncode verify`, then `signtool verify /pa` on windows-latest (release) | Signed |
 | .pkg | productsign with Developer ID Installer; binaries codesigned; notarized and stapled | `pkgutil --check-signature`, `xcrun stapler validate`, `spctl --assess --type install` | Notarized (or Signed, when only signed) |
 | .rpm | `rpm --addsign` (GPG) | `rpm -K` against only the exported public key | Signed |
-| .deb | not signed per package: apt checks the repository, not the file | the apt repository's `InRelease`, by `gpgv` | Signed repo |
+| .deb | not signed per package: apt checks the repository, not the file | the apt repository's `InRelease` by `gpgv`; the manifest marks a `.deb` "apt-repository" only when that verified `InRelease` lists the `Packages` hash and `Packages` lists the `.deb`'s hash | Signed repo |
 | apt / yum metadata | GPG (`InRelease`, `Release.gpg`, `repodata/repomd.xml.asc`) | `gpgv` against the exported key | Signed repo |
 
 Each check that passes writes a line to `SIGNATURES`: the file's SHA-256, its
