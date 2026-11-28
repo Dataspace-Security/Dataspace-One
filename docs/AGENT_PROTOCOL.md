@@ -232,8 +232,8 @@ empty, which the policy evaluator already handles.
 The driver is told about exactly two outcomes, `allow` and `deny`. It does not need the
 difference between warn and justify — both permit the operation and hand the user
 experience to the service — and every distinction the driver does not encode is one it
-cannot get wrong. Only `block` produces a deny; `quarantine` permits the copy and acts on
-the file afterwards.
+cannot get wrong. Both `block` and `quarantine` produce a deny; `quarantine` blocks the
+operation and records it, keeping no copy of the file.
 
 ### Two deadlines, and why
 
@@ -686,6 +686,29 @@ after the deadline. An accepted time is clamped to now plus the deployment's def
 (default 240 minutes). A failed attempt returns to `pending` while attempts do not exceed the
 deployment's retries.
 
+A target can also be `cancelled` by the server when a deployment is pulled back from its outer
+rings: a device that had been assigned it is told once through `cancel`, and widening the
+deployment again puts the target back to `pending`.
+
+#### Reboot policy
+
+When the tenant has set a reboot policy, the response carries `reboot_policy`:
+`{ "mode": "never" | "window" | "deferrable", "max_deferrals", "max_defer_hours",
+"defer_step_minutes", "window_start", "window_end", "countdown_minutes" }` (window times are
+UTC `HH:MM`; absent fields are zero). It is not in the signed ticket: it is a tenant setting,
+not part of what an approver signed off. A device that receives none follows each ticket's own
+`reboot_policy`; a ticket whose `reboot_policy` is `never` is never restarted by the tenant
+policy either. Under `deferrable` the agent asks the user (Windows: the session message box the
+install prompt uses), counts each "later" as a deferral of one step, and once `max_deferrals`
+or `max_defer_hours` (from when the restart became pending) is used up restarts in the window,
+or at once without one, after `countdown_minutes`. No answer is neither consent nor a
+deferral.
+
+While a restart is pending the request carries `reboot_pending: true` and, from agents that
+know the policy, `reboot_pending_since` (RFC 3339), `reboot_deferrals` and `reboot_forced_at`
+(when a restart was scheduled). The server keeps them for the device page and clears them when
+the device reports no restart pending.
+
 #### Patch signing key rotation
 
 The sync request may carry `key_rotation_seq` (the last rotation the device applied, 0 if
@@ -708,3 +731,28 @@ before using them. A refused document leaves the keys unchanged and the sync con
 An administrator can ask staged devices to install now (`POST
 /api/v1/patch/deployments/{id}/install`). That queues an `install_staged` command only for
 targets already in `staged` or `deferred`; it never installs anything that is not staged.
+
+### Scripts: `script`
+
+An administrator's script reaches a device as `kind: "script"`, whose payload is a
+`protocol.SignedScriptJob`: the job and an Ed25519 signature by the tenant key the agent pinned
+at enrolment, over `"dssone-script-job:v1\n"` followed by the payload bytes. The agent runs
+nothing that does not verify, names another device, is outside its `issued_at`..`expires_at`
+lifetime (at most seven days), or carries a `run_id` it has already run (the ledger lives in
+`<data dir>/scripts/ran.json` and is written before the script starts). A per-user install
+refuses every job unless the job says the workspace allows it (`allow_user_install`).
+
+The job names the shell (`powershell` on Windows only, started by full path with
+`-NoProfile -NonInteractive -ExecutionPolicy Bypass`; `bash` and `zsh` elsewhere, without
+startup files), a per-step timeout of 5 seconds to an hour, and a mode:
+
+- `run`: one script;
+- `detect_fix`: detect, then fix only when detect exits 1 (0 means compliant);
+- `dry_run`: detect alone. The job carries no fix, and one that did would be refused.
+
+Scripts run one at a time under the agent's own account, in a fresh directory under the data
+directory, with a minimal environment; stdout is kept to 16 KB and stderr to 4 KB per step. The
+answer is a `protocol.ScriptResult` with one step (`script`) or two (`detect`, `fix`), each with
+its exit code, output, duration and whether it timed out or was cut. A refusal is the command's
+`error`. The server moves the output onto the run's target row and clears the command row's
+copy, so the workspace's output retention applies in one place.

@@ -3,7 +3,6 @@ import type { OnboardingState, OnboardingStep } from "./api";
 import {
   POLL_FAST_MS,
   POLL_SLOW_MS,
-  STARTER_POLICIES,
   STEPS,
   doneCount,
   isLocked,
@@ -12,7 +11,6 @@ import {
   pollIntervalMs,
   progressPercent,
   shouldOfferWelcome,
-  startersToCreate,
   stepDetail,
   welcomeOfferedKey,
 } from "./onboarding";
@@ -201,31 +199,6 @@ describe("copy", () => {
   });
 });
 
-describe("starter policies", () => {
-  it("are all monitor-safe: warn or log, never block", () => {
-    for (const s of STARTER_POLICIES) {
-      expect(["warn", "log"]).toContain(s.input.document.action.verdict);
-      expect(s.input.enabled).toBe(true);
-      expect(s.input.name).toBe(s.name);
-    }
-  });
-
-  it("creates only the chosen starters the tenant does not already have", () => {
-    expect(startersToCreate([], []).map((s) => s.id)).toEqual([]);
-    expect(startersToCreate(["pii-web", "usb"], []).map((s) => s.id)).toEqual([
-      "pii-web",
-      "usb",
-    ]);
-    expect(
-      startersToCreate(
-        ["pii-web", "usb"],
-        [{ Name: "Aadhaar or PAN uploaded to the web" }],
-      ).map((s) => s.id),
-    ).toEqual(["usb"]);
-    expect(startersToCreate(["nope"], []).map((s) => s.id)).toEqual([]);
-  });
-});
-
 // The "offered once per browser session" marker used to be one key for the
 // whole tab. An owner who signed up a second workspace, or switched to one
 // from the workspace switcher, never got that workspace's checklist because a
@@ -245,23 +218,5 @@ describe("welcomeOfferedKey", () => {
   });
   it("is stable for the same person and workspace", () => {
     expect(welcomeOfferedKey(a)).toBe(welcomeOfferedKey({ ...a }));
-  });
-});
-
-describe("starters on a plan without AI-prompt monitoring", () => {
-  it("are tagged with the feature they need", () => {
-    const ai = STARTER_POLICIES.find((s) => s.id === "ai");
-    expect(ai?.feature).toBe("ai_prompt");
-    expect(STARTER_POLICIES.find((s) => s.id === "usb")?.feature).toBe(
-      undefined,
-    );
-  });
-
-  it("are not created when the plan does not include their feature", () => {
-    const starterPlan = (f: string) => f !== "ai_prompt";
-    expect(
-      startersToCreate(["pii-web", "ai"], [], starterPlan).map((s) => s.id),
-    ).toEqual(["pii-web"]);
-    expect(startersToCreate(["ai"], []).map((s) => s.id)).toEqual(["ai"]);
   });
 });

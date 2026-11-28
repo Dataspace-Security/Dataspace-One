@@ -13,6 +13,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/oidc"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 // oidcStateCookie holds the in-flight sign-in. Distinct from the session
@@ -91,6 +92,16 @@ type authMethods struct {
 	// Signup reports whether self-serve workspace creation is offered, so
 	// the sign-in page can link to it. Deployment-wide, like DevToken.
 	Signup bool `json:"signup"`
+	// SAML is whether SAML sign-in is configured and on for the named
+	// tenant; Passkey whether this deployment accepts passkey sign-in
+	// (it has a public address to bind credentials to). See saml.go, mfa.go.
+	SAML    bool `json:"saml"`
+	Passkey bool `json:"passkey"`
+	// AgentDistributionEnabled is whether this deployment serves the agent
+	// installer at all (agentdist.go), deployment-wide like DevToken: the
+	// console's add-devices page shows download commands and installer files
+	// only when it is, and an honest notice when it is not.
+	AgentDistributionEnabled bool `json:"agent_distribution_enabled"`
 }
 
 // handleAuthMethods tells the sign-in page what to offer.
@@ -108,7 +119,12 @@ func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 	}
 
 	methods := authMethods{DevToken: s.devTokenEnabled, EmailOTP: s.mailer != nil, Tenant: slug,
-		Signup: s.selfServeSignup}
+		Signup: s.selfServeSignup,
+		// True only when this deployment serves the agent installer
+		// (agentdist.go): main sets InstallerURL on that path and never
+		// without it. The console shows its download commands and installer
+		// files only when it is.
+		AgentDistributionEnabled: s.installerURL != ""}
 	// The lookups use the tenant the input names ("QA Operator Demo" is
 	// qa-operator-demo), but Tenant above stays what was asked about: echoing
 	// the resolved slug would confirm which typed names are real workspaces.
@@ -119,6 +135,12 @@ func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 		if cfg, err := s.db.OIDCConfigBySlug(r.Context(), slug); err == nil {
 			methods.OIDC = true
 			methods.OIDCProvider = oidcProviderFor(cfg.Issuer)
+		}
+	}
+	methods.Passkey = s.webauthn != nil
+	if slug != "" && s.samlSP.Ready() {
+		if cfg, err := s.db.SAMLConfigBySlug(r.Context(), slug); err == nil && cfg.Enabled {
+			methods.SAML = true
 		}
 	}
 	if slug != "" && methods.EmailOTP {
@@ -186,17 +208,20 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	if !s.checkOIDCRateLimit(w, r, "oidc-callback:", oidcCallbackRateLimitWindow, oidcCallbackRateLimitMax) {
 		return
 	}
+	// Clear the state cookie whatever happens next. Leaving it would let a
+	// failed attempt be retried with a code the attacker supplies. Cleared
+	// before anything is written, as the SAML ACS does: a Set-Cookie added
+	// after the redirect (a defer did this once) never reaches the browser.
+	// The request still carries the cookie, so it is read below as before.
+	http.SetCookie(w, &http.Cookie{
+		Name: oidcStateCookie, Value: "", Path: RedirectPathPrefix,
+		MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r),
+	})
+
 	if s.oidc == nil {
 		s.failSignIn(w, r, "Single sign-on is not configured for this deployment.")
 		return
 	}
-
-	// Clear the state cookie whatever happens next. Leaving it would let a
-	// failed attempt be retried with a code the attacker supplies.
-	defer http.SetCookie(w, &http.Cookie{
-		Name: oidcStateCookie, Value: "", Path: RedirectPathPrefix,
-		MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r),
-	})
 
 	// The IdP reports its own failures here -- a user who cancelled, or a
 	// consent that was refused.
@@ -227,31 +252,18 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		s.failSignIn(w, r, "You do not have access to this console. Ask an administrator to add your account.")
 		return
 	}
-	if msg, refused := s.signInRefused(r.Context(), user.TenantID, user.Role); refused {
-		s.failSignIn(w, r, msg)
-		return
-	}
-
-	now := time.Now()
-	session, token, err := s.db.CreateSession(r.Context(), user.TenantID, user.ID,
-		r.UserAgent(), clientIP(r), now)
-	if err != nil {
-		s.fail(w, r, err)
+	// The suspension and IP allow-list checks, the session recording that
+	// it came through OIDC -- and, when the IdP asserted MFA and the
+	// workspace accepts that, that the second factor is already proven.
+	if _, ok := s.issueSession(w, r, user, store.SessionOptions{
+		AuthMethod: store.AuthMethodOIDC,
+		MFAMethod:  s.idpMFAMethod(r, user.TenantID, identity.MFA),
+	}, true); !ok {
 		return
 	}
 
 	s.log.Info("signed in via oidc",
-		"email", user.Email, "tenant", user.TenantID, "role", user.Role)
-
-	http.SetCookie(w, &http.Cookie{
-		Name:     SessionCookie,
-		Value:    token,
-		Path:     "/",
-		Expires:  session.ExpiresAt,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   requestIsHTTPS(r),
-	})
+		"email", user.Email, "tenant", user.TenantID, "role", user.Role, "idp_mfa", identity.MFA)
 
 	http.Redirect(w, r, identity.RedirectTo, http.StatusFound)
 }
@@ -407,6 +419,18 @@ func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 	if !s.requireFeature(w, r, p, billing.FeatureSSO) {
 		return
 	}
+	// The save itself is owner-only, after the paid gate: an administrator who
+	// can point SSO at an identity provider they control could assert the
+	// owner's email, and with accept_idp_mfa (default on) that mints a full
+	// owner session -- an escalation past the owner-lock rule with no owner
+	// involved afterwards. Only the owner may save the sign-in configuration.
+	// The break-glass session (the way back in when SSO is the thing that is
+	// broken) is the owner's, so it passes this gate and its own step-up
+	// exemption below.
+	if p.Role != "owner" {
+		writeError(w, r, http.StatusForbidden, "only the workspace owner can do this")
+		return
+	}
 	if s.sealer == nil {
 		writeError(w, r, http.StatusServiceUnavailable, "no key encryption key is configured")
 		return
@@ -430,9 +454,9 @@ func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The settings page is admin-reachable, so the stored values must be
-	// checked here: DefaultRole is stamped onto every account ResolveUser
-	// auto-creates when provisioning is on. An admin that could name "owner"
+	// The stored values are checked as well: DefaultRole is stamped onto
+	// every account ResolveUser auto-creates when provisioning is on. An
+	// admin that could name "owner"
 	// would mint owner accounts straight from the IdP login -- an escalation
 	// past the owner-lock rule, with no admin involved afterwards. Unknown
 	// role names are rejected so the value stays inside the migration's
@@ -442,43 +466,58 @@ func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The step-up runs before anything is written: a refused step-up writes
+	// no configuration, no audit row, and no second response -- the save is
+	// not merely annotated, it is blocked. This is the fail-open the previous
+	// order allowed: PutOIDCConfig ran first, then a failed step-up was only
+	// recorded, and the handler kept going to a second write.
+	if !s.signingSaveStepUp(w, r, p, "oidc.configure") {
+		return
+	}
+
 	sealed, err := oidc.SealSecret(r.Context(), s.sealer, req.ClientSecret)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 
-	if err := s.db.PutOIDCConfig(r.Context(), store.OIDCConfig{
-		TenantID: p.TenantID, Issuer: issuer, ClientID: strings.TrimSpace(req.ClientID),
-		ClientSecret: sealed, AllowedDomains: req.AllowedDomains,
-		ProvisionUsers: req.ProvisionUsers, DefaultRole: req.DefaultRole,
-	}); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-
-	// Every save mints a fresh break-glass code and shows it this once. A
-	// new code on every save rather than only the first: the person saving
-	// is the person who will need it, and the one minted two admins ago is
-	// in nobody's drawer. Saving also closes any email-code fallback a
-	// break-glass session opened -- the fix is what ends the fallback.
+	// The save is owner-only, so it is always a break-glass mint: rotating the
+	// owner recovery code and handing that freshly-minted code back to the
+	// owner who proved the step-up. That code is the one way in that skips the
+	// IP allow-list, so it is minted only here, by an owner.
+	//
+	// Minted BEFORE anything is written, and written in the same transaction
+	// as the configuration (and the fallback close): a failure anywhere leaves
+	// the old IdP and the old code exactly as they were, never a live new IdP
+	// beside a code the owner was not shown.
 	recovery, err := mintRecoveryCode()
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if err := s.db.SetOIDCRecoveryCode(r.Context(), p.TenantID, hashRecoveryCode(recovery)); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if err := s.db.SetOTPFallback(r.Context(), p.TenantID, nil); err != nil {
+	if err := s.db.PutOIDCConfigWithRecoveryCode(r.Context(), store.OIDCConfig{
+		TenantID: p.TenantID, Issuer: issuer, ClientID: strings.TrimSpace(req.ClientID),
+		ClientSecret: sealed, AllowedDomains: req.AllowedDomains,
+		ProvisionUsers: req.ProvisionUsers, DefaultRole: req.DefaultRole,
+	}, p.UserID, hashRecoveryCode(recovery)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	s.auditOn(r, p, "oidc.configure", "tenant", p.TenantID.String(), map[string]any{
-		"issuer": issuer, "recovery_code_rotated": true,
+		"issuer": issuer, "recovery_code": "rotated",
 	})
 
 	s.log.Info("identity provider configured", "tenant", p.TenantID, "issuer", issuer)
 	writeJSON(w, r, http.StatusOK, map[string]any{"configured": true, "recovery_code": recovery})
+}
+
+// signingSaveStepUp is the step-up a sign-in configuration save owes, with
+// the break-glass exemption: a break-glass session is the owner's way back
+// in when SSO is broken, and it has to be able to save the fixed
+// configuration without the second factor it exists to bypass.
+func (s *Server) signingSaveStepUp(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action string) bool {
+	if p.BreakGlass {
+		return true
+	}
+	return s.requireStepUp(w, r, p, action)
 }

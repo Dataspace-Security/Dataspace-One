@@ -1,5 +1,17 @@
-import { Fragment, useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type ComponentProps,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+  type SetURLSearchParams,
+} from "react-router-dom";
 import {
   api,
   policyApi,
@@ -10,17 +22,90 @@ import {
   type PublishOutcome,
   type SessionInfo,
 } from "../lib/api";
-import { absoluteTime } from "../lib/format";
-import { policyStatus } from "../lib/protection";
-import { evidenceLine, STAGE_INFO, STAGES, stageBadge } from "../lib/stages";
-import { useAsync } from "../lib/useAsync";
 import {
-  EmptyState,
-  Loading,
-  Notice,
-  PageHead,
-  ConfirmButton,
-} from "../components/ui";
+  absoluteTime,
+  channelLabel,
+  relativeTime,
+} from "../lib/format";
+import { policyStatus } from "../lib/protection";
+import { rolloutSummary } from "../lib/rolloutSummary";
+import {
+  evidenceLine,
+  nextStage,
+  RING_STAGE_CHIP,
+  ringStage,
+  rolloutState,
+  STAGE_INFO,
+  STAGES,
+  stageBadge,
+} from "../lib/stages";
+import { matrixPolicies, type MatrixPolicy } from "../lib/channelMatrix";
+import { CHANNEL_LABELS, detectorLabel } from "../lib/policyForm";
+import { LADDER, RUNG_INFO, rungOf } from "../lib/modeLadder";
+import { useAsync } from "../lib/useAsync";
+import { useMediaQuery } from "../lib/useMediaQuery";
+import { StaggerChildVariants, useStaggerContainer } from "../lib/motion";
+import { motion } from "motion/react";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
+import { Hint } from "@/components/ui/hint";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { InfoTooltip } from "@/components/InfoTooltip";
+import { ChannelIcon } from "@/components/ChannelIcon";
+import { PageHeader } from "@/components/PageHeader";
+import { StatBand } from "@/components/StatBand";
+import { DataTable } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { ErrorState } from "@/components/ErrorState";
+import { BlockSkeleton } from "@/components/BlockSkeleton";
+import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
+import { Switch } from "@/components/ui/switch";
+import {
+  ArrowRight,
+  Ban,
+  ChevronRight,
+  Download,
+  Hand,
+  Info,
+  Layers,
+  TriangleAlert,
+  Eye,
+  FileDown,
+  FlaskConical,
+  MoreHorizontal,
+  Pause,
+  Play,
+  Plus,
+  Rocket,
+  ScrollText,
+  ShieldCheck,
+  Table2,
+  LayoutTemplate,
+  ToggleRight,
+  Upload,
+  type LucideIcon,
+} from "lucide-react";
+import { Loading, Notice, SeverityBadge } from "../components/ui";
+import { PolicyChannels } from "./PolicyChannels";
 import { downloadPolicies, ImportPoliciesSheet } from "./PolicyCode";
 import {
   PolicyEditor,
@@ -37,7 +122,11 @@ import {
 } from "./PolicyPublish";
 
 /**
- * Every version a policy has ever published, newest first.
+ * Every version a policy has ever saved, newest first. Saving writes a
+ * version; publishing does not, so the list cannot say which versions
+ * were ever sent to devices. What it can say comes from the pending read:
+ * the version the live bundle carries (`in_bundle`) is marked as the one
+ * devices run, and every version is otherwise only "saved".
  *
  * GET /api/v1/policies/{id}/versions has returned this since PublishVersion
  * itself shipped -- every create and every update writes an immutable
@@ -53,9 +142,13 @@ import {
  */
 function PolicyVersionHistory({
   policyId,
+  inBundle,
   onUnauthenticated,
 }: {
   policyId: string;
+  /** This policy's version inside the live bundle; absent when it has none
+   *  or the pending read has not landed. */
+  inBundle?: number;
   onUnauthenticated: () => void;
 }) {
   const versions = useAsync(() => policyApi.versions(policyId), [policyId], {
@@ -69,7 +162,7 @@ function PolicyVersionHistory({
   if (rows.length === 0) {
     return (
       <p className="tile-note">
-        No versions published yet -- this policy was created but never saved
+        No versions saved yet -- this policy was created but never saved
         with a rule.
       </p>
     );
@@ -80,7 +173,8 @@ function PolicyVersionHistory({
       {rows.map((v) => (
         <details key={v.version} className="rule-json">
           <summary>
-            v{v.version} — published {absoluteTime(v.created_at)}
+            v{v.version} — saved {absoluteTime(v.created_at)}
+            {v.version === inBundle ? " · in the live bundle" : null}
           </summary>
           <pre>{JSON.stringify(v.document, null, 2)}</pre>
         </details>
@@ -92,7 +186,751 @@ function PolicyVersionHistory({
 type Editing =
   | { mode: "closed" }
   | { mode: "new" }
-  | { mode: "edit"; id: string; state: EditorState };
+  | { mode: "edit"; id: string; state: EditorState; stage: PolicyStage };
+
+/** Walks the stored match condition and collects the channel ids it names.
+ *  A condition that names no channel fires on every channel (lib/channelMatrix). */
+function channelsOf(match: unknown): string[] {
+  const found = new Set<string>();
+  const visit = (c: unknown) => {
+    if (c == null || typeof c !== "object") return;
+    const o = c as Record<string, unknown>;
+    if (Array.isArray(o.channel)) {
+      for (const ch of o.channel)
+        if (typeof ch === "string" && ch) found.add(ch);
+    }
+    if (Array.isArray(o.all)) o.all.forEach(visit);
+    if (Array.isArray(o.any)) o.any.forEach(visit);
+  };
+  visit(match);
+  // The sentinel: the condition names channels, just none that match this
+  // read (e.g. an older document) -- or it names every channel.
+  return found.size > 0 ? [...found] : ["*"];
+}
+
+/** The data-type words a row's detectors and labels name, first-come order. */
+function dataTypesOf(match: unknown): string[] {
+  const out: string[] = [];
+  const visit = (c: unknown) => {
+    if (c == null || typeof c !== "object") return;
+    const o = c as Record<string, unknown>;
+    const data = o.data as Record<string, unknown> | undefined;
+    if (data) {
+      if (typeof data.detector === "string")
+        out.push(detectorLabel(data.detector));
+      if (typeof data.label === "string") out.push(data.label);
+      if (typeof data.dataset === "string")
+        out.push(`dataset ${data.dataset}`);
+      if (typeof data.fingerprint === "string")
+        out.push(`fingerprint ${data.fingerprint}`);
+    }
+    if (Array.isArray(o.all)) o.all.forEach(visit);
+    if (Array.isArray(o.any)) o.any.forEach(visit);
+  };
+  visit(match);
+  return [...new Set(out)];
+}
+
+/** Who the rule names: the subject, device and application clauses. */
+function appliesTo(match: unknown): string[] {
+  const counts: string[] = [];
+  const visit = (c: unknown) => {
+    if (c == null || typeof c !== "object") return;
+    const o = c as Record<string, unknown>;
+    const subject = o.subject as Record<string, unknown> | undefined;
+    if (subject && Array.isArray(subject.users) && subject.users.length)
+      counts.push(
+        `${subject.users.length} ${
+          subject.users.length === 1 ? "person" : "people"
+        }`,
+      );
+    const device = o.device as Record<string, unknown> | undefined;
+    const devCount =
+      (Array.isArray(device?.ids) ? device.ids.length : 0) +
+      (Array.isArray(device?.os) ? device.os.length : 0);
+    if (devCount)
+      counts.push(`${devCount} device ${devCount === 1 ? "rule" : "rules"}`);
+    const app = o.application as Record<string, unknown> | undefined;
+    if (app && Array.isArray(app.processes) && app.processes.length)
+      counts.push(`${app.processes.length} application`);
+    if (Array.isArray(o.all)) o.all.forEach(visit);
+    if (Array.isArray(o.any)) o.any.forEach(visit);
+  };
+  visit(match);
+  return counts;
+}
+
+/** "All devices", or the scope's parts ("2 groups · 1 application"). */
+function scopeText(match: unknown): string {
+  const counts = appliesTo(match);
+  return counts.length === 0 ? "All devices" : counts.join(" · ");
+}
+
+/** The mode chip a stored verdict + stage reads as: Monitor (records),
+ *  Simulate (the trial stage), Warn, Justify, Block -- the editor's
+ *  ladder names, with the ladder's own one-line meaning as the title. */
+function ModeChip({ verdict, stage }: { verdict: string; stage: PolicyStage }) {
+  const rung = rungOf(verdict, stage);
+  const map: Record<
+    string,
+    { label: string; tone: "neutral" | "warning" | "danger"; icon: LucideIcon }
+  > = {
+    log: { label: "Monitor", tone: "neutral", icon: Eye },
+    // The Simulate stage by its own name, as the editor's ladder and the
+    // Stage select call it: it records what the verdict would have done.
+    simulate: { label: "Simulate", tone: "neutral", icon: FlaskConical },
+    warn: { label: "Warn", tone: "warning", icon: TriangleAlert },
+    justify: { label: "Justify", tone: "warning", icon: TriangleAlert },
+    block: { label: "Block", tone: "danger", icon: Ban },
+  };
+  const m = map[rung]!;
+  const Icon = m.icon;
+  return (
+    <StatusChip variant="tint" tone={m.tone} title={RUNG_INFO[rung].admin}>
+      <Icon aria-hidden="true" />
+      {m.label}
+    </StatusChip>
+  );
+}
+
+/** The policy's place in the publish lifecycle, restyled as chips. */
+function PolicyStatusBadge({
+  status,
+  enabled,
+}: {
+  status: Parameters<typeof policyStatus>[0];
+  enabled: boolean;
+}) {
+  if (!status)
+    return enabled ? (
+      <StatusChip variant="tint" tone="success">
+        enabled
+      </StatusChip>
+    ) : (
+      <StatusChip variant="tint" tone="neutral">
+        disabled
+      </StatusChip>
+    );
+  const b = policyStatus(status);
+  const chip = (
+    <StatusChip
+      variant="outline"
+      tone={statusToneOf(b.tone)}
+      title={b.title}
+      tabIndex={b.title ? 0 : undefined}
+      className={b.title ? "cursor-help" : undefined}
+    >
+      {b.label}
+    </StatusChip>
+  );
+  return b.title ? <Hint text={b.title}>{chip}</Hint> : chip;
+}
+
+/**
+ * The publish-lifecycle tags under a row's name (policies.md §4.4): a
+ * saved-but-unpublished version reads "Draft vN", a policy that has
+ * published nothing reads "Never published", a turned-off one "Off in next
+ * bundle". All from bundlePending, the same read the card list shows; the
+ * tooltip names the consequence. A live-or-disabled policy carries no tag.
+ */
+function PolicyTags({
+  policy,
+  status,
+}: {
+  policy: Policy;
+  status: Parameters<typeof policyStatus>[0];
+}) {
+  if (!status || policy.CurrentVersion <= 0) return null;
+  let tag: { label: string; tone: "info" | "neutral"; title: string } | null;
+  switch (status.state) {
+    case "changed":
+      tag = {
+        label: `Draft v${policy.CurrentVersion}`,
+        tone: "info",
+        // in_bundle is this policy's own version inside the live bundle
+        // (lib/protection's "Changed since" title reads the same field);
+        // live_version is the bundle's number, not the policy's.
+        title: `Version ${policy.CurrentVersion} of this policy is saved but not published; the live bundle carries version ${
+          status.in_bundle ?? "?"
+        }, so devices run that until you publish.`,
+      };
+      break;
+    case "unpublished":
+      tag = {
+        label: "Never published",
+        tone: "neutral",
+        title:
+          "This policy has never reached a device; it applies from the next publish.",
+      };
+      break;
+    case "disabled_pending":
+      tag = {
+        label: "Off in next bundle",
+        tone: "neutral",
+        title: `Turned off after v${status.live_version ?? "?"} was published, so devices still enforce it until you publish again.`,
+      };
+      break;
+    default:
+      tag = null;
+  }
+  if (!tag) return null;
+  return (
+    <StatusChip variant="tint" tone={tag.tone} title={tag.title}>
+      {tag.label}
+    </StatusChip>
+  );
+}
+
+/** A policy's stage, what it has done there, and -- for someone who may
+ *  publish -- the control that moves it on. */
+function StageCell({
+  evidence,
+  canChange,
+  onChange,
+}: {
+  evidence: PolicyEvidence | undefined;
+  canChange: boolean;
+  onChange: (stage: PolicyStage) => void;
+}) {
+  const stage = evidence?.stage ?? "enforce";
+  const badge = stageBadge(stage);
+  const line = evidenceLine(evidence);
+  return (
+    <div title={line ?? undefined}>
+      {canChange ? (
+        <select
+          className="h-7 w-[112px] rounded-md border border-input bg-card px-2 text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          value={stage}
+          aria-label="Stage"
+          title={line ? `${STAGE_INFO[stage].short} ${line}` : STAGE_INFO[stage].short}
+          onChange={(e) => onChange(e.target.value as PolicyStage)}
+        >
+          {STAGES.map((s) => (
+            <option key={s} value={s}>
+              {STAGE_INFO[s].label}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <StatusChip
+          variant="outline"
+          tone={statusToneOf(badge.tone)}
+          title={badge.title}
+        >
+          {badge.label}
+        </StatusChip>
+      )}
+      {/* The evidence for moving it on ("Simulating for 3 d: matched 4
+          times on 2 devices…", "Not on devices yet: publish to start."),
+          visible under the control as before, on the phone cards too; two
+          lines at most, the whole sentence in the title. */}
+      {line ? (
+        <span
+          className="mt-1 line-clamp-2 block max-w-[220px] text-[11.5px] leading-snug text-muted-foreground"
+          title={line}
+          data-slot="stage-evidence"
+        >
+          {line}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The rollout card (policies.md §4.2): where the last publish is, ring by
+ * ring, without leaving the page. The ring strip renders every ring the
+ * server reports -- never a fixed three -- and an empty ring stays visible
+ * as a compact muted tile, so the strip never lies about the ring count.
+ * No promote, halt or roll-back control lives here: those are the rollout
+ * page's act (the parity note's "do not add controls here"), and the card
+ * links to it.
+ */
+function PoliciesRolloutCard({
+  rollout,
+}: {
+  rollout: ReturnType<
+    typeof useAsync<import("../lib/api").RolloutStatus>
+  >;
+}) {
+  const st = rollout.data;
+  if (rollout.error && !st)
+    return (
+      <ErrorState
+        what="the rollout"
+        onRetry={rollout.reload}
+        hint={rollout.error}
+      />
+    );
+  if (!st) return null;
+
+  const active = st.active;
+  // Where the last publish is, in one line: halted (with its reason), held
+  // for a decision, waiting on devices, "and N more rolling", live, rolled
+  // back or replaced, or nothing published yet (lib/rolloutSummary).
+  const line = rolloutSummary(st);
+  const totalDevices = st.rings.reduce((sum, r) => sum + r.devices, 0);
+  const lastComplete = (st.recent ?? []).find((r) => r.status === "complete");
+  const version = active ? active.bundle_version : lastComplete?.bundle_version;
+  // The active row's health, read back as one rolling row the way the
+  // Rollout page synthesises it (a server without per-scope rollouts sends
+  // the newest as "active" plus the shared assessment).
+  const assessing = active ? st.assessment : undefined;
+  const note = active
+    ? rolloutState({ ...active, assessment: assessing })
+    : undefined;
+
+  // The current ring's meter, when the health read says how many devices are
+  // on the new version there (per-device detail beyond that is GA27).
+  const healthFraction =
+    assessing?.health && assessing.health.devices > 0
+      ? assessing.health.on_version / assessing.health.devices
+      : undefined;
+
+  return (
+    <>
+      {st.enforcement.disabled ? (
+        <Notice tone="error">
+          Emergency stop is on: nothing is blocked anywhere, whatever these
+          policies say. It is a control on the{" "}
+          <Link to="/#emergency">Overview</Link>.
+        </Notice>
+      ) : null}
+      <div className="policies-rollout overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+        <div
+          className={cn(
+            "grid gap-x-6 gap-y-5 p-5 [grid-template-areas:'info'_'rings'_'acts']",
+            // The mockup's three columns (info | rings | actions) from
+            // 1440 px for its three rings; more rings need the full width
+            // under the info and actions until the panel is wider.
+            st.rings.length <= 3
+              ? "sm:max-[1439.98px]:[grid-template-areas:'info_acts'_'rings_rings'] sm:max-[1439.98px]:[grid-template-columns:minmax(0,1fr)_auto] min-[1440px]:[grid-template-areas:'info_rings_acts'] min-[1440px]:[grid-template-columns:minmax(200px,240px)_minmax(0,1fr)_auto]"
+              : "sm:max-[1799.98px]:[grid-template-areas:'info_acts'_'rings_rings'] sm:max-[1799.98px]:[grid-template-columns:minmax(0,1fr)_auto] min-[1800px]:[grid-template-areas:'info_rings_acts'] min-[1800px]:[grid-template-columns:minmax(200px,240px)_minmax(0,1fr)_auto]",
+          )}
+        >
+          {/* Info */}
+          <div className="min-w-0 [grid-area:info]">
+            <h2 className="m-0 flex items-center gap-2 text-[15px] font-semibold text-foreground">
+              <Rocket size={16} aria-hidden="true" className="text-link" />
+              <Link
+                to="/rollout"
+                className="text-foreground underline-offset-2 hover:text-link hover:underline"
+                title="Open the rollout page: rings, gates and history"
+              >
+                {active ? (
+                  `Rollout · bundle v${active.bundle_version}`
+                ) : version ? (
+                  `Bundle v${version} is live`
+                ) : (
+                  "Rollout"
+                )}
+              </Link>
+            </h2>
+            {active ? (
+              <p className="mt-1.5 text-[12.5px] leading-relaxed text-foreground-secondary">
+                In this ring since{" "}
+                <span title={absoluteTime(active.ring_entered_at)}>
+                  {relativeTime(active.ring_entered_at)}
+                </span>
+                . Started{" "}
+                <span title={absoluteTime(active.started_at)}>
+                  {relativeTime(active.started_at)}
+                </span>
+                .
+              </p>
+            ) : null}
+          </div>
+
+          {/* Ring strip: one tile per ring the server reports, joined by
+              chevrons; an empty ring is a compact muted tile. */}
+          <ol
+            className="m-0 flex min-w-0 list-none flex-col items-stretch gap-1 p-0 [grid-area:rings] sm:flex-row sm:flex-wrap sm:items-center sm:gap-y-2"
+            aria-label="Rollout rings"
+          >
+            {st.rings.map((ring, i) => {
+                const empty = ring.devices === 0;
+                const reached =
+                  !active &&
+                  ((lastComplete &&
+                    ring.ring <=
+                      (st.recent?.find((r) => r.status === "complete")?.ring ??
+                        -1)) ||
+                    totalDevices === 0);
+                // The rollout page's words for the same data: the ring the
+                // bundle is in is checked, rings before it have it, rings
+                // after it wait -- an empty ring included (it is passed
+                // through, not skipped).
+                const { label, tone } = RING_STAGE_CHIP[ringStage(st, ring.ring)];
+                const current = active ? ring.ring === active.ring : false;
+                const meterWidth = !active
+                  ? reached
+                    ? 100
+                    : 0
+                  : ring.ring < active.ring
+                    ? 100
+                    : current
+                      ? Math.round((healthFraction ?? 0) * 100)
+                      : 0;
+                return (
+                  <li
+                    key={ring.ring}
+                    className="contents"
+                  >
+                    {i > 0 ? (
+                      <ChevronRight
+                        aria-hidden="true"
+                        className="size-4 shrink-0 rotate-90 self-center text-muted-foreground sm:rotate-0"
+                      />
+                    ) : null}
+                  <div
+                    className={cn(
+                      "min-w-0 rounded-[10px] border px-3 py-2.5 sm:min-w-[132px]",
+                      empty
+                        ? "border-border bg-transparent text-foreground-secondary sm:flex-1"
+                        : current
+                          ? "border-primary bg-[color-mix(in_srgb,var(--primary)_9%,var(--card))] shadow-[0_0_0_1px_var(--primary),0_0_0_5px_color-mix(in_srgb,var(--primary)_12%,transparent)] sm:flex-[1.4]"
+                          : "border-border bg-card sm:flex-[1.4]",
+                    )}
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                      <span
+                        title={ring.name}
+                        className={cn(
+                          "whitespace-nowrap text-[13.5px] font-semibold capitalize",
+                          current ? "text-link" : "",
+                          empty ? "text-foreground-secondary" : "",
+                        )}
+                      >
+                        {ring.name}
+                      </span>
+                      <StatusChip
+                        variant="outline"
+                        tone={tone}
+                        className="shrink-0"
+                      >
+                        {label}
+                      </StatusChip>
+                    </div>
+                    <div className="mt-1 truncate text-xs text-foreground-secondary tabular-nums">
+                      {ring.devices}{" "}
+                      {ring.devices === 1 ? "device" : "devices"}
+                      {ring.pinned > 0 ? ` · ${ring.pinned} pinned` : null}
+                    </div>
+                    <div
+                      className="mt-2 h-[5px] overflow-hidden rounded-full bg-muted"
+                      role="img"
+                      aria-label={`${ring.name}: ${meterWidth}% of the ring is on the new version`}
+                    >
+                      <div
+                        className="h-full rounded-full bg-primary"
+                        style={{ width: `${meterWidth}%` }}
+                      />
+                    </div>
+                  </div>
+                  </li>
+                );
+              })}
+          </ol>
+
+          {/* The rollout page owns the widening controls; this card links. */}
+          <div className="flex shrink-0 flex-col items-stretch gap-2 [grid-area:acts] sm:self-start">
+            <InfoTooltip
+              text="Rings, gates, history and the promote, halt and roll-back controls live on the rollout page; opening it changes nothing."
+            >
+              <Button intent="neutral" asChild>
+                <Link to="/rollout">
+                  Open rollout
+                  <ArrowRight aria-hidden="true" />
+                </Link>
+              </Button>
+            </InfoTooltip>
+          </div>
+        </div>
+
+        {/* The footer strip: where the publish is, in one line, and what it
+            is waiting on. */}
+        {line || note ? (
+          <div className="flex flex-col gap-1.5 border-t border-border bg-[color-mix(in_srgb,var(--muted)_40%,transparent)] px-5 py-3 text-[13px] leading-relaxed text-foreground-secondary">
+            {line ? (
+              <div
+                className="flex flex-wrap items-center gap-2"
+                data-testid="rollout-line"
+                data-tone={line.tone}
+              >
+                <StatusChip variant="outline" tone={statusToneOf(line.tone)}>
+                  {line.label}
+                </StatusChip>
+                <span className="min-w-[220px] flex-1 text-foreground">
+                  {line.text}
+                </span>
+              </div>
+            ) : null}
+            {note && note.text !== line?.text.replace(/^v\d+: /, "") ? (
+              <p className="m-0 flex items-start gap-2">
+                <Info
+                  size={15}
+                  aria-hidden="true"
+                  className="mt-0.5 shrink-0 text-muted-foreground"
+                />
+                <span>{note.text}</span>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/** The current (latest saved) version as a chip, and the button that
+ *  shows its history. */
+function PolicyVersion({
+  policy,
+  open,
+  onToggle,
+}: {
+  policy: Policy;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  if (policy.CurrentVersion <= 0) return <>—</>;
+  // The version is a label (a chip); the history is the link-style button
+  // beside it.
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span className="inline-flex h-[22px] items-center rounded-[6px] bg-tone-neutral-bg px-2 text-xs font-medium tabular-nums text-tone-neutral-fg">
+        v{policy.CurrentVersion}
+      </span>
+      <InfoTooltip text="Show every saved version of this policy, and which one the live bundle carries.">
+        <button
+          type="button"
+          className={cn(
+            buttonVariants({ variant: "link", size: "sm" }),
+            "h-auto p-0 text-xs",
+          )}
+          aria-expanded={open}
+          aria-label={`Version history of ${policy.Name}`}
+          onClick={onToggle}
+        >
+          History
+        </button>
+      </InfoTooltip>
+    </span>
+  );
+}
+
+/**
+ * The rarer row actions behind one ⋯ button (C5). Delete used to be an
+ * outline button whose text had 1.1:1 contrast; here it is a menu item in
+ * the danger text colour, and the filled red appears only in the confirm.
+ */
+/** The policy actions as bare menu items, for a menu someone else owns:
+ *  the table's row "⋯" (DataTable's RowMenu draws the trigger and the
+ *  content, so one click opens these) and the card list's PolicyRowMenu.
+ *  Delete only asks; the owner shows DeletePolicyConfirm, which outlives
+ *  the closed menu. */
+export function PolicyMenuItems({
+  onDeleteRequest,
+  onEdit,
+  onVersion,
+  nextStageLabel,
+  onNextStage,
+  deviceControl = false,
+}: {
+  onDeleteRequest: () => void;
+  /** The editor link; omitted on the card list, where Edit is its own button. */
+  onEdit?: () => void;
+  /** Toggle the row's version history; omitted where a History button shows it. */
+  onVersion?: () => void;
+  /** One step up the trial ladder; the label names the target stage, and it
+   *  is omitted where the Stage column's own select already offers it. */
+  nextStageLabel?: string;
+  onNextStage?: () => void;
+  /** Device-control rules open in their own page, not the policy editor. */
+  deviceControl?: boolean;
+}) {
+  return (
+    <>
+      {onEdit ? (
+        <DropdownMenuItem onSelect={() => onEdit()}>
+          {deviceControl ? "Open in Device control" : "Open in editor"}
+        </DropdownMenuItem>
+      ) : null}
+      {onVersion ? (
+        <DropdownMenuItem
+          onSelect={() => onVersion()}
+          title="Show every saved version of this policy, and which one devices run."
+        >
+          Version history
+        </DropdownMenuItem>
+      ) : null}
+      {nextStageLabel && onNextStage ? (
+        <DropdownMenuItem
+          onSelect={() => onNextStage()}
+          title="Moves the policy to the next trial stage; it takes effect when you publish."
+        >
+          Move to {nextStageLabel}
+        </DropdownMenuItem>
+      ) : null}
+      <DropdownMenuItem
+        variant="destructive"
+        title="Delete this policy. Devices keep enforcing it until the next publish."
+        onSelect={() => onDeleteRequest()}
+      >
+        Delete…
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+/** The delete confirm for one policy. */
+export function DeletePolicyConfirm({
+  name,
+  open,
+  onOpenChange,
+  onDelete,
+}: {
+  name: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDelete: () => void;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete “{name}”?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The policy is removed from this list now. Devices keep enforcing it
+            until the next publish.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onDelete}>
+            Delete policy
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** A complete "⋯" menu with its own trigger: the card list's. */
+export function PolicyRowMenu({
+  name,
+  onDelete,
+  ...items
+}: {
+  name: string;
+  onDelete: () => void;
+} & Omit<ComponentProps<typeof PolicyMenuItems>, "onDeleteRequest">) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`More actions for ${name}`}
+            title="More actions for this policy, including Delete."
+          >
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <PolicyMenuItems
+            {...items}
+            onDeleteRequest={() => setConfirming(true)}
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DeletePolicyConfirm
+        name={name}
+        open={confirming}
+        onOpenChange={setConfirming}
+        onDelete={onDelete}
+      />
+    </>
+  );
+}
+
+/**
+ * The On switch for one row (policies.md §4.4). One click either way, no
+ * confirm, as the pre-revamp Enable / Disable button. The API call is the
+ * row's deliberately-not-via-the-editor setEnabled.
+ */
+function OnSwitch({
+  policy,
+  canChange,
+  onToggle,
+}: {
+  policy: Policy;
+  canChange: boolean;
+  onToggle: (policy: Policy, next: boolean) => void;
+}) {
+  return (
+    <InfoTooltip
+      text={
+        policy.Enabled
+          ? "Turning this off removes the policy from the next bundle; devices keep enforcing it until they receive that bundle."
+          : "Turning this on adds the policy to the next bundle, which starts at the pilot ring."
+      }
+    >
+      <Switch
+        checked={policy.Enabled}
+        disabled={!canChange}
+        aria-label={`${policy.Enabled ? "Turn off" : "Turn on"} ${policy.Name}`}
+        title={
+          canChange
+            ? undefined
+            : "Changing policies needs an owner or admin role."
+        }
+        onCheckedChange={(next) => onToggle(policy, next)}
+      />
+    </InfoTooltip>
+  );
+}
+
+/* --- List filters, in the URL (policies.md §6) --------------------------- */
+
+/** One facet's applied values, out of the URL's comma-separated param. */
+function facetValues(sp: URLSearchParams, key: string): string[] {
+  const raw = sp.get(key);
+  if (!raw) return [];
+  return raw.split(",").filter(Boolean);
+}
+
+/** Toggle one value inside a facet's applied set (both directions). */
+function toggleFacetValue(values: string[], value: string): string[] {
+  return values.includes(value)
+    ? values.filter((v) => v !== value)
+    : [...values, value];
+}
+
+/** Set one URL param from a facet's values; an empty array clears it.
+ *  With `all`, clears every named filter param at once (the Reset button). */
+function setFacet(
+  sp: URLSearchParams,
+  setSp: SetURLSearchParams,
+  key: string,
+  values: string[],
+  all?: string[],
+) {
+  const next = new URLSearchParams(sp);
+  if (all) {
+    for (const k of all) next.delete(k);
+  } else if (values.length) {
+    next.set(key, values.join(","));
+  } else {
+    next.delete(key);
+  }
+  setSp(next, { replace: true });
+}
+
+const FILTER_PARAMS = ["q", "mode", "channel", "type", "status"];
 
 export function Policies({
   session,
@@ -116,19 +954,90 @@ export function Policies({
     refreshMs: 120_000,
     onUnauthenticated,
   });
+  // Where the last publish has got to, for the rollout card under the header.
+  const rollout = useAsync(() => api.rolloutStatus(), [], {
+    onUnauthenticated,
+    refreshMs: 30_000,
+  });
+  // The fleet's protection picture, for the header's device sentence: the
+  // same home read the Overview's "protected" figure comes from.
+  const home = useAsync(() => api.home(), [], { onUnauthenticated });
+  // The 7-day fleet total the footer quotes (policies.md §7): the same
+  // summaryRange("7d") call the Overview KPI and the Events band read, so
+  // the number cannot drift between the two screens.
+  const week = useAsync(() => api.summaryRange("7d"), [], {
+    onUnauthenticated,
+  });
+  // Every policy's document in one read, the same source the Channels view
+  // and the import/export code use -- not one call per row. Re-read when
+  // the list or the evidence moves, the way the Channels view re-keys.
+  const versionKey =
+    (policies.data ?? [])
+      .map((p) => `${p.ID}:${p.CurrentVersion}:${p.Enabled}`)
+      .join(",") +
+    `|${(evidence.data ?? []).map((e) => e.stage).join(",")}`;
+  const exported = useAsync(() => api.exportPolicies(), [versionKey], {
+    onUnauthenticated,
+  });
   const evidenceFor = new Map<string, PolicyEvidence>(
     (evidence.data ?? []).map((e) => [e.policy_id, e]),
+  );
+  // The export joined onto the list by name: each row's channels, data
+  // types, verdict and stage without a fetch per row.
+  const matrix = useMemo(
+    () =>
+      new Map<string, MatrixPolicy>(
+        matrixPolicies(exported.data?.policies ?? [], policies.data ?? []).map(
+          (m) => [m.name, m],
+        ),
+      ),
+    [exported.data, policies.data],
   );
   const impact = useImpactPreview();
   const [editing, setEditing] = useState<Editing>({ mode: "closed" });
   const [error, setError] = useState<string | undefined>();
   const [historyFor, setHistoryFor] = useState<string | undefined>();
+  const toggleHistory = (id: string) =>
+    setHistoryFor((cur) => (cur === id ? undefined : id));
+  // New policy and Open in editor: bring the inline editor into view.
+  const editorOpen = editing.mode !== "closed";
+  const editorKey = editing.mode === "edit" ? editing.id : editing.mode;
+  useEffect(() => {
+    if (!editorOpen) return;
+    document
+      .getElementById("policy-editor-anchor")
+      ?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }, [editorOpen, editorKey]);
+  // The table's history opens under the whole table, named for its policy;
+  // bring it into view so the click visibly did something.
+  useEffect(() => {
+    if (!historyFor) return;
+    document
+      .getElementById("policy-version-history")
+      ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [historyFor]);
+  // Below 640 px the list is a stack of cards: the table does not fit a
+  // phone, and the page must not scroll sideways.
+  const narrow = useMediaQuery(POLICY_CARDS_QUERY);
+  // Room for every column, Applies to and two data types included.
+  const wideTable = useMediaQuery("(min-width: 1600px)");
+  // Room for a second data-type chip beside the first.
+  const roomyTable = useMediaQuery("(min-width: 1800px)");
+  // The channel × setting matrix derived from the list. The view switch
+  // lives in the header's ⋯ menu, not a tab (policies.md §4.3).
+  const [view, setView] = useState<"list" | "channels">("list");
   const [reviewing, setReviewing] = useState(false);
   const [importing, setImporting] = useState(false);
+  // The selection the table's header checkbox drives: bulk turn on/off.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectionReset, setSelectionReset] = useState(0);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [published, setPublished] = useState<
     { result: PublishOutcome; scope: string } | undefined
   >();
   const location = useLocation();
+  const navigate = useNavigate();
+  const stagger = useStaggerContainer();
 
   const isAdmin = session.role === "owner" || session.role === "admin";
   const canPublish = pending.data?.can_publish ?? false;
@@ -140,6 +1049,9 @@ export function Policies({
     evidence.reload();
   };
 
+  // The policy whose Delete was chosen from the table's row menu; the
+  // confirm lives here so it outlives the closed menu.
+  const [deleting, setDeleting] = useState<Policy | undefined>();
   const onPublished = (result: PublishOutcome, scope: string) => {
     setReviewing(false);
     setPublished({ result, scope });
@@ -147,6 +1059,10 @@ export function Policies({
     pending.reload();
     bundles.reload();
     evidence.reload();
+    // A publish starts a rollout: the rollout card and the "bundle at the
+    // pilot ring" stat read it, so they move with the publish, not on a
+    // reload of the page.
+    rollout.reload();
   };
 
   const setStage = async (policy: Policy, stage: PolicyStage) => {
@@ -162,7 +1078,8 @@ export function Policies({
   };
 
   // /bundles now lands on this page's history (App.tsx); scroll there once
-  // it has rendered.
+  // it has rendered. The ⋯ menu's "Published versions" lands on the same
+  // hash, so the scroll effect above is the one place it is honoured.
   const versionsReady = bundles.data !== undefined;
   useEffect(() => {
     if (location.hash === "#versions" && versionsReady) {
@@ -173,7 +1090,22 @@ export function Policies({
   const openEdit = async (policy: Policy) => {
     setError(undefined);
     try {
-      const detail = await policyApi.get(policy.ID);
+      // The stage, read fresh: the editor's mode ladder reads the verdict
+      // and the stage together, and the evidence poll may be minutes old.
+      const [detail, stages] = await Promise.all([
+        policyApi.get(policy.ID),
+        api.policyEvidence().catch(() => [] as PolicyEvidence[]),
+      ]);
+      // A device-control rule is edited as one: the policy editor would
+      // save its own match and drop the rule it was compiled from.
+      if (detail.document.device_control) {
+        navigate("/device-control");
+        return;
+      }
+      const stage =
+        stages.find((e) => e.policy_id === policy.ID)?.stage ??
+        evidenceFor.get(policy.ID)?.stage ??
+        "enforce";
       // This used to refuse any policy the form could not round-trip, because
       // the form rebuilt the rule from its own fields and a clause it could
       // not show was a clause it would delete on save. The form now renders
@@ -184,6 +1116,7 @@ export function Policies({
         mode: "edit",
         id: policy.ID,
         state: stateFromDetail(detail),
+        stage,
       });
     } catch (err) {
       setError(
@@ -192,12 +1125,34 @@ export function Policies({
     }
   };
 
-  // Deliberately not routed through the editor. Disabling a rule is the thing
-  // somebody does while work has stopped across a branch network, and it must
-  // not be able to change what the rule matches.
+  // ?edit=<id> opens that policy in the editor on arrival: how a tuning
+  // suggestion and an incident's preview link to "the policy editor". Taken
+  // out of the address once handled, so a reload does not reopen it. The
+  // same params also hold the list's filters (policies.md §6).
+  const [search, setSearch] = useSearchParams();
+  const editLink = search.get("edit");
+  const linkedPolicy = editLink
+    ? (policies.data ?? []).find((p) => p.ID === editLink)
+    : undefined;
+  useEffect(() => {
+    if (!editLink || !policies.data) return;
+    const next = new URLSearchParams(search);
+    next.delete("edit");
+    setSearch(next, { replace: true });
+    if (linkedPolicy && isAdmin) void openEdit(linkedPolicy);
+    // openEdit and search are fresh closures every render; the link is
+    // handled once, when it and the list are both present.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editLink, policies.data]);
+
+  // Deliberately not routed through the editor. Disabling a rule is the
+  // thing somebody does while work has stopped across a branch network,
+  // and it must not be able to change what the rule matches.
   const setEnabled = async (policy: Policy, enabled: boolean) => {
     setError(undefined);
     try {
+      // No toast: as before the revamp, the row's own switch and Status
+      // column are the feedback.
       await policyApi.setEnabled(policy.ID, enabled);
       changed();
     } catch (err) {
@@ -207,6 +1162,49 @@ export function Policies({
           : `Could not ${enabled ? "enable" : "disable"} the policy`,
       );
     }
+  };
+
+  // The selection's bulk switch (policies.md §4.4): one loop over the row's
+  // own setEnabled -- the deliberately-not-via-editor path -- and one
+  // toast when every row has landed, so a partial failure is not sold as
+  // "all on".
+  const bulkSetEnabled = async (on: boolean) => {
+    // Only rows the reader can see: a selection a later search or facet has
+    // hidden is not acted on.
+    const targets = visibleSelected;
+    if (targets.length === 0) return;
+    setBulkBusy(true);
+    setError(undefined);
+    try {
+      for (const p of targets) {
+        await policyApi.setEnabled(p.ID, on);
+      }
+      toast(
+        `${targets.length} ${targets.length === 1 ? "policy" : "policies"} ${
+          on ? "added to" : "removed from"
+        } the next bundle.`,
+      );
+      changed();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `Could not ${on ? "enable" : "disable"} the selection`,
+      );
+    } finally {
+      setBulkBusy(false);
+      // Done (or stopped): the selection is cleared, so the next bulk
+      // action starts from a fresh choice.
+      setSelectedIds([]);
+      setSelectionReset((n) => n + 1);
+    }
+  };
+
+  // One click either way, as the pre-revamp Enable / Disable button: turning
+  // a policy off changes nothing on a device until the next publish, so it
+  // asks no confirm.
+  const toggleEnabled = (policy: Policy, next: boolean) => {
+    void setEnabled(policy, next);
   };
 
   const remove = async (policy: Policy) => {
@@ -220,55 +1218,560 @@ export function Policies({
   };
 
   const rows = policies.data ?? [];
+  const historyPolicy = historyFor
+    ? rows.find((p) => p.ID === historyFor)
+    : undefined;
   const enabled = rows.filter((p) => p.Enabled).length;
 
+  // Stat band cell 3: the enabled policies grouped by what the ladder reads
+  // them as -- warn-or-block against log-only (policies.md §4.1).
+  let warnBlock = 0;
+  let logOnly = 0;
+  for (const p of rows) {
+    if (!p.Enabled) continue;
+    const m = matrix.get(p.Name);
+    if (!m) continue;
+    const rung = rungOf(
+      m.document.action?.verdict ?? "log",
+      m.stage ?? "enforce",
+    );
+    if (rung === "warn" || rung === "justify" || rung === "block")
+      warnBlock += 1;
+    else logOnly += 1;
+  }
+
+  // Stat band cell 4: the bundle the rollout is carrying, or the newest
+  // live one when nothing is rolling.
+  const activeRollout = rollout.data?.active;
+  const lastComplete = (rollout.data?.recent ?? []).find(
+    (r) => r.status === "complete",
+  );
+  const bundleVersion = activeRollout
+    ? activeRollout.bundle_version
+    : lastComplete?.bundle_version ?? home.data?.bundle_version;
+
+  // The header's device sentence, from the same home read the Overview's
+  // "protected" figure uses (policies.md §7). No number is invented while
+  // the read is out.
+  const deviceSentence = (() => {
+    const counts = home.data?.counts;
+    if (!counts || counts.live === 0) return undefined;
+    const tail = "where Block only logs what it would have stopped.";
+    return counts.monitoring === counts.live
+      ? `All ${counts.live} devices are in Monitor mode, ${tail}`
+      : `${counts.monitoring} of ${counts.live} devices are in Monitor mode, ${tail}`;
+  })();
+
+  // The list's filters, in the URL (policies.md §6): ?q=&mode=&channel=
+  // &type=&status=, one comma-separated param per facet. They narrow the
+  // already-loaded list client-side; every value shown is real, from the
+  // same joined read the table itself renders.
+  const query = search.get("q") ?? "";
+  const modeSel = facetValues(search, "mode");
+  const channelSel = facetValues(search, "channel");
+  const typeSel = facetValues(search, "type");
+  const statusSel = facetValues(search, "status");
+
+  const rungOfPolicy = (p: Policy) => {
+    const m = matrix.get(p.Name);
+    return rungOf(m?.document.action?.verdict ?? "log", m?.stage ?? "enforce");
+  };
+
+  // The facets count the whole list, not the filtered one (a value's count
+  // is the "n of 12" behind its checkbox in the menu). The filter runs over
+  // at most a few dozen rows, so both are plain loops, not memos.
+  const filtered = (() => {
+    if (
+      !query &&
+      !modeSel.length &&
+      !channelSel.length &&
+      !typeSel.length &&
+      !statusSel.length
+    )
+      return rows;
+    const q = query.toLowerCase();
+    return rows.filter((p) => {
+      if (q && !p.Name.toLowerCase().includes(q)) return false;
+      const m = matrix.get(p.Name);
+      const named = m
+        ? channelsOf(m.document.match).filter((c) => c !== "*")
+        : [];
+      if (channelSel.length) {
+        // A policy that names no channel fires on every channel, so it
+        // survives a channel facet (lib/channelMatrix's own rule).
+        if (named.length > 0 && !channelSel.some((c) => named.includes(c)))
+          return false;
+      }
+      if (typeSel.length) {
+        const types = m ? dataTypesOf(m.document.match) : [];
+        if (!typeSel.some((t) => types.includes(t))) return false;
+      }
+      if (modeSel.length && !modeSel.includes(rungOfPolicy(p))) return false;
+      if (statusSel.length) {
+        if (statusSel.includes("on") && p.Enabled) return true;
+        if (statusSel.includes("off") && !p.Enabled) return true;
+        return false;
+      }
+      return true;
+    });
+  })();
+  // The selected rows the reader can see now: what the bulk actions act on
+  // and what their count says (the DataTable keeps hidden rows selected).
+  const visibleSelected = filtered.filter((p) => selectedIds.includes(p.ID));
+
+  const facetCounts = (() => {
+    const modes: Record<string, number> = {};
+    const channels: Record<string, number> = {};
+    const types: Record<string, number> = {};
+    let on = 0;
+    let off = 0;
+    for (const p of rows) {
+      const rung = rungOfPolicy(p);
+      modes[rung] = (modes[rung] ?? 0) + 1;
+      if (p.Enabled) on += 1;
+      else off += 1;
+      const m = matrix.get(p.Name);
+      if (m) {
+        for (const c of channelsOf(m.document.match))
+          if (c !== "*") channels[c] = (channels[c] ?? 0) + 1;
+        for (const t of dataTypesOf(m.document.match))
+          types[t] = (types[t] ?? 0) + 1;
+      }
+    }
+    return { modes, channels, types, on, off };
+  })();
+
+  const anyFilter =
+    query !== "" ||
+    modeSel.length > 0 ||
+    channelSel.length > 0 ||
+    typeSel.length > 0 ||
+    statusSel.length > 0;
+
+  /* The table's columns: the view menu names them through meta.label. */
+  const maxMatched = Math.max(
+    1,
+    ...[...evidenceFor.values()].map((e) => e.matched),
+  );
+  const columns = useMemo<LegacyColumnDef<Policy>[]>(
+    () => [
+      {
+        id: "policy",
+        meta: { label: "Policy" },
+        header: "Policy",
+        enableSorting: true,
+        accessorFn: (row) => ((row as unknown as Policy).Name ?? "").toLowerCase(),
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          return (
+            <div className="min-w-0">
+              {/* The publish tag ("Draft v2", "Never published") sits beside
+                  the name where there is room and drops under it where there
+                  is not, so it never widens the table past the card. */}
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <button
+                  type="button"
+                  onClick={() => void openEdit(p)}
+                  disabled={!isAdmin || editing.mode !== "closed"}
+                  className={cn(
+                    "max-w-[168px] truncate text-left text-sm font-semibold text-foreground min-[1440px]:max-w-[220px] min-[1600px]:max-w-[260px]",
+                    isAdmin ? "hover:text-link" : "cursor-default",
+                  )}
+                  title={isAdmin ? `${p.Name} · open in the policy editor` : p.Name}
+                >
+                  {p.Name}
+                </button>
+                <PolicyTags
+                  policy={p}
+                  status={pending.data?.policies[p.ID]}
+                />
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                {!wideTable ? (
+                  <span className="whitespace-nowrap">
+                    {scopeText(matrix.get(p.Name)?.document.match)} ·
+                  </span>
+                ) : null}
+                <SeverityBadge severity={p.Severity} />
+                <PolicyVersion
+                  policy={p}
+                  open={historyFor === p.ID}
+                  onToggle={() => toggleHistory(p.ID)}
+                />
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: "channels",
+        meta: { label: "Channels" },
+        header: "Channels",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          const m = matrix.get(p.Name);
+          return <ChannelsCell channels={m ? channelsOf(m.document.match) : []} />;
+        },
+      },
+      {
+        id: "types",
+        meta: { label: "Data types" },
+        header: "Data types",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          const m = matrix.get(p.Name);
+          return (
+            <TypesCell
+              types={m ? dataTypesOf(m.document.match) : []}
+              max={roomyTable ? 2 : 1}
+            />
+          );
+        },
+      },
+      {
+        id: "mode",
+        meta: { label: "Mode" },
+        header: "Mode",
+        enableSorting: true,
+        accessorFn: (row) => {
+          const p = row as unknown as Policy;
+          const m = matrix.get(p.Name);
+          return LADDER.indexOf(
+            rungOf(m?.document.action?.verdict ?? "log", m?.stage ?? "enforce"),
+          );
+        },
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          const m = matrix.get(p.Name);
+          return m ? (
+            <ModeChip
+              verdict={m.document.action?.verdict ?? "log"}
+              stage={m.stage ?? "enforce"}
+            />
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          );
+        },
+      },
+      // Applies to has its own column only where the table has room
+      // (≥ 1600 px); below that it leads the policy's second line, as the
+      // mockup does under 1440 px.
+      ...(wideTable
+        ? ([
+{
+        id: "applies",
+        meta: { label: "Applies to" },
+        header: "Applies to",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          const m = matrix.get(p.Name);
+          return (
+            <span className="whitespace-nowrap text-foreground-secondary">
+              {scopeText(m?.document.match)}
+            </span>
+          );
+        },
+      },
+          ] as LegacyColumnDef<Policy>[])
+        : []),
+      {
+        // What the policy matched on devices since it reached its current
+        // stage (the evidence read), in the mockup's "Matches" slot with
+        // its meter scaled to the busiest policy. No evidence reads "—".
+        id: "matches",
+        meta: { label: "Matches" },
+        header: () => (
+          <span title="Events this policy matched on devices since it reached its current stage.">
+            Matches
+          </span>
+        ),
+        enableSorting: true,
+        sortDescFirst: true,
+        accessorFn: (row) =>
+          evidenceFor.get((row as unknown as Policy).ID)?.matched ?? -1,
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          const ev = evidenceFor.get(p.ID);
+          if (!ev) return <span className="text-xs text-muted-foreground">—</span>;
+          return (
+            <span className="flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="hidden h-[5px] w-11 overflow-hidden rounded-full bg-muted min-[1700px]:block"
+              >
+                <span
+                  className="block h-full rounded-full bg-primary"
+                  style={{
+                    width: `${Math.max(4, (ev.matched / maxMatched) * 100)}%`,
+                  }}
+                />
+              </span>
+              <b className="min-w-[26px] font-semibold tabular-nums">
+                {ev.matched.toLocaleString()}
+              </b>
+            </span>
+          );
+        },
+      },
+      {
+        // The publish-lifecycle status with its hint: Live, Changed since
+        // vN, Not yet published, Disabled since vN, Disabled or Unknown
+        // (lib/protection's policyStatus), or the plain enabled flag until
+        // the pending read lands.
+        id: "status",
+        meta: { label: "Status" },
+        header: "Status",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          // Two lines in the mockup's "Last changed" slot: where the policy
+          // is in the publish lifecycle, and the stage it runs in (the
+          // select for someone who may publish).
+          return (
+            <div className="flex flex-col items-start gap-1">
+              <PolicyStatusBadge
+                status={pending.data?.policies[p.ID]}
+                enabled={p.Enabled}
+              />
+              <StageCell
+                evidence={evidenceFor.get(p.ID)}
+                canChange={canPublish}
+                onChange={(stage) => void setStage(p, stage)}
+              />
+            </div>
+          );
+        },
+      },
+      {
+        // The evaluation order rules are evaluated in on the device: a
+        // narrow trailing column after the mockup's own, headed "#".
+        id: "order",
+        meta: { label: "Order" },
+        header: () => (
+          <span aria-label="Order" title="The order this rule is evaluated in on the device.">
+            #
+          </span>
+        ),
+        enableSorting: true,
+        accessorFn: (row) => (row as unknown as Policy).EvalOrder,
+        cell: ({ row }) => (
+          <span
+            className="tabular-nums text-foreground-secondary"
+            title="The order this rule is evaluated in on the device."
+          >
+            {(row.original as Policy).EvalOrder}
+          </span>
+        ),
+      },
+
+      {
+        id: "on",
+        meta: { label: "On" },
+        header: "On",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const p = row.original as Policy;
+          return (
+            <OnSwitch policy={p} canChange={isAdmin} onToggle={toggleEnabled} />
+          );
+        },
+      },
+    ],
+    // openEdit/evidenceFor/canPublish/… are fresh closures every render;
+    // rebuilding the column array when their inputs move keeps them honest.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [matrix, evidenceFor, maxMatched, wideTable, roomyTable, canPublish, isAdmin, editing, historyFor, pending.data],
+  );
+
+  // A row click outside any control opens the editor (policies.md §4.4);
+  // on a phone the card does the same. Nobody without the editor's role
+  // gets the shortcut. The table's own row opens through the name button
+  // and the ⋯ menu; the card keeps the click.
+  const rowClick =
+    (policy: Policy) =>
+    (event: ReactMouseEvent) => {
+      if (!isAdmin || editing.mode !== "closed") return;
+      const el = event.target as HTMLElement;
+      if (el.closest("button, a, input, select, textarea, details, label"))
+        return;
+      void openEdit(policy);
+    };
+
   return (
-    <>
-      <PageHead
+    <motion.div {...stagger} className="flex flex-col gap-5">
+      <PageHeader
         title="Policies"
-        subtitle={`${rows.length} defined · ${enabled} enabled. Changes reach endpoints when you publish.`}
+        description={
+          <>
+            What DSS ONE looks for, where it goes, and what happens.{" "}
+            {deviceSentence ?? null}{" "}
+            <Link to="/destinations">Destinations</Link> ·{" "}
+            <Link to="/rollout">Rollout</Link>
+          </>
+        }
         actions={
-          <div style={{ display: "flex", gap: 8 }}>
-            <button
-              className="button"
-              onClick={() =>
-                downloadPolicies().catch((err) =>
-                  setError(
-                    err instanceof Error ? err.message : "Could not export",
-                  ),
-                )
-              }
-              title="Download every policy as one JSON file, to keep in a repository or edit and import."
-            >
-              Export
-            </button>
-            {canPublish ? (
-              <button className="button" onClick={() => setImporting(true)}>
-                Import…
-              </button>
+          <>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="More policy actions"
+                  aria-haspopup="menu"
+                >
+                  <MoreHorizontal aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel>More policy actions</DropdownMenuLabel>
+                <DropdownMenuItem
+                  title="Download every policy as one JSON file, to keep in a repository or edit and import."
+                  onSelect={() =>
+                    downloadPolicies().catch((err) =>
+                      setError(
+                        err instanceof Error
+                          ? err.message
+                          : "Could not export",
+                      ),
+                    )
+                  }
+                >
+                  <Download aria-hidden="true" />
+                  Export policies
+                </DropdownMenuItem>
+                {canPublish ? (
+                  <DropdownMenuItem onSelect={() => setImporting(true)}>
+                    <Upload aria-hidden="true" />
+                    Import…
+                  </DropdownMenuItem>
+                ) : null}
+                {rows.length > 0 ? (
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      setView(view === "list" ? "channels" : "list")
+                    }
+                  >
+                    {view === "list" ? (
+                      <>
+                        <Table2 aria-hidden="true" />
+                        Channels view
+                      </>
+                    ) : (
+                      <>
+                        <FileDown aria-hidden="true" />
+                        List view
+                      </>
+                    )}
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() =>
+                    navigate(location.pathname + location.search + "#versions")
+                  }
+                >
+                  <ScrollText aria-hidden="true" />
+                  Published versions
+                </DropdownMenuItem>
+                {narrow && isAdmin && editing.mode === "closed" ? (
+                  <DropdownMenuItem asChild>
+                    <Link to="/policy-templates">
+                      <LayoutTemplate aria-hidden="true" />
+                      Templates
+                    </Link>
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {/* Templates folds into the ⋯ menu on a phone (policies.md §8). */}
+            {!narrow && isAdmin && editing.mode === "closed" ? (
+              <InfoTooltip
+                text="Start from one of the ready-made policies (Aadhaar, PAN, card numbers, health records and more); nothing is published until you choose to."
+              >
+                <Button intent="configure" asChild>
+                  <Link to="/policy-templates">
+                    <LayoutTemplate aria-hidden="true" />
+                    Templates
+                  </Link>
+                </Button>
+              </InfoTooltip>
             ) : null}
             {isAdmin && editing.mode === "closed" ? (
-              <button
-                className="button button-primary"
-                onClick={() => setEditing({ mode: "new" })}
-              >
+              <Button onClick={() => setEditing({ mode: "new" })}>
+                <Plus aria-hidden="true" />
                 New policy
-              </button>
+              </Button>
             ) : null}
-          </div>
+          </>
         }
       />
 
+      <motion.div variants={StaggerChildVariants}>
+        <StatBand
+          loading={policies.loading && !policies.data}
+          cells={[
+            {
+              key: "policies",
+              icon: <ShieldCheck aria-hidden="true" />,
+              tileTone: "sky",
+              value: rows.length,
+              label:
+                pending.data && pending.data.changes.length > 0
+                  ? `policies · ${pending.data.changes.length} pending change${
+                      pending.data.changes.length === 1 ? "" : "s"
+                    }`
+                  : "policies",
+              hint: "Every policy in this workspace; a pending change is any saved edit that has not reached a device.",
+            },
+            {
+              key: "enabled",
+              icon: <ToggleRight aria-hidden="true" />,
+              tileTone: "emerald",
+              value: enabled,
+              label: `enabled · ${rows.length - enabled} off`,
+              hint: "Enabled policies go into the next published bundle; off ones stay out of it.",
+            },
+            {
+              key: "mode",
+              icon: <Hand aria-hidden="true" />,
+              tileTone: "orange",
+              valueLabel: exported.data ? `${warnBlock} / ${logOnly}` : "—",
+              label: "warn or block / log only",
+              hint: "What the enabled policies do to a match: hold or stop it, or only record it.",
+            },
+            {
+              key: "bundle",
+              icon: <Layers aria-hidden="true" />,
+              tileTone: "indigo",
+              valueLabel: bundleVersion ? `v${bundleVersion}` : "—",
+              label: activeRollout
+                ? `bundle at the ${activeRollout.ring_name} ring`
+                : "live bundle",
+              hint: "The bundle the rollout is carrying now, or the newest published one when nothing is rolling.",
+            },
+          ]}
+        />
+      </motion.div>
+
       {error ? <Notice>{error}</Notice> : null}
 
-      <PendingBar
-        pending={pending.data}
-        error={pending.error}
-        preview={impact.preview}
-        previewBusy={impact.busy}
-        onPreview={impact.run}
-        onReview={() => setReviewing(true)}
-      />
+      <motion.div variants={StaggerChildVariants}>
+        <PoliciesRolloutCard rollout={rollout} />
+      </motion.div>
+
+      <motion.div variants={StaggerChildVariants}>
+        <PendingBar
+          pending={pending.data}
+          error={pending.error}
+          preview={impact.preview}
+          previewBusy={impact.busy}
+          onPreview={impact.run}
+          onReview={() => setReviewing(true)}
+        />
+      </motion.div>
 
       {published && isPendingPublish(published.result) ? (
         <Notice tone="warning">
@@ -276,9 +1779,10 @@ export function Policies({
           {published.result.speed
             ? `${published.result.speed} publish`
             : "restore"}{" "}
-          to <strong>{published.scope}</strong> waits for a second person under{" "}
-          <Link to="/change-approvals">Change approvals</Link>. Nothing reaches
-          a device until they approve it
+          to <strong>{published.scope}</strong> waits for a second person
+          under{" "}
+          <Link to="/change-approvals">Change approvals</Link>. Nothing
+          reaches a device until they approve it
           {published.result.speed
             ? ", and it is refused if the policies change before then."
             : "."}
@@ -313,10 +1817,7 @@ export function Policies({
       ) : null}
 
       {importing ? (
-        <ImportPoliciesSheet
-          onClose={() => setImporting(false)}
-          onApplied={changed}
-        />
+        <ImportPoliciesSheet onClose={() => setImporting(false)} onApplied={changed} />
       ) : null}
 
       {reviewing ? (
@@ -335,11 +1836,15 @@ export function Policies({
 
       {!isAdmin ? (
         <Notice tone="warning">
-          Editing policies requires an admin role. What is enabled here decides
-          what every endpoint enforces.
+          Editing policies requires an admin role. What is enabled here
+          decides what every endpoint enforces.
         </Notice>
       ) : null}
 
+      {/* The editor opens below the rollout card and the publish bar, far
+          under the button that opened it: the anchor is scrolled to so the
+          click visibly does something, on a phone above all. */}
+      <div id="policy-editor-anchor" className="scroll-mt-20" aria-hidden="true" />
       {editing.mode === "new" ? (
         <PolicyEditor
           initial={emptyEditorState()}
@@ -355,6 +1860,7 @@ export function Policies({
         <PolicyEditor
           initial={editing.state}
           policyId={editing.id}
+          stage={editing.stage}
           onSaved={() => {
             setEditing({ mode: "closed" });
             changed();
@@ -363,203 +1869,486 @@ export function Policies({
         />
       ) : null}
 
-      {policies.loading && !policies.data ? (
-        <Loading />
-      ) : policies.error ? (
-        <Notice>{policies.error}</Notice>
-      ) : (
-        <div className="table-wrap">
-          {rows.length === 0 ? (
-            <EmptyState>
-              No policies yet. Agents are reporting, but nothing is being
-              evaluated on them.
-            </EmptyState>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th className="num">Order</th>
-                  <th>Name</th>
-                  <th>Severity</th>
-                  <th>Status</th>
-                  <th>Stage</th>
-                  <th className="num">Version</th>
-                  {isAdmin ? <th /> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((policy) => (
-                  <Fragment key={policy.ID}>
-                    <tr>
-                      <td className="num">{policy.EvalOrder}</td>
-                      <td className="cell-text">{policy.Name}</td>
-                      <td className="muted">{policy.Severity}</td>
-                      <td>
-                        <PolicyStatusBadge
-                          status={pending.data?.policies[policy.ID]}
-                          enabled={policy.Enabled}
-                        />
-                      </td>
-                      <td className="stage-cell">
-                        <StageCell
-                          evidence={evidenceFor.get(policy.ID)}
-                          canChange={canPublish}
-                          onChange={(stage) => setStage(policy, stage)}
-                        />
-                      </td>
-                      <td className="num">
-                        {policy.CurrentVersion > 0 ? (
-                          <button
-                            className="button button-small"
-                            onClick={() =>
-                              setHistoryFor(
-                                historyFor === policy.ID
-                                  ? undefined
-                                  : policy.ID,
-                              )
-                            }
-                            title="Show every version this policy has published."
-                          >
-                            v{policy.CurrentVersion}
-                          </button>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      {isAdmin ? (
-                        <td>
-                          <div style={{ display: "flex", gap: 6 }}>
-                            <button
-                              className="button button-small"
-                              onClick={() =>
-                                setEnabled(policy, !policy.Enabled)
-                              }
-                              title={
-                                policy.Enabled
-                                  ? "Stop this rule firing. The rule text is not changed and no new version is published."
-                                  : "Turn this rule on. It reaches endpoints when you publish."
-                              }
-                            >
-                              {policy.Enabled ? "Disable" : "Enable"}
-                            </button>
-                            <button
-                              className="button button-small"
-                              onClick={() => openEdit(policy)}
-                            >
-                              Edit
-                            </button>
-                            <ConfirmButton
-                              className="button button-small"
-                              danger
-                              label="Delete"
-                              onConfirm={() => remove(policy)}
-                            />
-                          </div>
-                        </td>
-                      ) : null}
-                    </tr>
-                    {historyFor === policy.ID ? (
-                      <tr>
-                        <td
-                          colSpan={isAdmin ? 7 : 6}
-                          style={{ background: "var(--wash)" }}
-                        >
-                          <PolicyVersionHistory
-                            policyId={policy.ID}
-                            onUnauthenticated={onUnauthenticated}
-                          />
-                        </td>
-                      </tr>
+      <motion.div variants={StaggerChildVariants}>
+        {policies.loading && !policies.data ? (
+          <BlockSkeleton rows={8} label="Loading policies" />
+        ) : policies.error ? (
+          <ErrorState
+            what="policies"
+            onRetry={policies.reload}
+            hint={policies.error}
+          />
+        ) : view === "channels" && rows.length > 0 ? (
+          <PolicyChannels
+            policies={rows}
+            canEdit={isAdmin}
+            onOpen={(p) => {
+              void openEdit(p);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            onUnauthenticated={onUnauthenticated}
+            version={versionKey}
+          />
+        ) : rows.length === 0 ? (
+          <div className="rounded-lg border border-border bg-card shadow-sm">
+            <EmptyState
+              title="No policies yet"
+              hint="Start from a template; it opens switched off in Simulate, which records what it would do and blocks nothing until you move it to Enforce."
+              action={
+                isAdmin ? (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button intent="configure" asChild>
+                      <Link to="/policy-templates">
+                        <LayoutTemplate aria-hidden="true" />
+                        Templates
+                      </Link>
+                    </Button>
+                    <Button onClick={() => setEditing({ mode: "new" })}>
+                      <Plus aria-hidden="true" />
+                      New policy
+                    </Button>
+                  </div>
+                ) : undefined
+              }
+            />
+          </div>
+        ) : (
+          <>
+            {isAdmin && visibleSelected.length > 0 ? (
+              <div
+                className="mb-3 flex flex-wrap items-center gap-2"
+                role="region"
+                aria-label="Bulk policy actions"
+              >
+                <span
+                  aria-live="polite"
+                  className="text-[13px] tabular-nums text-foreground-secondary"
+                >
+                  {visibleSelected.length} of {rows.length} selected
+                </span>
+                <Button
+                  intent="approve"
+                  size="sm"
+                  onClick={() => void bulkSetEnabled(true)}
+                  disabled={bulkBusy}
+                >
+                  <Play aria-hidden="true" />
+                  Turn on
+                </Button>
+                <Button
+                  intent="undo"
+                  size="sm"
+                  onClick={() => void bulkSetEnabled(false)}
+                  disabled={bulkBusy}
+                >
+                  <Pause aria-hidden="true" />
+                  Turn off
+                </Button>
+              </div>
+            ) : null}
+            {narrow ? (
+              <>
+              {/* A phone has no filter bar, but a shared link's filters
+                  (?q, ?mode…) still narrow the cards: say so, offer the
+                  way back, and say when nothing matches. */}
+              {anyFilter ? (
+                <div
+                  role="status"
+                  className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-[13px] text-foreground-secondary"
+                >
+                  <span>
+                    {filtered.length === 0
+                      ? "No policies match these filters."
+                      : `Showing ${filtered.length} of ${rows.length} policies, filtered${query ? ` by “${query}”` : ""}.`}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setFacet(search, setSearch, "", [], FILTER_PARAMS)}
+                  >
+                    Clear filters
+                  </Button>
+                </div>
+              ) : null}
+              <ul
+                className="m-0 list-none divide-y divide-border rounded-lg border border-border bg-card p-0 shadow-sm empty:hidden"
+                aria-label="Policies"
+              >
+                {filtered.map((policy) => (
+                  <li
+                    key={policy.ID}
+                    className="flex min-w-0 flex-col gap-3 p-4"
+                    data-testid="policy-card"
+                    onClick={rowClick(policy)}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="break-words font-semibold">
+                          {policy.Name}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          Order {policy.EvalOrder}
+                        </div>
+                      </div>
+                      <PolicyVersion
+                        policy={policy}
+                        open={historyFor === policy.ID}
+                        onToggle={() => toggleHistory(policy.ID)}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <SeverityBadge severity={policy.Severity} />
+                      <PolicyStatusBadge
+                        status={pending.data?.policies[policy.ID]}
+                        enabled={policy.Enabled}
+                      />
+                      <PolicyTags
+                        policy={policy}
+                        status={pending.data?.policies[policy.ID]}
+                      />
+                    </div>
+                    <StageCell
+                      evidence={evidenceFor.get(policy.ID)}
+                      canChange={canPublish}
+                      onChange={(stage) => setStage(policy, stage)}
+                    />
+                    {isAdmin ? (
+                      <PolicyRowActions
+                        policy={policy}
+                        onSetEnabled={(on) => setEnabled(policy, on)}
+                        onEdit={() => void openEdit(policy)}
+                        onDelete={() => void remove(policy)}
+                      />
                     ) : null}
-                  </Fragment>
+                    {historyFor === policy.ID ? (
+                      <div
+                        className="-mx-4 -mb-4 min-w-0 overflow-x-auto px-4 py-3"
+                        style={{ background: "var(--wash)" }}
+                      >
+                        <PolicyVersionHistory
+                          policyId={policy.ID}
+                          inBundle={pending.data?.policies[policy.ID]?.in_bundle}
+                          onUnauthenticated={onUnauthenticated}
+                        />
+                      </div>
+                    ) : null}
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      )}
+              </ul>
+              </>
+            ) : (
+              <>
+                <DataTable
+                  className="max-[1599.98px]:[&_td]:px-2.5 max-[1599.98px]:[&_th]:px-2.5 max-[1439.98px]:[&_td]:px-2 max-[1439.98px]:[&_th]:px-2"
+                  columns={columns}
+                  data={filtered}
+                  getRowId={(p) => p.ID}
+                  search={{
+                    value: query,
+                    placeholder: "Filter policies…",
+                    onSearch: (q) => setFacet(search, setSearch, "q", [q]),
+                  }}
+                  facets={[
+                    {
+                      id: "mode",
+                      label: "Mode",
+                      counts: facetCounts.modes,
+                      valueLabels: {
+                        log: "Monitor",
+                        simulate: "Simulate",
+                        warn: "Warn",
+                        justify: "Justify",
+                        block: "Block",
+                      },
+                      appliedValues: modeSel,
+                      onToggle: (v) =>
+                        setFacet(
+                          search,
+                          setSearch,
+                          "mode",
+                          toggleFacetValue(modeSel, v),
+                        ),
+                      onClear: () => setFacet(search, setSearch, "mode", []),
+                    },
+                    {
+                      id: "channel",
+                      label: "Channel",
+                      counts: facetCounts.channels,
+                      valueLabels: Object.fromEntries(
+                        Object.entries(facetCounts.channels).map(([c]) => [
+                          c,
+                          CHANNEL_LABELS[c] ?? c,
+                        ]),
+                      ),
+                      appliedValues: channelSel,
+                      onToggle: (v) =>
+                        setFacet(
+                          search,
+                          setSearch,
+                          "channel",
+                          toggleFacetValue(channelSel, v),
+                        ),
+                      onClear: () => setFacet(search, setSearch, "channel", []),
+                    },
+                    {
+                      id: "type",
+                      label: "Data type",
+                      counts: facetCounts.types,
+                      appliedValues: typeSel,
+                      onToggle: (v) =>
+                        setFacet(
+                          search,
+                          setSearch,
+                          "type",
+                          toggleFacetValue(typeSel, v),
+                        ),
+                      onClear: () => setFacet(search, setSearch, "type", []),
+                    },
+                    {
+                      id: "status",
+                      label: "Status",
+                      counts: { on: facetCounts.on, off: facetCounts.off },
+                      valueLabels: { on: "On", off: "Off" },
+                      appliedValues: statusSel,
+                      onToggle: (v) =>
+                        setFacet(
+                          search,
+                          setSearch,
+                          "status",
+                          toggleFacetValue(statusSel, v),
+                        ),
+                      onClear: () => setFacet(search, setSearch, "status", []),
+                    },
+                  ]}
+                  onReset={() =>
+                    setFacet(search, setSearch, "", [], FILTER_PARAMS)
+                  }
+                  viewMenu
+                  selectable={isAdmin}
+                  onSelected={setSelectedIds}
+                  selectionResetKey={selectionReset}
+                  totalRows={rows.length}
+                  rowActions={
+                    isAdmin
+                      ? (row) => {
+                          const p = row as Policy;
+                          const m = matrix.get(p.Name);
+                          const next = canPublish
+                            ? nextStage(evidenceFor.get(p.ID)?.stage ?? "enforce")
+                            : undefined;
+                          return (
+                            <PolicyMenuItems
+                              onEdit={() => void openEdit(p)}
+                              onVersion={() => toggleHistory(p.ID)}
+                              deviceControl={!!m?.document.device_control}
+                              nextStageLabel={
+                                next ? STAGE_INFO[next].label : undefined
+                              }
+                              onNextStage={() => {
+                                if (next) void setStage(p, next);
+                              }}
+                              onDeleteRequest={() => setDeleting(p)}
+                            />
+                          );
+                        }
+                      : undefined
+                  }
+                  paginate={false}
+                  loading={policies.loading && !policies.data}
+                  emptyTitle={
+                    filtered.length === 0 && anyFilter
+                      ? "No policies match these filters."
+                      : undefined
+                  }
+                  emptyHint={
+                    filtered.length === 0 && anyFilter
+                      ? "Clear the search and facets to see the full list."
+                      : undefined
+                  }
+                />
+                <DeletePolicyConfirm
+                  name={deleting?.Name ?? ""}
+                  open={!!deleting}
+                  onOpenChange={(open) => {
+                    if (!open) setDeleting(undefined);
+                  }}
+                  onDelete={() => {
+                    const p = deleting;
+                    setDeleting(undefined);
+                    if (p) void remove(p);
+                  }}
+                />
+                {historyPolicy ? (
+                  <section
+                    id="policy-version-history"
+                    aria-labelledby="policy-version-history-title"
+                    className="mt-3 scroll-mt-20 overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+                  >
+                    <div className="flex items-center gap-3 border-b border-border px-4 py-3">
+                      <ScrollText
+                        size={16}
+                        aria-hidden="true"
+                        className="text-muted-foreground"
+                      />
+                      <h2
+                        id="policy-version-history-title"
+                        className="min-w-0 flex-1 truncate text-[15px] font-semibold text-foreground"
+                      >
+                        Version history · {historyPolicy.Name}
+                      </h2>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setHistoryFor(undefined)}
+                        aria-label={`Close the version history of ${historyPolicy.Name}`}
+                      >
+                        Close
+                      </Button>
+                    </div>
+                    <div className="px-4 py-3" style={{ background: "var(--wash)" }}>
+                      <PolicyVersionHistory
+                        policyId={historyPolicy.ID}
+                        inBundle={pending.data?.policies[historyPolicy.ID]?.in_bundle}
+                        onUnauthenticated={onUnauthenticated}
+                      />
+                    </div>
+                  </section>
+                ) : null}
+              </>
+            )}
+            {rows.length > 0 && week.data ? (
+              <div className="mt-3 px-1 text-[13px] text-foreground-secondary">
+                <InfoTooltip text="Sensitive events in the last 7 days across the whole fleet, the same figure the Overview and Events pages quote; individual policies do not break it down.">
+                  <span className="inline-flex cursor-help tabular-nums" tabIndex={0}>
+                    {rows.length} policies · {week.data.events_day} matches in 7 days
+                  </span>
+                </InfoTooltip>
+              </div>
+            ) : null}
+            <p className="mt-2 px-1 text-[12.5px] leading-relaxed text-foreground-secondary">
+              Enabling, editing or disabling a policy — or saving a custom
+              detector, fingerprint, dataset or label — changes nothing on an
+              endpoint until it is published. Each publish starts at the
+              pilot ring and widens ring by ring on the{" "}
+              <Link to="/rollout">Rollout</Link> page.
+            </p>
+          </>
+        )}
+      </motion.div>
 
-      <p className="tile-note" style={{ marginTop: 16 }}>
-        Enabling, editing or disabling a policy — or saving a custom detector,
-        fingerprint, dataset or label — changes nothing on an endpoint until it
-        is published. Each publish starts at the pilot ring and widens ring by
-        ring on the <Link to="/rollout">Rollout</Link> page.
-      </p>
+      <motion.div variants={StaggerChildVariants}>
+        <PublishedVersions
+          bundles={bundles}
+          groups={groups.data ?? []}
+          pending={pending.data}
+          canRestore={canPublish}
+          onRestored={onPublished}
+          onUnauthenticated={onUnauthenticated}
+        />
+      </motion.div>
 
-      <PublishedVersions
-        bundles={bundles}
-        groups={groups.data ?? []}
-        pending={pending.data}
-        canRestore={canPublish}
-        onRestored={onPublished}
-        onUnauthenticated={onUnauthenticated}
-      />
-    </>
+    </motion.div>
   );
 }
 
-/** A policy's stage, what it has done there, and -- for someone who may
- *  publish -- the control that moves it on. Moving it is an unpublished
- *  change like any edit: it reaches devices with the next publish. */
-function StageCell({
-  evidence,
-  canChange,
-  onChange,
-}: {
-  evidence: PolicyEvidence | undefined;
-  canChange: boolean;
-  onChange: (stage: PolicyStage) => void;
-}) {
-  const stage = evidence?.stage ?? "enforce";
-  const badge = stageBadge(stage);
-  const line = evidenceLine(evidence);
-  return (
-    <div className="stage-stack">
-      {canChange ? (
-        <select
-          className="input input-compact"
-          value={stage}
-          aria-label="Stage"
-          title={STAGE_INFO[stage].short}
-          onChange={(e) => onChange(e.target.value as PolicyStage)}
-        >
-          {STAGES.map((s) => (
-            <option key={s} value={s}>
-              {STAGE_INFO[s].label}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <span className="badge" data-tone={badge.tone} title={badge.title}>
-          <span className="badge-dot" aria-hidden="true" />
-          {badge.label}
-        </span>
-      )}
-      {line ? <span className="tile-note stage-evidence">{line}</span> : null}
-    </div>
-  );
-}
+/** Below this width the policies list is cards, not a table. */
+export const POLICY_CARDS_QUERY = "(max-width: 639.98px)";
 
-/** A policy's place in the publish lifecycle. Until the pending read lands,
- *  the plain enabled flag, so the column is never empty. */
-function PolicyStatusBadge({
-  status,
-  enabled,
-}: {
-  status: Parameters<typeof policyStatus>[0];
-  enabled: boolean;
-}) {
-  if (!status)
-    return enabled ? (
-      <span>enabled</span>
-    ) : (
-      <span className="muted">disabled</span>
+/** Up to three channel squares, the rest as a "+N" with its title. */
+function ChannelsCell({ channels }: { channels: string[] }) {
+  const named = channels.filter((c) => c !== "*");
+  if (named.length === 0) {
+    return (
+      <span
+        className="text-xs text-foreground-secondary"
+        title="This policy names no channel, so it fires on every channel."
+      >
+        any channel
+      </span>
     );
-  const b = policyStatus(status);
+  }
+  const shown = named.slice(0, 3);
+  const rest = named.slice(3);
   return (
-    <span className="badge" data-tone={b.tone} title={b.title}>
-      <span className="badge-dot" aria-hidden="true" />
-      {b.label}
+    <span className="inline-flex items-center gap-1">
+      {shown.map((ch) => (
+        <span
+          key={ch}
+          className="inline-flex size-[26px] items-center justify-center rounded-[7px] border border-border bg-card"
+          title={channelLabel(ch)}
+          aria-label={channelLabel(ch)}
+          role="img"
+        >
+          <ChannelIcon channel={ch} />
+        </span>
+      ))}
+      {rest.length > 0 ? (
+        <span
+          className="px-1 text-[11.5px] font-semibold text-muted-foreground"
+          title={rest.map((c) => channelLabel(c)).join(", ")}
+        >
+          +{rest.length}
+        </span>
+      ) : null}
     </span>
+  );
+}
+
+/** Up to two data-type chips, the rest as a "+N" with its title. */
+function TypesCell({ types, max = 2 }: { types: string[]; max?: number }) {
+  if (types.length === 0)
+    return <span className="text-muted-foreground">—</span>;
+  const shown = types.slice(0, max);
+  const rest = types.slice(max);
+  return (
+    <span className="inline-flex flex-nowrap items-center gap-1">
+      {shown.map((t) => (
+        <StatusChip key={t} variant="tint" tone="neutral">
+          {t}
+        </StatusChip>
+      ))}
+      {rest.length > 0 ? (
+        <StatusChip variant="tint" tone="neutral" title={rest.join(", ")}>
+          +{rest.length}
+        </StatusChip>
+      ) : null}
+    </span>
+  );
+}
+
+/** Enable or disable, Edit, and the ⋯ menu, for one policy (the card
+ *  list's row actions; the table's row ⋯ covers the same edits). */
+function PolicyRowActions({
+  policy,
+  onSetEnabled,
+  onEdit,
+  onDelete,
+}: {
+  policy: Policy;
+  onSetEnabled: (enabled: boolean) => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div style={{ display: "flex", gap: 6 }}>
+      <button
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+        onClick={() => onSetEnabled(!policy.Enabled)}
+        title={
+          policy.Enabled
+            ? "Stop this rule firing. The rule text is not changed and no new version is published."
+            : "Turn this rule on. It reaches endpoints when you publish."
+        }
+      >
+        {policy.Enabled ? "Disable" : "Enable"}
+      </button>
+      <button
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+        onClick={onEdit}
+      >
+        Edit
+      </button>
+      <PolicyRowMenu name={policy.Name} onDelete={onDelete} />
+    </div>
   );
 }

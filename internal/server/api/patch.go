@@ -226,14 +226,25 @@ func (s *Server) handlePatchDeploymentAction(w http.ResponseWriter, r *http.Requ
 	}
 	action := r.PathValue("action")
 	switch action {
-	case "pause", "resume", "cancel", "advance":
+	case "pause", "resume", "cancel", "advance", "advance-all":
 	default:
-		writeError(w, r, http.StatusBadRequest, "action must be pause, resume, cancel or advance")
+		writeError(w, r, http.StatusBadRequest, "action must be pause, resume, cancel, advance or advance-all")
 		return
 	}
 	var req patchReasonRequest
 	if err := decodeOptionalJSON(w, r, &req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	if action == "advance-all" {
+		// Through every remaining ring after the first, under the advance's
+		// permission (patch.deploy); audited by the patch service.
+		walk, d, err := s.patch.AdvanceThroughRings(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("id"))
+		if err != nil {
+			s.patchFail(w, r, err)
+			return
+		}
+		writeJSON(w, r, http.StatusOK, map[string]any{"deployment": d, "walk": walk})
 		return
 	}
 	d, err := s.patch.DeploymentAction(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("id"), action, req.Reason)
@@ -508,7 +519,15 @@ func (s *Server) handleListPatchNeeded(w http.ResponseWriter, r *http.Request) {
 		s.patchFail(w, r, err)
 		return
 	}
+	// The same compliance figure Home and the Patches page read, so no
+	// reader of this report computes its own.
+	comp, err := s.patch.Compliance(r.Context(), tenantID, "")
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
+		"compliance":        comp,
 		"needed":            rep.Endpoints,
 		"approved_packages": rep.ApprovedPkgs,
 		"total_endpoints":   rep.TotalEndpoints,

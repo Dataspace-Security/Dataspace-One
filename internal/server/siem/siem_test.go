@@ -133,7 +133,7 @@ func TestNewlinesNeverBreakTheFrame(t *testing.T) {
 
 func TestSeverityTracksRisk(t *testing.T) {
 	for _, tc := range []struct{ score, want int }{
-		{0, 1}, {10, 3}, {50, 5}, {75, 8}, {90, 10},
+		{0, 1}, {10, 3}, {30, 3}, {31, 5}, {60, 5}, {61, 8}, {80, 8}, {81, 10}, {90, 10},
 	} {
 		if got := siem.Severity(tc.score); got != tc.want {
 			t.Errorf("Severity(%d) = %d, want %d", tc.score, got, tc.want)
@@ -154,6 +154,35 @@ func TestDetectorsAreCountsNotValues(t *testing.T) {
 		if strings.Contains(strings.ToLower(line), strings.ToLower(leak)) {
 			t.Errorf("the CEF line mentions %q:\n%s", leak, line)
 		}
+	}
+}
+
+// TestAnUnverifiedMailboxNeverShowsAsTheUser: an Outlook add-in event that
+// only names a claimed mailbox has no user at all, and the feed must not fold
+// the claimed address into suser where a SOC would read it as who sent the
+// message. It travels as its own key instead.
+func TestAnUnverifiedMailboxNeverShowsAsTheUser(t *testing.T) {
+	e := event(`C:\customers.csv`)
+	e.ActorUser = "" // an add-in event: the claimed mailbox was moved off the user
+	e.UnverifiedMailbox = "josef.k@example.com"
+
+	line := siem.FormatCEF("host", e)
+
+	if strings.Contains(line, "suser=") {
+		t.Errorf("the claimed mailbox leaked into the user field:\n%s", line)
+	}
+	if !strings.Contains(line, `dsUnverifiedMailbox=josef.k@example.com`) {
+		t.Errorf("the claimed mailbox is missing its own key:\n%s", line)
+	}
+}
+
+// TestTheUnverifiedMailboxKeyIsAbsentWhenThereIsNone: nothing is claimed on an
+// ordinary event, and an empty key would be the feed asserting a claim there
+// is not.
+func TestTheUnverifiedMailboxKeyIsAbsentWhenThereIsNone(t *testing.T) {
+	line := siem.FormatCEF("host", event(`C:\customers.csv`))
+	if strings.Contains(line, "dsUnverifiedMailbox") {
+		t.Errorf("the key is present on an event with no claim:\n%s", line)
 	}
 }
 
@@ -624,6 +653,37 @@ func TestTheWebhookCarriesTheDestination(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("%s is missing from the webhook payload:\n%s", want, body)
 		}
+	}
+}
+
+// An add-in event that only claims a mailbox reaches the webhook with the
+// mailbox under its own key and no actor_user at all: folding it into the
+// user is the forgery the 0129 change closed.
+func TestTheWebhookCarriesTheUnverifiedMailboxBesideNoUser(t *testing.T) {
+	got := make(chan []byte, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got <- body
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	e := event(`C:\customers.csv`)
+	e.Channel = "email"
+	e.ActorUser = ""
+	e.UnverifiedMailbox = "josef.k@example.com"
+
+	sink := webhookTo(t, srv.URL, nil)
+	if err := sink.Send(context.Background(), "edge-01", []store.Event{e}); err != nil {
+		t.Fatal(err)
+	}
+
+	body := string(<-got)
+	if !strings.Contains(body, `"unverified_mailbox":"josef.k@example.com"`) {
+		t.Errorf("the mailbox is missing from the webhook payload:\n%s", body)
+	}
+	if strings.Contains(body, `"actor_user"`) {
+		t.Errorf("an empty actor_user was emitted or the mailbox folded into it:\n%s", body)
 	}
 }
 

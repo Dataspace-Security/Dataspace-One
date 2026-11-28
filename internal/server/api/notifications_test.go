@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/api"
+	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/siem"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
 )
@@ -40,8 +41,8 @@ func TestNotificationPreferencesAreEveryRolesOwn(t *testing.T) {
 		t.Fatalf("GET = %d: %s", rec.Code, rec.Body)
 	}
 	body := decode(t, rec.Body)
-	if n := len(body["preferences"].([]any)); n != 10 {
-		t.Fatalf("catalogue has %d rows, want 10", n)
+	if n := len(body["preferences"].([]any)); n != len(notify.Catalog) {
+		t.Fatalf("catalogue has %d rows, want %d", n, len(notify.Catalog))
 	}
 	assigned := prefRow(t, body, "incident.assigned")
 	if assigned["locked"] != true || assigned["email"] != true || assigned["timing"] != "instant" {

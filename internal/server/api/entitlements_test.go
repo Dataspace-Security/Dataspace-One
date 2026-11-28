@@ -63,7 +63,11 @@ func TestADowngradedWorkspaceKeepsAndCanRemoveItsDatasets(t *testing.T) {
 	}
 }
 
-func aiRule(channel string) map[string]any {
+// verdict is "warn" for the AI channels (a prompt-capable channel, so the
+// rule is well-formed and only the plan gate decides it) and "log" for the
+// other channels, where the save-time channel check now refuses a warn that
+// nothing could show.
+func aiRule(channel, verdict string) map[string]any {
 	return map[string]any{
 		"name": "rule on " + channel, "severity": "high", "enabled": true,
 		"document": map[string]any{
@@ -71,7 +75,7 @@ func aiRule(channel string) map[string]any {
 				map[string]any{"channel": []string{channel}},
 				map[string]any{"data": map[string]any{"detector": "aadhaar"}},
 			}},
-			"action": map[string]any{"verdict": "warn"},
+			"action": map[string]any{"verdict": verdict},
 		},
 	}
 }
@@ -81,19 +85,19 @@ func TestStarterCannotWriteRulesForTheAIPromptChannel(t *testing.T) {
 	onPlan(t, f, "starter")
 
 	for _, ch := range []string{"ai_prompt", "ai_response"} {
-		rec := f.postJSON(t, "/api/v1/policies", "token-a", aiRule(ch))
+		rec := f.postJSON(t, "/api/v1/policies", "token-a", aiRule(ch, "warn"))
 		wantPlanRequired(t, rec, rec.Body.String(), "ai_prompt", "a rule on "+ch+", on Starter")
 	}
 	// Clipboard is Starter's, and a paste into ChatGPT is still a paste: a
 	// rule that does not name the AI channel is untouched.
-	if rec := f.postJSON(t, "/api/v1/policies", "token-a", aiRule("clipboard")); rec.Code != http.StatusCreated {
+	if rec := f.postJSON(t, "/api/v1/policies", "token-a", aiRule("clipboard", "log")); rec.Code != http.StatusCreated {
 		t.Fatalf("a clipboard rule on Starter = %d %s, want 201", rec.Code, rec.Body)
 	}
 }
 
 func TestTeamAndTheTrialIncludeEverything(t *testing.T) {
 	f := newFixture(t) // the fixture tenant is on a trial of Team
-	if rec := f.postJSON(t, "/api/v1/policies", "token-a", aiRule("ai_prompt")); rec.Code != http.StatusCreated {
+	if rec := f.postJSON(t, "/api/v1/policies", "token-a", aiRule("ai_prompt", "warn")); rec.Code != http.StatusCreated {
 		t.Fatalf("an AI rule on the trial = %d %s, want 201", rec.Code, rec.Body)
 	}
 	onPlan(t, f, "team")
@@ -112,7 +116,7 @@ func TestThePrivateEditionIsNeverPlanGated(t *testing.T) {
 	if rec := f.upload(t, "token-a", "customers", 5, csv); rec.Code != http.StatusCreated {
 		t.Fatalf("upload on the private edition = %d %s, want 201", rec.Code, rec.Body)
 	}
-	if rec := f.postJSON(t, "/api/v1/policies", "token-a", aiRule("ai_prompt")); rec.Code != http.StatusCreated {
+	if rec := f.postJSON(t, "/api/v1/policies", "token-a", aiRule("ai_prompt", "warn")); rec.Code != http.StatusCreated {
 		t.Fatalf("an AI rule on the private edition = %d %s, want 201", rec.Code, rec.Body)
 	}
 }
@@ -123,7 +127,7 @@ func TestThePrivateEditionIsNeverPlanGated(t *testing.T) {
 // quietly changed what the fleet enforces.
 func TestPublishingOnStarterNamesTheRulesTheTrialLeftBehind(t *testing.T) {
 	f := newFixture(t)
-	rec := f.postJSON(t, "/api/v1/policies", "token-a", aiRule("ai_prompt"))
+	rec := f.postJSON(t, "/api/v1/policies", "token-a", aiRule("ai_prompt", "warn"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("an AI rule on the trial = %d %s", rec.Code, rec.Body)
 	}
@@ -139,7 +143,8 @@ func TestPublishingOnStarterNamesTheRulesTheTrialLeftBehind(t *testing.T) {
 	if rec := f.postJSON(t, "/api/v1/policies/"+id+"/enabled", "token-a", map[string]any{"enabled": false}); rec.Code != http.StatusOK {
 		t.Fatalf("disable = %d %s", rec.Code, rec.Body)
 	}
-	if rec := f.postJSON(t, "/api/v1/bundles/publish", "token-a", map[string]any{}); rec.Code != http.StatusCreated {
+	// The only rule is off now, so this publish is empty and says so.
+	if rec := f.postJSON(t, "/api/v1/bundles/publish", "token-a", map[string]any{"allow_empty": true}); rec.Code != http.StatusCreated {
 		t.Fatalf("publish with the AI rule off = %d %s, want 201", rec.Code, rec.Body)
 	}
 	// And it cannot be switched back on while on Starter.

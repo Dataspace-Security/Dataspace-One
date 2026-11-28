@@ -1,0 +1,80 @@
+# XcodeGen spec for the DSS ONE Endpoint Security extension and its host app.
+#
+# SOURCE WRITTEN, NEVER GENERATED, NEVER BUILT, NEVER SIGNED.
+# `xcodegen generate` here produces DSSOneShim.xcodeproj; see BUILD.md.
+# A hand-written project.pbxproj is not committed: it is thousands of lines of
+# generated identifiers that no reviewer can check, and this file is the
+# reviewable source of the same thing.
+#
+# Placeholders (Phase 0):
+#   REPLACE_WITH_TEAM_ID       Apple Developer Team ID
+#   REPLACE_WITH_*_PROFILE     Developer ID provisioning profiles; the
+#                              extension's must carry the Endpoint Security
+#                              entitlement Apple grants on request.
+
+name: DSSOneShim
+
+options:
+  bundleIdPrefix: com.dataspace.dlp
+  deploymentTarget:
+    # Inverted target-path muting (es_invert_muting) is macOS 13 and later.
+    macOS: "13.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: REPLACE_WITH_TEAM_ID
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "Developer ID Application"
+    ENABLE_HARDENED_RUNTIME: YES
+    SWIFT_VERSION: "5.9"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MACOSX_DEPLOYMENT_TARGET: "13.0"
+
+targets:
+  DSSOneShimHost:
+    type: application
+    platform: macOS
+    sources:
+      - path: HostApp
+    settings:
+      base:
+        PRODUCT_NAME: "DSS ONE Shim"
+        PRODUCT_BUNDLE_IDENTIFIER: com.dataspace.dlp.agent
+        INFOPLIST_FILE: HostApp/Info.plist
+        CODE_SIGN_ENTITLEMENTS: HostApp/DSSOneShimHost.entitlements
+        PROVISIONING_PROFILE_SPECIFIER: REPLACE_WITH_HOST_PROFILE
+    dependencies:
+      # Embedded in Contents/Library/SystemExtensions, which is the only
+      # place OSSystemExtensionRequest looks.
+      - target: DSSOneEndpointSecurity
+        embed: true
+        codeSign: true
+      - sdk: SystemExtensions.framework
+
+  DSSOneEndpointSecurity:
+    type: system-extension
+    platform: macOS
+    sources:
+      - path: Extension
+        excludes:
+          - "*.plist"
+          - "*.entitlements"
+          - "*.h"
+      - path: Sources/DSSOneShimCore
+    settings:
+      base:
+        # The system extension's product name is its bundle identifier; the
+        # bundle on disk is <identifier>.systemextension.
+        PRODUCT_NAME: com.dataspace.dlp.agent.endpoint-security
+        PRODUCT_BUNDLE_IDENTIFIER: com.dataspace.dlp.agent.endpoint-security
+        INFOPLIST_FILE: Extension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Extension/DSSOneEndpointSecurity.entitlements
+        PROVISIONING_PROFILE_SPECIFIER: REPLACE_WITH_EXTENSION_PROFILE
+        SWIFT_OBJC_BRIDGING_HEADER: Extension/Bridging-Header.h
+        OTHER_LDFLAGS: "-lbsm"
+        SKIP_INSTALL: YES
+    dependencies:
+      - sdk: libEndpointSecurity.tbd
+      - sdk: DiskArbitration.framework
+      - sdk: IOKit.framework

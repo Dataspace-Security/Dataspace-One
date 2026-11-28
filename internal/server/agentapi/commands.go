@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/scripts"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
@@ -94,6 +95,16 @@ func (s *Server) tryServeCommands(w http.ResponseWriter, r *http.Request, device
 		Cursor:   time.Now().UTC(),
 	}
 	for _, c := range cmds {
+		if c.Kind == protocol.CommandKindRemoteSession && s.withholdRemoteCommand(r, device, c.Payload) {
+			// Remote connect is off: the grant is never handed over. The
+			// command is answered here so a later poll does not offer it
+			// again.
+			if err := s.db.CompleteCommand(r.Context(), device.TenantID, device.DeviceID, c.ID, nil,
+				"remote connect is switched off for this workspace"); err != nil && !errors.Is(err, store.ErrCommandNotFound) {
+				s.log.Error("withhold remote session command", "err", err, "device_id", device.DeviceID)
+			}
+			continue
+		}
 		batch.Commands = append(batch.Commands, protocol.Command{
 			ID: c.ID.String(), Kind: c.Kind, Payload: c.Payload, CreatedAt: c.CreatedAt,
 		})
@@ -140,9 +151,21 @@ func (s *Server) handleCommandResult(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		s.commands.Results().Notify(commandID)
+		// A script command's answer settles its run target, which keeps the
+		// output under the workspace's retention; any other command is left
+		// alone.
+		if _, serr := scripts.RecordCommandResult(r.Context(), s.db, device.TenantID, device.DeviceID, commandID, result); serr != nil {
+			s.log.Error("record script result", "err", serr, "device_id", device.DeviceID)
+		}
 		// A refused patch assignment is only ever reported here, as a failed
 		// command; tell the patch service so the target says why.
+		if result.Error == "" {
+			s.retrievalCommandAnswered(r.Context(), device, commandID, result.Result)
+		}
 		if result.Error != "" {
+			// A refused file retrieval likewise: the device says why on the
+			// command, and the retrieval should say it too.
+			s.retrievalCommandFailed(r.Context(), device, commandID, result.Error)
 			if f, ok := s.patch.(PatchAssignmentFailer); ok {
 				if ferr := f.FailAssignment(r.Context(), device.TenantID, device.DeviceID, commandID, result.Error); ferr != nil {
 					s.log.Error("record refused patch assignment", "err", ferr, "device_id", device.DeviceID)

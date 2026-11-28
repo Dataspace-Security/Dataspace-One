@@ -67,6 +67,11 @@ type Input struct {
 	// fingerprint name. The decision loop fills it from the bundle's own
 	// fingerprint indexes, the same way it fills Datasets.
 	Fingerprints map[string]FingerprintHit
+
+	// SourceDomains are the hosts a file was downloaded from, read from the
+	// operating system's own mark on it (see internal/agent/origin). Empty
+	// when the file carries none, which is every file on Linux.
+	SourceDomains []string
 }
 
 // DatasetHit is what an exact-match scan found for one dataset.
@@ -91,6 +96,17 @@ type Destination struct {
 	USBVID string
 	USBPID string
 	Serial string
+	// Account is AccountPersonal, AccountCorporate, or empty for unknown:
+	// the kind of account signed in to the destination site, as
+	// ClassifyAccount decided it.
+	Account string
+	// Encrypted is whether the destination volume is encrypted, as the
+	// endpoint detected it; nil when it could not tell.
+	Encrypted *bool
+	// Recipients are the domains an email is addressed to, never the
+	// addresses (ClassifyRecipients). A destination.domains pattern matches
+	// when it matches any of them, as it does Domain.
+	Recipients []string
 }
 
 // Decision is the evaluator's output. It always carries enough information to
@@ -108,10 +124,23 @@ type Decision struct {
 	RedactContent bool
 	// SanitizeAttachment mirrors Action.SanitizeAttachment on the policy that matched.
 	SanitizeAttachment bool
+	// Reasons mirrors Action.Reasons: the choices a Justify prompt offers.
+	Reasons []string
 	// Matched is empty when no policy matched and the bundle default applied.
 	Matched bool
 	// ExceptionTicket is set when a policy matched but an exception suppressed it.
 	ExceptionTicket string
+
+	// PolicyName, Instead and ApprovedAITool are what the person at the
+	// keyboard is shown about the deciding policy: its name, the
+	// administrator's "do this instead" line, and the sanctioned AI tool.
+	PolicyName     string
+	Instead        string
+	ApprovedAITool string
+	// Detectors are the detector ids the deciding policy names anywhere in
+	// its condition, so a prompt can say which data type it was about
+	// rather than listing everything the scan happened to find.
+	Detectors []string
 }
 
 // Evaluate applies the most restrictive verdict among every enabled policy
@@ -144,6 +173,8 @@ func Evaluate(b *Bundle, in Input) Decision {
 		}
 		return ordered[i].ID < ordered[j].ID
 	})
+	// Time-boxed overrides only ever raise a policy's verdict (override.go).
+	ordered = withOverrides(b, ordered, in)
 
 	var (
 		winner     *Policy
@@ -163,6 +194,15 @@ func Evaluate(b *Bundle, in Input) Decision {
 			// what an auditor asks to see.
 			if suppressed == nil {
 				suppressed, ticket = p, ex.Ticket
+			}
+			continue
+		}
+		// An approved exception the device holds for this policy (grant.go)
+		// waives it the same way, ahead of any override: an override is the
+		// system tightening on its own, a grant is a person deciding.
+		if g, ok := b.grantFor(*p, in); ok {
+			if suppressed == nil {
+				suppressed, ticket = p, g.ID
 			}
 			continue
 		}
@@ -202,7 +242,12 @@ func Evaluate(b *Bundle, in Input) Decision {
 		NotifyUser:         winner.Action.NotifyUser,
 		RedactContent:      winner.Action.RedactContent,
 		SanitizeAttachment: winner.Action.SanitizeAttachment,
+		Reasons:            winner.Action.Reasons,
 		Matched:            true,
+		PolicyName:         winner.Name,
+		Instead:            winner.Action.Instead,
+		ApprovedAITool:     winner.Action.ApprovedAITool,
+		Detectors:          winner.Match.Detectors(),
 	}
 }
 
@@ -308,13 +353,49 @@ func (c Condition) eval(in Input) bool {
 	case c.Device != nil:
 		return c.Device.matches(in)
 	case c.Destination != nil:
-		return c.Destination.matches(in)
+		return c.Destination.matchesEncrypted(in)
 	case c.Application != nil:
 		return c.Application.matches(in)
+	case c.Before != nil:
+		// An input with no time cannot be said to be before anything.
+		return !in.At.IsZero() && in.At.Before(*c.Before)
 	}
 	// An empty condition matches nothing. The alternative — matching
 	// everything — turns a malformed policy into a fleet-wide block.
 	return false
+}
+
+// Deadlines lists, oldest first, every instant at which one of these
+// policies can decide differently with nothing changed but the time: each
+// "before" in a match and each exception's expiry. A verdict cache that
+// leaves Input.At out of its key keys on how many of them have passed.
+func Deadlines(policies []Policy) []time.Time {
+	var out []time.Time
+	var walk func(c Condition)
+	walk = func(c Condition) {
+		if c.Before != nil {
+			out = append(out, *c.Before)
+		}
+		for _, sub := range c.All {
+			walk(sub)
+		}
+		for _, sub := range c.Any {
+			walk(sub)
+		}
+		if c.Not != nil {
+			walk(*c.Not)
+		}
+	}
+	for _, p := range policies {
+		walk(p.Match)
+		for _, ex := range p.Exceptions {
+			if ex.Expires != nil {
+				out = append(out, *ex.Expires)
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Before(out[j]) })
+	return out
 }
 
 func (d DataCondition) matches(in Input) bool {
@@ -347,6 +428,11 @@ func (d DataCondition) matches(in Input) bool {
 			return false
 		}
 	}
+	if len(d.SourceDomains) > 0 && !anyDomainMatch(d.SourceDomains, in.SourceDomains) {
+		// No recorded origin is not a match: an unknown source cannot be
+		// said to be any particular one.
+		return false
+	}
 	if d.Fingerprint != "" {
 		// Same fail-open stance as Dataset above: absent from the map means
 		// no scan hit for that name, which includes a fingerprint that was
@@ -360,7 +446,8 @@ func (d DataCondition) matches(in Input) bool {
 			return false
 		}
 	}
-	return d.Label != "" || d.Detector != "" || d.Dataset != "" || d.Fingerprint != ""
+	return d.Label != "" || d.Detector != "" || d.Dataset != "" || d.Fingerprint != "" ||
+		len(d.SourceDomains) > 0
 }
 
 func (s *Subject) empty() bool {
@@ -396,17 +483,32 @@ func (d DeviceSel) matches(in Input) bool {
 }
 
 func (d DestinationSel) matches(in Input) bool {
-	if containsFold(d.Kinds, in.Destination.Kind) {
+	// Device targets match on their ids or serial, independent of any host
+	// pattern the selector may also carry: a stick is not a site.
+	if containsFold(d.USBVIDs, in.Destination.USBVID) ||
+		containsFold(d.USBPIDs, in.Destination.USBPID) ||
+		containsFold(d.Serials, in.Destination.Serial) {
 		return true
 	}
-	for _, pat := range d.Domains {
-		if domainMatch(pat, in.Destination.Domain) {
-			return true
-		}
+
+	// The host term: one of the selector's patterns against the destination's
+	// host, or (for an email) against any of its recipients.
+	hostHit := anyDomainMatch(d.Domains, []string{in.Destination.Domain}) ||
+		anyDomainMatch(d.Domains, in.Destination.Recipients)
+
+	kindHit := containsFold(d.Kinds, in.Destination.Kind)
+	if len(d.Domains) == 0 {
+		// No host patterns: a kind-only selector, matched on kind exactly as
+		// before ("block removable media" names no host at all).
+		return kindHit
 	}
-	return containsFold(d.USBVIDs, in.Destination.USBVID) ||
-		containsFold(d.USBPIDs, in.Destination.USBPID) ||
-		containsFold(d.Serials, in.Destination.Serial)
+	// The selector names hosts, so it matches a host. A kind tag beside the
+	// host list is a *narrowing* tag -- "these hosts, of this kind" -- not an
+	// OR that widens the rule to every destination of that kind. This is what
+	// a named group must mean when its domains and kind are inlined: the
+	// "GenAI services" list matches its own hosts, not every external site an
+	// administrator never named.
+	return hostHit && (len(d.Kinds) == 0 || kindHit)
 }
 
 // matches reports whether the process behind an operation is one this selector
@@ -433,6 +535,20 @@ func (a ApplicationSel) matches(in Input) bool {
 		return a.Signed != nil
 	}
 	return containsFold(a.Processes, in.Process) || containsFold(a.Publishers, in.Publisher)
+}
+
+// DomainMatches is the endpoint's host-pattern matcher, exported for the
+// server: the URL tester answers "does this group cover this URL" with the
+// exact rule the evaluator applies, and a tester that used a looser rule
+// would tell an administrator a group catches a destination the endpoint
+// would let through.
+//
+// A single leading "*." wildcard is supported. "*.example.com" matches
+// sub.example.com and example.com itself, which is what admins expect;
+// "*.example.com" does not match e.example.com, the way a host pattern never
+// does. An empty pattern or host matches nothing.
+func DomainMatches(pattern, host string) bool {
+	return domainMatch(pattern, host)
 }
 
 // domainMatch supports a single leading "*." wildcard. "*.example.com" matches

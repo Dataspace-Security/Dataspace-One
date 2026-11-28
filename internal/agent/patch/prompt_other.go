@@ -16,3 +16,6 @@ type unsupportedPrompter struct{}
 func (unsupportedPrompter) Ask(context.Context, Prompt) (Choice, error) {
 	return NoAnswer, ErrPromptUnsupported
 }
+
+// showNoticePlatform: no desktop notifier off Windows.
+func showNoticePlatform(string, string) NoticeReason { return NoticeNoNotifier }

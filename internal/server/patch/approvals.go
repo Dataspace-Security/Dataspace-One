@@ -49,6 +49,62 @@ func othersMustApprove(n int) string {
 	return fmt.Sprintf("%d other people must approve it", n)
 }
 
+// approverTally reports how many distinct people stand behind a deployment's
+// approvals, counting only those that are not the creator's own -- a person
+// who wrote the deployment cannot be one of the people required to start it,
+// whatever is recorded under their name. It splits them:
+//   - humans: those that are people. An auto-approve rule's vote ("rule:<name>")
+//     and a system vote ("system:<...>") is a written standing authorization,
+//     not a person, so it is not counted here;
+//   - total: every non-creator approver, whatever kind.
+//
+// The split is the two-person rule: a rule can stand in for the single default
+// approval (total), but it cannot stand in for one of the people a requirement
+// of two or more wants (humans).
+func (s *Service) approverTally(ctx context.Context, tx pgx.Tx, d Deployment) (humans, total int, err error) {
+	err = tx.QueryRow(ctx, `
+		select
+			count(distinct approver) filter (
+				where approver not like 'rule:%' and approver not like 'system:%'
+				  and approver <> $2),
+			count(distinct approver) filter (where approver <> $2)
+		from patch_deployment_approvals where deployment_id = $1`,
+		d.DeploymentID, d.CreatedBy).Scan(&humans, &total)
+	return
+}
+
+// mayStart reports whether a deployment whose requirement is `need` approvals may
+// start, given `total` distinct non-creator approvers and `humans` of those that
+// are people. The default (need == 1) is "the creator plus one other": any single
+// non-creator approval -- a person or the auto-approve rule's own vote -- is the
+// one it was written to supply. A requirement of two or more is a two-person
+// (or larger) rule: it needs that many distinct people, and no combination of
+// rules or system votes counts, however many there are. That is what keeps a
+// deployment the tenant asked to be two-person from starting with nobody in the
+// room.
+func mayStart(need, total, humans int) bool {
+	if need < 1 {
+		need = 1
+	}
+	if need == 1 {
+		return total >= 1
+	}
+	return humans >= need
+}
+
+// startWaitReason is the state_reason a deployment that is not yet allowed to
+// start shows: for the default requirement, how many of the one other approval
+// are in; for a two-person-or-larger one, how many of the required people.
+func startWaitReason(need, total, humans int) string {
+	if need < 1 {
+		need = 1
+	}
+	if need == 1 {
+		return awaitingReason(total, need)
+	}
+	return awaitingReason(humans, need)
+}
+
 // pendingFor loads a deployment that must be waiting for approval and checks
 // that actor may decide on it (not the creator).
 func (s *Service) pendingFor(ctx context.Context, tx pgx.Tx, actor, id, verb string) (Deployment, error) {
@@ -97,16 +153,23 @@ func (s *Service) ApproveDeployment(ctx context.Context, tenantID uuid.UUID, act
 			values ($1, $2, $3, $4, now())`, tenantID, id, actor, reason); err != nil {
 			return err
 		}
-		have, need := len(d.Approvals)+1, d.ApprovalsRequired
+		humans, total, err := s.approverTally(ctx, tx, d)
+		if err != nil {
+			return err
+		}
+		// The approval just recorded is a person's (pendingFor refuses rule: and
+		// system: actors alike -- a standing vote is not a decision), and pendingFor
+		// already excluded the creator, so it is in the tally.
+		need := d.ApprovalsRequired
 		if need < 1 {
 			need = 1
 		}
 		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "deployment.approved", ObjectType: "deployment", ObjectID: id, PackageID: d.PackageID,
-			Details: map[string]any{"reason": reason, "approvals": have, "approvals_required": need, "operation": d.Operation, "endpoints_in_scope": len(scope)}}); err != nil {
+			Details: map[string]any{"reason": reason, "approvals": total, "people": humans, "approvals_required": need, "operation": d.Operation, "endpoints_in_scope": len(scope)}}); err != nil {
 			return err
 		}
-		if have < need {
-			if _, err := tx.Exec(ctx, `update patch_deployments set state_reason = $2, updated_at = $3 where deployment_id = $1`, id, awaitingReason(have, need), now); err != nil {
+		if !mayStart(need, total, humans) {
+			if _, err := tx.Exec(ctx, `update patch_deployments set state_reason = $2, updated_at = $3 where deployment_id = $1`, id, startWaitReason(need, total, humans), now); err != nil {
 				return err
 			}
 		} else if err := s.activateDeployment(ctx, tx, tenantID, d, append(d.Approvals, Approval{By: actor, Reason: reason, At: now})); err != nil {
@@ -135,7 +198,8 @@ func (s *Service) activateDeployment(ctx context.Context, tx pgx.Tx, tenantID uu
 	now := s.nowStr()
 	reason := "approved by " + strings.Join(names, " and ")
 	if _, err := tx.Exec(ctx, `
-		update patch_deployments set state = 'active', state_reason = $2, activated_at = $3, updated_at = $3
+		update patch_deployments set state = 'active', state_reason = $2, activated_at = $3, updated_at = $3,
+			ring_entered_at = $3
 		where deployment_id = $1`, d.DeploymentID, reason, now); err != nil {
 		return err
 	}
@@ -218,12 +282,16 @@ func (s *Service) ApplyDeploymentApprovalPolicy(ctx context.Context, tenantID uu
 			if err != nil {
 				return err
 			}
-			if err := s.audit(ctx, tx, tenantID, ev{Actor: "system:scheduler", Action: "deployment.approvals_policy", ObjectType: "deployment", ObjectID: id, PackageID: d.PackageID,
-				Details: map[string]any{"approvals": len(d.Approvals), "approvals_required": need}}); err != nil {
+			humans, total, err := s.approverTally(ctx, tx, d)
+			if err != nil {
 				return err
 			}
-			if len(d.Approvals) < need {
-				if _, err := tx.Exec(ctx, `update patch_deployments set state_reason = $2 where deployment_id = $1`, id, awaitingReason(len(d.Approvals), need)); err != nil {
+			if err := s.audit(ctx, tx, tenantID, ev{Actor: "system:scheduler", Action: "deployment.approvals_policy", ObjectType: "deployment", ObjectID: id, PackageID: d.PackageID,
+				Details: map[string]any{"approvals": total, "people": humans, "approvals_required": need}}); err != nil {
+				return err
+			}
+			if !mayStart(need, total, humans) {
+				if _, err := tx.Exec(ctx, `update patch_deployments set state_reason = $2 where deployment_id = $1`, id, startWaitReason(need, total, humans)); err != nil {
 					return err
 				}
 				continue

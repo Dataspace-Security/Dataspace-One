@@ -95,8 +95,12 @@ ldflags="-s -w -buildid= -X main.version=${version} -X main.commit=${commit}"
 # docs/AGENT.md.
 #
 # dssone-browser-host ships wherever the agent does and for the same architectures:
-# the browser spawns it, so a 32-bit browser on a 64-bit machine needs the build
-# that matches the browser rather than the one that matches the agent.
+# the browser spawns it, and `dssone-agent install` registers it with the
+# browsers from beside the agent binary (internal/agent/browserinstall).
+#
+# dssone-remote-helper is remote connect's part in each person's desktop
+# session (docs/deploy/remote-connect.md). Linux only: it is the one platform
+# where the consent card and banner are built, so it is the one it ships for.
 targets=(
     "dssone-agent        windows amd64 .exe"
     "dssone-agent        windows arm64 .exe"
@@ -108,6 +112,12 @@ targets=(
     "dssone-browser-host windows amd64 .exe"
     "dssone-browser-host windows arm64 .exe"
     "dssone-browser-host windows 386   .exe"
+    "dssone-browser-host darwin  arm64"
+    "dssone-browser-host darwin  amd64"
+    "dssone-browser-host linux   amd64"
+    "dssone-browser-host linux   arm64"
+    "dssone-remote-helper linux  amd64"
+    "dssone-remote-helper linux  arm64"
     "dssone-server       linux   amd64"
     "dssone-server       linux   arm64"
     "dssonectl           linux   amd64"

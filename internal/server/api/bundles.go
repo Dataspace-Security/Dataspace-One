@@ -31,7 +31,16 @@ type publishRequest struct {
 	// emergency. An emergency publish always waits for a second person;
 	// see publishParams.
 	Speed string `json:"speed,omitempty"`
+	// AllowEmpty publishes a bundle with no enabled policies, which stops
+	// every device in scope enforcing and detecting by policy. Refused
+	// without it; the console sends it only after the admin ticks that they
+	// understand.
+	AllowEmpty bool `json:"allow_empty,omitempty"`
 }
+
+// errEmptyPublish is the refusal of a publish carrying no enabled policies
+// that did not say allow_empty.
+const errEmptyPublish = "Not published: this publish carries 0 enabled policies, so devices in scope would stop enforcing and detecting by policy. Enable a policy, or send allow_empty: true to publish it anyway."
 
 // maxBundleNote matches the policy_bundles_note_length constraint (0092).
 const maxBundleNote = 2000
@@ -151,6 +160,18 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// What would ship. An empty bundle is a valid thing to publish -- it is
+	// how every policy comes off a scope at once -- but never by accident.
+	draft, err := s.bundles.Draft(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(draft.Policies) == 0 && !req.AllowEmpty {
+		writeError(w, r, http.StatusBadRequest, errEmptyPublish)
+		return
+	}
+
 	// A second person: always for an emergency publish, which skips the
 	// soak and the impact gate; for any publish when the tenant has put
 	// publishing behind two people. The request pins what is in the draft
@@ -165,11 +186,6 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 		needsApproval = mode == store.ChangeModeTwoPerson
 	}
 	if needsApproval {
-		draft, err := s.bundles.Draft(r.Context(), p.TenantID)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
 		a, err := s.changes.Request(r.Context(), p, store.ChangeActionBundlePublish, publishParams{
 			DeviceGroupID: req.DeviceGroupID, Note: note, Speed: speed,
 			Draft: bundle.Digest(draft), Policies: len(draft.Policies),

@@ -45,12 +45,45 @@
     SERVER   optional   https://dlp.bank.example:8443; needed only when TOKEN
                         is a plain token (dsdlp_ent_…), and overrides the
                         address inside a code
+    PROXY    optional   http://proxy.corp:3128 (or host:port) for a site whose
+                        machines reach the internet only through a proxy;
+                        "none" to connect directly. Unset, the agent uses
+                        HTTPS_PROXY, then the WinHTTP proxy
+                        (netsh winhttp set proxy).
 
       msiexec /i DataspaceOneAgent.msi TOKEN=dsone1.… /quiet
+
+      msiexec /i DataspaceOneAgent.msi TOKEN=dsone1.… PROXY=proxy.corp:3128 /quiet
 
       msiexec /i DataspaceOneAgent.msi ^
         SERVER=https://dlp.bank.example:8443 ^
         TOKEN=dsdlp_ent_... /quiet
+
+    EXTENSION_UPDATE_URL  optional  https://one.example.com/downloads/extension/update.xml:
+                        the DSS ONE extension's update manifest on your
+                        console. Written into Chrome and Edge's
+                        ExtensionInstallForcelist (HKLM\SOFTWARE\Policies), so
+                        the browsers install the extension. Remembered: an
+                        upgrade without it keeps the one given before. Chrome
+                        and Edge honour it only on machines joined to a domain
+                        or Entra ID, enrolled in MDM, or (Chrome) in Chrome
+                        Browser Cloud Management; see docs/deploy/browser-extension.md.
+
+      msiexec /i DataspaceOneAgent.msi TOKEN=dsone1.… ^
+        EXTENSION_UPDATE_URL=https://one.example.com/downloads/extension/update.xml /quiet
+
+    The browser extension's native host is registered either way: the
+    install action writes com.dataspace.dlp.json beside the agent (naming the
+    extension's real ID) and points Chrome, Edge, Chromium and Brave at it
+    under HKLM. Removal takes both away again, before the files go, so the
+    folder is left empty; an upgrade leaves them for the new version.
+
+    UNINSTALLCODE  removal only, and only while tamper protection is on: the
+                   device's uninstall code from the console. Without the right
+                   one the removal fails and rolls back, and the attempt is
+                   reported. An upgrade needs no code.
+
+      msiexec /x DataspaceOneAgent.msi UNINSTALLCODE=XXXX-XXXX-XXXX-XXXX /quiet
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <!-- Version comes from scripts/build-msi.sh (VERSION, as major.minor.build,
@@ -79,6 +112,9 @@
 
     <Property Id="SERVER" Secure="yes" />
     <Property Id="TOKEN" Secure="yes" />
+    <Property Id="PROXY" Secure="yes" />
+    <Property Id="UNINSTALLCODE" Secure="yes" />
+    <Property Id="EXTENSION_UPDATE_URL" Secure="yes" />
 
     <!-- Keep the token out of the installer log.
          %WINDIR%\Installer logs are world-readable by default, and an enrollment
@@ -89,7 +125,9 @@
          attribute, which compiles to exactly this. The attribute is the nicer
          spelling and is what WiX documents; the table is what MSI reads, and
          every toolchain understands it rather than one. -->
-    <Property Id="MsiHiddenProperties" Value="TOKEN" />
+    <!-- PROXY too: a proxy URL can carry a service account's password. And
+         UNINSTALLCODE: it removes the agent from this machine. -->
+    <Property Id="MsiHiddenProperties" Value="TOKEN;PROXY;UNINSTALLCODE" />
 
     <!-- No launch conditions on SERVER and TOKEN.
          The agent already refuses an install without them, with a message
@@ -121,7 +159,10 @@
           <!-- The browser extension's native host. Shipped alongside because
                the browser spawns it, and an agent without it is blind to
                uploads and pastes, which is the channel most people actually
-               exfiltrate through. -->
+               exfiltrate through. Its manifest (com.dataspace.dlp.json) is
+               not a file in this package: `install` writes it with the
+               extension's ID and this folder's path, and `uninstall` removes
+               it (internal/agent/browserinstall). -->
           <Component Id="BrowserHostExe" Guid="*">
             <File Id="dssone_browser_host.exe" Source="dssone-browser-host.exe" KeyPath="yes" />
           </Component>
@@ -155,14 +196,31 @@
          way round for an untested assumption. -->
     <CustomAction Id="RunAgentInstall"
                   FileKey="dssone_agent.exe"
-                  ExeCommand="install -server &quot;[SERVER]&quot; -token &quot;[TOKEN]&quot;"
+                  ExeCommand="install -server &quot;[SERVER]&quot; -token &quot;[TOKEN]&quot; -proxy &quot;[PROXY]&quot; -extension-update-url &quot;[EXTENSION_UPDATE_URL]&quot;"
                   Execute="deferred"
                   Impersonate="no"
                   Return="check" />
 
+    <!-- Removal checks the uninstall code (tamper protection, see
+         docs/TAMPER_PROTECTION.md) and fails, rolling the removal back, when
+         protection is on and the code is missing or wrong: Return="check".
+         A machine whose service is already gone, or that was never
+         protected, still uninstalls: the agent needs no code there and
+         returns success.
+
+         An upgrade runs the separate action below with -upgrade, which
+         needs no code because it removes nothing: a protected service stays
+         registered and the new version's `install` adopts it. -->
     <CustomAction Id="RunAgentUninstall"
                   FileKey="dssone_agent.exe"
-                  ExeCommand="uninstall"
+                  ExeCommand="uninstall -code &quot;[UNINSTALLCODE]&quot;"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="check" />
+
+    <CustomAction Id="RunAgentUpgradeRemove"
+                  FileKey="dssone_agent.exe"
+                  ExeCommand="uninstall -upgrade"
                   Execute="deferred"
                   Impersonate="no"
                   Return="ignore" />
@@ -175,8 +233,9 @@
            removed; anchored After="UnpublishFeatures" because wixl placed a
            Before="RemoveFiles" action at 1402, outside InstallInitialize ..
            InstallFinalize where a deferred action is not allowed.
-           Return="ignore": a machine whose service was already gone
-           must still uninstall, or the package cannot be removed at all.
+           A machine whose service was already gone still uninstalls: the
+           agent returns success there, so Return="check" on the action
+           above only ever stops a protected removal without its code.
 
            Runs on every removal, including the one a major upgrade does.
            MajorUpgrade schedules RemoveExistingProducts before anything is
@@ -187,7 +246,8 @@
            `install` then refused an existing service and rolled the whole
            upgrade back. The service is gone for the seconds between the two;
            the enrolled identity is kept, so the device comes back as itself. -->
-      <Custom Action="RunAgentUninstall" After="UnpublishFeatures">REMOVE~="ALL"</Custom>
+      <Custom Action="RunAgentUninstall" After="UnpublishFeatures">REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="RunAgentUpgradeRemove" After="UnpublishFeatures">REMOVE~="ALL" AND UPGRADINGPRODUCTCODE</Custom>
     </InstallExecuteSequence>
   </Product>
 </Wix>

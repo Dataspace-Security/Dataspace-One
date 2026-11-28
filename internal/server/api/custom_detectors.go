@@ -167,11 +167,49 @@ func (s *Server) handleListCustomDetectors(w http.ResponseWriter, r *http.Reques
 		s.fail(w, r, err)
 		return
 	}
+	// What the devices say, not what the server checked: PUT already refuses
+	// a detector this engine cannot build, so the drops that matter are the
+	// ones an endpoint on another build reports in its heartbeat.
+	drops, err := s.db.CustomDetectorDrops(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	byID := make(map[string]store.CustomDetectorDrop, len(drops))
+	for _, d := range drops {
+		byID[d.DetectorID] = d
+	}
 	out := make([]map[string]any, 0, len(list))
 	for _, c := range list {
-		out = append(out, customDetectorJSON(c))
+		j := customDetectorJSON(c)
+		if d, ok := byID[c.DetectorID()]; ok {
+			j["rejected"] = map[string]any{
+				"devices": d.Devices, "reason": d.Reason, "reported_at": d.UpdatedAt,
+			}
+		}
+		out = append(out, j)
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"detectors": out})
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"detectors":        out,
+		"content_features": s.contentFeatures(),
+	})
+}
+
+// contentFeatures reports which content features this deployment ships to
+// devices, read off the very fields the handlers and the bundle builder gate
+// on. There is no single "no key encryption key" switch: without a KEK the
+// server builds no bundle service (so nothing is published, custom detectors
+// included) and no dataset or fingerprint service (their salts are sealed).
+// The console's "Content features inactive" line is this value, so the
+// warning and the behaviour cannot disagree.
+func (s *Server) contentFeatures() map[string]any {
+	shipping := s.bundles != nil
+	return map[string]any{
+		"key_encryption_key": s.sealer != nil,
+		"custom_detectors":   shipping,
+		"datasets":           shipping && s.datasets != nil,
+		"fingerprints":       shipping && s.fingerprints != nil,
+	}
 }
 
 // handleDeleteCustomDetector removes a detector, refusing while an enabled
@@ -227,8 +265,8 @@ func (s *Server) enabledPoliciesNamingDetector(ctx context.Context, tenantID uui
 		if err := json.Unmarshal(p.Document, &doc); err != nil {
 			return nil, fmt.Errorf("policy %s: %w", p.ID, err)
 		}
-		var detectors, datasets, fingerprints []string
-		collectReferences(doc.Match, &detectors, &datasets, &fingerprints)
+		var detectors, datasets, fingerprints, groups []string
+		collectReferences(doc.Match, &detectors, &datasets, &fingerprints, &groups)
 		if slices.Contains(detectors, id) {
 			names = append(names, fmt.Sprintf("%q", p.Name))
 		}

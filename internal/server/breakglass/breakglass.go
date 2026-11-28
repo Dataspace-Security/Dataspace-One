@@ -19,11 +19,22 @@
 //   - the grant row and its audit entry commit in one transaction;
 //   - expiry is a SQL comparison on every read (ActiveGrant). The sweeper only
 //     writes the audit row for the end and alerts; stopping it cannot leave a
-//     grant alive.
+//     grant alive;
+//   - the session is time-boxed: a grant lasts at most MaxDuration, and the
+//     owner may tighten it per workspace with breakglass_max_minutes
+//     (0131's tenant_identity_settings, 30..120, default 120). It only ever
+//     shortens a window, so the schema's two-hour ceiling still holds;
+//   - while the owner's two-person rule is on (0131's
+//     tenant_identity_settings.breakglass_two_person), the activation is
+//     queued as a change request (change_approvals' 'breakglass.activate'):
+//     a second, different, step-up-proven owner or administrator approves
+//     it before anything elevates anyone, and every owner and administrator
+//     is told at the request and again at the activation. A queued request
+//     is itself time-boxed by 0083's 24-hour expiry window.
 //
 // An activation is never silent: webhook, an in-app notification (and email,
-// through notify's preferences) for every owner, a Warn log line and a
-// deployment-wide counter with no tenant label.
+// through notify's preferences) for every owner and administrator, a Warn log
+// line and a deployment-wide counter with no tenant label.
 package breakglass
 
 import (
@@ -62,14 +73,30 @@ const (
 // Errors a caller maps to HTTP statuses.
 var (
 	ErrReasonTooShort = errors.New("breakglass: a reason of at least 15 characters is required")
-	ErrTooLong        = errors.New("breakglass: a grant lasts at most 120 minutes")
-	ErrBadDuration    = errors.New("breakglass: minutes must be positive")
-	ErrAuditor        = errors.New("breakglass: an auditor cannot hold elevated access")
-	ErrAlreadyActive  = errors.New("breakglass: you already hold a live grant; it cannot be extended")
-	ErrNotAllowed     = errors.New("breakglass: you may only end your own grant")
-	ErrNotFound       = store.ErrBreakGlassNotFound
-	ErrNotLive        = store.ErrBreakGlassNotLive
+	// ErrTooLong means a requested window is past the ceiling the caller
+	// passed. The default message names 120, the schema's two-hour ceiling;
+	// a caller that wraps it with the tenant's own limit says so.
+	ErrTooLong       = errors.New("breakglass: a grant lasts at most 120 minutes")
+	ErrBadDuration   = errors.New("breakglass: minutes must be positive")
+	ErrAuditor       = errors.New("breakglass: an auditor cannot hold elevated access")
+	ErrAlreadyActive = errors.New("breakglass: you already hold a live grant; it cannot be extended")
+	ErrNotAllowed    = errors.New("breakglass: you may only end your own grant")
+	ErrNotFound      = store.ErrBreakGlassNotFound
+	ErrNotLive       = store.ErrBreakGlassNotLive
 )
+
+// ValidateMinutes checks a requested window against a cap: 0 means "the
+// default" and is always OK; 1..cap is OK; more is the ErrTooLong sentinel
+// named with the cap; negative is bad.
+func ValidateMinutes(minutes, cap int) error {
+	switch {
+	case minutes < 0:
+		return ErrBadDuration
+	case minutes > cap:
+		return fmt.Errorf("%w: this workspace caps a grant at %d minutes", ErrTooLong, cap)
+	}
+	return nil
+}
 
 // Options configure a Service. Everything is optional.
 type Options struct {
@@ -108,8 +135,9 @@ func detail(m map[string]any) json.RawMessage {
 	return b
 }
 
-// Activate grants p elevated access for minutes (0 means DefaultDuration).
-// The caller has already checked breakglass.request.
+// Activate grants p elevated access for minutes (0 means DefaultDuration),
+// never more than the workspace's cap. The caller has already checked
+// breakglass.request.
 func (s *Service) Activate(ctx context.Context, p tenancy.Principal, reason string, minutes int, ip string) (store.BreakGlassGrant, error) {
 	if p.Role == "auditor" {
 		return store.BreakGlassGrant{}, ErrAuditor
@@ -118,14 +146,23 @@ func (s *Service) Activate(ctx context.Context, p tenancy.Principal, reason stri
 	if len(reason) < MinReasonLen {
 		return store.BreakGlassGrant{}, ErrReasonTooShort
 	}
+	settings, err := s.db.IdentitySettingsFor(ctx, p.TenantID)
+	if err != nil {
+		return store.BreakGlassGrant{}, err
+	}
+	limit := settings.BreakglassMaxMinutes
+	if limit == 0 {
+		limit = int(MaxDuration / time.Minute)
+	}
+	if err := ValidateMinutes(minutes, limit); err != nil {
+		return store.BreakGlassGrant{}, err
+	}
 	d := DefaultDuration
 	switch {
-	case minutes < 0:
-		return store.BreakGlassGrant{}, ErrBadDuration
-	case minutes > int(MaxDuration/time.Minute):
-		return store.BreakGlassGrant{}, ErrTooLong
 	case minutes > 0:
 		d = time.Duration(minutes) * time.Minute
+	case DefaultDuration > time.Duration(limit)*time.Minute:
+		d = time.Duration(limit) * time.Minute
 	}
 
 	now := s.now()
@@ -134,7 +171,7 @@ func (s *Service) Activate(ctx context.Context, p tenancy.Principal, reason stri
 		Reason: reason, RequestedAt: now, ExpiresAt: now.Add(d), ClientIP: ip,
 	}
 	uid := p.UserID
-	err := s.db.ActivateBreakGlass(ctx, g, store.AuditEntry{
+	err = s.db.ActivateBreakGlass(ctx, g, store.AuditEntry{
 		TenantID: p.TenantID, ActorID: &uid, ActorEmail: p.Email,
 		Action: "break_glass.activate", TargetType: "break_glass", TargetID: g.ID.String(),
 		Detail: detail(map[string]any{"reason": reason, "expires_at": g.ExpiresAt, "ip": ip}),
@@ -146,15 +183,53 @@ func (s *Service) Activate(ctx context.Context, p tenancy.Principal, reason stri
 		return store.BreakGlassGrant{}, err
 	}
 
+	s.Activated(ctx, p.TenantID, g)
+	return g, nil
+}
+
+// Now is the clock the service hands out; tests inject it through Options.Now
+// and the approval executor calls it so a grant's expiry follows the same
+// clock the reads of it do.
+func (s *Service) Now() time.Time {
+	return s.now()
+}
+
+// Activated is the outside-world alarm a live grant raises: the webhook, the
+// owner and admin notifications, the counter and the Warn line. The direct
+// path (Activate) and the approval's commit (api.registerBreakGlassExecutor)
+// both end here, so an elevation never goes unannounced whichever way it
+// took effect.
+func (s *Service) Activated(ctx context.Context, tenantID uuid.UUID, g store.BreakGlassGrant) {
 	s.reg.Counter(ActivationsMetric, "Break-glass elevations activated.", nil, 1)
 	s.log.Warn("break-glass elevation activated",
-		"tenant", p.TenantID, "grant", g.ID, "user", p.Email, "expires_at", g.ExpiresAt, "ip", ip)
-	s.alert(ctx, p.TenantID, webhooks.EventBreakglassActivated, notify.BreakglassActivated, g,
+		"tenant", tenantID, "grant", g.ID, "user", g.UserEmail, "expires_at", g.ExpiresAt, "ip", g.ClientIP)
+	s.alert(ctx, tenantID, webhooks.EventBreakglassActivated, notify.BreakglassActivated, g,
 		"Break-glass access started",
 		fmt.Sprintf("%s took elevated access until %s UTC. The reason is in the audit log.",
-			p.Email, g.ExpiresAt.UTC().Format("15:04")),
-		map[string]any{"grant_id": g.ID.String(), "user": p.Email, "expires_at": g.ExpiresAt})
-	return g, nil
+			g.UserEmail, g.ExpiresAt.UTC().Format("15:04")),
+		map[string]any{"grant_id": g.ID.String(), "user": g.UserEmail, "expires_at": g.ExpiresAt})
+}
+
+// RequestedAlert tells every owner and administrator that a break-glass
+// elevation is waiting for their decision: while the two-person rule is on,
+// nobody is elevated until the second person approves, and that second person
+// has to be told the first person is asking. Fire-and-forget like alert();
+// the pending request's audit row is the record, this is the nudge.
+func (s *Service) RequestedAlert(ctx context.Context, tenantID uuid.UUID, requestedBy, approvalID string) {
+	owners, err := s.db.PrivilegedUserIDs(ctx, tenantID)
+	if err != nil {
+		s.log.Warn("break-glass: could not list owners to tell of the request", "err", err)
+		return
+	}
+	for _, id := range owners {
+		id := id
+		s.notify.Emit(ctx, tenantID, notify.BreakglassRequested, notify.Payload{
+			Title: "Break-glass elevation requested",
+			Body: requestedBy + " requested elevated access; it takes effect only when a " +
+				"second, different, step-up-proven owner or admin approves the change request.",
+			Link: "/change-approvals", Recipient: &id,
+		})
+	}
 }
 
 // ActiveGrant implements api.ElevationChecker: the id of the user's live
@@ -264,7 +339,7 @@ func (s *Service) alert(ctx context.Context, tenantID uuid.UUID, event string, k
 	data["link"] = s.webhooks.Link("/break-glass")
 	s.webhooks.Emit(ctx, tenantID, event, data)
 
-	owners, err := s.db.OwnerUserIDs(ctx, tenantID)
+	owners, err := s.db.PrivilegedUserIDs(ctx, tenantID)
 	if err != nil {
 		s.log.Warn("break-glass: could not list owners to notify", "err", err)
 		return

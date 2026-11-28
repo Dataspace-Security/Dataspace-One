@@ -8,14 +8,22 @@ import {
   vendorSignatureTone,
 } from "../../lib/patch";
 import { useAsync } from "../../lib/useAsync";
+import { Button } from "@/components/ui/button";
 import {
   ConfirmReason,
   EmptyState,
   Loading,
   Notice,
-  PageHead,
 } from "../../components/ui";
-import { isPatchAdmin, ToneBadge, type PatchPageProps } from "./shared";
+import {
+  CARD,
+  CardHead,
+  PanelHead,
+  TABLE_CARD,
+  isPatchAdmin,
+  ToneBadge,
+  type PatchPageProps,
+} from "./shared";
 
 type Pending =
   | {
@@ -32,7 +40,7 @@ type Pending =
     };
 
 /**
- * Patches · Approve.
+ * Approvals, on the Patches page.
  *
  * The approval queue: quarantined packages and deployments waiting for the
  * two-person rule. Nothing installs that is not verified, approved and
@@ -40,7 +48,11 @@ type Pending =
  * need an owner or admin and a reason; the API enforces both again, and its
  * refusals (for example approving your own deployment) are shown verbatim.
  */
-export function PatchesApprove({ session, onUnauthenticated }: PatchPageProps) {
+export function ApprovalsPanel({
+  session,
+  onUnauthenticated,
+  onChanged,
+}: PatchPageProps & { onChanged?: () => void }) {
   const isAdmin = isPatchAdmin(session);
   const packages = useAsync(() => api.patchPackages(), [], {
     onUnauthenticated,
@@ -68,6 +80,7 @@ export function PatchesApprove({ session, onUnauthenticated }: PatchPageProps) {
       setPending(undefined);
       packages.reload();
       deployments.reload();
+      onChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -92,15 +105,19 @@ export function PatchesApprove({ session, onUnauthenticated }: PatchPageProps) {
   if (loadError && !packages.data) return <Notice>{loadError}</Notice>;
 
   return (
-    <>
-      <PageHead
-        title="Approve patches"
-        subtitle="Patches awaiting sign-off before they are allowed to deploy."
+    <section
+      aria-label="Approvals"
+      id="approvals"
+      className="flex min-w-0 flex-col gap-3"
+    >
+      <PanelHead
+        title="Approvals"
+        description="Packages and deployments waiting for sign-off, and the approved catalogue (revoke stops every install of a package)."
       />
       {error ? <Notice>{error}</Notice> : null}
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {!isAdmin ? (
-        <p className="tile-note">
+        <p className="m-0 text-[13px] text-foreground-secondary">
           Approving, rejecting and revoking requires an admin role.
         </p>
       ) : null}
@@ -119,8 +136,8 @@ export function PatchesApprove({ session, onUnauthenticated }: PatchPageProps) {
         />
       ) : null}
 
-      <div className="card">
-        <h2 className="card-title">Packages awaiting approval</h2>
+      <div className={CARD}>
+        <CardHead as="h2" title="Packages awaiting approval" />
         {quarantined.length === 0 ? (
           <EmptyState>
             Nothing awaiting approval. Packages from newly accepted bundles
@@ -141,8 +158,8 @@ export function PatchesApprove({ session, onUnauthenticated }: PatchPageProps) {
         )}
       </div>
 
-      <div className="card" style={{ marginTop: 16 }}>
-        <h2 className="card-title">Deployments awaiting approval</h2>
+      <div className={CARD}>
+        <CardHead as="h2" title="Deployments awaiting approval" />
         {waiting.length === 0 ? (
           <EmptyState>No deployment is waiting for approval.</EmptyState>
         ) : (
@@ -161,8 +178,8 @@ export function PatchesApprove({ session, onUnauthenticated }: PatchPageProps) {
         )}
       </div>
 
-      <div className="card" style={{ marginTop: 16 }}>
-        <h2 className="card-title">Approved packages</h2>
+      <div className={CARD}>
+        <CardHead as="h2" title="Approved packages" />
         {approved.length === 0 ? (
           <EmptyState>No approved packages.</EmptyState>
         ) : (
@@ -176,7 +193,7 @@ export function PatchesApprove({ session, onUnauthenticated }: PatchPageProps) {
           />
         )}
       </div>
-    </>
+    </section>
   );
 }
 
@@ -196,7 +213,7 @@ function PackageRows({
   ) => void;
 }) {
   return (
-    <div className="table-wrap">
+    <div className={TABLE_CARD}>
       <table className="table-cards">
         <thead>
           <tr>
@@ -211,8 +228,8 @@ function PackageRows({
           {rows.map((p) => (
             <tr key={p.id}>
               <td data-label="Package">
-                <strong>{p.title}</strong>
-                <div className="muted">
+                <span className="font-semibold">{p.title}</span>
+                <div className="text-xs text-muted-foreground">
                   {p.vendor} {p.version}
                   {p.kb ? ` · ${p.kb}` : ""}
                 </div>
@@ -229,25 +246,29 @@ function PackageRows({
               </td>
               <td
                 data-label="Since"
-                className="muted"
+                className="text-xs whitespace-nowrap text-muted-foreground"
                 title={absoluteTime(p.state_at || p.created_at)}
               >
                 {relativeTime(p.state_at || p.created_at)}
               </td>
               <td data-label="Actions">
-                {isAdmin
-                  ? actions.map(([action, text]) => (
-                      <button
+                {isAdmin ? (
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                    {actions.map(([action, text]) => (
+                      <Button
                         key={action}
-                        className="button button-small"
+                        type="button"
+                        size="sm"
+                        intent={action === "approve" ? "approve" : "danger"}
                         onClick={() =>
                           onAct(p, action, `${text} ${p.title} ${p.version}`)
                         }
                       >
                         {text}
-                      </button>
-                    ))
-                  : null}
+                      </Button>
+                    ))}
+                  </div>
+                ) : null}
               </td>
             </tr>
           ))}
@@ -271,7 +292,7 @@ function DeploymentRows({
   ) => void;
 }) {
   return (
-    <div className="table-wrap">
+    <div className={TABLE_CARD}>
       <table className="table-cards">
         <thead>
           <tr>
@@ -286,8 +307,8 @@ function DeploymentRows({
           {rows.map((d) => (
             <tr key={d.id}>
               <td data-label="Deployment">
-                <strong>{d.name}</strong>
-                <div className="muted">
+                <span className="font-semibold">{d.name}</span>
+                <div className="text-xs text-muted-foreground">
                   {d.operation}
                   {d.emergency ? " · emergency" : ""}
                 </div>
@@ -300,24 +321,28 @@ function DeploymentRows({
               <td data-label="Approvals">
                 {d.approvals.length} of {d.approvals_required}
               </td>
-              <td data-label="Created by" className="muted">
+              <td data-label="Created by" className="text-foreground-secondary">
                 {d.created_by}
               </td>
               <td data-label="Actions">
                 {isAdmin ? (
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button
-                      className="button button-small"
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      intent="approve"
                       onClick={() => onAct(d, "approve", `Approve ${d.name}`)}
                     >
                       Approve
-                    </button>
-                    <button
-                      className="button button-small"
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      intent="danger"
                       onClick={() => onAct(d, "reject", `Reject ${d.name}`)}
                     >
                       Reject
-                    </button>
+                    </Button>
                   </div>
                 ) : null}
               </td>

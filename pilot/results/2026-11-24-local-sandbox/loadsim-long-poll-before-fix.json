@@ -1,0 +1,72 @@
+{
+  "label": "loadsim: synthetic agents, not a pilot measurement",
+  "run_id": "lp2",
+  "server": "https://127.0.0.1:18443",
+  "agents_requested": 2,
+  "agents_enrolled": 2,
+  "enroll_429s": 0,
+  "duration_seconds": 400.005804719,
+  "events_per_agent_hour": 60,
+  "events_generated": 17,
+  "events_sent_including_retries": 17,
+  "events_accepted": 17,
+  "events_duplicate": 0,
+  "events_rejected": 0,
+  "events_accepted_per_second": 0.04249938325755629,
+  "endpoints": {
+    "commands": {
+      "requests": 26,
+      "codes": {
+        "200": 26
+      },
+      "transport_errors": 0,
+      "p50_ms": 30002.74,
+      "p95_ms": 30005.95,
+      "p99_ms": 30010.13,
+      "max_ms": 30010.13
+    },
+    "enroll": {
+      "requests": 2,
+      "codes": {
+        "201": 2
+      },
+      "transport_errors": 0,
+      "p50_ms": 19.45,
+      "p95_ms": 21.87,
+      "p99_ms": 21.87,
+      "max_ms": 21.87
+    },
+    "events": {
+      "requests": 13,
+      "codes": {
+        "200": 13
+      },
+      "transport_errors": 0,
+      "p50_ms": 8.91,
+      "p95_ms": 20,
+      "p99_ms": 20,
+      "max_ms": 20
+    },
+    "heartbeat": {
+      "requests": 15,
+      "codes": {
+        "200": 15
+      },
+      "transport_errors": 0,
+      "p50_ms": 10.41,
+      "p95_ms": 28.48,
+      "p99_ms": 28.48,
+      "max_ms": 28.48
+    },
+    "policy": {
+      "requests": 0,
+      "codes": null,
+      "transport_errors": 2,
+      "transport_error_example": "Get \"https://127.0.0.1:18443/api/agent/v1/policy?since=0\": local error: tls: bad record MAC",
+      "p50_ms": 0,
+      "p95_ms": 0,
+      "p99_ms": 0,
+      "max_ms": 0
+    }
+  }
+}

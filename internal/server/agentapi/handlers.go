@@ -190,6 +190,12 @@ type heartbeatResponse struct {
 	// incident caused the switch to be thrown.
 	EnforcementDisabled bool   `json:"enforcement_disabled"`
 	EnforcementReason   string `json:"enforcement_reason,omitempty"`
+	// AgentUpdate is the agent version this device's ring has been offered,
+	// when it is not the one the device runs; see agentupdate.go.
+	AgentUpdate *protocol.AgentUpdate `json:"agent_update,omitempty"`
+	// Settings is a new signed agent settings document, sent only when the
+	// one the agent reported holding is out of date (tamper.go).
+	Settings *protocol.SignedAgentSettings `json:"settings,omitempty"`
 }
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
@@ -215,12 +221,16 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			ExtensionOK:     hb.Health.ExtensionOK,
 			ContentVersion:  hb.Health.ContentVersion,
 			ContentRejected: hb.Health.ContentRejected,
-			ShimHealthy:     hb.Health.ShimHealthy,
-			SpoolBytes:      hb.Health.SpoolBytes,
-			UptimeSeconds:   hb.Health.UptimeSeconds,
-			RSSBytes:        hb.Health.RSSBytes,
-			CPUPercent:      hb.Health.CPUPercent,
-			SpoolDepth:      hb.Health.SpoolDepth,
+			// Per-detector drops. An old agent's beat has the field unset,
+			// and the store treats that as "leave what is stored" rather
+			// than as a clean report.
+			CustomRejected: hb.Health.CustomRejected,
+			ShimHealthy:    hb.Health.ShimHealthy,
+			SpoolBytes:     hb.Health.SpoolBytes,
+			UptimeSeconds:  hb.Health.UptimeSeconds,
+			RSSBytes:       hb.Health.RSSBytes,
+			CPUPercent:     hb.Health.CPUPercent,
+			SpoolDepth:     hb.Health.SpoolDepth,
 			// Clamped: this one is added to a stored total rather than
 			// overwriting it, so a negative would let an endpoint erase its own
 			// record of having lost data.
@@ -228,6 +238,8 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			InsecureTransport: hb.Health.InsecureTransport,
 			UserMode:          hb.Health.UserMode,
 			Mode:              hb.Mode,
+			BrowserInstall:    browserInstall(hb.Health.BrowserInstall),
+			OCR:               hb.Health.OCR,
 		}); err != nil {
 		s.log.Error("heartbeat failed", "err", err, "device_id", device.DeviceID)
 		writeError(w, http.StatusInternalServerError, "internal error")
@@ -260,6 +272,8 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.log.Warn("could not read the enforcement switch", "err", err)
 	}
+	response.AgentUpdate = s.agentUpdateFor(r.Context(), device, hb)
+	s.answerTamper(r.Context(), device, hb, &response)
 
 	writeJSON(w, http.StatusOK, response)
 }
@@ -279,4 +293,31 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// browserInstall carries what the agent found set up for the browser
+// extension into the store, nil when it reported nothing. Bounded, since it is
+// stored as sent: a browser list longer than any real machine has is cut.
+func browserInstall(b *protocol.BrowserInstall) *store.BrowserInstall {
+	if b == nil {
+		return nil
+	}
+	clip := func(xs []string) []string {
+		var out []string
+		for _, x := range xs {
+			if len(out) == 8 {
+				break
+			}
+			if len(x) <= 32 {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
+	managed := b.Managed
+	if managed != "yes" && managed != "no" {
+		managed = ""
+	}
+	return &store.BrowserInstall{Policy: clip(b.Policy), NativeHost: clip(b.NativeHost),
+		Managed: managed, UserScope: b.UserScope}
 }

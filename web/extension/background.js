@@ -24,6 +24,13 @@ const ASK_TIMEOUT_MS = 8000;
 // browser left open overnight never looks disabled.
 const HELLO_INTERVAL_MINUTES = 30;
 
+// How often a page load may ask the agent whether there is news about the
+// person's exception requests (exceptions.js). Every page load in every tab
+// would otherwise be a round trip to the agent for an answer that is almost
+// always "nothing".
+const NOTICE_INTERVAL_MS = 20 * 1000;
+let lastNoticeAsk = 0;
+
 let port = null;
 let nextId = 1;
 const pending = new Map();
@@ -178,6 +185,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // browser's own account of where it is running.
   const pageURL = (sender && sender.url) || "";
 
+  if (msg.kind === "notices") {
+    const now = Date.now();
+    if (now - lastNoticeAsk < NOTICE_INTERVAL_MS) {
+      sendResponse({ allow: true, reason: "notices", notices: [] });
+      return false;
+    }
+    lastNoticeAsk = now;
+  }
+
   ask(
     {
       kind: msg.kind || "upload",
@@ -189,6 +205,28 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       truncated: !!msg.truncated,
       justification: msg.justification || "",
       declined: !!msg.declined,
+      // What the page showed about the signed-in account: a domain, or that
+      // the site only hosts personal accounts. Never an address (account.js).
+      account_domain: msg.accountDomain || "",
+      account_consumer: !!msg.accountConsumer,
+      // An exception request: the token the agent offered, and the person's
+      // reason and time box (explain.js).
+      exception_token: msg.exceptionToken || "",
+      reason: msg.reason || "",
+      duration: msg.duration || "",
+      // A "Report as false positive": the token the agent offered, and the
+      // person's optional comment (report.js).
+      report_token: msg.reportToken || "",
+      comment: msg.comment || "",
+      // An offline exception code typed into the block panel (exceptions.js).
+      exception_code: msg.exceptionCode || "",
+      // The domains a webmail message is addressed to, never the addresses
+      // (mail.js). Capped here as well as in the agent.
+      recipient_domains: Array.isArray(msg.recipientDomains)
+        ? msg.recipientDomains
+            .filter((d) => typeof d === "string" && d.length <= 253)
+            .slice(0, 50)
+        : [],
       browser: browserName(),
       extension_version: chrome.runtime.getManifest().version,
     },

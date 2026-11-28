@@ -202,8 +202,11 @@ export function reasonText(reason: string): string {
   switch (reason) {
     case "terms":
       return "a terms-of-service review";
+    // Stored as legal_hold, but it is not the owner-set retention hold: a
+    // platform suspension writes no legal_holds row (tenancy/account.go
+    // says the same).
     case "legal_hold":
-      return "a legal hold";
+      return "a legal request";
     default:
       return "non-payment";
   }
@@ -218,8 +221,10 @@ function suspendNote(reason: string): string {
       );
     case "legal_hold":
       return (
-        "Data is frozen, not deleted. Deletion requests queue behind the " +
-        "hold. The hold reason is only shared with named owners."
+        "This workspace is suspended because of a legal request. Only " +
+        "owners can sign in, to read and export. A suspension does not " +
+        "pause retention: data past its window is still deleted on the " +
+        "normal schedule."
       );
     default:
       return "Lifts automatically within a minute of a successful charge. Nothing to re-enable.";

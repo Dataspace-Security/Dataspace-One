@@ -1,4 +1,6 @@
 import type {
+  ApprovalRequest,
+  ChangeApproval,
   EnrollmentToken,
   Incident,
   RolloutRow,
@@ -6,6 +8,9 @@ import type {
   Summary,
   SummaryRange,
 } from "./api";
+import { gapBreakdown, type CoverageList } from "./coverage";
+import { bucketStart as chartBucketStart } from "./activityChart";
+import { displayUser, userContext } from "./people";
 
 /* --- Time range ----------------------------------------------------------- */
 
@@ -115,24 +120,30 @@ const MONTHS = [
   "Dec",
 ];
 
-function bucketMs(range: SummaryRange): number {
-  return range === "24h" ? 3_600_000 : 86_400_000;
-}
-
-/** When bucket `index` of a `count`-long series started, counting back from now. */
-function bucketStart(
+/** When bucket `index` of a `count`-long series starts: the chart's own
+ *  helper (lib/activityChart.ts), whose last bucket is the current one. */
+function bucketAt(
   range: SummaryRange,
   count: number,
   index: number,
   now: Date,
 ): Date {
-  return new Date(now.getTime() - (count - index) * bucketMs(range));
+  return chartBucketStart(range, index, count, now);
 }
 
 function bucketLabel(range: SummaryRange, at: Date): string {
   if (range === "24h") return `${String(at.getHours()).padStart(2, "0")}:00`;
   if (range === "7d") return WEEKDAYS[at.getDay()] ?? "";
   return `${at.getDate()} ${MONTHS[at.getMonth()] ?? ""}`;
+}
+
+/** The peak's name: the hour over a day; over a week or a month the day
+ *  as the chart shows it ("Wed 25 Nov"), or "today" for the last bucket. */
+function peakWhen(range: SummaryRange, count: number, index: number, now: Date): string {
+  const at = bucketAt(range, count, index, now);
+  if (range === "24h") return bucketLabel(range, at);
+  if (index === count - 1) return "today";
+  return `${WEEKDAYS[at.getDay()] ?? ""} ${at.getDate()} ${MONTHS[at.getMonth()] ?? ""}`;
 }
 
 /**
@@ -147,7 +158,7 @@ export function seriesTicks(
 ): string[] {
   if (count <= 0) return [];
   return [0, 0.25, 0.5, 0.75].map((f) =>
-    bucketLabel(range, bucketStart(range, count, Math.floor(count * f), now)),
+    bucketLabel(range, bucketAt(range, count, Math.floor(count * f), now)),
   );
 }
 
@@ -166,7 +177,7 @@ export function peakLabel(
     }
   });
   if (best <= 0) return "no events";
-  const when = bucketLabel(range, bucketStart(range, series.length, at, now));
+  const when = peakWhen(range, series.length, at, now);
   return `peak ${when} · ${best.toLocaleString()} ${best === 1 ? "event" : "events"}`;
 }
 
@@ -238,6 +249,19 @@ export function needsYou(input: {
   tokens?: readonly EnrollmentToken[];
   rollout?: RolloutRow;
   siem?: readonly SIEMDestination[];
+  /** Employees' exception requests still waiting (the pending queue). */
+  exceptions?: readonly ApprovalRequest[];
+  /** Change approvals still pending; the caller's own are left out, since
+   *  nobody may approve their own change. */
+  changes?: readonly ChangeApproval[];
+  /** The signed-in person, to leave out their own change requests. */
+  selfId?: string;
+  /** Every rollout still moving, to find the ones held for a decision. */
+  rolling?: readonly RolloutRow[];
+  /** Devices that check in but run an older policy version than the latest. */
+  outdated?: number;
+  /** The fleet's coverage gaps (GET /devices/coverage). */
+  coverage?: CoverageList;
   now: Date;
 }): NeedRow[] {
   const rows: NeedRow[] = [];
@@ -258,7 +282,7 @@ export function needsYou(input: {
       .slice(0, 2)
       .map(
         (i) =>
-          `${i.user_ref || i.id.slice(0, 8)} (${lateFor(nowMs - new Date(i.sla_due_at!).getTime())})`,
+          `${i.user_ref ? displayUser(i.user_ref, userContext(i, 200)).text : i.id.slice(0, 8)} (${lateFor(nowMs - new Date(i.sla_due_at!).getTime())})`,
       );
     rows.push({
       key: "overdue",
@@ -293,6 +317,59 @@ export function needsYou(input: {
     });
   }
 
+  const exceptions = (input.exceptions ?? []).filter(
+    (a) => a.status === "pending",
+  );
+  if (exceptions.length > 0) {
+    rows.push({
+      key: "exceptions",
+      tone: "serious",
+      label: "Waiting",
+      title: `${plural(exceptions.length, "exception request", "exception requests")} from employees`,
+      sub: exceptions
+        .slice(0, 2)
+        .map((a) =>
+          a.actor_user
+            ? displayUser(a.actor_user, userContext(a, 200)).text
+            : a.channel,
+        )
+        .join(", "),
+      href: "/approvals",
+      action: "Decide",
+    });
+  }
+
+  const changes = (input.changes ?? []).filter(
+    (c) => c.status === "pending" && c.requested_by !== input.selfId,
+  );
+  if (changes.length > 0) {
+    rows.push({
+      key: "changes",
+      tone: "warning",
+      label: "Second pair of eyes",
+      title: `${plural(changes.length, "change waits", "changes wait")} for approval`,
+      sub: changes
+        .slice(0, 2)
+        .map((c) => c.requested_by_email || c.action)
+        .join(", "),
+      href: "/change-approvals",
+      action: "Review",
+    });
+  }
+
+  for (const r of input.rolling ?? []) {
+    if (!r.held_at || r.status === "halted") continue;
+    rows.push({
+      key: `held:${r.id}`,
+      tone: "warning",
+      label: "Held",
+      title: `Rollout v${r.bundle_version} held at the ${r.ring_name} ring`,
+      sub: r.held_reason || "the impact gate wants a person to look",
+      href: "/rollout",
+      action: "Decide",
+    });
+  }
+
   if (input.rollout && input.rollout.status === "halted") {
     rows.push({
       key: "rollout",
@@ -302,6 +379,28 @@ export function needsYou(input: {
       sub: input.rollout.halt_reason || "halted, waiting on a decision",
       href: "/rollout",
       action: "Decide",
+    });
+  }
+
+  // Devices that report in but are not covered the way the console suggests.
+  // Critical when any of them is worse off than shown -- set to enforce and
+  // cannot block, redirectable, or refusing content.
+  const cov = input.coverage;
+  if (cov && cov.with_gaps > 0) {
+    const critical = cov.devices.some((d) =>
+      d.gaps.some((g) => g.severity === "critical"),
+    );
+    rows.push({
+      key: "coverage",
+      tone: critical ? "critical" : "warning",
+      label: "Coverage gaps",
+      title:
+        cov.with_gaps === 1
+          ? "1 device has a coverage gap"
+          : `${cov.with_gaps} devices have coverage gaps`,
+      sub: gapBreakdown(cov),
+      href: "/devices?coverage=gaps",
+      action: "Fix",
     });
   }
 
@@ -318,6 +417,18 @@ export function needsYou(input: {
     });
   }
 
+  if ((input.outdated ?? 0) > 0) {
+    rows.push({
+      key: "outdated",
+      tone: "info",
+      label: "Out of date",
+      title: `${plural(input.outdated!, "device runs", "devices run")} an older policy version`,
+      sub: "they pick up the latest on their next check-in, unless a rollout is holding them",
+      href: "/devices",
+      action: "Inspect",
+    });
+  }
+
   const pending = (input.tokens ?? []).filter(
     (t) => t.usable && t.uses < t.max_uses,
   );
@@ -328,11 +439,11 @@ export function needsYou(input: {
       tone: "info",
       label: "Pending",
       title: `${plural(pending.length, "enrollment token", "enrollment tokens")} waiting to be used`,
-      sub: `${plural(seats, "seat", "seats")} still open · ${pending
+      sub: `${plural(seats, "enrolment", "enrolments")} left on them · ${pending
         .slice(0, 2)
         .map((t) => t.label)
         .join(", ")}`,
-      href: "/enrollment",
+      href: "/devices/add",
       action: "Review",
     });
   }

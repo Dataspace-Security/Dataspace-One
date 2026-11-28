@@ -66,3 +66,45 @@ var ErrPromptUnsupported = errors.New("patch prompt: not supported on this OS")
 
 // promptTimeout is how long the dialog waits for an answer.
 const promptTimeout = 60 * time.Minute
+
+// NoticeReason says why a notice was or was not shown on the device. Empty means
+// it was shown: WTSSendMessageW accepted it for the active console session.
+type NoticeReason string
+
+const (
+	NoticeShown      NoticeReason = ""
+	NoticeNoSession  NoticeReason = "no_session"  // no one is signed in at the console
+	NoticeLocked     NoticeReason = "locked"      // the screen is locked
+	NoticeFailed     NoticeReason = "failed"      // the OS refused the message
+	NoticeTimedOut   NoticeReason = "timeout"     // no answer from the OS within NoticeTimeout
+	NoticeNoNotifier NoticeReason = "no_notifier" // this OS has no desktop notifier yet
+)
+
+// NoticeTimeout bounds how long ShowNotice waits for the OS to take the notice.
+const NoticeTimeout = 10 * time.Second
+
+// ShowNotice puts an informational notice on the active console session and
+// returns once the OS has accepted it (not once anyone has read or dismissed
+// it), or why it did not. It never waits on the person.
+func ShowNotice(ctx context.Context, title, message string) NoticeReason {
+	return showNoticeWith(ctx, title, message, showNoticePlatform)
+}
+
+func showNoticeWith(ctx context.Context, title, message string, show func(title, message string) NoticeReason) NoticeReason {
+	ctx, cancel := context.WithTimeout(ctx, NoticeTimeout)
+	defer cancel()
+	return ShowNoticeWith(ctx, func(string, string) NoticeReason { return show(title, message) })
+}
+
+// ShowNoticeWith runs show and returns NoticeTimedOut if ctx ends first. Only
+// for tests and ShowNotice.
+func ShowNoticeWith(ctx context.Context, show func(title, message string) NoticeReason) NoticeReason {
+	done := make(chan NoticeReason, 1)
+	go func() { done <- show("", "") }()
+	select {
+	case r := <-done:
+		return r
+	case <-ctx.Done():
+		return NoticeTimedOut
+	}
+}

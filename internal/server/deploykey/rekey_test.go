@@ -63,7 +63,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	_ = mc.Close(ctx)
 
-	db, err := store.Open(ctx, store.Config{AppURL: sc.AppURL, SystemURL: sc.SystemURL})
+	db, err := store.Open(ctx, store.Config{AppURL: sc.AppURL, SystemURL: sc.SystemURL, MaxConns: storetest.TestPoolCap()})
 	if err != nil {
 		t.Fatal(err)
 	}

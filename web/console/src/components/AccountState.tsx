@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Clock, ShieldAlert, X } from "lucide-react";
+import { Card } from "@/components/ui/card";
 import {
   ApiError,
   api,
@@ -16,6 +17,7 @@ import {
   isGated,
   type BannerCopy,
 } from "../lib/accountState";
+import { buttonVariants } from "@/components/ui/button";
 
 /**
  * Account states: when the account, not the fleet, is the problem.
@@ -196,7 +198,9 @@ function Action({
   label: string;
   primary?: boolean;
 }) {
-  const className = primary ? "button button-primary" : "button button-small";
+  const className = primary
+    ? buttonVariants({ variant: "default" })
+    : buttonVariants({ variant: "outline", size: "sm" });
   if (to.startsWith("http") || to.startsWith("mailto:")) {
     return (
       <a className={className} href={to} target="_blank" rel="noreferrer">
@@ -233,8 +237,7 @@ export function AccountGate({
   if (!copy) return null;
 
   return (
-    <div
-      className="card account-gate"
+    <Card className="card account-gate"
       data-tone={copy.tone}
       role="region"
       aria-label={copy.title}
@@ -269,6 +272,6 @@ export function AccountGate({
         </button>
       </div>
       {copy.note ? <p className="account-gate-note">{copy.note}</p> : null}
-    </div>
+    </Card>
   );
 }

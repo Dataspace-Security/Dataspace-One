@@ -25,6 +25,10 @@ type IncomingEvent struct {
 
 	ActorUser    string
 	ActorProcess string
+	// UnverifiedMailbox is a sending mailbox the reporter claimed and could
+	// not verify (the Outlook add-in's; protocol.Actor.UnverifiedMailbox).
+	// Never ActorUser, so never an incident's user. See 0129.
+	UnverifiedMailbox string
 
 	ObjectPath   string
 	ObjectSize   int64
@@ -119,6 +123,9 @@ type IngestResult struct {
 	// of a burst; a caller wanting "opened or reopened" ors the two rather
 	// than reading a third flag that could disagree with them.
 	NewIncident bool
+	// TrustedActivityID is the trusted-activity entry that kept this event
+	// out of the queue: stored, and no incident opened. Nil otherwise.
+	TrustedActivityID *uuid.UUID
 }
 
 // IngestEvent stores one event and correlates it into an incident.
@@ -164,12 +171,13 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 				matches, verdict, policy_id, policy_version, enforced, agent_version, evidence,
 				datasets, justification, justification_declined,
 				destination_vid, destination_pid, approved, user_applied, fingerprints,
-				redacted, sanitized, bundle_version)
+				redacted, sanitized, bundle_version, unverified_mailbox)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
 			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
 			        $33, $34,
 			        coalesce(nullif($35::bigint, 0),
-			                 (select nullif(bundle_version, 0) from devices where id = $4)))
+			                 (select nullif(bundle_version, 0) from devices where id = $4)),
+			        $36)
 			on conflict (tenant_id, event_id, occurred_at) do nothing
 			returning id, coalesce(bundle_version, 0)`,
 			eventUUID, tenantID, ev.EventID, ev.DeviceID, ev.OccurredAt, ev.Channel, ev.Operation,
@@ -181,6 +189,7 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			datasets, nullable(ev.Justification), ev.Declined,
 			nullable(ev.DestinationVID), nullable(ev.DestinationPID), ev.Approved, ev.UserApplied,
 			fingerprints, ev.Redacted, ev.Sanitized, ev.BundleVersion,
+			nullable(ev.UnverifiedMailbox),
 		).Scan(&res.EventUUID, &ev.BundleVersion)
 
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -194,6 +203,17 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 		res.Accepted = true
 
 		if !ev.CreateIncident {
+			return nil
+		}
+
+		// Trusted activity: the event is stored above, in full, and opens
+		// no incident. See 0103_triage_inbox.sql.
+		trusted, err := keptByTrustedActivity(ctx, tx, ev)
+		if err != nil {
+			return err
+		}
+		if trusted != nil {
+			res.TrustedActivityID = trusted
 			return nil
 		}
 
@@ -285,6 +305,8 @@ func correlateIncident(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev In
 			    event_count  = incidents.event_count + 1,
 			    status       = case when incidents.status = 'resolved' then 'new' else incidents.status end,
 			    resolution   = case when incidents.status = 'resolved' then null else incidents.resolution end,
+			    fp_detector  = case when incidents.status = 'resolved' then null else incidents.fp_detector end,
+			    fp_cause     = case when incidents.status = 'resolved' then null else incidents.fp_cause end,
 			    sla_due_at   = case when incidents.status = 'resolved' then excluded.sla_due_at else incidents.sla_due_at end,
 			    escalated_at = case when incidents.status = 'resolved' then null else incidents.escalated_at end,
 			    risk_threshold_breached_at = case when incidents.status = 'resolved' then null else incidents.risk_threshold_breached_at end,
@@ -323,8 +345,11 @@ type Event struct {
 	Channel    string     `json:"channel"`
 	Operation  string     `json:"operation"`
 	ActorUser  string     `json:"actor_user,omitempty"`
-	ObjectPath string     `json:"object_path,omitempty"`
-	Label      string     `json:"label,omitempty"`
+	// UnverifiedMailbox is the sending mailbox the Outlook add-in claimed,
+	// which nothing verified. Shown as such, never as the event's user.
+	UnverifiedMailbox string `json:"unverified_mailbox,omitempty"`
+	ObjectPath        string `json:"object_path,omitempty"`
+	Label             string `json:"label,omitempty"`
 	// UserApplied is true when Label came from an operator's own sidecar
 	// label rather than from Matches or Datasets -- see IncomingEvent's own
 	// comment on the field it is stored from.
@@ -377,6 +402,15 @@ type Event struct {
 	// an earlier attempt -- a different fact from Justification, decided by
 	// someone other than the person who triggered the operation.
 	Approved bool `json:"approved,omitempty"`
+
+	// PolicyID is the policy that decided the event, as the endpoint
+	// reported it; nil when none matched. DeviceGroupID is the group the
+	// event's device is in now (not when the event happened), nil when it is
+	// in none or the device row is gone. Both are filled by ListEvents only,
+	// for the console's "Allow this USB device", which starts the rule in the
+	// deciding rule's stage and scoped to the device's group.
+	PolicyID      *uuid.UUID `json:"policy_id,omitempty"`
+	DeviceGroupID *uuid.UUID `json:"device_group_id,omitempty"`
 }
 
 // EventFilter narrows the event list.
@@ -401,6 +435,18 @@ type EventFilter struct {
 	// substring quietly answers a different question on a fleet with
 	// "a.sharma" and "b.a.sharma".
 	Actor string
+	// UnverifiedMailbox matches an event's unverified mailbox exactly. Kept
+	// apart from Actor on purpose: a claim nobody verified does not answer
+	// "what did this person do". The DSAR export uses it to find what was
+	// recorded under a person's address.
+	UnverifiedMailbox string
+	// SelfActor answers "everything recorded about me" for the person's own
+	// activity page: events that name them as actor_user, plus events whose
+	// unverified mailbox claims their address. The two sides stay labelled --
+	// the claimed side still shows as an unverified mailbox, not as the user --
+	// this only finds the rows. Never combined with Actor: one is a claim
+	// about someone, the other is a self-scope pinned to the caller.
+	SelfActor string
 	// PathContains is the free-text search, matched case-insensitively against
 	// the object path. See the note on the query about what it costs.
 	PathContains string
@@ -471,7 +517,9 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 			       risk_factors, coalesce(justification, ''), justification_declined,
 			       coalesce(destination_kind, ''), coalesce(destination_detail, ''),
 			       coalesce(destination_vid, ''), coalesce(destination_pid, ''), approved,
-			       user_applied, fingerprints, redacted, sanitized
+			       user_applied, fingerprints, redacted, sanitized, policy_id,
+			       (select d.device_group_id from devices d where d.id = events.device_id),
+			       coalesce(unverified_mailbox, '')
 			from events
 			where ($1::uuid is null or device_id = $1)
 			  and ($2::uuid is null or incident_id = $2)
@@ -486,12 +534,15 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 			  and ($11::text = '' or destination_kind = $11)
 			  and ($12::text = '' or destination_vid = $12)
 			  and ($13::text = '' or destination_detail = $13)
+			  and ($15::text = '' or unverified_mailbox = $15)
+			  and ($16::text = ''
+				or coalesce(actor_user, '') = $16 or coalesce(unverified_mailbox, '') = $16)
 			order by occurred_at desc
 			limit $14`,
 			f.DeviceID, f.IncidentID, f.Since, f.Until,
 			f.Channel, f.Verdict, f.Actor, f.PathContains, f.MinRisk, f.Before,
 			f.DestinationKind, f.DestinationVID, f.DestinationDetail,
-			limit)
+			limit, f.UnverifiedMailbox, f.SelfActor)
 		if err != nil {
 			return err
 		}
@@ -505,7 +556,8 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 				&e.RiskScore, &e.RiskFactors, &e.Justification, &e.Declined,
 				&e.DestinationKind, &e.DestinationDetail,
 				&e.DestinationVID, &e.DestinationPID, &e.Approved, &e.UserApplied,
-				&e.Fingerprints, &e.Redacted, &e.Sanitized); err != nil {
+				&e.Fingerprints, &e.Redacted, &e.Sanitized, &e.PolicyID,
+				&e.DeviceGroupID, &e.UnverifiedMailbox); err != nil {
 				return err
 			}
 			out = append(out, e)
@@ -556,6 +608,23 @@ type Incident struct {
 	// MarkRiskThresholdBreached observes this incident's risk score at or
 	// above its tenant's own configured risk_ticket_threshold.
 	RiskThresholdBreachedAt *time.Time `json:"risk_threshold_breached_at,omitempty"`
+
+	// PolicyName is the policy's current name, for the preview; empty when
+	// the policy is gone or the incident has none.
+	PolicyName string `json:"policy_name,omitempty"`
+	// Tags are the analyst's free-form labels, sorted. Never null.
+	Tags []string `json:"tags"`
+	// FPDetector and FPCause say what misfired, on a false positive only.
+	FPDetector string `json:"fp_detector,omitempty"`
+	FPCause    string `json:"fp_cause,omitempty"`
+	// ManagerEscalatedAt is when the subject's manager was last emailed
+	// about this incident.
+	ManagerEscalatedAt *time.Time `json:"manager_escalated_at,omitempty"`
+	// AttributedUnverifiedMailbox marks an incident opened, before 0129,
+	// from an Outlook add-in event that recorded the mailbox the add-in
+	// claimed as its user. Nothing verified that address, so UserRef here is
+	// a claim, not who did it. Set by 0132's backfill; the incident is not re-pointed.
+	AttributedUnverifiedMailbox bool `json:"attributed_unverified_mailbox,omitempty"`
 }
 
 // slaDuration is how long an incident of this severity has before it counts
@@ -589,11 +658,17 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 			       i.first_seen, i.last_seen, i.event_count,
 			       i.assigned_to, coalesce(a.email, ''),
 			       i.resolved_by, coalesce(rb.email, ''), i.resolved_at,
-			       i.sla_due_at, i.escalated_at, i.risk_threshold_breached_at
+			       i.sla_due_at, i.escalated_at, i.risk_threshold_breached_at,
+			       coalesce(pol.name, ''),
+			       array(select t.tag from incident_tags t
+			             where t.tenant_id = i.tenant_id and t.incident_id = i.id order by t.tag),
+			       coalesce(i.fp_detector, ''), coalesce(i.fp_cause, ''), i.manager_escalated_at,
+			       i.attributed_unverified_mailbox
 			from incidents i
 			left join users a on a.id = i.assigned_to
 			left join users rb on rb.id = i.resolved_by
 			left join devices d on d.id = i.device_id
+			left join policies pol on pol.id = i.policy_id
 			where ($1 = '' or i.status = $1)
 			order by i.risk_score desc, i.last_seen desc
 			limit $2`, status, limit)
@@ -609,7 +684,9 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 				&i.FirstSeen, &i.LastSeen, &i.EventCount,
 				&i.AssignedTo, &i.AssignedEmail,
 				&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
-				&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt); err != nil {
+				&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt,
+				&i.PolicyName, &i.Tags, &i.FPDetector, &i.FPCause, &i.ManagerEscalatedAt,
+				&i.AttributedUnverifiedMailbox); err != nil {
 				return err
 			}
 			out = append(out, i)
@@ -632,18 +709,26 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 			       i.first_seen, i.last_seen, i.event_count,
 			       i.assigned_to, coalesce(a.email, ''),
 			       i.resolved_by, coalesce(rb.email, ''), i.resolved_at,
-			       i.sla_due_at, i.escalated_at, i.risk_threshold_breached_at
+			       i.sla_due_at, i.escalated_at, i.risk_threshold_breached_at,
+			       coalesce(pol.name, ''),
+			       array(select t.tag from incident_tags t
+			             where t.tenant_id = i.tenant_id and t.incident_id = i.id order by t.tag),
+			       coalesce(i.fp_detector, ''), coalesce(i.fp_cause, ''), i.manager_escalated_at,
+			       i.attributed_unverified_mailbox
 			from incidents i
 			left join users a on a.id = i.assigned_to
 			left join users rb on rb.id = i.resolved_by
 			left join devices d on d.id = i.device_id
+			left join policies pol on pol.id = i.policy_id
 			where i.id = $1`, incidentID,
 		).Scan(&i.ID, &i.Status, &i.Resolution, &i.Severity, &i.RiskScore,
 			&i.Channel, &i.DeviceID, &i.Hostname, &i.UserRef, &i.PolicyID, &i.PolicyVersion,
 			&i.FirstSeen, &i.LastSeen, &i.EventCount,
 			&i.AssignedTo, &i.AssignedEmail,
 			&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
-			&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt)
+			&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt,
+			&i.PolicyName, &i.Tags, &i.FPDetector, &i.FPCause, &i.ManagerEscalatedAt,
+			&i.AttributedUnverifiedMailbox)
 	})
 	if err != nil {
 		return Incident{}, err
@@ -657,12 +742,31 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 // button meant "who is investigating this" and "who closed it" were the same
 // column, and the first fact was lost the moment the second was written.
 func (db *DB) ResolveIncident(ctx context.Context, tenantID, incidentID uuid.UUID, resolution string, by uuid.UUID) error {
+	return db.ResolveIncidentAs(ctx, tenantID, incidentID, Resolution{Resolution: resolution}, by)
+}
+
+// Resolution is an analyst's verdict and, on a false positive, what misfired.
+type Resolution struct {
+	Resolution string
+	// FPDetector and FPCause are kept only on a false positive; any other
+	// resolution stores them as null whatever the caller passed.
+	FPDetector string
+	FPCause    string
+}
+
+// ResolveIncidentAs is ResolveIncident with the false-positive detail.
+func (db *DB) ResolveIncidentAs(ctx context.Context, tenantID, incidentID uuid.UUID, res Resolution, by uuid.UUID) error {
+	detector, cause := res.FPDetector, res.FPCause
+	if res.Resolution != "false_positive" {
+		detector, cause = "", ""
+	}
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			update incidents
 			set status = 'resolved', resolution = $2,
+			    fp_detector = $4, fp_cause = $5,
 			    resolved_by = $3, resolved_at = now(), updated_at = now()
-			where id = $1`, incidentID, resolution, by)
+			where id = $1`, incidentID, res.Resolution, by, nullable(detector), nullable(cause))
 		if err != nil {
 			return err
 		}

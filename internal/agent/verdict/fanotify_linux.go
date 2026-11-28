@@ -30,12 +30,12 @@ import (
 	"log/slog"
 	"os"
 	"os/user"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/collectors"
 	"golang.org/x/sys/unix"
 )
 
@@ -235,7 +235,13 @@ func (l *localEnforcer) scan() (int, error) {
 		firstErr error
 	)
 	for _, m := range all {
-		channel, kind, ok := classifyMount(m, isRemovableBlock)
+		var dev collectors.BlockDevice
+		if strings.HasPrefix(m.Source, "/dev/") {
+			// Read once per scan, not per open: the device under a mount
+			// does not change while it is mounted.
+			dev = collectors.ProbeBlockDevice("/sys", m.Source)
+		}
+		channel, kind, ok := classifyMount(m, func(string) bool { return dev.Removable })
 		if !ok {
 			continue
 		}
@@ -248,7 +254,11 @@ func (l *localEnforcer) scan() (int, error) {
 			l.log.Warn("could not mark a mount for enforcement", "mount", m.Point, "err", err)
 			continue
 		}
-		marked = append(marked, markedMount{mountPoint: m, Channel: channel, DestKind: kind})
+		mm := markedMount{mountPoint: m, Channel: channel, DestKind: kind}
+		if kind == "removable" {
+			mm.Serial, mm.VID, mm.PID, mm.Encrypted = dev.USB.Serial, dev.USB.VID, dev.USB.PID, dev.Encrypted
+		}
+		marked = append(marked, mm)
 	}
 
 	l.mu.Lock()
@@ -295,14 +305,8 @@ func (l *localEnforcer) resolve(pid, evFD int32) (Request, bool) {
 		return Request{}, false
 	}
 
-	req := Request{
-		PID:       uint32(pid),
-		Channel:   m.Channel,
-		Operation: opForMount(m.Channel, m.mountPoint, st.Size == 0, l.writable),
-		Path:      path,
-		Size:      st.Size,
-		DestKind:  m.DestKind,
-	}
+	req := mountRequest(m, path, st.Size, l.writable)
+	req.PID = uint32(pid)
 	if exe, err := os.Readlink("/proc/" + strconv.Itoa(int(pid)) + "/exe"); err == nil {
 		req.Process = exe
 	}
@@ -344,23 +348,4 @@ func (l *localEnforcer) userName(uid string) string {
 	l.users[uid] = name
 	l.mu.Unlock()
 	return name
-}
-
-// isRemovableBlock reports whether a /dev/ block device is removable or sits on
-// the USB bus, using sysfs. Best effort: any error is "not removable".
-func isRemovableBlock(dev string) bool {
-	name := filepath.Base(dev)
-	resolved, err := filepath.EvalSymlinks("/sys/class/block/" + name)
-	if err != nil {
-		return false
-	}
-	// A partition's removable flag lives on its parent disk.
-	for _, dir := range []string{resolved, filepath.Dir(resolved)} {
-		if b, err := os.ReadFile(filepath.Join(dir, "removable")); err == nil {
-			if strings.TrimSpace(string(b)) == "1" {
-				return true
-			}
-		}
-	}
-	return strings.Contains(resolved, "/usb")
 }

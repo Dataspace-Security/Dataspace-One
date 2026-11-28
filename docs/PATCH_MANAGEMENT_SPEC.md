@@ -111,6 +111,18 @@ Ivanti) do it.
 | Paid features | `staged_rollout`, `auto_approve`, `compliance_reporting` are only billing labels; only `multi_os` is enforced on the agent. |
 | Real-machine proof | None for Windows install. A real agent has enrolled and received patch keys. |
 
+### 5.1 Built in roadmap phase 7 ("patching live", migration 0112)
+
+| Area | Now |
+| --- | --- |
+| Compliance | One computation (`internal/server/patch/compliance.go`) behind `GET /patch/compliance`, the Patches page header, the needed report and the Home card: compliant = inventory under 3 days old and no missing approved patch; no inventory, stale inventory or no patch state at all = unknown, counted against. An active compensating control stands in for a patch; an overdue one does not. |
+| Console | One Patches page (`/patches/needed`): compliance header, one list filtered by status, severity, classification and device group, row actions approve / deploy / defer / expedite / CVEs; deployments, approvals, compensating controls, automation and the catalogue below. `/patches/catalog`, `/approve`, `/deploy` redirect into filters. The device drawer shows patch state and the pending restart. |
+| KEV | The CISA KEV JSON is imported per tenant (`POST /patch/kev`, or an API key with `patch:intake`); packages carry CVEs (operator-set, or named in the title); KEV fixes rank first and can be expedited (every fleet ring now, behind change approval `patch.expedite` when the tenant chooses). Automatic KB to CVE mapping (MSRC) is not built: an operator records the CVEs. |
+| Rules | Auto-approve rules: classification, severity, KEV-only, delay, outermost fleet ring, speed. A rule is one approver. Run by the automation loop with the promoter and the two sweeps (now called). |
+| Rings | Ring mode `fleet` uses `devices.rollout_ring` (pilot .. general) as group tokens `ring:<name>`; promotion gated by soak and success rate, the tenant promotion window and freeze, and rollout's speeds; auto-pause on failures; pull-back cancels not-started installs in outer rings. |
+| Reboots | Tenant reboot policy (never / window / deferrable N times or N hours, then forced with a countdown) on the sync response; agent decision in `internal/agent/patch/reboot.go`; Windows asks through the existing WTS message box; macOS and Linux have no prompt and restart at the limit. |
+| Not done | Edition gates (`auto_approve`, `staged_rollout`) are still not enforced (the plan check is DLP-plan based). Deployment windows are still UTC. Notifications reuse `rollout.halted`. The compliance packs have no patch control, so the register shows only on the Patches page. Turning the patch plane on in production is unchanged (section 13, phase 1). |
+
 ## 6. OS updates through the native updater
 
 The agent asks the operating system, reports what is missing as inventory, and

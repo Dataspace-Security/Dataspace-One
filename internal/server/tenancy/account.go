@@ -282,7 +282,10 @@ func suspendReasonText(reason string) string {
 	case "terms":
 		return "a terms-of-service review"
 	case "legal_hold":
-		return "a legal hold"
+		// The stored reason keeps its name, but a platform suspension writes
+		// no legal_holds row and stops no deletion: it is a legal request,
+		// not the owner-set retention hold.
+		return "a legal request"
 	default:
 		return "non-payment"
 	}

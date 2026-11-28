@@ -6,9 +6,15 @@ procedure behind the control called "restoration testing" (ISO 27001 A.8.13 and 
 and it produces the evidence for it: the `dssone-server -verify` output.
 
 `scripts/restore-drill.sh` automates the database half of this on a scratch PostgreSQL and
-runs in CI as the `restore-drill` job. The script proves the mechanics against a fresh
-schema. It is not a substitute for running these steps against a real backup. Neither the
-script nor the CI job has been executed by their author; read both before trusting them.
+runs in CI as the `restore-drill` job. It dumps a source (a fresh schema, a seeded one, or an
+existing database you name), restores it, runs `-verify` on both, compares every table's
+row count and the audit chain, and then proves the chain check fails on an edited row. It
+was run locally against Postgres 16 in all three source modes on 2026-11-24 (results in
+[dr-drill.md](dr-drill.md#drill-log)); the CI job itself has not been observed running. It is
+not a substitute for running these steps against a real backup.
+
+Related procedures: [backup-restore.md](backup-restore.md) (taking and restoring backups for
+each deployment shape) and [dr-drill.md](dr-drill.md) (the drill schedule and its log).
 
 Related: [disaster-recovery.md](disaster-recovery.md) (what to do in an incident),
 [deploy/production/POSTGRES_HA.md](../../deploy/production/POSTGRES_HA.md) (backups, PITR,
@@ -162,7 +168,11 @@ go build -o dssone-server ./cmd/dssone-server
 PGHOST=... PGUSER=... PGPASSWORD=... bash scripts/restore-drill.sh
 ```
 
-`scripts/restore-drill.sh` creates two scratch databases, migrates the first, verifies it,
-dumps and restores into the second, verifies that too, and drops both. CI runs it as the
+`scripts/restore-drill.sh` creates the scratch databases it needs, fills the source
+(`DRILL_SOURCE=fresh` migrates an empty schema, `seed` runs `e2e/cmd/seed`, any other value
+is an existing database it only reads), verifies it, dumps and restores into a fresh
+database, verifies that too, compares row counts and the audit chain, runs the tamper
+negative control, and drops what it created. Its header lists every variable; the
+[DR drill](dr-drill.md#the-scripted-drill) page shows the common invocations. CI runs it as the
 `restore-drill` job in `.github/workflows/ci.yml`, and `deploy/runbook_test.go` checks that
 this document, the script, the CI job and the server's check names stay consistent.

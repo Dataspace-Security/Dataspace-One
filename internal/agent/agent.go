@@ -15,6 +15,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/rand/v2"
 	"os"
@@ -30,11 +31,19 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/config"
 	"github.com/dataspace-security/dssone/internal/agent/decision"
 	"github.com/dataspace-security/dssone/internal/agent/discovery"
+	agentexc "github.com/dataspace-security/dssone/internal/agent/exceptions"
+	"github.com/dataspace-security/dssone/internal/agent/isolation"
 	patchengine "github.com/dataspace-security/dssone/internal/agent/patch"
 	"github.com/dataspace-security/dssone/internal/agent/policycache"
+	"github.com/dataspace-security/dssone/internal/agent/procstat"
+	"github.com/dataspace-security/dssone/internal/agent/quietfim"
+	agentremote "github.com/dataspace-security/dssone/internal/agent/remote"
+	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
 	"github.com/dataspace-security/dssone/internal/agent/software"
 	"github.com/dataspace-security/dssone/internal/agent/spool"
+	"github.com/dataspace-security/dssone/internal/agent/tamper"
 	"github.com/dataspace-security/dssone/internal/agent/verdict"
+	"github.com/dataspace-security/dssone/internal/extract"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
@@ -60,6 +69,8 @@ type Agent struct {
 	spool *spool.Spool
 	cache *policycache.Cache
 	loop  *decision.Loop
+	// ocr is whether tesseract was found at start, for the heartbeat.
+	ocr bool
 	// shim answers the kernel enforcement driver. Present on every platform;
 	// only Windows has a driver to talk to it.
 	shim *verdict.Server
@@ -89,18 +100,59 @@ type Agent struct {
 	patchMgr  *patchengine.Manager
 	patchHook func(ctx context.Context)
 
+	// updater replaces this binary when the control plane offers a new
+	// agent version (internal/agent/selfupdate). Nil when the agent was not
+	// told its own path, which only tests do.
+	updater *selfupdate.Updater
+	// stopRun ends Run early, and restarting says it was to be restarted
+	// into a new binary.
+	stopRun    context.CancelFunc
+	restarting atomic.Bool
+
 	// client is replaced on certificate renewal, so it is guarded.
 	clientMu sync.RWMutex
 	client   *client.Client
 
 	collectors []collector.Collector
 
-	started    time.Time
+	started time.Time
+	// procMeter measures this process for the heartbeat's cpu_percent and
+	// rss_bytes. Set by Run; nil before it, when the heartbeat falls back to
+	// the runtime's own figure and no CPU.
+	procMeter  *procstat.Meter
 	crashes    atomic.Int64
 	suppressed atomic.Bool
 	dropped    atomic.Int64
 	inspects   atomic.Int64
 	verdicts   atomic.Int64
+
+	// guard is tamper protection: the signed settings, the pinned fields,
+	// the uninstall code and service hardening (tamper_hooks.go).
+	guard *tamper.Guard
+	// tamperEvents is the guard's detection count as of the heartbeat in
+	// flight, so its answer clears only what it carried.
+	tamperEvents atomic.Int64
+
+	// exceptions are the approved exceptions this device enforces, and the
+	// offline codes typed into it (exceptions.go). exceptionKick asks the
+	// exceptions loop to fetch now; exceptionFastUntil (unix nanoseconds)
+	// is when it may go back to its slow interval.
+	exceptions         *agentexc.Store
+	exceptionKick      chan struct{}
+	exceptionFastUntil atomic.Int64
+	exceptionInterval  time.Duration
+
+	// scripts runs the console's signed script jobs (scripts.go); built on
+	// the first one.
+	scripts *scriptJobs
+	// ops is the signed ops document and network isolation; quietFIM is
+	// file-integrity monitoring of the built-in watch sets (ops.go).
+	ops      *isolation.Manager
+	quietFIM *quietfim.Monitor
+	// remote runs remote connect sessions: verifies each grant and relays
+	// between the helper in the person's desktop session and the control
+	// plane (remotesession.go).
+	remote *agentremote.Manager
 }
 
 // Options assemble an agent.
@@ -127,6 +179,21 @@ type Options struct {
 	// test prove that a failing or panicking patch path leaves the DLP loops
 	// running. Production leaves it nil.
 	PatchRun func(ctx context.Context)
+
+	// Executable is this binary's path, which self-update replaces; empty
+	// leaves self-update off. Supervised says a service manager restarts the
+	// agent when it exits, without which it will not update itself.
+	Executable string
+	Supervised bool
+	// Harden and Hardened apply and read service hardening for tamper
+	// protection. Set by the command only for a Windows system service; nil
+	// everywhere else, where there is nothing to harden.
+	Harden   func(on bool) error
+	Hardened func() (bool, error)
+
+	// ExceptionInterval overrides DefaultExceptionInterval: how often the
+	// device asks whether its approved exceptions changed. Tests only.
+	ExceptionInterval time.Duration
 }
 
 func New(opt Options) (*Agent, error) {
@@ -139,6 +206,36 @@ func New(opt Options) (*Agent, error) {
 	if opt.Log == nil {
 		opt.Log = slog.Default()
 	}
+
+	// Before anything reads the configuration: while tamper protection is
+	// on, the server address and mode are the signed ones, whatever
+	// config.json or a flag now says.
+	//
+	// The guard keeps its settings floor and the pinned fields of the
+	// document at it in identity.json. Until the agent below exists nothing
+	// else writes that file, so Open writes it directly; after, every write
+	// goes through saveSettingsFloor, under the lock a certificate renewal
+	// takes, so neither can put back an older value than the other wrote.
+	var self *Agent
+	id := opt.Identity
+	guard, enforced := tamper.Open(opt.Config, tamper.Options{
+		Identity: opt.Identity, Log: opt.Log, Harden: opt.Harden, Hardened: opt.Hardened,
+		SaveFloor: func(seq int64, pin config.SettingsPin) error {
+			if self != nil {
+				return self.saveSettingsFloor(seq, pin)
+			}
+			next, ok := config.WithSettingsFloor(id, seq, pin)
+			if !ok {
+				return nil
+			}
+			if err := config.SaveIdentity(opt.Config.DataDir, next); err != nil {
+				return err
+			}
+			id = next
+			return nil
+		},
+	})
+	opt.Config, opt.Identity = enforced, id
 
 	key, err := config.SpoolKey(opt.Config.DataDir)
 	if err != nil {
@@ -183,6 +280,9 @@ func New(opt Options) (*Agent, error) {
 			collectors.NewFileCollector(opt.Config.WatchPaths, actor),
 			collectors.NewRemovableCollector(actor),
 			collectors.NewNetworkShareCollector(actor),
+			// OneDrive, Google Drive, Dropbox and iCloud Drive folders, read
+			// from each client's own configuration: cloud_sync.
+			collectors.NewCloudSyncCollector(actor),
 			collectors.NewClipboardCollector(actor),
 			collectors.NewPrintCollector(actor),
 			collectors.NewFIMCollector(opt.Config.FIMPaths, opt.Config.DataDir,
@@ -190,24 +290,47 @@ func New(opt Options) (*Agent, error) {
 		}
 	}
 
+	// OCR when tesseract is installed; nothing changes when it is not, and
+	// the heartbeat says so.
+	ocr := extract.NewOCR(extract.FindTesseract())
+
+	grants := agentexc.Open(agentexc.Options{
+		Dir:      opt.Config.DataDir,
+		DeviceID: opt.Identity.DeviceID,
+		Pinned:   ed25519.PublicKey(opt.Identity.BundleSigningKey),
+		Log:      opt.Log,
+	})
+
 	a := &Agent{
+		guard: guard,
 		cfg:   opt.Config,
 		id:    opt.Identity,
 		log:   opt.Log,
 		user:  user,
 		spool: queue,
 		cache: cache,
-		loop: decision.New(cache, decision.Options{
+		ocr:   ocr.Available(),
+		// The device's approved exceptions are laid over the verified bundle
+		// on every decision; the cache itself is never changed.
+		loop: decision.New(grantedBundles{Cache: cache, grants: grants}, decision.Options{
 			MaxInspectBytes: opt.Config.MaxInspectBytes,
 			Enforce:         opt.Config.Mode == config.ModeEnforce,
 			AgentVersion:    opt.Version,
 			DefaultUser:     user,
 			DeviceID:        opt.Identity.DeviceID,
+			OCR:             ocr,
 		}),
 		client:     api,
 		collectors: enabled,
 		patchHook:  opt.PatchRun,
+
+		exceptions:        grants,
+		exceptionKick:     make(chan struct{}, 1),
+		exceptionInterval: opt.ExceptionInterval,
 	}
+	self = a
+	a.newOps(opt.Executable)
+	a.remote = newRemoteManager(a)
 	a.shim = verdict.New(verdict.Options{
 		Decider: shimDecider{a}, Log: opt.Log,
 		// Per-policy fail-closed (ADR-0004 control 2): consulted only when the
@@ -216,6 +339,10 @@ func New(opt Options) (*Agent, error) {
 		FailClosed: func(r verdict.Request) bool {
 			return a.loop.FailClosedFor(verdict.ObservationOf(r))
 		},
+		// The kernel shims report NT paths and SIDs (Windows) or a uid
+		// (macOS); this turns them into the drive-letter paths and account
+		// names policy is written in. Nil on Linux.
+		Enrich: verdict.PlatformEnrich(),
 	})
 	a.browser = browser.New(browser.Options{
 		Decider: browserDecider{a}, Log: opt.Log,
@@ -226,6 +353,9 @@ func New(opt Options) (*Agent, error) {
 		// core DLP path stays fail-open (ADR-0004). Consulted live so a bundle
 		// change takes effect on the next request.
 		AIAssistantEnabled: func() bool { return a.cache.FeatureOn("dlp", "ai_prompt") },
+		// Offline exception codes typed into the block panel, and the outcome
+		// of exception requests, from the store above (exceptions.go).
+		Exceptions: exceptionDesk{a},
 	})
 	a.scanner = discovery.New(discovery.Options{
 		Roots:     opt.Config.ScanPaths,
@@ -288,12 +418,53 @@ func New(opt Options) (*Agent, error) {
 			a.patch.SetManager(mgr)
 		}
 	}
+
+	if opt.Executable != "" {
+		u, err := selfupdate.New(selfupdate.Options{
+			DataDir: opt.Config.DataDir, Exe: opt.Executable, Running: opt.Version,
+			Key:        ed25519.PublicKey(opt.Identity.BundleSigningKey),
+			UserMode:   opt.Config.UserMode,
+			Insecure:   opt.Config.InsecureSkipVerify,
+			Supervised: opt.Supervised,
+			// A deb or rpm install: the package manager updates it, and
+			// the unit's ProtectSystem=strict would refuse the swap anyway.
+			PackageManaged: selfupdate.PackageManaged(runtime.GOOS, opt.Executable),
+			Download: func(ctx context.Context, version, file string) (io.ReadCloser, error) {
+				return a.api().AgentUpdateFile(ctx, version, file)
+			},
+			Restart: a.restartForUpdate,
+			Log:     opt.Log,
+		})
+		if err != nil {
+			opt.Log.Warn("agent self-update unavailable", "err", err)
+		} else {
+			a.updater = u
+		}
+	}
 	return a, nil
+}
+
+// restartForUpdate runs once a new binary is in place: one more heartbeat,
+// so the console hears "restarting" from this binary rather than silence,
+// then Run winds down and returns selfupdate.ErrRestart.
+func (a *Agent) restartForUpdate() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := a.api().Heartbeat(ctx, a.heartbeat()); err != nil {
+		a.log.Debug("could not report the restart", "err", err)
+	}
+	a.restarting.Store(true)
+	if a.stopRun != nil {
+		a.stopRun()
+	}
 }
 
 // Run starts every loop and returns when ctx ends.
 func (a *Agent) Run(ctx context.Context) error {
+	ctx, a.stopRun = context.WithCancel(ctx)
+	defer a.stopRun()
 	a.started = time.Now()
+	a.procMeter = procstat.NewMeter()
 	a.log.Info("agent starting",
 		"device_id", a.id.DeviceID,
 		"mode", a.cfg.Mode,
@@ -369,6 +540,19 @@ func (a *Agent) Run(ctx context.Context) error {
 	// driving that same browser.Server. A deployment with the channel
 	// disabled just never has anything to drain or poll.
 	start("approvals", func() { a.approvalLoop(ctx) })
+	start("false-positives", func() { a.falsePositiveLoop(ctx) })
+	start("exceptions", func() { a.exceptionLoop(ctx) })
+	// IT operations: the ops document, isolation (which puts back an
+	// isolation held from before a restart, and ends one whose time is up,
+	// network or not) and quiet FIM. Each capability is off until the
+	// tenant's owner switches it on.
+	start("ops", func() { a.opsLoop(ctx) })
+	start("isolation", func() { a.ops.Run(ctx, 0) })
+	start("fim", func() { a.quietFIM.Run(ctx) })
+	start("remote", func() { a.remoteLoop(ctx) })
+	if a.updater != nil {
+		start("selfupdate", func() { a.updater.Run(ctx) })
+	}
 
 	<-ctx.Done()
 	a.log.Info("agent stopping")
@@ -378,7 +562,14 @@ func (a *Agent) Run(ctx context.Context) error {
 	wg.Wait()
 	a.drain(observations)
 
-	return a.spool.Close()
+	err := a.spool.Close()
+	if a.restarting.Load() {
+		if err != nil {
+			a.log.Warn("spool did not close cleanly before the restart", "err", err)
+		}
+		return selfupdate.ErrRestart
+	}
+	return err
 }
 
 // recoverLoop keeps one failing loop from taking the process down.
@@ -666,6 +857,7 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 			}
 		}
 
+		a.beforeBeat(ctx)
 		beat := a.heartbeat()
 		resp, err := a.api().Heartbeat(ctx, beat)
 		switch {
@@ -689,6 +881,10 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 		// beat was in flight are still counted.
 		a.spool.CommitOverflow(beat.Health.EventsDropped)
 
+		// Rules are never judged at a time earlier than this: a clock set
+		// back must not keep an expired allow alive.
+		a.loop.ObserveServerTime(resp.ServerTime)
+
 		if resp.RenewCertificate || renewSoon {
 			if err := a.renew(ctx); err != nil {
 				a.log.Warn("certificate renewal failed", "err", err)
@@ -698,6 +894,14 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 		}
 
 		a.setEnforcementSuppressed(resp.EnforcementDisabled, resp.EnforcementReason)
+		a.afterBeat(resp)
+
+		if a.updater != nil {
+			a.updater.CheckedIn()
+			if resp.AgentUpdate != nil {
+				a.updater.Offer(*resp.AgentUpdate)
+			}
+		}
 
 		timer.Reset(jitter(a.cfg.HeartbeatInterval))
 	}
@@ -725,14 +929,37 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 	// received a content pack and not yet inspected a file is still running that
 	// pack, and reporting the built-in set would be a lie the console acts on.
 	contentVersion, contentRejected := a.loop.ContentState()
+	// Per-detector failures, the part the pack version cannot express: a set
+	// of tenant detectors can mostly work while one in it is dropped on
+	// *this* build. Empty (not nil) when everything runs, so the server can
+	// clear a drop it recorded once the detector is fixed.
+	customRejected := a.loop.CustomRejected()
 	depth, bytes := a.spool.Stats()
 	shim := a.shim.Stats()
 	web := a.browser.Stats()
 
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
+	// Resident memory and CPU since the last beat, from the OS. Where the OS
+	// cannot say (macOS has no cgo-free resident figure), the runtime's own
+	// total stands in for memory, as it always did.
+	rss, cpuPercent := int64(mem.Sys), 0.0
+	if a.procMeter != nil {
+		if cpu, r, ok := a.procMeter.Read(); ok {
+			cpuPercent = cpu
+			if r > 0 {
+				rss = r
+			}
+		}
+	}
 
-	return protocol.Heartbeat{
+	var update *protocol.AgentUpdateStatus
+	if a.updater != nil {
+		update = a.updater.Status()
+	}
+
+	hb := protocol.Heartbeat{
+		Update:        update,
 		DeviceID:      a.id.DeviceID,
 		SentAt:        time.Now().UTC(),
 		AgentVersion:  a.loop.Version(),
@@ -740,7 +967,8 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 		Mode:          string(a.cfg.Mode),
 		Health: protocol.Health{
 			UptimeSeconds: int64(time.Since(a.started).Seconds()),
-			RSSBytes:      int64(mem.Sys),
+			RSSBytes:      rss,
+			CPUPercent:    cpuPercent,
 			SpoolDepth:    depth,
 			SpoolBytes:    bytes,
 			// Events this endpoint has already thrown away. The spool has
@@ -774,8 +1002,18 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 			UserMode:          a.cfg.UserMode,
 			ContentVersion:    contentVersion,
 			ContentRejected:   contentRejected,
+			// Which of the tenant's own detectors this build dropped, and why.
+			// {} for an endpoint that runs everything it was given.
+			CustomRejected: customRejected,
 		},
 	}
+	a.tamperHealth(&hb)
+	hb.Health.BrowserInstall = browserInstallState(a.cfg.UserMode)
+	hb.Health.OCR = protocol.OCRUnavailable
+	if a.ocr {
+		hb.Health.OCR = protocol.OCRAvailable
+	}
+	return hb
 }
 
 // policyLoop long-polls for new policy.
@@ -916,19 +1154,37 @@ func (a *Agent) adopt(renewed config.Identity) error {
 	// this and the swap below, the agent restarts holding the new certificate,
 	// which works -- the server recorded it.
 	//
-	// The write happens under the client lock, and the patch keys are taken
-	// from the CURRENT identity there: a key rotation applied while the renewal
-	// request was in flight must not be overwritten by the older keys.
+	// The write happens under the client lock, and the patch keys and the
+	// settings floor are taken from the CURRENT identity there: a key rotation
+	// or a settings document applied while the renewal request was in flight
+	// must not be overwritten by the older values.
 	a.clientMu.Lock()
 	defer a.clientMu.Unlock()
 	renewed.PatchSigningKeys = a.id.PatchSigningKeys
 	renewed.PatchKeySeq = a.id.PatchKeySeq
+	renewed.SettingsSeq, renewed.SettingsPin = a.id.SettingsSeq, a.id.SettingsPin
 	if err := config.SaveIdentity(a.cfg.DataDir, renewed); err != nil {
 		return err
 	}
 	a.id, a.client = renewed, api
 
 	a.log.Info("certificate renewed")
+	return nil
+}
+
+// saveSettingsFloor writes the signed settings floor and its pin into
+// identity.json in one write, under the lock every identity write takes.
+func (a *Agent) saveSettingsFloor(seq int64, pin config.SettingsPin) error {
+	a.clientMu.Lock()
+	defer a.clientMu.Unlock()
+	next, ok := config.WithSettingsFloor(a.id, seq, pin)
+	if !ok {
+		return nil
+	}
+	if err := config.SaveIdentity(a.cfg.DataDir, next); err != nil {
+		return err
+	}
+	a.id = next
 	return nil
 }
 

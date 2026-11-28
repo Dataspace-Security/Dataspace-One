@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -35,18 +36,24 @@ const depCols = `id, deployment_id, package_id, name, state, emergency, justific
 	max_failure_pct, max_retries, window_start, window_end, created_by, created_at, updated_at, state_reason,
 	deadline, max_concurrent, reboot_policy, ignore_windows, health_checks, operation, auto_advance,
 	approvals_required, rejected_by, rejected_at, activated_at, keep_apps_open,
-	admin_only, bandwidth_kbps, defer_step_minutes, policy_rev`
+	admin_only, bandwidth_kbps, defer_step_minutes, policy_rev,
+	ring_mode, speed, soak_minutes, min_success_pct, auto_ring_limit, ring_entered_at, source, rule_id`
 
 func scanDeployment(sc interface{ Scan(...any) error }) (Deployment, error) {
 	var d Deployment
 	var rings, hc string
+	var limit int
 	err := sc.Scan(&d.ID, &d.DeploymentID, &d.PackageID, &d.Name, &d.State, &d.Emergency, &d.Justification, &rings,
 		&d.CurrentRing, &d.MaxFailurePct, &d.MaxRetries, &d.WindowStart, &d.WindowEnd, &d.CreatedBy, &d.CreatedAt,
 		&d.UpdatedAt, &d.StateReason, &d.Deadline, &d.MaxConcurrent, &d.RebootPolicy, &d.IgnoreWindows, &hc,
 		&d.Operation, &d.AutoAdvance, &d.ApprovalsRequired, &d.RejectedBy, &d.RejectedAt, &d.ActivatedAt, &d.KeepAppsOpen,
-		&d.AdminOnly, &d.BandwidthKbps, &d.DeferStepMinutes, &d.PolicyRev)
+		&d.AdminOnly, &d.BandwidthKbps, &d.DeferStepMinutes, &d.PolicyRev,
+		&d.RingMode, &d.Speed, &d.SoakMinutes, &d.MinSuccessPct, &limit, &d.RingEnteredAt, &d.Source, &d.RuleID)
 	if err != nil {
 		return d, err
+	}
+	if limit < noRingLimit {
+		d.AutoRingLimit = &limit
 	}
 	json.Unmarshal([]byte(rings), &d.Rings)
 	json.Unmarshal([]byte(hc), &d.HealthChecks)
@@ -94,7 +101,11 @@ func (s *Service) fillCounts(ctx context.Context, tx pgx.Tx, d *Deployment) erro
 		}
 		d.Counts[st] = n
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	return s.fillPromotion(ctx, tx, d)
 }
 
 // ListDeployments returns deployments newest first.
@@ -216,6 +227,7 @@ func (n *NewDeployment) validate() error {
 	if n.Name == "" {
 		errs = append(errs, "name required")
 	}
+	errs = append(errs, n.applyPromotion()...)
 	if len(n.Rings) == 0 || len(n.Rings) > 10 {
 		errs = append(errs, "1-10 rings required")
 	}
@@ -340,6 +352,19 @@ func (s *Service) CreateDeployment(ctx context.Context, tenantID uuid.UUID, acto
 	}
 	var out Deployment
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = s.createDeploymentTx(ctx, tx, tenantID, actor, n)
+		return err
+	})
+	return out, err
+}
+
+// createDeploymentTx is CreateDeployment inside the caller's transaction, for
+// the paths that create and start a deployment in one go (an auto-approve
+// rule, an expedited KEV patch). n must already be validated.
+func (s *Service) createDeploymentTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, actor string, n NewDeployment) (Deployment, error) {
+	var out Deployment
+	err := func() error {
 		p, err := s.loadPackage(ctx, tx, n.PackageID)
 		if err != nil {
 			return err
@@ -394,24 +419,26 @@ func (s *Service) CreateDeployment(ctx context.Context, tenantID uuid.UUID, acto
 				created_by, created_at, updated_at, state_reason, deadline, max_concurrent, reboot_policy,
 				ignore_windows, health_checks, operation, auto_advance, approvals_required, rejected_by,
 				rejected_at, activated_at, scope_at, keep_apps_open, admin_only, bandwidth_kbps,
-				defer_step_minutes, policy_rev)
+				defer_step_minutes, policy_rev, ring_mode, speed, soak_minutes, min_success_pct, auto_ring_limit)
 			values ($1,$2,$3,$4,$5,'pending_approval',$6,$7,$8,0,$9,$10,$11,$12,$13,$14,$14,$15,$16,$17,$18,
-				$19,$20,$21,$22,$23,'','','','',$24,$25,$26,$27,1)`,
+				$19,$20,$21,$22,$23,'','','','',$24,$25,$26,$27,1,$28,$29,$30,$31,$32)`,
 			store.NewID(), tenantID, id, n.PackageID, n.Name, n.Emergency, n.Justification, mustJSON(n.Rings),
 			n.MaxFailurePct, n.MaxRetries, n.WindowStart, n.WindowEnd, actor, now, awaitingReason(0, need),
 			n.Deadline, n.MaxConcurrent, n.RebootPolicy, n.IgnoreWindows, mustJSON(n.HealthChecks), n.Operation,
-			n.AutoAdvance, need, n.KeepAppsOpen, n.AdminOnly, n.BandwidthKbps, n.DeferStepMinutes); err != nil {
+			n.AutoAdvance, need, n.KeepAppsOpen, n.AdminOnly, n.BandwidthKbps, n.DeferStepMinutes,
+			n.RingMode, n.Speed, n.SoakMinutes, n.MinSuccessPct, n.ringLimit()); err != nil {
 			return err
 		}
 		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: action, ObjectType: "deployment", ObjectID: id, PackageID: n.PackageID,
 			Details: map[string]any{"name": n.Name, "rings": n.Rings, "max_failure_pct": n.MaxFailurePct, "max_retries": n.MaxRetries,
 				"window": n.WindowStart + "-" + n.WindowEnd, "emergency": n.Emergency, "operation": n.Operation,
-				"auto_advance": n.AutoAdvance, "approvals_required": need, "alert": "deployment_awaiting_approval"}}); err != nil {
+				"auto_advance": n.AutoAdvance, "approvals_required": need, "alert": "deployment_awaiting_approval",
+				"ring_mode": n.RingMode, "speed": n.Speed, "soak_minutes": n.SoakMinutes, "min_success_pct": n.MinSuccessPct}}); err != nil {
 			return err
 		}
 		out, err = s.getDeploymentCounted(ctx, tx, id)
 		return err
-	})
+	}()
 	return out, err
 }
 
@@ -476,9 +503,15 @@ func (s *Service) DeploymentAction(ctx context.Context, tenantID uuid.UUID, acto
 			return errf(ErrInvalid, "unknown action %s", action)
 		}
 		if _, err := tx.Exec(ctx, `
-			update patch_deployments set state = $2, current_ring = $3, state_reason = $4, updated_at = $5
+			update patch_deployments set state = $2, current_ring = $3, state_reason = $4, updated_at = $5,
+				ring_entered_at = case when $3 <> current_ring then $5 else ring_entered_at end
 			where deployment_id = $1`, id, to, ring, reason, s.nowStr()); err != nil {
 			return err
+		}
+		if action == "advance" {
+			if err := s.restorePulled(ctx, tx, id, ring); err != nil {
+				return err
+			}
 		}
 		evAction := "deployment." + map[string]string{"pause": "paused", "resume": "resumed", "cancel": "cancelled", "advance": "advanced"}[action]
 		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: evAction, ObjectType: "deployment", ObjectID: id, PackageID: d.PackageID,
@@ -521,10 +554,15 @@ func ringFor(rings []Ring, groups []string, endpointID string) int {
 
 // listEndpoints returns the tenant's endpoints with their inventory.
 func listEndpoints(ctx context.Context, tx pgx.Tx) ([]Endpoint, error) {
+	// The fleet ring is read live from the device row, so pinning a machine
+	// to the pilot ring takes effect for the next deployment without waiting
+	// for the device to sync.
 	rows, err := tx.Query(ctx, `
-		select endpoint_id, hostname, os, os_version, build, arch, groups, site, edition, agent_version,
-		       inventory_at, retired_at, inventory
-		from patch_endpoints`)
+		select e.endpoint_id, e.hostname, e.os, e.os_version, e.build, e.arch, e.groups, e.site, e.edition,
+		       e.agent_version, e.inventory_at, e.retired_at, e.inventory, coalesce(dv.rollout_ring::int, -1),
+		       e.reboot_pending <> 0, e.reboot_pending_since, e.reboot_deferrals, e.reboot_forced_at, e.last_seen
+		from patch_endpoints e
+		  left join devices dv on dv.id::text = e.endpoint_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -534,7 +572,8 @@ func listEndpoints(ctx context.Context, tx pgx.Tx) ([]Endpoint, error) {
 		var e Endpoint
 		var groups, inv string
 		if err := rows.Scan(&e.EndpointID, &e.Hostname, &e.OS, &e.OSVersion, &e.Build, &e.Arch, &groups, &e.Site,
-			&e.Edition, &e.AgentVersion, &e.InventoryAt, &e.RetiredAt, &inv); err != nil {
+			&e.Edition, &e.AgentVersion, &e.InventoryAt, &e.RetiredAt, &inv, &e.FleetRing,
+			&e.RebootPending, &e.RebootPendingSince, &e.RebootDeferrals, &e.RebootForcedAt, &e.LastSeen); err != nil {
 			return nil, err
 		}
 		json.Unmarshal([]byte(groups), &e.Groups)
@@ -609,7 +648,7 @@ func (s *Service) ensureTarget(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 	if e.RetiredAt != "" {
 		return nil
 	}
-	ring := ringFor(d.Rings, e.Groups, e.EndpointID)
+	ring := ringFor(d.Rings, e.ringGroups(), e.EndpointID)
 	if ring < 0 {
 		return nil
 	}
@@ -672,18 +711,8 @@ func (s *Service) evaluate(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, i
 	}
 
 	count := func(ring int) (total, skipped, verified, exhausted, unhealthy, lost, restart, unverified int, err error) {
-		err = tx.QueryRow(ctx, `
-			select count(*),
-			  coalesce(sum(case when state in ('not_applicable','exception') then 1 else 0 end),0),
-			  coalesce(sum(case when state = 'verified' then 1 else 0 end),0),
-			  coalesce(sum(case when state = 'failed' and attempts > $1 then 1 else 0 end),0),
-			  coalesce(sum(case when health = 'failed' and state not in ('failed','lost_after_install') then 1 else 0 end),0),
-			  coalesce(sum(case when state = 'lost_after_install' then 1 else 0 end),0),
-			  coalesce(sum(case when state = 'pending_reboot' then 1 else 0 end),0),
-			  coalesce(sum(case when state = 'installed' and detail like $2 and health != 'failed' then 1 else 0 end),0)
-			from patch_targets where deployment_id = $3 and ring = $4`,
-			d.MaxRetries, unverifiedLike, id, ring).Scan(&total, &skipped, &verified, &exhausted, &unhealthy, &lost, &restart, &unverified)
-		return
+		c, err := ringCountsFor(ctx, tx, d, ring)
+		return c.total, c.skipped, c.verified, c.exhausted, c.unhealthy, c.lost, c.restart, c.unverified, err
 	}
 
 	if failRing >= 0 {
@@ -702,6 +731,33 @@ func (s *Service) evaluate(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, i
 	total, skipped, verified, exhausted, unhealthy, lost, restart, unverified, err := count(d.CurrentRing)
 	if err != nil {
 		return err
+	}
+	// A deployment with a promotion gate (fleet rings, a soak or a success
+	// threshold; fleetrings.go) widens when the gate passes rather than when
+	// every target of the ring has finished, so one laptop in a drawer does
+	// not hold a whole ring. Its last ring completes like any other's.
+	if d.gated() && d.CurrentRing < len(d.Rings)-1 {
+		c := ringCounts{total: total, skipped: skipped, verified: verified, exhausted: exhausted,
+			unhealthy: unhealthy, lost: lost, restart: restart, unverified: unverified}
+		p, err := s.assessTx(ctx, tx, d, c)
+		if err != nil {
+			return err
+		}
+		if p.Promote {
+			if p.Skipped {
+				// The record that nothing soaked here: no machine in the
+				// ring needed the patch.
+				if err := s.audit(ctx, tx, tenantID, ev{Actor: rollout.SkippedBy, Action: "deployment.ring_skipped",
+					ObjectType: "deployment", ObjectID: d.DeploymentID, PackageID: d.PackageID,
+					Details: map[string]any{"reason": rollout.SkippedNoDevices, "ring": d.CurrentRing,
+						"ring_name": d.Rings[d.CurrentRing].Name, "deployment": d.Name,
+						"machines_in_ring": total, "not_needing_patch": skipped}}); err != nil {
+					return err
+				}
+			}
+			return s.autoAdvance(ctx, tx, tenantID, d)
+		}
+		return nil
 	}
 	// Two-phase states (assigned, downloading, staged, deferred, installing,
 	// installed) are deliberately not terminal: a ring is not finished while a
@@ -755,8 +811,11 @@ func (s *Service) autoAdvance(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-		update patch_deployments set current_ring = $2, state_reason = $3, updated_at = $4
+		update patch_deployments set current_ring = $2, state_reason = $3, updated_at = $4, ring_entered_at = $4
 		where deployment_id = $1 and state = 'active'`, d.DeploymentID, ring, reason, s.nowStr()); err != nil {
+		return err
+	}
+	if err := s.restorePulled(ctx, tx, d.DeploymentID, ring); err != nil {
 		return err
 	}
 	if err := s.audit(ctx, tx, tenantID, ev{Actor: "system:scheduler", Action: "deployment.advanced", ObjectType: "deployment", ObjectID: d.DeploymentID, PackageID: d.PackageID,
@@ -792,21 +851,22 @@ func (s *Service) remainingRingsEmpty(ctx context.Context, tx pgx.Tx, d Deployme
 		return true, nil
 	}
 	rows, err := tx.Query(ctx, `
-		select e.endpoint_id, e.groups from patch_deployment_scope s
+		select e.endpoint_id, e.groups, coalesce(dv.rollout_ring::int, -1) from patch_deployment_scope s
 		  join patch_endpoints e on e.endpoint_id = s.endpoint_id
+		  left join devices dv on dv.id::text = e.endpoint_id
 		where s.deployment_id = $1 and s.in_scope = true and e.retired_at = ''`, d.DeploymentID)
 	if err != nil {
 		return false, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, gs string
-		if err := rows.Scan(&id, &gs); err != nil {
+		var e Endpoint
+		var gs string
+		if err := rows.Scan(&e.EndpointID, &gs, &e.FleetRing); err != nil {
 			return false, err
 		}
-		var groups []string
-		json.Unmarshal([]byte(gs), &groups)
-		if ringFor(d.Rings, groups, id) > d.CurrentRing {
+		json.Unmarshal([]byte(gs), &e.Groups)
+		if ringFor(d.Rings, e.ringGroups(), e.EndpointID) > d.CurrentRing {
 			return false, nil
 		}
 	}

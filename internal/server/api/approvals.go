@@ -27,7 +27,7 @@ func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": approvals})
+	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": s.approvalRows(r, approvals)})
 }
 
 // handleListDecidedApprovals returns resolved requests, most recently
@@ -54,17 +54,27 @@ func (s *Server) handleListDecidedApprovals(w http.ResponseWriter, r *http.Reque
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": approvals})
+	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": s.approvalRows(r, approvals)})
 }
 
 type decideApprovalRequest struct {
 	Approve bool   `json:"approve"`
 	Note    string `json:"note,omitempty"`
+	// Duration and Narrow apply to approving an exception request: the time
+	// box to grant (empty for what was asked; shorter is fine, longer is
+	// refused) and whether to limit it to the destination asked about
+	// (default true).
+	Duration string `json:"duration,omitempty"`
+	Narrow   *bool  `json:"narrow,omitempty"`
 }
 
-// handleDecideApproval records an operator's decision on one request. The
-// agent's own status poll is what turns this into an enforcement outcome on
-// the endpoint; this call only ever writes the decision down.
+// handleDecideApproval records an operator's decision on one request.
+//
+// For an approve verdict's request, the agent's own status poll is what
+// turns this into an enforcement outcome on the endpoint; this call only
+// writes the decision down. Approving an exception request also grants the
+// exception -- time-boxed, scoped to that device and person, for that
+// policy -- which the device fetches signed (exception_grants.go).
 func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.require(w, r, rbac.ApprovalDecide)
 	if !ok {
@@ -82,21 +92,31 @@ func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = s.db.DecideApprovalRequest(r.Context(), p.TenantID, id, req.Approve, p.UserID, req.Note)
-	switch {
-	case err == nil:
-		// fall through to the response below
-	case errors.Is(err, store.ErrApprovalNotFound):
-		writeError(w, r, http.StatusNotFound, "approval request not found or already decided")
-		return
-	default:
-		s.fail(w, r, err)
+	if len(req.Note) > 1000 {
+		writeError(w, r, http.StatusBadRequest, "note is too long")
 		return
 	}
 
-	s.auditOn(r, p, "approval.decide", "approval_request", id.String(), map[string]any{
-		"approve": req.Approve,
-	})
+	detail := map[string]any{"approve": req.Approve}
+	grant, outcome := s.approveException(w, r, p, id, req, detail)
+	if outcome == exceptionRefused {
+		return // approveException has answered
+	}
+	if outcome == notAnException {
+		err = s.db.DecideApprovalRequest(r.Context(), p.TenantID, id, req.Approve, p.UserID, req.Note)
+		switch {
+		case err == nil:
+			// fall through to the response below
+		case errors.Is(err, store.ErrApprovalNotFound):
+			writeError(w, r, http.StatusNotFound, "approval request not found or already decided")
+			return
+		default:
+			s.fail(w, r, err)
+			return
+		}
+	}
+
+	s.auditOn(r, p, "approval.decide", "approval_request", id.String(), detail)
 
 	status := "denied"
 	if req.Approve {
@@ -112,5 +132,9 @@ func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 	}
 	s.webhooks.Emit(r.Context(), p.TenantID, webhooks.EventApprovalDecided, notice)
 
-	writeJSON(w, r, http.StatusOK, map[string]any{"id": id, "status": status})
+	out := map[string]any{"id": id, "status": status}
+	if grant != nil {
+		out["exception"] = showGrant(s.peopleView(r), *grant)
+	}
+	writeJSON(w, r, http.StatusOK, out)
 }

@@ -77,6 +77,15 @@ those on its own side, and this product has no way to know about them in advance
 these two triggers, there is still no general rules-on-incidents engine
 ([05-incident-response-risk.md](05-incident-response-risk.md)'s own gap).
 
+With more than one enabled destination (native or webhook), the server will not guess
+which one a bare "Create ticket" meant, so the incident preview shows a destination picker
+beside the button and sends the choice as `destination`. Native ServiceNow and Jira
+destinations have a **Test connection** button on the Ticketing page
+(`POST /api/v1/ticketing/{name}/test`, admins, audited `ticketing.test`): one authenticated
+read with the stored credential -- ServiceNow's incident table (`sysparm_limit=1`), Jira's
+configured project -- that creates nothing and leaves the destination's health and ticket
+count alone. A webhook destination is refused there, since its only test would be a ticket.
+
 ## Not started
 
 ### HR/IAM feed

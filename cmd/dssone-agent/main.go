@@ -25,10 +25,13 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent"
+	"github.com/dataspace-security/dssone/internal/agent/browserinstall"
 	"github.com/dataspace-security/dssone/internal/agent/client"
 	"github.com/dataspace-security/dssone/internal/agent/collectors"
 	"github.com/dataspace-security/dssone/internal/agent/config"
 	"github.com/dataspace-security/dssone/internal/agent/instance"
+	"github.com/dataspace-security/dssone/internal/agent/isolation"
+	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
 	"github.com/dataspace-security/dssone/internal/agent/service"
 	"github.com/dataspace-security/dssone/internal/enrolcode"
 )
@@ -56,10 +59,17 @@ func main() {
 		err = runAgent(os.Args[2:], log)
 	case "status":
 		err = runStatus(os.Args[2:])
+	case "isolation":
+		err = runIsolation(os.Args[2:], log)
 	case "install":
 		err = runInstall(os.Args[2:], log)
 	case "uninstall":
 		err = runUninstall(os.Args[2:], log)
+	case "version":
+		// Exactly the version and nothing else: self-update runs a new
+		// binary with this to prove it runs here and is what it claims.
+		fmt.Println(version)
+		return
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -69,6 +79,13 @@ func main() {
 		os.Exit(2)
 	}
 
+	if errors.Is(err, selfupdate.ErrRestart) {
+		// A new binary is in place (or the previous one was put back): exit
+		// so the service manager starts it. Non-zero, which is what makes
+		// Windows service recovery act.
+		log.Info("exiting to restart into the updated agent")
+		os.Exit(selfupdate.RestartExitCode)
+	}
 	if err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
@@ -79,13 +96,16 @@ func usage() {
 	fmt.Fprint(os.Stderr, `dssone-agent - Dataspace One endpoint agent
 
 Usage:
-  dssone-agent install <enrolment-code> [-user] [-data-dir <path>]
+  dssone-agent install <enrolment-code> [-user] [-data-dir <path>] [-extension-update-url <url>] [-no-git-hook]
   dssone-agent install -server <url> -token <enrollment-token> [-user] [-data-dir <path>]
-  dssone-agent uninstall [-user] [-purge]
+  dssone-agent uninstall [-code <uninstall-code>] [-user] [-purge] [-keep-browser]
   dssone-agent enroll <enrolment-code> [-data-dir <path>]
   dssone-agent enroll -server <url> -token <enrollment-token> [-data-dir <path>]
   dssone-agent run [-data-dir <path>] [-config <path>]
   dssone-agent status [-data-dir <path>]
+  dssone-agent isolation status [-data-dir <path>]
+  dssone-agent isolation release -code XXXX-XXXX-XXXX [-data-dir <path>]
+  dssone-agent version
 
 An enrolment code (dsone1.…, shown in the console beside the token) carries the
 control plane address, so the code alone is enough, right after the command.
@@ -96,11 +116,25 @@ install is the one an installer calls: it enrols, remembers where, registers
 the agent as a system service and starts it. enroll and run are the same thing
 in two steps, for a person debugging.
 
+install also sets up the DSS ONE browser extension: it registers the native
+host the extension talks to (dssone-browser-host, beside this binary) with
+Chrome, Edge, Chromium and Brave, and with -extension-update-url
+https://<console>/downloads/extension/update.xml writes Chrome and Edge's
+force-install policy. On Windows, Chrome and Edge honour that policy only on a
+machine joined to a domain or Entra ID, enrolled in MDM, or in Chrome Browser
+Cloud Management; on macOS it has to come from an MDM profile instead.
+uninstall removes both.
+
 install -user is for a machine where you cannot get administrator rights. The
 agent is registered for you alone and starts when you sign in. It runs only
 while you are signed in, sees only the files you can read, you can stop it, and
 the console marks the device "user mode". Where IT can deploy software, use the
 MSI or run the installer as administrator instead.
+
+With tamper protection on (console: Settings, Security controls), uninstall
+needs this device's uninstall code, shown on the device's page in the console:
+  dssone-agent uninstall -code XXXX-XXXX-XXXX-XXXX
+A device that was never protected needs no code. See docs/TAMPER_PROTECTION.md.
 
 The agent runs in monitor mode: it evaluates policy and reports, and blocks
 nothing. Enforcement arrives with the kernel filter in M2.
@@ -145,6 +179,10 @@ func settleToken(flagToken, positional string, extra []string) (string, error) {
 	}
 }
 
+// retryForUsage describes -retry-for on enroll and install.
+const retryForUsage = "how long to keep retrying when the control plane is throttling enrolments " +
+	"from this network address (many machines behind one NAT); 0 tries once"
+
 func runEnroll(args []string, log *slog.Logger) error {
 	fs := flag.NewFlagSet("enroll", flag.ExitOnError)
 	server := fs.String("server", "", "control plane agent listener, e.g. https://dlp.example.com:8443")
@@ -152,6 +190,8 @@ func runEnroll(args []string, log *slog.Logger) error {
 	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory")
 	insecure := fs.Bool("insecure", false, "DEVELOPMENT ONLY: skip server certificate verification")
 	userMode := fs.Bool("user", false, "enrol for a per-user install (see install -user)")
+	proxy := fs.String("proxy", "", proxyUsage)
+	retryFor := fs.Duration("retry-for", client.DefaultEnrollRetryBudget, retryForUsage)
 	positional, args := tokenArg(args)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -181,6 +221,9 @@ func runEnroll(args []string, log *slog.Logger) error {
 	if err := refuseInsecureRelease(*insecure); err != nil {
 		return err
 	}
+	if err := client.SetProxy(proxyOr(*proxy)); err != nil {
+		return fmt.Errorf("enroll: %w", err)
+	}
 
 	// Refuse to overwrite a working identity. Re-enrolling supersedes the
 	// device's certificates, so doing it by accident takes a healthy endpoint
@@ -199,13 +242,21 @@ func runEnroll(args []string, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	identity, err := client.Enroll(ctx, *server, *token, client.MachineInfo{
+	info := client.MachineInfo{
 		MachineID:    machineID,
 		Hostname:     hostname,
 		OS:           runtime.GOOS,
 		OSVersion:    osVersion(),
 		AgentVersion: version,
-	}, *insecure)
+	}
+	budget := *retryFor
+	if budget == 0 {
+		budget = -1 // -retry-for 0: one attempt, no waiting
+	}
+	identity, err := client.EnrollWithRetry(ctx, client.EnrollRetry{Budget: budget, Log: log},
+		func(ctx context.Context) (config.Identity, error) {
+			return client.Enroll(ctx, *server, *token, info, *insecure)
+		})
 	if err != nil {
 		return err
 	}
@@ -223,6 +274,7 @@ func runEnroll(args []string, log *slog.Logger) error {
 	settings.ServerURL = *server
 	settings.InsecureSkipVerify = *insecure
 	settings.UserMode = *userMode
+	settings.Proxy = strings.TrimSpace(*proxy)
 	if err := config.Save(*dataDir, settings); err != nil {
 		return err
 	}
@@ -247,6 +299,7 @@ func runAgent(args []string, log *slog.Logger) error {
 	server := fs.String("server", "", "override the control plane URL")
 	watch := fs.String("watch", "", "comma-separated directories to watch (default: user profile folders)")
 	insecure := fs.Bool("insecure", false, "DEVELOPMENT ONLY: skip server certificate verification")
+	proxy := fs.String("proxy", "", proxyUsage)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -282,6 +335,12 @@ func runAgent(args []string, log *slog.Logger) error {
 	}
 	if err := refuseInsecureRelease(cfg.InsecureSkipVerify); err != nil {
 		return err
+	}
+	if *proxy != "" {
+		cfg.Proxy = *proxy
+	}
+	if err := client.SetProxy(proxyOr(cfg.Proxy)); err != nil {
+		return fmt.Errorf("run: %w", err)
 	}
 	if cfg.UserMode && runtime.GOOS == "windows" {
 		// The per-user agent on Windows is the windowed build, started at
@@ -320,13 +379,6 @@ func runAgent(args []string, log *slog.Logger) error {
 	}
 	defer lock.Release()
 
-	a, err := agent.New(agent.Options{
-		Config: cfg, Identity: identity, Version: version, Log: log,
-	})
-	if err != nil {
-		return err
-	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -336,8 +388,50 @@ func runAgent(args []string, log *slog.Logger) error {
 	ctx, done := runService(ctx, log)
 	defer done()
 
+	// A binary swapped in by self-update counts its own starts until it has
+	// proved itself, and puts the previous one back if it keeps failing.
+	// After the service has started, so that the exit which follows a
+	// restore is a failure the service manager answers by starting again.
+	exe := selfExecutable()
+	if exe != "" {
+		res, err := selfupdate.OnStart(cfg.DataDir, exe, version, runtime.GOOS == "windows", time.Now(), log)
+		if err != nil {
+			log.Warn("could not check for a pending agent update", "err", err)
+		}
+		if res == selfupdate.StartRestored {
+			return selfupdate.ErrRestart
+		}
+	}
+
+	opts := agent.Options{
+		Config: cfg, Identity: identity, Version: version, Log: log,
+		Executable: exe, Supervised: supervised(),
+	}
+	// Service hardening is for the system service only: a per-user agent is the
+	// user's to stop, and an agent run by hand from a console is not the one the
+	// service control manager runs.
+	if !cfg.UserMode && runningAsService() {
+		opts.Harden, opts.Hardened = service.Harden, service.Hardened
+	}
+	a, err := agent.New(opts)
+	if err != nil {
+		return err
+	}
+	releaseProtection = a.ReleaseProtection
+	if !cfg.UserMode {
+		go ensureGitHook(exe, log)
+	}
+
 	return a.Run(ctx)
 }
+
+// selfExecutable is the path the service manager starts, with symlinks
+// resolved so a swap replaces the file and not a link to it. "" when it
+// cannot be found, which leaves self-update off. It is isolation.AgentImage,
+// the path the Windows isolation permit matches the agent by: the updater
+// swaps the new binary in at this one path, so an updated agent still
+// matches a permit written before the update.
+func selfExecutable() string { return isolation.AgentImage() }
 
 func runStatus(args []string) error {
 	fs := flag.NewFlagSet("status", flag.ExitOnError)
@@ -412,6 +506,10 @@ func runInstall(args []string, log *slog.Logger) error {
 	dataDir := fs.String("data-dir", "", "agent state directory (default: the system location, or the user's own with -user)")
 	insecure := fs.Bool("insecure", false, "DEVELOPMENT ONLY: skip server certificate verification")
 	userMode := fs.Bool("user", false, "install for the signed-in user only, without administrator rights")
+	proxy := fs.String("proxy", "", proxyUsage)
+	extUpdate := fs.String("extension-update-url", "", extensionUpdateURLUsage)
+	noGitHook := fs.Bool("no-git-hook", false, "do not install the system-wide git pre-push hook (the code_push channel)")
+	retryFor := fs.Duration("retry-for", client.DefaultEnrollRetryBudget, retryForUsage)
 	positional, args := tokenArg(args)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -463,12 +561,16 @@ func runInstall(args []string, log *slog.Logger) error {
 		if err := recordUserMode(absData, *userMode); err != nil {
 			return err
 		}
+		if err := recordProxy(absData, *proxy); err != nil {
+			return err
+		}
 	case *server == "" || *token == "":
 		return errors.New("install: an enrolment code, or -server and -token, is required for a first install")
 	default:
 		if err := runEnroll([]string{
 			"-server", *server, "-token", *token, "-data-dir", absData,
 			fmt.Sprintf("-insecure=%t", *insecure), fmt.Sprintf("-user=%t", *userMode),
+			"-proxy", *proxy, "-retry-for", retryFor.String(),
 		}, log); err != nil {
 			return err
 		}
@@ -477,6 +579,12 @@ func runInstall(args []string, log *slog.Logger) error {
 	def := service.Definition{Executable: exe, DataDir: absData, User: *userMode}
 	if err := service.Install(def); err != nil {
 		return err
+	}
+	installBrowsers(browserinstall.DefaultEnv(), exe, absData, *userMode, *extUpdate, log)
+	// System-wide git configuration is an administrator's to change: not for
+	// a per-user install.
+	if !*userMode && !*noGitHook {
+		installGitHook(exe, log)
 	}
 	if *userMode {
 		log.Info("installed for this user", "executable", exe, "data_dir", absData,
@@ -528,6 +636,37 @@ func recordUserMode(dataDir string, user bool) error {
 	return nil
 }
 
+const proxyUsage = `HTTP(S) proxy to the control plane, "host:port" or a URL; "none" to connect directly (default: DSSONE_PROXY, then HTTPS_PROXY, then the system proxy)`
+
+// proxyOr is the explicit proxy: the flag or saved setting, else DSSONE_PROXY.
+func proxyOr(s string) string {
+	if s = strings.TrimSpace(s); s != "" {
+		return s
+	}
+	return strings.TrimSpace(os.Getenv("DSSONE_PROXY"))
+}
+
+// recordProxy saves a proxy given to a re-run install, so an agent already
+// enrolled picks it up on its next start. An empty flag changes nothing.
+func recordProxy(dataDir, proxy string) error {
+	proxy = strings.TrimSpace(proxy)
+	if proxy == "" {
+		return nil
+	}
+	if err := client.ValidateProxy(proxy); err != nil {
+		return fmt.Errorf("install: %w", err)
+	}
+	cfg, err := config.LoadFromDataDir(dataDir)
+	if err != nil || cfg.Proxy == proxy {
+		return nil
+	}
+	cfg.Proxy = proxy
+	if err := config.Save(dataDir, cfg); err != nil {
+		return fmt.Errorf("install: record the proxy: %w", err)
+	}
+	return nil
+}
+
 // runUninstall removes the service. It leaves the enrolled identity unless
 // -purge is given.
 //
@@ -541,6 +680,9 @@ func runUninstall(args []string, log *slog.Logger) error {
 	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory")
 	purge := fs.Bool("purge", false, "also delete the agent's state, including its enrolled identity")
 	userMode := fs.Bool("user", false, "remove a per-user install (install -user)")
+	code := fs.String("code", "", "this device's uninstall code, needed while tamper protection is on")
+	upgrade := fs.Bool("upgrade", false, "called by the MSI during an upgrade: keep a protected service registered for the new version to adopt")
+	keepBrowser := fs.Bool("keep-browser", false, "leave the browser extension's policy and native host in place (an installer replacing the agent)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -553,6 +695,17 @@ func runUninstall(args []string, log *slog.Logger) error {
 		}
 	}
 
+	// Tamper protection: decided before anything is touched, and reported
+	// either way. See uninstall.go.
+	keep, err := authorizeUninstall(*dataDir, *code, *upgrade, *userMode, log)
+	if err != nil {
+		return err
+	}
+	if keep {
+		log.Info("upgrade: tamper protection is on, so the service stays registered for the new version to take over")
+		return nil
+	}
+
 	if *userMode {
 		if err := service.UninstallUser(*dataDir); err != nil {
 			return err
@@ -563,6 +716,37 @@ func runUninstall(args []string, log *slog.Logger) error {
 			return err
 		}
 		log.Info("service removed", "service", service.Name)
+		// With the agent gone nothing would end an isolation on time, so its
+		// rules go with it. An upgrade keeps them: the new agent takes over.
+		if !*upgrade {
+			removeIsolation(*dataDir, log)
+		}
+	}
+	// An upgrade or a re-run installer puts the agent straight back. Taking
+	// the force-install policy away in between makes the browser uninstall
+	// the extension, and its local state with it, only to install it again.
+	//
+	// DSSONE_KEEP_BROWSER=1 says the same as -keep-browser. The installers use
+	// it because the binary they call is the one already installed, which may
+	// predate the flag: an agent that does not know a flag refuses the whole
+	// command, and the old service would then never be stopped. An unknown
+	// environment variable is simply ignored.
+	if os.Getenv("DSSONE_KEEP_BROWSER") == "1" {
+		*keepBrowser = true
+	}
+	if !*keepBrowser && !*upgrade {
+		if exe, err := os.Executable(); err == nil {
+			uninstallBrowsers(browserinstall.DefaultEnv(), exe, *userMode, log)
+		}
+	}
+	// The hook runs the host binary beside the agent; with the agent gone it
+	// would only ever fail open, but git configuration pointing at a
+	// directory of DSS ONE scripts is not something to leave behind. An
+	// upgrade keeps it: the new agent's start puts it straight back.
+	if !*upgrade && !*userMode {
+		if exe, err := os.Executable(); err == nil {
+			uninstallGitHook(exe, log)
+		}
 	}
 
 	if *purge {

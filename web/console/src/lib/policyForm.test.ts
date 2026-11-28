@@ -4,6 +4,7 @@ import {
   APPROVE_SAFE_CHANNELS,
   DETECTORS,
   POLICY_CHANNELS,
+  POLICY_VERDICTS,
   REDACT_SAFE_CHANNELS,
   SANITIZE_SAFE_CHANNELS,
   buildDocument,
@@ -16,11 +17,13 @@ import {
   editorCanRepresent,
   emptyDetectorRow,
   emptyEditorState,
+  incidentByDefault,
   modifierAllowed,
   parseList,
   stateFromDetail,
   toInput,
   toggle,
+  withVerdict,
   type EditorState,
   type PolicyDetail,
 } from "./policyForm";
@@ -516,6 +519,44 @@ describe("buildDocument", () => {
     });
   });
 
+  it("round-trips account, file origin, instead and the approved AI tool", () => {
+    roundTrips(
+      doc(
+        {
+          all: [
+            { channel: ["browser_upload", "ai_prompt"] },
+            { data: { source_domains: ["crm.example.com"] } },
+            {
+              destination: {
+                domains: ["drive.google.com"],
+                account: "personal",
+              },
+            },
+          ],
+        },
+        {
+          action: {
+            ...action,
+            instead: "Use the approved file share",
+            approved_ai_tool: "https://ai.example.com",
+          },
+        },
+      ),
+    );
+  });
+
+  it("writes named destination lists and reads them back", () => {
+    const state = emptyEditorState();
+    state.channels = ["ai_prompt"];
+    state.destinationGroups = ["genai-services"];
+    expect(buildMatch(state)).toEqual({
+      all: [
+        { channel: ["ai_prompt"] },
+        { destination: { groups: ["genai-services"] } },
+      ],
+    });
+  });
+
   it("writes who-and-where selectors only when they have entries", () => {
     const state = emptyEditorState();
     state.deviceOS = ["windows"];
@@ -864,5 +905,100 @@ describe("the stored policy's own envelope is not reported as unsupported", () =
       detail(doc({ channel: ["usb"] }, { id: "p-1", notes: "keep me" })),
     );
     expect(state.passthrough.kept).toEqual(["notes"]);
+  });
+});
+
+// Quarantine is a plain block on the endpoint: it denies the operation and
+// records it, and keeps no copy of the file. The editor label must keep saying
+// that. This is what stops the copy drifting back to "quarantined to a vault"
+// the way docs/AGENT_PROTOCOL.md and a stale code comment once promised.
+describe("the quarantine verdict label stays honest", () => {
+  const quarantine = POLICY_VERDICTS.find((v) => v.value === "quarantine");
+
+  it("states it blocks and keeps no copy", () => {
+    expect(quarantine, "the quarantine verdict must still be offered").toBeDefined();
+    const label = quarantine!.label.toLowerCase();
+    expect(label).toContain("block");
+    expect(label).toContain("no copy");
+  });
+
+  it("does not promise a kept copy, move, or vault", () => {
+    const label = quarantine!.label.toLowerCase();
+    for (const marker of ["vault", "moved", "move the", "folder", "relocat"]) {
+      expect(label).not.toContain(marker);
+    }
+  });
+});
+
+// "Open an incident" is the policy's own choice and decides on the server.
+// Its default follows the verdict -- warn and stronger -- until the author
+// touches the box, and a value they chose survives a verdict change.
+describe("Open an incident follows the verdict until chosen", () => {
+  it("defaults by verdict, the same rule as the server", () => {
+    for (const v of ["warn", "justify", "approve", "block", "quarantine", "encrypt"]) {
+      expect(incidentByDefault(v), v).toBe(true);
+    }
+    for (const v of ["allow", "log", ""]) {
+      expect(incidentByDefault(v), v).toBe(false);
+    }
+  });
+
+  it("starts at the new policy's verdict default, not chosen", () => {
+    const s = emptyEditorState();
+    expect(s.verdict).toBe("warn");
+    expect(s.createIncident).toBe(true);
+    expect(s.createIncidentChosen).toBe(false);
+  });
+
+  it("follows the verdict while the box is untouched", () => {
+    let s = emptyEditorState();
+    s = withVerdict(s, "log");
+    expect(s.createIncident).toBe(false);
+    s = withVerdict(s, "block");
+    expect(s.createIncident).toBe(true);
+    expect(buildDocument(withVerdict(s, "log")).action.create_incident).toBe(false);
+  });
+
+  it("keeps a value the author chose across a verdict change", () => {
+    let s: EditorState = withVerdict(emptyEditorState(), "log");
+    s = { ...s, createIncident: true, createIncidentChosen: true };
+    s = withVerdict(s, "warn");
+    s = withVerdict(s, "allow");
+    expect(s.createIncident).toBe(true);
+
+    let quiet: EditorState = {
+      ...emptyEditorState(),
+      createIncident: false,
+      createIncidentChosen: true,
+    };
+    quiet = withVerdict(quiet, "block");
+    expect(quiet.createIncident).toBe(false);
+  });
+
+  it("treats a stored value other than the verdict's default as chosen", () => {
+    const loudLog = stateFromDetail(
+      detail(
+        doc(
+          { channel: ["usb"] },
+          { action: { ...action, verdict: "log", create_incident: true } },
+        ),
+      ),
+    );
+    expect(loudLog.createIncident).toBe(true);
+    expect(loudLog.createIncidentChosen).toBe(true);
+    expect(withVerdict(loudLog, "allow").createIncident).toBe(true);
+
+    const plainBlock = stateFromDetail(detail(doc({ channel: ["usb"] })));
+    expect(plainBlock.createIncident).toBe(true);
+    expect(plainBlock.createIncidentChosen).toBe(false);
+    expect(withVerdict(plainBlock, "log").createIncident).toBe(false);
+  });
+
+  it("gives a stored document without the field its verdict's default", () => {
+    const rest: Record<string, unknown> = { ...action, verdict: "log" };
+    delete rest.create_incident;
+    const s = stateFromDetail(detail(doc({ channel: ["usb"] }, { action: rest })));
+    expect(s.createIncident).toBe(false);
+    expect(s.createIncidentChosen).toBe(false);
   });
 });

@@ -450,6 +450,11 @@ func TestEnteringAWorkspaceNeedsAReasonAndAPersonAndIsSeenByTheOwner(t *testing.
 		t.Fatalf("a refused entry was audited as done: %v", got)
 	}
 
+	// The owner lets support in (support_access_test.go covers the grant).
+	if _, err := f.env.DB.GrantSupportAccess(t.Context(), f.tenantA.ID, uuid.Nil, 24*time.Hour,
+		"ticket 4471: policy publish fails", time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	rec = f.operatorReq(t, http.MethodPost, enter,
 		map[string]any{"reason": "owner reported a failed policy publish"}, cookie, nil)
 	if rec.Code != http.StatusCreated {

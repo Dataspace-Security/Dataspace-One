@@ -147,6 +147,7 @@ func New(serverURL string, id config.Identity, insecure bool) (*Client, error) {
 	}
 
 	transport := &http.Transport{
+		Proxy:               ProxyFunc,
 		TLSClientConfig:     tlsCfg,
 		MaxIdleConnsPerHost: 4,
 		IdleConnTimeout:     90 * time.Second,
@@ -212,6 +213,7 @@ func Enroll(ctx context.Context, serverURL, token string, info MachineInfo, inse
 	httpClient := &http.Client{
 		Timeout: shortTimeout,
 		Transport: &http.Transport{
+			Proxy:           ProxyFunc,
 			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecure},
 		},
 	}
@@ -228,6 +230,11 @@ func Enroll(ctx context.Context, serverURL, token string, info MachineInfo, inse
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusTooManyRequests {
+		// Many machines behind one address can trip the per-address enrolment
+		// throttle on a busy rollout day. Typed so EnrollWithRetry can wait it out.
+		return config.Identity{}, &RateLimitedError{RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
+	}
 	if resp.StatusCode != http.StatusCreated {
 		return config.Identity{}, fmt.Errorf("client: enroll rejected: %s", statusDetail(resp))
 	}
@@ -330,6 +337,7 @@ func RecoverCertificate(ctx context.Context, serverURL string, current config.Id
 	// a keep-alive connection left idle in each would pile up for as long as the
 	// device keeps retrying.
 	transport := &http.Transport{
+		Proxy:           ProxyFunc,
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecure},
 	}
 	defer transport.CloseIdleConnections()
@@ -422,6 +430,12 @@ type HeartbeatResponse struct {
 	// be thrown is still visible while it is being dealt with.
 	EnforcementDisabled bool   `json:"enforcement_disabled"`
 	EnforcementReason   string `json:"enforcement_reason,omitempty"`
+	// AgentUpdate is an agent version this device's ring has been offered;
+	// see internal/agent/selfupdate.
+	AgentUpdate *protocol.AgentUpdate `json:"agent_update,omitempty"`
+	// Settings is a newer signed settings document, when the server has one.
+	// Verified by internal/agent/tamper before anything in it is used.
+	Settings *protocol.SignedAgentSettings `json:"settings,omitempty"`
 }
 
 func (c *Client) Heartbeat(ctx context.Context, hb protocol.Heartbeat) (HeartbeatResponse, error) {
@@ -578,6 +592,48 @@ func (c *Client) ApprovalStatus(ctx context.Context, id string) (protocol.Approv
 		return protocol.ApprovalStatusResponse{}, fmt.Errorf("client: decode approval status response: %w", err)
 	}
 	return out, nil
+}
+
+// ErrExceptionsUnavailable means the control plane does not serve exceptions
+// documents (no key encryption key, or an older server).
+var ErrExceptionsUnavailable = errors.New("client: the control plane does not serve exceptions")
+
+// Exceptions fetches this device's signed exceptions document, or nil when
+// the one it holds (seq) is still current. The caller verifies it.
+func (c *Client) Exceptions(ctx context.Context, seq int64) (*protocol.SignedExceptionGrants, error) {
+	target := *c.base
+	target.Path = protocol.ExceptionsPath
+	target.RawQuery = "seq=" + strconv.FormatInt(seq, 10)
+
+	ctx, cancel := context.WithTimeout(ctx, shortTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("client: exceptions: %w", err)
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNoContent:
+		return nil, nil
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return nil, ErrUnauthorized
+	case http.StatusNotFound, http.StatusServiceUnavailable:
+		return nil, ErrExceptionsUnavailable
+	default:
+		return nil, fmt.Errorf("client: exceptions: %s", statusDetail(resp))
+	}
+	var out protocol.SignedExceptionGrants
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return nil, fmt.Errorf("client: decode exceptions: %w", err)
+	}
+	return &out, nil
 }
 
 func (c *Client) postJSON(ctx context.Context, path string, in, out any, timeout time.Duration) error {

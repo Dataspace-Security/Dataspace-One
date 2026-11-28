@@ -2,18 +2,15 @@
 // filed -- Jira, ServiceNow, or anything else that can receive a signed
 // webhook.
 //
-// docs/features/12-integrations.md names "Ticketing (Jira, ServiceNow)" as
-// unbuilt. This does not speak either vendor's REST API: doing that against
-// a service this codebase cannot run a real account against during
-// development is exactly the half-support
-// docs/features/11-platform-deployment.md's KMS-backend entry already
-// declines for the same reason -- claiming a backend before running it
-// against the real service. A generic, signed webhook is the one shape every
-// "ticketing system" already exposes (Jira's own automation webhook
-// trigger, a ServiceNow Flow Designer inbound webhook, or middleware --
-// Zapier, Tines, n8n -- in front of either), and the one this package can
-// actually test end to end.
-//
+// Two shapes. A generic, signed webhook (this file) is the one every
+// "ticketing system" already exposes -- Jira's automation webhook trigger, a
+// ServiceNow Flow Designer inbound webhook, or middleware (Zapier, Tines,
+// n8n) in front of either. Since 0111 there are also native ServiceNow and
+// Jira clients (native.go, servicenow.go, jira.go), which create the record
+// themselves so its key comes back, and read its state back. Those are
+// tested against fakes of each vendor's documented API, not yet against a
+// real instance; the webhook stays for anything else.
+
 // Reuses internal/server/siem's SSRF guard (Reach) rather than a second copy
 // of the same address-policy logic: a ticketing webhook is exactly the same
 // shape of risk SIEM forwarding's own header already states -- a tenant
@@ -63,6 +60,11 @@ type Destination struct {
 	Secret []byte
 	// Reach is the SSRF policy; see internal/server/siem/guard.go.
 	Reach siem.Reach
+	// Kind is webhook (the default) or a native client; Config is that
+	// kind's settings (native.go). For a native kind, URL is the instance or
+	// site and Secret is the credential.
+	Kind   string
+	Config json.RawMessage
 }
 
 // Ticket is the incident summary sent to the destination. Deliberately the
@@ -82,6 +84,15 @@ type Ticket struct {
 	FirstSeen   time.Time `json:"first_seen"`
 	LastSeen    time.Time `json:"last_seen"`
 	RequestedBy string    `json:"requested_by"`
+
+	// Added with the native clients; a webhook receiver sees them too.
+	Hostname   string `json:"hostname,omitempty"`
+	PolicyName string `json:"policy_name,omitempty"`
+	// Detectors is detector name to match count across the incident's
+	// events: masked evidence, never a value.
+	Detectors map[string]int `json:"detectors,omitempty"`
+	// Link opens the incident in the console.
+	Link string `json:"link,omitempty"`
 }
 
 // Summarize builds the one-line description a ticket's reader sees first --

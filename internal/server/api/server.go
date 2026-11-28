@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -18,6 +19,8 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/license"
+	"github.com/dataspace-security/dssone/internal/server/agentupdate"
+	"github.com/dataspace-security/dssone/internal/server/automation"
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/breakglass"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
@@ -26,22 +29,33 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/compliance"
 	"github.com/dataspace-security/dssone/internal/server/dataset"
 	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	"github.com/dataspace-security/dssone/internal/server/exceptions"
 	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
+	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/itops"
 	"github.com/dataspace-security/dssone/internal/server/lake"
 	"github.com/dataspace-security/dssone/internal/server/licensing"
+	"github.com/dataspace-security/dssone/internal/server/mailcheck"
 	"github.com/dataspace-security/dssone/internal/server/mailer"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/remote"
+
 	"github.com/dataspace-security/dssone/internal/server/oidc"
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
+	"github.com/dataspace-security/dssone/internal/server/people"
 	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/reportpack"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
+	samlsp "github.com/dataspace-security/dssone/internal/server/saml"
 	"github.com/dataspace-security/dssone/internal/server/siem"
 	"github.com/dataspace-security/dssone/internal/server/simulate"
 	"github.com/dataspace-security/dssone/internal/server/status"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tamper"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -86,6 +100,11 @@ type Server struct {
 	// defaults. See SetAPIRateLimit.
 	apiRateLimitWindow time.Duration
 	apiRateLimitMax    int
+	// mailRateLimitWindow and mailRateLimitMax override the throttle on
+	// POST /api/v1/mail/check, per add-in token; zero means the package's
+	// defaults. See SetMailCheckRateLimit.
+	mailRateLimitWindow time.Duration
+	mailRateLimitMax    int
 	// oidc and sealer are nil when single sign-on is not configured.
 	oidc *oidc.Service
 	// mailer is nil when no SMTP relay is configured, in which case the
@@ -98,9 +117,30 @@ type Server struct {
 	// workspace routes. Never nil: New builds one from the store and the
 	// mailer when none is given, so handlers call it unguarded.
 	notify *notify.Service
+	// automation files native tickets, runs playbooks and sends clean-up
+	// links (internal/server/automation).
+	automation *automation.Service
+	// tamper is tamper protection and the uninstall codes (tamper.go). Nil on
+	// a deployment with no key encryption key; its Ready is nil-safe.
+	tamper *tamper.Service
+	// exceptions grants approved exception requests and issues offline
+	// codes (exception_grants.go). Nil-safe through Ready.
+	exceptions *exceptions.Service
+	// scripts is the script library and its runs (scripts.go).
+	scripts scriptState
+	// itops is IT operations (itops.go). Nil-safe through Ready.
+	itops *itops.Service
+	// remote is remote connect (remote.go). Nil-safe through Ready.
+	remote *remote.Service
+	// mail answers the Outlook add-in's on-send checks (mail_addin.go). Nil
+	// without a bundle service, when the route answers 503.
+	mail *mailcheck.Service
 	// rollouts is nil when staged rollout is not configured; the status endpoint
 	// then reports rings and history without a promotion assessment.
 	rollouts *rollout.Service
+	// agentUpdates is nil when agent self-update is not wired; the console
+	// then shows the fleet's versions and no way to start an update.
+	agentUpdates *agentupdate.Service
 	// datasets is nil when exact data matching is not configured.
 	datasets *dataset.Service
 	// fingerprints is nil when key management is not configured, the same
@@ -108,10 +148,16 @@ type Server struct {
 	// same way a dataset's salt is.
 	fingerprints *fingerprintsvc.Service
 	sealer       pki.Sealer
+	// people decides how user references are shown: as recorded, or as
+	// pseudonyms until a case is opened (privacy.go).
+	people *people.Resolver
 	// compliance evaluates control frameworks against this tenant's live data.
 	compliance *compliance.Service
 	// snapshots files the daily point-in-time record and answers on-demand ones.
 	snapshots *compliance.Snapshotter
+	// reportPacks produces compliance report packs on demand and keeps the
+	// schedules; nil when not configured (the endpoints answer 503).
+	reportPacks *reportpack.Service
 	// licensing may be nil, which is the unlicensed deployment; its methods are
 	// nil-safe and report exactly that.
 	licensing *licensing.Service
@@ -154,6 +200,8 @@ type Server struct {
 	// installerURL is the origin the one-line install scripts are served from
 	// (agentdist.go), or "" when this deployment does not host the agent.
 	installerURL string
+	// extensionUpdateURL is Options.ExtensionUpdateURL.
+	extensionUpdateURL string
 	// devTokenEnabled tells the sign-in page whether to offer a token box.
 	devTokenEnabled bool
 	// singleTenant lets the sign-in endpoints resolve the organisation unasked.
@@ -185,6 +233,8 @@ type Server struct {
 	// statusAdminToken guards the platform-level incident writes on the
 	// status page; empty disables them. See status.go.
 	statusAdminToken string
+	// trust is the data behind the public trust page. See trust.go.
+	trust *trustSource
 	// selfServeSignup is whether the three /api/v1/signup endpoints exist at
 	// all; off, they answer 404. See signup.go.
 	selfServeSignup bool
@@ -196,6 +246,10 @@ type Server struct {
 	// exist at all (they answer 404 otherwise). See WithLake and lake.go.
 	lake        lake.Source
 	lakeEnabled bool
+	// webauthn is the passkey relying party, nil without a ConsoleURL to
+	// take its RP ID from; samlSP is SAML sign-in (identity.go, saml.go).
+	webauthn *webauthn.WebAuthn
+	samlSP   *samlsp.Service
 
 	log    *slog.Logger
 	mux    *http.ServeMux
@@ -230,7 +284,9 @@ type Options struct {
 	// passes the one the sweeps and ingest also use.
 	Notify   *notify.Service
 	Rollouts *rollout.Service
-	Datasets *dataset.Service
+	// AgentUpdates runs agent self-update rollouts; nil leaves it off.
+	AgentUpdates *agentupdate.Service
+	Datasets     *dataset.Service
 	// PlatformAdminToken is the shared secret behind the platform operations
 	// on an account -- suspend, unsuspend, record a failed charge. Empty on
 	// a deployment that has none, where those endpoints answer 503.
@@ -252,6 +308,8 @@ type Options struct {
 	Sealer       pki.Sealer
 	Compliance   *compliance.Service
 	Snapshotter  *compliance.Snapshotter
+	// ReportPacks produces compliance report packs (Reports > Report packs).
+	ReportPacks *reportpack.Service
 	// Licensing is nil on a deployment that is not licensed.
 	Licensing *licensing.Service
 	// Content describes the detector content pack this deployment distributes.
@@ -274,6 +332,9 @@ type Options struct {
 	// one-line install only when it is set: a line that downloads from a server
 	// that has nothing to download is one an administrator runs on a fleet.
 	InstallerURL string
+	// ExtensionUpdateURL is the browser extension's update manifest when the
+	// console also serves the extension (ExtensionUpdateURLFor), else empty.
+	ExtensionUpdateURL string
 	// DevTokenEnabled is true when the development token verifier is in use.
 	DevTokenEnabled bool
 	// SelfServeSignup enables self-serve workspace creation (signup.go).
@@ -296,8 +357,16 @@ type Options struct {
 	// incident is a message to every tenant, and no tenant role should be
 	// able to post one.
 	StatusAdminToken string
+	// Trust is the directory the public trust page reads (trust.json,
+	// subprocessors.json, advisories.json). Nil uses the copy embedded from
+	// docs/trust. See trust.go.
+	Trust fs.FS
 	// Webhooks delivers outbound notices; nil disables them.
 	Webhooks *webhooks.Service
+	// Automation is the native-ticketing, playbook and clean-up service.
+	// main builds it so the same instance runs the worker; nil builds one
+	// here (tests), which acts when called but runs no worker.
+	Automation *automation.Service
 	// Patch is the Postgres-backed patch control plane. Nil when no patch
 	// repository directory is configured; the patch role is then structurally
 	// absent and the api role answers 503 on the /api/v1/patch routes.
@@ -321,6 +390,25 @@ type Options struct {
 	// Empty trusts nothing, which is right for a process exposed directly.
 	// Never used for authorisation; see clientip.go.
 	TrustedProxies []netip.Prefix
+
+	// Tamper is the tamper-protection service the agent listener also uses.
+	// Nil builds one from Sealer and Bundles, which is what tests get.
+	Tamper *tamper.Service
+	// Exceptions is the exception-grant service the agent listener also
+	// uses. Nil builds one from Sealer and Bundles.
+	Exceptions *exceptions.Service
+	// ITOps is the IT-operations service (capability switches, isolation,
+	// file retrieval, FIM) the agent listener also uses. Nil builds one from
+	// Sealer and Bundles.
+	ITOps *itops.Service
+	// Remote is remote connect, shared with the agent listener. Nil builds
+	// one from Sealer and Bundles, which is what tests get.
+	Remote *remote.Service
+	// MailRecorder records the events the Outlook add-in's checks produce:
+	// the ingest pipeline, wired with the lake where there is one. Nil
+	// builds an ingest service on this process's database, notifier and
+	// webhooks, which is what tests get.
+	MailRecorder mailcheck.Recorder
 }
 
 func New(db *store.DB, opt Options) *Server {
@@ -333,10 +421,13 @@ func New(db *store.DB, opt Options) *Server {
 		commands: opt.Commands,
 		oidc:     opt.OIDC, mailer: opt.Mailer, simulate: opt.Simulate, rollouts: opt.Rollouts,
 		datasets:        opt.Datasets,
+		agentUpdates:    opt.AgentUpdates,
 		fingerprints:    opt.Fingerprints,
 		sealer:          opt.Sealer,
+		people:          people.NewResolver(db, opt.Sealer),
 		compliance:      opt.Compliance,
 		snapshots:       opt.Snapshotter,
+		reportPacks:     opt.ReportPacks,
 		licensing:       opt.Licensing,
 		content:         opt.Content,
 		siemReach:       opt.SIEMReach,
@@ -352,7 +443,9 @@ func New(db *store.DB, opt Options) *Server {
 		trustedProxies:  opt.TrustedProxies,
 		log:             log, mux: http.NewServeMux(),
 	}
+	s.extensionUpdateURL = opt.ExtensionUpdateURL
 	s.status, s.statusAdminToken = opt.Status, opt.StatusAdminToken
+	s.trust = newTrustSource(opt.Trust)
 	if s.status == nil {
 		statusOpt := status.Options{SignerLoaded: opt.Bundles != nil}
 		if opt.OIDC != nil {
@@ -366,9 +459,40 @@ func New(db *store.DB, opt Options) *Server {
 			Mailer: opt.Mailer, Sealer: opt.Sealer, Reach: opt.SIEMReach, Log: log,
 		})
 	}
+	s.automation = opt.Automation
+	if s.automation == nil {
+		s.automation = automation.New(automation.Options{
+			DB: db, Sealer: opt.Sealer, Reach: opt.SIEMReach, Notify: s.notify, Webhooks: opt.Webhooks,
+			Mailer: opt.Mailer, BaseURL: opt.ConsoleURL, Log: log,
+		})
+	}
 	s.changes = changeapproval.New(db, changeapproval.Options{Webhooks: opt.Webhooks, Log: log})
 	s.registerChangeExecutors()
 	s.registerPublishExecutor()
+	s.setupTamper(opt.Tamper)
+	s.setupITOps(opt.ITOps)
+	s.exceptions = opt.Exceptions
+	if s.exceptions == nil && s.sealer != nil && s.bundles != nil {
+		s.exceptions = exceptions.New(s.db, s.sealer, s.bundles, s.log)
+	}
+	s.setupScripts()
+	s.setupRemote(opt.Remote)
+	if s.bundles != nil {
+		rec := opt.MailRecorder
+		if rec == nil {
+			reg := opt.Metrics
+			if reg == nil {
+				reg = metrics.New()
+			}
+			svc := ingest.New(db, time.Now, reg).WithNotifier(s.notify)
+			svc.SetWebhooks(opt.Webhooks)
+			rec = svc
+		}
+		// db resolves each add-in device's rollout ring so the add-in enforces the
+		// same rollout-gated bundle the endpoints in that ring run (mailcheck's
+		// BundleSource is LatestForRing, not Latest).
+		s.mail = mailcheck.New(s.bundles, db, rec, time.Now)
+	}
 	s.breakglass = opt.BreakGlass
 	if s.breakglass == nil {
 		s.breakglass = breakglass.New(db, breakglass.Options{
@@ -376,6 +500,9 @@ func New(db *store.DB, opt Options) *Server {
 		})
 	}
 	s.elevation = s.breakglass
+	s.registerBreakGlassExecutor()
+	s.webauthn = newWebAuthn(opt.ConsoleURL)
+	s.samlSP = samlsp.New(db, opt.Sealer, opt.ConsoleURL, nil)
 	s.platformAdminToken = opt.PlatformAdminToken
 	s.platformOperators = normaliseOperators(opt.PlatformOperators)
 	s.licenceGoverned = opt.LicenceGoverned
@@ -412,6 +539,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /readyz", s.handleReadyz)
 	s.mux.HandleFunc("POST /api/v1/session", s.handleCreateSession)
 	s.mux.HandleFunc("GET /api/v1/auth/methods", s.handleAuthMethods)
+	// The Outlook add-in: its own token, never a session (mail_addin.go).
+	s.mailRoutes()
 	s.mux.HandleFunc("GET /api/v1/auth/oidc/start", s.handleOIDCStart)
 	s.mux.HandleFunc("GET /api/v1/auth/oidc/callback", s.handleOIDCCallback)
 	s.mux.HandleFunc("POST /api/v1/auth/otp/request", s.handleRequestOTP)
@@ -429,6 +558,10 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/sessions", s.authenticated(s.handleListSessions))
 	s.mux.Handle("DELETE /api/v1/sessions/{id}", s.authenticated(s.handleRevokeSession))
 	s.mux.Handle("GET /api/v1/summary", s.authenticated(s.handleSummary))
+	// The fleet's protection picture, computed once on the server (internal/
+	// server/home) so Home and Devices read the same "Protected", with the
+	// specific reason it is not.
+	s.mux.Handle("GET /api/v1/home", s.authenticated(s.handleHome))
 
 	// Readable by every role, auditors included: seats and expiry are facts
 	// about the installation, and the person who notices the fleet is two
@@ -490,6 +623,28 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/bundles/{version}/restore", s.authenticated(s.handleRestoreBundle))
 	s.mux.Handle("GET /api/v1/devices/quarantined", s.authenticated(s.handleListQuarantinedDevices))
 
+	// Whether each device is protected, what applies to it, and its coverage
+	// gaps (device_coverage.go). Every role reads; only an admin changes the
+	// silent-hours threshold.
+	s.mux.Handle("GET /api/v1/devices/coverage", s.authenticated(s.handleCoverageGaps))
+	s.mux.Handle("GET /api/v1/devices/{id}/protection", s.authenticated(s.handleDeviceProtection))
+	s.mux.Handle("GET /api/v1/coverage/settings", s.authenticated(s.handleGetCoverageSettings))
+	s.mux.Handle("PUT /api/v1/coverage/settings", s.authenticated(s.handleSetCoverageSettings))
+	// The tenant's corporate email domains, for destination.account
+	// (corporate_domains.go). Every role reads; policy publishers change it.
+	s.mux.Handle("GET /api/v1/corporate-domains", s.authenticated(s.handleGetCorporateDomains))
+	s.mux.Handle("PUT /api/v1/corporate-domains", s.authenticated(s.handleSetCorporateDomains))
+	// Employee privacy (privacy.go): pseudonyms until a case is opened, the
+	// coaching notes a block or warn message links to, and the tuning count
+	// of employees' "Report as false positive".
+	s.mux.Handle("GET /api/v1/privacy", s.authenticated(s.handleGetPrivacy))
+	s.mux.Handle("PUT /api/v1/privacy", s.authenticated(s.handleSetPrivacy))
+	s.mux.Handle("GET /api/v1/coaching", s.authenticated(s.handleGetCoaching))
+	s.mux.Handle("PUT /api/v1/coaching/{topic}", s.authenticated(s.handleSetCoachingOverride))
+	s.mux.Handle("POST /api/v1/incidents/{id}/reveal", s.authenticated(s.handleRevealIncident))
+	s.mux.Handle("GET /api/v1/false-positive-reports/summary", s.authenticated(s.handleEmployeeReportSummary))
+	s.mux.Handle("GET /api/v1/members/{id}/policies", s.authenticated(s.handleMemberPolicies))
+
 	// Taking a device out of service. Admin-only and audited: retiring cuts a
 	// machine off the fleet and blocks its machine id from enrolling again, which
 	// is the answer to "a laptop was stolen". Revoking without retiring is the
@@ -515,6 +670,11 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/approvals", s.authenticated(s.handleListApprovals))
 	s.mux.Handle("GET /api/v1/approvals/decided", s.authenticated(s.handleListDecidedApprovals))
 	s.mux.Handle("POST /api/v1/approvals/{id}/decide", s.authenticated(s.handleDecideApproval))
+	// Approved exceptions in force, revoking one early, and offline codes
+	// (exception_grants.go).
+	s.mux.Handle("GET /api/v1/exceptions", s.authenticated(s.handleListExceptions))
+	s.mux.Handle("POST /api/v1/exceptions/{id}/revoke", s.authenticated(s.handleRevokeException))
+	s.mux.Handle("POST /api/v1/devices/{id}/exception-code", s.authenticated(s.handleExceptionCode))
 
 	s.mux.Handle("GET /api/v1/incidents", s.authenticated(s.handleListIncidents))
 	s.mux.Handle("POST /api/v1/incidents/{id}/resolve", s.authenticated(s.handleResolveIncident))
@@ -524,6 +684,11 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/incidents/{id}/notes", s.authenticated(s.handleAddIncidentNote))
 	s.mux.Handle("GET /api/v1/incidents/{id}/breach-notification", s.authenticated(s.handleDraftBreachNotification))
 	s.mux.Handle("POST /api/v1/incidents/{id}/ticket", s.authenticated(s.handleCreateTicket))
+	// The triage inbox: tags, bulk actions, escalation to the subject's
+	// manager, tuning and trusted activity (triage_inbox.go).
+	s.registerTriageInbox()
+	// The script library, runs and their history (scripts.go).
+	s.registerScripts()
 
 	// The one endpoint gated on a grant beyond tenancy, and audited on every
 	// read including the refusals.
@@ -544,6 +709,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/policies/{id}/stage", s.authenticated(s.handleSetPolicyStage))
 	s.mux.Handle("GET /api/v1/policies/evidence", s.authenticated(s.handlePolicyEvidence))
 	s.mux.Handle("GET /api/v1/policies/export", s.authenticated(s.handleExportPolicies))
+	s.mux.Handle("GET /api/v1/policy-templates", s.authenticated(s.handleListPolicyTemplates))
 	s.mux.Handle("GET /api/v1/classifiers", s.authenticated(s.handleListClassifiers))
 	s.mux.Handle("POST /api/v1/policies/import", s.authenticated(s.handleImportPolicies))
 	s.mux.Handle("GET /api/v1/policies/{id}/versions", s.authenticated(s.handleListPolicyVersions))
@@ -551,6 +717,8 @@ func (s *Server) routes() {
 	// Simulation is deliberately its own route rather than a flag on save: the
 	// point is to run it *before* committing to anything.
 	s.mux.Handle("POST /api/v1/policies/simulate", s.authenticated(s.handleSimulatePolicy))
+	s.mux.Handle("GET /api/v1/device-control/rules", s.authenticated(s.handleListDeviceControlRules))
+	s.mux.Handle("POST /api/v1/device-control/order", s.authenticated(s.handleReorderDeviceControlRules))
 	s.mux.Handle("POST /api/v1/bundles/simulate", s.authenticated(s.handleSimulateBundle))
 
 	// Staged rollout and the kill switch (ADR-0004 §3, §4).
@@ -558,8 +726,17 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/rollouts/window", s.authenticated(s.handleGetRolloutWindow))
 	s.mux.Handle("PUT /api/v1/rollouts/window", s.authenticated(s.handleSetRolloutWindow))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/promote", s.authenticated(s.handlePromoteRollout))
+	s.mux.Handle("POST /api/v1/rollouts/{id}/promote-all", s.authenticated(s.handlePromoteRolloutThroughRings))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/halt", s.authenticated(s.handleHaltRollout))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/rollback", s.authenticated(s.handleRollbackRollout))
+	// Agent self-update through the same rings (agentupdate.go).
+	s.mux.Handle("GET /api/v1/agent-update", s.authenticated(s.handleAgentUpdateStatus))
+	s.mux.Handle("POST /api/v1/agent-update", s.authenticated(s.handleStartAgentUpdate))
+	s.mux.Handle("POST /api/v1/agent-update/{id}/promote", s.authenticated(s.handlePromoteAgentUpdate))
+	s.mux.Handle("POST /api/v1/agent-update/{id}/promote-all", s.authenticated(s.handlePromoteAgentUpdateThroughRings))
+	s.mux.Handle("POST /api/v1/agent-update/{id}/halt", s.authenticated(s.handleHaltAgentUpdate))
+	s.mux.Handle("POST /api/v1/agent-update/{id}/rollback", s.authenticated(s.handleRollbackAgentUpdate))
+	s.mux.Handle("GET /api/v1/devices/{id}/agent-update", s.authenticated(s.handleDeviceAgentUpdate))
 	s.mux.Handle("GET /api/v1/enforcement", s.authenticated(s.handleGetEnforcement))
 	s.mux.Handle("PUT /api/v1/enforcement", s.authenticated(s.handleSetEnforcement))
 
@@ -582,6 +759,9 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/patch/keys", s.authenticated(s.handleListPatchKeys))
 	s.mux.Handle("POST /api/v1/patch/keys", s.authenticated(s.handleRegisterPatchKey))
 	s.mux.Handle("POST /api/v1/patch/keys/{key_id}/retire", s.authenticated(s.handleRetirePatchKey))
+	// Patching live: compliance, the one Patches list, KEV, rules, rings,
+	// reboots and compensating controls (patch_live.go).
+	s.patchLiveRoutes()
 
 	// Whether the fleet *can* block, as distinct from whether it is *willing* to.
 	// The kill switch above answers the second; only this one answers the first,
@@ -676,6 +856,13 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/labels", s.authenticated(s.handlePutLabel))
 	s.mux.Handle("DELETE /api/v1/labels/{name}", s.authenticated(s.handleDeleteLabel))
 
+	// Named destination groups; see destination_groups.go.
+	s.mux.Handle("GET /api/v1/destination-groups", s.authenticated(s.handleListDestinationGroups))
+	s.mux.Handle("PUT /api/v1/destination-groups", s.authenticated(s.handlePutDestinationGroup))
+	s.mux.Handle("DELETE /api/v1/destination-groups/{slug}", s.authenticated(s.handleDeleteDestinationGroup))
+	// The URL tester: which groups match a pasted URL, the endpoint's own matcher.
+	s.mux.Handle("GET /api/v1/destination-groups/test", s.authenticated(s.handleTestDestinationURL))
+
 	// SIEM forwarding. Admin-only except for the read: this is the one setting
 	// that makes the control plane connect outward to a tenant-supplied URL.
 	// Compliance Center. Read-only, and open to the auditor role: reading this
@@ -766,6 +953,27 @@ func (s *Server) routes() {
 	// belong in a URL -- see the handler.
 	s.mux.Handle("POST /api/v1/dsar/export", s.authenticated(s.handleDSARExport))
 	s.mux.Handle("POST /api/v1/dsar/erase", s.authenticated(s.handleDSARErase))
+	s.mux.Handle("POST /api/v1/dsar/summary.txt", s.authenticated(s.handleDSARSummary))
+
+	// Compliance report packs (reportpacks.go): one PDF per framework for a
+	// period, on demand or on a schedule. Read and generated by the governance
+	// readers (owner, admin, auditor); schedules, which email documents out of
+	// the product, are written by owners and admins only.
+	s.mux.Handle("GET /api/v1/report-packs/frameworks", s.authenticated(s.handleReportPackFrameworks))
+	s.mux.Handle("GET /api/v1/report-packs", s.authenticated(s.handleListReportPacks))
+	s.mux.Handle("POST /api/v1/report-packs", s.authenticated(s.handleGenerateReportPacks))
+	s.mux.Handle("GET /api/v1/report-packs/{id}/pdf", s.authenticated(s.handleReportPackPDF))
+	s.mux.Handle("GET /api/v1/report-schedules", s.authenticated(s.handleListReportSchedules))
+	s.mux.Handle("POST /api/v1/report-schedules", s.authenticated(s.handleCreateReportSchedule))
+	s.mux.Handle("PUT /api/v1/report-schedules/{id}", s.authenticated(s.handleUpdateReportSchedule))
+	s.mux.Handle("DELETE /api/v1/report-schedules/{id}", s.authenticated(s.handleDeleteReportSchedule))
+
+	// The employee transparency notice (notice.go). The settings are an
+	// administrator's; the page itself is public, by workspace slug, with no
+	// session -- employees read it without a console account.
+	s.mux.Handle("GET /api/v1/notice", s.authenticated(s.handleGetNotice))
+	s.mux.Handle("PUT /api/v1/notice", s.authenticated(s.handleSetNotice))
+	s.mux.HandleFunc("GET /notice/{slug}", s.handlePublicNotice)
 
 	// Billing and plan. Reads are open to the auditor role the same way the
 	// Compliance Center is: what the workspace pays for is a governance
@@ -785,6 +993,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /public/status", s.handleStatusPage)
 	s.mux.HandleFunc("POST /api/v1/status/incidents", s.handleCreateStatusIncident)
 	s.mux.HandleFunc("POST /api/v1/status/incidents/{id}/updates", s.handleAddStatusUpdate)
+	// The public trust page: static, operator-maintained data, no tenant
+	// data, no database. Each advisory has a permanent address. See trust.go.
+	s.mux.HandleFunc("GET /api/v1/trust", s.handleTrust)
+	s.mux.HandleFunc("GET /public/trust", s.handleTrustPage)
+	s.mux.HandleFunc("GET /public/trust/advisories/{id}", s.handleTrustAdvisoryPage)
 
 	// Release notes for the "What changed" panel, and each person's own
 	// reading position. Every role: what changed is news for whoever uses it.
@@ -817,6 +1030,19 @@ func (s *Server) routes() {
 	// Changing it destroys evidence, so the write is admin-only and audited.
 	s.mux.Handle("GET /api/v1/retention", s.authenticated(s.handleGetRetention))
 	s.mux.Handle("PUT /api/v1/retention", s.authenticated(s.handleSetRetention))
+	// Legal holds: the owner switch that freezes (and later unfreezes) the
+	// deletion of a tenant's incidents. Reading is open, like the windows;
+	// changing it is owner-only and step-up-gated, as the handler says.
+	s.mux.Handle("GET /api/v1/retention/legal-hold", s.authenticated(s.handleGetLegalHold))
+	s.mux.Handle("PUT /api/v1/retention/legal-hold", s.authenticated(s.handleSetLegalHold))
+	s.mux.Handle("DELETE /api/v1/retention/legal-hold", s.authenticated(s.handleReleaseLegalHold))
+	// Vendor support access: the owner's time-boxed grant that lets a
+	// platform operator enter this workspace. Reading is open, like the
+	// legal hold; granting and revoking are owner-only and step-up-gated.
+	s.mux.Handle("GET /api/v1/support-access", s.authenticated(s.handleGetSupportAccess))
+	s.mux.Handle("PUT /api/v1/support-access", s.authenticated(s.handleGrantSupportAccess))
+	s.mux.Handle("DELETE /api/v1/support-access", s.authenticated(s.handleRevokeSupportAccess))
+	s.mux.Handle("POST /api/v1/support-access/notice/dismiss", s.authenticated(s.handleDismissSupportAccessNotice))
 
 	// The optional log lake (-lake-enabled). Always registered so a disabled
 	// lake answers a clear 404 from the handler rather than the mux's generic
@@ -858,10 +1084,28 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/ticketing", s.authenticated(s.handleListTicketingDestinations))
 	s.mux.Handle("PUT /api/v1/ticketing", s.authenticated(s.handlePutTicketingDestination))
 	s.mux.Handle("DELETE /api/v1/ticketing/{name}", s.authenticated(s.handleDeleteTicketingDestination))
+	s.mux.Handle("POST /api/v1/ticketing/{name}/test", s.authenticated(s.handleTestTicketingDestination))
+	// Playbooks, clean-up tasks and the owner's no-account link (integrations.go).
+	s.integrationRoutes()
 
 	// The console's command palette: one lookup across devices, users,
 	// incidents, policies and datasets. Every role, scoped inside the handler.
 	s.mux.Handle("GET /api/v1/search", s.authenticated(s.handleSearch))
+
+	// Security controls: tamper protection, uninstall codes, rotate-all.
+	s.tamperRoutes()
+
+	// IT operations: capability switches, isolation, retrieval, FIM (itops.go).
+	s.itopsRoutes()
+
+	// Identity: SAML, passkeys, second factors, sign-in rules (identity.go).
+	s.identityRoutes()
+
+	// Risk-adaptive DLP: watchlist and stricter-on-repeat (adaptive.go).
+	s.adaptiveRoutes()
+
+	// Remote connect: helping a user at a device, with consent (remote.go).
+	s.remoteRoutes()
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

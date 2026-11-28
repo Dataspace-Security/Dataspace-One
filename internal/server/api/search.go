@@ -6,6 +6,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/google/uuid"
 )
 
 // searchMaxPerGroup is the most rows one group returns. The palette shows
@@ -112,9 +113,25 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		Policies:  make([]searchPolicyRow, 0, len(res.Policies)),
 		Datasets:  make([]searchDatasetRow, 0, len(res.Datasets)),
 	}
+	// Users are shown the way every list shows them. With pseudonyms on, an
+	// incident found only because its user's name matched is left out:
+	// listing it beside its pseudonym would answer "who is User 7F3A2C".
+	view := s.peopleView(r)
+	var revealed map[uuid.UUID]bool
+	if view.Pseudonymous() {
+		ids := make([]uuid.UUID, len(res.Incidents))
+		for i, inc := range res.Incidents {
+			ids[i] = inc.ID
+		}
+		if revealed, err = s.db.RevealedIncidents(r.Context(), p.TenantID, ids); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	for _, d := range res.Devices {
+		user, _ := view.User(d.User, false)
 		out.Devices = append(out.Devices, searchDeviceRow{
-			ID: d.ID.String(), Hostname: d.Hostname, User: d.User, Status: d.Status,
+			ID: d.ID.String(), Hostname: d.Hostname, User: user, Status: d.Status,
 		})
 	}
 	for _, u := range res.Users {
@@ -123,9 +140,13 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	for _, i := range res.Incidents {
+		user, hidden := view.User(i.User, revealed[i.ID])
+		if hidden && !matchesBesidesUser(i, q) {
+			continue
+		}
 		out.Incidents = append(out.Incidents, searchIncidentRow{
 			ID: i.ID.String(), Summary: incidentSummary(i.Severity, i.Channel),
-			RiskScore: i.RiskScore, Status: i.Status, User: i.User,
+			RiskScore: i.RiskScore, Status: i.Status, User: user,
 		})
 	}
 	for _, pol := range res.Policies {
@@ -155,4 +176,14 @@ func incidentSummary(severity, channel string) string {
 		return channel
 	}
 	return sev + " · " + channel
+}
+
+// matchesBesidesUser reports whether a search hit an incident on something
+// other than its user: its id prefix, channel or severity (store.Search's
+// other three conditions).
+func matchesBesidesUser(i store.SearchIncident, q string) bool {
+	q = strings.ToLower(strings.TrimSpace(q))
+	return strings.HasPrefix(i.ID.String(), q) ||
+		strings.HasPrefix(strings.ToLower(i.Channel), q) ||
+		strings.HasPrefix(strings.ToLower(i.Severity), q)
 }

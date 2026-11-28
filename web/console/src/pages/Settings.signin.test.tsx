@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+// The sign-in forms are the owner's: the server refuses an admin's OIDC or
+// SAML save or removal. These tests pin that the console agrees -- an admin
+// sees what is configured and who can change it, and no form to fill in.
+
+vi.mock("../lib/api", async () => {
+  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: {
+      oidcConfig: vi.fn(async () => ({
+        issuer: "https://login.example.com",
+        client_id: "c",
+        secret_set: true,
+        allowed_domains: [],
+        provision_users: false,
+        default_role: "analyst",
+        provider: "generic",
+      })),
+      tenant: vi.fn(async () => ({ id: "t-1", name: "Alpha", slug: "alpha" })),
+      users: vi.fn(async () => []),
+      sessions: vi.fn(async () => []),
+      serviceAccounts: vi.fn(async () => []),
+    },
+  };
+});
+vi.mock("../lib/identity", async () => {
+  const actual = await vi.importActual<typeof import("../lib/identity")>("../lib/identity");
+  return { ...actual, identityApi: { ...actual.identityApi, allSessions: vi.fn(async () => []) } };
+});
+// The neighbouring cards fetch their own data; they are not what is tested.
+vi.mock("../components/SamlCard", () => ({ SamlCard: () => <div>SAML card</div> }));
+vi.mock("../components/TwoStep", () => ({ TwoStepCard: () => null }));
+vi.mock("../components/SupportAccess", () => ({ SupportAccessCard: () => null }));
+vi.mock("../components/PlanNotice", () => ({ PlanNotice: () => null }));
+
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { Settings } from "./Settings";
+
+function renderAs(role: string) {
+  const session = {
+    user_id: "u-1",
+    tenant_id: "t-1",
+    email: `${role}@alpha.example`,
+    role,
+    may_view_evidence: false,
+  };
+  return render(
+    <MemoryRouter>
+      <TooltipProvider>
+        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+        <Settings session={session as any} onUnauthenticated={() => {}} />
+      </TooltipProvider>
+    </MemoryRouter>,
+  );
+}
+
+afterEach(cleanup);
+
+describe("sign-in settings are the owner's", () => {
+  it("shows an admin what is configured, with no form and no Save", async () => {
+    renderAs("admin");
+    await waitFor(() => expect(screen.getByText(/Single sign-on is configured/)).toBeTruthy());
+    expect(screen.getByText("Only the workspace owner can change sign-in.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(screen.queryByLabelText("Issuer URL")).toBeNull();
+    expect(screen.queryByText("SAML card")).toBeNull();
+  });
+
+  it("gives the owner the forms and the Save button", async () => {
+    renderAs("owner");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeTruthy());
+    expect(screen.getByLabelText("Issuer URL")).toBeTruthy();
+    expect(screen.getByText("SAML card")).toBeTruthy();
+    expect(screen.queryByText("Only the workspace owner can change sign-in.")).toBeNull();
+  });
+});
+
+describe("the SSO provider presets", () => {
+  const issuer = () => screen.getByLabelText("Issuer URL") as HTMLInputElement;
+
+  it("generic OIDC clears the issuer the previous preset filled in", async () => {
+    renderAs("owner");
+    await waitFor(() => expect(issuer().value).toBe("https://login.example.com"));
+    fireEvent.click(screen.getByRole("button", { name: /Google Workspace/ }));
+    expect(issuer().value).toBe("https://accounts.google.com");
+    fireEvent.click(screen.getByRole("button", { name: /Other \/ generic OIDC/ }));
+    expect(issuer().value).toBe("");
+  });
+
+  it("generic OIDC keeps an issuer the owner typed", async () => {
+    renderAs("owner");
+    await waitFor(() => expect(issuer().value).toBe("https://login.example.com"));
+    fireEvent.click(screen.getByRole("button", { name: /Okta/ }));
+    fireEvent.change(issuer(), { target: { value: "https://acme.okta.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /Other \/ generic OIDC/ }));
+    expect(issuer().value).toBe("https://acme.okta.com");
+  });
+});
+
+describe("the service-account form", () => {
+  it("stacks its fields below sm instead of squeezing four across", async () => {
+    renderAs("owner");
+    const id = await screen.findByLabelText("Identifier");
+    const grid = id.closest('[data-slot="sa-form-grid"]') as HTMLElement;
+    expect(grid.style.gridTemplateColumns).toBe("");
+    expect(grid.className).toMatch(/(^| )grid-cols-1( |$)/);
+    expect(grid.className).toContain("sm:grid-cols-[2fr_2fr_1fr_auto]");
+  });
+});

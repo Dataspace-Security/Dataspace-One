@@ -1,0 +1,102 @@
+{
+  "updated_at": "2026-11-24",
+  "contact": {
+    "security_email": "",
+    "disclosure_url": ""
+  },
+  "hosting": {
+    "statement": "DSS ONE is built India-first. Every workspace chooses its data region when it is created, and that choice is recorded on the workspace; it cannot be changed from the console afterwards.",
+    "details": [
+      "One deployment serves one region. Its database, and with it every workspace's events, incidents, evidence hashes and audit log, is stored in the region shown above.",
+      "File contents are inspected on the device and do not leave it, whatever the region (see \"What we never collect\").",
+      "Agents keep enforcing their last signed policy during any outage of this service, and keep undelivered events in an encrypted spool on the device (up to 500 MB) until they can send them."
+    ]
+  },
+  "compliance_mapping": {
+    "summary": "The product maps its controls to the Digital Personal Data Protection Act 2023 and the RBI Cyber Security Framework, and to CERT-In, ISO/IEC 27001, PCI DSS and others. Each control is tied to automated checks that run against a workspace's live configuration and fleet. A mapping shows where the product can provide evidence; it is not a certification, and it does not make a customer compliant on its own.",
+    "url": ""
+  },
+  "documents": [
+    {
+      "id": "dpa",
+      "title": "Data Processing Agreement",
+      "url": "",
+      "note": "Ask your account contact for the current version."
+    },
+    {
+      "id": "security-whitepaper",
+      "title": "Security whitepaper",
+      "url": "",
+      "note": "Architecture, encryption, tenant isolation and key handling."
+    }
+  ],
+  "never_collect": [
+    {
+      "item": "File contents",
+      "detail": "Files are inspected on the device. What the policy engine sends is the detector name, a count, a confidence, file hashes and file metadata (path, size, type) — not the file. Two separate, opt-in features can move a file's contents — an administrator's file retrieval and a consented remote-connect session — and each is off by default and on the audit log.",
+      "source": "docs/ARCHITECTURE.md section 5; docs/AGENT_PROTOCOL.md section 3; remote/file-retrieval are separate, off-by-default features"
+    },
+    {
+      "item": "Unmasked sensitive values",
+      "detail": "A matched Aadhaar, PAN or card number never reaches us whole. Evidence is off by default; when a workspace turns it on, the device sends a mask such as XXXXXXXX1234.",
+      "source": "docs/AGENT_PROTOCOL.md section 3"
+    },
+    {
+      "item": "Clipboard text",
+      "detail": "A copy or paste is checked on the device; the event records the result, not the text.",
+      "source": "docs/AGENT_PROTOCOL.md section 3"
+    },
+    {
+      "item": "Keystrokes",
+      "detail": "Nothing in the agent or the browser extension records typing. The extension checks a prompt or form at the moment it is submitted.",
+      "source": "web/extension/README.md"
+    },
+    {
+      "item": "Screenshots, screen recordings, camera or microphone",
+      "detail": "The agent has no screen, camera or microphone capture. Images found on disk may be read for text on the device; neither the image nor the text is sent.",
+      "source": "internal/agent (no capture code); docs/ARCHITECTURE.md section 5"
+    },
+    {
+      "item": "Browsing history",
+      "detail": "The browser extension does not report page visits. An event names a destination only when an upload, paste or prompt there is checked by a policy.",
+      "source": "web/extension (no navigation listeners)"
+    }
+  ],
+  "certifications": [
+    {
+      "name": "SOC 2 Type II",
+      "status": "audit_window_not_opened",
+      "detail": "No auditor engaged and no observation period started.",
+      "as_of": "2026-11-24",
+      "evidence_url": ""
+    },
+    {
+      "name": "SOC 2 Type I",
+      "status": "not_started",
+      "detail": "",
+      "as_of": "2026-11-24",
+      "evidence_url": ""
+    },
+    {
+      "name": "ISO/IEC 27001",
+      "status": "not_started",
+      "detail": "No certification audit scheduled.",
+      "as_of": "2026-11-24",
+      "evidence_url": ""
+    },
+    {
+      "name": "Independent penetration test",
+      "status": "not_started",
+      "detail": "No third-party test has been run against the hosted service yet.",
+      "as_of": "2026-11-24",
+      "evidence_url": ""
+    },
+    {
+      "name": "CERT-In empanelled auditor review",
+      "status": "not_started",
+      "detail": "",
+      "as_of": "2026-11-24",
+      "evidence_url": ""
+    }
+  ]
+}

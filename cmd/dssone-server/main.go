@@ -39,8 +39,10 @@ import (
 	"github.com/dataspace-security/dssone/internal/license"
 	"github.com/dataspace-security/dssone/internal/server/accuracy"
 	"github.com/dataspace-security/dssone/internal/server/agentapi"
+	"github.com/dataspace-security/dssone/internal/server/agentupdate"
 	"github.com/dataspace-security/dssone/internal/server/api"
 	"github.com/dataspace-security/dssone/internal/server/auth"
+	"github.com/dataspace-security/dssone/internal/server/automation"
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/billing/providers"
 	"github.com/dataspace-security/dssone/internal/server/breakglass"
@@ -51,8 +53,10 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/deploykey"
 	"github.com/dataspace-security/dssone/internal/server/edition"
 	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	"github.com/dataspace-security/dssone/internal/server/exceptions"
 	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/itops"
 	"github.com/dataspace-security/dssone/internal/server/kms"
 	"github.com/dataspace-security/dssone/internal/server/lake"
 	"github.com/dataspace-security/dssone/internal/server/licensing"
@@ -63,12 +67,16 @@ import (
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/preflight"
+	"github.com/dataspace-security/dssone/internal/server/remote"
+	"github.com/dataspace-security/dssone/internal/server/reportpack"
 	"github.com/dataspace-security/dssone/internal/server/retention"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
+	"github.com/dataspace-security/dssone/internal/server/scripts"
 	"github.com/dataspace-security/dssone/internal/server/siem"
 	"github.com/dataspace-security/dssone/internal/server/simulate"
 	"github.com/dataspace-security/dssone/internal/server/status"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tamper"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -201,6 +209,12 @@ type config struct {
 	// deployment's behaviour exactly as it is today. Read only on roles that
 	// run ingest.
 	ingestMaxEventsPerMinute int
+	// agentEnrollRateLimit and agentEnrollRateWindow set the per-source-address
+	// throttle on POST /api/agent/v1/enroll (agentapi.SetEnrollRateLimit).
+	// Zero keeps the built-in 30 per 5 minutes. Raise the limit for a rollout
+	// where many machines enrol through one NAT address.
+	agentEnrollRateLimit  int
+	agentEnrollRateWindow time.Duration
 	// objectStore* select and configure the object-storage backend that holds
 	// evidence, reports, exports and the log lake (internal/objstore). All empty
 	// means nothing is configured and nothing is opened: no directory is created
@@ -249,6 +263,20 @@ func envInt(name string, fallback int) int {
 		return -1
 	}
 	return v
+}
+
+// envDuration reads a duration flag default from the environment. Unset is
+// zero; a malformed value returns -1 so run() refuses to start, as envInt does.
+func envDuration(name string) time.Duration {
+	s := os.Getenv(name)
+	if s == "" {
+		return 0
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return -1
+	}
+	return d
 }
 
 func main() {
@@ -359,6 +387,13 @@ func main() {
 			"(or set DLP_INGEST_MAX_EVENTS_PER_MINUTE; 0 keeps the built-in hard cap, a negative or "+
 			"malformed value refuses to start; a soft backpressure threshold at 80% of the cap adds a "+
 			"Retry-After header and a metric, advisory only)")
+	flag.IntVar(&cfg.agentEnrollRateLimit, "agent-enroll-rate-limit",
+		envInt("DLP_AGENT_ENROLL_RATE_LIMIT", 0),
+		"enrolments allowed from one source address per -agent-enroll-rate-window on the agent listener "+
+			"(or set DLP_AGENT_ENROLL_RATE_LIMIT; 0 keeps the built-in 30). Raise it when many machines "+
+			"enrol through one NAT address; agents wait out a 429 and retry for up to 30 minutes")
+	flag.DurationVar(&cfg.agentEnrollRateWindow, "agent-enroll-rate-window", envDuration("DLP_AGENT_ENROLL_RATE_WINDOW"),
+		"the window -agent-enroll-rate-limit counts over (or set DLP_AGENT_ENROLL_RATE_WINDOW; 0 keeps the built-in 5m)")
 	flag.StringVar(&cfg.objectStoreBackend, "objectstore-backend", os.Getenv("DLP_OBJECTSTORE_BACKEND"),
 		"object storage backend for evidence, reports and the log lake: fs | s3 "+
 			"(or set DLP_OBJECTSTORE_BACKEND; empty opens nothing)")
@@ -436,6 +471,10 @@ func run(cfg config, log *slog.Logger) error {
 	r, err := parseRole(cfg.role)
 	if err != nil {
 		return err
+	}
+	if cfg.agentEnrollRateLimit < 0 || cfg.agentEnrollRateWindow < 0 {
+		return errors.New("-agent-enroll-rate-limit / -agent-enroll-rate-window must be non-negative " +
+			"(DLP_AGENT_ENROLL_RATE_LIMIT a whole number, DLP_AGENT_ENROLL_RATE_WINDOW a duration such as 5m)")
 	}
 	if cfg.ingestMaxEventsPerMinute < 0 {
 		return errors.New("-ingest-max-events-per-minute / DLP_INGEST_MAX_EVENTS_PER_MINUTE must be a non-negative integer")
@@ -585,6 +624,10 @@ func run(cfg config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if bundleSvc != nil {
+		// The employee notice lives at the root of the console's origin.
+		bundleSvc.SetNoticeBase(bundle.OriginOf(consoleURL))
+	}
 	// Needs no optional configuration the way enrollment and bundles do --
 	// commands have no CA, no signing key, nothing that fails to configure --
 	// so it is always available rather than conditionally nil.
@@ -662,6 +705,67 @@ func run(cfg config, log *slog.Logger) error {
 		Mailer: mailSvc, Sealer: sealer, Reach: siem.ReachFor(cfg.tenancy), BaseURL: consoleURL, Log: log,
 	})
 
+	// Native tickets, response playbooks and clean-up links: shared by the
+	// console API (an analyst's "Create ticket", the playbook and clean-up
+	// pages) and its own worker below, which drains the incident outbox
+	// ingest and the escalation sweep fill and reads ServiceNow and Jira
+	// records back. Safe on every replica: outbox rows are claimed with a
+	// lease, and every action is keyed so a repeat does nothing.
+	automationOpts := automation.Options{
+		DB: db, Sealer: sealer, Reach: siem.ReachFor(cfg.tenancy), Notify: notifySvc,
+		Webhooks: webhooksSvc, Mailer: mailSvc, BaseURL: consoleURL, Log: log,
+	}
+	if cfg.tenancy != "single" {
+		automationOpts.TicketingAllows = func(ctx context.Context, tenantID uuid.UUID) bool {
+			return billing.TenantAllows(ctx, db, tenantID, billing.FeatureTicketing)
+		}
+	}
+	automationSvc := automation.New(automationOpts)
+
+	// Tamper protection: shared by the console (Security controls, uninstall
+	// codes) and the agent listener (signed settings, tamper reports), so a
+	// key opened by one is cached for both. Nothing to sign with and nothing
+	// to seal under without a key encryption key.
+	var tamperSvc *tamper.Service
+	if sealer != nil && bundleSvc != nil {
+		tamperSvc = tamper.New(db, sealer, bundleSvc, notifySvc, log)
+	}
+
+	// Approved exceptions and offline codes: shared by the console (approve,
+	// revoke, issue a code) and the agent listener (each device's signed
+	// exceptions document), so a key opened by one is cached for both.
+	var exceptionsSvc *exceptions.Service
+	if sealer != nil && bundleSvc != nil {
+		exceptionsSvc = exceptions.New(db, sealer, bundleSvc, log)
+	}
+
+	// IT operations (capability switches, isolation, file retrieval, FIM):
+	// shared by the console and the agent listener like the two above.
+	var itopsSvc *itops.Service
+	if sealer != nil && bundleSvc != nil {
+		itopsSvc = itops.New(db, sealer, bundleSvc, notifySvc, log)
+	}
+	// Remote connect: shared by the console (requests, the technician's
+	// signalling) and the agent listener (the device's), so both sides of a
+	// session see one mailbox on this replica. TURN credentials are derived
+	// from DLP_REMOTE_TURN_SECRET per request and never stored or logged;
+	// see docs/deploy/remote-connect.md.
+	remoteOpt := remote.Options{
+		Notify: notifySvc, Log: log, Wake: commandsSvc.Pending().Notify,
+		ICE: remote.ICEConfig{
+			STUNURLs:   splitList(os.Getenv("DLP_REMOTE_STUN_URLS")),
+			TURNURLs:   splitList(os.Getenv("DLP_REMOTE_TURN_URLS")),
+			TURNSecret: []byte(os.Getenv("DLP_REMOTE_TURN_SECRET")),
+		},
+	}
+	if sealer != nil && bundleSvc != nil {
+		remoteOpt.Sealer, remoteOpt.Keys = sealer, bundleSvc
+	}
+	remoteSvc := remote.New(db, remoteOpt)
+	// Settles sessions past a deadline (an unanswered prompt is a refusal).
+	// Each settle re-reads under a row lock, so it is safe on every replica.
+	go remoteSvc.Run(ctx)
+
 	// Break-glass elevation: shared by the console API (which asks it whether a
 	// caller holds a live grant on every request) and the expiry sweep below.
 	breakGlassSvc := breakglass.New(db, breakglass.Options{
@@ -682,13 +786,56 @@ func run(cfg config, log *slog.Logger) error {
 		// (ended_audited under a row lock), so it is safe on every replica.
 		go breakGlassSvc.Run(ctx, reg)
 
+		// Migration 0127 turned vendor support access off in every workspace
+		// and ended live support sessions; it cannot hash the audit row that
+		// tells each affected workspace's owners, so it is written here, once.
+		// Idempotent under a row lock, so safe on every replica.
+		go func() {
+			n, err := db.AuditSupportAccessUpgrade(ctx, time.Now())
+			if err != nil {
+				log.Warn("support access upgrade audit", "written", n, "err", err)
+			} else if n > 0 {
+				log.Info("support access upgrade audited", "workspaces", n)
+			}
+		}()
+		// Migration 0131 took the claimed mailbox off the Outlook add-in's
+		// stored events and flagged the incidents opened from them; the audit
+		// row saying so per workspace is written here, once, the same way.
+		go func() {
+			n, err := db.AuditMailAddinBackfill(ctx, time.Now())
+			if err != nil {
+				log.Warn("mail add-in backfill audit", "written", n, "err", err)
+			} else if n > 0 {
+				log.Info("mail add-in backfill audited", "workspaces", n)
+			}
+		}()
+
 		go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
+		// Retrieved files are deleted when they expire. Idempotent, so safe
+		// on every replica; nil-safe without a key encryption key.
+		go itopsSvc.Run(ctx)
+		// Coverage gaps: a notice when a device newly stops being fully
+		// protected. Claims each notice atomically, so safe on every replica.
+		go maintenance.RunCoverageSweep(ctx, db, notifySvc, log, reg)
+		// Stricter-on-repeat: opens a 24-hour block when one user's justified
+		// overrides of one rule reach the tenant's threshold. Off for every
+		// tenant until an owner switches it on; each block is claimed by an
+		// atomic upsert, so safe on every replica.
+		if bundleSvc != nil {
+			go maintenance.RunStrictRepeatSweep(ctx, db, bundleSvc, notifySvc, log, reg)
+		}
 		if cfg.tenancy != "single" {
 			maintenance.TicketingPlanAllows = func(ctx context.Context, tenantID uuid.UUID) bool {
 				return billing.TenantAllows(ctx, db, tenantID, billing.FeatureTicketing)
 			}
 		}
 		go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, consoleURL, sealer, siem.ReachFor(cfg.tenancy), notifySvc)
+		go automationSvc.Run(ctx)
+		// Script runs: settle targets whose signed job expired unanswered,
+		// and clear output past each workspace's retention. Plain updates
+		// guarded by their own predicates, so safe on every replica.
+		go scripts.RunSweeps(ctx, db, log)
+
 		go maintenance.RunFleetGauges(ctx, db, log, reg)
 		// Account clocks: dunning steps, read-only marks, day-30 suspension.
 		// Independent of SMTP -- the sweep records state, it does not email --
@@ -760,6 +907,20 @@ func run(cfg config, log *slog.Logger) error {
 		go rolloutSvc.Run(ctx, log)
 	}
 
+	// Agent self-update through the same rings. The releases are the
+	// agent-dist directory the installer is served from; offers are signed
+	// with the tenant's bundle signing key, so without key management
+	// (bundleSvc nil) the fleet's versions are shown and nothing can start.
+	var agentSigner agentupdate.Signer
+	if bundleSvc != nil {
+		agentSigner = bundleSvc
+	}
+	agentUpdateSvc := agentupdate.New(db, agentupdate.NewCatalog(cfg.agentDistDir), agentSigner, time.Now).
+		WithNotifier(notifySvc)
+	if r.ServesConsole() {
+		go agentUpdateSvc.Run(ctx, log)
+	}
+
 	var oidcSvc *oidc.Service
 	switch {
 	case sealer == nil:
@@ -788,6 +949,18 @@ func run(cfg config, log *slog.Logger) error {
 	// the console api below; only its goroutine is role-gated.
 	if r.ServesConsole() {
 		go snapshotter.Run(ctx, log)
+	}
+
+	// Compliance report packs (Reports > Report packs): generated on demand
+	// through the API and on schedule by this pass. Safe on every replica: a
+	// due schedule is claimed by moving its next run forward in the statement
+	// that selects it, so each run happens once. Console-serving roles only,
+	// like the snapshot it reads.
+	reportPackSvc := reportpack.New(db, complianceSvc, reportpack.Options{
+		Mail: mailSvc, Log: log, Metrics: reg, ConsoleURL: consoleURL,
+	})
+	if r.ServesConsole() {
+		go reportPackSvc.Run(ctx, log)
 	}
 
 	// Retention. Also safe on every replica and also without a lease: deleting a
@@ -902,6 +1075,13 @@ func run(cfg config, log *slog.Logger) error {
 		// loops: a failed pass is logged and retried, and never stops them.
 		if r.ServesConsole() {
 			go patchSvc.RunDispatcher(ctx, patchDispatchInterval)
+			// Auto-approve rules, ring promotion and the verification
+			// sweeps, under their own advisory lock. A deployment that halts
+			// itself is announced like any other rollout halt.
+			patchSvc.SetHaltHook(func(ctx context.Context, tenantID uuid.UUID, title, body, link string) {
+				notifySvc.Emit(ctx, tenantID, notify.RolloutHalted, notify.Payload{Title: title, Body: body, Link: link})
+			})
+			go patchSvc.RunAutomation(ctx, patchsvc.AutomationInterval)
 		}
 		log.Info("patch control plane available", "content_backend", patchBackend,
 			"download_mode", patchMode, "presign_ttl", patchTTL.String())
@@ -987,14 +1167,17 @@ func run(cfg config, log *slog.Logger) error {
 			OIDC:            oidcSvc,
 			Mailer:          mailSvc,
 			Notify:          notifySvc,
+			Automation:      automationSvc,
 			Simulate:        simulateSvc,
 			Rollouts:        rolloutSvc,
+			AgentUpdates:    agentUpdateSvc,
 			Datasets:        datasetSvc,
 			Fingerprints:    fingerprintSvc,
 			Patch:           patchSvc,
 			Sealer:          sealer,
 			Compliance:      complianceSvc,
 			Snapshotter:     snapshotter,
+			ReportPacks:     reportPackSvc,
 			Licensing:       licenseSvc,
 			Content:         contentInfo,
 			SIEMReach:       siemReach,
@@ -1019,7 +1202,12 @@ func run(cfg config, log *slog.Logger) error {
 			PaymentProvider: paymentProvider,
 		}
 		// Set outside the literal so the aligned block above stays as it was.
+		consoleOpts.ExtensionUpdateURL = api.ExtensionUpdateURLFor(cfg.agentDistDir, installerOrigin)
 		consoleOpts.PlatformAdminToken = cfg.platformAdminToken
+		consoleOpts.Tamper = tamperSvc
+		consoleOpts.Exceptions = exceptionsSvc
+		consoleOpts.ITOps = itopsSvc
+		consoleOpts.Remote = remoteSvc
 		consoleOpts.PlatformOperators = strings.Split(cfg.platformOperators, ",")
 		// Licence governance is on-prem (single-tenant) only. There the signed
 		// licence is the authority on entitlement and prices, not a live catalogue:
@@ -1061,6 +1249,14 @@ func run(cfg config, log *slog.Logger) error {
 		if len(consoleOpts.TrustedProxies) == 0 {
 			log.Info("-trusted-proxies is not set; X-Forwarded-For is ignored and the peer address is the client")
 		}
+		// The Outlook add-in's checks are recorded through the same ingest
+		// pipeline as an agent's events, lake included.
+		mailIngest := ingest.New(db, time.Now, reg).WithNotifier(notifySvc)
+		mailIngest.SetWebhooks(webhooksSvc)
+		if lakeSink != nil {
+			mailIngest.SetLake(lakeSink, cfg.lakeMode)
+		}
+		consoleOpts.MailRecorder = mailIngest
 		consoleAPI := api.New(db, consoleOpts)
 		if lakeReader != nil {
 			consoleAPI.WithLake(lakeReader, true)
@@ -1133,9 +1329,12 @@ func run(cfg config, log *slog.Logger) error {
 			ingestSvc.SetIngestQuota(cfg.ingestMaxEventsPerMinute, 0)
 		}
 
-		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, patchSvc, log, reg, notifySvc)
+		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, patchSvc, log, reg, notifySvc, tamperSvc, exceptionsSvc, itopsSvc)
 		if err != nil {
 			return err
+		}
+		if h, ok := agentSrvHandler(agentSrv); ok {
+			h.SetRemote(remoteSvc)
 		}
 		if agentSrv != nil {
 			servers = append(servers, agentSrv)
@@ -1564,7 +1763,8 @@ func buildEnrollment(db *store.DB, sealer pki.Sealer, log *slog.Logger,
 
 func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	bundles *bundle.Service, events *ingest.Service, cmds *commands.Service,
-	hooks *webhooks.Service, patch *patchsvc.Service, log *slog.Logger, reg *metrics.Registry, notifier *notify.Service) (*http.Server, error) {
+	hooks *webhooks.Service, patch *patchsvc.Service, log *slog.Logger, reg *metrics.Registry, notifier *notify.Service,
+	tamperSvc *tamper.Service, exceptionsSvc *exceptions.Service, itopsSvc *itops.Service) (*http.Server, error) {
 	if cfg.agentAddr == "" {
 		return nil, nil
 	}
@@ -1584,6 +1784,14 @@ func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	handler := agentapi.New(svc, bundles, events, cmds, db, log, reg)
 	handler.SetWebhooks(hooks)
 	handler.SetNotifier(notifier)
+	// Agent update binaries, from the same agent-dist directory the console
+	// serves the installer from. An ingest-only process needs the flag too.
+	handler.SetAgentReleases(agentupdate.NewCatalog(cfg.agentDistDir))
+	handler.SetTamper(tamperSvc)
+	handler.SetExceptions(exceptionsSvc)
+	// Zero values leave the built-in limit in place.
+	handler.SetEnrollRateLimit(cfg.agentEnrollRateWindow, cfg.agentEnrollRateLimit)
+	handler.SetITOps(itopsSvc)
 	// A nil *Service must not become a non-nil interface: the patch routes
 	// answer 503 only while the interface itself is nil.
 	if patch != nil {
@@ -1892,4 +2100,25 @@ func runHealthCheck(ctx context.Context, url string) error {
 	}
 	fmt.Printf("ok %s\n", url)
 	return nil
+}
+
+// agentSrvHandler is the agent listener's handler, for the wiring that
+// follows buildAgentListener.
+func agentSrvHandler(srv *http.Server) (*agentapi.Server, bool) {
+	if srv == nil {
+		return nil, false
+	}
+	h, ok := srv.Handler.(*agentapi.Server)
+	return h, ok
+}
+
+// splitList reads a comma-separated environment value, dropping blanks.
+func splitList(raw string) []string {
+	var out []string
+	for _, v := range strings.Split(raw, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }

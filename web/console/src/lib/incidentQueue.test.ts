@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import type { Incident } from "./api";
+import {
+  RISK_MIN,
+  assigneeMatches,
+  incidentSentence,
+  queueSort,
+  riskFloor,
+  slaCell,
+  statusMatches,
+} from "./incidentQueue";
+
+const NOW = new Date(2026, 10, 27, 12, 0, 0);
+const NOW_MS = NOW.getTime();
+const H = 3_600_000;
+
+function incident(over: Partial<Incident>): Incident {
+  return {
+    id: "01HZX00000000000000000AA",
+    status: "new",
+    severity: "high",
+    risk_score: 60,
+    first_seen: NOW.toISOString(),
+    last_seen: NOW.toISOString(),
+    event_count: 1,
+    ...over,
+  };
+}
+
+describe("incidentSentence", () => {
+  it("says the burst's shape from the incident's own fields", () => {
+    expect(
+      incidentSentence({
+        channel: "usb",
+        event_count: 4,
+        policy_name: "Aadhaar to removable media",
+      }),
+    ).toBe("4 usb events matched under \"Aadhaar to removable media\"");
+    expect(
+      incidentSentence({ channel: "usb", event_count: 1, policy_name: undefined }),
+    ).toBe("1 usb event matched under a deleted policy");
+  });
+});
+
+describe("statusMatches", () => {
+  it("'open' is every status but resolved, and 'all' is everything", () => {
+    expect(statusMatches({ status: "investigating" }, "open")).toBe(true);
+    expect(statusMatches({ status: "resolved" }, "open")).toBe(false);
+    expect(statusMatches({ status: "resolved" }, "all")).toBe(true);
+    expect(statusMatches({ status: "new" }, "new")).toBe(true);
+    expect(statusMatches({ status: "new" }, "waiting")).toBe(false);
+    expect(statusMatches({ status: "new" }, undefined)).toBe(true);
+  });
+});
+
+describe("assigneeMatches", () => {
+  const i = { assigned_to: "u-2" };
+  it("me / none / by id", () => {
+    expect(assigneeMatches(i, "me", "u-2")).toBe(true);
+    expect(assigneeMatches(i, "me", "u-1")).toBe(false);
+    expect(assigneeMatches(i, "none", "u-1")).toBe(false);
+    expect(assigneeMatches({ assigned_to: undefined }, "none")).toBe(true);
+    expect(assigneeMatches(i, "u-2")).toBe(true);
+    expect(assigneeMatches(i, undefined)).toBe(true);
+  });
+});
+
+describe("queueSort", () => {
+  const rows = [
+    incident({ id: "a", risk_score: 70, sla_due_at: new Date(NOW_MS - 2 * H).toISOString(), first_seen: new Date(NOW_MS - 4 * H).toISOString() }),
+    incident({ id: "b", risk_score: 90, first_seen: new Date(NOW_MS - 5 * H).toISOString() }),
+    incident({ id: "c", risk_score: 40, sla_due_at: new Date(NOW_MS + 2 * H).toISOString(), first_seen: new Date(NOW_MS - 1 * H).toISOString() }),
+  ];
+  it("default: overdue first, then risk, then oldest", () => {
+    expect(queueSort(rows, "default", NOW_MS).map((i) => i.id)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+  });
+  it("by risk, sla and time", () => {
+    expect(queueSort(rows, "risk", NOW_MS).map((i) => i.id)).toEqual([
+      "b",
+      "a",
+      "c",
+    ]);
+    // Most overdue first, then soonest deadline, then none.
+    expect(queueSort(rows, "sla", NOW_MS).map((i) => i.id)).toEqual([
+      "a",
+      "c",
+      "b",
+    ]);
+    expect(queueSort(rows, "time", NOW_MS).map((i) => i.id)).toEqual([
+      "c",
+      "a",
+      "b",
+    ]);
+  });
+});
+
+describe("slaCell", () => {
+  const withSla = (over: Partial<Incident>): Incident =>
+    incident({
+      sla_due_at: new Date(NOW_MS + 6 * H).toISOString(),
+      first_seen: new Date(NOW_MS - 18 * H).toISOString(),
+      ...over,
+    });
+  it("overdue: red, full bar", () => {
+    expect(
+      slaCell(withSla({ sla_due_at: new Date(NOW_MS - 4 * H).toISOString() }), NOW_MS),
+    ).toEqual({
+      label: "Overdue 4 h",
+      tone: "danger",
+      fill: 100,
+      overdue: true,
+    });
+  });
+  it("under 24 h left: amber, the elapsed share of the window", () => {
+    const c = slaCell(withSla({}), NOW_MS);
+    expect(c.label).toBe("6 h left");
+    expect(c.tone).toBe("warning");
+    // 24 h window, 18 h elapsed → 75.
+    expect(c.fill).toBe(75);
+    expect(c.overdue).toBe(false);
+  });
+  it("a week left: green", () => {
+    const c = slaCell(
+      withSla({ sla_due_at: new Date(NOW_MS + 5 * 24 * H).toISOString() }),
+      NOW_MS,
+    );
+    expect(c.label).toBe("5 d left");
+    expect(c.tone).toBe("success");
+  });
+  it("no deadline: neutral, no bar", () => {
+    expect(slaCell(incident({}), NOW_MS)).toEqual({
+      label: "No SLA set",
+      tone: "neutral",
+      fill: null,
+      overdue: false,
+    });
+  });
+});
+
+describe("risk floors", () => {
+  it("the URL's risk set and its floors", () => {
+    expect(RISK_MIN).toEqual({ low: 20, medium: 40, high: 60, critical: 80 });
+    expect(riskFloor("high")).toBe(60);
+    expect(riskFloor(undefined)).toBeUndefined();
+    expect(riskFloor("bogus")).toBeUndefined();
+  });
+});

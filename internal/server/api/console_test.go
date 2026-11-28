@@ -163,7 +163,7 @@ func TestTheAPIOwnsItsPrefixesBesideTheConsole(t *testing.T) {
 	}
 	apiHit := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := api.WithConsole(apiHit, console)
-	for _, path := range []string{"/api/v1/incidents", "/scim/v2/Users", "/scim/v2/ServiceProviderConfig", "/healthz", "/readyz", "/public/status"} {
+	for _, path := range []string{"/api/v1/incidents", "/scim/v2/Users", "/scim/v2/ServiceProviderConfig", "/healthz", "/readyz", "/public/status", "/public/trust", "/public/trust/advisories/DSSONE-SA-2026-001"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusTeapot {
@@ -307,7 +307,7 @@ func TestConsoleUnderAPathBesideAWebsite(t *testing.T) {
 	h := mountedAtApp(t, true)
 
 	// The API keeps its root prefixes.
-	for _, path := range []string{"/api/v1/session", "/scim/v2/Users", "/healthz", "/readyz", "/public/status"} {
+	for _, path := range []string{"/api/v1/session", "/scim/v2/Users", "/healthz", "/readyz", "/public/status", "/public/trust", "/public/trust/advisories/DSSONE-SA-2026-001"} {
 		if rec := get(h, path); rec.Code != http.StatusTeapot {
 			t.Errorf("%s = %d, want the API", path, rec.Code)
 		}

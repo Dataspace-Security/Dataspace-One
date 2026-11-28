@@ -2,7 +2,15 @@ import { useEffect, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { absoluteTime } from "../../lib/format";
 import { useAsync } from "../../lib/useAsync";
-import { platformApi } from "../../lib/platformApi";
+import {
+  enterError,
+  platformApi,
+  SUPPORT_NOT_GRANTED,
+} from "../../lib/platformApi";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import {
   buildPricing,
   effectivePerDevice,
@@ -26,10 +34,22 @@ import {
 } from "../../components/ui";
 
 const PLAN_KEYS = ["trial", "starter", "team", "enterprise", "cancelled"];
+/** The suspension's tooltips (SuspendTenant, UnsuspendTenant, SignInAllowed).
+ *  The reason is a label only: a "legal request" suspension writes no row to
+ *  legal_holds, so the retention purges carry on; and reinstating clears
+ *  suspended_at only, not a dunning step that suspends on its own. */
+export const SUSPEND_HINT =
+  "Opens a choice of reason, then suspending stops everyone except the workspace's owners signing in until it is reinstated.";
+export const SUSPEND_REASON_HINT =
+  "This is only the reason the owners are shown: choosing Legal request does not stop retention deleting the workspace's data, which only a legal hold set by its own owner does.";
+export const REINSTATE_HINT =
+  "Clears this suspension, but if an unpaid bill has also run its dunning clock to suspension, the workspace stays suspended until the payment recovers.";
+
 const SUSPEND_REASONS = [
   { value: "non_payment", label: "Non-payment" },
   { value: "terms", label: "Breach of terms" },
-  { value: "legal_hold", label: "Legal hold" },
+  // Stored as legal_hold, labelled apart from the owner-set retention hold.
+  { value: "legal_hold", label: "Legal request" },
 ];
 
 /**
@@ -85,7 +105,7 @@ export function TenantSheet({
   return (
     <Sheet
       label={`Workspace ${slug}`}
-      panelClassName="triage-aside platform-sheet"
+      panelClassName="triage-aside platform-sheet sm:max-w-[820px] sm:w-[820px]"
       onClose={onClose}
     >
       <div className="triage-aside-head">
@@ -93,7 +113,7 @@ export function TenantSheet({
           <span className="mono">{slug}</span>
           <button
             type="button"
-            className="button button-small button-icon"
+            className={buttonVariants({ variant: "outline", size: "icon-sm" })}
             onClick={onClose}
             aria-label="Close workspace panel"
           >
@@ -223,21 +243,27 @@ function Subscription({
         </div>
         <div className="field">
           <label htmlFor="sub-cycle">Billing cycle</label>
-          <select
-            id="sub-cycle"
-            className="select"
+          <Select
             value={cycle}
-            onChange={(e) => setCycle(e.target.value)}
+            onValueChange={(v) => setCycle(v)}
           >
-            <option value="monthly">monthly</option>
-            <option value="yearly">yearly</option>
-          </select>
+            <SelectTrigger id="sub-cycle">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="monthly">
+                monthly
+              </SelectItem>
+              <SelectItem value="yearly">
+                yearly
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         <div className="field">
           <label htmlFor="sub-seats">Device limit</label>
-          <input
+          <Input
             id="sub-seats"
-            className="input"
             inputMode="numeric"
             value={seats}
             onChange={(e) => setSeats(e.target.value)}
@@ -252,7 +278,7 @@ function Subscription({
       <div className="platform-actions">
         <button
           type="button"
-          className="button button-primary button-small"
+          className={buttonVariants({ variant: "default", size: "sm" })}
           disabled={busy || !changed || !seatsOk}
           onClick={() =>
             void act("Subscription saved.", () =>
@@ -321,9 +347,8 @@ function Pricing({
       <div className="platform-form-row">
         <div className="field">
           <label htmlFor="pr-monthly">Per device, billed monthly (₹)</label>
-          <input
+          <Input
             id="pr-monthly"
-            className="input"
             inputMode="decimal"
             value={form.monthly}
             placeholder={
@@ -336,9 +361,8 @@ function Pricing({
         </div>
         <div className="field">
           <label htmlFor="pr-yearly">Per device, billed yearly (₹)</label>
-          <input
+          <Input
             id="pr-yearly"
-            className="input"
             inputMode="decimal"
             value={form.yearly}
             placeholder={
@@ -364,9 +388,8 @@ function Pricing({
                 return (
                   <div className="field" key={key}>
                     <label htmlFor={`pr-${key}`}>{featureLabel(key)} (₹)</label>
-                    <input
+                    <Input
                       id={`pr-${key}`}
-                      className="input"
                       inputMode="decimal"
                       value={form.features[key] ?? ""}
                       placeholder={
@@ -393,9 +416,8 @@ function Pricing({
         <label htmlFor="pr-note">
           Note (private: contract reference, why the discount)
         </label>
-        <input
+        <Input
           id="pr-note"
-          className="input"
           maxLength={500}
           value={form.note}
           onChange={(e) => setForm({ ...form, note: e.target.value })}
@@ -404,7 +426,7 @@ function Pricing({
       <div className="platform-actions">
         <button
           type="button"
-          className="button button-primary button-small"
+          className={buttonVariants({ variant: "default", size: "sm" })}
           disabled={busy}
           onClick={save}
         >
@@ -412,7 +434,7 @@ function Pricing({
         </button>
         {t.negotiated ? (
           <ConfirmButton
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             label="Return to list prices"
             armedLabel="Confirm: list prices"
             disabled={busy}
@@ -511,7 +533,7 @@ function Residency({
       <div className="platform-form-row">
         <div className="field">
           <label htmlFor="res-region">Pinned region</label>
-          <input
+          <Input
             id="res-region"
             className="input mono"
             value={region}
@@ -523,7 +545,7 @@ function Residency({
       <div className="platform-actions">
         <button
           type="button"
-          className="button button-small"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
           disabled={busy || region === t.data_residency}
           onClick={() =>
             void act(
@@ -557,21 +579,25 @@ function Account({
     return (
       <Section
         title="Account"
-        note={`Suspended ${t.suspended_at ? absoluteTime(t.suspended_at) : ""} for ${t.suspended_reason.replace(/_/g, " ")}. Members are shown that reason.`}
+        note={`Suspended ${t.suspended_at ? absoluteTime(t.suspended_at) : ""} for ${(SUSPEND_REASONS.find((r) => r.value === t.suspended_reason)?.label ?? t.suspended_reason.replace(/_/g, " ")).toLowerCase()}. Members are shown that reason.`}
       >
         <div className="platform-actions">
-          <button
-            type="button"
-            className="button button-primary button-small"
-            disabled={busy}
-            onClick={() =>
-              void act("Workspace reinstated.", () =>
-                platformApi.unsuspend(t.slug),
-              )
-            }
-          >
-            Reinstate workspace
-          </button>
+          <Hint text={REINSTATE_HINT}>
+            <span className="inline-flex" tabIndex={busy ? 0 : undefined}>
+              <button
+                type="button"
+                className={buttonVariants({ variant: "default", size: "sm" })}
+                disabled={busy}
+                onClick={() =>
+                  void act("Workspace reinstated.", () =>
+                    platformApi.unsuspend(t.slug),
+                  )
+                }
+              >
+                Reinstate workspace
+              </button>
+            </span>
+          </Hint>
         </div>
       </Section>
     );
@@ -585,23 +611,25 @@ function Account({
         <div className="platform-form-row">
           <div className="field">
             <label htmlFor="sus-reason">Reason shown to the owners</label>
-            <select
-              id="sus-reason"
-              className="select"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            >
-              {SUSPEND_REASONS.map((r) => (
-                <option key={r.value} value={r.value}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
+            <Hint text={SUSPEND_REASON_HINT}>
+              <select
+                id="sus-reason"
+                className="select"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              >
+                {SUSPEND_REASONS.map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </Hint>
           </div>
           <div className="platform-actions">
             <button
               type="button"
-              className="button button-small button-danger"
+              className={buttonVariants({ variant: "destructive", size: "sm" })}
               disabled={busy}
               onClick={() =>
                 void act("Workspace suspended.", () =>
@@ -613,7 +641,7 @@ function Account({
             </button>
             <button
               type="button"
-              className="button button-small"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
               onClick={() => setConfirming(false)}
             >
               Cancel
@@ -622,14 +650,18 @@ function Account({
         </div>
       ) : (
         <div className="platform-actions">
-          <button
-            type="button"
-            className="button button-small button-danger"
-            disabled={busy}
-            onClick={() => setConfirming(true)}
-          >
-            Suspend workspace…
-          </button>
+          <Hint text={SUSPEND_HINT}>
+            <span className="inline-flex" tabIndex={busy ? 0 : undefined}>
+              <button
+                type="button"
+                className={buttonVariants({ variant: "destructive", size: "sm" })}
+                disabled={busy}
+                onClick={() => setConfirming(true)}
+              >
+                Suspend workspace…
+              </button>
+            </span>
+          </Hint>
         </div>
       )}
     </Section>
@@ -652,15 +684,18 @@ function Support({ t, busy }: { t: PlatformTenantDetail; busy: boolean }) {
       // the app's own root.
       window.location.assign(import.meta.env.BASE_URL);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not enter it");
+      const message = enterError(err);
+      setError(message);
       setWorking(false);
+      // Retrying the same reason cannot help until the owner grants access.
+      if (message === SUPPORT_NOT_GRANTED) setAsking(false);
     }
   };
 
   return (
     <Section
       title="Support access"
-      note="Signs you in to this workspace as “Dataspace support” for one hour: an administrator who cannot view evidence. The workspace's owners see in their own audit log that you entered, and why."
+      note="Signs you in to this workspace as “Dataspace support” for up to one hour, and only while its owner has granted support access: an administrator who cannot view evidence. The workspace's owners see in their own audit log that you entered or tried to, and why."
     >
       {error ? <Notice>{error}</Notice> : null}
       {asking ? (
@@ -676,7 +711,7 @@ function Support({ t, busy }: { t: PlatformTenantDetail; busy: boolean }) {
         <div className="platform-actions">
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             disabled={busy}
             onClick={() => setAsking(true)}
           >

@@ -29,6 +29,9 @@ services:
       - "-agent-cert=/run/secrets/agent_cert"
       - "-agent-key=/run/secrets/agent_key"
       - "-agent-url=${DLP_AGENT_URL:?set it in .env}"
+      # The agent binaries baked into the image, which devices download
+      # from this listener when an agent update reaches their ring.
+      - "-agent-dist-dir=/agent"
       - "-region=${DLP_REGION:-}"
       - "-metrics-addr=0.0.0.0:9100"
       # The pipeline sends alert emails and webhooks, so it needs the public

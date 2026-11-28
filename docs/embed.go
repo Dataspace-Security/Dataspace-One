@@ -6,10 +6,16 @@
 // document lives. So the one-line package sits here, with the file.
 package docs
 
-import _ "embed"
+import "embed"
 
 // ReleasesMD is docs/RELEASES.md: what changed in each build, in the format
 // internal/server/releases parses.
 //
 //go:embed RELEASES.md
 var ReleasesMD string
+
+// TrustFS is docs/trust: the operator-maintained data behind the public trust
+// page (internal/server/trust loads and checks it).
+//
+//go:embed trust/trust.json trust/subprocessors.json trust/advisories.json
+var TrustFS embed.FS

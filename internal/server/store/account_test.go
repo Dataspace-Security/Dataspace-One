@@ -277,48 +277,96 @@ func TestSweepMarksACancelledSubscriptionReadOnly(t *testing.T) {
 	}
 }
 
-func TestOIDCRecoveryCodeHash(t *testing.T) {
+func TestSignInRecoveryCodeHash(t *testing.T) {
 	env := storetest.Start(t)
 	tenant := env.NewTenant(t, "acct-recovery")
 	ctx := context.Background()
 
-	if err := env.DB.SetOIDCRecoveryCode(ctx, tenant.ID, []byte("hash")); !errors.Is(err, store.ErrNoOIDCConfig) {
-		t.Errorf("set with no SSO: err = %v, want ErrNoOIDCConfig", err)
+	if _, _, err := env.DB.SignInRecoveryCodeHash(ctx, tenant.Slug); !errors.Is(err, store.ErrNoRecoveryCode) {
+		t.Errorf("read with no code: err = %v, want ErrNoRecoveryCode", err)
 	}
-	if _, _, err := env.DB.OIDCRecoveryCodeHash(ctx, tenant.Slug); !errors.Is(err, store.ErrNoOIDCConfig) {
-		t.Errorf("read with no SSO: err = %v, want ErrNoOIDCConfig", err)
-	}
-
-	if err := env.DB.PutOIDCConfig(ctx, store.OIDCConfig{
-		TenantID: tenant.ID, Issuer: "https://idp.example", ClientID: "c", ClientSecret: []byte("sealed"),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	// SSO configured, no code minted yet (a row from before this shipped).
-	if _, _, err := env.DB.OIDCRecoveryCodeHash(ctx, tenant.Slug); !errors.Is(err, store.ErrNoOIDCConfig) {
-		t.Errorf("read with SSO but no code: err = %v, want ErrNoOIDCConfig", err)
+	if st, err := env.DB.SignInRecoveryCodeStatus(ctx, tenant.ID); err != nil || st.Set {
+		t.Errorf("status with no code: %+v %v", st, err)
 	}
 
-	if err := env.DB.SetOIDCRecoveryCode(ctx, tenant.ID, []byte("hash")); err != nil {
-		t.Fatal(err)
+	// The code is the workspace's: no OIDC configuration is needed, so a
+	// SAML-only workspace (or one on email codes) can hold one.
+	owner := store.NewID()
+	if err := env.DB.SetSignInRecoveryCode(ctx, tenant.ID, owner, []byte("hash")); err != nil {
+		t.Fatalf("set with no OIDC: %v", err)
 	}
-	id, hash, err := env.DB.OIDCRecoveryCodeHash(ctx, tenant.Slug)
+	id, hash, err := env.DB.SignInRecoveryCodeHash(ctx, tenant.Slug)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if id != tenant.ID || string(hash) != "hash" {
 		t.Errorf("got %s %q", id, hash)
 	}
+	st, err := env.DB.SignInRecoveryCodeStatus(ctx, tenant.ID)
+	if err != nil || !st.Set || st.CreatedAt == nil || st.CreatedBy == nil || *st.CreatedBy != owner {
+		t.Errorf("status = %+v, %v", st, err)
+	}
 
-	// Re-saving the SSO configuration keeps the code: PutOIDCConfig does not
-	// touch the column, so the handler decides when to mint a new one.
+	// Saving an SSO configuration does not touch the code: the handler
+	// decides when to mint a new one.
 	if err := env.DB.PutOIDCConfig(ctx, store.OIDCConfig{
 		TenantID: tenant.ID, Issuer: "https://idp.example", ClientID: "c2", ClientSecret: []byte("sealed"),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, hash, err := env.DB.OIDCRecoveryCodeHash(ctx, tenant.Slug); err != nil || string(hash) != "hash" {
-		t.Errorf("after re-save: hash=%q err=%v", hash, err)
+	if _, hash, err := env.DB.SignInRecoveryCodeHash(ctx, tenant.Slug); err != nil || string(hash) != "hash" {
+		t.Errorf("after an OIDC save: hash=%q err=%v", hash, err)
+	}
+}
+
+// A code written only to the old tenant_oidc column -- by a replica on the
+// previous release during an upgrade -- still signs an owner in, and is
+// spent like any other.
+func TestALegacyOIDCRecoveryCodeStillWorks(t *testing.T) {
+	env := storetest.Start(t)
+	tenant := env.NewTenant(t, "acct-legacy-recovery")
+	ctx := context.Background()
+	owner, err := env.DB.CreateUser(ctx, store.User{TenantID: tenant.ID, Email: "owner@legacy.example", Role: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.DB.PutOIDCConfig(ctx, store.OIDCConfig{
+		TenantID: tenant.ID, Issuer: "https://idp.example", ClientID: "c", ClientSecret: []byte("sealed"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.AdminConn(t).Exec(ctx,
+		`update tenant_oidc set recovery_code_hash = 'legacy' where tenant_id = $1`, tenant.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, hash, err := env.DB.SignInRecoveryCodeHash(ctx, tenant.Slug); err != nil || string(hash) != "legacy" {
+		t.Fatalf("legacy code: hash=%q err=%v", hash, err)
+	}
+	if st, err := env.DB.SignInRecoveryCodeStatus(ctx, tenant.ID); err != nil || !st.Set {
+		t.Errorf("status = %+v, %v; want set", st, err)
+	}
+	if _, _, err := env.DB.RedeemRecoveryCode(ctx, tenant.ID, owner.ID, []byte("legacy"), "ua", "127.0.0.1", time.Now()); err != nil {
+		t.Fatalf("redeem legacy: %v", err)
+	}
+	if _, _, err := env.DB.SignInRecoveryCodeHash(ctx, tenant.Slug); !errors.Is(err, store.ErrNoRecoveryCode) {
+		t.Errorf("after redeeming the legacy code: err = %v, want ErrNoRecoveryCode", err)
+	}
+
+	// Minting a new code clears any legacy one, so it cannot come back.
+	if _, err := env.AdminConn(t).Exec(ctx,
+		`update tenant_oidc set recovery_code_hash = 'stale' where tenant_id = $1`, tenant.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.DB.SetSignInRecoveryCode(ctx, tenant.ID, uuid.Nil, []byte("fresh")); err != nil {
+		t.Fatal(err)
+	}
+	var legacy []byte
+	if err := env.AdminConn(t).QueryRow(ctx,
+		`select recovery_code_hash from tenant_oidc where tenant_id = $1`, tenant.ID).Scan(&legacy); err != nil {
+		t.Fatal(err)
+	}
+	if legacy != nil {
+		t.Errorf("legacy column = %q after a new code, want null", legacy)
 	}
 }
 
@@ -333,12 +381,7 @@ func TestRedeemRecoveryCodeSpendsIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := env.DB.PutOIDCConfig(ctx, store.OIDCConfig{
-		TenantID: tenant.ID, Issuer: "https://idp.example", ClientID: "c", ClientSecret: []byte("sealed"),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := env.DB.SetOIDCRecoveryCode(ctx, tenant.ID, []byte("hash")); err != nil {
+	if err := env.DB.SetSignInRecoveryCode(ctx, tenant.ID, owner.ID, []byte("hash")); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
@@ -347,7 +390,7 @@ func TestRedeemRecoveryCodeSpendsIt(t *testing.T) {
 	if _, _, err := env.DB.RedeemRecoveryCode(ctx, tenant.ID, owner.ID, []byte("other"), "ua", "127.0.0.1", now); !errors.Is(err, store.ErrRecoveryCodeSpent) {
 		t.Fatalf("wrong hash: err = %v, want ErrRecoveryCodeSpent", err)
 	}
-	if _, hash, err := env.DB.OIDCRecoveryCodeHash(ctx, tenant.Slug); err != nil || string(hash) != "hash" {
+	if _, hash, err := env.DB.SignInRecoveryCodeHash(ctx, tenant.Slug); err != nil || string(hash) != "hash" {
 		t.Errorf("a refused redeem touched the hash: %q %v", hash, err)
 	}
 
@@ -361,8 +404,8 @@ func TestRedeemRecoveryCodeSpendsIt(t *testing.T) {
 	if p, err := env.DB.LookupSession(ctx, token, now.Add(time.Minute)); err != nil || !p.BreakGlass {
 		t.Errorf("redeemed session: break_glass=%v err=%v", p.BreakGlass, err)
 	}
-	if _, _, err := env.DB.OIDCRecoveryCodeHash(ctx, tenant.Slug); !errors.Is(err, store.ErrNoOIDCConfig) {
-		t.Errorf("after redeeming: err = %v, want ErrNoOIDCConfig (the hash is gone)", err)
+	if _, _, err := env.DB.SignInRecoveryCodeHash(ctx, tenant.Slug); !errors.Is(err, store.ErrNoRecoveryCode) {
+		t.Errorf("after redeeming: err = %v, want ErrNoRecoveryCode (the hash is gone)", err)
 	}
 
 	// Spent: the same hash again is refused.
@@ -378,10 +421,10 @@ func TestRedeemRecoveryCodeSpendsIt(t *testing.T) {
 	}
 
 	// A new code can be minted after; the old hash does not come back.
-	if err := env.DB.SetOIDCRecoveryCode(ctx, tenant.ID, []byte("hash2")); err != nil {
+	if err := env.DB.SetSignInRecoveryCode(ctx, tenant.ID, owner.ID, []byte("hash2")); err != nil {
 		t.Fatal(err)
 	}
-	if _, hash, err := env.DB.OIDCRecoveryCodeHash(ctx, tenant.Slug); err != nil || string(hash) != "hash2" {
+	if _, hash, err := env.DB.SignInRecoveryCodeHash(ctx, tenant.Slug); err != nil || string(hash) != "hash2" {
 		t.Errorf("after re-mint: hash=%q err=%v", hash, err)
 	}
 }
@@ -444,5 +487,50 @@ func TestOTPFallbackWindow(t *testing.T) {
 	}
 	if err := env.DB.SetOTPFallback(ctx, uuid.New(), &until); !errors.Is(err, pgx.ErrNoRows) {
 		t.Errorf("unknown tenant: err = %v, want ErrNoRows", err)
+	}
+}
+
+// A sign-in save writes the configuration and rotates the owner recovery code
+// together or not at all. A failure after the configuration row (here the
+// recovery write: a nil hash breaks its NOT NULL) must leave no new IdP live
+// beside a code nobody was shown.
+func TestASignInSaveAndItsRecoveryCodeCommitTogether(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "atomic")
+	owner := newUser(t, tenant, "owner@atomic.example")
+	cfg := store.OIDCConfig{
+		TenantID: tenant.ID, Issuer: "https://idp.atomic.example", ClientID: "client",
+		ClientSecret: []byte("sealed"),
+	}
+
+	if err := testDB.PutOIDCConfigWithRecoveryCode(ctx, cfg, owner, nil); err == nil {
+		t.Fatal("a save whose recovery write fails returned no error")
+	}
+	if _, err := testDB.OIDCConfigByTenant(ctx, tenant.ID); !errors.Is(err, store.ErrNoOIDCConfig) {
+		t.Fatalf("the configuration survived a failed recovery write: %v", err)
+	}
+
+	if err := testDB.PutOIDCConfigWithRecoveryCode(ctx, cfg, owner, []byte("hash-1")); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	if got, err := testDB.OIDCConfigByTenant(ctx, tenant.ID); err != nil || got.Issuer != cfg.Issuer {
+		t.Fatalf("config = %+v (%v)", got, err)
+	}
+	if _, hash, err := testDB.SignInRecoveryCodeHash(ctx, tenant.Slug); err != nil || string(hash) != "hash-1" {
+		t.Fatalf("recovery hash = %q (%v), want the one saved with the config", hash, err)
+	}
+
+	// A second failed save keeps BOTH the previous configuration and the
+	// previous code.
+	next := cfg
+	next.Issuer = "https://evil.atomic.example"
+	if err := testDB.PutOIDCConfigWithRecoveryCode(ctx, next, owner, nil); err == nil {
+		t.Fatal("second failing save returned no error")
+	}
+	if got, _ := testDB.OIDCConfigByTenant(ctx, tenant.ID); got.Issuer != cfg.Issuer {
+		t.Errorf("issuer = %q after a failed save, want the previous one", got.Issuer)
+	}
+	if _, hash, _ := testDB.SignInRecoveryCodeHash(ctx, tenant.Slug); string(hash) != "hash-1" {
+		t.Errorf("recovery hash = %q after a failed save, want the previous one", hash)
 	}
 }

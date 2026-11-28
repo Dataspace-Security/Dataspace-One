@@ -1,0 +1,223 @@
+{
+  "location": "<region, e.g. centralindia -- the workspace's region>",
+  "properties": {
+    "description": "DSS ONE events and incidents into Microsoft Sentinel. See docs/deploy/sentinel.md.",
+    "dataCollectionEndpointId": "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.Insights/dataCollectionEndpoints/<dce-name>",
+    "streamDeclarations": {
+      "Custom-DSSOneEvents_CL": {
+        "columns": [
+          {
+            "name": "TimeGenerated",
+            "type": "datetime"
+          },
+          {
+            "name": "ReceivedAt",
+            "type": "datetime"
+          },
+          {
+            "name": "EventId",
+            "type": "string"
+          },
+          {
+            "name": "RecordId",
+            "type": "string"
+          },
+          {
+            "name": "DeviceId",
+            "type": "string"
+          },
+          {
+            "name": "IncidentId",
+            "type": "string"
+          },
+          {
+            "name": "Channel",
+            "type": "string"
+          },
+          {
+            "name": "Operation",
+            "type": "string"
+          },
+          {
+            "name": "ActorUser",
+            "type": "string"
+          },
+          {
+            "name": "ObjectPath",
+            "type": "string"
+          },
+          {
+            "name": "Label",
+            "type": "string"
+          },
+          {
+            "name": "Verdict",
+            "type": "string"
+          },
+          {
+            "name": "Enforced",
+            "type": "boolean"
+          },
+          {
+            "name": "RiskScore",
+            "type": "int"
+          },
+          {
+            "name": "Severity",
+            "type": "int"
+          },
+          {
+            "name": "Detectors",
+            "type": "dynamic"
+          },
+          {
+            "name": "Datasets",
+            "type": "dynamic"
+          },
+          {
+            "name": "DestinationKind",
+            "type": "string"
+          },
+          {
+            "name": "DestinationDetail",
+            "type": "string"
+          },
+          {
+            "name": "UnverifiedMailbox",
+            "type": "string"
+          },
+          {
+            "name": "SourceHost",
+            "type": "string"
+          },
+          {
+            "name": "Vendor",
+            "type": "string"
+          },
+          {
+            "name": "Product",
+            "type": "string"
+          }
+        ]
+      },
+      "Custom-DSSOneIncidents_CL": {
+        "columns": [
+          {
+            "name": "TimeGenerated",
+            "type": "datetime"
+          },
+          {
+            "name": "IncidentId",
+            "type": "string"
+          },
+          {
+            "name": "Status",
+            "type": "string"
+          },
+          {
+            "name": "Resolution",
+            "type": "string"
+          },
+          {
+            "name": "Severity",
+            "type": "string"
+          },
+          {
+            "name": "RiskScore",
+            "type": "int"
+          },
+          {
+            "name": "Channel",
+            "type": "string"
+          },
+          {
+            "name": "DeviceId",
+            "type": "string"
+          },
+          {
+            "name": "Hostname",
+            "type": "string"
+          },
+          {
+            "name": "UserRef",
+            "type": "string"
+          },
+          {
+            "name": "PolicyName",
+            "type": "string"
+          },
+          {
+            "name": "FirstSeen",
+            "type": "datetime"
+          },
+          {
+            "name": "LastSeen",
+            "type": "datetime"
+          },
+          {
+            "name": "EventCount",
+            "type": "int"
+          },
+          {
+            "name": "AssignedTo",
+            "type": "string"
+          },
+          {
+            "name": "EscalatedAt",
+            "type": "datetime"
+          },
+          {
+            "name": "ResolvedAt",
+            "type": "datetime"
+          },
+          {
+            "name": "Tags",
+            "type": "dynamic"
+          },
+          {
+            "name": "SourceHost",
+            "type": "string"
+          },
+          {
+            "name": "Vendor",
+            "type": "string"
+          },
+          {
+            "name": "Product",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "destinations": {
+      "logAnalytics": [
+        {
+          "workspaceResourceId": "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.OperationalInsights/workspaces/<workspace-name>",
+          "name": "sentinelWorkspace"
+        }
+      ]
+    },
+    "dataFlows": [
+      {
+        "streams": [
+          "Custom-DSSOneEvents_CL"
+        ],
+        "destinations": [
+          "sentinelWorkspace"
+        ],
+        "transformKql": "source",
+        "outputStream": "Custom-DSSOneEvents_CL"
+      },
+      {
+        "streams": [
+          "Custom-DSSOneIncidents_CL"
+        ],
+        "destinations": [
+          "sentinelWorkspace"
+        ],
+        "transformKql": "source",
+        "outputStream": "Custom-DSSOneIncidents_CL"
+      }
+    ]
+  }
+}

@@ -42,11 +42,17 @@ func VerdictRank(v Verdict) int { return verdictRank(v) }
 //     to the user and no incident, redaction, sanitising or fail-closed.
 //   - notify: a verdict stronger than warn becomes warn, the user is shown
 //     the policy's message (or a default saying it is not enforced yet),
-//     and no incident is opened.
+//     and create_incident is cleared (see below for what the server does).
 //   - enforce: unchanged.
 //
 // A policy whose own verdict is already no stronger than the stage's is
 // unchanged apart from carrying its stage.
+//
+// The server does not read CreateIncident off a staged policy: while a
+// policy carries a stage, whether its events open an incident follows the
+// compiled verdict (Verdict.OpensIncidentByDefault), as it always has, so a
+// notify-stage policy's warnings still open incidents. The policy's own
+// choice applies once it enforces. See internal/server/ingest.
 func ApplyStage(p Policy, stage Stage) Policy {
 	if stage == "" || stage == StageEnforce {
 		p.Stage, p.IntendedVerdict = "", ""

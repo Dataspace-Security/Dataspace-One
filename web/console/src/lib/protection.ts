@@ -5,6 +5,7 @@ import type {
   BundleSummary,
   EnforcementCapability,
   EnforcementState,
+  OwnBundleGroup,
   PolicyLiveStatus,
   PublishSpeed,
   RollingInfo,
@@ -89,7 +90,9 @@ export function emergencyStop(state?: EnforcementState): Badge | undefined {
       }
     : {
         label: "Not engaged",
-        tone: "good",
+        // Neutral, not green: "not engaged" is the resting state, not an
+        // achievement (theme §4).
+        tone: "neutral",
         title: "Devices apply verdicts according to the fleet mode.",
       };
 }
@@ -104,26 +107,26 @@ export function policyStatus(st?: PolicyLiveStatus): Badge {
       return {
         label: "Live",
         tone: "good",
-        title: `On endpoints in ${v} exactly as it is now.`,
+        title: `The live bundle, ${v}, carries this policy exactly as it is now.`,
       };
     case "changed":
       return {
         label: `Changed since ${v}`,
         tone: "warning",
-        title: `${v} carries version ${st.in_bundle ?? "?"} of this policy. The edits since are not on any endpoint until you publish.`,
+        title: `${v} carries version ${st.in_bundle ?? "?"} of this policy, so the edits since reach no device until you publish.`,
       };
     case "unpublished":
       return {
         label: "Not yet published",
         tone: "info",
         title:
-          "Enabled, but in no published bundle. Publish to put it on endpoints.",
+          "Enabled, but in no published bundle, so it reaches no device until you publish.",
       };
     case "disabled_pending":
       return {
         label: `Disabled since ${v}`,
         tone: "warning",
-        title: `Turned off after ${v} was published, so endpoints still enforce it until you publish again.`,
+        title: `Turned off after ${v} was published, so devices running ${v} still enforce it until you publish again.`,
       };
     case "disabled":
       return { label: "Disabled", tone: "neutral" };
@@ -132,7 +135,7 @@ export function policyStatus(st?: PolicyLiveStatus): Badge {
         label: "Unknown",
         tone: "neutral",
         title:
-          "The live bundle's contents were not recorded, so this cannot be compared with it.",
+          "The live bundle's contents were not recorded, so this policy cannot be compared with it.",
       };
   }
 }
@@ -157,6 +160,19 @@ export function pendingHeadline(scope: BundleScope): string {
     return scope.live ? "Everything is live" : "Nothing to publish yet";
   }
   return `${scope.pending} ${scope.pending === 1 ? "change" : "changes"} not published`;
+}
+
+/** The pending chip's tooltip: what its headline means for devices. */
+export function pendingHint(scope: BundleScope): string {
+  if (scope.pending === null) {
+    return "The live bundle's contents were not recorded, so the changes since cannot be listed, and publishing records them.";
+  }
+  if (scope.pending === 0) {
+    return scope.live
+      ? "Every saved policy, detector, dataset, label and fingerprint in this scope is already in the published bundle."
+      : "Nothing has been published in this scope and nothing is waiting to be.";
+  }
+  return "Saved edits to policies, detectors, datasets, labels or fingerprints that are in no published bundle yet, so no device has them.";
 }
 
 export function canPublish(scope: BundleScope): boolean {
@@ -242,6 +258,30 @@ export function supersedeWarning(
   if (!rolling) return undefined;
   return `v${rolling.version} is still rolling out, now at the ${rolling.ring_name} ring. Publishing stops that rollout where it is; devices then move to v${version} as it reaches their ring.`;
 }
+
+/** The confirm step's warning for a publish carrying no enabled policies. */
+export const EMPTY_PUBLISH_WARNING =
+  "This publish carries 0 enabled policies: devices in scope will stop enforcing and detecting by policy.";
+
+/** A tenant-wide publish's warning about the groups it will not reach: each
+ *  runs a bundle published to it alone, and nothing merges the two. */
+export function ownBundleGroupsWarning(
+  groups: readonly OwnBundleGroup[] | undefined,
+): string | undefined {
+  if (!groups || groups.length === 0) return undefined;
+  const names = groups.map((g) => g.name).join(", ");
+  return groups.length === 1
+    ? `1 group has its own bundle and won't get this: ${names}`
+    : `${groups.length} groups have their own bundle and won't get this: ${names}`;
+}
+
+/** The note on a group that runs a bundle of its own. */
+export function ownBundleNote(version: number): string {
+  return `Has its own bundle v${version}: tenant-wide publishes don't reach it`;
+}
+
+export const OWN_BUNDLE_HINT =
+  "This group's devices run the bundle published to this group alone, so to change what they enforce, publish to this group.";
 
 /* --- Rule diff ------------------------------------------------------------ */
 

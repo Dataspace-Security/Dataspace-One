@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // Mode decides whether verdicts are applied or only recorded.
@@ -121,6 +123,20 @@ type Config struct {
 	// heartbeat so the console can say so, rather than showing the device as
 	// protected the way a system service protects it.
 	UserMode bool `json:"user_mode,omitempty"`
+
+	// Proxy is the explicit HTTP(S) proxy for every connection to the
+	// control plane, as "host:port" or a URL; "none" connects directly.
+	// Empty means the standard environment (HTTPS_PROXY, NO_PROXY) and then
+	// the system setting (WinHTTP on Windows) decide. See client.ProxyFunc.
+	Proxy string `json:"proxy,omitempty"`
+
+	// SignedSettings is the control plane's signed settings document for this
+	// device (protocol.AgentSettings), exactly as received. It is what makes
+	// the fields above tamper-evident: while it says tamper protection is on,
+	// a server_url or mode on disk that differs from the signed one is
+	// refused and reported. Written only by the agent; see
+	// internal/agent/tamper.
+	SignedSettings *protocol.SignedAgentSettings `json:"signed_settings,omitempty"`
 }
 
 func Default() Config {
@@ -236,9 +252,59 @@ type Identity struct {
 	// PatchKeySeq is the last patch-key rotation applied to PatchSigningKeys.
 	// Renewal preserves it; zero on a device enrolled before rotation existed
 	// (it applies documents from seq 1).
-	PatchKeySeq int64     `json:"patch_key_seq"`
-	EnrolledAt  time.Time `json:"enrolled_at"`
-	MachineID   string    `json:"machine_id"`
+	PatchKeySeq int64 `json:"patch_key_seq"`
+	// SettingsSeq is the highest signed agent settings sequence number this
+	// device has held: the floor below which a settings document is refused
+	// (internal/agent/tamper). It lives here rather than beside the document
+	// in config.json so that deleting the document does not lower it, and
+	// removing this file un-enrols the device. Renewal and patch-key
+	// rotation preserve it; zero on an identity written before the floor
+	// existed or by a fresh enrolment, when the settings held seed it.
+	SettingsSeq int64 `json:"settings_seq,omitempty"`
+	// SettingsPin is what the signed settings document at SettingsSeq said
+	// about the pinned fields, written in the same write as SettingsSeq. It
+	// is what the agent holds config.json to while that document is missing
+	// from config.json. Nil on an identity written before it existed, until
+	// the next verified document.
+	SettingsPin *SettingsPin `json:"settings_pin,omitempty"`
+	EnrolledAt  time.Time    `json:"enrolled_at"`
+	MachineID   string       `json:"machine_id"`
+}
+
+// SettingsPin is the pinned part of the last verified signed settings
+// document: whether it turned tamper protection on, and the server_url and
+// mode it pinned.
+type SettingsPin struct {
+	TamperProtection bool   `json:"tamper_protection"`
+	ServerURL        string `json:"server_url"`
+	Mode             Mode   `json:"mode"`
+}
+
+// WithSettingsFloor returns id with SettingsSeq and SettingsPin set to seq
+// and pin, and whether that changed anything. A seq below the one recorded
+// is refused (false): the floor is never lowered, and a pin is only ever
+// written with the seq of the document it came from.
+func WithSettingsFloor(id Identity, seq int64, pin SettingsPin) (Identity, bool) {
+	if seq < id.SettingsSeq || (seq == id.SettingsSeq && id.SettingsPin != nil && *id.SettingsPin == pin) {
+		return id, false
+	}
+	id.SettingsSeq, id.SettingsPin = seq, &pin
+	return id, true
+}
+
+// AtLeast reports whether m is at least as strict as o: enforce blocks,
+// monitor only records, so enforce is the stricter. An empty or unknown mode
+// is weaker than both.
+func (m Mode) AtLeast(o Mode) bool { return modeStrictness(m) >= modeStrictness(o) }
+
+func modeStrictness(m Mode) int {
+	switch m {
+	case ModeEnforce:
+		return 2
+	case ModeMonitor:
+		return 1
+	}
+	return 0
 }
 
 func (i Identity) Valid() bool {
@@ -323,10 +389,10 @@ func SpoolKey(dataDir string) ([]byte, error) {
 
 // DefaultDataDir is where the agent keeps its state when nothing says otherwise.
 //
-// Lives here rather than in a command, because two binaries need the same answer
-// and must not be able to disagree: dssone-agent creates the directory and
-// dssone-browser-host looks for a socket inside it, so a second copy that drifted
-// would present as "the extension silently stopped working".
+// Lives here rather than in a command, because more than one binary needs the
+// same answer and they must not be able to disagree. (dssone-browser-host no
+// longer derives its socket from this: a system agent's directory is one the
+// signed-in user cannot enter. See browser.HostEndpoints.)
 //
 // The system location wins whenever it holds an enrolment; a per-user install's
 // directory is used when only it does. So `status`, `run` and the browser host

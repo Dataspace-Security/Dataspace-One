@@ -9,6 +9,7 @@ package policy
 import (
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/coaching"
 	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/edm"
 	"github.com/dataspace-security/dssone/internal/fingerprint"
@@ -67,6 +68,10 @@ const (
 	// not be", not "where is it going". Distinct from FIM, which is a change to
 	// one tripwired system file with no content.
 	File Channel = "file"
+	// CodePush is source code leaving through `git push`: the outgoing diff,
+	// checked by the system-wide pre-push hook the agent installs. The
+	// destination is the remote's host. See internal/agent/githook.
+	CodePush Channel = "code_push"
 )
 
 // EvidenceMode controls how much of a match leaves the endpoint. Tenant-gated,
@@ -166,6 +171,26 @@ type Action struct {
 	// error, a panic, overload, the 5 s hard watchdog, monitor mode or the
 	// kill switch, all of which still allow.
 	FailClosed bool `json:"fail_closed,omitempty"`
+
+	// Reasons are the business reasons a Justify prompt offers the user to
+	// choose from, in the order the author listed them. The user may still
+	// write their own, and the one they pick (with anything they add) is what
+	// arrives as the event's justification, so the record reads the same with
+	// or without a list. Empty keeps the free-text prompt every earlier
+	// bundle carried; omitempty keeps those bundles byte-identical. The API
+	// refuses it on any verdict but Justify, where nothing would ask.
+	Reasons []string `json:"reasons,omitempty"`
+	// --- What the person who is stopped is told ---
+
+	// Instead is one line the administrator writes for the person who was
+	// stopped: what to do instead ("Use the approved file share"). Shown
+	// beside the reason on a block, warn or justify prompt in the browser.
+	// Plain text, never interpreted.
+	Instead string `json:"instead,omitempty"`
+	// ApprovedAITool is the https URL of the AI assistant the organisation
+	// has sanctioned. When a rule on ai_prompt stops or redacts a prompt, the
+	// prompt offers "Use <tool> instead" linking here. Optional.
+	ApprovedAITool string `json:"approved_ai_tool,omitempty"`
 }
 
 // Exception suppresses a policy for a subset of subjects or devices. Exceptions
@@ -208,6 +233,19 @@ type Condition struct {
 	// reported which one happened -- see docs/features/02-data-channels.md's
 	// "Granular device-control modes" entry.
 	Operation []string `json:"operation,omitempty"`
+
+	// Before matches an operation that happened strictly before this
+	// instant, read from Input.At: the decision time on the endpoint, the
+	// event's own time in the simulator's replay. It is how a rule with an
+	// end date stops by itself, at that moment, on every device, without
+	// waiting for a publish (DeviceRule.ExpiresAt is the one writer today).
+	//
+	// An agent built before this field existed decodes the node as an empty
+	// condition, which matches nothing: a rule carrying it then never applies
+	// there, the same as if it had already expired. That is the safe side
+	// for an Allow -- it exempts nothing -- and is why the field is a match
+	// node rather than a bundle-level setting such an agent would ignore.
+	Before *time.Time `json:"before,omitempty"`
 }
 
 // DataCondition matches on what the detection engine found.
@@ -245,6 +283,14 @@ type DataCondition struct {
 	// MinSimilarity is the containment fraction (Matched/Total) the scan
 	// must clear. Default internal/fingerprint.DefaultMinSimilarity.
 	MinSimilarity float64 `json:"min_similarity,omitempty"`
+
+	// SourceDomains matches where a file came from, read on the endpoint
+	// from the mark the browser left on the download: Windows'
+	// Zone.Identifier stream (HostUrl, ReferrerUrl) and macOS'
+	// com.apple.metadata:kMDItemWhereFroms. Same pattern syntax as
+	// destination.domains ("*.example.com"). A file with no recorded origin
+	// -- every file on Linux, which has no such mark -- never matches.
+	SourceDomains []string `json:"source_domains,omitempty"`
 }
 
 type Subject struct {
@@ -257,17 +303,80 @@ type DeviceSel struct {
 	IDs  []string `json:"ids,omitempty"`
 	Tags []string `json:"tags,omitempty"`
 	OS   []string `json:"os,omitempty"`
+	// Groups names device groups by id. Like destination groups, it is a
+	// server-side reference: the bundle compiler and the simulator expand it
+	// into the group's current members' IDs (ExpandDeviceGroups), so the
+	// endpoint evaluates the ordinary ids selector. A reference that was
+	// never expanded matches nothing (fail open).
+	Groups []string `json:"groups,omitempty"`
 }
 
 type DestinationSel struct {
 	// Kinds is the vocabulary in DestinationKinds. The comment here used to say
 	// "removable, printer, domain, share", which named a kind that does not
 	// exist and omitted three that do.
+	//
+	// Kinds and Domains do not widen each other. A selector that names no
+	// host patterns matches on its kind alone, the way "block removable
+	// media" does. A selector that names host patterns matches those hosts;
+	// a kind tag beside them *narrow*s the match to hosts of that kind
+	// rather than widening it to every destination of that kind -- which is
+	// what a named group, expanded into domains plus its kind tag, must mean.
+	// A "GenAI services" group is its hosts, not "every external site".
+	// See DestinationSel.matches for the rule.
 	Kinds   []string `json:"kinds,omitempty"`
 	Domains []string `json:"domains,omitempty"` // supports "*.example.com"
+	// Groups names the tenant's destination groups by slug. The group is a
+	// maintained list an administrator edits in one place and many policies
+	// reference, and it is expanded into Kinds and Domains when the bundle is
+	// compiled (ExpandDestinationGroups), so the endpoint runs the ordinary
+	// domain and kind matchers and knows nothing about groups. A policy stored
+	// with a group reference stays correct when the list changes: the next
+	// publish recompiles it. A stored document that names no existing group
+	// expands to nothing, the same fail-open stance a deleted dataset takes.
+	Groups  []string `json:"groups,omitempty"`
 	USBVIDs []string `json:"usb_vids,omitempty"`
 	USBPIDs []string `json:"usb_pids,omitempty"`
 	Serials []string `json:"serials,omitempty"`
+
+	// Account narrows the destination to the kind of account signed in to
+	// the site: AccountPersonal or AccountCorporate, decided against the
+	// tenant's corporate domains (Bundle.CorporateDomains). Unlike the
+	// fields above it qualifies rather than adds: alongside domains it means
+	// "this site, and signed in with this kind of account". An account the
+	// endpoint cannot identify is unknown and matches neither.
+	Account string `json:"account,omitempty"`
+
+	// Encrypted narrows the destination to a volume the endpoint found to be
+	// encrypted (true) or found not to be (false): BitLocker To Go on
+	// Windows, dm-crypt/LUKS on Linux, an encrypted APFS volume on macOS.
+	// Like Account it qualifies the other fields rather than adding to them.
+	// A volume whose encryption the endpoint could not establish is unknown
+	// and matches neither value, so "allow writes only to encrypted drives"
+	// is written as not{encrypted: true}: unknown is then refused, not let
+	// through. See devicecontrol.go.
+	Encrypted *bool `json:"encrypted,omitempty"`
+}
+
+// DestinationGroupSpec is one destination group's compiled content: the host
+// patterns and kind tag it carries, and whose account its destinations are.
+//
+// Kind is one of DestinationKinds, or "" when the group matches on its host
+// patterns only; expansion inlines it beside the selector's own kinds.
+//
+// AccountKind keys the group, not the event. The endpoint does not report
+// which account a browser is signed in with -- personal Gmail and corporate
+// Workspace both arrive as a hostname, and the browser extension cannot tell
+// which without inspecting the session, which it does not do. So a group says
+// "these destinations are personal ones" (account_kind "personal") and a
+// policy that wants personal webmail names that group; the kind is the
+// group's own metadata, shown in the console and carried in the bundle, not
+// a per-event comparison. "mixed" says the group does not key on the account.
+type DestinationGroupSpec struct {
+	Slug        string   `json:"slug"`
+	Domains     []string `json:"domains,omitempty"`
+	Kind        string   `json:"kind,omitempty"`
+	AccountKind string   `json:"account_kind"`
 }
 
 // DestinationKinds is the closed vocabulary a destination's Kind is drawn from.
@@ -373,6 +482,23 @@ type Bundle struct {
 	// built-in label. See docs/features/01-detection-classification.md.
 	Labels []detection.Label `json:"labels,omitempty"`
 
+	// DestinationGroups are the tenant's named destination groups referenced
+	// from its policies, keyed by slug, and the compiled form of each: the
+	// host patterns and kinds the group carries today. They travel in the
+	// bundle for the same reason Datasets and Labels do -- a device holding a
+	// verified bundle holds everything its rules need -- and ExpandDestination
+	// Groups substitutes them into the policies at compile time, so the
+	// endpoint evaluates the ordinary destination selector and a rule that
+	// names a group stays correct when the group is maintained: the next
+	// publish carries the new list. A policy that names a group absent from
+	// this map expands to nothing from that group, the same fail-open stance
+	// a deleted dataset takes; the group's own hash in the manifest is what a
+	// reviewer reads to see the group changed.
+	//
+	// omitempty so a bundle compiled before groups existed is byte-identical
+	// to the one it replaced and every signature in the fleet keeps verifying.
+	DestinationGroups map[string]DestinationGroupSpec `json:"destination_groups,omitempty"`
+
 	// Features is the device's effective feature set, per product -- the
 	// commercial entitlements the group this bundle was compiled for has
 	// resolved to on. Keyed product string ("dlp", "patcher") -> feature
@@ -388,6 +514,45 @@ type Bundle struct {
 	// package imports no billing package -- this is plain map data, and
 	// internal/server/bundle does the billing resolution that fills it.
 	Features map[string]map[string]bool `json:"features,omitempty"`
+
+	// Overrides are time-boxed tightenings of individual policies (watchlist
+	// and stricter-on-repeat); see override.go. omitempty for the same
+	// byte-identity reason as Features.
+	Overrides []Override `json:"overrides,omitempty"`
+	// CorporateDomains are the tenant's own email domains (company.com),
+	// what destination.account compares a site's signed-in account against.
+	// A tenant setting rather than a policy, carried in the bundle so the
+	// endpoint decides without asking anyone.
+	CorporateDomains []string `json:"corporate_domains,omitempty"`
+
+	// Grants are the exceptions approved for this one device, which the agent
+	// lays over the verified bundle it evaluates (grant.go). Never part of the
+	// signed bundle: a bundle is compiled for a whole group and may only
+	// carry what applies to all of it, while a grant names one device and
+	// reaches it in its own signed document. json:"-" so that no bundle, from
+	// any server, can carry one.
+	Grants []Grant `json:"-"`
+	// Coaching is the tenant's coaching-note settings: whether a block or
+	// warn message links to a short note at all, and the tenant's own
+	// wording for any note (internal/coaching). Nil means the defaults --
+	// coaching on, the shipped wording -- so a tenant that never touched it
+	// gets a bundle byte-identical to before this existed.
+	Coaching *CoachingSettings `json:"coaching,omitempty"`
+	// NoticeURL is the tenant's published employee notice, "What DSS ONE
+	// records on this device" (<console origin>/notice/<workspace slug>),
+	// which a block or warn message links to. Empty until an administrator
+	// publishes the notice, so a tenant that never did gets a bundle
+	// byte-identical to before this existed. The agent passes on only an
+	// https URL (or http to the local machine, for development).
+	NoticeURL string `json:"notice_url,omitempty"`
+}
+
+// CoachingSettings is Bundle.Coaching.
+type CoachingSettings struct {
+	// Off switches coaching links off for the tenant.
+	Off bool `json:"off,omitempty"`
+	// Overrides are keyed by coaching topic id.
+	Overrides map[string]coaching.Override `json:"overrides,omitempty"`
 }
 
 // Blocks reports whether a verdict stops the operation.
@@ -434,3 +599,25 @@ func (v Verdict) RequiresJustification() bool { return v == Justify }
 // part of NeedsUser: nothing here is a question for the person who triggered
 // it.
 func (v Verdict) RequiresApproval() bool { return v == Approve }
+
+// OpensIncidentByDefault reports whether a match under this verdict opens an
+// incident when nothing more specific says otherwise: everything stronger
+// than log. It is the default for Action.CreateIncident on a new policy, and
+// the rule the server falls back to when it cannot read a policy's own
+// choice (internal/server/ingest). Migration 0124 set every stored policy's
+// create_incident to this, so turning the flag on changed no policy's
+// behaviour.
+func (v Verdict) OpensIncidentByDefault() bool {
+	switch v {
+	case Warn, Justify, Approve, Block, Quarantine, Encrypt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Account kinds destination.account matches. See ClassifyAccount.
+const (
+	AccountPersonal  = "personal"
+	AccountCorporate = "corporate"
+)

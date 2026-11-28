@@ -97,6 +97,8 @@ type Server struct {
 	failClosed       func(Request) bool
 	failClosedDenied atomic.Int64
 
+	enrich func(Request) Request
+
 	// active is how many shim connections are open right now.
 	//
 	// Live count rather than "has one ever connected", because the question the
@@ -118,6 +120,14 @@ type Options struct {
 	// false, keeps the fail-open default. It is never consulted for a decider
 	// error, a panic, overload, a malformed frame or a suppressed verdict.
 	FailClosed func(Request) bool
+	// Enrich, when set, rewrites a decoded request before it is evaluated:
+	// the kernel reports facts in its own vocabulary (an NT device path, a
+	// numeric uid) and user mode turns them into the ones policy is written
+	// in (a drive-letter path, an account name). It runs inside the decision
+	// budget and under the same panic containment as the decider, so a slow
+	// directory lookup costs a timeout-allow, never a hang. PlatformEnrich
+	// returns the production function for this OS.
+	Enrich func(Request) Request
 }
 
 func New(opt Options) *Server {
@@ -138,6 +148,7 @@ func New(opt Options) *Server {
 		sem:     make(chan struct{}, MaxInFlight),
 
 		failClosed: opt.FailClosed,
+		enrich:     opt.Enrich,
 	}
 }
 
@@ -284,7 +295,13 @@ func (s *Server) decide(ctx context.Context, req Request) Response {
 				done <- outcome{err: errors.New("verdict: decision panicked")}
 			}
 		}()
-		result, err := s.decider.Evaluate(ObservationOf(req))
+		// A copy: the select below still reads req after this goroutine is
+		// abandoned on a timeout, so rewriting it in place would race.
+		r := req
+		if s.enrich != nil {
+			r = s.enrich(r)
+		}
+		result, err := s.decider.Evaluate(ObservationOf(r))
 		done <- outcome{result: result, err: err}
 	}()
 
@@ -330,7 +347,8 @@ func (s *Server) decide(ctx context.Context, req Request) Response {
 //
 // Warn and justify do not: both permit the operation and hand the user
 // experience to the service, which is why the shim is never told about them.
-// Quarantine permits the copy and acts on the file afterwards.
+// Quarantine stops the operation and records it; it keeps no copy of the
+// file, so to the kernel it is a deny exactly like block.
 func blocks(v policy.Verdict) bool { return v.Blocks() }
 
 // shouldFailClosed consults the optional fail-closed hook. Any panic in it is
@@ -393,9 +411,12 @@ func ObservationOf(req Request) collector.Observation {
 			Size: req.Size,
 		},
 		Destination: collector.Destination{
-			Kind:   req.DestKind,
-			Volume: req.DestVolume,
-			Serial: req.DestSerial,
+			Kind:      req.DestKind,
+			Volume:    req.DestVolume,
+			Serial:    req.DestSerial,
+			USBVID:    req.DestVID,
+			USBPID:    req.DestPID,
+			Encrypted: req.DestEncrypted,
 		},
 	}
 }

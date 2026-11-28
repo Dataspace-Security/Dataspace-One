@@ -8,7 +8,10 @@ package mailer
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -32,6 +35,22 @@ const (
 // the same way s.oidc == nil is checked.
 type Sender interface {
 	Send(ctx context.Context, to, subject, body string) error
+}
+
+// Attachment is one file attached to a message.
+type Attachment struct {
+	Filename    string
+	ContentType string
+	Data        []byte
+}
+
+// AttachmentSender is a Sender that can also attach files: the scheduled
+// compliance report pack is a PDF. Optional, so a Sender that cannot
+// attach (a test double, a future relay adapter) still works -- the caller
+// checks for it and sends a link to the console instead.
+type AttachmentSender interface {
+	Sender
+	SendWithAttachments(ctx context.Context, to, subject, body string, attachments []Attachment) error
 }
 
 // SMTPSender delivers over SMTP with STARTTLS, the one upgrade path every
@@ -152,6 +171,17 @@ func (m *SMTPSender) open(ctx context.Context) (*smtp.Client, error) {
 }
 
 func (m *SMTPSender) Send(ctx context.Context, to, subject, body string) error {
+	return m.deliver(ctx, to, message(m.From, to, subject, body))
+}
+
+// SendWithAttachments delivers one message with files attached
+// (multipart/mixed). The body stays plain text, like every other message
+// this package sends.
+func (m *SMTPSender) SendWithAttachments(ctx context.Context, to, subject, body string, attachments []Attachment) error {
+	return m.deliver(ctx, to, messageWithAttachments(m.From, to, subject, body, attachments))
+}
+
+func (m *SMTPSender) deliver(ctx context.Context, to, msg string) error {
 	client, err := m.open(ctx)
 	if err != nil {
 		return err
@@ -169,7 +199,7 @@ func (m *SMTPSender) Send(ctx context.Context, to, subject, body string) error {
 	if err != nil {
 		return fmt.Errorf("mailer: DATA: %w", err)
 	}
-	if _, err := w.Write([]byte(message(m.From, to, subject, body))); err != nil {
+	if _, err := w.Write([]byte(msg)); err != nil {
 		w.Close()
 		return fmt.Errorf("mailer: write body: %w", err)
 	}
@@ -194,4 +224,72 @@ func message(from, to, subject, body string) string {
 	b.WriteString(strings.ReplaceAll(body, "\n", "\r\n"))
 	b.WriteString("\r\n")
 	return b.String()
+}
+
+// messageWithAttachments is message with a multipart/mixed body: the text
+// first, then each attachment base64-encoded in 76-character lines (RFC 2045).
+// Filenames are reduced to a safe character set before they reach a header.
+func messageWithAttachments(from, to, subject, body string, attachments []Attachment) string {
+	if len(attachments) == 0 {
+		return message(from, to, subject, body)
+	}
+	boundary := "dssone-" + randomBoundary()
+	var b strings.Builder
+	fmt.Fprintf(&b, "From: %s\r\n", from)
+	fmt.Fprintf(&b, "To: %s\r\n", to)
+	fmt.Fprintf(&b, "Subject: %s\r\n", subject)
+	b.WriteString("MIME-Version: 1.0\r\n")
+	fmt.Fprintf(&b, "Content-Type: multipart/mixed; boundary=\"%s\"\r\n", boundary)
+	b.WriteString("\r\n")
+
+	fmt.Fprintf(&b, "--%s\r\n", boundary)
+	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
+	b.WriteString(strings.ReplaceAll(body, "\n", "\r\n"))
+	b.WriteString("\r\n")
+
+	for _, a := range attachments {
+		ct := a.ContentType
+		if ct == "" {
+			ct = "application/octet-stream"
+		}
+		name := safeFilename(a.Filename)
+		fmt.Fprintf(&b, "--%s\r\n", boundary)
+		fmt.Fprintf(&b, "Content-Type: %s; name=\"%s\"\r\n", ct, name)
+		b.WriteString("Content-Transfer-Encoding: base64\r\n")
+		fmt.Fprintf(&b, "Content-Disposition: attachment; filename=\"%s\"\r\n\r\n", name)
+		enc := base64.StdEncoding.EncodeToString(a.Data)
+		for len(enc) > 76 {
+			b.WriteString(enc[:76])
+			b.WriteString("\r\n")
+			enc = enc[76:]
+		}
+		b.WriteString(enc)
+		b.WriteString("\r\n")
+	}
+	fmt.Fprintf(&b, "--%s--\r\n", boundary)
+	return b.String()
+}
+
+func safeFilename(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "attachment"
+	}
+	return b.String()
+}
+
+func randomBoundary() string {
+	var buf [12]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(buf[:])
 }

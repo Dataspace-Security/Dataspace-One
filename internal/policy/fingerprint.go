@@ -25,10 +25,12 @@ import (
 //   - Everything content-derived (Label, LabelRank, Counts, Confidence,
 //     Datasets). A caller combines this fingerprint with a hash of the content
 //     itself; including them here would be hashing the same thing twice.
-//   - At, which the evaluator reads only to decide whether a policy exception
-//     has expired. Including it would put a timestamp in every key and make the
-//     cache useless. The cost is bounded and worth naming: an exception that
-//     expires can stay effective for as long as its entry survives the LRU.
+//   - At, which the evaluator reads only to decide whether something with an
+//     end -- a policy exception, a "before", an override, a grant -- has
+//     ended. Including it would put a timestamp in every key and make the
+//     cache useless. The decision loop keys instead on how many of the
+//     bundle's Deadlines have passed and on the override and grant epochs, so
+//     an end is a cache miss.
 //
 // TestEveryInputFieldIsClassified fails if a field is added to Input and not
 // placed in one of those two groups, so this comment cannot quietly go stale.
@@ -66,6 +68,15 @@ func (in Input) CacheFingerprint() string {
 	write(in.Destination.USBVID)
 	write(in.Destination.USBPID)
 	write(in.Destination.Serial)
+	write(in.Destination.Account)
+	switch {
+	case in.Destination.Encrypted == nil:
+		write("encrypted:unknown")
+	default:
+		write("encrypted:" + strconv.FormatBool(*in.Destination.Encrypted))
+	}
+	writeAll(in.Destination.Recipients)
+	writeAll(in.SourceDomains)
 
 	write(in.Process)
 	write(in.Publisher)
@@ -95,6 +106,7 @@ var (
 		"DeviceID", "DeviceTags", "OS",
 		"Destination",
 		"Process", "Publisher", "Signed",
+		"SourceDomains",
 	}
 	contentDerivedFields = []string{
 		"Label", "LabelRank", "Counts", "Confidence", "Datasets", "Fingerprints",

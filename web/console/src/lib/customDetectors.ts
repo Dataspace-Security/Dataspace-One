@@ -72,3 +72,36 @@ export function tryResultText(matches: number, label: string): string {
     ? `${n}.`
     : `${n} · the sample would be labelled ${label}.`;
 }
+
+/** The per-detector device line: "Rejected on N devices: <reason>". */
+export function rejectionText(r: { devices: number; reason: string }): string {
+  const n = `${r.devices} device${r.devices === 1 ? "" : "s"}`;
+  return `Rejected on ${n}: ${r.reason}`;
+}
+
+/**
+ * The content-features warning, or undefined when every content feature is
+ * shipped. Driven entirely by the server's content_features, which reads the
+ * same fields that gate publishing and dataset and fingerprint uploads, so
+ * the line cannot claim a state the server is not in.
+ */
+export function contentFeaturesLine(cf?: {
+  key_encryption_key: boolean;
+  custom_detectors: boolean;
+  datasets: boolean;
+  fingerprints: boolean;
+}): string | undefined {
+  if (!cf) return undefined;
+  const off = [
+    cf.custom_detectors ? undefined : "custom detectors",
+    cf.datasets ? undefined : "datasets",
+    cf.fingerprints ? undefined : "document fingerprints",
+  ].filter((x): x is string => !!x);
+  if (off.length === 0) return undefined;
+  const last = off.pop() ?? "";
+  const what = off.length > 0 ? `${off.join(", ")} and ${last}` : last;
+  const shipped = `${what.charAt(0).toUpperCase()}${what.slice(1)} are not shipped to devices.`;
+  return cf.key_encryption_key
+    ? `Content features inactive: ${what} not configured. ${shipped}`
+    : `Content features inactive: no key encryption key configured. ${shipped}`;
+}

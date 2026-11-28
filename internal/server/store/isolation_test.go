@@ -30,6 +30,12 @@ var tenantScopedTables = []string{
 	"tenant_signing_keys", "policy_bundles", "events", "sessions", "tenant_oidc",
 	"policy_rollouts", "incident_notes", "edm_datasets", "discovery_findings",
 	"siem_destinations", "compliance_snapshots", "retention_settings",
+	// Archived protected events (0133): the tenant-scoped copy of events'
+	// held and open-case rows that a partition drop archives before dropping.
+	"events_archive",
+	// Tenant legal holds (0120): the switch that keeps an open investigation
+	// (or a regulator's records) out of the retention sweep and DSAR erasure.
+	"legal_holds",
 	"device_software", "device_commands", "approval_requests", "login_otps",
 	"service_account_tokens", "ticketing_destinations", "fingerprints",
 	"tenant_labels", "invitations", "custom_detectors",
@@ -63,6 +69,56 @@ var tenantScopedTables = []string{
 	"change_approval_settings", "change_approvals", "break_glass_grants",
 	// Promotion windows (0095).
 	"rollout_windows",
+	// Agent self-update rollouts (0096).
+	"agent_update_rollouts",
+	// Coverage gaps (0098).
+	"coverage_settings", "device_coverage_alerts",
+	// Tamper protection, uninstall codes and agent secret rotation (0097).
+	"agent_security_settings", "device_agent_state", "device_tamper_reports",
+	// Named destination groups (0099).
+	"destination_groups",
+	// Risk-adaptive DLP: watchlist and stricter-on-repeat (0100).
+	"adaptive_settings", "adaptive_watchlist", "adaptive_escalations",
+	// Corporate email domains for destination.account (0101).
+	"tenant_account_settings",
+	// Triage inbox: incident tags and trusted activity (0103).
+	"incident_tags", "trusted_activity",
+	// Employee false-positive reports, privacy settings and coaching notes (0104).
+	"false_positive_reports", "tenant_privacy_settings", "coaching_overrides",
+	// Approved exceptions on the device, offline codes, and the per-device
+	// exceptions document sequence (0102).
+	"exception_grants", "exception_code_keys", "device_exception_state",
+	// The Outlook add-in's per-tenant token (0107).
+	"mail_addin_tokens",
+	// Identity and console security: sign-in settings, second factors,
+	// ceremonies, SAML and its replay record (0109).
+	"tenant_identity_settings", "user_totp", "user_passkeys", "auth_ceremonies",
+	"tenant_saml", "saml_assertions",
+	// Compliance report packs and their schedules, the employee notice, and
+	// the record of data-subject erasures (0110).
+	"report_pack_schedules", "report_packs", "tenant_notice_settings", "dsar_erasures",
+	// Native ticketing links, response playbooks, the automation outbox and
+	// data-at-rest clean-up tasks (0111).
+	"incident_tickets", "playbooks", "playbook_runs", "incident_automation_queue",
+	"cleanup_tasks", "cleanup_link_keys",
+	// The script library, its settings, runs and per-device results (0114).
+	"scripts", "script_versions", "script_settings", "script_runs", "script_run_targets",
+	// The owner recovery code as a workspace sign-in setting (0116).
+	"tenant_signin_recovery",
+	// IT operations: capability switches, device isolations, file
+	// retrievals and the quiet-FIM roll-up (0113).
+	"tenant_capabilities", "device_isolations", "file_retrievals", "fim_changes",
+	// Remote connect: the workspace switch, server/kiosk tags, sessions and
+	// the signalling mailbox (0115).
+	"remote_connect_settings", "device_remote_tags", "remote_sessions", "remote_session_signals",
+	// Patching live: package CVEs, the imported KEV catalogue, deferrals,
+	// auto-approve rules, reboot settings and compensating controls (0112).
+	"patch_package_cves", "patch_kev", "patch_kev_imports", "patch_package_deferrals",
+	"patch_auto_approve_rules", "patch_settings", "patch_compensating_controls",
+	// The owner's vendor support access grant (0127).
+	"tenant_support_access",
+	// The per-workspace counts and audit mark of the mail add-in backfill (0131).
+	"mail_addin_backfill_audit",
 }
 
 func pgCode(err error) string {

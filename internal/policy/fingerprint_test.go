@@ -69,6 +69,7 @@ func TestEveryFingerprintedFieldChangesTheFingerprint(t *testing.T) {
 		{"Destination", func(in *Input) { in.Destination.USBVID = "0781" }},
 		{"Destination", func(in *Input) { in.Destination.USBPID = "5583" }},
 		{"Destination", func(in *Input) { in.Destination.Serial = "4C530001" }},
+		{"Destination", func(in *Input) { in.Destination.Recipients = []string{"partner.example"} }},
 		{"Process", func(in *Input) { in.Process = "chrome.exe" }},
 		{"Publisher", func(in *Input) { in.Publisher = "Acme Ltd" }},
 		{"Signed", func(in *Input) { in.Signed = ptr(true) }},

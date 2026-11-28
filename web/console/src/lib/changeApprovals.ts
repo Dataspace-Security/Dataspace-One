@@ -15,6 +15,8 @@ export const CHANGE_ACTIONS: readonly ChangeAction[] = [
   "retention.change",
   "billing.change",
   "bundle.publish",
+  "agent.secrets.rotate",
+  "patch.expedite",
 ];
 
 export const ACTION_LABEL: Record<ChangeAction, string> = {
@@ -22,17 +24,38 @@ export const ACTION_LABEL: Record<ChangeAction, string> = {
   "retention.change": "Change data retention",
   "billing.change": "Change the billing plan",
   "bundle.publish": "Publish policies",
+  "agent.secrets.rotate": "Rotate all agent secrets",
+  "patch.expedite": "Expedite a known-exploited patch",
+  "breakglass.activate": "Break-glass elevation",
+};
+
+/** Actions that are always two-person, so have no mode to set and are not
+ *  in CHANGE_ACTIONS, but still appear in the queue. breakglass.activate's
+ *  mode lives on the owner's sign-in settings, not on the per-action list,
+ *  so it too has no setting to show. */
+const ALWAYS_TWO_PERSON_LABEL: Record<string, string> = {
+  "script.run.high": "Run a high-tier script",
+  "breakglass.activate": "Break-glass elevation",
 };
 
 export function actionLabel(action: string): string {
+  // Not in CHANGE_ACTIONS: it always needs a second person, so it has no
+  // setting to show (internal/server/api/remote.go).
+  if (action === "remote.unattended") return "Unattended remote session";
   const known = CHANGE_ACTIONS.find((a) => a === action);
-  return known ? ACTION_LABEL[known] : action;
+  return known
+    ? ACTION_LABEL[known]
+    : (ALWAYS_TWO_PERSON_LABEL[action] ?? action);
 }
 
 /** The row's "change" column: the parameters, flattened to a readable line. */
 export function paramsLine(a: ChangeApproval): string {
   const p = a.params as Record<string, string | number> | undefined;
   if (!p || typeof p !== "object") return "";
+  // A rotation has no parameters: the action says it all.
+  if (Object.keys(p).length === 0) return "";
+  if ("session_id" in p && "hostname" in p)
+    return `connect to ${String(p.hostname)} with nobody there to ask`;
   if ("restore_from" in p)
     return `restore v${String(p.restore_from)}'s content as a new version`;
   if ("draft" in p) {
@@ -41,6 +64,20 @@ export function paramsLine(a: ChangeApproval): string {
     const scope = p.device_group_id ? "one device group" : "all devices";
     // The note is the request's reason, shown on its own line already.
     return `${speed} publish of ${n} ${n === 1 ? "policy" : "policies"} to ${scope}`;
+  }
+  if ("script_name" in p) {
+    // A high-tier script run: the exact version, how, and on how many.
+    const n = Number(p.devices ?? 0);
+    const how = p.mode === "dry_run" ? "dry run" : "run";
+    return `${how} ${String(p.script_name)} v${String(p.version)} on ${n} ${n === 1 ? "device" : "devices"}`;
+  }
+  if ("reason" in p && typeof p.reason === "string" && "minutes" in p) {
+    // A break-glass elevation request: its reason, and the window the
+    // requester asked for (0 is "the default the server picks").
+    const m = Number(p.minutes ?? 0);
+    return m === 0
+      ? `${p.reason} · the default window`
+      : `${p.reason} · up to ${m} minutes`;
   }
   if ("reason" in p && typeof p.reason === "string") return p.reason;
   if ("event_days" in p)
@@ -114,6 +151,9 @@ export function mayApproveAction(role: string, action: string): boolean {
     case "enforcement.disable":
     case "billing.change":
     case "bundle.publish":
+    case "agent.secrets.rotate":
+    case "patch.expedite":
+    case "breakglass.activate":
       return role === "owner" || role === "admin";
     default:
       return role !== "auditor";

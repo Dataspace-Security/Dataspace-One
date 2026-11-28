@@ -93,23 +93,37 @@ describe("matchScore", () => {
 });
 
 describe("pages", () => {
-  it("lists what the sidebar lists for the role, pinned first", () => {
+  it("lists every page and tab the role is listed, in section order", () => {
     const owner = pagesFor("owner").map((p) => p.to);
-    expect(owner.slice(0, 3)).toEqual(["/", "/incidents", "/approvals"]);
+    expect(owner.slice(0, 4)).toEqual([
+      "/",
+      "/incidents",
+      "/events",
+      "/approvals",
+    ]);
+    expect(owner).toContain("/settings/sign-in");
+    expect(owner).toContain("/data-types/fingerprints");
     expect(owner).toContain("/settings");
-    expect(pagesFor("analyst").map((p) => p.to)).not.toContain("/settings");
-    expect(pagesFor("auditor").map((p) => p.to)).not.toContain("/settings");
+    expect(new Set(owner).size).toBe(owner.length);
+    for (const role of ["analyst", "auditor"]) {
+      const to = pagesFor(role).map((p) => p.to);
+      expect(to).not.toContain("/settings/sign-in");
+      expect(to).not.toContain("/members");
+      // Settings itself is everyone's: it holds integrations and approvals.
+      expect(to).toContain("/settings");
+    }
   });
 
   it("filters by label and ranks prefixes first", () => {
     const titles = pageItems("owner", "d").map((i) => i.title);
-    expect(titles[0]).toBe("Dashboard");
+    expect(titles[0]).toBe("Data types");
     expect(titles).toContain("Devices");
     expect(titles).toContain("Data at rest");
+    expect(titles).toContain("Your documents");
     // "Audit log" contains no "d" at a word start but does inside; it still
     // appears, after the prefix matches.
     expect(titles.indexOf("Audit log")).toBeGreaterThan(
-      titles.indexOf("Datasets"),
+      titles.indexOf("Data types"),
     );
     expect(pageItems("owner", "rollout")).toHaveLength(1);
     expect(pageItems("owner", "rollout")[0]!.to).toBe("/rollout");
@@ -117,6 +131,19 @@ describe("pages", () => {
 
   it("shows every page on an empty query", () => {
     expect(pageItems("admin", "")).toHaveLength(pagesFor("admin").length);
+  });
+});
+
+describe("the notification pages in the palette", () => {
+  it("lists the inbox and its preferences as two pages with distinct names", () => {
+    for (const role of ["owner", "analyst", "auditor"]) {
+      const pages = pagesFor(role);
+      const inbox = pages.find((p) => p.to === "/notifications");
+      const prefs = pages.find((p) => p.to === "/notifications/settings");
+      expect(inbox?.label, role).toBe("Notifications");
+      expect(prefs?.label, role).toBe("Notification settings");
+      expect(prefs?.hint).toMatch(/Email, Slack, Teams and PagerDuty/);
+    }
   });
 });
 
@@ -270,5 +297,21 @@ describe("withoutRecordLink", () => {
     expect(withoutRecordLink("?tab=open&id=abc&q=usb")).toBe("tab=open&q=usb");
     expect(withoutRecordLink("?tab=open")).toBe("tab=open");
     expect(withoutRecordLink("")).toBe("");
+  });
+});
+
+describe("page names", () => {
+  it("finds Incidents by what the sidebar calls it, and by Cases", () => {
+    const hit = pageItems("owner", "incid");
+    expect(hit[0]!.to).toBe("/incidents");
+    expect(hit[0]!.title).toBe("Incidents");
+    expect(pageItems("owner", "cases")[0]!.to).toBe("/incidents");
+  });
+
+  it("finds the renamed sidebar rows by their sidebar labels and their old names", () => {
+    expect(pageItems("owner", "requests")[0]!.to).toBe("/approvals");
+    expect(pageItems("owner", "exception")[0]!.to).toBe("/approvals");
+    expect(pageItems("owner", "overview")[0]!.to).toBe("/");
+    expect(pageItems("owner", "events")[0]!.to).toBe("/events");
   });
 });

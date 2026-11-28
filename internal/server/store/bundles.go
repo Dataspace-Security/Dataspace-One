@@ -77,6 +77,13 @@ type Bundle struct {
 	// read time (empty for a deleted user or an API-key publish).
 	CompiledBy      *uuid.UUID
 	CompiledByEmail string
+
+	// HonoursCreateIncident is the cutover marker of migration 0124: true
+	// when the bundle was compiled after each policy's create_incident was
+	// made to say what the policy does, so ingest may let that flag decide
+	// whether a match opens an incident. False on every bundle published
+	// before the upgrade, whose events keep the verdict rule.
+	HonoursCreateIncident bool
 }
 
 // BundleMeta is what a publish records beside the signed payload.
@@ -84,6 +91,8 @@ type BundleMeta struct {
 	Manifest     []byte
 	Note         string
 	RestoredFrom *int64
+	// HonoursCreateIncident: see Bundle.HonoursCreateIncident.
+	HonoursCreateIncident bool
 }
 
 // BuildPayload produces the bytes to store and the signature over them, for a
@@ -118,7 +127,7 @@ func (db *DB) InsertBundleWithMeta(ctx context.Context, tenantID uuid.UUID, grou
 		ID: NewID(), TenantID: tenantID, DeviceGroupID: groupID,
 		SigningKeyID: signingKeyID, PolicyCount: policyCount,
 		Manifest: meta.Manifest, Note: meta.Note, RestoredFrom: meta.RestoredFrom,
-		CompiledBy: author,
+		CompiledBy: author, HonoursCreateIncident: meta.HonoursCreateIncident,
 	}
 	// A nil slice must reach the column as NULL ("not recorded"), never as an
 	// empty JSON document.
@@ -149,13 +158,13 @@ func (db *DB) InsertBundleWithMeta(ctx context.Context, tenantID uuid.UUID, grou
 			insert into policy_bundles
 			    (id, tenant_id, device_group_id, version, payload, signature,
 			     signing_key_id, policy_count, compiled_by,
-			     manifest, note, restored_from)
+			     manifest, note, restored_from, honours_create_incident)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-			        $10::jsonb, nullif($11, ''), $12)
+			        $10::jsonb, nullif($11, ''), $12, $13)
 			returning compiled_at`,
 			b.ID, b.TenantID, b.DeviceGroupID, b.Version, b.Payload, b.Signature,
 			b.SigningKeyID, b.PolicyCount, author,
-			manifest, meta.Note, meta.RestoredFrom,
+			manifest, meta.Note, meta.RestoredFrom, meta.HonoursCreateIncident,
 		).Scan(&b.CompiledAt)
 	})
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/coaching"
 	"github.com/dataspace-security/dssone/internal/policy"
 )
 
@@ -41,6 +42,9 @@ type Result struct {
 	// whether they asked for it to be shown. Warn is nothing but these two.
 	Message    string
 	NotifyUser bool
+	// Reasons are the business reasons a Justify prompt offers as choices.
+	// Empty means the prompt asks for free text only, as it always has.
+	Reasons []string
 	// RedactedContent is set when the matched policy asked to mask sensitive
 	// spans rather than only apply Verdict wholesale, and something matched.
 	// Its presence, not Verdict, is what tells Handle to answer with the
@@ -54,6 +58,25 @@ type Result struct {
 	// tells Handle to answer with the disarmed file instead of an
 	// allow/deny.
 	SanitizedContent []byte
+
+	// PolicyID and PolicyName identify the deciding policy; DataTypes are
+	// the kinds of data it was about, in plain words; Instead and
+	// ApprovedAITool are its "do this instead" line and sanctioned AI tool.
+	// What a prompt shows the person -- see explained in exceptions.go.
+	PolicyID       string
+	PolicyName     string
+	DataTypes      []string
+	Instead        string
+	ApprovedAITool string
+
+	// EventID is the id of the event this decision recorded, empty when
+	// nothing was recorded yet (a justify or approve prompt still waiting).
+	// What a "Report as false positive" click refers to; see fpreport.go.
+	EventID string
+	// Coaching is the notes the message links to; see internal/coaching.
+	Coaching []coaching.Note
+	// NoticeURL is the tenant's employee notice; see Response.NoticeURL.
+	NoticeURL string
 }
 
 // Decider evaluates an observation and records the event it produced -- with
@@ -91,6 +114,10 @@ type Options struct {
 	// KindPaste) -- is never gated by it, so the core DLP path stays fail-open
 	// (ADR-0004) while only the paid add-on is withheld.
 	AIAssistantEnabled func() bool
+
+	// Exceptions verifies offline exception codes and holds the notices
+	// about exception requests (exception_codes.go). Nil turns both off.
+	Exceptions ExceptionDesk
 }
 
 // Server answers the browser host.
@@ -109,7 +136,7 @@ type Server struct {
 
 	// pending holds operations waiting on a justification. See pending.go.
 	pendingMu sync.Mutex
-	pending   map[uint64]pendingPrompt
+	pending   map[promptKey]pendingPrompt
 
 	// approvals holds what is known about a remote-approval decision, keyed
 	// by content; approvalFilings is what the agent's background loop drains
@@ -117,6 +144,18 @@ type Server struct {
 	approvalMu      sync.Mutex
 	approvals       map[string]approvalState
 	approvalFilings chan ApprovalFiling
+
+	// offers holds the prompts that may still ask for an exception, keyed
+	// by the token each one was given. See exceptions.go.
+	offerMu sync.Mutex
+	offers  map[string]exceptionOffer
+
+	// reports holds the messages that may still be reported as a false
+	// positive, keyed by token; reportFilings is what the agent's
+	// background loop drains. See fpreport.go.
+	reportMu      sync.Mutex
+	reports       map[string]reportOffer
+	reportFilings chan FalsePositiveFiling
 }
 
 func New(opt Options) *Server {
@@ -129,9 +168,12 @@ func New(opt Options) *Server {
 	return &Server{
 		opt:             opt,
 		sem:             make(chan struct{}, MaxInFlight),
-		pending:         make(map[uint64]pendingPrompt, MaxPendingPrompts),
+		pending:         make(map[promptKey]pendingPrompt, MaxPendingPrompts),
 		approvals:       make(map[string]approvalState),
 		approvalFilings: make(chan ApprovalFiling, MaxPendingApprovalFilings),
+		offers:          make(map[string]exceptionOffer),
+		reports:         make(map[string]reportOffer),
+		reportFilings:   make(chan FalsePositiveFiling, MaxPendingReports),
 	}
 }
 
@@ -223,6 +265,13 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 		}
 	}()
 
+	// Who is asking, as the listener established it from the kernel. Every
+	// request on this connection is attributed to that account and no other,
+	// and its answers go back on this connection only. See peer.go.
+	if peer, ok := PeerOf(conn); ok {
+		ctx = withPeer(ctx, peer)
+	}
+
 	for {
 		if ctx.Err() != nil {
 			return
@@ -275,6 +324,23 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		return resp
 	}
 
+	// Somebody who was just stopped asking for an exception. No content and
+	// no evaluation: it is resolved against the offer the earlier answer made.
+	if req.Kind == KindException {
+		return s.requestException(ctx, req)
+	}
+	// Somebody saying the policy got it wrong, against the report offer the
+	// earlier answer made; an offline exception code; and the outcome of
+	// earlier requests. None carries content.
+	switch req.Kind {
+	case KindFalsePositive:
+		return s.reportFalsePositive(req)
+	case KindExceptionCode:
+		return s.redeemCode(req)
+	case KindNotices:
+		return s.exceptionNotices(req)
+	}
+
 	// An answer to a question this server already asked. It carries no content,
 	// only the user's decision, so it is resolved against the observation held
 	// from the first message rather than re-evaluated from scratch.
@@ -289,6 +355,11 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		resp.Reason = ReasonMalformed
 		return resp
 	}
+	// The kernel's answer, never the extension's. On a connection nobody
+	// identified (Windows, a test listener) the agent's default still applies.
+	if peer, ok := peerFrom(ctx); ok {
+		obs.Actor.User = peer.User
+	}
 
 	// A remote approver's decision, if one is already known for this exact
 	// content, has to be on obs before decide() runs: decide() is what
@@ -296,7 +367,7 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 	// the attempt that learns it, the same way resolveJustification sets
 	// Justification or Declined before its own call to Evaluate. Computed
 	// before the verdict is known because the dedupe key depends only on the
-	// content, never on what policy makes of it.
+	// content and the person, never on what policy makes of it.
 	dedupeKey := approvalDedupeKey(obs)
 	if state, ok := s.approvalStateFor(dedupeKey); ok {
 		switch state.status {
@@ -363,6 +434,14 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		return resp
 	}
 
+	return s.explained(req, obs, result, s.answer(promptKeyFor(ctx, req.ID), req, dedupeKey, obs, result))
+}
+
+// answer turns a decided result into the response for an operation still in
+// flight. Handle then adds what the person is told about it (explained).
+func (s *Server) answer(key promptKey, req Request, dedupeKey string, obs collector.Observation, result Result) Response {
+	resp := Response{ID: req.ID, Allow: true, Reason: ReasonAllowed}
+
 	// Redaction, ahead of every other outcome including a hold for
 	// justification: a policy that asked to mask sensitive spans wants the
 	// masked content sent, not a second question put to the user about
@@ -396,7 +475,7 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 	// recorded it; the operation is refused for now and the user is asked why
 	// they need it, and the answer comes back on this same id.
 	if !result.Suppressed && result.Verdict.RequiresJustification() {
-		if !s.hold(req.ID, obs, result) {
+		if !s.hold(key, obs, result) {
 			// Too many unanswered prompts. Allowing is the honest outcome: the
 			// alternative is refusing an upload over bookkeeping.
 			s.failures.Add(1)
@@ -406,6 +485,7 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		}
 		resp.Allow = false
 		resp.Reason = ReasonJustify
+		resp.Reasons = result.Reasons
 		resp.Message = messageOr(result.Message,
 			"Your organisation requires a business reason before this leaves the network.")
 		return resp
@@ -433,14 +513,14 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		resp.Allow = false
 		resp.Reason = ReasonPolicyDeny
 		resp.Message = messageOr(result.Message,
-			"This upload contains data your organisation does not permit here.")
+			whatIs(req.Kind)+" contains data your organisation does not permit here.")
 	case result.Verdict == policy.Warn && result.NotifyUser:
 		// Warn is nothing but the message. Delivering it is the entire feature,
 		// and until this line existed a warn policy was a log policy with a
 		// different word in the console.
 		resp.Reason = ReasonWarn
 		resp.Message = messageOr(result.Message,
-			"This upload contains sensitive data. Your organisation permits it and has recorded it.")
+			whatIs(req.Kind)+" contains sensitive data. Your organisation permits it and has recorded it.")
 	}
 	return resp
 }
@@ -454,7 +534,9 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 func (s *Server) resolveJustification(ctx context.Context, req Request) Response {
 	resp := Response{ID: req.ID, Allow: true, Reason: ReasonJustified}
 
-	held, ok := s.take(req.ID)
+	// Keyed by the asking account as well as the id: another user's host
+	// cannot answer, or learn anything about, a prompt it did not raise.
+	held, ok := s.take(promptKeyFor(ctx, req.ID))
 	if !ok {
 		// Nothing was asked, or the prompt expired while the user thought about
 		// it. Allowing is wrong here -- an unmatched justification would be a
@@ -515,6 +597,9 @@ func (s *Server) handleApprove(req Request, dedupeKey string, obs collector.Obse
 	s.fileApproval(ApprovalFiling{
 		DedupeKey: dedupeKey,
 		Channel:   obs.Channel,
+		// The connection's account where it was identified; empty leaves the
+		// agent's default, as before.
+		ActorUser: obs.Actor.User,
 		Message:   message,
 	})
 
@@ -608,6 +693,11 @@ func (s *Server) observe(req Request) (collector.Observation, bool) {
 			return collector.Observation{}, false
 		}
 		channel, op = collector.ChannelAIResponse, collector.OpResponse
+	case KindMailAttach, KindMailSend:
+		// The email channel only from a webmail page; see mailChannel.
+		channel, op = mailChannel(req)
+	case KindCodePush:
+		return codePushObservation(req, content, s.opt.Now())
 	default:
 		return collector.Observation{}, false
 	}
@@ -653,6 +743,11 @@ func (s *Server) observe(req Request) (collector.Observation, bool) {
 			Kind:   "external",
 			Domain: host,
 			Path:   req.TargetURL,
+			// Hints from the page about who is signed in; the decision loop
+			// classifies them against the bundle's corporate domains.
+			AccountDomain:   accountDomainOf(req.AccountDomain),
+			AccountConsumer: req.AccountConsumer,
+			Recipients:      recipientsOf(channel, req),
 		},
 		Inline: content,
 	}, true
@@ -676,6 +771,23 @@ func hostOf(raw string) string {
 		return ""
 	}
 	return strings.ToLower(u.Hostname())
+}
+
+// accountDomainOf keeps an account hint only if it is shaped like a domain.
+// The extension is told to send a domain and nothing else; if anything else
+// arrives -- a whole address, a name -- it is dropped here rather than
+// carried any further, so the agent never holds more than the domain.
+func accountDomainOf(raw string) string {
+	d := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), ".")
+	if d == "" || len(d) > 253 || !strings.Contains(d, ".") {
+		return ""
+	}
+	for _, r := range d {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '-') {
+			return ""
+		}
+	}
+	return d
 }
 
 // processOf maps the browser's self-report onto a process name for the

@@ -214,17 +214,56 @@ func (db *DB) AllTenantIDs(ctx context.Context) ([]uuid.UUID, error) {
 // the same reasoning as a work queue, and the sweep needs no lease for the same
 // reason -- deleting a row that is already gone is not an error.
 
-// PurgeEventsBefore deletes up to limit events older than cutoff.
+// # What no purge may take
+//
+// A legal hold (0120) and an open investigation both outrank the retention
+// clock, and the guarantee is in the SQL of every purge path, not in the
+// sweeper that calls them: a caller that forgets to check the hold cannot get
+// round it.
+//
+//   - While the tenant has a legal hold in force, none of PurgeEventsBefore,
+//     ExpireEvidenceBefore, PurgeEmployeeReportsBefore or PurgeIncidentsBefore
+//     touches a row of that tenant. The hold is on the tenant's record as a
+//     whole: an incident kept without the events behind it is a case nobody
+//     can reconstruct.
+//   - An event behind an OPEN incident (events.incident_id naming one whose
+//     status is not 'resolved') is never purged, never has its evidence
+//     expired, and the employee report on it is kept. The investigation is
+//     still reading them.
+//
+// The partition drop (EventPartitionHasLiveRows, DropEventPartition) holds the
+// same line: a partition that holds one protected event is not dropped.
+
+// eventIsProtected is the per-row form of the rule above, over an events row
+// aliased e. Correlated on e.tenant_id so it works across tenants (the
+// partition paths); the per-tenant purges use the cheaper $1 form.
+const eventIsProtected = `(exists (select 1 from legal_holds lh where lh.tenant_id = e.tenant_id)
+	or exists (select 1 from incidents i
+	           where i.tenant_id = e.tenant_id and i.id = e.incident_id and i.status <> 'resolved'))`
+
+// tenantNotHeld is the hold guard for a purge scoped to the tenant bound as $1.
+const tenantNotHeld = `not exists (select 1 from legal_holds lh where lh.tenant_id = $1)`
+
+// eventNotBehindOpenIncident is the open-investigation guard over an events
+// row aliased e.
+const eventNotBehindOpenIncident = `not exists (select 1 from incidents i
+	          where i.tenant_id = e.tenant_id and i.id = e.incident_id and i.status <> 'resolved')`
+
+// PurgeEventsBefore deletes up to limit events older than cutoff. It deletes
+// nothing while the tenant has a legal hold, and never an event behind an open
+// incident; see "What no purge may take" above.
 func (db *DB) PurgeEventsBefore(ctx context.Context, tenantID uuid.UUID, cutoff time.Time, limit int) (int64, error) {
 	var n int64
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			with doomed as (
-				select id from events
-				where tenant_id = $1 and occurred_at < $2
-				order by occurred_at
+				select e.id from events e
+				where e.tenant_id = $1 and e.occurred_at < $2
+				  and `+tenantNotHeld+`
+				  and `+eventNotBehindOpenIncident+`
+				order by e.occurred_at
 				limit $3
-				for update skip locked
+				for update of e skip locked
 			)
 			delete from events where id in (select id from doomed)`,
 			tenantID, cutoff, limit)
@@ -240,6 +279,46 @@ func (db *DB) PurgeEventsBefore(ctx context.Context, tenantID uuid.UUID, cutoff 
 	return n, nil
 }
 
+// PurgeProtectedEventsArchiveBefore deletes up to limit rows of
+// events_archive that no longer need keeping: older than cutoff, and no
+// longer protected -- a tenant whose hold was released, or an event whose
+// incident was since resolved. 0133's archiving drop is what keeps a
+// protected row's month from being dropped, but the archive is a partition
+// like any other, and retention has to reach it too: a hold that outlives
+// the event window would otherwise pin a copy of that month forever.
+//
+// The guards are the mirror image of PurgeEventsBefore's: no row of a tenant
+// under a hold, and no row behind an open incident -- the two rules "what no
+// purge may take", re-asserted on the copy in case the original's fate
+// changed while it was archived. Rows whose protection is gone are expired
+// exactly like the rows they were copied out of, oldest first, in batches.
+func (db *DB) PurgeProtectedEventsArchiveBefore(ctx context.Context, tenantID uuid.UUID, cutoff time.Time, limit int) (int64, error) {
+	var n int64
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			with doomed as (
+				select e.id from events_archive e
+				where e.tenant_id = $1 and e.occurred_at < $2
+				  and `+tenantNotHeld+`
+				  and `+eventNotBehindOpenIncident+`
+				order by e.occurred_at
+				limit $3
+				for update of e skip locked
+			)
+			delete from events_archive where id in (select id from doomed)`,
+			tenantID, cutoff, limit)
+		if err != nil {
+			return err
+		}
+		n = tag.RowsAffected()
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("store: purge protected event archive: %w", err)
+	}
+	return n, nil
+}
+
 // ExpireEvidenceBefore clears the evidence blob on up to limit events older than
 // cutoff, leaving the rows themselves alone.
 //
@@ -248,16 +327,22 @@ func (db *DB) PurgeEventsBefore(ctx context.Context, tenantID uuid.UUID, cutoff 
 // thing stored, while the event row around it -- who, when, which channel, how
 // many matches -- is what the reports and the risk history are built from. The
 // two expire at different times because they are different in kind.
+//
+// The same two guards as PurgeEventsBefore: nothing while a legal hold is in
+// force, and never the evidence behind an open incident -- the matched content
+// is what the analyst working the case has to look at.
 func (db *DB) ExpireEvidenceBefore(ctx context.Context, tenantID uuid.UUID, cutoff time.Time, limit int) (int64, error) {
 	var n int64
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			with doomed as (
-				select id from events
-				where tenant_id = $1 and occurred_at < $2 and evidence is not null
-				order by occurred_at
+				select e.id from events e
+				where e.tenant_id = $1 and e.occurred_at < $2 and e.evidence is not null
+				  and `+tenantNotHeld+`
+				  and `+eventNotBehindOpenIncident+`
+				order by e.occurred_at
 				limit $3
-				for update skip locked
+				for update of e skip locked
 			)
 			update events set evidence = null where id in (select id from doomed)`,
 			tenantID, cutoff, limit)
@@ -283,14 +368,25 @@ func (db *DB) ExpireEvidenceBefore(ctx context.Context, tenantID uuid.UUID, cuto
 // it was never meant to make an expired investigation immortal.
 //
 // Matched on last_seen rather than created_at: an incident that was still
-// collecting events last month is a month old, not as old as its first sighting.
+// collecting events last month is a month old, not as old as its first
+// sighting.
+//
+// Two guards in the query, not the service, so they hold even if a caller
+// forgets them: an OPEN incident (status not resolved) is never a deletion
+// candidate -- an investigation that is still being worked is not something a
+// retention clock may finish -- and no incident is deleted while a legal hold
+// is in force for the tenant, whatever its status. The service still checks the
+// hold too, for its log line, but the database is the guarantee.
 func (db *DB) PurgeIncidentsBefore(ctx context.Context, tenantID uuid.UUID, cutoff time.Time, limit int) (int64, error) {
 	var n int64
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			with doomed as (
 				select id from incidents
-				where tenant_id = $1 and last_seen < $2
+				where tenant_id = $1
+				  and last_seen < $2
+				  and status = 'resolved'
+				  and `+tenantNotHeld+`
 				order by last_seen
 				limit $3
 				for update skip locked
@@ -307,6 +403,106 @@ func (db *DB) PurgeIncidentsBefore(ctx context.Context, tenantID uuid.UUID, cuto
 		return 0, fmt.Errorf("store: purge incidents: %w", err)
 	}
 	return n, nil
+}
+
+// LegalHold is one tenant's active hold. While it is in force no retention
+// purge deletes anything of the tenant's (events, evidence, employee reports,
+// incidents and their notes), and a DSAR erasure request erases nothing of
+// the person's -- it records what it kept -- until a new request after the
+// hold is released; see EraseSubjectDataBy.
+type LegalHold struct {
+	TenantID uuid.UUID  `json:"-"`
+	HeldAt   time.Time  `json:"held_at"`
+	HeldBy   *uuid.UUID `json:"held_by,omitempty"`
+	// Resolved from HeldBy the same way RetentionSettings.UpdatedByEmail is:
+	// "who froze deletion" is the question, not "which uuid". Empty when the
+	// hold was set by a role rather than a named user, or the account has
+	// since been deleted (held_by is then null by the foreign key).
+	HeldByEmail string `json:"held_by_email,omitempty"`
+	Reason      string `json:"reason"`
+}
+
+// SetLegalHold freezes the tenant's retention deletion: while a hold is in
+// force every purge (see "What no purge may take") matches no row at all, and
+// the retention windows stop being meaningful to the sweep; DSAR erasure
+// erases nothing either (EraseSubjectDataBy). One hold per tenant (the table's
+// unique key); setting one while another is in force refreshes it in place
+// rather than stacking a second.
+//
+// ReleaseLegalHold only removes the row: nothing an erasure request kept is
+// erased by the release. A new erasure request after it erases as usual.
+func (db *DB) SetLegalHold(ctx context.Context, tenantID, heldBy uuid.UUID, reason string) (LegalHold, error) {
+	var out LegalHold
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			insert into legal_holds (tenant_id, held_by, reason)
+			values ($1, $2, $3)
+			on conflict (tenant_id) do update
+				set held_by = excluded.held_by, reason = excluded.reason, held_at = now()`,
+			tenantID, nullUUIDPtr(heldBy), reason)
+		if err != nil {
+			return err
+		}
+		return db.readLegalHold(ctx, tx, tenantID, &out)
+	})
+	if err != nil {
+		return LegalHold{}, fmt.Errorf("store: set legal hold: %w", err)
+	}
+	return out, nil
+}
+
+// ReleaseLegalHold lifts the tenant's hold; a no-op when there is none.
+func (db *DB) ReleaseLegalHold(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	var removed bool
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `delete from legal_holds where tenant_id = $1`, tenantID)
+		if err != nil {
+			return err
+		}
+		removed = tag.RowsAffected() > 0
+		return nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("store: release legal hold: %w", err)
+	}
+	return removed, nil
+}
+
+// GetLegalHold returns the tenant's active hold, or ErrNoLegalHold.
+var ErrNoLegalHold = errors.New("store: no legal hold in force")
+
+func (db *DB) GetLegalHold(ctx context.Context, tenantID uuid.UUID) (LegalHold, error) {
+	var out LegalHold
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return db.readLegalHold(ctx, tx, tenantID, &out)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LegalHold{}, ErrNoLegalHold
+	}
+	if err != nil {
+		return LegalHold{}, fmt.Errorf("store: read legal hold: %w", err)
+	}
+	return out, nil
+}
+
+func (db *DB) readLegalHold(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, out *LegalHold) error {
+	out.TenantID = tenantID
+	return tx.QueryRow(ctx, `
+		select lh.held_at, lh.held_by, coalesce(u.email, ''), lh.reason
+		from legal_holds lh
+		left join users u on u.tenant_id = lh.tenant_id and u.id = lh.held_by
+		where lh.tenant_id = $1`, tenantID,
+	).Scan(&out.HeldAt, &out.HeldBy, &out.HeldByEmail, &out.Reason)
+}
+
+// nullUUIDPtr is the inverse of the way the tenant id is passed: a zero
+// holder means the hold was set by a role, not a named user, and is stored
+// as null rather than an all-zero uuid that would fail the users reference.
+func nullUUIDPtr(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
 }
 
 // OldestIncidentAge returns how old the tenant's oldest incident is, or zero if

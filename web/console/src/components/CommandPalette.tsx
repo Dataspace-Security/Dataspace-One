@@ -40,6 +40,25 @@ import {
 } from "../lib/palette";
 import { useThemeStore } from "../store/theme";
 import { Chip } from "./ui";
+import { Badge } from "@/components/ui/badge";
+// Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
+// status badge keeps its meaning on the new primitives.
+function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
+  switch (tone) {
+    case "good":
+    case "success":
+      return "success";
+    case "warning":
+    case "serious":
+      return "warning";
+    case "critical":
+      return "destructive";
+    case "info":
+      return "info";
+    default:
+      return "muted";
+  }
+}
 
 /** How long typing pauses before the server is asked. */
 const DEBOUNCE_MS = 150;
@@ -412,10 +431,10 @@ function Row({
       </span>
       <span className="palette-row-meta">
         {item.badge ? (
-          <span className="badge" data-tone={item.badge.tone}>
-            <span className="badge-dot" aria-hidden="true" />
+          <Badge variant={badgeVariant(item.badge.tone)}>
+            <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
             {item.badge.label}
-          </span>
+          </Badge>
         ) : null}
         {selected ? <kbd className="kbd">↵</kbd> : null}
       </span>

@@ -87,6 +87,19 @@ func (f *partFixture) has(t *testing.T, pt partTenant, id string) bool {
 	return n > 0
 }
 
+// archived reports whether an event's row sits in events_archive (0133)
+// rather than the live table.
+func (f *partFixture) archived(t *testing.T, pt partTenant, id string) bool {
+	t.Helper()
+	var n int
+	if err := f.env.AdminConn(t).QueryRow(context.Background(),
+		`select count(*) from events_archive where tenant_id = $1 and event_id = $2`,
+		pt.tenant.ID, id).Scan(&n); err != nil {
+		t.Fatalf("count archive: %v", err)
+	}
+	return n > 0
+}
+
 func (f *partFixture) audits(t *testing.T, tenantID uuid.UUID, action string) int {
 	t.Helper()
 	var n int
@@ -262,5 +275,93 @@ func TestAnEmptyPartitionInsideTheAcceptWindowIsKept(t *testing.T) {
 	}
 	if !exists {
 		t.Errorf("%s was dropped although it is inside the window ingest still accepts events for", name)
+	}
+}
+
+// A partition holding one event of a tenant under a legal hold is not dropped,
+// by the sweep or by a direct drop; released, the next pass drops it.
+func TestALegalHoldArchivesTheRowsAndDropsThePartition(t *testing.T) {
+	f := setupPartitions(t, "ret_hold")
+	a := f.tenant(t, "alpha")
+	f.ingest(t, a, "ancient", f.now.Add(-500*24*time.Hour))
+	ctx := context.Background()
+	if _, err := f.db.SetLegalHold(ctx, a.tenant.ID, uuid.Nil, "docket 9"); err != nil {
+		t.Fatal(err)
+	}
+
+	// The hold no longer pins the partition (0133): the sweep moves the
+	// held row to events_archive and drops the partition. The row stays in
+	// the archive for the life of the hold.
+	f.sweeper().Pass(ctx)
+	if f.legacyExists(t) {
+		t.Fatal("a partition holding a held tenant's event was not dropped after archiving its protected rows")
+	}
+	if f.has(t, a, "ancient") {
+		t.Error("the archived row is still in the live events table")
+	}
+	if !f.archived(t, a, "ancient") {
+		t.Fatal("the held row did not land in events_archive")
+	}
+	if got := f.audits(t, a.tenant.ID, "retention.partition_dropped"); got != 1 {
+		t.Errorf("the archiving drop wrote %d audit entries, want 1", got)
+	}
+
+	// While the hold is in force, a second pass takes nothing out of the archive.
+	f.sweeper().Pass(ctx)
+	if !f.archived(t, a, "ancient") {
+		t.Fatal("a pass under an active hold purged the archived row")
+	}
+
+	if _, err := f.db.ReleaseLegalHold(ctx, a.tenant.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.sweeper().Pass(ctx)
+	if f.archived(t, a, "ancient") {
+		t.Error("after the hold was released, the archived expired row was not purged")
+	}
+}
+
+// An event behind an open incident keeps its partition, with no hold at all.
+func TestAnOpenIncidentArchivesTheRowAndDropsThePartition(t *testing.T) {
+	f := setupPartitions(t, "ret_open")
+	a := f.tenant(t, "alpha")
+	ctx := context.Background()
+	res, err := f.db.IngestEvent(ctx, a.tenant.ID, store.IncomingEvent{
+		EventID: "open-case", DeviceID: a.device.ID, OccurredAt: f.now.Add(-500 * 24 * time.Hour),
+		Channel: "usb", Operation: "write", ActorUser: "samiran@bank.example",
+		Verdict: "block", Matches: json.RawMessage(`{"aadhaar":{"count":3}}`), CreateIncident: true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	if res.IncidentID == nil {
+		t.Fatal("ingest opened no incident")
+	}
+
+	// The open case no longer pins the partition (0133): its row is archived
+	// and the partition is dropped; the incident record itself is untouched.
+	f.sweeper().Pass(ctx)
+	if f.legacyExists(t) {
+		t.Fatal("a partition holding an open case's event was not dropped after archiving the protected row")
+	}
+	if f.has(t, a, "open-case") {
+		t.Error("the archived row is still in the live events table")
+	}
+	if !f.archived(t, a, "open-case") {
+		t.Fatal("the open case's row did not land in events_archive")
+	}
+
+	// While the case is open, the archive keeps it.
+	f.sweeper().Pass(ctx)
+	if !f.archived(t, a, "open-case") {
+		t.Fatal("a pass with the case still open purged the archived row")
+	}
+
+	if _, err := f.db.ResolveIncidentBySystem(ctx, a.tenant.ID, *res.IncidentID, "false_positive"); err != nil {
+		t.Fatal(err)
+	}
+	f.sweeper().Pass(ctx)
+	if f.archived(t, a, "open-case") {
+		t.Error("once the incident was resolved, the archived expired row was not purged")
 	}
 }

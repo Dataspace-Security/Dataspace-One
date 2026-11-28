@@ -49,6 +49,9 @@ type rolloutStatusResponse struct {
 	// Enforcement is the kill switch, returned here so the console can render
 	// the rollout page as one picture of what the fleet is currently doing.
 	Enforcement store.EnforcementState `json:"enforcement"`
+	// CanPromote is whether the caller holds rollout.manage, the permission
+	// the promote and halt endpoints require.
+	CanPromote bool `json:"can_promote"`
 }
 
 type activeRollout struct {
@@ -127,6 +130,17 @@ func (s *Server) handleRolloutStatus(w http.ResponseWriter, r *http.Request) {
 		out.Assessment = first.Assessment
 	}
 
+	// Whether this caller may promote or halt: the console shows "Promote
+	// now" only to someone the promote endpoint would not refuse. Reading it
+	// is not an attempt, so it is not audited as a denial.
+	if p, err := tenancy.FromContext(r.Context()); err == nil {
+		if set, _, err := s.effectivePermissions(r.Context(), p); err == nil {
+			out.CanPromote = set.Has(rbac.RolloutManage)
+		} else {
+			s.log.Warn("could not read the caller's permissions", "err", err)
+		}
+	}
+
 	writeJSON(w, r, http.StatusOK, out)
 }
 
@@ -178,6 +192,23 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if !req.Force {
+		// A freeze holds a promote by hand whatever the ring is waiting for
+		// (its soak, reporting devices, or a person), and only force
+		// overrides it. Assess reads the window only for a ring that would
+		// otherwise widen, so a ring still soaking or below the reporting
+		// floor is checked here.
+		win, err := s.db.GetRolloutWindow(r.Context(), p.TenantID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if now := time.Now(); win.FreezeUntil != nil && now.Before(*win.FreezeUntil) {
+			_, why, _ := win.Allows(now)
+			writeError(w, r, http.StatusConflict, why)
+			return
+		}
+	}
 
 	if !assessment.Promote && assessment.OutsideWindow && !assessment.Frozen {
 		// The window keeps automatic promotion to hours someone is
@@ -191,15 +222,32 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		assessment.Promote = true
 		assessment.Reason = "promoted by " + p.Email + " before the soak elapsed"
 	}
+	if !assessment.Promote && assessment.AwaitingDevices {
+		// A ring below the reporting floor (rollout.MinReportingForAutoPromote)
+		// does not advance on its own, and this is the designed way out of
+		// it, not an override of a failed gate, so a plain promote with no
+		// force flag: the operator promoting is the evidence, as with an
+		// unelapsed soak.
+		assessment.Promote = true
+		assessment.Reason = "promoted by " + p.Email + " with too few reporting devices to advance on its own"
+	}
 	if !assessment.Promote && !req.Force {
 		writeError(w, r, http.StatusConflict, assessment.Reason)
 		return
 	}
 
-	ring, err := s.db.AdvanceRollout(r.Context(), p.TenantID, id, time.Now())
+	// active.Ring is the ring the assessment above was made on: if a sibling
+	// operator widened the rollout between the read and this call, the advance
+	// is refused and the operator re-assesses the new ring instead of
+	// widening it on the strength of evidence for a ring it no longer holds.
+	ring, err := s.db.AdvanceRollout(r.Context(), p.TenantID, id, active.Ring, time.Now())
 	if err != nil {
 		if errors.Is(err, store.ErrNoRollout) {
 			writeError(w, r, http.StatusNotFound, "no such rollout is in progress")
+			return
+		}
+		if errors.Is(err, store.ErrStaleRollout) {
+			writeError(w, r, http.StatusConflict, "the rollout moved on while this was being assessed; check its ring and promote again")
 			return
 		}
 		s.fail(w, r, err)
@@ -211,12 +259,13 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.auditOn(r, p, "rollout.promote", "rollout", id.String(), map[string]any{
-		"bundle_version": active.BundleVersion,
-		"from_ring":      active.Ring,
-		"to_ring":        ring,
-		"forced":         req.Force,
-		"outside_window": assessment.OutsideWindow,
-		"health":         assessment.Health,
+		"bundle_version":   active.BundleVersion,
+		"from_ring":        active.Ring,
+		"to_ring":          ring,
+		"forced":           req.Force,
+		"outside_window":   assessment.OutsideWindow,
+		"awaiting_devices": assessment.AwaitingDevices,
+		"health":           assessment.Health,
 	})
 
 	writeJSON(w, r, http.StatusOK, map[string]any{
@@ -224,6 +273,59 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		"ring_name": rollout.RingName(ring),
 		"reason":    assessment.Reason,
 	})
+}
+
+// handlePromoteRolloutThroughRings widens a rollout through every remaining
+// ring in one action, after its pilot ring has passed: the same permission as
+// a promote by hand (rollout.manage) and no force flag. It stops at the first
+// ring a freeze, a closed promotion window, a failed health check or the
+// impact gate holds (rollout.Service.PromoteThroughRings), and answers where
+// it stopped and why. 409 when it could not widen even the first ring.
+func (s *Server) handlePromoteRolloutThroughRings(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.RolloutManage)
+	if !ok {
+		return
+	}
+	if s.rollouts == nil {
+		writeError(w, r, http.StatusServiceUnavailable, "staged rollout is not configured")
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed rollout id")
+		return
+	}
+	walk, active, err := s.rollouts.PromoteThroughRings(r.Context(), p.TenantID, id)
+	switch {
+	case errors.Is(err, store.ErrNoRollout):
+		writeError(w, r, http.StatusNotFound, "no such rollout is in progress")
+		return
+	case errors.Is(err, store.ErrStaleRollout):
+		writeError(w, r, http.StatusConflict, "the rollout moved on while this was being assessed; check its ring and promote again")
+		return
+	case errors.Is(err, rollout.ErrPilotNotPassed), errors.Is(err, rollout.ErrAtLastRing):
+		writeError(w, r, http.StatusConflict, err.Error())
+		return
+	case errors.Is(err, rollout.ErrWalkBlocked):
+		writeError(w, r, http.StatusConflict, walk.StopReason)
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+
+	if s.bundles != nil {
+		s.bundles.Notifier().NotifyTenant(p.TenantID, active.BundleVersion)
+	}
+	s.auditOn(r, p, "rollout.promote_all", "rollout", id.String(), map[string]any{
+		"bundle_version": active.BundleVersion,
+		"from_ring":      walk.FromRing,
+		"to_ring":        walk.Ring,
+		"steps":          walk.Steps,
+		"stopped":        walk.Stopped,
+		"stop_reason":    walk.StopReason,
+	})
+	writeJSON(w, r, http.StatusOK, walk)
 }
 
 // handleHaltRollout stops a rollout where it stands.
@@ -324,6 +426,14 @@ func (s *Server) handleSetEnforcement(w http.ResponseWriter, r *http.Request) {
 		// reads when they find enforcement off and have to decide whether it is
 		// safe to turn back on.
 		writeError(w, r, http.StatusBadRequest, "a reason is required when disabling enforcement")
+		return
+	}
+
+	// The emergency stop is a step-up action, and a service-account token
+	// reaches it only as an owner-role token carrying protection:disable
+	// (requireProtectionStepUp). Turning enforcement back on never is, so
+	// recovery stays as short as ever.
+	if req.Disabled && !s.requireProtectionStepUp(w, r, p, "enforcement.disable") {
 		return
 	}
 

@@ -20,8 +20,17 @@ import {
   Notice,
   PageHead,
   ProviderIcon,
+  Segmented,
 } from "../components/ui";
 import { PlanNotice } from "../components/PlanNotice";
+import { TwoStepCard } from "../components/TwoStep";
+import { SamlCard } from "../components/SamlCard";
+import { SupportAccessCard } from "../components/SupportAccess";
+import { identityApi, type WorkspaceSession } from "../lib/identity";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 /**
  * Presets for the identity providers a tenant is most likely to already run:
@@ -67,6 +76,10 @@ export function Settings({
   onUnauthenticated: () => void;
 }) {
   const isAdmin = session.role === "owner" || session.role === "admin";
+  // The workspace's sign-in (OIDC and SAML) is the owner's: the server
+  // refuses an admin's save or removal (403), so an admin is shown what is
+  // configured, not a form they would fill in only to be refused.
+  const isOwner = session.role === "owner";
   const config = useAsync(() => api.oidcConfig(), [], { onUnauthenticated });
   const tenant = useAsync(() => api.tenant(), [], { onUnauthenticated });
 
@@ -74,7 +87,7 @@ export function Settings({
     <>
       <PageHead
         title="Sign-in settings"
-        subtitle="Single sign-on for this organisation — who it trusts, and who it lets in."
+        subtitle="Single sign-on for this organisation — who it trusts, and who it lets in — and your own second factors and sessions."
       />
       <PlanNotice feature="sso" />
 
@@ -82,24 +95,37 @@ export function Settings({
         <div className="split-main">
           {!isAdmin ? (
             <Notice tone="warning">
-              Only an administrator can change this.
+              Only the workspace owner can change sign-in.
             </Notice>
           ) : config.loading && !config.data ? (
             <Loading />
           ) : config.error ? (
             <Notice>{config.error}</Notice>
-          ) : (
+          ) : isOwner ? (
             <SSOCard data={config.data} onSaved={config.reload} />
+          ) : (
+            <OwnerOnlySignIn data={config.data} />
           )}
+          {isOwner ? <SamlCard onUnauthenticated={onUnauthenticated} /> : null}
         </div>
 
         <div className="split-aside">
+          <TwoStepCard onUnauthenticated={onUnauthenticated} />
+
           <UsersCard
             tenant={tenant.data}
             onUnauthenticated={onUnauthenticated}
           />
 
-          <SessionsCard onUnauthenticated={onUnauthenticated} />
+          <SessionsCard
+            isAdmin={isAdmin}
+            onUnauthenticated={onUnauthenticated}
+          />
+
+          <SupportAccessCard
+            isOwner={isOwner}
+            onUnauthenticated={onUnauthenticated}
+          />
 
           <ServiceAccountsCard
             isAdmin={isAdmin}
@@ -147,7 +173,7 @@ function UsersCard({
             ? users.error
             : `${rows.length} human account${rows.length === 1 ? "" : "s"} on this tenant. Roles, invitations, suspensions and removals are managed on the Members page.`}
       </p>
-      <Link className="button button-small" to="/members">
+      <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/members">
         Manage members →
       </Link>
     </div>
@@ -163,10 +189,15 @@ function UsersCard({
  * account it belongs to.
  */
 function SessionsCard({
+  isAdmin,
   onUnauthenticated,
 }: {
+  isAdmin: boolean;
   onUnauthenticated: () => void;
 }) {
+  // Owners and admins can also see -- and end -- everyone's sessions, for
+  // the laptop left signed in or the account under suspicion.
+  const [scope, setScope] = useState<"mine" | "all">("mine");
   const sessions = useAsync(() => api.sessions(), [], { onUnauthenticated });
   const [error, setError] = useState<string | undefined>();
   const [revoking, setRevoking] = useState<string | undefined>();
@@ -195,14 +226,31 @@ function SessionsCard({
         Active sessions
       </h2>
       <p className="tile-note" style={{ marginTop: -6, marginBottom: 16 }}>
-        Everywhere your own account is currently signed in. If you see one you
-        do not recognise, end it here -- the sign-in it came from cannot be
-        undone, but the session itself can.
+        {scope === "all"
+          ? "Every live sign-in in this workspace. Ending one signs that browser out at its next request."
+          : "Everywhere your own account is currently signed in. If you see one you do not recognise, end it here -- the sign-in it came from cannot be undone, but the session itself can."}
       </p>
+
+      {isAdmin ? (
+        <div style={{ marginBottom: 12 }}>
+          <Segmented<"mine" | "all">
+            kind="tabs"
+            label="Whose sessions"
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: "mine", label: "Yours" },
+              { value: "all", label: "Everyone in this workspace" },
+            ]}
+          />
+        </div>
+      ) : null}
 
       {error ? <Notice>{error}</Notice> : null}
 
-      {sessions.loading && !sessions.data ? (
+      {scope === "all" ? (
+        <WorkspaceSessions onUnauthenticated={onUnauthenticated} />
+      ) : sessions.loading && !sessions.data ? (
         <Loading />
       ) : sessions.error ? (
         <Notice>{sessions.error}</Notice>
@@ -240,7 +288,7 @@ function SessionsCard({
                 <td>
                   {entry.current ? null : (
                     <button
-                      className="button button-small"
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
                       onClick={() => revoke(entry.id)}
                       disabled={revoking === entry.id}
                     >
@@ -254,6 +302,131 @@ function SessionsCard({
         </table>
       )}
     </div>
+  );
+}
+
+/** Every live session in the workspace, for an owner or admin. */
+function WorkspaceSessions({
+  onUnauthenticated,
+}: {
+  onUnauthenticated: () => void;
+}) {
+  const sessions = useAsync(() => identityApi.allSessions(), [], {
+    onUnauthenticated,
+  });
+  const [error, setError] = useState<string | undefined>();
+  const [revoking, setRevoking] = useState<string | undefined>();
+
+  const revoke = async (id: string) => {
+    setError(undefined);
+    setRevoking(id);
+    try {
+      await api.revokeSession(id);
+      sessions.reload();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not end that session",
+      );
+    } finally {
+      setRevoking(undefined);
+    }
+  };
+
+  const rows = sessions.data ?? [];
+  if (sessions.loading && !sessions.data) return <Loading />;
+  if (sessions.error && !sessions.data)
+    return <Notice>{sessions.error}</Notice>;
+  if (rows.length === 0) return <EmptyState>No active sessions.</EmptyState>;
+
+  return (
+    <>
+      {error ? <Notice>{error}</Notice> : null}
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Person</th>
+              <th>Device / browser</th>
+              <th>IP address</th>
+              <th>Last active</th>
+              <th>Signed in</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((entry: WorkspaceSession) => (
+              <tr key={entry.id}>
+                <td>
+                  {entry.email}
+                  {entry.current ? (
+                    <div className="tile-note" style={{ margin: 0 }}>
+                      this session
+                    </div>
+                  ) : null}
+                </td>
+                <td className="muted" title={entry.user_agent}>
+                  {entry.user_agent ? describeUserAgent(entry.user_agent) : "—"}
+                </td>
+                <td className="muted">{entry.ip || "—"}</td>
+                <td className="muted" title={absoluteTime(entry.last_seen_at)}>
+                  {relativeTime(entry.last_seen_at)}
+                </td>
+                <td className="muted" title={absoluteTime(entry.created_at)}>
+                  {relativeTime(entry.created_at)}
+                </td>
+                <td>
+                  {entry.current ? null : (
+                    <ConfirmButton
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
+                      label={revoking === entry.id ? "Ending…" : "Revoke"}
+                      armedLabel="Confirm revoke"
+                      disabled={revoking === entry.id}
+                      onConfirm={() => void revoke(entry.id)}
+                    />
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+/**
+ * What an admin sees in place of the sign-in forms: whether single sign-on is
+ * configured, and who can change it. Read-only -- no fields, no Save -- because
+ * the server accepts a sign-in save or removal from the owner alone.
+ */
+function OwnerOnlySignIn({ data }: { data: OIDCConfig | undefined }) {
+  const provider =
+    data?.provider && data.provider !== "generic"
+      ? PRESETS.find((p) => p.id === data.provider)?.label
+      : undefined;
+  return (
+    <section className="card" aria-labelledby="sso-readonly-title">
+      <h2 className="card-title" id="sso-readonly-title">
+        Single sign-on
+      </h2>
+      <p className="muted">
+        {data?.secret_set
+          ? `Single sign-on is configured${provider ? ` for ${provider}` : ""}${data.issuer ? ` (${data.issuer})` : ""}.`
+          : "Single sign-on is not configured."}
+      </p>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <p className="tile-note" tabIndex={0}>
+            Only the workspace owner can change sign-in.
+          </p>
+        </TooltipTrigger>
+        <TooltipContent>
+          Changing or removing the identity provider decides who can sign in as
+          anyone, the owner included, so the server accepts it from the owner
+          alone.
+        </TooltipContent>
+      </Tooltip>
+    </section>
   );
 }
 
@@ -302,6 +475,10 @@ function SSOCard({
     setPreset(id);
     const found = PRESETS.find((p) => p.id === id);
     if (found?.issuer) setIssuer(found.issuer);
+    // A preset with no issuer (generic OIDC) clears the one the previous
+    // preset filled in; an issuer the owner typed themselves stays.
+    else if (PRESETS.some((p) => p.issuer && p.issuer === issuer.trim()))
+      setIssuer("");
   };
 
   const activePreset = PRESETS.find((p) => p.id === preset) ?? PRESETS[3];
@@ -371,11 +548,12 @@ function SSOCard({
           provider ever stops signing people in, an owner can use it at
           &ldquo;Can&rsquo;t sign in with SSO?&rdquo; on the sign-in page for a
           60-minute break-glass session. Store it with your other break-glass
-          secrets; saving this form again replaces it.
+          secrets; saving this form again replaces it. Your previous recovery
+          code no longer works.
           <code className="secret">{recoveryCode}</code>
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={() => setRecoveryCode(undefined)}
           >
             I have stored it
@@ -413,9 +591,8 @@ function SSOCard({
 
       <div className="field">
         <label htmlFor="sso-issuer">Issuer URL</label>
-        <input
+        <Input
           id="sso-issuer"
-          className="input"
           value={issuer}
           onChange={(e) => setIssuer(e.target.value)}
           placeholder={activePreset.placeholder}
@@ -426,9 +603,8 @@ function SSOCard({
       <div className="inline-form">
         <div className="field" style={{ margin: 0, flex: 1 }}>
           <label htmlFor="sso-client-id">Client ID</label>
-          <input
+          <Input
             id="sso-client-id"
-            className="input"
             value={clientID}
             onChange={(e) => setClientID(e.target.value)}
             autoComplete="off"
@@ -443,10 +619,9 @@ function SSOCard({
               </span>
             ) : null}
           </label>
-          <input
+          <Input
             id="sso-client-secret"
             type="password"
-            className="input"
             value={clientSecret}
             onChange={(e) => setClientSecret(e.target.value)}
             autoComplete="new-password"
@@ -459,9 +634,8 @@ function SSOCard({
         <label htmlFor="sso-domains">
           Allowed email domains <span className="tile-note">(optional)</span>
         </label>
-        <input
+        <Input
           id="sso-domains"
-          className="input"
           value={domains}
           onChange={(e) => setDomains(e.target.value)}
           placeholder="alpha-bank.example, alpha-bank.co.in"
@@ -494,23 +668,32 @@ function SSOCard({
       {provision ? (
         <div className="field">
           <label htmlFor="sso-role">Role for new accounts</label>
-          <select
-            id="sso-role"
-            className="select"
+          <Select
             value={role}
-            onChange={(e) => setRole(e.target.value)}
+            onValueChange={(v) => setRole(v)}
           >
-            <option value="analyst">Analyst</option>
-            <option value="auditor">Auditor</option>
-            <option value="admin">Admin</option>
-          </select>
+            <SelectTrigger id="sso-role">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="analyst">
+                Analyst
+              </SelectItem>
+              <SelectItem value="auditor">
+                Auditor
+              </SelectItem>
+              <SelectItem value="admin">
+                Admin
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       ) : null}
 
       {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
 
       <button
-        className="button button-primary"
+        className={buttonVariants({ variant: "default" })}
         onClick={save}
         disabled={saving}
         style={{ marginTop: 8 }}
@@ -605,30 +788,25 @@ function ServiceAccountsCard({
 
       {isAdmin ? (
         <form onSubmit={create} style={{ marginBottom: 16 }}>
+          {/* One column on a phone; the four-up row from sm up. */}
           <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "2fr 2fr 1fr auto",
-              gap: 12,
-              alignItems: "end",
-            }}
+            data-slot="sa-form-grid"
+            className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[2fr_2fr_1fr_auto]"
           >
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="sa-email">Identifier</label>
-              <input
+              <Input
                 id="sa-email"
                 name="email"
-                className="input"
                 placeholder="ci-integration@service.internal"
                 required
               />
             </div>
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="sa-name">Display name</label>
-              <input
+              <Input
                 id="sa-name"
                 name="display_name"
-                className="input"
                 placeholder="CI pipeline"
               />
             </div>
@@ -646,7 +824,7 @@ function ServiceAccountsCard({
               </select>
             </div>
             <button
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               type="submit"
               disabled={creating}
             >
@@ -713,7 +891,7 @@ function ServiceAccountRow({
         <td>
           <button
             type="button"
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             onClick={onToggle}
             style={{ marginRight: 8 }}
           >
@@ -736,7 +914,7 @@ function ServiceAccountRow({
           <td>
             {account.disabled ? null : (
               <ConfirmButton
-                className="button button-small"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
                 label="Disable"
                 armedLabel="Confirm disable"
                 onConfirm={onDisable}
@@ -832,10 +1010,9 @@ function TokenManager({
         >
           <div className="field" style={{ margin: 0 }}>
             <label htmlFor={`token-label-${accountID}`}>Label</label>
-            <input
+            <Input
               id={`token-label-${accountID}`}
               name="label"
-              className="input"
               placeholder="prod ci runner"
             />
           </div>
@@ -843,10 +1020,9 @@ function TokenManager({
             <label htmlFor={`token-expires-${accountID}`}>
               Expires in (days)
             </label>
-            <input
+            <Input
               id={`token-expires-${accountID}`}
               name="expires_in_days"
-              className="input"
               type="number"
               min={1}
               max={400}
@@ -854,7 +1030,7 @@ function TokenManager({
             />
           </div>
           <button
-            className="button button-small"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             type="submit"
             disabled={minting}
           >
@@ -907,7 +1083,7 @@ function TokenManager({
                   <td>
                     {token.revoked_at ? null : (
                       <ConfirmButton
-                        className="button button-small"
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
                         label="Revoke"
                         armedLabel="Confirm revoke"
                         onConfirm={() => revoke(token.id)}

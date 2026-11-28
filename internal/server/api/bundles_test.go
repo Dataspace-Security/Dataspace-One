@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -46,7 +47,8 @@ func TestAGroupScopedPublishNamesTheGroupInTheAudit(t *testing.T) {
 	group := createGroup(t, f, "token-a", "branch-laptops")
 	groupID, _ := group["ID"].(string)
 
-	rec := f.postJSON(t, "/api/v1/bundles/publish", "token-a", map[string]any{"device_group_id": groupID})
+	// No policy here: the scope is what is under test.
+	rec := f.postJSON(t, "/api/v1/bundles/publish", "token-a", map[string]any{"device_group_id": groupID, "allow_empty": true})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("publish = %d %s", rec.Code, rec.Body)
 	}
@@ -64,5 +66,61 @@ func TestARefusedPublishWritesNoPublishEntry(t *testing.T) {
 	}
 	if got := f.countAudit(t, "bundle.publish"); got != 0 {
 		t.Errorf("a refused publish wrote %d bundle.publish entries", got)
+	}
+}
+
+// A publish carrying no enabled policies stops every device in scope
+// enforcing and detecting by policy. It is refused unless the request says
+// allow_empty, which the console sends only after the admin ticks that they
+// understand -- and then it goes through like any other publish.
+func TestAnEmptyPublishNeedsAllowEmpty(t *testing.T) {
+	f := newFixture(t)
+
+	for _, body := range []map[string]any{
+		{},
+		{"allow_empty": false},
+		// Refused before any approval is requested, not left for a second
+		// person to catch.
+		{"speed": "emergency", "note": "take everything off the fleet now"},
+	} {
+		rec := f.postJSON(t, "/api/v1/bundles/publish", "token-a", body)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("empty publish %v = %d %s, want 400", body, rec.Code, rec.Body)
+		}
+		if !strings.Contains(rec.Body.String(), "0 enabled policies") {
+			t.Errorf("the refusal should say why: %s", rec.Body)
+		}
+	}
+	if got := f.countAudit(t, "bundle.publish"); got != 0 {
+		t.Errorf("a refused empty publish wrote %d bundle.publish entries", got)
+	}
+	list := decode(t, f.do(t, http.MethodGet, "/api/v1/bundles", "token-a").Body)
+	if bundles, _ := list["bundles"].([]any); len(bundles) != 0 {
+		t.Errorf("a refused empty publish stored a bundle: %v", bundles)
+	}
+
+	// A disabled policy compiles to nothing, so it does not make a publish
+	// non-empty.
+	f.policy(t, "Off for now", false)
+	if rec := f.postJSON(t, "/api/v1/bundles/publish", "token-a", map[string]any{}); rec.Code != http.StatusBadRequest {
+		t.Errorf("a publish of only disabled policies = %d %s, want 400", rec.Code, rec.Body)
+	}
+
+	rec := f.postJSON(t, "/api/v1/bundles/publish", "token-a",
+		map[string]any{"allow_empty": true, "note": "clear the scope"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("empty publish with allow_empty = %d %s, want 201", rec.Code, rec.Body)
+	}
+	if got := decode(t, rec.Body)["policy_count"]; got != float64(0) {
+		t.Errorf("policy_count = %v, want 0", got)
+	}
+	if got := f.countAudit(t, "bundle.publish"); got != 1 {
+		t.Errorf("an allowed empty publish wrote %d bundle.publish entries, want 1", got)
+	}
+
+	// With an enabled policy the flag is not needed.
+	f.policy(t, "Block USB", true)
+	if rec := f.postJSON(t, "/api/v1/bundles/publish", "token-a", map[string]any{}); rec.Code != http.StatusCreated {
+		t.Errorf("a publish with an enabled policy needs no allow_empty: %d %s", rec.Code, rec.Body)
 	}
 }

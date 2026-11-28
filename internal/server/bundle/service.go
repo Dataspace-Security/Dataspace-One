@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/detection"
@@ -53,6 +54,9 @@ type Service struct {
 	// grant is consulted instead. A product absent from the map (e.g. patcher
 	// under a dslic1-derived grant) resolves to defaults only.
 	licenceGrants map[string][]string
+	// noticeBase is the public origin the employee notice is served from
+	// (SetNoticeBase); empty means bundles carry no notice link.
+	noticeBase string
 }
 
 // WithLicenceGrant attaches the on-prem entitlement authority: a per-product
@@ -150,18 +154,33 @@ func (s *Service) Publish(ctx context.Context, tenantID uuid.UUID, groupID *uuid
 // that version number. An incident can then cite exactly what was in force,
 // and a policy edited after a bundle was cut does not retroactively change what
 // the fleet was enforcing.
+//
+// A device-control rule whose expires_at has passed by the server's clock is
+// left out. The endpoint stops applying it at that moment anyway, but by its
+// own clock, and a device whose clock has been set back would otherwise keep
+// an expired allow alive for as long as it held a bundle carrying it.
 func (s *Service) compiledPolicies(ctx context.Context, tenantID uuid.UUID) ([]policy.Policy, error) {
 	policies, err := s.db.EnabledPolicies(ctx, tenantID)
 	if err != nil {
 		return nil, fmt.Errorf("bundle: read policies: %w", err)
 	}
 
+	now := s.now()
 	compiled := make([]policy.Policy, 0, len(policies))
+	deviceRules := map[string]policy.DeviceRule{}
 	for _, p := range policies {
 		var doc policy.PolicyDocument
 		if err := json.Unmarshal(p.Document, &doc); err != nil {
 			return nil, fmt.Errorf("bundle: policy %s version %d is not decodable: %w",
 				p.ID, p.Version, err)
+		}
+		if doc.DeviceControl != nil {
+			if exp := doc.DeviceControl.ExpiresAt; exp != nil && !now.Before(*exp) {
+				slog.Debug("bundle: leaving out an expired device rule", "tenant", tenantID,
+					"policy", p.ID, "name", p.Name, "expired_at", exp.UTC())
+				continue
+			}
+			deviceRules[p.ID.String()] = *doc.DeviceControl
 		}
 		compiled = append(compiled, policy.ApplyStage(policy.Policy{
 			ID:         p.ID.String(),
@@ -175,7 +194,36 @@ func (s *Service) compiledPolicies(ctx context.Context, tenantID uuid.UUID) ([]p
 			Exceptions: doc.Exceptions,
 		}, policy.Stage(p.Stage)))
 	}
+	// Device-control rules: the first that matches a device decides
+	// (internal/policy/devicecontrol.go), then device groups become ids.
+	policy.ApplyDeviceControlOrder(compiled, deviceRules)
+	if err := ExpandDeviceGroups(ctx, s.db, tenantID, compiled); err != nil {
+		return nil, err
+	}
 	return compiled, nil
+}
+
+// ExpandDeviceGroups replaces every device-group reference in the compiled
+// policies with the group's current members, so the endpoint matches device
+// ids it knows. Membership is read at compile time: a device that joins a
+// group is covered by the group's rules from the next publish. Shared with
+// the simulator, which must expand exactly as a publish does.
+func ExpandDeviceGroups(ctx context.Context, db *store.DB, tenantID uuid.UUID, compiled []policy.Policy) error {
+	var refs []string
+	for _, p := range compiled {
+		refs = append(refs, policy.ReferencedDeviceGroups(p)...)
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	members, err := db.DeviceGroupMembers(ctx, tenantID, refs)
+	if err != nil {
+		return fmt.Errorf("bundle: device groups: %w", err)
+	}
+	for i := range compiled {
+		policy.ExpandDeviceGroups(&compiled[i], members)
+	}
+	return nil
 }
 
 // PublishWithNote compiles the tenant's enabled policies and every
@@ -203,6 +251,15 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 	if err != nil {
 		return store.Bundle{}, err
 	}
+	// Destination groups the same way: a policy written against a group
+	// expands to the group's concrete selectors here, so the rule that ships
+	// is the rule the endpoint can match, and the group travels in the map
+	// for the manifest and the URL tester. This mutates compiled in place,
+	// before it is signed.
+	groups, err := s.groupsFor(ctx, tenantID, compiled)
+	if err != nil {
+		return store.Bundle{}, err
+	}
 	fingerprints, err := s.fingerprintsFor(ctx, tenantID)
 	if err != nil {
 		return store.Bundle{}, err
@@ -226,16 +283,18 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 		DefaultVerdict: policy.Log,
 		// Fail open unless the tenant has explicitly chosen otherwise;
 		// see docs/adr/0004-agent-safety.md.
-		FailOpen:        true,
-		Datasets:        indexes,
-		Fingerprints:    fingerprints,
-		Labels:          labels,
-		CustomDetectors: specs,
-	}, store.BundleMeta{Note: note}, roll)
+		FailOpen:          true,
+		Datasets:          indexes,
+		Fingerprints:      fingerprints,
+		Labels:            labels,
+		CustomDetectors:   specs,
+		DestinationGroups: groups,
+	}, store.BundleMeta{Note: note, HonoursCreateIncident: true}, roll)
 }
 
 // Restore republishes the content of an earlier bundle as a new version in
-// the same scope, and starts its rollout.
+// the same scope, and starts its rollout. The restored bundle carries the
+// source's HonoursCreateIncident marker along with its policies.
 //
 // Never the old version number: every agent refuses a bundle that is not
 // newer than the one it holds -- the anti-rollback check that stops a stale
@@ -265,14 +324,20 @@ func (s *Service) Restore(ctx context.Context, tenantID uuid.UUID, version int64
 
 	from := source.Version
 	restored, err = s.signAndRoll(ctx, tenantID, source.DeviceGroupID, author, policy.Bundle{
-		Policies:        old.Policies,
-		DefaultVerdict:  old.DefaultVerdict,
-		FailOpen:        old.FailOpen,
-		Datasets:        old.Datasets,
-		Fingerprints:    old.Fingerprints,
-		Labels:          old.Labels,
-		CustomDetectors: old.CustomDetectors,
-	}, store.BundleMeta{Note: note, RestoredFrom: &from},
+		Policies:          old.Policies,
+		DefaultVerdict:    old.DefaultVerdict,
+		FailOpen:          old.FailOpen,
+		Datasets:          old.Datasets,
+		Fingerprints:      old.Fingerprints,
+		Labels:            old.Labels,
+		CustomDetectors:   old.CustomDetectors,
+		DestinationGroups: old.DestinationGroups,
+	}, store.BundleMeta{Note: note, RestoredFrom: &from,
+		// The policies are the source's, compiled from whatever their
+		// create_incident said then; restoring a bundle published before
+		// migration 0124 must not start honouring values that never decided
+		// anything.
+		HonoursCreateIncident: source.HonoursCreateIncident},
 		store.RolloutOptions{AutoPromote: true, RolledBack: rolledBack})
 	return restored, source, err
 }
@@ -316,6 +381,20 @@ func (s *Service) signAndRoll(ctx context.Context, tenantID uuid.UUID, groupID, 
 	}
 	b.Content = s.content
 	b.Features = features
+	// Like the features, the overrides are today's, whatever the content:
+	// a publish or a restore must not drop a watch or a block in force.
+	if b.Overrides, err = s.overridesFor(ctx, tenantID, groupID); err != nil {
+		return store.Bundle{}, err
+	}
+	if b.CorporateDomains, err = s.corporateDomainsFor(ctx, tenantID); err != nil {
+		return store.Bundle{}, err
+	}
+	if b.Coaching, err = s.coachingFor(ctx, tenantID); err != nil {
+		return store.Bundle{}, err
+	}
+	if b.NoticeURL, err = s.noticeURLFor(ctx, tenantID); err != nil {
+		return store.Bundle{}, err
+	}
 
 	manifest, err := json.Marshal(ManifestOf(b))
 	if err != nil {
