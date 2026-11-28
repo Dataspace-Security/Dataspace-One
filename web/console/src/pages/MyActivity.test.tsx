@@ -203,6 +203,11 @@ describe("MyActivity strip, follow-up and aside", () => {
     expect(screen.getByText(/Quarterly close/)).toBeTruthy();
     expect(screen.getByText("No reason given.")).toBeTruthy();
     expect(screen.getByText("Approved.")).toBeTruthy();
+    // Approved is marked with the circle-check; the reasons keep the bulb.
+    const approvedBox = screen.getByText("Approved.").closest("p")!;
+    expect(approvedBox.querySelector('[data-icon="approved"]')).not.toBeNull();
+    const reasonBox = screen.getByText("No reason given.").closest("p")!;
+    expect(reasonBox.querySelector('[data-icon="approved"]')).toBeNull();
   });
 
   it("keeps the monitor-mode honesty on an unenforced block", async () => {
