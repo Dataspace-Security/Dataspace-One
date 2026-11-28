@@ -37,7 +37,19 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { IconTile } from "@/components/ui/icon-tile";
-import { Hourglass, Mail } from "lucide-react";
+import { CircleCheck, Hourglass, Mail, Tag, UserRoundPlus, X } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { buttonVariants } from "@/components/ui/button";
 
 function message(err: unknown, fallback: string): string {
@@ -419,7 +431,6 @@ export function BulkBar({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [tag, setTag] = useState("");
-  const [cause, setCause] = useState<FPCause>("detector");
 
   const run = async (action: BulkAction, verb: string) => {
     setBusy(true);
@@ -436,131 +447,161 @@ export function BulkBar({
 
   const others: User[] = assignableMembers(members.data ?? [], session.user_id);
   const n = selected.length;
+  const resolveAs = (v: ResolutionValue, fpCause?: FPCause) =>
+    void run(
+      v === "false_positive"
+        ? { action: "resolve", resolution: v, fp_cause: fpCause ?? "detector" }
+        : { action: "resolve", resolution: v },
+      "Resolved",
+    );
 
+  // The mockup's table foot: "Assign selected…" and "Resolve selected…" as
+  // menus, beside Tag… and Clear. Every action of the old bar is here: assign
+  // to me or to a member, resolve as any resolution (false positive records
+  // what misfired), add a tag, remove one.
   return (
-    <div className="inbox-bulk" role="region" aria-label="Bulk actions">
-      <strong>{n} selected</strong>
-      <Button variant="outline" size="sm"
-        type="button"
-        disabled={busy}
-        onClick={() =>
-          run({ action: "assign", assigned_to: session.user_id }, "Assigned")
-        }
-      >
-        Assign to me
-      </Button>
-      {others.length > 0 ? (
-        <select
-            className="select"
-          aria-label="Assign selected to"
-          value=""
-          disabled={busy}
-          onChange={(e) => {
-            if (e.target.value)
-              void run(
-                { action: "assign", assigned_to: e.target.value },
-                "Assigned",
-              );
-          }}
-        >
-          <option value="">Assign to…</option>
+    <div
+      className="inbox-bulk flex flex-wrap items-center gap-2"
+      role="region"
+      aria-label="Bulk actions"
+    >
+      <span className="text-[13px] font-semibold text-foreground tabular-nums">
+        {n} selected
+      </span>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm" intent="share" disabled={busy}>
+            <UserRoundPlus aria-hidden="true" />
+            Assign selected…
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" aria-label="Assign selected to">
+          <DropdownMenuItem
+            onSelect={() =>
+              void run({ action: "assign", assigned_to: session.user_id }, "Assigned")
+            }
+          >
+            Assign to me
+          </DropdownMenuItem>
+          {others.length > 0 ? <DropdownMenuSeparator /> : null}
           {others.map((u) => (
-            <option key={u.id} value={u.id}>
+            <DropdownMenuItem
+              key={u.id}
+              onSelect={() =>
+                void run({ action: "assign", assigned_to: u.id }, "Assigned")
+              }
+            >
               {memberLabel(u)}
-            </option>
+            </DropdownMenuItem>
           ))}
-        </select>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm" intent="approve" disabled={busy}>
+            <CircleCheck aria-hidden="true" />
+            Resolve selected…
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" aria-label="Resolve selected as">
+          {RESOLUTIONS.map((r) =>
+            r.value === "false_positive" ? (
+              <DropdownMenuSub key={r.value}>
+                <DropdownMenuSubTrigger>{r.label}</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent aria-label="If false positive, what misfired">
+                  <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                    What misfired (recorded with each)
+                  </DropdownMenuLabel>
+                  {FP_CAUSES.map((c) => (
+                    <DropdownMenuItem
+                      key={c.value}
+                      onSelect={() => resolveAs("false_positive", c.value)}
+                    >
+                      {c.label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            ) : (
+              <DropdownMenuItem key={r.value} onSelect={() => resolveAs(r.value)}>
+                {r.label}
+              </DropdownMenuItem>
+            ),
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button variant="outline" size="sm" intent="configure" disabled={busy}>
+            <Tag aria-hidden="true" />
+            Tag…
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-72">
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const t = normaliseTag(tag);
+              if (!t) {
+                setError("A tag is 1-40 letters, digits, spaces or _ . : / -");
+                return;
+              }
+              void run({ action: "tag", tags: [t] }, "Tagged").then(() =>
+                setTag(""),
+              );
+            }}
+          >
+            <Input
+              aria-label="Tag selected"
+              placeholder="Tag"
+              value={tag}
+              maxLength={40}
+              onChange={(e) => setTag(e.target.value)}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              type="submit"
+              className="h-9"
+              disabled={busy || !tag.trim()}
+            >
+              Tag
+            </Button>
+          </form>
+          {tagsInSelection.length > 0 ? (
+            <div className="mt-3 border-t border-border pt-3">
+              <p className="mt-0 mb-2 text-xs text-muted-foreground">
+                Remove a tag from the selection
+              </p>
+              <div className="flex flex-wrap gap-1.5" aria-label="Remove a tag from selected">
+                {tagsInSelection.map((t) => (
+                  <Button
+                    key={t}
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    disabled={busy}
+                    aria-label={`Remove tag ${t}`}
+                    onClick={() => void run({ action: "untag", tags: [t] }, "Untagged")}
+                  >
+                    {t}
+                    <X aria-hidden="true" />
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </PopoverContent>
+      </Popover>
+      <Button type="button" variant="ghost" size="sm" onClick={onClear}>
+        Clear
+      </Button>
+      {error ? (
+        <span className="basis-full text-xs font-semibold text-destructive">
+          {error}
+        </span>
       ) : null}
-      <span className="filters-divider" aria-hidden="true" />
-      <select
-            className="select"
-        aria-label="Resolve selected as"
-        value=""
-        disabled={busy}
-        onChange={(e) => {
-          const v = e.target.value as ResolutionValue | "";
-          if (!v) return;
-          void run(
-            v === "false_positive"
-              ? { action: "resolve", resolution: v, fp_cause: cause }
-              : { action: "resolve", resolution: v },
-            "Resolved",
-          );
-        }}
-      >
-        <option value="">Resolve as…</option>
-        {RESOLUTIONS.map((r) => (
-          <option key={r.value} value={r.value}>
-            {r.label}
-          </option>
-        ))}
-      </select>
-      <select
-            className="select"
-        aria-label="If false positive, what misfired"
-        title="Recorded when the selection is resolved as false positive"
-        value={cause}
-        disabled={busy}
-        onChange={(e) => setCause(e.target.value as FPCause)}
-      >
-        {FP_CAUSES.map((c) => (
-          <option key={c.value} value={c.value}>
-            FP: {c.label.toLowerCase()}
-          </option>
-        ))}
-      </select>
-      <span className="filters-divider" aria-hidden="true" />
-      <form
-        className="inbox-tag-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const t = normaliseTag(tag);
-          if (!t) {
-            setError("A tag is 1-40 letters, digits, spaces or _ . : / -");
-            return;
-          }
-          void run({ action: "tag", tags: [t] }, "Tagged").then(() =>
-            setTag(""),
-          );
-        }}
-      >
-        <Input
-          aria-label="Tag selected"
-          placeholder="Tag"
-          value={tag}
-          maxLength={40}
-          onChange={(e) => setTag(e.target.value)}
-        />
-        <Button variant="outline" size="sm"
-          type="submit"
-          disabled={busy || !tag.trim()}
-        >
-          Tag
-        </Button>
-      </form>
-      {tagsInSelection.length > 0 ? (
-        <select
-            className="select"
-          aria-label="Remove a tag from selected"
-          value=""
-          disabled={busy}
-          onChange={(e) => {
-            if (e.target.value)
-              void run({ action: "untag", tags: [e.target.value] }, "Untagged");
-          }}
-        >
-          <option value="">Remove tag…</option>
-          {tagsInSelection.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
-      ) : null}
-      <button type="button" className="link-button" onClick={onClear}>
-        clear selection
-      </button>
-      {error ? <span className="text-xs font-semibold text-destructive mt-1.5">{error}</span> : null}
     </div>
   );
 }

@@ -8,7 +8,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 // Anything the page reads that a test does not set stays loading.
 const { pending, known, itOpsKnown } = vi.hoisted(() => ({
@@ -107,9 +107,15 @@ function session(role: string) {
   } as any;
 }
 
+function Where() {
+  const loc = useLocation();
+  return <output data-testid="where">{loc.pathname + loc.search}</output>;
+}
+
 function renderAt(path: string, role = "admin") {
   return render(
     <MemoryRouter initialEntries={[path]}>
+      <Where />
       <Routes>
         <Route
           path="/incidents"
@@ -221,6 +227,87 @@ describe("the incidents queue", () => {
     expect(
       within(panel).getByRole("link", { name: /Breach notification draft/ }),
     ).toBeTruthy();
+  });
+});
+
+describe("the queue's mockup functions", () => {
+  it("keeps the filters in the URL and reads them back", async () => {
+    renderAt("/incidents?status=open&channel=ai_prompt");
+    expect((await screen.findAllByText(/ACME-DEL-006/)).length).toBeGreaterThan(0);
+    expect(screen.getByText("Showing 1 of 2")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Filter by channel"), {
+      target: { value: "" },
+    });
+    expect(screen.getByTestId("where").textContent).toBe("/incidents?status=open");
+    expect(screen.getByText("Showing 2 of 2")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Filter by assignee"), {
+      target: { value: "none" },
+    });
+    expect(screen.getByTestId("where").textContent).toBe(
+      "/incidents?status=open&assignee=none",
+    );
+  });
+
+  it("offers an Open segment ahead of New, still opening on New", async () => {
+    renderAt("/incidents");
+    await screen.findByText(/6 events matched/);
+    const tabs = screen.getByRole("tablist", { name: "Filter by status" });
+    const names = within(tabs).getAllByRole("tab").map((t) => t.textContent);
+    expect(names[0]).toMatch(/^Open/);
+    expect(
+      within(tabs).getByRole("tab", { name: /New/ }).getAttribute("aria-selected"),
+    ).toBe("true");
+  });
+
+  it("moves with J / K and opens the highlighted incident with Enter", async () => {
+    renderAt("/incidents?status=all");
+    await screen.findAllByText(/ACME-DEL-006/);
+    fireEvent.keyDown(window, { key: "j" });
+    fireEvent.keyDown(window, { key: "j" });
+    const current = document.querySelector('tr[aria-current="true"]');
+    expect(current?.getAttribute("data-incident-row")).toBe(investigating.id);
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(
+      await screen.findByRole("dialog", { name: "Incident: anita.m on AI prompt" }),
+    ).toBeTruthy();
+  });
+
+  it("assigns the highlighted incident to you with A", async () => {
+    (known as Record<string, unknown>).assignIncident = vi.fn(async () => undefined);
+    renderAt("/incidents");
+    await screen.findByText(/6 events matched/);
+    fireEvent.keyDown(window, { key: "j" });
+    fireEvent.keyDown(window, { key: "a" });
+    expect(known.assignIncident).toHaveBeenCalledWith(overdue.id, "u-1");
+    delete (known as Record<string, unknown>).assignIncident;
+  });
+
+  it("lists the keys in the Shortcuts dialog", async () => {
+    renderAt("/incidents");
+    await screen.findByText(/6 events matched/);
+    fireEvent.click(screen.getByRole("button", { name: /Shortcuts/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
+    expect(within(dialog).getByText("Assign the highlighted incident to you")).toBeTruthy();
+  });
+
+  it("saves the current filters as a view and opens it again", async () => {
+    localStorage.clear();
+    renderAt("/incidents?status=open&channel=usb");
+    await screen.findByText(/6 events matched/);
+    fireEvent.click(screen.getByRole("button", { name: /Saved views/ }));
+    fireEvent.change(await screen.findByLabelText("Name for the current filters"), {
+      target: { value: "USB open" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(localStorage.getItem("dlp-saved-views:u-1")).toContain("USB open");
+    fireEvent.change(screen.getByLabelText("Filter by channel"), {
+      target: { value: "" },
+    });
+    expect(screen.getByTestId("where").textContent).toBe("/incidents?status=open");
+    fireEvent.click(screen.getByRole("button", { name: "USB open" }));
+    expect(screen.getByTestId("where").textContent).toBe(
+      "/incidents?status=open&channel=usb",
+    );
   });
 });
 
