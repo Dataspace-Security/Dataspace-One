@@ -132,11 +132,17 @@ func (db *DB) CreateRolloutWith(ctx context.Context, tenantID, bundleID uuid.UUI
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		if rolledBack != nil {
 			// Before the supersede below, which would otherwise close a
-			// still-rolling bad bundle as merely "superseded".
+			// still-rolling bad bundle as merely "superseded". A complete
+			// rollout is closed too: rolling back a bundle every ring
+			// already has is still a rollback, and 0181's history records
+			// it as one only when it sees the rolled-back row here. Devices
+			// that took the bad bundle keep it until the rollback reaches
+			// their ring (an agent never takes an older version); none that
+			// has not is offered it again.
 			if _, err := tx.Exec(ctx, `
 				update policy_rollouts
 				set status = 'rolled_back', completed_at = now()
-				where id = $1 and status in ('rolling', 'halted')`, *rolledBack); err != nil {
+				where id = $1 and status in ('rolling', 'halted', 'complete')`, *rolledBack); err != nil {
 				return fmt.Errorf("close rolled-back rollout: %w", err)
 			}
 		}
