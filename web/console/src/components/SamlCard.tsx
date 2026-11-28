@@ -23,6 +23,7 @@ const ROLES = [
   { value: "analyst", label: "Analyst" },
   { value: "auditor", label: "Auditor" },
   { value: "admin", label: "Admin" },
+  { value: "employee", label: "Employee (My activity only)" },
 ] as const;
 
 type Source = "url" | "xml";

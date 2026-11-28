@@ -16,7 +16,7 @@ import {
   UserRoundSearch,
   X,
 } from "lucide-react";
-import { api, type SessionInfo } from "../lib/api";
+import { api, type ApprovalRequest, type SessionInfo } from "../lib/api";
 import { requestRef } from "../lib/api-p2";
 import {
   EXPIRY_CHOICES,
@@ -340,6 +340,9 @@ export function Approvals({
   const approvedRows = decidedInRange.filter((r) => r.status === "approved");
   const deniedRows = decidedInRange.filter((r) => r.status === "denied");
   const expiredRows = decidedInRange.filter((r) => r.status === "expired");
+  // Taken back by the person who asked (My activity): in the history, never
+  // counted as approved or denied -- nobody reviewed them.
+  const withdrawnRows = decidedInRange.filter((r) => r.status === "withdrawn");
   const shownDecided =
     status === "approved"
       ? approvedRows
@@ -347,15 +350,17 @@ export function Approvals({
         ? deniedRows
         : status === "expired"
           ? expiredRows
-          : [...approvedRows, ...deniedRows, ...expiredRows];
+          : [...approvedRows, ...deniedRows, ...expiredRows, ...withdrawnRows];
 
   const weekFrom = rangeFrom("week");
   const inWeek = (r: RequestP3) =>
     !!r.decided_at && new Date(r.decided_at).getTime() >= (weekFrom ?? 0);
   // "Decided" is approved + denied, so it keeps agreeing with the tabs and
-  // the Overview; an expiry is nobody's decision and is counted on its own.
+  // the Overview. An expiry is nobody's decision and is counted on its own;
+  // a withdrawn request was taken back by the person who asked, so it counts
+  // toward neither "decided this week" nor the time to decide.
   const decidedThisWeek = (decided.data ?? []).filter(
-    (r) => inWeek(r) && r.status !== "expired",
+    (r) => inWeek(r) && r.status !== "expired" && r.status !== "withdrawn",
   );
   const expiredThisWeek = (decided.data ?? []).filter(
     (r) => inWeek(r) && r.status === "expired",
@@ -1323,7 +1328,7 @@ function DecidedCard({
         <span className="text-[12.5px] text-foreground-secondary">
           {loading || (error && !hasData) || total === 0
             ? "What happened to a request once it left the queue, and who decided it."
-            : `${total} decision${total === 1 ? "" : "s"} in range`}
+            : decidedSummary(rows, total)}
         </span>
       </div>
       <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
@@ -1473,7 +1478,11 @@ function DecidedCard({
                       </StatusChip>
                     </td>
                     <td data-label="By" data-card="meta" className="text-foreground">
-                      {request.status === "expired" ? "—" : request.decided_by_email || "—"}
+                      {request.status === "expired"
+                        ? "—"
+                        : request.status === "withdrawn"
+                          ? "The person who asked"
+                          : request.decided_by_email || "—"}
                     </td>
                     <td
                       data-label="Time to decide"
@@ -1770,6 +1779,22 @@ function RequestSheet({
               ) : (
                 <p className="muted">No reason given.</p>
               )}
+              {request.details?.length ? (
+                <div data-testid="sheet-details" className="mt-3">
+                  <h4>Added after asking</h4>
+                  {request.details.map((d) => (
+                    <div key={d.id} className="mt-1.5">
+                      <div className="rq-sheet-quote">{d.body}</div>
+                      <p
+                        className="muted rq-sheet-note"
+                        title={absoluteTime(d.created_at)}
+                      >
+                        Added from My activity {relativeTime(d.created_at)}.
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </div>
 
             <div className="rq-sheet-section">
@@ -1972,6 +1997,10 @@ function RequestSheet({
                     {relativeTime(request.decided_at)}
                   </span>
                   <span>
+                    {request.status === "withdrawn" ? (
+                      "Withdrawn by the person who asked; nothing was sent"
+                    ) : (
+                      <>
                     {request.status === "expired"
                       ? "Expired: nobody decided in time"
                       : outcomeOf(request).text}
@@ -1987,6 +2016,8 @@ function RequestSheet({
                       </>
                     ) : (
                       ", with no note"
+                    )}
+                      </>
                     )}
                   </span>
                 </div>
@@ -2063,7 +2094,11 @@ function RequestSheet({
                 <p className="muted rq-recorded">Your role can&rsquo;t decide requests.</p>
               ) : (
                 <p className="muted rq-recorded">
-                  {request.status === "expired" ? "Expired" : "Decided"}{" "}
+                  {request.status === "expired"
+                    ? "Expired"
+                    : request.status === "withdrawn"
+                      ? "Withdrawn"
+                      : "Decided"}{" "}
                   {request.decided_at ? relativeTime(request.decided_at) : ""}
                   {request.decided_by_email
                     ? ` by ${request.decided_by_email}`
@@ -2271,4 +2306,15 @@ function SheetDevice({ deviceId }: { deviceId: string }) {
       {name || deviceId.slice(0, 8)}
     </Link>
   );
+}
+
+/** A decided request's outcome in words: approved, denied, or withdrawn
+ *  by the person who asked (which nobody reviewed). */
+/** "3 decisions in range", with any withdrawn requests counted apart:
+ *  nobody decided those. */
+function decidedSummary(rows: ApprovalRequest[], total: number): string {
+  const withdrawn = rows.filter((r) => r.status === "withdrawn").length;
+  const decided = total - withdrawn;
+  const base = `${decided} decision${decided === 1 ? "" : "s"} in range`;
+  return withdrawn ? `${base} · ${withdrawn} withdrawn` : base;
 }

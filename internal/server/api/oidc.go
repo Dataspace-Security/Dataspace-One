@@ -11,7 +11,6 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/oidc"
-	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
@@ -364,7 +363,7 @@ type oidcConfigRequest struct {
 // validateOIDCConfigSettings checks the auto-provisioning default role a
 // settings save would persist, for the caller about to save it. Empty means
 // "no default" and is always fine. A non-empty value must name a built-in
-// role -- the vocabulary the 0007 migration's CHECK constraint on
+// role or the employee role (0170) -- the vocabulary the CHECK constraint on
 // users.role accepts for auto-created accounts -- and "owner" additionally
 // requires the caller to be an owner: an admin's auto-provisioning setting
 // must never be able to hand out the owner role, because provisioning turns
@@ -373,7 +372,7 @@ func validateOIDCConfigSettings(callerRole string, req oidcConfigRequest) error 
 	if req.DefaultRole == "" {
 		return nil
 	}
-	if !rbac.IsBuiltIn(req.DefaultRole) {
+	if !validProvisionedRole(req.DefaultRole) {
 		return fmt.Errorf("default_role %q is not a built-in role", req.DefaultRole)
 	}
 	if req.DefaultRole == "owner" && callerRole != "owner" {

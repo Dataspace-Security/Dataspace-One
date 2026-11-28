@@ -543,7 +543,8 @@ export interface ApprovalRequest {
   destination?: string;
   granted_duration?: string;
   requested_at: string;
-  status: "pending" | "approved" | "denied";
+  /** "withdrawn": the person who asked took it back (My activity). */
+  status: "pending" | "approved" | "denied" | "expired" | "withdrawn";
   decided_at?: string;
   decided_by?: string;
   // Resolved from decided_by the same way Device.RetiredByEmail and
@@ -556,6 +557,8 @@ export interface ApprovalRequest {
   user_pseudonymous?: boolean;
   /** The per-workspace record number, shown as REQ-0412 (lib/api-p2.ts). */
   number?: number;
+  /** Notes the person who asked added afterwards, oldest first. */
+  details?: { id: string; body: string; created_at: string }[];
 }
 
 export interface RiskFactor {

@@ -126,6 +126,12 @@ func (s *Server) accountStateFor(ctx context.Context, p tenancy.Principal) (tena
 // still work for reads, and the handler's own query will report the outage
 // honestly if it is a real one.
 func (s *Server) serveAuthenticated(w http.ResponseWriter, r *http.Request, p tenancy.Principal, next http.HandlerFunc) {
+	// The employee role reaches its own self-service surface and nothing
+	// else, whatever a handler's own gate would say (selfservice.go).
+	if p.Role == roleEmployee && !employeeAllowed(r.Method, r.URL.Path) {
+		writeError(w, r, http.StatusForbidden, "This account can only see its own activity.")
+		return
+	}
 	state, err := s.accountStateFor(r.Context(), p)
 	if err != nil {
 		s.log.Warn("account state unavailable; allowing the request",

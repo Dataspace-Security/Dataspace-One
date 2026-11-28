@@ -126,6 +126,9 @@ var tenantScopedTables = []string{
 	// gaps-p3 (0160-0162): request settings, once-only notice claims and
 	// verified email domains. All tenant-scoped with forced RLS.
 	"approval_request_settings", "notification_claims", "tenant_domains",
+	// gaps-p4: a requester's notes on their own request (0171), policy
+	// explanations for employees and notice translations (0172).
+	"approval_request_details", "policy_employee_explanations", "tenant_notice_translations",
 }
 
 func pgCode(err error) string {
