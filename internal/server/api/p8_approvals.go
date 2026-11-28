@@ -202,6 +202,14 @@ var replayRoutes = map[string]replayRoute{
 	"playbook.create":   {http.MethodPost, "/api/v1/playbooks", func(s *Server) http.HandlerFunc { return s.handleCreatePlaybook }},
 	"playbook.update":   {http.MethodPut, "/api/v1/playbooks/{id}", func(s *Server) http.HandlerFunc { return s.handleUpdatePlaybook }},
 	"playbook.delete":   {http.MethodDelete, "/api/v1/playbooks/{id}", func(s *Server) http.HandlerFunc { return s.handleDeletePlaybook }},
+	// M1: every other way of making an Owner or Admin. The last four are
+	// not routes anyone can call: they exist only to be replayed once a
+	// second person approves (admin_grants.go).
+	"service_account.create": {http.MethodPost, "/api/v1/service-accounts", func(s *Server) http.HandlerFunc { return s.handleCreateServiceAccount }},
+	"api_key.account":        {http.MethodPost, "/api/v1/api-keys/account", func(s *Server) http.HandlerFunc { return s.handleApplyAPIKeyAccount }},
+	"oidc.default_role":      {http.MethodPut, "/api/v1/auth/oidc/default-role", func(s *Server) http.HandlerFunc { return s.handleApplyOIDCDefaultRole }},
+	"saml.roles":             {http.MethodPut, "/api/v1/auth/saml/roles", func(s *Server) http.HandlerFunc { return s.handleApplySAMLRoles }},
+	"scim.group_role":        {http.MethodPut, "/scim/v2/Groups/{id}/role", func(s *Server) http.HandlerFunc { return s.handleApplySCIMGroupRole }},
 }
 
 // replayParams is a gated request, stored to be replayed.
@@ -212,6 +220,15 @@ type replayParams struct {
 	Sealed string `json:"sealed,omitempty"`
 	// Summary is what the queue shows: "save SIEM destination splunk".
 	Summary string `json:"summary"`
+	// Plain is the body unsealed, for a change whose body carries nothing
+	// secret (a role, a group mapping). Used when Sealed is empty.
+	Plain json.RawMessage `json:"plain,omitempty"`
+	// Role is the role a role grant asks for, readable without opening the
+	// body, so the Members page can say what is waiting.
+	Role string `json:"role,omitempty"`
+	// Via is where an Owner or Admin grant came from when it was not asked
+	// for in the console: "oidc", "saml" or "scim" (M1).
+	Via string `json:"via,omitempty"`
 }
 
 type replayKey struct{}
@@ -234,6 +251,14 @@ const maxReplayBody = 64 << 10
 // read it; nil reads (and restores) r.Body.
 func (s *Server) p8GateReplay(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action, route string,
 	pathValues map[string]string, body []byte, summary string) bool {
+	return s.p8GateReplayParams(w, r, p, action, replayParams{Route: route, PathValues: pathValues, Summary: summary}, body)
+}
+
+// p8GateReplayParams is p8GateReplay with the stored params given whole, so
+// a role grant can record the role beside the sealed body.
+func (s *Server) p8GateReplayParams(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action string,
+	rp replayParams, body []byte) bool {
+	summary := rp.Summary
 	if replaying(r.Context()) {
 		return false
 	}
@@ -268,10 +293,8 @@ func (s *Server) p8GateReplay(w http.ResponseWriter, r *http.Request, p tenancy.
 	if len(reason) < changeapproval.MinReasonLen {
 		reason = "Proposed from the console: " + summary
 	}
-	a, err := s.changes.Request(r.Context(), p, action, replayParams{
-		Route: route, PathValues: pathValues, Summary: summary,
-		Sealed: base64.StdEncoding.EncodeToString(sealed),
-	}, reason)
+	rp.Sealed = base64.StdEncoding.EncodeToString(sealed)
+	a, err := s.changes.Request(r.Context(), p, action, rp, reason)
 	if err != nil {
 		s.changeError(w, r, err)
 		return true
@@ -318,6 +341,8 @@ func (s *Server) registerReplayExecutor(action string) {
 				if body, err = s.sealer.Open(ctx, raw); err != nil {
 					return err
 				}
+			} else if len(rp.Plain) > 0 {
+				body = rp.Plain
 			}
 			path := route.path
 			for k, v := range rp.PathValues {

@@ -34,6 +34,7 @@ import {
   toggleScope,
 } from "../lib/apiKeys";
 import { relativeTime } from "../lib/format";
+import { heldAccountMessage } from "../lib/api-p8";
 import { useAsync, type AsyncState } from "../lib/useAsync";
 import { Notice } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
@@ -316,6 +317,13 @@ function CreateKeyForm({
         scopes,
         expires_in_days: days,
       });
+      // M1: a key whose scopes need a new Admin-level account waits for a
+      // second person; nothing was minted, and the server says what next.
+      const held = heldAccountMessage(created);
+      if (held) {
+        onMessage({ tone: "warning", text: held });
+        return;
+      }
       setName("");
       onCreated(created.token, created.key);
     } catch (err) {

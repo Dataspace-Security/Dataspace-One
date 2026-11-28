@@ -112,8 +112,10 @@ func (s *Server) handleChangeRole(w http.ResponseWriter, r *http.Request) {
 	// gaps-p8 (GC6): making someone an Owner or Admin may need a second person.
 	if req.Role == "owner" || req.Role == "admin" {
 		body, _ := json.Marshal(req)
-		if s.p8GateReplay(w, r, p, store.ChangeActionRoleGrantAdmin, "user.role",
-			map[string]string{"id": m.ID.String()}, body, "make "+m.Email+" "+roleTitle(req.Role)) {
+		if s.p8GateReplayParams(w, r, p, store.ChangeActionRoleGrantAdmin, replayParams{
+			Route: "user.role", PathValues: map[string]string{"id": m.ID.String()},
+			Summary: "make " + m.Email + " " + roleTitle(req.Role), Role: req.Role,
+		}, body) {
 			return
 		}
 	}

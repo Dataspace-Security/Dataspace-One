@@ -108,6 +108,10 @@ func requireCurrentUsers(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ids
 // a service account or a removed account, and does nothing when no group the
 // user is in carries a role. It runs inside the caller's transaction so a
 // membership change and the role it implies commit together.
+//
+// An AdminHold in ctx (WithAdminHold) holds back Admin from anyone who is not
+// one already, giving Analyst and listing them, or lists who became an Admin
+// when the hold is off (M1).
 func RecomputeRoleFromGroups(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) error {
 	var best *string
 	err := tx.QueryRow(ctx, `
@@ -126,10 +130,41 @@ func RecomputeRoleFromGroups(ctx context.Context, tx pgx.Tx, tenantID, userID uu
 	if best == nil {
 		return nil
 	}
+	var cur string
+	err = tx.QueryRow(ctx, `
+		select role from users
+		where tenant_id = $1 and id = $2 and not is_service_account and removed_at is null
+		for update`, tenantID, userID).Scan(&cur)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("store: recompute role from groups: %w", err)
+	}
+	if cur == "owner" {
+		return nil
+	}
+	target := *best
+	// M1: a group mapping that would make someone an Admin. With the hold on
+	// they get Analyst (the highest role below Admin) and the caller asks a
+	// second person for the rest; an existing Admin keeps what they have.
+	if target == "admin" && cur != "admin" {
+		if h := adminHoldFrom(ctx); h != nil {
+			if h.Hold {
+				target = "analyst"
+				h.Held = addHeld(h.Held, userID)
+			} else {
+				h.Promoted = addHeld(h.Promoted, userID)
+			}
+		}
+	}
+	if target == cur {
+		return nil
+	}
 	_, err = tx.Exec(ctx, `
 		update users set role = $3
 		where tenant_id = $1 and id = $2 and role <> 'owner' and role <> $3
-		  and not is_service_account and removed_at is null`, tenantID, userID, *best)
+		  and not is_service_account and removed_at is null`, tenantID, userID, target)
 	if err != nil {
 		return fmt.Errorf("store: recompute role from groups: %w", err)
 	}

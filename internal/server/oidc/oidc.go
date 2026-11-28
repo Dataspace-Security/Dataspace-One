@@ -284,29 +284,57 @@ func (s *Service) Complete(ctx context.Context, sealedState, code, returnedState
 // console to -- contractors, service accounts, the whole directory -- so the
 // default is that somebody must already exist here.
 func (s *Service) ResolveUser(ctx context.Context, identity Identity) (store.User, error) {
+	u, _, err := s.ResolveUserGated(ctx, identity, nil)
+	return u, err
+}
+
+// RoleGate decides the role an account created on first sign-in is actually
+// given, from the role the configuration asks for. The API's gate gives a
+// person Analyst instead of Owner or Admin while a second person has not
+// approved it (M1).
+type RoleGate func(ctx context.Context, tenantID uuid.UUID, wanted string) (string, error)
+
+// Provisioned says whether ResolveUserGated created the account, and the
+// role the configuration asked for -- which is above the account's role
+// when the gate held part of it back.
+type Provisioned struct {
+	Created bool
+	Wanted  string
+}
+
+// ResolveUserGated is ResolveUser with a gate on the role a newly created
+// account gets. A nil gate gives the configured default role, as before. An
+// existing account's role is never changed here.
+func (s *Service) ResolveUserGated(ctx context.Context, identity Identity, gate RoleGate) (store.User, Provisioned, error) {
 	user, err := s.db.UserByEmail(ctx, identity.TenantID, identity.Email)
 	if err == nil {
 		if user.Disabled {
-			return store.User{}, fmt.Errorf("%w: account is disabled", ErrRejected)
+			return store.User{}, Provisioned{}, fmt.Errorf("%w: account is disabled", ErrRejected)
 		}
-		return user, nil
+		return user, Provisioned{}, nil
 	}
 
 	cfg, cfgErr := s.db.OIDCConfigByTenant(ctx, identity.TenantID)
 	if cfgErr != nil || !cfg.ProvisionUsers {
-		return store.User{}, fmt.Errorf("%w: no account for %s", ErrRejected, identity.Email)
+		return store.User{}, Provisioned{}, fmt.Errorf("%w: no account for %s", ErrRejected, identity.Email)
 	}
 
+	role := cfg.DefaultRole
+	if gate != nil {
+		if role, err = gate(ctx, identity.TenantID, cfg.DefaultRole); err != nil {
+			return store.User{}, Provisioned{}, fmt.Errorf("oidc: provision user: %w", err)
+		}
+	}
 	created, err := s.db.CreateUser(ctx, store.User{
 		TenantID:    identity.TenantID,
 		Email:       identity.Email,
 		DisplayName: identity.Name,
-		Role:        cfg.DefaultRole,
+		Role:        role,
 	})
 	if err != nil {
-		return store.User{}, fmt.Errorf("oidc: provision user: %w", err)
+		return store.User{}, Provisioned{}, fmt.Errorf("oidc: provision user: %w", err)
 	}
-	return created, nil
+	return created, Provisioned{Created: true, Wanted: cfg.DefaultRole}, nil
 }
 
 // --- Provider cache -------------------------------------------------------
