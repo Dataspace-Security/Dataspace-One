@@ -684,7 +684,11 @@ function statCells(
           key: "sweep",
           icon: <Clock aria-hidden="true" />,
           tileTone: "emerald",
-          valueLabel: new Date(next).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
+          valueLabel: new Date(next).toLocaleTimeString(undefined, {
+            hour: "2-digit",
+            minute: "2-digit",
+            hourCycle: "h23",
+          }),
           label: `next deletion run · ${dayWord(next)}`,
           hint: `The retention sweep runs every ${extras!.sweep.interval_hours} hours and once each time the server starts; this is the last pass plus ${extras!.sweep.interval_hours} hours.`,
         }
