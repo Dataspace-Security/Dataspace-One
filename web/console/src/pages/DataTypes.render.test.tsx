@@ -80,7 +80,9 @@ describe("Data types (all)", () => {
       </MemoryRouter>,
     );
     const table = (await screen.findAllByRole("table"))[0]!;
-    expect(within(table).getAllByText("aadhaar").length).toBeGreaterThan(0);
+    // A built-in by its readable name, never its raw id.
+    expect(within(table).getByText("Aadhaar number")).toBeTruthy();
+    expect(within(table).queryByText("aadhaar")).toBeNull();
     expect(within(table).getByText("Aadhaar to USB")).toBeTruthy();
     expect(within(table).getByText("Changed")).toBeTruthy();
     expect(within(table).getAllByLabelText("Not reported")).toHaveLength(2);
@@ -130,6 +132,88 @@ describe("Data types (all)", () => {
       target: { value: "nothing-like-this" },
     });
     expect(screen.getByText("Nothing matches these filters.")).toBeTruthy();
+  });
+});
+
+describe("Data types toolbar", () => {
+  const entries = [
+    {
+      kind: "detector",
+      id: "abha_number",
+      name: "abha_number",
+      summary: "built-in detector",
+      status: "built_in",
+      used_by: [],
+    },
+    {
+      kind: "custom_detector",
+      id: "custom_falcon",
+      name: "Falcon",
+      status: "changed",
+      used_by: [],
+    },
+    {
+      kind: "fingerprint",
+      id: "memo",
+      name: "Merger memo",
+      status: "live",
+      used_by: [],
+    },
+  ];
+  const mount = async () => {
+    m.classifiers!.mockResolvedValue(entries);
+    render(
+      <MemoryRouter>
+        <Classifiers onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    return (await screen.findAllByRole("table"))[0]!;
+  };
+  const openMenu = async (trigger: HTMLElement) => {
+    await act(async () => {
+      fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
+    });
+  };
+
+  it("finds a built-in by its readable name", async () => {
+    const table = await mount();
+    fireEvent.change(screen.getByLabelText("Search classifiers"), {
+      target: { value: "health id" },
+    });
+    expect(within(table).getByText("ABHA health ID")).toBeTruthy();
+    expect(within(table).queryByText("Falcon")).toBeNull();
+  });
+
+  it("narrows by Status, with each status's count, and Reset clears it", async () => {
+    const table = await mount();
+    await openMenu(screen.getByRole("button", { name: /^Status/ }));
+    const changed = await screen.findByRole("menuitemradio", { name: /Changed/ });
+    expect(changed.textContent).toContain("1");
+    expect(screen.queryByRole("menuitemradio", { name: /Not shipped/ })).toBeNull();
+    fireEvent.click(changed);
+    await waitFor(() =>
+      expect(within(table).queryByText("Merger memo")).toBeNull(),
+    );
+    expect(within(table).getByText("Falcon")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(within(table).getByText("Merger memo")).toBeTruthy();
+  });
+
+  it("hides and shows columns from View", async () => {
+    const table = await mount();
+    expect(within(table).getByRole("columnheader", { name: "Kind" })).toBeTruthy();
+    await openMenu(screen.getByRole("button", { name: "View" }));
+    fireEvent.click(
+      await screen.findByRole("menuitemcheckbox", { name: "Kind" }),
+    );
+    await waitFor(() =>
+      expect(within(table).queryByRole("columnheader", { name: "Kind" })).toBeNull(),
+    );
+    expect(within(table).queryByText("Custom detector")).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show all columns" }));
+    await waitFor(() =>
+      expect(within(table).getByRole("columnheader", { name: "Kind" })).toBeTruthy(),
+    );
   });
 });
 

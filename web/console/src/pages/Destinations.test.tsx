@@ -261,4 +261,55 @@ describe("Destinations", () => {
     ).toBeNull();
     expect(screen.queryByText("Suggested lists")).toBeNull();
   });
+
+  it("moves a host to another list: added there first, then taken out here", async () => {
+    const genai = {
+      ...webmail,
+      slug: "genai",
+      name: "GenAI services",
+      domains: ["chatgpt.com"],
+      account_kind: "mixed",
+    };
+    m.request.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === "/api/v1/destination-groups" && !init?.method)
+        return Promise.resolve({ groups: [webmail, genai] });
+      return Promise.resolve({});
+    });
+    open();
+    await screen.findByRole("region", { name: "Personal webmail" });
+    await act(async () => {
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: "Actions for *.yahoo.com" }),
+        { button: 0 },
+      );
+    });
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /Move to another list/ }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Move to")).toBeTruthy();
+    expect(puts()).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: /Move host/ }));
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts().map((p) => [p.slug, p.domains])).toEqual([
+      ["genai", ["chatgpt.com", "*.yahoo.com"]],
+      ["personal-webmail", ["mail.google.com"]],
+    ]);
+    expect(
+      await screen.findByText(/Moved \*\.yahoo\.com from "Personal webmail" to "GenAI services"/),
+    ).toBeTruthy();
+  });
+
+  it("offers no move while there is only one list", async () => {
+    open();
+    await screen.findByRole("region", { name: "Personal webmail" });
+    await act(async () => {
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: "Actions for *.yahoo.com" }),
+        { button: 0 },
+      );
+    });
+    await screen.findByRole("menuitem", { name: /Remove/ });
+    expect(screen.queryByRole("menuitem", { name: /Move to another list/ })).toBeNull();
+  });
 });

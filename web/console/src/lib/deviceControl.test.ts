@@ -485,3 +485,40 @@ describe("Allow this USB device: scope and stage", () => {
     expect(stageNote("notify")).toContain("warns the person");
   });
 });
+
+describe("the mockup's summaries", () => {
+  it("drops a passed end date from a duplicate, and keeps one still ahead", async () => {
+    const { duplicateForm } = await import("./deviceControl");
+    const now = new Date("2026-11-28T00:00:00Z");
+    const rule = {
+      match: { kind: "serial" as const, serial: "S1" },
+      action: "allow" as const,
+    };
+    const past = duplicateForm(
+      "Stick",
+      { ...rule, expires_at: "2026-11-01T00:00:00Z" },
+      "simulate",
+      now,
+    );
+    expect(past).toMatchObject({ name: "Stick (copy)", expiry: "none", expiresAt: "", stage: "simulate" });
+    const ahead = duplicateForm(
+      "Stick",
+      { ...rule, expires_at: "2026-12-31T00:00:00Z" },
+      "enforce",
+      now,
+    );
+    expect(ahead).toMatchObject({ expiry: "keep", expiresAt: "2026-12-31T00:00:00Z", stage: "enforce" });
+  });
+
+  it("reads OS families and writes an end date the mockup's way", async () => {
+    const { osFamily, expiryDate } = await import("./deviceControl");
+    expect(osFamily("Windows")).toBe("windows");
+    expect(osFamily("darwin")).toBe("macos");
+    expect(osFamily("linux")).toBe("linux");
+    expect(osFamily("plan9")).toBeUndefined();
+    const now = new Date("2026-11-28T00:00:00Z");
+    expect(expiryDate("2026-12-31T12:00:00Z", now)).toBe("31 Dec 2026");
+    expect(expiryDate("2026-11-01T12:00:00Z", now)).toBe("Expired 1 Nov 2026");
+    expect(expiryDate(undefined, now)).toBe("");
+  });
+});
