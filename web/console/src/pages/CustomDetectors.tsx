@@ -113,7 +113,7 @@ export function CustomDetectors({
     setTried(undefined);
     try {
       const r = await api.tryCustomDetector({ ...requestFor(form), sample });
-      setTried(tryResultText(r.matches, r.label));
+      setTried(tryResultText(r.matches, r.label, sample));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not try it");
     }

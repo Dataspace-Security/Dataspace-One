@@ -186,6 +186,8 @@ export const KIND_LABEL: Record<BundleChangeKind, string> = {
   fingerprint: "Fingerprint",
   dataset: "Dataset",
   label: "Label",
+  destination_group: "Destination list",
+  detector_off: "Built-in detector",
 };
 
 /** "2 policies, 1 classifier" */
@@ -203,6 +205,12 @@ export function changeBreakdown(changes: readonly BundleChange[]): string {
 }
 
 export function changeLabel(c: BundleChange): Badge {
+  // A switched-off built-in is an entry that exists while it is off, so the
+  // manifest calls switching off "added" and back on "removed".
+  if (c.kind === "detector_off") {
+    if (c.change === "added") return { label: "Switched off", tone: "serious" };
+    if (c.change === "removed") return { label: "Switched back on", tone: "good" };
+  }
   switch (c.change) {
     case "added":
       return { label: "Added", tone: "good" };

@@ -55,6 +55,9 @@ describe("requestFor", () => {
 describe("tryResultText", () => {
   it("says what the sample would become", () => {
     expect(tryResultText(0, "INTERNAL")).toBe("No matches in the sample.");
+    // Says why when the sample holds a test-data word (whole words only).
+    expect(tryResultText(0, "INTERNAL", "codename falcon test")).toMatch(/contains “test”.*test data/);
+    expect(tryResultText(0, "INTERNAL", "the latest falcon")).toBe("No matches in the sample.");
     expect(tryResultText(1, "RESTRICTED")).toBe(
       "1 match · the sample would be labelled RESTRICTED.",
     );

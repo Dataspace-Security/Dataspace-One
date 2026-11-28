@@ -14,7 +14,6 @@ import {
   Search,
   ShieldX,
   SlidersHorizontal,
-  Trash2,
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
@@ -43,6 +42,7 @@ import { IconTile } from "@/components/ui/icon-tile";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { csvCell } from "../lib/csv";
+import { ConfirmButton } from "../components/ui";
 import { OS_LABELS, type OsFamily } from "../lib/devicesTable";
 import { StatusChip } from "@/components/ui/status-chip";
 import {
@@ -937,10 +937,17 @@ function ApprovedListSheet({
                   {p.status === "approved" ? "Approved" : "Unapproved"}
                 </StatusChip>
                 {canEdit ? (
-                  <InfoTooltip text="Takes the app off the list: it is neither approved nor unapproved.">
-                    <Button size="icon-sm" variant="ghost" aria-label={`Remove ${p.name}`} onClick={() => void remove(p)}>
-                      <Trash2 aria-hidden="true" />
-                    </Button>
+                  // Two clicks, as list deletes were before the revamp
+                  // (Destinations' Delete): the first arms it.
+                  <InfoTooltip text="Takes the app off the list: it is neither approved nor unapproved. Click again to confirm.">
+                    <span className="inline-flex">
+                      <ConfirmButton
+                        label="Remove"
+                        armedLabel={`Remove ${p.name}`}
+                        danger
+                        onConfirm={() => void remove(p)}
+                      />
+                    </span>
                   </InfoTooltip>
                 ) : null}
               </li>

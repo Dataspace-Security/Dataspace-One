@@ -140,7 +140,9 @@ export function SectionTabs({
   const onDataTypes = DATA_TYPES_PATH.test(path);
   const subCounts = useAsync(
     () => (onDataTypes ? readDataTypeTabCounts() : Promise.resolve({})),
-    [onDataTypes, path],
+    // `changed`: a saved or deleted pattern, document or dataset re-reads
+    // them at once (lib/navCounts.ts), not after a reload.
+    [onDataTypes, path, changed],
   );
   if (!section) return null;
   // A record's own page (one incident, one device, one remote session) has

@@ -64,9 +64,31 @@ export function requestFor(form: CustomDetectorForm) {
   };
 }
 
-/** What a "try it" result says. */
-export function tryResultText(matches: number, label: string): string {
-  if (matches === 0) return "No matches in the sample.";
+/** The engine's test-data words (internal/detection/engine.go
+ *  negativeContext), matched on whole words as it does. */
+const TEST_DATA_WORDS = [
+  "sample", "example", "test", "dummy", "fake", "placeholder",
+  "specimen", "lorem ipsum", "do not use", "fixture", "mock",
+];
+
+/** The first test-data word in a sample, if any. */
+export function testDataWord(sample: string): string | undefined {
+  const lower = sample.toLowerCase();
+  return TEST_DATA_WORDS.find((w) =>
+    new RegExp(`(^|[^a-z0-9])${w.replace(/ /g, "\\s+")}([^a-z0-9]|$)`).test(lower),
+  );
+}
+
+/** What a "try it" result says. With no match and a test-data word in the
+ *  sample, it says why: the engine skips values near such words, as devices
+ *  do, while the Data types tester ignores that rule. */
+export function tryResultText(matches: number, label: string, sample = ""): string {
+  if (matches === 0) {
+    const word = testDataWord(sample);
+    return word
+      ? `No matches in the sample. It contains “${word}”, and values within 50 characters of a word like that count as test data and are skipped, as on devices.`
+      : "No matches in the sample.";
+  }
   const n = `${matches} match${matches === 1 ? "" : "es"}`;
   return label === "INTERNAL" || label === "PUBLIC"
     ? `${n}.`
