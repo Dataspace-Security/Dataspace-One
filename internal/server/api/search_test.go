@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"testing"
@@ -239,5 +240,40 @@ func TestSearchShortCircuitsOnAnExactHit(t *testing.T) {
 	_, body = f.search(t, "token-b", incidentID.String())
 	if body["exact"] != false || len(searchGroup(t, body, "incidents")) != 0 {
 		t.Errorf("tenant B resolved tenant A's incident id: %v", body)
+	}
+}
+
+// TestSearchFindsAnIncidentByItsNumber: the console names incidents INC-0006
+// everywhere, and the palette's hint says an incident id finds one. Typing
+// the number the page shows must land on it, with the number in the row.
+func TestSearchFindsAnIncidentByItsNumber(t *testing.T) {
+	f := newFixture(t)
+	incidentID, _ := seedIncident(t, f, f.tenantA, nil)
+	inc, err := f.env.DB.GetIncident(context.Background(), f.tenantA.ID, incidentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inc.Number == 0 {
+		t.Skip("this schema gives seeded incidents no number")
+	}
+	for _, q := range []string{
+		fmt.Sprintf("INC-%04d", inc.Number), fmt.Sprintf("inc-%d", inc.Number), fmt.Sprintf("INC %d", inc.Number),
+	} {
+		_, body := f.search(t, "token-a", q)
+		incidents := searchGroup(t, body, "incidents")
+		if body["exact"] != true || len(incidents) != 1 || incidents[0]["id"] != incidentID.String() {
+			t.Errorf("%q: exact=%v incidents=%v, want the one incident", q, body["exact"], incidents)
+			continue
+		}
+		if got, _ := incidents[0]["number"].(float64); int64(got) != inc.Number {
+			t.Errorf("%q: number = %v, want %d", q, incidents[0]["number"], inc.Number)
+		}
+	}
+	// Another tenant's number space is its own.
+	_, body := f.search(t, "token-b", fmt.Sprintf("INC-%04d", inc.Number))
+	for _, i := range searchGroup(t, body, "incidents") {
+		if i["id"] == incidentID.String() {
+			t.Error("tenant B found tenant A's incident by number")
+		}
 	}
 }

@@ -4699,6 +4699,8 @@ export interface SearchResults {
   users: { id: string; email: string; display_name: string; role: string }[];
   incidents: {
     id: string;
+    /** The record number, shown as INC-0006; absent when it has none. */
+    number?: number;
     summary: string;
     risk_score: number;
     status: string;
