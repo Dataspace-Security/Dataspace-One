@@ -104,6 +104,10 @@ complete one is worse than none.
   [`docs/features/13-production-readiness-operations.md`](../features/13-production-readiness-operations.md#dependency-and-supply-chain-scanning).
   The SBOM half was still missing.
 
+  _Amended 2026-11-28:_ `.github/dependabot.yml` was removed at the owner's request, so version
+  bumps are no longer proposed automatically and are made by hand. `vulnerabilities.yml` still
+  scans every push, every pull request and a weekly schedule.
+
   _Amended 2026-09-22:_ `scripts/build-release.sh` now generates a CycloneDX SBOM
   (`cyclonedx-gomod`) over the Go module graph and ships it as `dist/sbom.json` with every
   release, attested under the same SLSA provenance as the binaries. `make sbom` runs the same
