@@ -152,7 +152,8 @@ export function pagesFor(role: string): NavItem[] {
 /**
  * The names a page answers to, the name people see first: the sidebar's
  * label (SIDEBAR_LABELS: "Overview", "Events", "Requests"), the page's own
- * title ("Incidents"), its nav label ("Cases") and a few synonyms.
+ * title ("Incidents", "Exception requests"), its nav label and the names
+ * the pages had before (Cases, All events) as synonyms.
  */
 const PAGE_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   "/": ["Home"],
