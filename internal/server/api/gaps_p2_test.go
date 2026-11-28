@@ -347,3 +347,26 @@ func TestApprovalRequestsAreNumbered(t *testing.T) {
 		t.Errorf("pending = %+v, want numbers 1 and 2 (the retry took none)", pending)
 	}
 }
+
+// TestStoredBlockFactorIsReworded: an event scored before the scorer knew
+// about Monitor mode says "operation was blocked"; on a monitored event the
+// API shows "would have been blocked" (RA8), points unchanged.
+func TestStoredBlockFactorIsReworded(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	devices, _ := f.env.DB.ListDevices(ctx, f.tenantA.ID)
+	if _, err := f.env.DB.IngestEvent(ctx, f.tenantA.ID, store.IncomingEvent{
+		EventID: uuid.NewString(), DeviceID: devices[0].ID, OccurredAt: time.Now().Add(-time.Hour),
+		Channel: "usb", Operation: "file_copy", Verdict: "block", Enforced: false,
+		Matches: json.RawMessage(`{}`), DedupeKey: "old", Severity: "high", CreateIncident: true,
+	}, func(int) (int, json.RawMessage) {
+		return 5, json.RawMessage(`[{"name":"enforcement","points":5,"reason":"operation was blocked"}]`)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := f.listEvents(t, "")
+	factors := rows[0]["risk_factors"].([]any)
+	if r := factors[0].(map[string]any)["reason"]; r != "would have been blocked" {
+		t.Errorf("reason = %v, want would have been blocked", r)
+	}
+}

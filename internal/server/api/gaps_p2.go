@@ -534,7 +534,7 @@ func (s *Server) handleGetIncident(w http.ResponseWriter, r *http.Request) {
 	if top, err := s.db.ListEvents(ctx, p.TenantID, store.EventFilter{
 		IncidentID: &id, MinRisk: max(inc.RiskScore, 1), Limit: 1,
 	}); err == nil && len(top) == 1 && top[0].RiskScore == inc.RiskScore {
-		why = top[0].RiskFactors
+		why = truthfulFactors(top[0].RiskFactors, top[0].Enforced)
 	}
 
 	relatedIDs, samePerson, err := s.db.IncidentRelated(ctx, p.TenantID, inc, 3)
@@ -674,4 +674,28 @@ func (s *Server) incidentStory(r *http.Request, inc store.Incident, page store.E
 		items = []timelineItem{}
 	}
 	return items, nil
+}
+
+// truthfulFactors rewords a stored "operation was blocked" factor as "would
+// have been blocked" on an event the device did not enforce. Events scored
+// before the scorer knew about Monitor mode (RA8) carry the old words; the
+// points stand, only the claim that the copy was stopped is corrected.
+func truthfulFactors(raw json.RawMessage, enforced bool) json.RawMessage {
+	if enforced || len(raw) == 0 || !strings.Contains(string(raw), "operation was blocked") {
+		return raw
+	}
+	var factors []map[string]any
+	if json.Unmarshal(raw, &factors) != nil {
+		return raw
+	}
+	for _, f := range factors {
+		if f["name"] == "enforcement" && f["reason"] == "operation was blocked" {
+			f["reason"] = "would have been blocked"
+		}
+	}
+	out, err := json.Marshal(factors)
+	if err != nil {
+		return raw
+	}
+	return out
 }
