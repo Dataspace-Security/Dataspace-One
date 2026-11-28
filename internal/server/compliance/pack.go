@@ -40,6 +40,36 @@ type PackInput struct {
 	GeneratedBy string
 	// History is the framework's daily snapshots within the period.
 	History []DatedStatus
+	// Owners maps a control ref to the member who answers for it
+	// (gaps-p8, GB9). Optional.
+	Owners map[string]string
+	// Outside maps a control ref to the outside-evidence documents on file
+	// for it. Listed, never counted as evidenced: nothing in the product
+	// checked them. Optional.
+	Outside map[string][]OutsideDoc
+}
+
+// OutsideDoc is one uploaded outside-evidence document, as a pack lists it.
+type OutsideDoc struct {
+	Filename   string
+	SHA256Hex  string
+	SizeBytes  int
+	UploadedAt time.Time
+	UploadedBy string
+}
+
+// outsideLine is one document as a pack's line says it.
+func outsideLine(d OutsideDoc) string {
+	sum := d.SHA256Hex
+	if len(sum) > 16 {
+		sum = sum[:16] + "..."
+	}
+	by := ""
+	if d.UploadedBy != "" {
+		by = " by " + d.UploadedBy
+	}
+	return fmt.Sprintf("%s (SHA-256 %s, uploaded %s%s; not checked by this product)",
+		d.Filename, sum, d.UploadedAt.UTC().Format("2 Jan 2006"), by)
 }
 
 // DatedStatus is one day's stored evaluation of one framework.
@@ -201,6 +231,12 @@ func PackPDF(w io.Writer, in PackInput) error {
 		}
 		if c.Note != "" {
 			b.addLine(pdfLine{text: "Note: " + c.Note, font: fontRegular, size: 9})
+		}
+		if owner := in.Owners[c.Ref]; owner != "" {
+			b.addLine(pdfLine{text: "Owner: " + owner, font: fontRegular, size: 9})
+		}
+		for _, d := range in.Outside[c.Ref] {
+			b.addLine(pdfLine{text: "Outside evidence on file: " + outsideLine(d), font: fontRegular, size: 9})
 		}
 	}
 
