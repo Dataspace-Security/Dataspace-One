@@ -550,6 +550,16 @@ type Bundle struct {
 	// endpoint decides without asking anyone.
 	CorporateDomains []string `json:"corporate_domains,omitempty"`
 
+	// IdentityDomains maps a Windows NetBIOS domain to the verified email
+	// domain whose people sign in under it (CORP -> corp.example), so a
+	// subject naming jdoe@corp.example matches CORP\jdoe and nothing else
+	// that merely shares the login (IdentityMatches). Only domains the
+	// workspace verified and an administrator mapped (store.IdentityDomains).
+	// omitempty so a bundle with no mapping is byte-identical to one cut
+	// before this field existed. An older agent ignores it and keeps the
+	// matching it shipped with.
+	IdentityDomains IdentityDomains `json:"identity_domains,omitempty"`
+
 	// Grants are the exceptions approved for this one device, which the agent
 	// lays over the verified bundle it evaluates (grant.go). Never part of the
 	// signed bundle: a bundle is compiled for a whole group and may only

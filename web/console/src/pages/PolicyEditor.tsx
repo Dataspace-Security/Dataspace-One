@@ -52,6 +52,7 @@ import { useAsync } from "../lib/useAsync";
 import {
   directoryGroups,
   directoryGroupDetail,
+  directoryGroupWarning,
   discardPolicyDraft,
   type DirectoryGroup,
 } from "../lib/api-p5";
@@ -1819,6 +1820,7 @@ function GroupChecks({
   onChange,
   empty,
   hint,
+  warnings,
 }: {
   legend: string;
   groups: { id: string; name: string; detail?: string }[];
@@ -1826,6 +1828,9 @@ function GroupChecks({
   onChange: (ids: string[]) => void;
   empty: string;
   hint?: string;
+  /** Per selected group, a sentence about who the rule cannot reach yet,
+   *  shown as a wrapping notice under the chips rather than inside one. */
+  warnings?: (id: string) => string | undefined;
 }) {
   const known = new Set(groups.map((g) => g.id));
   const missing = selected.filter((id) => !known.has(id));
@@ -1872,10 +1877,29 @@ function GroupChecks({
           ))}
         </div>
       )}
+      {warnings
+        ? selected
+            .map((id) => warnings(id))
+            .filter((w): w is string => !!w)
+            .map((w) => (
+              <p
+                key={w}
+                role="note"
+                className="m-0 rounded-md border border-tone-warning-dot/40 bg-card px-3 py-2 text-[12.5px] leading-[1.5] break-words whitespace-normal text-foreground-secondary"
+              >
+                {w}
+              </p>
+            ))
+        : null}
       {hint ? <p className={NOTE}>{hint}</p> : null}
     </div>
   );
 }
+
+/** How a device's signed-in user is matched to the people in a group:
+ *  the server's rule (policy.IdentityMatches), in words. */
+const IDENTITY_HINT =
+  "The people in these groups. A device matches someone by their address, or by CORP\\priya.n when the Windows domain CORP is mapped to their verified email domain (Settings › Email domains). A bare sign-in name (priya.n), a local account (LAPTOP-7\\priya.n) or an unmapped domain is not them.";
 
 function WhoStep({
   state,
@@ -1902,7 +1926,11 @@ function WhoStep({
           selected={state.directoryGroups}
           onChange={(v) => set("directoryGroups", v)}
           empty="No directory groups yet. They come from your identity provider over SCIM (Settings › Identity)."
-          hint="The people in these groups. A device matches someone by their address, or by a sign-in name equal to the part before the @ (CORP\priya.n or priya.n); someone who signs in to their computer under another name is not covered."
+          hint={IDENTITY_HINT}
+          warnings={(id) => {
+            const g = directory.find((x) => x.id === id);
+            return g ? directoryGroupWarning(g) : undefined;
+          }}
         />
         <GroupChecks
           legend="Device groups"
@@ -1919,7 +1947,7 @@ function WhoStep({
             values={state.users}
             onChange={(v) => set("users", v)}
             placeholder="priya.n@acme.in"
-            hint="An address also matches a device sign-in name equal to the part before the @ (CORP\priya.n or priya.n)."
+            hint="An address also matches CORP\priya.n when the Windows domain CORP is mapped to its verified email domain (Settings › Email domains). A bare sign-in name (priya.n) never matches an address."
           />
           <ListInput
             id="pdeviceids"
@@ -1960,6 +1988,10 @@ function WhoStep({
           selected={state.excludedGroups}
           onChange={(v) => set("excludedGroups", v)}
           empty="No directory groups to exclude."
+          warnings={(id) => {
+            const g = directory.find((x) => x.id === id);
+            return g ? directoryGroupWarning(g, true) : undefined;
+          }}
         />
         <ListInput
           id="pexcluded"

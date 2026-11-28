@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/mail"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -333,6 +334,78 @@ func (s *Server) addCorporateDomain(ctx context.Context, p tenancy.Principal, do
 		return false, err
 	}
 	return true, nil
+}
+
+// netbiosShape is a Windows NetBIOS domain name: 1-15 characters, none of
+// \ / : * ? " < > | or a space (0241 checks the same).
+var netbiosShape = regexp.MustCompile(`^[^\\/:*?"<>| ]{1,15}$`)
+
+// handleSetDomainNetBIOS maps a verified domain to the Windows NetBIOS
+// domain its people sign in under, or unmaps it with "". The mapping is what
+// lets a policy naming jdoe@corp.example match CORP\jdoe on a Windows
+// endpoint, in scopes and in exception carve-outs alike (policy.Identity
+// Matches) -- so mapping the wrong domain widens who a carve-out waives a
+// block for. Owner or admin, behind step-up, audited with before and after.
+// Bundles carry the mapping from the next publish.
+//
+// PUT /api/v1/domains/{id}/netbios  {"netbios_name": "CORP"}
+func (s *Server) handleSetDomainNetBIOS(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed domain id")
+		return
+	}
+	var req struct {
+		NetBIOSName string `json:"netbios_name"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	name := strings.ToUpper(strings.TrimSpace(req.NetBIOSName))
+	if name != "" && !netbiosShape.MatchString(name) {
+		writeError(w, r, http.StatusBadRequest, `a NetBIOS domain is 1 to 15 characters, with no spaces or \ / : * ? " < > |`)
+		return
+	}
+	d, err := s.db.GetTenantDomain(r.Context(), p.TenantID, id)
+	if errors.Is(err, store.ErrDomainNotFound) {
+		writeError(w, r, http.StatusNotFound, "no such domain")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if name != "" && d.VerifiedAt == nil {
+		writeError(w, r, http.StatusConflict, "verify the domain before mapping a Windows domain to it")
+		return
+	}
+	if strings.EqualFold(name, d.NetBIOSName) {
+		writeJSON(w, r, http.StatusOK, showDomain(d))
+		return
+	}
+	if !s.requireStepUp(w, r, p, "domain.netbios") {
+		return
+	}
+	saved, err := s.db.SetDomainNetBIOS(r.Context(), p.TenantID, id, name)
+	switch {
+	case errors.Is(err, store.ErrNetBIOSTaken):
+		writeError(w, r, http.StatusConflict, "that Windows domain is already mapped to another of this workspace's domains")
+		return
+	case errors.Is(err, store.ErrDomainNotFound):
+		writeError(w, r, http.StatusNotFound, "no such domain")
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	s.auditChange(r, p, "domain.netbios", "tenant_domain", id.String(), map[string]any{"domain": d.Domain},
+		map[string]any{"netbios_name": d.NetBIOSName}, map[string]any{"netbios_name": saved.NetBIOSName})
+	writeJSON(w, r, http.StatusOK, showDomain(saved))
 }
 
 func (s *Server) handleDeleteDomain(w http.ResponseWriter, r *http.Request) {

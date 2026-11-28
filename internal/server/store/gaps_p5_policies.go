@@ -282,32 +282,39 @@ type DirectoryGroup struct {
 	Name    string    `json:"name"`
 	Members int       `json:"members"`
 	// Unmatched counts the members no device has reported as its signed-in
-	// user under a form policy.IdentityMatches ties to their address (the
-	// address itself, DOMAIN\name or a bare login equal to its prefix). A
-	// rule scoped to the group cannot be enforced for them on any device
-	// seen so far, and the policy editor says so rather than fail open in
-	// silence.
+	// user under a form policy.IdentityMatches ties to their address: the
+	// address itself, or DOMAIN\name where the workspace mapped DOMAIN to
+	// the address's verified domain (0241). A bare login never counts, nor
+	// an unmapped domain. A rule scoped to the group cannot be enforced for
+	// them on any device seen so far, and the policy editor says so rather
+	// than fail open in silence.
 	Unmatched int `json:"unmatched"`
 }
 
 // ListDirectoryGroups lists the tenant's live directory groups with how many
-// active people each holds.
+// active people each holds and how many of them no device has reported.
+//
+// Pre-aggregated, so its cost is members + devices rather than groups x
+// members x devices (final review 2, L-6): seen is every address a device
+// has reported, directly or as a mapped DOMAIN\name (identitySeenSQL, the
+// SQL form of policy.IdentityMatches for an address), computed once and
+// hash-joined against the members by lower(email).
 func (db *DB) ListDirectoryGroups(ctx context.Context, tenantID uuid.UUID) ([]DirectoryGroup, error) {
 	out := []DirectoryGroup{}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select g.id, g.display_name,
-			       (select count(*) from scim_group_members m
-			        join users u on u.id = m.user_id and u.tenant_id = m.tenant_id
-			        where m.group_id = g.id and m.tenant_id = g.tenant_id and u.removed_at is null)::integer,
-			       (select count(*) from scim_group_members m
-			        join users u on u.id = m.user_id and u.tenant_id = m.tenant_id
-			        where m.group_id = g.id and m.tenant_id = g.tenant_id and u.removed_at is null
-			          and not exists (
-			              select 1 from device_facts f
-			              where f.tenant_id = g.tenant_id and f.primary_user <> ''
-			                and `+identityMatchSQL("u.email", "f.primary_user")+`))::integer
+			with seen as (`+identitySeenSQL+`),
+			counts as (
+				select m.group_id,
+				       count(*)::integer as members,
+				       count(*) filter (where s.k is null)::integer as unmatched
+				from scim_group_members m
+				join users u on u.id = m.user_id and u.tenant_id = m.tenant_id and u.removed_at is null
+				left join seen s on s.k = lower(btrim(u.email))
+				group by m.group_id)
+			select g.id, g.display_name, coalesce(c.members, 0), coalesce(c.unmatched, 0)
 			from scim_groups g
+			left join counts c on c.group_id = g.id
 			where g.removed_at is null
 			order by lower(g.display_name)`)
 		if err != nil {
@@ -326,17 +333,26 @@ func (db *DB) ListDirectoryGroups(ctx context.Context, tenantID uuid.UUID) ([]Di
 	return out, err
 }
 
-// identityMatchSQL is policy.IdentityMatches for an address (email) against
-// an endpoint-reported user, in SQL: equal as written, or -- unless the
-// reported user is itself an address (no "\", has "@") -- its sign-in name
-// (after the last "\", or the whole bare login) equals the address's prefix.
-// TestADirectoryGroupScopesAPolicyAndExpandsAtPublish (api) checks the two
-// agree.
-func identityMatchSQL(email, reported string) string {
-	return `(lower(` + reported + `) = lower(` + email + `)
-		or ((position('\' in ` + reported + `) > 0 or position('@' in ` + reported + `) = 0)
-		    and lower(regexp_replace(` + reported + `, '^.*\\', '')) = lower(split_part(` + email + `, '@', 1))))`
-}
+// identitySeenSQL is, as one column k, every lower-cased address an
+// address-named subject would match on some device under
+// policy.IdentityMatches: each device's reported user as written (an exact
+// match), and each DOMAIN\login whose NetBIOS domain (before the last "\")
+// the workspace mapped to a verified email domain, as login@domain (the
+// part after the last "\"). A bare login contributes only itself, which no
+// address equals. Distinct, so the join cannot multiply members.
+// TestIdentitySQLAgreesWithPolicy (store) and
+// TestADirectoryGroupScopesAPolicyAndExpandsAtPublish (api) check it agrees
+// with the Go rule.
+const identitySeenSQL = `
+	select lower(btrim(f.primary_user)) as k
+	from device_facts f where btrim(f.primary_user) <> ''
+	union
+	select lower(regexp_replace(btrim(f.primary_user), '^.*\\', '')) || '@' || m.dom
+	from device_facts f
+	join (select ` + identityDomainCols + ` ` + identityDomainFrom + `) m
+	  on m.nb = lower(regexp_replace(btrim(f.primary_user), '\\[^\\]*$', ''))
+	where position('\' in f.primary_user) > 0
+	  and regexp_replace(btrim(f.primary_user), '^.*\\', '') <> ''`
 
 // DirectoryGroupMembers maps each named directory group id to its active
 // members' email addresses -- the user an endpoint reports, which a policy's
