@@ -4034,6 +4034,11 @@ export interface LegalHold {
   /** Empty when the holder's account has since been deleted. */
   held_by_email?: string;
   reason: string;
+  /** gaps-p8: "workspace" (everything) or "scoped" (only the named people
+   *  and devices). Absent from a server that predates scoped holds. */
+  scope?: "workspace" | "scoped";
+  people?: string[];
+  device_ids?: string[];
 }
 
 /* --- Report packs --------------------------------------------------------- */
@@ -4229,6 +4234,8 @@ export interface ErasureWithheld {
   tamper_reports?: number;
   cleanup_tasks?: number;
   remote_sessions?: number;
+  /** gaps-p8: the scope of the hold that kept the rows. */
+  hold_scope?: "workspace" | "scoped";
 }
 
 /**
