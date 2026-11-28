@@ -226,7 +226,7 @@ describe("Exception requests", () => {
     const once = document.querySelector('[data-decision="approve-once"]') as HTMLElement;
     expect(once.textContent).toBe("Approve once");
     expect(once.getAttribute("title")).toBe(
-      "Lets priya do this to drive.google.com once, within the next 24 hours.",
+      "Lets priya do this to drive.google.com once, within the next 24 hours, only in the same kind of action they asked about.",
     );
     fireEvent.click(once);
     await waitFor(() =>

@@ -130,6 +130,14 @@ type Decision struct {
 	Matched bool
 	// ExceptionTicket is set when a policy matched but an exception suppressed it.
 	ExceptionTicket string
+	// GrantsUsed are the approved exceptions (Grant.ID) that actually
+	// loosened this decision: each waived a matching policy whose verdict is
+	// stricter than the one the decision ended with. Set whether or not
+	// another policy also matched, and one entry per grant when several
+	// waived policies. A grant whose waived policy was no stricter than the
+	// outcome (another policy blocked anyway) is not listed: it permitted
+	// nothing. This is what a single-use grant is spent for.
+	GrantsUsed []string
 
 	// PolicyName, Instead and ApprovedAITool are what the person at the
 	// keyboard is shown about the deciding policy: its name, the
@@ -187,6 +195,10 @@ func Evaluate(b *Bundle, in Input) Decision {
 		severity   string
 		suppressed *Policy
 		ticket     string
+		// waivedBy is each grant that removed a policy from the running,
+		// with that policy's verdict, to decide GrantsUsed once the
+		// outcome is known.
+		waivedBy []grantWaiver
 	)
 	for i := range ordered {
 		p := &ordered[i]
@@ -209,6 +221,7 @@ func Evaluate(b *Bundle, in Input) Decision {
 			if suppressed == nil {
 				suppressed, ticket = p, g.ID
 			}
+			waivedBy = append(waivedBy, grantWaiver{id: g.ID, verdict: p.Action.Verdict})
 			continue
 		}
 		if p.Action.CreateIncident {
@@ -226,17 +239,20 @@ func Evaluate(b *Bundle, in Input) Decision {
 
 	if winner == nil {
 		if suppressed != nil {
+			v := defaultVerdict(b)
 			return Decision{
-				Verdict:         defaultVerdict(b),
+				Verdict:         v,
 				PolicyID:        suppressed.ID,
 				PolicyVersion:   suppressed.Version,
 				Matched:         false,
 				ExceptionTicket: ticket,
+				GrantsUsed:      grantsUsed(waivedBy, v),
 			}
 		}
 		return Decision{Verdict: defaultVerdict(b)}
 	}
 	return Decision{
+		GrantsUsed:         grantsUsed(waivedBy, winner.Action.Verdict),
 		Verdict:            winner.Action.Verdict,
 		PolicyID:           winner.ID,
 		PolicyVersion:      winner.Version,
@@ -256,6 +272,36 @@ func Evaluate(b *Bundle, in Input) Decision {
 		PolicyLink:         winner.Action.PolicyLink,
 		Detectors:          winner.Match.Detectors(),
 	}
+}
+
+// grantWaiver is one grant that removed one policy from the running.
+type grantWaiver struct {
+	id      string
+	verdict Verdict
+}
+
+// grantsUsed lists, once each, the grants whose waived policy was stricter
+// than the verdict the decision ended with: the ones that permitted
+// something. A grant waiving a policy no stricter than the outcome changed
+// nothing and is not spent.
+func grantsUsed(waived []grantWaiver, final Verdict) []string {
+	var out []string
+	for _, w := range waived {
+		if verdictRank(w.verdict) <= verdictRank(final) {
+			continue
+		}
+		dup := false
+		for _, id := range out {
+			if id == w.id {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, w.id)
+		}
+	}
+	return out
 }
 
 // verdictRank orders verdicts from least to most restrictive.

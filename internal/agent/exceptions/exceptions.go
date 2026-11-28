@@ -49,6 +49,8 @@ type Notice struct {
 	PolicyName string     `json:"policy_name,omitempty"`
 	Until      *time.Time `json:"until,omitempty"`
 	Note       string     `json:"note,omitempty"`
+	// Once is set when what was approved is a single use, not a time box.
+	Once bool `json:"once,omitempty"`
 }
 
 // Options configure a Store.
@@ -92,7 +94,18 @@ type Store struct {
 	notified map[string]time.Time
 	failures []time.Time
 	notices  []Notice
+	// claims are single-use grants a decision in flight holds (Claim): kept
+	// out of Grants for every other decision until that one settles, so
+	// one "approve once" waives exactly one operation however many workers
+	// decide at the same moment. In memory only: a restart drops them, and
+	// a claim never settled lapses after ClaimTTL.
+	claims map[string]time.Time
 }
+
+// ClaimTTL bounds how long a decision may hold a single-use grant without
+// settling it. Every decision settles within seconds; this only stops a
+// claim lost to a bug from hiding the grant until restart.
+const ClaimTTL = 2 * time.Minute
 
 // Open loads what the device held, verifying all of it again.
 func Open(opt Options) *Store {
@@ -102,7 +115,7 @@ func Open(opt Options) *Store {
 	if opt.Log == nil {
 		opt.Log = slog.Default()
 	}
-	s := &Store{opt: opt, used: map[string]time.Time{}, notified: map[string]time.Time{}}
+	s := &Store{opt: opt, used: map[string]time.Time{}, notified: map[string]time.Time{}, claims: map[string]time.Time{}}
 	if opt.Dir == "" {
 		return s
 	}
@@ -183,6 +196,11 @@ func (s *Store) Apply(signed protocol.SignedExceptionGrants) error {
 				continue // revoked or lapsed before anyone saw it
 			}
 			n.Until = d.Expires
+			for _, g := range doc.Grants {
+				if g.ApprovalID == d.ApprovalID && g.Once {
+					n.Once = true
+				}
+			}
 		}
 		s.notices = append(s.notices, n)
 	}
@@ -211,9 +229,13 @@ func (s *Store) Grants(now time.Time) []policy.Grant {
 		for _, g := range s.doc.Grants {
 			pg := policy.Grant{
 				ID: g.ID, PolicyID: g.PolicyID, Users: g.Users, Domains: g.Domains,
-				Devices: []string{s.opt.DeviceID}, Expires: g.Expires, Once: g.Once,
+				Channels: g.Channels,
+				Devices:  []string{s.opt.DeviceID}, Expires: g.Expires, Once: g.Once,
 			}
 			if _, spent := s.used[onceKey(g.ID)]; g.Once && spent {
+				continue
+			}
+			if g.Once && s.claimedLocked(g.ID, now) {
 				continue
 			}
 			if pg.ActiveAt(now) {
@@ -386,10 +408,70 @@ func (s *Store) saveLocked() error {
 // beside redeemed codes' keys.
 func onceKey(grantID string) string { return "once:" + grantID }
 
-// ConsumeOnce records that a decision was waived by the grant id names and,
-// when that grant is single-use, spends it: Grants stops returning it, across
-// restarts, until it would have expired anyway. Reports whether a grant was
-// spent. Any other id -- a time-boxed grant, a code -- is left alone.
+// claimedLocked reports whether a decision in flight holds the grant.
+func (s *Store) claimedLocked(grantID string, now time.Time) bool {
+	at, ok := s.claims[grantID]
+	if !ok {
+		return false
+	}
+	if now.Sub(at) >= ClaimTTL {
+		delete(s.claims, grantID)
+		return false
+	}
+	return true
+}
+
+// onceGrantLocked returns the single-use grant id names, if it is one.
+func (s *Store) onceGrantLocked(grantID string) (protocol.ExceptionGrant, bool) {
+	if s.doc == nil || grantID == "" {
+		return protocol.ExceptionGrant{}, false
+	}
+	for _, g := range s.doc.Grants {
+		if g.ID == grantID && g.Once {
+			return g, true
+		}
+	}
+	return protocol.ExceptionGrant{}, false
+}
+
+// Claim takes a grant a decision was waived by, for that decision alone,
+// at the moment it is decided. available is false when the grant is a
+// single-use one already spent or held by another decision in flight: the
+// caller must decide again without it. held is true when this call took a
+// single-use grant, which the caller must then settle -- ConsumeOnce when the
+// operation it allowed went ahead, Release when it did not. Any other id (a
+// time-boxed grant, a code) is always available and never held.
+func (s *Store) Claim(grantID string) (held, available bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g, ok := s.onceGrantLocked(grantID)
+	if !ok {
+		return false, true
+	}
+	if _, spent := s.used[onceKey(g.ID)]; spent {
+		return false, false
+	}
+	now := s.opt.Now()
+	if s.claimedLocked(g.ID, now) {
+		return false, false
+	}
+	s.claims[g.ID] = now
+	return true, true
+}
+
+// Release gives back a single-use grant a decision claimed and did not use:
+// the operation was refused, timed out, or is still waiting on the person.
+func (s *Store) Release(grantID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.claims, grantID)
+}
+
+// ConsumeOnce spends the single-use grant id names, normally one a decision
+// claimed and whose operation then went ahead: Grants stops returning it,
+// across restarts, until it would have expired anyway. Reports whether a
+// grant was spent. Any other id -- a time-boxed grant, a code -- is left
+// alone.
 //
 // Editing the state file to forget a spent grant revives it at most until its
 // expiry, the same exposure a time-boxed grant has by design; the server's
@@ -397,13 +479,8 @@ func onceKey(grantID string) string { return "once:" + grantID }
 func (s *Store) ConsumeOnce(grantID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.doc == nil || grantID == "" {
-		return false
-	}
-	for _, g := range s.doc.Grants {
-		if g.ID != grantID || !g.Once {
-			continue
-		}
+	delete(s.claims, grantID)
+	if g, ok := s.onceGrantLocked(grantID); ok {
 		if _, spent := s.used[onceKey(g.ID)]; spent {
 			return false
 		}
