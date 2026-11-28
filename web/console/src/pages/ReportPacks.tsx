@@ -1,7 +1,11 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
   CalendarClock,
   CalendarPlus,
+  Check,
+  Copy,
   CircleAlert,
   CircleCheck,
   Download,
@@ -12,6 +16,7 @@ import {
   Info,
   Pencil,
   Send,
+  X,
 } from "lucide-react";
 import { motion } from "motion/react";
 import {
@@ -54,6 +59,45 @@ import { InfoTooltip } from "../components/InfoTooltip";
 import { ErrorState } from "../components/ErrorState";
 import { EmptyState } from "../components/EmptyState";
 import { BlockSkeleton } from "../components/BlockSkeleton";
+import { FacetButton } from "../components/DataTable";
+import { SearchBox, WindowChip, withinHours, type WindowOption } from "./govParts";
+
+/** History's range chip; "All time" (every pack loaded) by default. */
+const HISTORY_RANGES: WindowOption[] = [
+  { label: "All time", hours: 0 },
+  { label: "Last 30 days", hours: 24 * 30 },
+  { label: "Last 90 days", hours: 24 * 90 },
+  { label: "Last 365 days", hours: 24 * 365 },
+];
+
+/** The newest packs the page reads (api.reportPacks(100)). */
+const PACKS_CAP = 100;
+
+/** History's filters, over the packs loaded: the search (pack, recipient,
+ *  author), the frameworks ticked and the range. */
+export function filterPacks(
+  packs: ReportPack[],
+  f: { q: string; frameworks: string[]; hours: number },
+  now = Date.now(),
+): ReportPack[] {
+  const needle = f.q.trim().toLowerCase();
+  return packs.filter(
+    (p) =>
+      (!needle ||
+        [
+          p.framework_name,
+          p.framework_id,
+          ...(p.emailed_to ?? []),
+          p.generated_by_email ?? "",
+          p.schedule_name ?? "",
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(needle)) &&
+      (f.frameworks.length === 0 || f.frameworks.includes(p.framework_id)) &&
+      withinHours(p.generated_at, f.hours, now),
+  );
+}
 
 type Framework = { id: string; name: string; authority: string };
 
@@ -112,11 +156,12 @@ export function ReportPacks({
   const formRef = useRef<HTMLDivElement>(null);
 
   const m = meta.data;
-  const openSchedule = (s?: ReportSchedule) => {
+  const openSchedule = (s?: ReportSchedule, frameworkId?: string) => {
     setScheduleMessage(undefined);
     if (!s) {
       setDraft({
         ...emptyDraft(),
+        framework_ids: frameworkId ? [frameworkId] : [],
         delivery: m?.mail_configured ? "email" : "download",
       });
       setEditing("");
@@ -201,6 +246,11 @@ export function ReportPacks({
           packs={packs.data ?? []}
           schedules={schedules.data ?? []}
           onDone={() => packs.reload()}
+          onSetUp={
+            canSchedule && editing === undefined
+              ? (id) => openSchedule(undefined, id)
+              : undefined
+          }
         />
       </motion.div>
 
@@ -230,8 +280,8 @@ export function ReportPacks({
       >
         <SectionHead
           id="history-title"
-          title="Pack history"
-          sub="Each pack is kept three years, then deleted, so this list hands back the very file that was sent."
+          title="History"
+          sub="Each pack is kept three years, then deleted, so this list hands back the very file that was sent; downloads are recorded in the audit log."
         />
         {packs.error ? (
           <div className={CARD}>
@@ -242,15 +292,7 @@ export function ReportPacks({
             <EmptyState title="No packs yet." hint="Generate one above." />
           </div>
         ) : packs.data && packs.data.length > 0 ? (
-          <>
-            <div className={cn(CARD, "overflow-hidden")}>
-              <PackTable packs={packs.data} />
-            </div>
-            <div className="px-1 pt-3 text-[13px] text-muted-foreground">
-              {packs.data.length} {packs.data.length === 1 ? "file" : "files"} ·
-              newest first
-            </div>
-          </>
+          <PackHistory packs={packs.data} />
         ) : (
           <BlockSkeleton rows={6} />
         )}
@@ -275,21 +317,33 @@ function statCells(
   ).length;
   // The list holds the newest 100; when all 100 are recent there may be more.
   const capped = (packs?.length ?? 0) >= 100 && recent >= 100;
+  // Packs (frameworks) that at least one enabled schedule makes, and the
+  // cadence they share when there is only one.
+  const scheduled = new Set(enabled.flatMap((s) => s.framework_ids)).size;
+  const cadences = [...new Set(enabled.map((s) => s.cadence))];
+  const cadence =
+    cadences.length === 1 ? (CADENCE_LABEL[cadences[0]!] ?? cadences[0]!).toLowerCase() : undefined;
+  const nextSchedule = enabled
+    .filter((s) => s.next_run_at)
+    .sort((a, b) => a.next_run_at!.localeCompare(b.next_run_at!))[0];
+  const emailed =
+    nextSchedule?.delivery === "email" && nextSchedule.recipients.length > 0;
   return [
     {
       key: "frameworks",
       icon: <Files />,
       tileTone: "c1",
       value: frameworks.length,
-      label: frameworks.length === 1 ? "framework you can generate" : "frameworks you can generate",
+      label: frameworks.length === 1 ? "pack ready to generate" : "packs ready to generate",
+      hint: "One pack per framework, built from live data whenever you generate it.",
     },
     {
       key: "schedules",
       icon: <CalendarClock />,
       tileTone: "c2",
-      value: enabled.length,
-      label: enabled.length === 1 ? "schedule running" : "schedules running",
-      hint: "Enabled schedules; a paused one is not counted.",
+      value: scheduled,
+      label: cadence ? `on a ${cadence} schedule` : "on a schedule",
+      hint: `Packs at least one enabled schedule makes: ${enabled.length} ${enabled.length === 1 ? "schedule is" : "schedules are"} running; a paused one is not counted.`,
     },
     {
       key: "next",
@@ -298,8 +352,10 @@ function statCells(
       valueLabel: next
         ? new Date(next).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
         : "—",
-      label: next ? "next scheduled pack" : "no schedule running",
-      hint: next ? `The earliest next run of an enabled schedule: ${absoluteTime(next)}.` : undefined,
+      label: next ? (emailed ? "next scheduled send" : "next scheduled pack") : "no schedule running",
+      hint: next
+        ? `The earliest next run of an enabled schedule: ${absoluteTime(next)}${emailed ? `, emailed to ${nextSchedule!.recipients.join(", ")}` : ", kept here for download"}.`
+        : undefined,
     },
     {
       key: "recent",
@@ -349,12 +405,14 @@ function Generate({
   packs,
   schedules,
   onDone,
+  onSetUp,
 }: {
   frameworks: Framework[];
   compliance?: ComplianceFramework[];
   packs: ReportPack[];
   schedules: ReportSchedule[];
   onDone: () => void;
+  onSetUp?: (frameworkId: string) => void;
 }) {
   const initial = defaultPeriod();
   const [chosen, setChosen] = useState<string[]>([]);
@@ -425,6 +483,7 @@ function Generate({
               disabled={busy !== undefined || generateProblem([f.id], from, to) !== undefined}
               disabledWhy={generateProblem([f.id], from, to)}
               onGenerate={() => void run([f.id], f.id)}
+              onSetUp={onSetUp ? () => onSetUp(f.id) : undefined}
             />
           ))}
         </div>
@@ -530,6 +589,7 @@ function FrameworkCard({
   disabled,
   disabledWhy,
   onGenerate,
+  onSetUp,
 }: {
   framework: Framework;
   status?: ComplianceFramework;
@@ -543,6 +603,7 @@ function FrameworkCard({
   disabled: boolean;
   disabledWhy?: string;
   onGenerate: () => void;
+  onSetUp?: () => void;
 }) {
   const id = `gen-${f.id}`;
   const label = FRAMEWORK_LABEL[f.id];
@@ -617,7 +678,23 @@ function FrameworkCard({
           <dt className="text-[12px] text-foreground-secondary">Schedule</dt>
           <dd className="m-0 text-foreground [overflow-wrap:anywhere]">
             {schedules.length === 0 ? (
-              <span className="text-foreground-secondary">Not scheduled</span>
+              <span className="text-foreground-secondary">
+                Not scheduled
+                {onSetUp ? (
+                  <>
+                    {" · "}
+                    <InfoTooltip text="Opens the schedule form with this framework ticked.">
+                      <button
+                        type="button"
+                        onClick={onSetUp}
+                        className="font-medium text-link underline-offset-2 hover:underline"
+                      >
+                        set up
+                      </button>
+                    </InfoTooltip>
+                  </>
+                ) : null}
+              </span>
             ) : (
               schedules.map((s) => (
                 <div key={s.id}>
@@ -674,11 +751,133 @@ function FrameworkCard({
   );
 }
 
+/** report-packs.html's History: a filter bar over the packs loaded, the
+ *  table, and a footer that says what is shown. */
+function PackHistory({ packs }: { packs: ReportPack[] }) {
+  const [q, setQ] = useState("");
+  const [frameworks, setFrameworks] = useState<string[]>([]);
+  const [hours, setHours] = useState(0);
+  const [oldestFirst, setOldestFirst] = useState(false);
+  const shown = useMemo(() => {
+    const f = filterPacks(packs, { q, frameworks, hours });
+    return oldestFirst ? [...f].reverse() : f;
+  }, [packs, q, frameworks, hours, oldestFirst]);
+  const counts: Record<string, number> = {};
+  const labels: Record<string, string> = {};
+  for (const p of packs) {
+    counts[p.framework_id] = (counts[p.framework_id] ?? 0) + 1;
+    labels[p.framework_id] = FRAMEWORK_LABEL[p.framework_id]?.short ?? p.framework_name ?? p.framework_id;
+  }
+  const filtered = q.trim() !== "" || frameworks.length > 0;
+  const range = HISTORY_RANGES.find((r) => r.hours === hours)?.label.toLowerCase() ?? "all time";
+  const capped = packs.length >= PACKS_CAP;
+  return (
+    <>
+      <div data-slot="dt-bar" className="mb-3 flex flex-wrap items-center gap-2">
+        <InfoTooltip text="Narrows the packs listed to those whose framework, recipient, author or schedule contain these words.">
+          <span className="inline-flex">
+            <SearchBox value={q} onChange={setQ} placeholder="Filter by pack or recipient…" />
+          </span>
+        </InfoTooltip>
+        <FacetButton
+          facet={{
+            id: "framework",
+            label: "Framework",
+            counts,
+            valueLabels: labels,
+            appliedValues: frameworks,
+            onToggle: (v) =>
+              setFrameworks((l) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v])),
+            onClear: () => setFrameworks([]),
+            hint: "Shows only the packs of the frameworks you pick.",
+          }}
+        />
+        {filtered ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setQ("");
+              setFrameworks([]);
+            }}
+            className="h-[30px] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] px-2.5 text-[13px] font-medium text-link"
+          >
+            Reset
+            <X size={13} aria-hidden="true" />
+          </Button>
+        ) : null}
+        <span className="ml-auto" aria-hidden="true" />
+        <WindowChip
+          label="Generated"
+          hours={hours}
+          options={HISTORY_RANGES}
+          onChange={setHours}
+          hint={`Shows only packs generated in this range, among the newest ${PACKS_CAP} loaded.`}
+        />
+      </div>
+      <div className={cn(CARD, "overflow-hidden")}>
+        {shown.length === 0 ? (
+          <EmptyState title="No pack matches these filters." hint="Widen the range or reset a filter." />
+        ) : (
+          <PackTable
+            packs={shown}
+            oldestFirst={oldestFirst}
+            onSort={() => setOldestFirst((o) => !o)}
+          />
+        )}
+      </div>
+      <div className="px-1 pt-3 text-[13px] text-muted-foreground">
+        {shown.length === packs.length
+          ? `${packs.length} ${packs.length === 1 ? "file" : "files"}`
+          : `${shown.length} of ${packs.length} files`}{" "}
+        · {range} · {oldestFirst ? "oldest first" : "newest first"}
+        {capped ? ` · only the newest ${PACKS_CAP} are loaded` : ""}
+      </div>
+    </>
+  );
+}
+
+/** The hash, with a button that copies all of it (report-packs.html). */
+function HashCell({ hash }: { hash: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span className="font-mono text-[12px] text-foreground-secondary" title={`SHA-256 ${hash}`}>
+        {shortHash(hash)}
+      </span>
+      <InfoTooltip text="Copies the full SHA-256 so it can be compared with the auditor's copy.">
+        <button
+          type="button"
+          aria-label="Copy full hash"
+          onClick={() => {
+            void navigator.clipboard?.writeText(hash).then(() => setCopied(true));
+          }}
+          className="grid size-6 place-items-center rounded-[6px] text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          {copied ? (
+            <Check aria-hidden="true" className="size-3.5 text-tone-success-dot" />
+          ) : (
+            <Copy aria-hidden="true" className="size-3.5" />
+          )}
+        </button>
+      </InfoTooltip>
+    </span>
+  );
+}
+
 function shortHash(h: string): string {
   return h.length > 14 ? `${h.slice(0, 6)}…${h.slice(-4)}` : h;
 }
 
-function PackTable({ packs }: { packs: ReportPack[] }) {
+function PackTable({
+  packs,
+  oldestFirst,
+  onSort,
+}: {
+  packs: ReportPack[];
+  oldestFirst: boolean;
+  onSort: () => void;
+}) {
   const phone = useMediaQuery("(max-width: 767.98px)");
   if (phone) {
     return (
@@ -701,9 +900,7 @@ function PackTable({ packs }: { packs: ReportPack[] }) {
             </div>
             <div className="flex items-center gap-3 text-[12.5px] text-foreground-secondary">
               <span>{formatBytes(p.size_bytes)}</span>
-              <span className="font-mono" title={`SHA-256 ${p.sha256}`}>
-                {shortHash(p.sha256)}
-              </span>
+              <HashCell hash={p.sha256} />
               <DownloadLink p={p} />
             </div>
           </li>
@@ -716,17 +913,30 @@ function PackTable({ packs }: { packs: ReportPack[] }) {
       <table className="w-full min-w-[980px] border-collapse text-sm">
         <thead>
           <tr className="bg-head">
-            <th scope="col" className={cn(TH, "pl-4")}>Generated</th>
+            <th
+              scope="col"
+              aria-sort={oldestFirst ? "ascending" : "descending"}
+              className={cn(TH, "pl-4")}
+            >
+              <button
+                type="button"
+                onClick={onSort}
+                title={oldestFirst ? "Oldest first; click for newest first" : "Newest first; click for oldest first"}
+                className="-ml-1.5 inline-flex items-center gap-1 rounded-[6px] px-1.5 py-1 font-semibold hover:bg-muted hover:text-foreground"
+              >
+                Generated
+                {oldestFirst ? <ArrowUp size={12} aria-hidden="true" /> : <ArrowDown size={12} aria-hidden="true" />}
+              </button>
+            </th>
             <th scope="col" className={TH}>Pack</th>
             <th scope="col" className={TH}>Period</th>
-            <th scope="col" className={TH}>Controls</th>
             <th scope="col" className={TH}>Size</th>
             <th scope="col" className={TH}>
               <InfoTooltip text="SHA-256 of the file; compare it with the auditor's copy. Hover a hash for all of it.">
                 <span tabIndex={0} className="cursor-help">SHA-256</span>
               </InfoTooltip>
             </th>
-            <th scope="col" className={TH}>Delivery</th>
+            <th scope="col" className={TH}>Sent to</th>
             <th scope="col" className={cn(TH, "pr-4")}>
               <span className="sr-only">Download</span>
             </th>
@@ -741,22 +951,22 @@ function PackTable({ packs }: { packs: ReportPack[] }) {
                 </div>
                 <div className="text-[12px] text-foreground-secondary">{packAuthor(p)}</div>
               </td>
-              <td className="px-3 font-medium text-foreground">
-                {p.framework_name || p.framework_id}
+              <td className="px-3 py-2">
+                <div className="font-medium text-foreground">
+                  {p.framework_name || p.framework_id}
+                </div>
+                <div className="text-[12px] text-foreground-secondary">
+                  <Controls p={p} />
+                </div>
               </td>
               <td className="whitespace-nowrap px-3 text-foreground-secondary">
                 {p.period_from} to {p.period_to}
-              </td>
-              <td className="px-3 text-[12.5px] text-foreground-secondary">
-                <Controls p={p} />
               </td>
               <td className="whitespace-nowrap px-3 tabular-nums text-foreground-secondary">
                 {formatBytes(p.size_bytes)}
               </td>
               <td className="px-3">
-                <span className="font-mono text-[12px] text-foreground-secondary" title={`SHA-256 ${p.sha256}`}>
-                  {shortHash(p.sha256)}
-                </span>
+                <HashCell hash={p.sha256} />
               </td>
               <td className="max-w-[260px] px-3 text-[12.5px] text-foreground-secondary [overflow-wrap:anywhere]">
                 <Delivery p={p} />
