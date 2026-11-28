@@ -76,7 +76,7 @@ func (s *Server) handleCreateInvitations(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusBadRequest, "malformed request")
 		return
 	}
-	if !validRole(req.Role) {
+	if !validMemberRole(req.Role) {
 		writeError(w, r, http.StatusBadRequest, "unknown role")
 		return
 	}

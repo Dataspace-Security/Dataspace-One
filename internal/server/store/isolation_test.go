@@ -119,6 +119,9 @@ var tenantScopedTables = []string{
 	"tenant_support_access",
 	// The per-workspace counts and audit mark of the mail add-in backfill (0131).
 	"mail_addin_backfill_audit",
+	// gaps-p4: a requester's notes on their own request (0171), policy
+	// explanations for employees and notice translations (0172).
+	"approval_request_details", "policy_employee_explanations", "tenant_notice_translations",
 }
 
 func pgCode(err error) string {

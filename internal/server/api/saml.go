@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/billing"
-	"github.com/dataspace-security/dssone/internal/server/rbac"
 	samlsp "github.com/dataspace-security/dssone/internal/server/saml"
 	"github.com/dataspace-security/dssone/internal/server/store"
 )
@@ -261,7 +260,7 @@ func validateSAMLRoles(callerRole string, req samlConfigRequest) error {
 		if strings.TrimSpace(group) == "" {
 			return fmt.Errorf("a group mapping has no group name")
 		}
-		if !rbac.IsBuiltIn(role) {
+		if !validProvisionedRole(role) {
 			return fmt.Errorf("group %q maps to %q, which is not a built-in role", group, role)
 		}
 		if role == "owner" && callerRole != "owner" {

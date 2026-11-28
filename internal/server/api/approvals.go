@@ -23,6 +23,10 @@ func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
 	}
 
 	approvals, err := s.db.ListPendingApprovals(r.Context(), p.TenantID, 0)
+	if err == nil {
+		// The requester's own notes, read beside the reason (selfservice.go).
+		err = s.db.AttachRequestDetails(r.Context(), p.TenantID, approvals)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -50,9 +54,19 @@ func (s *Server) handleListDecidedApprovals(w http.ResponseWriter, r *http.Reque
 	}
 
 	approvals, err := s.db.ListDecidedApprovals(r.Context(), tenantID, 0)
+	if err == nil {
+		err = s.db.AttachRequestDetails(r.Context(), tenantID, approvals)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	for i := range approvals {
+		// A withdrawn request's "decider" is the person who asked: naming
+		// them here would undo the pseudonym approvalRows puts on actor_user.
+		if approvals[i].Status == store.ApprovalWithdrawn {
+			approvals[i].DecidedBy, approvals[i].DecidedByEmail = nil, ""
+		}
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": s.approvalRows(r, approvals)})
 }

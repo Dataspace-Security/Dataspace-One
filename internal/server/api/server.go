@@ -1106,6 +1106,11 @@ func (s *Server) routes() {
 
 	// Remote connect: helping a user at a device, with consent (remote.go).
 	s.remoteRoutes()
+
+	// --- gaps-p4 ---
+	// Employee self-service: own devices and requests, the policies that
+	// apply to me, the notice in other languages (selfservice.go).
+	s.selfServiceRoutes()
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.
