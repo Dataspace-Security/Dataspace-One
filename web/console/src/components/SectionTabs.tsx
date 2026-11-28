@@ -14,6 +14,7 @@ import { api } from "../lib/api";
 import { integrationsApi } from "../lib/integrations";
 import { useAsync } from "../lib/useAsync";
 import { onSettingsCountsChanged } from "../lib/navCounts";
+import { DATA_TYPES_PATH, readDataTypeTabCounts } from "../lib/dataTypeCounts";
 
 /** A tab of a settings page the design draws as one page with tabs. */
 interface SettingsTab {
@@ -111,6 +112,12 @@ export function SectionTabs({
     () =>
       tabSet < 0 ? Promise.resolve({}) : settingsCounts(tabSet),
     [tabSet, path, changed],
+  );
+  // The Data types tabs' counts (data-types.html), re-read on each tab.
+  const onDataTypes = DATA_TYPES_PATH.test(path);
+  const subCounts = useAsync(
+    () => (onDataTypes ? readDataTypeTabCounts() : Promise.resolve({})),
+    [onDataTypes, path],
   );
   if (!section) return null;
   // A record's own page (one incident, one device, one remote session) has
@@ -210,6 +217,7 @@ export function SectionTabs({
           nav={nav}
           isOwner={isOwner}
           label={`${active!.label} tabs`}
+          counts={onDataTypes ? subCounts.data : undefined}
         />
       ) : null}
     </nav>
