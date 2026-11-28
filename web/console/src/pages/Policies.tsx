@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ComponentProps,
   type MouseEvent as ReactMouseEvent,
@@ -20,6 +21,7 @@ import {
   type PolicyEvidence,
   type PolicyStage,
   type PublishOutcome,
+  type RolloutRow,
   type SessionInfo,
 } from "../lib/api";
 import {
@@ -83,6 +85,7 @@ import {
   ArrowRight,
   Ban,
   ChevronRight,
+  ChevronsRight,
   Download,
   Hand,
   Info,
@@ -101,6 +104,7 @@ import {
   Table2,
   LayoutTemplate,
   ToggleRight,
+  Undo2,
   Upload,
   type LucideIcon,
 } from "lucide-react";
@@ -120,6 +124,14 @@ import {
   ReviewPublishSheet,
   useImpactPreview,
 } from "./PolicyPublish";
+import {
+  nextRingName,
+  needsForceOf,
+  promoteRollout,
+  rollBackRollout,
+  rollingOf,
+  RollBackDialog,
+} from "./Rollout";
 
 /**
  * Every version a policy has ever saved, newest first. Saving writes a
@@ -442,17 +454,31 @@ function StageCell({
  * ring, without leaving the page. The ring strip renders every ring the
  * server reports -- never a fixed three -- and an empty ring stays visible
  * as a compact muted tile, so the strip never lies about the ring count.
- * No promote, halt or roll-back control lives here: those are the rollout
- * page's act (the parity note's "do not add controls here"), and the card
- * links to it.
+ *
+ * As in the mockup, the card carries the rollout's two everyday acts: Promote
+ * (no confirm, as on /rollout) and Roll back (a reason first, the rollout
+ * page's own dialog), with the same calls, gates and wording as /rollout.
+ * Halt, the promotion window, Promote anyway and Promote through every ring
+ * stay on the rollout page, which "Open rollout" still opens. With more than
+ * one scope rolling the card only links: which rollout to act on is a choice
+ * the rollout page lays out.
  */
 function PoliciesRolloutCard({
   rollout,
+  isAdmin,
+  onActed,
 }: {
   rollout: ReturnType<
     typeof useAsync<import("../lib/api").RolloutStatus>
   >;
+  isAdmin: boolean;
+  /** After a promote or roll back has landed (or failed): reload what moved. */
+  onActed: () => void;
 }) {
+  const [busy, setBusy] = useState<"promote" | "rollback" | undefined>();
+  const [rollingBack, setRollingBack] = useState<RolloutRow | undefined>();
+  const [actError, setActError] = useState<string | undefined>();
+  const [actNote, setActNote] = useState<string | undefined>();
   const st = rollout.data;
   if (rollout.error && !st)
     return (
@@ -486,6 +512,39 @@ function PoliciesRolloutCard({
     assessing?.health && assessing.health.devices > 0
       ? assessing.health.on_version / assessing.health.devices
       : undefined;
+
+  // The rollout page's gates, read the same way: one rollout moving, an
+  // admin, and the server's rollout.manage (can_promote) for Promote; Roll
+  // back needs an earlier version to go back to.
+  const rolling = rollingOf(st);
+  const single = rolling.length === 1 ? rolling[0] : undefined;
+  const canPromote = st.can_promote ?? isAdmin;
+  const next = single ? nextRingName(st, single) : undefined;
+  const forced = single ? needsForceOf(single) : false;
+  const showPromote = isAdmin && canPromote && single && next;
+  const showRollBack = isAdmin && single && single.rollback_to !== undefined;
+  // Rings the bundle has not been offered to yet, by name.
+  const later = active
+    ? st.rings.filter((r) => r.ring > active.ring).map((r) => r.name)
+    : [];
+
+  const act = async (
+    what: "promote" | "rollback",
+    fn: () => Promise<string>,
+  ) => {
+    setBusy(what);
+    setActError(undefined);
+    setActNote(undefined);
+    try {
+      setActNote(await fn());
+    } catch (err) {
+      setActError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setBusy(undefined);
+      rollout.reload();
+      onActed();
+    }
+  };
 
   return (
     <>
@@ -527,17 +586,28 @@ function PoliciesRolloutCard({
               </Link>
             </h2>
             {active ? (
-              <p className="mt-1.5 text-[12.5px] leading-relaxed text-foreground-secondary">
-                In this ring since{" "}
-                <span title={absoluteTime(active.ring_entered_at)}>
-                  {relativeTime(active.ring_entered_at)}
-                </span>
-                . Started{" "}
-                <span title={absoluteTime(active.started_at)}>
-                  {relativeTime(active.started_at)}
-                </span>
-                .
-              </p>
+              <>
+                <p className="mt-1.5 text-[12.5px] leading-relaxed text-foreground-secondary">
+                  Published{" "}
+                  <span title={absoluteTime(active.started_at)}>
+                    {relativeTime(active.started_at)}
+                  </span>
+                  {" · "}in the {active.ring_name} ring since{" "}
+                  <span title={absoluteTime(active.ring_entered_at)}>
+                    {relativeTime(active.ring_entered_at)}
+                  </span>
+                </p>
+                {later.length > 0 ? (
+                  <p className="mt-1 text-[12.5px] leading-relaxed text-foreground-secondary">
+                    <span className="capitalize">{joinNames(later)}</span>{" "}
+                    {later.length === 1 ? "has" : "have"} not been offered{" "}
+                    <b className="font-semibold text-foreground">
+                      v{active.bundle_version}
+                    </b>{" "}
+                    yet.
+                  </p>
+                ) : null}
+              </>
             ) : null}
           </div>
 
@@ -632,12 +702,51 @@ function PoliciesRolloutCard({
               })}
           </ol>
 
-          {/* The rollout page owns the widening controls; this card links. */}
+          {/* Promote and Roll back, as on /rollout; the rest of the rollout's
+              controls are one link away. */}
           <div className="flex shrink-0 flex-col items-stretch gap-2 [grid-area:acts] sm:self-start">
+            {showPromote ? (
+              <InfoTooltip
+                text={
+                  forced
+                    ? "A gate failed after the soak, so promoting needs the deliberate Promote anyway on the rollout page."
+                    : `Moves bundle v${single.bundle_version} from the ${single.ring_name} ring to the ${next} ring now, without waiting for the check to finish.`
+                }
+              >
+                <span className="inline-flex" tabIndex={forced ? 0 : undefined}>
+                  <Button
+                    className="w-full"
+                    onClick={() =>
+                      void act("promote", () => promoteRollout(single, false))
+                    }
+                    disabled={busy !== undefined || forced}
+                  >
+                    <ChevronsRight aria-hidden="true" />
+                    {busy === "promote" ? "Promoting…" : `Promote to ${next}`}
+                  </Button>
+                </span>
+              </InfoTooltip>
+            ) : null}
+            {showRollBack ? (
+              <InfoTooltip
+                text={`Stops v${single.bundle_version} and publishes v${single.rollback_to}'s content again as a new version, starting at the pilot ring; asks for a reason first.`}
+              >
+                <Button
+                  variant="secondary"
+                  intent="undo"
+                  size="sm"
+                  onClick={() => setRollingBack(single)}
+                  disabled={busy !== undefined}
+                >
+                  <Undo2 aria-hidden="true" />
+                  Roll back to v{single.rollback_to}…
+                </Button>
+              </InfoTooltip>
+            ) : null}
             <InfoTooltip
-              text="Rings, gates, history and the promote, halt and roll-back controls live on the rollout page; opening it changes nothing."
+              text="Rings, gates, history, Halt and the promotion window live on the rollout page; opening it changes nothing."
             >
-              <Button intent="neutral" asChild>
+              <Button intent="neutral" size={showPromote || showRollBack ? "sm" : "default"} asChild>
                 <Link to="/rollout">
                   Open rollout
                   <ArrowRight aria-hidden="true" />
@@ -678,8 +787,25 @@ function PoliciesRolloutCard({
           </div>
         ) : null}
       </div>
+      {actError ? <Notice>{actError}</Notice> : null}
+      {actNote ? <Notice tone="success">{actNote}</Notice> : null}
+      <RollBackDialog
+        row={rollingBack}
+        busy={busy}
+        onClose={() => setRollingBack(undefined)}
+        onRollBack={(row, note) => {
+          setRollingBack(undefined);
+          void act("rollback", () => rollBackRollout(row, note));
+        }}
+      />
     </>
   );
+}
+
+/** "pilot", "pilot and canary", "early, broad and general". */
+function joinNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 /** The current (latest saved) version as a chip, and the button that
@@ -999,7 +1125,44 @@ export function Policies({
   const [historyFor, setHistoryFor] = useState<string | undefined>();
   const toggleHistory = (id: string) =>
     setHistoryFor((cur) => (cur === id ? undefined : id));
-  // New policy and Open in editor: bring the inline editor into view.
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  // The editor is a page of its own (policy-editor.html): opening it pushes
+  // a history entry on this same address, marked in its state, so the
+  // browser's Back -- like "← Policies", Cancel and a save -- returns to the
+  // list. Every way in is unchanged (New policy, a row, ⋯ → Open in editor,
+  // the Channels view, ?edit=<id>), and so is the address.
+  const onEditorEntry =
+    (location.state as { policyEditor?: boolean } | null)?.policyEditor ===
+    true;
+  const showEditor = (next: Editing) => {
+    setEditing(next);
+    if (!onEditorEntry) {
+      const sp = new URLSearchParams(location.search);
+      sp.delete("edit");
+      const q = sp.toString();
+      navigate(
+        { pathname: location.pathname, search: q ? `?${q}` : "" },
+        { state: { policyEditor: true } },
+      );
+    }
+  };
+  const closeEditor = () => {
+    if (onEditorEntry) navigate(-1);
+    else setEditing({ mode: "closed" });
+  };
+  // Back (the browser's, or the navigate(-1) above) leaves the editor's
+  // entry: close it then. Only on that change, so the render that opens the
+  // editor never races the entry it pushes.
+  const wasEditorEntry = useRef(onEditorEntry);
+  useEffect(() => {
+    if (wasEditorEntry.current && !onEditorEntry)
+      setEditing({ mode: "closed" });
+    wasEditorEntry.current = onEditorEntry;
+  }, [onEditorEntry]);
+
+  // The editor page starts at its top, whatever the list was scrolled to.
   const editorOpen = editing.mode !== "closed";
   const editorKey = editing.mode === "edit" ? editing.id : editing.mode;
   useEffect(() => {
@@ -1019,8 +1182,8 @@ export function Policies({
   // Below 640 px the list is a stack of cards: the table does not fit a
   // phone, and the page must not scroll sideways.
   const narrow = useMediaQuery(POLICY_CARDS_QUERY);
-  // Room for every column, Applies to and two data types included.
-  const wideTable = useMediaQuery("(min-width: 1600px)");
+  // Room for the Applies to column (the mockup has it at 1440).
+  const wideTable = useMediaQuery("(min-width: 1440px)");
   // Room for a second data-type chip beside the first.
   const roomyTable = useMediaQuery("(min-width: 1800px)");
   // The channel × setting matrix derived from the list. The view switch
@@ -1035,8 +1198,6 @@ export function Policies({
   const [published, setPublished] = useState<
     { result: PublishOutcome; scope: string } | undefined
   >();
-  const location = useLocation();
-  const navigate = useNavigate();
   const stagger = useStaggerContainer();
 
   const isAdmin = session.role === "owner" || session.role === "admin";
@@ -1112,7 +1273,7 @@ export function Policies({
       // every selector the evaluator acts on and carries anything else
       // through untouched, naming it in a notice (lib/policyForm.ts), so
       // opening is always safe.
-      setEditing({
+      showEditor({
         mode: "edit",
         id: policy.ID,
         state: stateFromDetail(detail),
@@ -1371,10 +1532,13 @@ export function Policies({
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <button
                   type="button"
+                  data-policy-id={p.ID}
                   onClick={() => void openEdit(p)}
                   disabled={!isAdmin || editing.mode !== "closed"}
                   className={cn(
-                    "max-w-[168px] truncate text-left text-sm font-semibold text-foreground min-[1440px]:max-w-[220px] min-[1600px]:max-w-[260px]",
+                    // Two lines at most rather than an ellipsis mid-name:
+                    // the mockup shows every name whole.
+                    "line-clamp-2 max-w-[200px] text-left text-sm font-semibold break-words text-foreground min-[1440px]:max-w-[240px] min-[1600px]:max-w-[280px]",
                     isAdmin ? "hover:text-link" : "cursor-default",
                   )}
                   title={isAdmin ? `${p.Name} · open in the policy editor` : p.Name}
@@ -1455,9 +1619,8 @@ export function Policies({
           );
         },
       },
-      // Applies to has its own column only where the table has room
-      // (≥ 1600 px); below that it leads the policy's second line, as the
-      // mockup does under 1440 px.
+      // Applies to has its own column from 1440 px, as in the mockup; below
+      // that it leads the policy's second line, as the mockup does.
       ...(wideTable
         ? ([
 {
@@ -1469,7 +1632,7 @@ export function Policies({
           const p = row.original as Policy;
           const m = matrix.get(p.Name);
           return (
-            <span className="whitespace-nowrap text-foreground-secondary">
+            <span className="block max-w-[150px] text-[13px] leading-snug text-foreground-secondary">
               {scopeText(m?.document.match)}
             </span>
           );
@@ -1500,7 +1663,7 @@ export function Policies({
             <span className="flex items-center gap-2">
               <span
                 aria-hidden="true"
-                className="hidden h-[5px] w-11 overflow-hidden rounded-full bg-muted min-[1700px]:block"
+                className="hidden h-[5px] w-11 overflow-hidden rounded-full bg-muted min-[1440px]:block"
               >
                 <span
                   className="block h-full rounded-full bg-primary"
@@ -1586,19 +1749,81 @@ export function Policies({
     [matrix, evidenceFor, maxMatched, wideTable, roomyTable, canPublish, isAdmin, editing, historyFor, pending.data],
   );
 
-  // A row click outside any control opens the editor (policies.md §4.4);
-  // on a phone the card does the same. Nobody without the editor's role
-  // gets the shortcut. The table's own row opens through the name button
-  // and the ⋯ menu; the card keeps the click.
+  // A row click outside any control opens the editor (policies.md §4.4,
+  // the mockup's tr.click); on a phone the card does the same. Nobody
+  // without the editor's role gets the shortcut. A click on a control in
+  // the row -- the name, History, the Stage select, the On switch, the
+  // checkbox, the ⋯ menu -- does only its own job, and a click inside a
+  // menu or dialog (portalled out of the row) is not a row click.
+  const isControl = (el: HTMLElement) =>
+    !!el.closest(
+      "button, a, input, select, textarea, details, label, [role='switch'], [role='checkbox'], [role='menu'], [role='menuitem'], [role='dialog']",
+    );
   const rowClick =
     (policy: Policy) =>
     (event: ReactMouseEvent) => {
       if (!isAdmin || editing.mode !== "closed") return;
-      const el = event.target as HTMLElement;
-      if (el.closest("button, a, input, select, textarea, details, label"))
-        return;
+      if (isControl(event.target as HTMLElement)) return;
       void openEdit(policy);
     };
+  // The table's rows: DataTable draws the <tr>, so the click is caught on
+  // the table's wrapper and traced back to the row's policy through the
+  // name button's data-policy-id.
+  const tableRowClick = (event: ReactMouseEvent) => {
+    if (!isAdmin || editing.mode !== "closed") return;
+    const el = event.target as HTMLElement;
+    if (isControl(el)) return;
+    const tr = el.closest("tr[data-slot='dt-row']");
+    const id = tr
+      ?.querySelector<HTMLElement>("[data-policy-id]")
+      ?.getAttribute("data-policy-id");
+    const policy = id ? rows.find((p) => p.ID === id) : undefined;
+    if (policy) void openEdit(policy);
+  };
+
+  // The editor page: only the editor, under its "← Policies" link -- no
+  // list header, rollout card, publish bar or table around it.
+  if (editing.mode !== "closed") {
+    const back = {
+      label: "Policies",
+      to: "/policies",
+      onBack: closeEditor,
+    };
+    return (
+      <div className="flex flex-col gap-5">
+        <div
+          id="policy-editor-anchor"
+          className="scroll-mt-20"
+          aria-hidden="true"
+        />
+        {error ? <Notice>{error}</Notice> : null}
+        {editing.mode === "new" ? (
+          <PolicyEditor
+            initial={emptyEditorState()}
+            onSaved={() => {
+              closeEditor();
+              changed();
+            }}
+            onCancel={closeEditor}
+            back={back}
+          />
+        ) : (
+          <PolicyEditor
+            key={editing.id}
+            initial={editing.state}
+            policyId={editing.id}
+            stage={editing.stage}
+            onSaved={() => {
+              closeEditor();
+              changed();
+            }}
+            onCancel={closeEditor}
+            back={back}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <motion.div {...stagger} className="flex flex-col gap-5">
@@ -1700,7 +1925,7 @@ export function Policies({
               </InfoTooltip>
             ) : null}
             {isAdmin && editing.mode === "closed" ? (
-              <Button onClick={() => setEditing({ mode: "new" })}>
+              <Button onClick={() => showEditor({ mode: "new" })}>
                 <Plus aria-hidden="true" />
                 New policy
               </Button>
@@ -1759,7 +1984,14 @@ export function Policies({
       {error ? <Notice>{error}</Notice> : null}
 
       <motion.div variants={StaggerChildVariants}>
-        <PoliciesRolloutCard rollout={rollout} />
+        <PoliciesRolloutCard
+          rollout={rollout}
+          isAdmin={isAdmin}
+          onActed={() => {
+            pending.reload();
+            bundles.reload();
+          }}
+        />
       </motion.div>
 
       <motion.div variants={StaggerChildVariants}>
@@ -1841,34 +2073,6 @@ export function Policies({
         </Notice>
       ) : null}
 
-      {/* The editor opens below the rollout card and the publish bar, far
-          under the button that opened it: the anchor is scrolled to so the
-          click visibly does something, on a phone above all. */}
-      <div id="policy-editor-anchor" className="scroll-mt-20" aria-hidden="true" />
-      {editing.mode === "new" ? (
-        <PolicyEditor
-          initial={emptyEditorState()}
-          onSaved={() => {
-            setEditing({ mode: "closed" });
-            changed();
-          }}
-          onCancel={() => setEditing({ mode: "closed" })}
-        />
-      ) : null}
-
-      {editing.mode === "edit" ? (
-        <PolicyEditor
-          initial={editing.state}
-          policyId={editing.id}
-          stage={editing.stage}
-          onSaved={() => {
-            setEditing({ mode: "closed" });
-            changed();
-          }}
-          onCancel={() => setEditing({ mode: "closed" })}
-        />
-      ) : null}
-
       <motion.div variants={StaggerChildVariants}>
         {policies.loading && !policies.data ? (
           <BlockSkeleton rows={8} label="Loading policies" />
@@ -1903,7 +2107,7 @@ export function Policies({
                         Templates
                       </Link>
                     </Button>
-                    <Button onClick={() => setEditing({ mode: "new" })}>
+                    <Button onClick={() => showEditor({ mode: "new" })}>
                       <Plus aria-hidden="true" />
                       New policy
                     </Button>
@@ -2038,7 +2242,10 @@ export function Policies({
               </>
             ) : (
               <>
+                {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the row click is a mouse shortcut; the name button is the keyboard way in. */}
+                <div onClick={tableRowClick} className="contents">
                 <DataTable
+                  getRowClassName={() => (isAdmin ? "cursor-pointer" : undefined)}
                   className="max-[1599.98px]:[&_td]:px-2.5 max-[1599.98px]:[&_th]:px-2.5 max-[1439.98px]:[&_td]:px-2 max-[1439.98px]:[&_th]:px-2"
                   columns={columns}
                   data={filtered}
@@ -2165,7 +2372,20 @@ export function Policies({
                       ? "Clear the search and facets to see the full list."
                       : undefined
                   }
+                  footerText={
+                    week.data ? (
+                      <InfoTooltip text="Sensitive events in the last 7 days across the whole fleet, the same figure the Overview and Events pages quote. The Matches column is each policy's own count since its current stage, so the two need not add up.">
+                        <span className="inline-flex cursor-help" tabIndex={0}>
+                          {rows.length} {rows.length === 1 ? "policy" : "policies"} ·{" "}
+                          {week.data.events_day.toLocaleString()} sensitive events in 7 days
+                        </span>
+                      </InfoTooltip>
+                    ) : (
+                      `${rows.length} ${rows.length === 1 ? "policy" : "policies"}`
+                    )
+                  }
                 />
+                </div>
                 <DeletePolicyConfirm
                   name={deleting?.Name ?? ""}
                   open={!!deleting}
@@ -2216,11 +2436,12 @@ export function Policies({
                 ) : null}
               </>
             )}
-            {rows.length > 0 && week.data ? (
+            {narrow && rows.length > 0 && week.data ? (
               <div className="mt-3 px-1 text-[13px] text-foreground-secondary">
-                <InfoTooltip text="Sensitive events in the last 7 days across the whole fleet, the same figure the Overview and Events pages quote; individual policies do not break it down.">
+                <InfoTooltip text="Sensitive events in the last 7 days across the whole fleet, the same figure the Overview and Events pages quote. The Matches column is each policy's own count since its current stage, so the two need not add up.">
                   <span className="inline-flex cursor-help tabular-nums" tabIndex={0}>
-                    {rows.length} policies · {week.data.events_day} matches in 7 days
+                    {rows.length} {rows.length === 1 ? "policy" : "policies"} ·{" "}
+                    {week.data.events_day.toLocaleString()} sensitive events in 7 days
                   </span>
                 </InfoTooltip>
               </div>
