@@ -14,6 +14,7 @@ import {
   Upload,
 } from "lucide-react";
 import { api, type ClassifierEntry } from "../lib/api";
+import { detectorLabel } from "../lib/policyForm";
 import { useAsync } from "../lib/useAsync";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { buttonVariants } from "@/components/ui/button";
@@ -26,6 +27,7 @@ import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { InfoTooltip } from "../components/InfoTooltip";
 import {
+  ColumnsMenu,
   FacetSelect,
   FacetToggle,
   SectionHead,
@@ -53,6 +55,21 @@ import {
  */
 
 type Filter = "all" | ClassifierEntry["kind"];
+type StatusFilter = "all" | ClassifierEntry["status"];
+/** The table's optional columns (the Identifier column always shows). */
+type Column = "kind" | "status" | "matches" | "used";
+const COLUMNS: readonly { id: Column; label: string }[] = [
+  { id: "kind", label: "Kind" },
+  { id: "status", label: "Status" },
+  { id: "matches", label: "Matches · 7 d" },
+  { id: "used", label: "Used by" },
+];
+
+/** The name an administrator reads: a built-in detector by its readable
+ *  name ("Aadhaar number"), never its id; everything else as saved. */
+export function classifierName(c: ClassifierEntry): string {
+  return c.kind === "detector" ? detectorLabel(c.id) : c.name;
+}
 
 export const KIND_INFO: Record<
   ClassifierEntry["kind"],
@@ -100,20 +117,24 @@ export const STATUS_INFO: Record<
   },
 };
 
-/** Narrows the list to a kind and a search over name, id and users. */
+/** Narrows the list to a kind, a status and a search over name, id and
+ *  users. */
 export function filterClassifiers(
   all: readonly ClassifierEntry[],
   kind: Filter,
   query: string,
   unusedOnly: boolean,
+  status: StatusFilter = "all",
 ): ClassifierEntry[] {
   const q = query.trim().toLowerCase();
   return all.filter(
     (c) =>
       (kind === "all" || c.kind === kind) &&
+      (status === "all" || c.status === status) &&
       (!unusedOnly || c.used_by.length === 0) &&
       (!q ||
         c.name.toLowerCase().includes(q) ||
+        classifierName(c).toLowerCase().includes(q) ||
         c.id.toLowerCase().includes(q) ||
         c.used_by.some((u) => u.name.toLowerCase().includes(q))),
   );
@@ -143,13 +164,18 @@ export function Classifiers({
   const [kind, setKind] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [unused, setUnused] = useState(false);
+  const [status, setStatus] = useState<StatusFilter>("all");
+  const [hidden, setHidden] = useState<Column[]>([]);
+  const show = (c: Column) => !hidden.includes(c);
   const stagger = useStaggerContainer();
 
   const loading = list.loading && !list.data;
   const all = list.data ?? [];
-  const rows = filterClassifiers(all, kind, query, unused);
+  const rows = filterClassifiers(all, kind, query, unused, status);
   const count = (k: Filter) =>
     k === "all" ? all.length : all.filter((c) => c.kind === k).length;
+  const statusCount = (s: ClassifierEntry["status"]) =>
+    all.filter((c) => c.status === s).length;
   const pending = all.filter(
     (c) => c.status === "changed" || c.status === "unpublished",
   ).length;
@@ -211,10 +237,7 @@ export function Classifiers({
                 </Link>
               </InfoTooltip>
               <InfoTooltip text="Opens Your patterns, where an admin defines a custom detector from keywords or a pattern. It reaches devices at the next publish.">
-                <Link
-                  to="/data-types/detectors"
-                  className={buttonVariants()}
-                >
+                <Link to="/data-types/detectors" className={buttonVariants()}>
                   <Plus aria-hidden="true" />
                   New detector
                 </Link>
@@ -278,6 +301,22 @@ export function Classifiers({
                   },
                 ]}
               />
+              <FacetSelect<StatusFilter>
+                label="Status"
+                value={status}
+                anyValue="all"
+                onChange={setStatus}
+                options={[
+                  { value: "all", label: "All", count: all.length },
+                  ...(Object.keys(STATUS_INFO) as ClassifierEntry["status"][])
+                    .filter((s) => statusCount(s) > 0 || s === status)
+                    .map((s) => ({
+                      value: s,
+                      label: STATUS_INFO[s].label,
+                      count: statusCount(s),
+                    })),
+                ]}
+              />
               <FacetToggle
                 label="Used by"
                 value="Unused only"
@@ -286,12 +325,21 @@ export function Classifiers({
                 hint="Shows only the data types no policy names."
               />
               <ResetButton
-                disabled={kind === "all" && !query && !unused}
+                disabled={
+                  kind === "all" && status === "all" && !query && !unused
+                }
                 onClick={() => {
                   setKind("all");
+                  setStatus("all");
                   setQuery("");
                   setUnused(false);
                 }}
+              />
+              <span className="ml-auto" aria-hidden="true" />
+              <ColumnsMenu
+                columns={COLUMNS}
+                hidden={hidden}
+                onChange={setHidden}
               />
             </>
           }
@@ -358,7 +406,7 @@ export function Classifiers({
                           <Icon aria-hidden="true" />
                         </IconTile>
                         <span className="min-w-0 flex-1 font-semibold text-foreground">
-                          {c.name}
+                          {classifierName(c)}
                         </span>
                         <StatusChip
                           tone={statusToneOf(st.tone)}
@@ -413,18 +461,26 @@ export function Classifiers({
                       <th scope="col" className={TH}>
                         Identifier
                       </th>
-                      <th scope="col" className={TH}>
-                        Kind
-                      </th>
-                      <th scope="col" className={TH}>
-                        Status
-                      </th>
-                      <th scope="col" className={`${TH} text-right`}>
-                        Matches · 7 d
-                      </th>
-                      <th scope="col" className={TH}>
-                        Used by
-                      </th>
+                      {show("kind") ? (
+                        <th scope="col" className={TH}>
+                          Kind
+                        </th>
+                      ) : null}
+                      {show("status") ? (
+                        <th scope="col" className={TH}>
+                          Status
+                        </th>
+                      ) : null}
+                      {show("matches") ? (
+                        <th scope="col" className={`${TH} text-right`}>
+                          Matches · 7 d
+                        </th>
+                      ) : null}
+                      {show("used") ? (
+                        <th scope="col" className={TH}>
+                          Used by
+                        </th>
+                      ) : null}
                       <th scope="col" className={`${TH} w-24`}>
                         <span className="sr-only">Manage</span>
                       </th>
@@ -449,8 +505,8 @@ export function Classifiers({
                               </IconTile>
                               <div className="min-w-0">
                                 <span className="block font-semibold text-foreground">
-                                  {c.name}
-                                  {c.id !== c.name ? (
+                                  {classifierName(c)}
+                                  {c.kind !== "detector" && c.id !== c.name ? (
                                     <span className="ml-1.5 font-mono text-xs font-normal text-foreground-secondary">
                                       {c.id}
                                     </span>
@@ -464,57 +520,67 @@ export function Classifiers({
                               </div>
                             </div>
                           </td>
-                          <td
-                            className={`${TD} text-[13px] whitespace-nowrap text-foreground-secondary`}
-                          >
-                            {info.label}
-                          </td>
-                          <td className={TD}>
-                            <InfoTooltip text={st.title}>
-                              <span tabIndex={0} className="inline-flex">
-                                <StatusChip tone={statusToneOf(st.tone)}>
-                                  {st.label}
-                                </StatusChip>
-                              </span>
-                            </InfoTooltip>
-                          </td>
-                          <td className={`${TD} text-right`}>
-                            <InfoTooltip text={NO_MATCHES_HINT}>
-                              <span
-                                tabIndex={0}
-                                aria-label="Not reported"
-                                className="font-semibold text-foreground-secondary"
-                              >
-                                —
-                              </span>
-                            </InfoTooltip>
-                          </td>
-                          <td className={TD}>
-                            {c.used_by.length === 0 ? (
-                              <span className="text-foreground-secondary">
-                                no policy
-                              </span>
-                            ) : (
-                              <span>
-                                {c.used_by.map((u, i) => (
-                                  <span key={u.id}>
-                                    {i > 0 ? ", " : ""}
-                                    <Link
-                                      to={`/policies?edit=${encodeURIComponent(u.id)}`}
-                                      className={
-                                        u.enabled
-                                          ? "text-link underline-offset-4 hover:underline"
-                                          : "text-foreground-secondary underline-offset-4 hover:underline"
-                                      }
-                                      title={u.enabled ? undefined : "Disabled"}
-                                    >
-                                      {u.name}
-                                    </Link>
-                                  </span>
-                                ))}
-                              </span>
-                            )}
-                          </td>
+                          {show("kind") ? (
+                            <td
+                              className={`${TD} text-[13px] whitespace-nowrap text-foreground-secondary`}
+                            >
+                              {info.label}
+                            </td>
+                          ) : null}
+                          {show("status") ? (
+                            <td className={TD}>
+                              <InfoTooltip text={st.title}>
+                                <span tabIndex={0} className="inline-flex">
+                                  <StatusChip tone={statusToneOf(st.tone)}>
+                                    {st.label}
+                                  </StatusChip>
+                                </span>
+                              </InfoTooltip>
+                            </td>
+                          ) : null}
+                          {show("matches") ? (
+                            <td className={`${TD} text-right`}>
+                              <InfoTooltip text={NO_MATCHES_HINT}>
+                                <span
+                                  tabIndex={0}
+                                  aria-label="Not reported"
+                                  className="font-semibold text-foreground-secondary"
+                                >
+                                  —
+                                </span>
+                              </InfoTooltip>
+                            </td>
+                          ) : null}
+                          {show("used") ? (
+                            <td className={TD}>
+                              {c.used_by.length === 0 ? (
+                                <span className="text-foreground-secondary">
+                                  no policy
+                                </span>
+                              ) : (
+                                <span>
+                                  {c.used_by.map((u, i) => (
+                                    <span key={u.id}>
+                                      {i > 0 ? ", " : ""}
+                                      <Link
+                                        to={`/policies?edit=${encodeURIComponent(u.id)}`}
+                                        className={
+                                          u.enabled
+                                            ? "text-link underline-offset-4 hover:underline"
+                                            : "text-foreground-secondary underline-offset-4 hover:underline"
+                                        }
+                                        title={
+                                          u.enabled ? undefined : "Disabled"
+                                        }
+                                      >
+                                        {u.name}
+                                      </Link>
+                                    </span>
+                                  ))}
+                                </span>
+                              )}
+                            </td>
+                          ) : null}
                           <td className={`${TD} text-right`}>
                             {info.manage ? (
                               <Link
