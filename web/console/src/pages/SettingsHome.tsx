@@ -643,7 +643,7 @@ function SettingTile({
         </span>
         {tile.chip ? (
           tile.chip.tone === "neutral" ? (
-            <span className="mt-1.5 inline-flex h-[18px] items-center rounded-[6px] border border-[rgba(71,85,105,0.22)] bg-[#f1f5f9] px-2 text-[12px] font-medium text-[#475569] dark:border-[rgba(180,194,216,0.22)] dark:bg-[rgba(148,170,210,0.12)] dark:text-[#b4c2d8]">
+            <span className="mt-1.5 inline-flex h-[18px] items-center rounded-[6px] border border-tone-neutral-fg/22 bg-tone-neutral-bg px-2 text-[12px] font-medium text-tone-neutral-fg">
               {tile.chip.text}
             </span>
           ) : (
