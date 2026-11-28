@@ -1258,6 +1258,10 @@ func run(cfg config, log *slog.Logger) error {
 		}
 		consoleOpts.MailRecorder = mailIngest
 		consoleAPI := api.New(db, consoleOpts)
+		// The daily posture snapshot behind the Overview's "up N points this
+		// week" (G2). Console roles only, like the compliance snapshot; safe
+		// on every replica (unique tenant/day key).
+		go consoleAPI.RunPostureSnapshots(ctx)
 		if lakeReader != nil {
 			consoleAPI.WithLake(lakeReader, true)
 		}

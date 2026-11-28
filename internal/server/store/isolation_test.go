@@ -119,6 +119,8 @@ var tenantScopedTables = []string{
 	"tenant_support_access",
 	// The per-workspace counts and audit mark of the mail add-in backfill (0131).
 	"mail_addin_backfill_audit",
+	// The Overview's daily posture score (0140, build package p1).
+	"posture_snapshots",
 }
 
 func pgCode(err error) string {
