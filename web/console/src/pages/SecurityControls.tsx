@@ -569,11 +569,22 @@ function UninstallCodes({
         </p>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        {canChange && sec.available ? (
+        {canChange && sec.available && sec.configured ? (
           <Button type="button" size="sm" intent="configure" className="shrink-0" onClick={() => setOpen(true)}>
             <KeyRound aria-hidden="true" />
             Get a code…
           </Button>
+        ) : canChange && sec.available ? (
+          // The server refuses a code until tamper protection has been
+          // switched on once; say so here instead of after picking a device.
+          <InfoTooltip text="Turn on tamper protection first; until then no device needs an uninstall code.">
+            <span className="inline-flex shrink-0" tabIndex={0}>
+              <Button type="button" size="sm" intent="configure" disabled className="pointer-events-none">
+                <KeyRound aria-hidden="true" />
+                Get a code…
+              </Button>
+            </span>
+          </InfoTooltip>
         ) : null}
         {rotate}
       </div>

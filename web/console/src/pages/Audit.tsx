@@ -28,7 +28,7 @@ import {
   type AuditQuery,
   type SessionInfo,
 } from "../lib/api";
-import { absoluteTime, relativeTime } from "../lib/format";
+import { absoluteTime, fullTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import {
   auditP8Api,
@@ -1254,7 +1254,7 @@ function EntryDetail({
             )}
           </dd>
           <dt className="text-muted-foreground">When</dt>
-          <dd className="m-0 truncate text-foreground">{absoluteTime(e.occurred_at)}</dd>
+          <dd className="m-0 truncate text-foreground">{fullTime(e.occurred_at)}</dd>
           <dt className="text-muted-foreground">Target</dt>
           <dd className="m-0 truncate text-foreground" title={e.target_id}>
             {e.target_type ? `${e.target_type}${e.target_id ? ` · ${e.target_id}` : ""}` : "—"}
