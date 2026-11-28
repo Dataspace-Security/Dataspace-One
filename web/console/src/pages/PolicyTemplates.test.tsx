@@ -50,6 +50,11 @@ const tpl = (id: string, pack: string, title: string, channel: string) => ({
 const catalogue = {
   count: 3,
   countries: ["india"],
+  // Framework metadata (GA25): the server derives it from each template.
+  frameworks: [
+    { id: "dpdp", label: "DPDP", citation: "DPDP Act 2023, Section 8(5)", count: 2 },
+    { id: "pci_dss", label: "PCI DSS", citation: "PCI DSS v4.0", count: 1 },
+  ],
   packs: [
     {
       id: "dpdp",
@@ -58,8 +63,8 @@ const catalogue = {
       country: "india",
       count: 2,
       templates: [
-        tpl("a", "dpdp", "Aadhaar to USB", "usb"),
-        tpl("b", "dpdp", "Aadhaar by email", "email"),
+        { ...tpl("a", "dpdp", "Aadhaar to USB", "usb"), frameworks: ["dpdp"] },
+        { ...tpl("b", "dpdp", "Aadhaar by email", "email"), frameworks: ["dpdp"] },
       ],
     },
     {
@@ -67,7 +72,9 @@ const catalogue = {
       label: "GenAI",
       blurb: "Prompts",
       count: 1,
-      templates: [tpl("c", "genai", "Aadhaar to AI", "ai_prompt")],
+      templates: [
+        { ...tpl("c", "genai", "Aadhaar to AI", "ai_prompt"), frameworks: ["pci_dss"] },
+      ],
     },
   ],
 };
@@ -111,9 +118,11 @@ describe("the template gallery", () => {
   it("shows the server's count and every pack, and a market change re-reads the catalogue", async () => {
     mount();
     expect(await screen.findByText("Aadhaar to USB")).toBeTruthy();
-    expect(screen.getByText(/^3 ready-made policies/)).toBeTruthy();
-    // One flat grid: the pack is a chip above and a tag on each card.
-    expect(screen.getByRole("button", { name: /^GenAI/ })).toBeTruthy();
+    expect(screen.getByText(/^Start from a tested policy/)).toBeTruthy();
+    // One flat grid: the frameworks are chips above, the pack a facet and
+    // a tag on each card.
+    expect(screen.getByRole("button", { name: /^PCI DSS/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pack" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "GenAI" })).toBeNull();
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
     fireEvent.change(screen.getByLabelText("Market"), {
@@ -137,10 +146,10 @@ describe("the template gallery", () => {
     expect(screen.queryByRole("button", { name: "Aadhaar by email: Block" })).toBeNull();
   });
 
-  it("narrows by pack and search without changing what the server sent", async () => {
+  it("narrows by framework and search without changing what the server sent", async () => {
     mount();
     await screen.findByText("Aadhaar to USB");
-    fireEvent.click(screen.getByRole("button", { name: /^GenAI/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^PCI DSS/ }));
     expect(screen.queryByText("Aadhaar to USB")).toBeNull();
     expect(screen.getByText("Aadhaar to AI")).toBeTruthy();
     expect(screen.getByText("1 of 3 templates")).toBeTruthy();

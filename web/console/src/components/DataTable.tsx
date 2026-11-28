@@ -179,6 +179,10 @@ export interface DataTableProps<T extends object> {
   flush?: boolean;
   /** Classes for the table's card (the toolbar sits above it). */
   className?: string;
+  /** The sort the table opens with (a column id, descending or not). */
+  defaultSorting?: { id: string; desc: boolean }[];
+  /** Columns hidden until the reader turns them on in View. */
+  defaultHiddenColumns?: string[];
 }
 
 export function DataTable<T extends object>({
@@ -213,13 +217,17 @@ export function DataTable<T extends object>({
   getRowClassName,
   flush: flushProp,
   className,
+  defaultSorting,
+  defaultHiddenColumns,
 }: DataTableProps<T>) {
   const [sorting, setSorting] = React.useState<{ id: string; desc: boolean }[]>(
-    [],
+    defaultSorting ?? [],
   );
   const [columnVisibility, setColumnVisibility] = React.useState<
     Record<string, boolean>
-  >({});
+  >(() =>
+    Object.fromEntries((defaultHiddenColumns ?? []).map((id) => [id, false])),
+  );
   const [rowSelection, setRowSelection] =
     React.useState<RowSelectionState>({});
   const [pagination, setPagination] = React.useState({

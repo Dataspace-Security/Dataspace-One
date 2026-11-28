@@ -22,7 +22,13 @@ import {
 } from "../lib/api";
 import { onUnreadChanged } from "../lib/notifications";
 import { shortcutHint } from "../lib/palette";
-import { crumbTrailFor, useDetailName, useShellBand } from "../lib/shellLayout";
+import {
+  crumbTrailFor,
+  useChildCrumb,
+  useDetailName,
+  useShellBand,
+  withChildCrumb,
+} from "../lib/shellLayout";
 import { useShellRail } from "../store/shellRail";
 import { useAsync } from "../lib/useAsync";
 import { unreadCount } from "../lib/status";
@@ -115,7 +121,14 @@ export function Topbar({
   // On a device or incident page the last crumb is the record's own name
   // (hostname, incident title) once the page has it.
   const detailName = useDetailName(pathname);
-  const crumbs = crumbTrailFor(pathname, tenantName, detailName);
+  // A record opened on the page's own address (the policy editor) adds
+  // itself as the last crumb.
+  const childCrumb = useChildCrumb(pathname);
+  const crumbs = withChildCrumb(
+    crumbTrailFor(pathname, tenantName, detailName),
+    pathname,
+    childCrumb,
+  );
 
   return (
     <div className="topbar">

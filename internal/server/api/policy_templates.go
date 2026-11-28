@@ -87,6 +87,9 @@ type policyTemplate struct {
 	// policy's (policyRequest.validate), so it is a rule the fleet can
 	// actually act on, not an illustration.
 	Document policy.PolicyDocument `json:"document"`
+	// Frameworks are the regulations and standards the template helps with
+	// (gaps_p5_templates.go), derived from the data it protects.
+	Frameworks []string `json:"frameworks"`
 }
 
 type templatePack struct {
@@ -106,6 +109,9 @@ type policyTemplatesResponse struct {
 	// does not have to sum the packs.
 	Count int            `json:"count"`
 	Packs []templatePack `json:"packs"`
+	// Frameworks are the frameworks the kept templates help with, each with
+	// the clause it is about and how many kept templates carry it.
+	Frameworks []templateFramework `json:"frameworks"`
 }
 
 // packMeta is one row of the catalogue's header: what a pack is, in one line.
@@ -1135,9 +1141,10 @@ func (s *Server) handleListPolicyTemplates(w http.ResponseWriter, r *http.Reques
 	}
 
 	writeJSON(w, r, http.StatusOK, policyTemplatesResponse{
-		Countries: countries,
-		Count:     len(kept),
-		Packs:     packs,
+		Countries:  countries,
+		Count:      len(kept),
+		Packs:      packs,
+		Frameworks: frameworksOf(kept),
 	})
 }
 

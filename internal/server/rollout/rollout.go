@@ -254,6 +254,10 @@ type Assessment struct {
 // Assess judges whether a rollout may widen: the soak, agent health, policy
 // impact, and then whether the tenant's promotion window is open.
 func (s *Service) Assess(ctx context.Context, r store.Rollout) (Assessment, error) {
+	r, err := s.WithRingGate(ctx, r)
+	if err != nil {
+		return Assessment{}, err
+	}
 	a, err := s.assess(ctx, r)
 	if err != nil || !a.Promote || r.Speed == SpeedEmergency {
 		return a, err
@@ -526,6 +530,13 @@ func (s *Service) impact(ctx context.Context, r store.Rollout, health store.Ring
 
 // Promote advances a rollout if its current ring passes.
 func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, error) {
+	// The ring's gate setting (gates.go) decides whether this rollout widens
+	// on its own here; Assess applies it too, and applying it twice is the
+	// same as once.
+	r, err := s.WithRingGate(ctx, r)
+	if err != nil {
+		return Assessment{}, err
+	}
 	a, err := s.Assess(ctx, r)
 	if err != nil {
 		return Assessment{}, err

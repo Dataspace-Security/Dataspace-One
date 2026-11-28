@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   Bird,
@@ -56,6 +56,21 @@ import {
   RING_STAGE_CHIP,
 } from "../lib/stages";
 import { useAsync } from "../lib/useAsync";
+import { useMediaQuery } from "../lib/useMediaQuery";
+import {
+  ringGates,
+  rolloutDevices,
+  type RingGate,
+  type RolloutDevices,
+} from "../lib/api-p5";
+import {
+  MoveHistory,
+  RingDevices,
+  RingGatesCard,
+  RingLoadLines,
+  effectiveGate,
+  ringDeviceMap,
+} from "./rolloutGaps";
 import { AgentVersionCard } from "../components/AgentVersionCard";
 import { RingAwaitingDevices } from "../components/RingAwaitingDevices";
 import {
@@ -140,6 +155,17 @@ export function Rollout({
   const [dialog, setDialog] = useState<OpenDialog>();
   const [windowEditing, setWindowEditing] = useState(false);
   const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
+  // The single moving rollout's devices one by one (GA27), re-read with
+  // every status poll, and the gate after each ring (GA29).
+  const onlyRolling = rollingOf(status.data);
+  const detailId = onlyRolling.length === 1 ? onlyRolling[0]!.id : undefined;
+  const detail = useAsync(
+    () => (detailId ? rolloutDevices(detailId) : Promise.resolve(undefined)),
+    [detailId, status.data],
+    { onUnauthenticated },
+  );
+  const gates = useAsync(() => ringGates(), [], { onUnauthenticated });
+  const narrowHistory = useMediaQuery("(max-width: 767.98px)");
 
   const isAdmin = session.role === "owner" || session.role === "admin";
   const data = status.data;
@@ -319,7 +345,11 @@ export function Rollout({
         ))
       )}
 
-      <RingLadder data={data} health={single?.assessment?.health} />
+      <RingLadder
+        data={data}
+        health={single?.assessment?.health}
+        detail={single ? detail.data : undefined}
+      />
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
         <div className="flex min-w-0 flex-col gap-4">
@@ -343,7 +373,11 @@ export function Rollout({
               />
             ) : null,
           )}
-          <RolloutHistory data={data} />
+          <MoveHistory
+            refreshKey={status.data}
+            narrow={narrowHistory}
+            fallback={<RolloutHistory data={data} />}
+          />
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
@@ -364,8 +398,18 @@ export function Rollout({
               busy={busy}
               onPromote={(force) => promote(row, force)}
               onPromoteAll={() => promoteAll(row)}
+              gate={gates.data?.gates.find((g) => g.ring === row.ring)}
+              defaultSoak={gates.data?.default_soak_seconds ?? 1800}
             />
           ))}
+          <RingGatesCard
+            gates={gates.data}
+            onChanged={() => {
+              gates.reload();
+              status.reload();
+            }}
+            ringDevices={ringDeviceMap(data.rings)}
+          />
           <PromotionWindow
             isAdmin={isAdmin}
             editing={windowEditing}
@@ -1136,9 +1180,13 @@ const RING_ICON: Record<number, LucideIcon> = {
 export function RingLadder({
   data,
   health,
+  detail,
 }: {
   data: RolloutStatus;
   health?: RingHealth;
+  /** The rollout's devices one by one (GA27): rows in the current ring, a
+   *  count and names in the others, and the load and events lines. */
+  detail?: RolloutDevices;
 }) {
   const complete = (data.recent ?? []).find((r) => r.status === "complete");
   const liveVersion = data.active?.bundle_version ?? complete?.bundle_version;
@@ -1236,6 +1284,37 @@ export function RingLadder({
                   }}
                 />
               </span>
+              {detail ? (
+                (() => {
+                  const devs = detail.devices.filter((d) => d.ring === ring.ring);
+                  if (devs.length === 0) return null;
+                  const on = devs.filter((d) => d.on_version).length;
+                  return isCurrent ? (
+                    <RingDevices devices={devs} version={detail.bundle_version} />
+                  ) : (
+                    <p className="m-0 text-[12.5px] text-foreground-secondary">
+                      {on} of {devs.length} on v{detail.bundle_version} ·{" "}
+                      {devs
+                        .slice(0, 3)
+                        .map((d, i) => (
+                          <Fragment key={d.id}>
+                            {i > 0 ? ", " : ""}
+                            <Link
+                              to={`/devices/${d.id}`}
+                              className="text-foreground hover:text-link hover:underline"
+                            >
+                              {d.hostname}
+                            </Link>
+                          </Fragment>
+                        ))}
+                      {devs.length > 3 ? ` and ${devs.length - 3} more` : ""}
+                    </p>
+                  );
+                })()
+              ) : null}
+              {isCurrent && detail ? (
+                <RingLoadLines detail={detail} ring={ring.ring} />
+              ) : null}
               {isCurrent && health ? <HealthChecklist health={health} /> : null}
             </div>
           );
@@ -1376,6 +1455,8 @@ function GateCard({
   busy,
   onPromote,
   onPromoteAll,
+  gate,
+  defaultSoak = 1800,
 }: {
   row: RollingRollout;
   scope?: string;
@@ -1384,6 +1465,9 @@ function GateCard({
   busy: string | undefined;
   onPromote: (force: boolean) => void;
   onPromoteAll: () => void;
+  /** The ring's gate setting (GA29), applied to the rollout's speed. */
+  gate?: RingGate;
+  defaultSoak?: number;
 }) {
   const assessment = row.assessment;
   const state = rolloutState(row);
@@ -1393,13 +1477,14 @@ function GateCard({
   const frozen = assessment?.frozen ?? false;
   const held = assessment?.hold ?? false;
 
+  const eff = effectiveGate(row, gate, defaultSoak);
   const mode =
     speed === "emergency"
       ? { icon: Zap, label: "No waiting" }
-      : row.auto_promote
+      : eff.automatic
         ? { icon: LockOpen, label: "Automatic" }
         : { icon: Hand, label: "By hand" };
-  const soak = row.soak_seconds ?? 1800;
+  const soak = speed === "emergency" ? (row.soak_seconds ?? 0) : eff.soak;
   const elapsed = Math.max(
     0,
     (Date.now() - new Date(row.ring_entered_at).getTime()) / 1000,
@@ -1418,7 +1503,12 @@ function GateCard({
         </h3>
       </div>
       <p className="m-0 mt-2.5 text-[13px] leading-relaxed text-foreground-secondary">
-        {SPEED_INFO[speed].description}
+        {speed !== "emergency" && assessment
+          ? `${eff.automatic ? "Promotes by itself" : "An owner or admin promotes"} when ${
+              assessment.reporting_needed
+            } ${row.ring_name} ${assessment.reporting_needed === 1 ? "device has" : "devices have"} reported for ${duration(soak)} with no errors.`
+          : SPEED_INFO[speed].description}
+        {eff.fromGate ? " Set by this ring's gate." : ""}
       </p>
       {speed !== "emergency" ? (
         <div className="mt-3">
@@ -1436,7 +1526,7 @@ function GateCard({
             />
           </span>
           <p className="m-0 mt-1.5 text-[12.5px] text-muted-foreground">
-            {duration(soak)} soak in each ring
+            {duration(soak)} soak in {eff.fromGate ? `the ${row.ring_name} ring` : "each ring"}
             {assessment?.soaked
               ? " · this ring's soak is over"
               : assessment?.soak_ends_at

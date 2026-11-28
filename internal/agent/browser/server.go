@@ -68,6 +68,10 @@ type Result struct {
 	DataTypes      []string
 	Instead        string
 	ApprovedAITool string
+	// Translations and PolicyLink are the policy's message in other
+	// languages and its data-handling policy link.
+	Translations map[string]string
+	PolicyLink   string
 
 	// EventID is the id of the event this decision recorded, empty when
 	// nothing was recorded yet (a justify or approve prompt still waiting).
