@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -21,7 +22,9 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/quietfim"
 	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
 	"github.com/dataspace-security/dssone/internal/agent/service"
+	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/exceptioncode"
+	"github.com/dataspace-security/dssone/internal/extract"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
@@ -80,10 +83,52 @@ func (a *Agent) newOps(exe string) {
 		Post: func(ctx context.Context, r protocol.FIMReport) error {
 			return a.api().PostFIM(ctx, r)
 		},
+		// The administrator's options per path; only in force while FIM is.
+		Watches: func() []protocol.FIMWatch {
+			return a.ops.Settings().FIM.Watches
+		},
+		Scan:         a.scanForFIM,
 		AgentFiles:   agentServiceFiles(),
 		AgentMarkers: agentMarkers,
 		Log:          a.log,
 	})
+}
+
+// fimScanBytes bounds the read of one changed file scanned for FIM.
+const fimScanBytes = 8 << 20
+
+// scanForFIM counts sensitive data in a changed watched file, with the same
+// detectors the decision loop runs. Only the counts leave the device; the
+// file itself, and what matched in it, stay here.
+func (a *Agent) scanForFIM(path string) []protocol.MatchSummary {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, fimScanBytes))
+	if err != nil || len(raw) == 0 {
+		return nil
+	}
+	opts := detection.DefaultOptions()
+	opts.MaxBytes = fimScanBytes
+	content := string(raw)
+	if x, ok := extract.Text(raw, fimScanBytes); ok {
+		opts.Container, content = content, x.Text
+	}
+	reg := a.loop.Detectors()
+	if reg == nil {
+		return nil
+	}
+	found := reg.Scan(content, opts)
+	out := make([]protocol.MatchSummary, 0, len(found.Counts))
+	for detector, count := range found.Counts {
+		if count > 0 {
+			out = append(out, protocol.MatchSummary{Detector: detector, Count: count, Confidence: found.Confidence[detector]})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Count > out[j].Count })
+	return out
 }
 
 // agentServiceFiles are the agent's own service definitions.

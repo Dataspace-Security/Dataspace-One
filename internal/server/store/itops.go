@@ -890,6 +890,34 @@ type FIMGroup struct {
 	Suppressed      string    `json:"suppressed,omitempty"`
 	FirstAt         time.Time `json:"first_at"`
 	LastAt          time.Time `json:"last_at"`
+
+	// Change detail (0202), from agents that send it; empty otherwise.
+	// Matches is the sensitive-data counts as JSON ([] for none).
+	SHA256Before    string          `json:"sha256_before,omitempty"`
+	SHA256After     string          `json:"sha256_after,omitempty"`
+	ModeBefore      string          `json:"mode_before,omitempty"`
+	ModeAfter       string          `json:"mode_after,omitempty"`
+	Owner           string          `json:"owner,omitempty"`
+	Matches         json.RawMessage `json:"matches,omitempty"`
+	ReviewState     string          `json:"review_state,omitempty"`
+	ReviewedByEmail string          `json:"reviewed_by_email,omitempty"`
+	ReviewedAt      *time.Time      `json:"reviewed_at,omitempty"`
+}
+
+// FIMReviewCategories are the built-in watch categories whose changes need
+// a person to look at them: the files an intruder edits to stay or to
+// escalate. A permissions change on any path needs review too.
+var FIMReviewCategories = map[string]bool{"hosts": true, "sudoers": true, "ssh": true, "pam": true, "loader": true}
+
+// fimNeedsReview says whether a group is one a person must review.
+func fimNeedsReview(g FIMGroup) bool {
+	return g.Count > g.SuppressedCount && (g.Kind == "permissions" || FIMReviewCategories[g.Category])
+}
+
+// hasDetail reports whether a group carries change detail.
+func (g FIMGroup) hasDetail() bool {
+	return g.SHA256Before != "" || g.SHA256After != "" || g.ModeBefore != "" || g.ModeAfter != "" ||
+		g.Owner != "" || (len(g.Matches) > 0 && string(g.Matches) != "[]" && string(g.Matches) != "null")
 }
 
 // fimRetention is how long FIM roll-ups are kept.
@@ -922,17 +950,45 @@ func (db *DB) UpsertFIMGroups(ctx context.Context, tenantID, deviceID uuid.UUID,
 			if g.Suppressed != "" {
 				suppressed = g.Suppressed
 			}
+			matches := g.Matches
+			if len(matches) == 0 {
+				matches = json.RawMessage("[]")
+			}
+			review := ""
+			if fimNeedsReview(g) {
+				review = "needs_review"
+			}
+			// Detail is replaced only when the report carries some: an older
+			// agent's re-sent group leaves what a newer one recorded. A group
+			// that needs review stays reviewed unless it changed again.
 			if _, err := tx.Exec(ctx, `
 				insert into fim_changes (tenant_id, device_id, day, path, kind, category, count,
-				                         suppressed_count, suppressed, first_at, last_at, reported_at)
-				values ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10, $11, now())
+				                         suppressed_count, suppressed, first_at, last_at, reported_at,
+				                         sha256_before, sha256_after, mode_before, mode_after, owner, matches,
+				                         review_state)
+				values ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10, $11, now(),
+				        $12, $13, $14, $15, $16, $17, $18)
 				on conflict (tenant_id, device_id, day, path, kind) do update
 				set category = excluded.category, count = excluded.count,
 				    suppressed_count = excluded.suppressed_count, suppressed = excluded.suppressed,
 				    first_at = least(fim_changes.first_at, excluded.first_at),
-				    last_at = greatest(fim_changes.last_at, excluded.last_at), reported_at = now()`,
+				    last_at = greatest(fim_changes.last_at, excluded.last_at), reported_at = now(),
+				    sha256_before = case when $19 then excluded.sha256_before else fim_changes.sha256_before end,
+				    sha256_after = case when $19 then excluded.sha256_after else fim_changes.sha256_after end,
+				    mode_before = case when $19 then excluded.mode_before else fim_changes.mode_before end,
+				    mode_after = case when $19 then excluded.mode_after else fim_changes.mode_after end,
+				    owner = case when $19 then excluded.owner else fim_changes.owner end,
+				    matches = case when $19 then excluded.matches else fim_changes.matches end,
+				    review_state = case
+				        when excluded.review_state = 'needs_review'
+				             and (fim_changes.review_state <> 'reviewed' or excluded.count > fim_changes.count)
+				        then 'needs_review'
+				        when excluded.review_state = '' and fim_changes.review_state = 'needs_review' then ''
+				        else fim_changes.review_state end`,
 				tenantID, deviceID, g.Day, g.Path, g.Kind, g.Category, g.Count,
-				g.SuppressedCount, suppressed, g.FirstAt, g.LastAt); err != nil {
+				g.SuppressedCount, suppressed, g.FirstAt, g.LastAt,
+				g.SHA256Before, g.SHA256After, g.ModeBefore, g.ModeAfter, g.Owner, matches, review,
+				g.hasDetail()); err != nil {
 				return err
 			}
 		}

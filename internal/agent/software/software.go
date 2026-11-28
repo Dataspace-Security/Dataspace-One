@@ -70,6 +70,8 @@ type Reporter struct {
 	// a mutex because Stats is read from the heartbeat goroutine while Run
 	// writes from its own.
 	lastRun atomic.Int64
+	// kick asks Run to collect now rather than at the next interval.
+	kick chan struct{}
 }
 
 // New builds a Reporter. Lister and Publisher are required; a nil Lister
@@ -86,7 +88,21 @@ func New(opt Options) *Reporter {
 	if opt.Interval <= 0 {
 		opt.Interval = DefaultInterval
 	}
-	return &Reporter{opt: opt}
+	return &Reporter{opt: opt, kick: make(chan struct{}, 1)}
+}
+
+// RunNow asks a running reporter to collect and report now (the console's
+// "Scan now"); a request while one is already pending is the same request.
+// False when the reporter cannot run at all.
+func (r *Reporter) RunNow() bool {
+	if r == nil || r.opt.Lister == nil || r.opt.Publisher == nil {
+		return false
+	}
+	select {
+	case r.kick <- struct{}{}:
+	default:
+	}
+	return true
 }
 
 // Stats are what the heartbeat reports.
@@ -125,6 +141,7 @@ func (r *Reporter) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-time.After(r.opt.Interval):
+		case <-r.kick:
 		}
 	}
 }

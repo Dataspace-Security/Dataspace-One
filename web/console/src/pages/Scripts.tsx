@@ -135,12 +135,24 @@ function runsCapped(runs: readonly unknown[]): boolean {
 export function runTargetLabel(run: {
   target_device_ids?: readonly string[] | null;
   target_group_ids?: readonly string[] | null;
+  target_rings?: readonly number[] | null;
 }): string {
   const devices = run.target_device_ids?.length ?? 0;
   const groups = run.target_group_ids?.length ?? 0;
+  const rings = run.target_rings ?? [];
+  if (rings.length > 0 && devices === 0 && groups === 0)
+    return rings.length === 1
+      ? `${capitalise(RING_WORDS[rings[0]!] ?? `ring ${rings[0]}`)} ring`
+      : `${rings.length} rings`;
   if (devices > 0) return devices === 1 ? "1 device" : `${devices} devices`;
   if (groups > 0) return `${groups} group${groups === 1 ? "" : "s"}`;
   return "All devices";
+}
+
+/** The rollout rings' names, by index (as on Devices and Rollout). */
+const RING_WORDS = ["internal", "canary", "early", "broad", "general"];
+function capitalise(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 /** The last 30 days, what the spec's "Success · 30 d" meter reads. */
@@ -549,10 +561,20 @@ export function Scripts({
   useEffect(() => {
     if (!data || (!linkRun && !linkDevice)) return;
     const live = data.scripts.filter((x) => !x.archived_at);
-    const script =
-      (linkRun && live.find((x) => x.id === linkRun)) ||
-      live.find((x) => x.current.tier !== "high") ||
-      live[0];
+    // NEW-7: ?run= naming a script that is unknown or archived says so,
+    // rather than opening a different script in its place.
+    const named = linkRun ? live.find((x) => x.id === linkRun) : undefined;
+    const script = linkRun
+      ? named
+      : live.find((x) => x.current.tier !== "high") || live[0];
+    if (linkRun && !named) {
+      setNotice({
+        tone: "info",
+        text: data.scripts.some((x) => x.id === linkRun)
+          ? "That script is archived, so it cannot run. Choose another from the library."
+          : "That script is not in the library. Choose one from the list below.",
+      });
+    }
     const mode = script ? modesFor(script.kind)[0] : undefined;
     if (script && mode && canRun && !blocked)
       openRun(script, mode, linkDevice ? [linkDevice] : []);
@@ -1641,9 +1663,18 @@ function RunForm({
   // fix pair's Dry run is a switch rather than a separate menu item.
   const [script, setScript] = useState(initialScript);
   const [mode, setMode] = useState<RunMode>(initialMode);
-  const [target, setTarget] = useState<"devices" | "groups">("devices");
+  const [target, setTarget] = useState<"devices" | "groups" | "rings">("devices");
   const [deviceIds, setDeviceIds] = useState<string[]>(initialDevices);
   const [groupIds, setGroupIds] = useState<string[]>([]);
+  // GB6: rings resolve to their live devices on the server when the run
+  // starts (for a run that waits for approval, when it is approved).
+  const [rings, setRings] = useState<number[]>([]);
+  const ringSizes = useMemo(() => {
+    const out = new Map<number, number>();
+    for (const d of devices.data ?? [])
+      if (!d.RetiredAt) out.set(d.RolloutRing, (out.get(d.RolloutRing) ?? 0) + 1);
+    return out;
+  }, [devices.data]);
   const [filter, setFilter] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1674,8 +1705,8 @@ function RunForm({
 
   const submit = async () => {
     const problem =
-      deviceIds.length + groupIds.length === 0
-        ? "Choose at least one device or group."
+      deviceIds.length + groupIds.length + rings.length === 0
+        ? "Choose at least one device, group or ring."
         : reasonProblem(reason);
     if (problem) {
       setError(problem);
@@ -1689,6 +1720,7 @@ function RunForm({
         version: script.current_version,
         device_ids: deviceIds,
         group_ids: groupIds,
+        ...(rings.length ? { rings } : {}),
         reason: reason.trim(),
       });
       if (isPending(r)) {
@@ -1774,7 +1806,7 @@ function RunForm({
               aria-label="Run on"
               className="inline-flex rounded-[8px] bg-muted p-0.5"
             >
-              {(["devices", "groups"] as const).map((t) => (
+              {(["devices", "groups", "rings"] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -1788,16 +1820,18 @@ function RunForm({
                       : "text-foreground-secondary hover:bg-primary/10",
                   )}
                 >
-                  {t === "devices" ? "Devices" : "Group"}
+                  {t === "devices" ? "Devices" : t === "groups" ? "Group" : "Ring"}
                   {t === "devices" && deviceIds.length
                     ? ` · ${deviceIds.length}`
                     : t === "groups" && groupIds.length
                       ? ` · ${groupIds.length}`
-                      : ""}
+                      : t === "rings" && rings.length
+                        ? ` · ${rings.length}`
+                        : ""}
                 </button>
               ))}
             </div>
-            {deviceIds.length + groupIds.length > 0 ? (
+            {deviceIds.length + groupIds.length + rings.length > 0 ? (
               <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Chosen targets">
                 {deviceIds.map((id) => (
                   <span
@@ -1809,6 +1843,22 @@ function RunForm({
                       type="button"
                       aria-label={`Remove ${byId.get(id)?.Hostname ?? id}`}
                       onClick={() => setDeviceIds(toggle(deviceIds, id))}
+                      className="inline-flex cursor-pointer"
+                    >
+                      <X className="size-3" aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+                {rings.map((r) => (
+                  <span
+                    key={`ring-${r}`}
+                    className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-selection px-2 text-xs text-selection-foreground"
+                  >
+                    {capitalise(RING_WORDS[r] ?? `ring ${r}`)} ring · {ringSizes.get(r) ?? 0}
+                    <button
+                      type="button"
+                      aria-label={`Remove the ${RING_WORDS[r] ?? r} ring`}
+                      onClick={() => setRings(rings.filter((x) => x !== r))}
                       className="inline-flex cursor-pointer"
                     >
                       <X className="size-3" aria-hidden="true" />
@@ -1884,6 +1934,35 @@ function RunForm({
                 ))}
               </div>
             </>
+          ) : target === "rings" ? (
+            <div
+              role="group"
+              aria-label="Rollout rings"
+              className="rounded-lg border border-border bg-card p-2"
+            >
+              <p className="m-0 mb-1 px-1 text-[12.5px] text-foreground-secondary">
+                The run goes to the devices in the ring when it starts, retired and uninstalled ones left out.
+              </p>
+              {RING_WORDS.map((name, r) =>
+                (ringSizes.get(r) ?? 0) > 0 ? (
+                  <label
+                    key={r}
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-sm hover:bg-muted"
+                  >
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-primary"
+                      checked={rings.includes(r)}
+                      onChange={() =>
+                        setRings(rings.includes(r) ? rings.filter((x) => x !== r) : [...rings, r])
+                      }
+                    />{" "}
+                    {capitalise(name)} ring{" "}
+                    <span className="text-foreground-secondary">· {ringSizes.get(r)} devices</span>
+                  </label>
+                ) : null,
+              )}
+            </div>
           ) : (groups.data ?? []).length > 0 ? (
             <div
               role="group"

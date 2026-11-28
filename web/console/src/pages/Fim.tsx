@@ -7,16 +7,22 @@ import {
   Fingerprint,
   FolderPlus,
   FolderSearch,
-  FileSearch,
-  FileSymlink,
-  HardDrive,
   PlusCircle,
   Search,
   TriangleAlert,
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
-import type { SessionInfo } from "../lib/api";
+import { api, type SessionInfo } from "../lib/api";
+import { dayWords, fleetApi, needsReview, type FimChange } from "../lib/api-p7";
+import {
+  AddWatchDialog,
+  FoundCell,
+  OwnerCell,
+  WatchedPathsCard,
+  changeKey,
+  hashWords,
+} from "./fim-p7";
 import {
   fimDaySentence,
   fimOptions,
@@ -68,11 +74,13 @@ import { InfoTooltip } from "../components/InfoTooltip";
  * by a package manager's run or by the agent's own update are counted but
  * folded away. A day with nothing to look at says so.
  *
- * What is deliberately not here: per-group paths with op pills, a scan mode,
- * per-path switches, and the hash / process columns of a change. The server
- * carries one global extra-paths list and a grouped summary only; the mockup
- *'s richer cards would be inventing data, so the page shows the watched
- * paths the way the capability stores them and says where they are edited.
+ * Watched paths are per device group, with the change kinds each reports,
+ * an optional on-device scan for sensitive data and an on/off switch (GB7);
+ * the paths still set on Security controls show as "All devices". A change
+ * carries, from agents new enough to send it, its hashes or modes, the
+ * file's owner and the sensitive-data counts; security files and permission
+ * changes need review. The process behind a change is never shown: a
+ * polling monitor cannot know it.
  */
 
 export function Fim({
@@ -93,6 +101,39 @@ export function Fim({
   const caps = useAsync(() => itOpsApi.capabilities(), [], {
     onUnauthenticated,
   });
+  // GB7: the watched paths with their options, and the change detail.
+  const watches = useAsync(() => fleetApi.fimWatches(Number(days)), [days], {
+    refreshMs: 300_000,
+    onUnauthenticated,
+  });
+  const detail = useAsync(() => fleetApi.fimChanges(Number(days)), [days], {
+    refreshMs: 300_000,
+    onUnauthenticated,
+  });
+  const fleet = useAsync(() => api.devices(), [], { onUnauthenticated });
+  const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
+  const [adding, setAdding] = useState(false);
+  const [view, setView] = useState<"" | "review" | "sensitive">("");
+  const [note, setNote] = useState<{ text: string; ok: boolean } | undefined>();
+  const changes: FimChange[] =
+    detail.data && !("forbidden" in detail.data) ? detail.data.changes : [];
+  const detailByKey = useMemo(
+    () => new Map(changes.map((c) => [changeKey(c), c])),
+    [changes],
+  );
+  const reviewCount = changes.filter(needsReview).length;
+  const sensitiveCount = changes.filter((c) => (c.matches ?? []).length > 0).length;
+  const watchData = watches.data && !("forbidden" in watches.data) ? watches.data : undefined;
+  const canReview = session.role === "owner" || session.role === "admin";
+  const review = async (c: FimChange) => {
+    try {
+      await fleetApi.reviewFimChange(c);
+      setNote({ text: `${c.path} on ${c.hostname || "the device"} marked reviewed.`, ok: true });
+      detail.reload();
+    } catch (err) {
+      setNote({ text: err instanceof Error ? err.message : "Could not mark it reviewed", ok: false });
+    }
+  };
 
   const stagger = useStaggerContainer();
   // The Recent changes toolbar (fim.html): search, Change type, Device, and
@@ -142,17 +183,14 @@ export function Fim({
           {/* fim.html's primary action. The watched paths are edited on
               Security controls, so this goes there (owners only). */}
           {session.role === "owner" ? (
-            <InfoTooltip text="Opens Security controls, where the owner edits the watched paths.">
-              <Link
-                to="/settings/security"
-                className={buttonVariants({ variant: "default" })}
-              >
+            <InfoTooltip text="Adds a folder or file to watch for a device group; devices start watching after their next policy check-in.">
+              <Button onClick={() => setAdding(true)}>
                 <FolderPlus aria-hidden="true" />
                 Add watched path
-              </Link>
+              </Button>
             </InfoTooltip>
           ) : (
-            <InfoTooltip text="Only the owner can add watched paths, on Settings, Security controls.">
+            <InfoTooltip text="Only the owner can add watched paths.">
               <span className="inline-flex" tabIndex={0}>
                 <span
                   aria-disabled="true"
@@ -191,6 +229,10 @@ export function Fim({
   const extraPathCount = fimOptions(
     caps.data?.capabilities.find((c) => c.name === "fim")?.options ?? {},
   ).extra_paths.length;
+  const watchCount = (watchData?.watches.length ?? 0) + extraPathCount;
+  const groupCount = new Set(
+    (watchData?.watches ?? []).map((w) => w.device_group_id ?? ""),
+  ).size + (extraPathCount > 0 && !(watchData?.watches ?? []).some((w) => !w.device_group_id) ? 1 : 0);
   const cells = useMemo<StatCell[]>(() => {
     const t = totals;
     return [
@@ -198,10 +240,10 @@ export function Fim({
         key: "watched",
         icon: <FolderSearch aria-hidden="true" />,
         tileTone: "c1",
-        value: extraPathCount,
-        label: "watched paths",
+        value: watchCount,
+        label: `watched path${watchCount === 1 ? "" : "s"} · ${groupCount} group${groupCount === 1 ? "" : "s"}`,
         note: "plus built-in files",
-        hint: "Paths the owner added on Security controls; hosts, sudoers, cron and services are always watched as well.",
+        hint: "Paths the owner added, per device group, and the ones still set on Security controls; hosts, sudoers, cron and services are always watched as well.",
       },
       {
         key: "changes",
@@ -209,34 +251,29 @@ export function Fim({
         tileTone: "c2",
         value: t?.changes ?? 0,
         label: `changes in ${days} days`,
-        hint: "Every change to a watched file, updates included.",
+        note: t
+          ? `${t.files} file${t.files === 1 ? "" : "s"} · ${t.devices} device${t.devices === 1 ? "" : "s"} · ${t.suppressed} by updates`
+          : undefined,
+        hint: "Changes to watched files, one per file per day, not counting the ones made only by package or agent updates (counted under it, folded away).",
       },
       {
-        key: "files",
-        icon: <FileSymlink aria-hidden="true" />,
-        tileTone: "slate",
-        value: t?.files ?? 0,
-        label: "files changed",
-        hint: "Distinct watched files with at least one change this period.",
-      },
-      {
-        key: "devices",
+        key: "review",
         icon: <TriangleAlert aria-hidden="true" />,
         tileTone: "warn",
-        value: t?.devices ?? 0,
-        label: "devices affected",
-        hint: "Devices with a change that is not a package or agent update.",
+        value: reviewCount,
+        label: "need review",
+        hint: "Changes to security files (hosts, sudoers, SSH, PAM, the loader) and permission changes, until an owner or admin marks them reviewed.",
       },
       {
-        key: "hidden",
+        key: "sensitive",
         icon: <Fingerprint aria-hidden="true" />,
         tileTone: "high",
-        value: t?.suppressed ?? 0,
-        label: "changes by updates",
-        hint: "Changes made by package or agent updates, counted but folded away.",
+        value: sensitiveCount,
+        label: "sensitive files changed",
+        hint: "Changed files under a path scanned for sensitive data where the device found some; only the counts leave the device.",
       },
     ];
-  }, [totals, days, extraPathCount]);
+  }, [totals, days, watchCount, groupCount, reviewCount, sensitiveCount]);
 
   if (loading)
     return (
@@ -299,10 +336,6 @@ export function Fim({
       </div>
     );
 
-  const extraPaths = fimOptions(
-    caps.data?.capabilities.find((c) => c.name === "fim")?.options ?? {},
-  ).extra_paths;
-
   return (
     <motion.div {...stagger} className="flex flex-col gap-5">
       <motion.div variants={StaggerChildVariants}>{header}</motion.div>
@@ -311,77 +344,30 @@ export function Fim({
         <StatBand cells={cells} loading={loading} />
       </motion.div>
 
-      {/* The watched paths: the global list exactly as the capability stores
-          it -- no per-group cards or switches, which the server does not
-          carry yet. Editing goes to Security controls, as it always has. */}
-      <motion.div variants={StaggerChildVariants} className="min-w-0">
-        <section
-          className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
-          aria-label="Watched paths"
-        >
-          <div className="px-5 pb-3 pt-4">
-            <h2 className="m-0 text-[15px] font-semibold text-foreground">
-              Watched paths
-            </h2>
-            <p className="mt-1 text-[12.5px] text-foreground-secondary">
-              Added by the owner on Security controls; the built-in system
-              files (hosts, sudoers, cron, services) are always watched.
-              Editing the list{" "}
-              <Link
-                to="/settings/security"
-                className="text-link hover:underline"
-              >
-                goes there
-              </Link>
-              .
-            </p>
-          </div>
-          <div className="flex items-center gap-2 border-y border-border bg-head px-5 py-2.5 text-[13px]">
-            <HardDrive
-              size={15}
-              aria-hidden="true"
-              className="text-link"
-            />
-            <span className="font-semibold text-foreground">All devices</span>
-            <span className="text-foreground-secondary">
-              the built-in system files, plus the paths below
-            </span>
-          </div>
-          {caps.error ? (
-            <div className="px-5 py-3 text-[13px] text-foreground-secondary">
-              Couldn't load the watched-path list: {caps.error}
-            </div>
-          ) : extraPaths.length === 0 ? (
-            <div className="px-5 py-3 text-[13px] text-foreground-secondary">
-              No extra paths yet. The built-in list is watched on every
-              device.
-            </div>
-          ) : (
-            <ul className="m-0 list-none divide-y divide-border/60 p-0">
-              {extraPaths.map((p) => (
-                <li
-                  key={p}
-                  className="flex min-h-[39px] items-center gap-3 px-5 py-2"
-                >
-                  <FileSearch
-                    size={14}
-                    aria-hidden="true"
-                    className="shrink-0 text-muted-foreground"
-                  />
-                  <span
-                    className="mono min-w-0 flex-1 truncate text-[13px]"
-                    title={p}
-                  >
-                    {p}
-                  </span>
-                  <span className="shrink-0 text-[12.5px] text-foreground-secondary">
-                    All devices
-                  </span>
-                </li>
-              ))}
-            </ul>
+      {note ? (
+        <p
+          role="status"
+          className={cn(
+            "m-0 rounded-[10px] px-4 py-2.5 text-[13px]",
+            note.ok ? "bg-tone-success-bg text-tone-success-fg" : "bg-tone-danger-bg text-tone-danger-fg",
           )}
-        </section>
+        >
+          {note.text}
+        </p>
+      ) : null}
+
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <WatchedPathsCard
+          data={watchData}
+          error={watches.error ?? caps.error}
+          devices={fleet.data ?? []}
+          groups={groups.data ?? []}
+          onChanged={() => {
+            watches.reload();
+            caps.reload();
+          }}
+          onNote={(text, ok) => setNote({ text, ok })}
+        />
       </motion.div>
 
       <motion.div
@@ -415,9 +401,25 @@ export function Fim({
             onFilter={setFilter}
             withUpdates={withUpdates}
             onWithUpdates={setWithUpdates}
+            detail={detailByKey}
+            view={view}
+            onView={setView}
+            counts={{ all: totals?.changes ?? 0, review: reviewCount, sensitive: sensitiveCount }}
+            onReview={canReview ? (c) => void review(c) : undefined}
           />
         ) : null}
       </motion.div>
+      {adding ? (
+        <AddWatchDialog
+          groups={groups.data ?? []}
+          onClose={() => setAdding(false)}
+          onDone={(text) => {
+            setAdding(false);
+            setNote({ text, ok: true });
+            watches.reload();
+          }}
+        />
+      ) : null}
     </motion.div>
   );
 }
@@ -440,19 +442,42 @@ function ErrorBlock({ message, onRetry }: { message: string; onRetry: () => void
  * 768 every row is a card.
  */
 function ChangeTable({
-  days,
+  days: allDays,
   filter,
   onFilter,
   withUpdates,
   onWithUpdates,
+  detail,
+  view,
+  onView,
+  counts,
+  onReview,
 }: {
   days: FimDay[];
   filter: FimFilter;
   onFilter: (f: FimFilter) => void;
   withUpdates: boolean;
   onWithUpdates: (v: boolean) => void;
+  /** GB7 change detail per change key. */
+  detail: Map<string, FimChange>;
+  view: "" | "review" | "sensitive";
+  onView: (v: "" | "review" | "sensitive") => void;
+  counts: { all: number; review: number; sensitive: number };
+  /** "Mark reviewed", for owners and admins. */
+  onReview?: (c: FimChange) => void;
 }) {
   const phone = useMediaQuery("(max-width: 767.98px)");
+  const detailOf = (day: string, g: FimGroup) => detail.get(changeKey({ ...g, day }));
+  // The review and sensitive views keep only the changes their detail marks.
+  const days = view
+    ? allDays.map((day) => ({
+        ...day,
+        groups: day.groups.filter((g) => {
+          const c = detailOf(day.day, g);
+          return view === "review" ? !!c && needsReview(c) : (c?.matches ?? []).length > 0;
+        }),
+      }))
+    : allDays;
   const all = days.flatMap((d) => d.groups);
   const hiddenCount = all.filter(fullySuppressed).length;
   const kindCounts: Record<string, number> = {};
@@ -474,9 +499,23 @@ function ChangeTable({
     list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
   const th = "h-[42px] border-b border-border bg-head px-3 text-left text-xs font-medium whitespace-nowrap text-muted-foreground";
   const td = "h-[52px] border-b border-border/60 px-3 py-2 align-middle text-[13px]";
+  const reviewEdge = (c?: FimChange) =>
+    c && needsReview(c) ? "shadow-[inset_3px_0_0_var(--tone-warning-dot,#f59e0b)]" : undefined;
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
+        <div className="max-w-full overflow-x-auto">
+          <Segmented
+            value={view}
+            onChange={onView}
+            options={[
+              { value: "", label: `All ${counts.all}` },
+              { value: "review", label: `Need review ${counts.review}` },
+              { value: "sensitive", label: `Sensitive data ${counts.sensitive}` },
+            ]}
+            label="Show changes"
+          />
+        </div>
         <div className="relative w-full sm:w-[300px]">
           <Search
             size={13}
@@ -543,7 +582,7 @@ function ChangeTable({
               <Fragment key={day.day}>
                 <li className="flex flex-wrap items-center gap-2 border-b border-border bg-head px-4 py-2 text-[12.5px]">
                   <CalendarDays size={14} aria-hidden="true" className="text-link" />
-                  <span className="font-semibold text-foreground">{day.day}</span>
+                  <span className="font-semibold text-foreground" title={day.day}>{dayWords(day.day)}</span>
                   <span className="text-foreground-secondary">{fimDaySentence(day)}</span>
                 </li>
                 {rows.map((g) => (
@@ -563,7 +602,9 @@ function ChangeTable({
                         ? ` (${g.suppressed_count} by ${suppressedLabel(g.suppressed)})`
                         : ""}
                       {g.category ? ` · ${g.category}` : ""}
+                      {detailOf(day.day, g)?.owner ? ` · ${detailOf(day.day, g)!.owner}` : ""}
                     </div>
+                    <ReviewLine c={detailOf(day.day, g)} onReview={onReview} />
                   </li>
                 ))}
               </Fragment>
@@ -578,6 +619,13 @@ function ChangeTable({
                   <th scope="col" className={th}>Device</th>
                   <th scope="col" className={th}>Path</th>
                   <th scope="col" className={th}>Change</th>
+                  <th scope="col" className={th}>
+                    <InfoTooltip text="The account that owns the file now, as the device's agent reported it. A polling monitor cannot tell which process made a change.">
+                      <span tabIndex={0}>Owner</span>
+                    </InfoTooltip>
+                  </th>
+                  <th scope="col" className={cn(th, "max-[1439.98px]:hidden")}>SHA-256 before → after</th>
+                  <th scope="col" className={th}>Found</th>
                   <th scope="col" className={cn(th, "text-right")}>Count</th>
                 </tr>
               </thead>
@@ -585,18 +633,20 @@ function ChangeTable({
                 {shownDays.map(({ day, rows }) => (
                   <Fragment key={day.day}>
                     <tr aria-label={`Changes on ${day.day}`}>
-                      <td colSpan={5} className="border-b border-border bg-head/60 px-3 py-2 text-[12.5px]">
+                      <td colSpan={8} className="border-b border-border bg-head/60 px-3 py-2 text-[12.5px]">
                         <span className="inline-flex items-center gap-2">
                           <CalendarDays size={14} aria-hidden="true" className="text-link" />
-                          <span className="font-semibold text-foreground">{day.day}</span>
+                          <span className="font-semibold text-foreground" title={day.day}>{dayWords(day.day)}</span>
                           <span className="text-foreground-secondary">{fimDaySentence(day)}</span>
                         </span>
                       </td>
                     </tr>
-                    {rows.map((g) => (
+                    {rows.map((g) => {
+                      const c = detailOf(day.day, g);
+                      return (
                       <tr key={`${g.device_id}|${g.path}|${g.kind}`} className="hover:bg-muted/50">
                         <td
-                          className={cn(td, "whitespace-nowrap text-foreground-secondary tabular-nums")}
+                          className={cn(td, "whitespace-nowrap text-foreground-secondary tabular-nums", reviewEdge(c))}
                           title={absoluteTime(g.last_at)}
                         >
                           {whenWords(g.last_at)}
@@ -613,9 +663,19 @@ function ChangeTable({
                               {g.category}
                             </span>
                           </div>
+                          <ReviewLine c={c} onReview={onReview} />
                         </td>
                         <td className={td}>
                           <ChangeChip kind={g.kind} />
+                        </td>
+                        <td className={cn(td, "whitespace-nowrap")}>
+                          <OwnerCell c={c} />
+                        </td>
+                        <td className={cn(td, "font-mono text-[12px] whitespace-nowrap text-foreground-secondary max-[1439.98px]:hidden")}>
+                          {hashWords(c) ?? "—"}
+                        </td>
+                        <td className={td}>
+                          <FoundCell c={c} />
                         </td>
                         <td className={cn(td, "text-right whitespace-nowrap text-foreground-secondary tabular-nums")}>
                           ×{g.count}
@@ -626,10 +686,11 @@ function ChangeTable({
                           ) : null}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                     {rows.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="border-b border-border/60 px-3 py-2.5 text-[13px] text-foreground-secondary">
+                        <td colSpan={8} className="border-b border-border/60 px-3 py-2.5 text-[13px] text-foreground-secondary">
                           Nothing changed that needs a look.
                         </td>
                       </tr>
@@ -641,6 +702,30 @@ function ChangeTable({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** "needs review" with Mark reviewed, or who reviewed it. */
+function ReviewLine({ c, onReview }: { c?: FimChange; onReview?: (c: FimChange) => void }) {
+  if (!c) return null;
+  if (c.review_state === "reviewed")
+    return (
+      <div className="text-[12px] text-muted-foreground">
+        reviewed{c.reviewed_by_email ? ` by ${c.reviewed_by_email}` : ""}
+      </div>
+    );
+  if (!needsReview(c)) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[12px]">
+      <span className="font-medium text-tone-warning-fg">needs review</span>
+      {onReview ? (
+        <InfoTooltip text="Records that you looked at this change; it leaves the Need review list. Recorded in the audit log.">
+          <button type="button" className="linklike" onClick={() => onReview(c)}>
+            Mark reviewed
+          </button>
+        </InfoTooltip>
+      ) : null}
     </div>
   );
 }

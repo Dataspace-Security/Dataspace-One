@@ -137,6 +137,10 @@ type UpdateRow struct {
 	// KEVDue is the earliest CISA due date among its KEV CVEs.
 	KEVDue string `json:"kev_due,omitempty"`
 	Status string `json:"status"`
+	// OS is the operating system the package applies to, from its signed
+	// manifest's applicability: windows, macos or linux; empty when the
+	// manifest names none (gaps-p7).
+	OS string `json:"os,omitempty"`
 	// Device counts: the patch applies to Applicable devices; Missing of them
 	// have an inventory without it, Unconfirmed have no inventory yet,
 	// Installed show it, Excepted miss it under a compensating control.
@@ -161,6 +165,8 @@ type PatchState struct {
 	Groups []string `json:"groups"`
 	// Classifications present among the updates, for the filter.
 	Classifications []string `json:"classifications"`
+	// OSes present among the updates, for the OS filter (gaps-p7).
+	OSes []string `json:"oses"`
 }
 
 // notReporting is a live device with no patch state.
@@ -207,7 +213,7 @@ func percent(n, d int) *int {
 
 // computeState is the computation. Pure: no clock, no database.
 func computeState(in stateInput) PatchState {
-	out := PatchState{Updates: []UpdateRow{}, Groups: []string{}, Classifications: []string{}}
+	out := PatchState{Updates: []UpdateRow{}, Groups: []string{}, Classifications: []string{}, OSes: []string{}}
 	groupSet := map[string]bool{}
 	for _, e := range in.endpoints {
 		if e.RetiredAt == "" {
@@ -237,6 +243,7 @@ func computeState(in stateInput) PatchState {
 			Approvals: len(p.Approvals), ApprovalsRequired: p.ApprovalsRequired, ReleaseDate: p.ReleaseDate,
 			ApprovedBy: approverNames(p.Approvals),
 			CreatedAt:  p.CreatedAt, CVEs: nonNil(cves), KEV: []KEVEntry{}, Groups: []string{},
+			OS: PackageOS(p.Applicability.OS),
 		}
 		for _, c := range cves {
 			if k, ok := in.kev[c]; ok {
@@ -412,7 +419,32 @@ func computeState(in stateInput) PatchState {
 		out.Classifications = append(out.Classifications, k)
 	}
 	sort.Strings(out.Classifications)
+	osSet := map[string]bool{}
+	for _, r := range out.Updates {
+		if r.OS != "" && !osSet[r.OS] {
+			osSet[r.OS] = true
+			out.OSes = append(out.OSes, r.OS)
+		}
+	}
+	sort.Strings(out.OSes)
 	return out
+}
+
+// PackageOS normalises a manifest's applicability OS to windows, macos or
+// linux; anything else is returned lower-cased, and empty stays empty.
+func PackageOS(os string) string {
+	o := strings.ToLower(strings.TrimSpace(os))
+	switch {
+	case o == "":
+		return ""
+	case strings.HasPrefix(o, "win"):
+		return "windows"
+	case o == "darwin" || strings.HasPrefix(o, "mac") || o == "osx":
+		return "macos"
+	case o == "linux" || o == "debian" || o == "ubuntu" || o == "rhel" || o == "fedora":
+		return "linux"
+	}
+	return o
 }
 
 func approverNames(as []Approval) []string {

@@ -30,6 +30,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/collectors"
 	"github.com/dataspace-security/dssone/internal/agent/config"
 	"github.com/dataspace-security/dssone/internal/agent/decision"
+	"github.com/dataspace-security/dssone/internal/agent/devicefacts"
 	"github.com/dataspace-security/dssone/internal/agent/discovery"
 	agentexc "github.com/dataspace-security/dssone/internal/agent/exceptions"
 	"github.com/dataspace-security/dssone/internal/agent/isolation"
@@ -119,7 +120,9 @@ type Agent struct {
 	// procMeter measures this process for the heartbeat's cpu_percent and
 	// rss_bytes. Set by Run; nil before it, when the heartbeat falls back to
 	// the runtime's own figure and no CPU.
-	procMeter  *procstat.Meter
+	procMeter *procstat.Meter
+	// facts reads the machine facts the heartbeat carries (devicefacts).
+	facts      *devicefacts.Collector
 	crashes    atomic.Int64
 	suppressed atomic.Bool
 	dropped    atomic.Int64
@@ -472,6 +475,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	defer a.stopRun()
 	a.started = time.Now()
 	a.procMeter = procstat.NewMeter()
+	a.facts = devicefacts.New()
 	a.log.Info("agent starting",
 		"device_id", a.id.DeviceID,
 		"mode", a.cfg.Mode,
@@ -1016,6 +1020,10 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 	}
 	a.tamperHealth(&hb)
 	hb.Health.BrowserInstall = browserInstallState(a.cfg.UserMode)
+	if a.facts != nil {
+		facts := a.facts.Collect()
+		hb.Facts = &facts
+	}
 	hb.Health.OCR = protocol.OCRUnavailable
 	if a.ocr {
 		hb.Health.OCR = protocol.OCRAvailable
