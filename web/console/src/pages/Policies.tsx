@@ -194,6 +194,9 @@ function PolicyVersionHistory({
           <summary>
             v{v.version} — saved {absoluteTime(v.created_at)}
             {v.version === inBundle ? " · in the live bundle" : null}
+            {/* The Discard draft dialog promises the draft stays here,
+                marked discarded. */}
+            {v.discarded ? " · discarded draft" : null}
           </summary>
           <pre>{JSON.stringify(v.document, null, 2)}</pre>
         </details>
