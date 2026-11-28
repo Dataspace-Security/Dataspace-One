@@ -34,6 +34,7 @@ import { Events } from "./pages/Events";
 import { Incidents } from "./pages/Incidents";
 import { IncidentDetail } from "./pages/IncidentDetail";
 import { MyActivity } from "./pages/MyActivity";
+import { EmployeeShell } from "./components/EmployeeShell";
 import { Approvals } from "./pages/Approvals";
 import { Login } from "./pages/Login";
 import { Policies } from "./pages/Policies";
@@ -197,7 +198,13 @@ export function App() {
       onSession={signedIn}
       onSignedOut={signedOut}
     >
-      <Shell session={session.info} onSignedOut={signedOut} />
+      {session.info.role === "employee" ? (
+        // The one role with no admin page: its own header and My activity
+        // only (docs/screens/my-activity.md, "Shell decision").
+        <EmployeeShell session={session.info} onSignedOut={signedOut} />
+      ) : (
+        <Shell session={session.info} onSignedOut={signedOut} />
+      )}
     </IdentityGuard>
   );
 }
