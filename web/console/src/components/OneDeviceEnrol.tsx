@@ -301,7 +301,7 @@ export function OneDeviceEnrol({
         <div
           role="radiogroup"
           aria-label="System"
-          className="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
+          className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 max-sm:gap-0 max-sm:rounded-[10px] max-sm:border max-sm:border-border max-sm:px-3"
         >
           {OS_CHOICES.map((c) => {
             const ok = available(c.id);
@@ -318,6 +318,8 @@ export function OneDeviceEnrol({
                 onClick={() => setPicked(c.id)}
                 className={cn(
                   "flex min-w-0 items-center gap-3.5 rounded-[10px] border border-border bg-card px-4 py-3.5 text-left outline-none transition-[border-color,box-shadow,background-color]",
+                  // RESPONSIVE §3: below 640 a radio list, not stacked cards.
+                  "max-sm:gap-3 max-sm:rounded-none max-sm:border-0 max-sm:border-b max-sm:bg-transparent max-sm:px-1 max-sm:py-2.5 max-sm:shadow-none max-sm:last:border-b-0",
                   "hover:border-input focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
                   "disabled:cursor-not-allowed disabled:hover:border-border",
                   // DESIGN-SYSTEM §5 selectable card: teal border, 1 px ring
@@ -326,9 +328,21 @@ export function OneDeviceEnrol({
                     "border-primary bg-primary/5 shadow-[0_0_0_1px_var(--primary),0_0_0_5px_color-mix(in_srgb,var(--primary)_12%,transparent)] hover:border-primary",
                 )}
               >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "hidden size-[18px] shrink-0 rounded-full border-2 max-sm:inline-block",
+                    selected
+                      ? "border-primary shadow-[inset_0_0_0_3px_var(--card)] bg-primary"
+                      : "border-input",
+                  )}
+                />
                 <IconTile
                   tone={c.id}
-                  className={ok ? undefined : "bg-muted text-foreground-secondary"}
+                  className={cn(
+                    ok ? undefined : "bg-muted text-foreground-secondary",
+                    "max-sm:size-8",
+                  )}
                 >
                   <OsMark os={c.id} />
                 </IconTile>
@@ -344,7 +358,7 @@ export function OneDeviceEnrol({
                       {arches.map((a) => (
                         <span
                           key={a}
-                          className="inline-flex h-[18px] items-center rounded-[5px] border border-border px-1.5 text-[11px] font-medium text-foreground-secondary"
+                          className="inline-flex h-[22px] items-center rounded-[6px] border border-border px-2 text-[13px] font-medium text-foreground-secondary max-sm:h-[18px] max-sm:px-1.5 max-sm:text-[11px]"
                         >
                           {a}
                         </span>
@@ -530,7 +544,7 @@ export function OneDeviceEnrol({
             action={
               joined ? (
                 <Link
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                  className={buttonVariants({ intent: "neutral", size: "sm" })}
                   to={`/devices?device=${encodeURIComponent(joined.ID)}`}
                 >
                   Open device
