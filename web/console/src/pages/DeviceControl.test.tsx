@@ -433,7 +433,7 @@ describe("the rules list", () => {
       expect(within(table).queryByText("Allow Sanjay's stick")).toBeNull(),
     );
     expect(within(table).getByText("Allow SanDisk model")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Reset" })[0]!);
 
     await act(async () => {
       fireEvent.pointerDown(
@@ -448,5 +448,54 @@ describe("the rules list", () => {
       expect(within(table).queryByText("Allow SanDisk model")).toBeNull(),
     );
     expect(within(table).getByText("Allow Sanjay's stick")).toBeTruthy();
+  });
+});
+
+describe("Seen in the fleet", () => {
+  const seenRow = {
+    vid: "0781",
+    pid: "5583",
+    serial: "4C530001",
+    class: "mass_storage",
+    device_id: "dev-8",
+    hostname: "ACME-BLR-008",
+    user_ref: "ravi.k",
+    last_seen: new Date(Date.now() - 30 * 3600 * 1000).toISOString(),
+    events: 7,
+    events_7d: 7,
+    blocked_7d: 0,
+    would_block_7d: 6,
+    copies_7d: 6,
+    top_label: "aadhaar",
+  };
+  beforeEach(() => {
+    m.request.mockImplementation((path: string) =>
+      path === "/api/v1/device-control/rules"
+        ? Promise.resolve({ rules: [blockAll] })
+        : path.startsWith("/api/v1/device-control/seen")
+          ? Promise.resolve({ days: 30, since: "", devices: [seenRow] })
+          : Promise.resolve({ policy_ids: [] }),
+    );
+  });
+
+  it("lists each device on its computer, linked to Device 360, and opens an Allow for it", async () => {
+    open("");
+    const link = (
+      await screen.findAllByRole("link", { name: "ACME-BLR-008" })
+    )[0]!;
+    expect(link.getAttribute("href")).toBe("/devices/dev-8");
+    expect(screen.getAllByText("Would block ×6").length).toBeGreaterThan(0);
+    expect(screen.getByText("blocked or flagged · 7 d")).toBeTruthy();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Allow this device…" })[0]!,
+    );
+    await screen.findByText("New device rule");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
+      "Allow USB device 4C530001 (0781:5583)",
+    );
+    expect(select("Applies to").value).toBe("@device");
+    expect(select("Computer").value).toBe("dev-8");
+    // The stage of the rule that restricts USB storage.
+    expect(select("Stage").value).toBe("enforce");
   });
 });
