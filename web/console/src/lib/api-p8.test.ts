@@ -80,3 +80,11 @@ describe("gaps-p8 security and approval wording", () => {
     expect(actionLabel("role.grant_admin")).toBe("Make someone an Owner or Admin");
   });
 });
+
+describe("auditExportName (Govern live test)", () => {
+  it("names the viewer's local day, not the UTC one", async () => {
+    const { auditExportName } = await import("./api-p8");
+    // Constructed in local time: 00:30 on 2 Dec wherever the test runs.
+    expect(auditExportName(new Date(2026, 11, 2, 0, 30))).toBe("audit-log-2026-12-02.csv");
+  });
+});
