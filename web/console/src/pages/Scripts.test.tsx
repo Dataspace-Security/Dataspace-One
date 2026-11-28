@@ -13,7 +13,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 vi.mock("../lib/scripts", async () => {
@@ -36,7 +36,12 @@ vi.mock("../lib/api", async () => {
     await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
-    api: { ...actual.api, devices: vi.fn(), deviceGroups: vi.fn() },
+    api: {
+      ...actual.api,
+      devices: vi.fn(),
+      deviceGroups: vi.fn(),
+      changeApprovals: vi.fn(),
+    },
   };
 });
 
@@ -121,10 +126,16 @@ const run: RunSummary = {
   done: false,
 };
 
-function page() {
+function Where() {
+  const l = useLocation();
+  return <output data-testid="where">{l.pathname + l.search}</output>;
+}
+
+function page(path = "/scripts") {
   return render(
     <TooltipProvider>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
+        <Where />
         <Scripts
           session={{
             user_id: "u",
@@ -163,6 +174,7 @@ beforeEach(() => {
     { ID: "d1", Hostname: "laptop-one", OS: "linux" } as never,
   ]);
   vi.mocked(api.deviceGroups).mockResolvedValue([]);
+  vi.mocked(api.changeApprovals).mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -181,8 +193,11 @@ describe("Scripts run history", () => {
   it("never calls devices still to report a wait for approval", async () => {
     page();
     await screen.findByText("approved by ravi@example.com");
+    // No run is shown as waiting; the band's approval figure counts change
+    // approvals only (none here).
     expect(screen.queryByText(/Waiting for approval/)).toBeNull();
-    expect(screen.queryByText(/waiting for approval/)).toBeNull();
+    const cell = screen.getByText("runs waiting for approval").parentElement!;
+    expect(cell.textContent).toContain("0");
     expect(screen.getByText(/1 waiting/)).toBeTruthy();
   });
 
@@ -375,5 +390,57 @@ describe("the library row's ⋯ menu", () => {
     await waitFor(() => expect(within(menu).getByText("Archive")).toBeTruthy());
     expect(within(menu).queryByText("Confirm archive")).toBeNull();
     expect(scriptsApi.archive).not.toHaveBeenCalled();
+  });
+});
+
+describe("Scripts as scripts.html draws it", () => {
+  it("opens the run sheet prefilled from ?device=, then drops the link", async () => {
+    page("/scripts?device=d1");
+    const form = await screen.findByRole("form", { name: "Run Restart spooler" });
+    expect(await within(form).findByRole("button", { name: "Remove laptop-one" })).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/scripts"));
+  });
+
+  it("changes the script in the sheet and previews what it runs", async () => {
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: /Run script/ }));
+    const form = await screen.findByRole("form", { name: "Run Restart spooler" });
+    const pick = within(form).getByLabelText("Script") as HTMLSelectElement;
+    fireEvent.change(pick, { target: { value: "s2" } });
+    expect(await screen.findByRole("form", { name: "Run Install agent" })).toBeTruthy();
+    expect(screen.getByLabelText("Install agent v1, read only").textContent).toBe("echo");
+    // The high tier asks for approval rather than running.
+    expect(screen.getByRole("button", { name: "Ask for approval" })).toBeTruthy();
+  });
+
+  it("shows a visible Run… on each row and an OS column", async () => {
+    page();
+    await screen.findAllByText("Restart spooler");
+    const row = screen
+      .getAllByText("Restart spooler")
+      .map((n) => n.closest("tr")!)
+      .find((tr) => tr && within(tr).queryByRole("button", { name: "Run…" }))!;
+    expect(within(row).getByRole("button", { name: "Run…" })).toBeTruthy();
+    expect(within(row).getByText("Linux, macOS")).toBeTruthy();
+  });
+
+  it("counts high-tier runs waiting for approval and lists them in the history", async () => {
+    vi.mocked(api.changeApprovals).mockResolvedValue([
+      {
+        id: "a1",
+        action: "script.run.high",
+        params: { script_name: "Install agent", version: 1, mode: "run", devices: 2 },
+        reason: "Roll out the new agent",
+        requested_by: "u",
+        requested_by_email: "asha@example.com",
+        requested_at: new Date().toISOString(),
+        expires_at: new Date().toISOString(),
+        status: "pending",
+      } as never,
+    ]);
+    page();
+    expect(await screen.findByText("run waiting for approval")).toBeTruthy();
+    expect(screen.getByText("Waiting for approval")).toBeTruthy();
+    expect(screen.getByText("run Install agent v1 on 2 devices")).toBeTruthy();
   });
 });
