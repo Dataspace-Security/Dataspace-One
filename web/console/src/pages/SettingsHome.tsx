@@ -90,6 +90,18 @@ interface TileDef {
   chipLoading?: boolean;
 }
 
+
+/** Search words that mean a tile's own wording, after norm(). */
+const SEARCH_ALIASES: Record<string, string> = {
+  mfa: "two step",
+  "2fa": "two step",
+  "two factor": "two step",
+  "multi factor": "two step",
+  authenticator: "two step",
+  totp: "two step",
+  otp: "two step",
+  passkey: "two step",
+};
 export function SettingsHome({
   session,
   nav,
@@ -328,8 +340,14 @@ export function SettingsHome({
   const norm = (s: string) =>
     s.toLowerCase().replace(/[-\s]+/g, " ").replace(/\b2\b/g, "two");
   const q = norm(query.trim());
+  // What people type for the second factor: each also finds "two-step"
+  // (Govern/Admin live test).
+  const alias = SEARCH_ALIASES[q];
   const match = (t: TileDef) =>
-    !q || norm(t.title).includes(q) || norm(t.description).includes(q);
+    !q ||
+    [q, ...(alias ? [alias] : [])].some(
+      (w) => norm(t.title).includes(w) || norm(t.description).includes(w),
+    );
 
   const shown = groups
     .map((g) => ({ ...g, tiles: g.tiles.filter(match) }))

@@ -118,3 +118,23 @@ describe("Settings home", () => {
     expect(input.className.split(/\s+/)).toContain("md:w-[260px]");
   });
 });
+
+describe("Settings search finds the two-step tile by the words people type", () => {
+  it("matches mfa and 2fa to two-step", async () => {
+    m.legalHold.mockResolvedValue(null);
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    render(
+      <MemoryRouter>
+        <SettingsHome session={{ ...session, role: "owner", email: "owner@alpha.example" }} nav={{}} onSignOut={() => {}} />
+      </MemoryRouter>,
+    );
+    const box = (await screen.findByRole("searchbox")) as HTMLInputElement;
+    for (const word of ["mfa", "2FA", "authenticator"]) {
+      fireEvent.change(box, { target: { value: word } });
+      expect(await screen.findByText("Sign-in & SSO")).toBeTruthy();
+    }
+    fireEvent.change(box, { target: { value: "zzzz" } });
+    await waitFor(() => expect(screen.queryByText("Sign-in & SSO")).toBeNull());
+    vi.unstubAllGlobals();
+  });
+});
