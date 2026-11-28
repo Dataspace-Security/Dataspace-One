@@ -18,7 +18,7 @@ import { detectorLabel } from "./policyForm";
 /** An exception request with what the gaps-p3 server adds: when it expires,
  *  whether it was approved once, and the context read from its event. */
 export type RequestP3 = Omit<ApprovalRequest, "status"> & {
-  status: "pending" | "approved" | "denied" | "expired";
+  status: "pending" | "approved" | "denied" | "expired" | "withdrawn";
   expires_at?: string;
   granted_once?: boolean;
   event_id?: string;
@@ -153,6 +153,7 @@ export function outcomeOf(r: RequestP3): {
   tone: "success" | "danger" | "neutral";
 } {
   if (r.status === "expired") return { text: "Expired", tone: "neutral" };
+  if (r.status === "withdrawn") return { text: "Withdrawn", tone: "neutral" };
   if (r.status === "denied") return { text: "Denied", tone: "danger" };
   if (r.granted_once) return { text: "Approved once", tone: "success" };
   if (r.granted_duration)

@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusChip } from "@/components/ui/status-chip";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { looksLikeEmail } from "../lib/signup";
+import { NoticeTranslations } from "../components/NoticeTranslations";
 
 const MAX_TEXT = 1000;
 
@@ -191,6 +192,7 @@ export function EmployeeNoticeCard({
   };
 
   return frame(
+    <>
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
       <div className="flex min-w-0 flex-col gap-4">
         <Switch
@@ -308,6 +310,8 @@ export function EmployeeNoticeCard({
           notice.
         </span>
       </div>
-    </div>,
+    </div>
+    <NoticeTranslations canEdit={canEdit} />
+    </>,
   );
 }

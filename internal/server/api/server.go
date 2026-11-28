@@ -1133,6 +1133,11 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/domains", s.authenticated(s.handleAddDomain))
 	s.mux.Handle("POST /api/v1/domains/{id}/verify", s.authenticated(s.handleVerifyDomain))
 	s.mux.Handle("DELETE /api/v1/domains/{id}", s.authenticated(s.handleDeleteDomain))
+
+	// --- gaps-p4 ---
+	// Employee self-service: own devices and requests, the policies that
+	// apply to me, the notice in other languages (selfservice.go).
+	s.selfServiceRoutes()
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

@@ -427,6 +427,8 @@ func (db *DB) ExceptionDocumentFor(ctx context.Context, tenantID, deviceID uuid.
 			return err
 		}
 
+		// A request its own requester withdrew (0171) is not news to them,
+		// and the agent words anything but "approved" as a decline.
 		rows, err = tx.Query(ctx, `
 			select a.id, a.status, coalesce(g.policy_name, p.name, ''), coalesce(a.note, ''), a.decided_at, g.expires_at
 			from approval_requests a

@@ -73,6 +73,7 @@ const ROLE_LABEL: Record<string, string> = {
   admin: "Admin",
   analyst: "Analyst",
   auditor: "Auditor",
+  employee: "Employee",
 };
 
 const STATUS_LABEL: Record<MemberStatus, string> = {
@@ -1323,6 +1324,14 @@ function InviteSheet({
               ))}
             </ul>
           </div>
+
+          {role === "employee" ? (
+            <p className="m-0 rounded-[10px] bg-tone-info-bg px-3 py-2.5 text-[13px] text-tone-info-fg">
+              Employees sign in to My activity only: what DSS ONE noticed on
+              their own devices, their own requests and the employee notice.
+              They see nothing about anyone else and no console page.
+            </p>
+          ) : null}
 
           {outside.length ? (
             <Notice tone="warning">
