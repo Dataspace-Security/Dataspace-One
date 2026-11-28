@@ -86,11 +86,18 @@ export function isOverdue(
 }
 
 export interface QueueFilter {
-  tab: InboxTab;
+  /** A status, "all", or "open" (every status but resolved). */
+  tab: InboxTab | "open";
   highOnly: boolean;
   overdueOnly: boolean;
   /** Only incidents carrying this tag; empty for any. */
   tag: string;
+  /** "me", "none" (unassigned) or a user id; empty for anyone. */
+  assignee?: string;
+  /** The signed-in user, for assignee "me". */
+  selfId?: string;
+  /** Only this channel; empty for any. */
+  channel?: string;
 }
 
 export function filterQueue<T extends Incident>(
@@ -100,8 +107,16 @@ export function filterQueue<T extends Incident>(
 ): T[] {
   return incidents.filter(
     (i) =>
-      (f.tab === "all" || i.status === f.tab) &&
+      (f.tab === "all" ||
+        (f.tab === "open" ? i.status !== "resolved" : i.status === f.tab)) &&
       (!f.highOnly || i.risk_score >= 60) &&
+      (!f.assignee ||
+        (f.assignee === "me"
+          ? i.assigned_to === f.selfId
+          : f.assignee === "none"
+            ? !i.assigned_to
+            : i.assigned_to === f.assignee)) &&
+      (!f.channel || i.channel === f.channel) &&
       (!f.overdueOnly || isOverdue(i, now)) &&
       (!f.tag || (i.tags ?? []).includes(f.tag)),
   );

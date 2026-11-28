@@ -1,6 +1,6 @@
 import type { Incident } from "./api";
 import { channelLabel, type RiskBand } from "./format";
-import { isOverdue } from "./inbox";
+import { isOverdue, type InboxTab } from "./inbox";
 
 /*
  * The triage queue's own words and orders, as plain functions: the
@@ -215,4 +215,121 @@ export function writeSavedViews(userId: string, views: SavedView[]): void {
     // Private window: views live for the session only. The feature still
     // works; persistence is the one thing that quietly goes away.
   }
+}
+
+/* --- The queue's filters in the URL (FUNCTIONAL: useSearchParams) -------- */
+
+export type QueueTab = InboxTab | "open";
+
+export const QUEUE_TABS: readonly QueueTab[] = [
+  "open",
+  "new",
+  "investigating",
+  "waiting",
+  "resolved",
+  "all",
+];
+
+export interface QueueUrlState {
+  status: QueueTab;
+  /** "high" (risk 60+) or "" for any. */
+  risk: "" | "high";
+  /** "me", "none" or a user id; "" for anyone. */
+  assignee: string;
+  channel: string;
+  overdue: boolean;
+  tag: string;
+}
+
+/** The tab a link with no ?status= opens on: New, as the queue always has,
+ *  or All when it arrives for overdue incidents (the Overview's link). */
+function defaultStatus(overdue: boolean): QueueTab {
+  return overdue ? "all" : "new";
+}
+
+/** The queue's filters from the address bar. */
+export function readQueueUrl(params: URLSearchParams): QueueUrlState {
+  const overdue = params.get("overdue") === "1";
+  const raw = params.get("status") ?? "";
+  const status = (QUEUE_TABS as readonly string[]).includes(raw)
+    ? (raw as QueueTab)
+    : defaultStatus(overdue);
+  return {
+    status,
+    risk: params.get("risk") === "high" ? "high" : "",
+    assignee: params.get("assignee") ?? "",
+    channel: params.get("channel") ?? "",
+    overdue,
+    tag: params.get("tag") ?? "",
+  };
+}
+
+/** The address for a set of filters, keeping every other parameter (?id=,
+ *  ?view=). Defaults are left out, so the plain queue stays /incidents. */
+export function writeQueueUrl(
+  params: URLSearchParams,
+  s: QueueUrlState,
+): URLSearchParams {
+  const next = new URLSearchParams(params);
+  const set = (k: string, v: string) => (v ? next.set(k, v) : next.delete(k));
+  set("status", s.status === defaultStatus(s.overdue) ? "" : s.status);
+  set("risk", s.risk);
+  set("assignee", s.assignee);
+  set("channel", s.channel);
+  set("overdue", s.overdue ? "1" : "");
+  set("tag", s.tag);
+  return next;
+}
+
+/** A saved view's filters as URL state (fields an older entry lacks are
+ *  the defaults). */
+export function viewToUrlState(v: SavedView): QueueUrlState {
+  const overdue = !!v.overdue;
+  return {
+    status: (QUEUE_TABS as readonly string[]).includes(v.status ?? "")
+      ? (v.status as QueueTab)
+      : defaultStatus(overdue),
+    risk: v.risk === "high" ? "high" : "",
+    assignee: v.assignee ?? "",
+    channel: v.channel ?? "",
+    overdue,
+    tag: v.tag ?? "",
+  };
+}
+
+/** Adds or replaces (by name, case-insensitive) a saved view. */
+export function upsertSavedView(
+  views: readonly SavedView[],
+  name: string,
+  s: QueueUrlState,
+  now = new Date(),
+): SavedView[] {
+  const clean = name.trim().slice(0, 60);
+  const entry: SavedView = {
+    name: clean,
+    status: s.status,
+    risk: s.risk || undefined,
+    assignee: s.assignee || undefined,
+    channel: s.channel || undefined,
+    overdue: s.overdue || undefined,
+    tag: s.tag || undefined,
+    savedAt: now.toISOString(),
+  };
+  return [
+    ...views.filter((v) => v.name.toLowerCase() !== clean.toLowerCase()),
+    entry,
+  ];
+}
+
+/** The keyboard cursor after J (down) or K (up), clamped to the list. */
+export function moveCursor(
+  cursor: number,
+  key: "j" | "k",
+  length: number,
+): number {
+  if (length === 0) return -1;
+  if (cursor < 0) return 0;
+  return key === "j"
+    ? Math.min(cursor + 1, length - 1)
+    : Math.max(cursor - 1, 0);
 }

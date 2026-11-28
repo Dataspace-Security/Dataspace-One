@@ -1,13 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  AlarmClock,
   ChevronDown,
   ChevronRight,
   CircleCheck,
+  ClockExclamationPoint,
+  Keyboard,
+  ListChecks,
   Maximize2,
   RefreshCw,
   ShieldAlert,
+  SlidersHorizontal,
+  Trash2,
   UserX,
   X,
 } from "lucide-react";
@@ -81,6 +85,30 @@ import {
   useIncidentEvents,
 } from "../components/IncidentWork";
 import { cn } from "@/lib/utils";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Input } from "@/components/ui/input";
+import { InfoTooltip } from "../components/InfoTooltip";
+import {
+  moveCursor,
+  readQueueUrl,
+  readSavedViews,
+  slaCell,
+  upsertSavedView,
+  viewToUrlState,
+  writeQueueUrl,
+  writeSavedViews,
+  type QueueTab,
+  type QueueUrlState,
+  type SavedView,
+} from "../lib/incidentQueue";
 
 type View = "queue" | "tuning" | "trusted";
 
@@ -123,6 +151,7 @@ export function Incidents({
   };
   // Bumped when an entry is trusted from another view, so the list reloads.
   const [trustedVersion, setTrustedVersion] = useState(0);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   return (
     <div className="flex flex-col gap-4">
@@ -130,13 +159,36 @@ export function Incidents({
         title="Incidents"
         description="Grouped by person, channel and policy within an hour: one burst is one incident."
         actions={
-          <Segmented
-            label="Incidents view"
-            value={view}
-            onChange={setView}
-            options={VIEWS}
-          />
+          <>
+            {view === "queue" ? (
+              <>
+                <InfoTooltip text="The keys that move through the queue and act on the highlighted incident.">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    intent="help"
+                    onClick={() => setShortcutsOpen(true)}
+                  >
+                    <Keyboard aria-hidden="true" />
+                    Shortcuts
+                  </Button>
+                </InfoTooltip>
+                <SavedViews session={session} />
+              </>
+            ) : null}
+            <Segmented
+              label="Incidents view"
+              value={view}
+              onChange={setView}
+              options={VIEWS}
+            />
+          </>
         }
+      />
+      <ShortcutsDialog
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+        canTriage={session.role !== "auditor"}
       />
       <LegalHoldBanner onUnauthenticated={onUnauthenticated} />
       {view === "queue" ? (
@@ -144,6 +196,7 @@ export function Incidents({
           session={session}
           onUnauthenticated={onUnauthenticated}
           onTrusted={() => setTrustedVersion((n) => n + 1)}
+          onShortcuts={() => setShortcutsOpen(true)}
         />
       ) : view === "tuning" ? (
         <TuningView
@@ -161,39 +214,63 @@ export function Incidents({
 const FSEL =
   "relative inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-input bg-card px-2.5 text-[13px] text-foreground-secondary";
 
+/** The status segments: Open (every status but resolved) ahead of the
+ *  queue's own tabs, which still open on New. */
+const QUEUE_SEGMENTS: readonly { value: QueueTab; label: string }[] = [
+  { value: "open", label: "Open" },
+  ...INBOX_TABS,
+];
+
+/** True when a key press is typing, not a shortcut. */
+function typingTarget(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  return (
+    t.isContentEditable ||
+    ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) ||
+    !!t.closest("[role=dialog], [role=menu], [role=listbox]")
+  );
+}
+
 function Queue({
   session,
   onUnauthenticated,
   onTrusted,
+  onShortcuts,
 }: {
   session: SessionInfo;
   onUnauthenticated: () => void;
   onTrusted: () => void;
+  onShortcuts: () => void;
 }) {
-  const [tab, setTab] = useState<InboxTab>("new");
-  const [highOnly, setHighOnly] = useState(false);
-  const [overdueOnly, setOverdueOnly] = useState(false);
-  const [tag, setTag] = useState("");
+  // Every filter lives in the address (FUNCTIONAL: useSearchParams), so a
+  // link or a reload opens the same view. ?overdue=1 with no ?status= is
+  // the Overview's link: All, overdue only.
+  const [params, setParams] = useSearchParams();
+  const filters = readQueueUrl(params);
+  const { status: tab, overdue: overdueOnly, tag, assignee, channel } = filters;
+  const highOnly = filters.risk === "high";
+  const setFilters = (patch: Partial<QueueUrlState>) =>
+    setParams(writeQueueUrl(params, { ...filters, ...patch }), { replace: true });
+
   const [selectedId, setSelectedId] = useState<string | undefined>();
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | undefined>();
   const [done, setDone] = useState<string | undefined>();
+  // The J / K highlight, an index into the rows shown.
+  const [cursor, setCursor] = useState(-1);
+  // R opens the panel with the focus on its resolve choices.
+  const [focusResolve, setFocusResolve] = useState(false);
+  // Below 900 px rows are cards; the checkboxes come out in Select mode.
+  const cards = useMediaQuery("(max-width: 899.98px)");
+  const [selecting, setSelecting] = useState(false);
 
   // ?id= selects an incident on arrival -- how the command palette and the
   // notification links open one. An effect rather than the initial state,
   // because the page is keyed on the path alone.
-  const [params, setParams] = useSearchParams();
   const linkedId = params.get("id");
   useEffect(() => {
     if (linkedId) setSelectedId(linkedId);
   }, [linkedId]);
-  // ?overdue=1 is how the dashboard's "Overdue" row arrives.
-  const arrivedForOverdue = params.get("overdue") === "1";
-  useEffect(() => {
-    if (!arrivedForOverdue) return;
-    setTab("all");
-    setOverdueOnly(true);
-  }, [arrivedForOverdue]);
   const closePanel = () => {
     setSelectedId(undefined);
     if (linkedId) {
@@ -220,7 +297,30 @@ function Queue({
   const all = useMemo(() => incidents.data?.incidents ?? [], [incidents.data]);
   const counts = statusCounts(all, incidents.data?.counts);
   const tags = useMemo(() => tagCounts(all), [all]);
-  const rows = filterQueue(all, { tab, highOnly, overdueOnly, tag });
+  // The assignee and channel choices come from the incidents loaded: the
+  // people who own one, and the channels that opened one.
+  const assignees = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const i of all) {
+      if (i.assigned_to && i.assigned_to !== session.user_id)
+        m.set(i.assigned_to, i.assigned_email || i.assigned_to.slice(0, 8));
+    }
+    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [all, session.user_id]);
+  const channels = useMemo(
+    () =>
+      [...new Set(all.map((i) => i.channel).filter((c): c is string => !!c))].sort(),
+    [all],
+  );
+  const rows = filterQueue(all, {
+    tab,
+    highOnly,
+    overdueOnly,
+    tag,
+    assignee,
+    selfId: session.user_id,
+    channel,
+  });
   const visibleIds = rows.map((r) => r.id);
   // A bulk action acts on what is on screen: a row that left the view is
   // dropped from the selection rather than acted on unseen.
@@ -246,7 +346,56 @@ function Queue({
     }
   };
 
-  const anyFilter = highOnly || overdueOnly || !!tag;
+  const anyFilter = highOnly || overdueOnly || !!tag || !!assignee || !!channel;
+
+  // J / K move the highlight, Enter or O opens it, A assigns it to you, R
+  // opens it at the resolve choices, ? lists the keys. Never while typing
+  // or while a dialog, menu or the panel is open.
+  const keyState = useRef({ rows, cursor, canTriage: false, selectedId });
+  keyState.current = { rows, cursor, canTriage: session.role !== "auditor", selectedId };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || typingTarget(e.target)) return;
+      const k = keyState.current;
+      if (k.selectedId) return;
+      const key = e.key.toLowerCase();
+      const row = k.rows[k.cursor];
+      if (key === "j" || key === "k") {
+        e.preventDefault();
+        const next = moveCursor(k.cursor, key, k.rows.length);
+        setCursor(next);
+        const id = k.rows[next]?.id;
+        if (id)
+          document
+            .querySelector(`[data-incident-row="${CSS.escape(id)}"]`)
+            ?.scrollIntoView?.({ block: "nearest" });
+      } else if ((key === "enter" || key === "o") && row) {
+        e.preventDefault();
+        setSelectedId(row.id);
+      } else if (key === "a" && row && k.canTriage) {
+        e.preventDefault();
+        setError(undefined);
+        api.assignIncident(row.id, session.user_id).then(
+          () => {
+            setDone(`Assigned ${row.id.slice(0, 8)} to you.`);
+            incidents.reload();
+          },
+          (err: unknown) =>
+            setError(err instanceof Error ? err.message : "Could not assign"),
+        );
+      } else if (key === "r" && row && k.canTriage) {
+        e.preventDefault();
+        setFocusResolve(true);
+        setSelectedId(row.id);
+      } else if (e.key === "?") {
+        e.preventDefault();
+        onShortcuts();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.user_id]);
   const total = incidents.data?.incidents.length ?? 0;
 
   // The band. "open" is the server's own count over every incident; the
@@ -268,15 +417,15 @@ function Queue({
           {
             key: "open",
             icon: <ShieldAlert size={18} />,
-            tileTone: "orange",
+            tileTone: "high",
             value: open,
             label: "open",
             hint: "Incidents not yet resolved: new, investigating and waiting on someone, across the whole workspace.",
           },
           {
             key: "overdue",
-            icon: <AlarmClock size={18} />,
-            tileTone: "orange",
+            icon: <ClockExclamationPoint size={18} />,
+            tileTone: "danger",
             value: overdue,
             label: "past SLA",
             hint: "Open incidents whose SLA deadline has passed, among the incidents loaded on this page.",
@@ -285,7 +434,7 @@ function Queue({
           {
             key: "unassigned",
             icon: <UserX size={18} />,
-            tileTone: "orange",
+            tileTone: "amber",
             value: unassigned,
             label: "unassigned",
             hint: "Open incidents nobody owns yet, among the incidents loaded on this page.",
@@ -293,7 +442,7 @@ function Queue({
           {
             key: "resolved",
             icon: <CircleCheck size={18} />,
-            tileTone: "indigo",
+            tileTone: "c2",
             value: counts.resolved,
             label: "resolved",
             hint: "Incidents closed with a resolution, across the whole workspace.",
@@ -326,10 +475,17 @@ function Queue({
           label="Filter by status"
           value={tab}
           onChange={(t) => {
-            setTab(t);
+            setFilters({ status: t });
             setChecked(new Set());
+            setCursor(-1);
           }}
-          options={INBOX_TABS.map((t) => ({ ...t, count: counts[t.value] }))}
+          options={QUEUE_SEGMENTS.map((t) => ({
+            ...t,
+            count:
+              t.value === "open"
+                ? counts.new + counts.investigating + counts.waiting
+                : counts[t.value as InboxTab],
+          }))}
         />
         <label className={FSEL}>
           Risk
@@ -341,13 +497,66 @@ function Queue({
             aria-label="Filter by risk"
             className="absolute inset-0 cursor-pointer opacity-0"
             value={highOnly ? "high" : ""}
-            onChange={(e) => setHighOnly(e.target.value === "high")}
+            onChange={(e) =>
+              setFilters({ risk: e.target.value === "high" ? "high" : "" })
+            }
           >
             <option value="">Any</option>
             <option value="high">≥ High (60+)</option>
           </select>
         </label>
-        {tags.length > 0 ? (
+        <label className={FSEL}>
+          Assignee
+          <b className="max-w-[140px] truncate font-medium text-foreground">
+            {assignee === "me"
+              ? "Me"
+              : assignee === "none"
+                ? "Unassigned"
+                : assignee
+                  ? (assignees.find(([id]) => id === assignee)?.[1] ?? "Someone")
+                  : "Anyone"}
+          </b>
+          <ChevronDown size={14} aria-hidden="true" />
+          <select
+            aria-label="Filter by assignee"
+            className="absolute inset-0 cursor-pointer opacity-0"
+            value={assignee}
+            onChange={(e) => setFilters({ assignee: e.target.value })}
+          >
+            <option value="">Anyone</option>
+            <option value="me">Assigned to me</option>
+            <option value="none">Unassigned</option>
+            {assignees.map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={FSEL}>
+          Channel
+          <b className="font-medium text-foreground">
+            {channel ? channelLabel(channel) : "Any"}
+          </b>
+          <ChevronDown size={14} aria-hidden="true" />
+          <select
+            aria-label="Filter by channel"
+            className="absolute inset-0 cursor-pointer opacity-0"
+            value={channel}
+            onChange={(e) => setFilters({ channel: e.target.value })}
+          >
+            <option value="">Any</option>
+            {(channel && !channels.includes(channel)
+              ? [...channels, channel]
+              : channels
+            ).map((c) => (
+              <option key={c} value={c}>
+                {channelLabel(c)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {tags.length > 0 || tag ? (
           <label className={FSEL}>
             Tag
             <b className="font-medium text-foreground">{tag || "Any"}</b>
@@ -356,7 +565,7 @@ function Queue({
               aria-label="Filter by tag"
               className="absolute inset-0 cursor-pointer opacity-0"
               value={tag}
-              onChange={(e) => setTag(e.target.value)}
+              onChange={(e) => setFilters({ tag: e.target.value })}
             >
               <option value="">Any tag</option>
               {tags.map((t) => (
@@ -370,7 +579,7 @@ function Queue({
         <button
           type="button"
           aria-pressed={overdueOnly}
-          onClick={() => setOverdueOnly(!overdueOnly)}
+          onClick={() => setFilters({ overdue: !overdueOnly })}
           className={cn(
             "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium",
             overdueOnly
@@ -378,7 +587,7 @@ function Queue({
               : "border-dashed border-input bg-card text-foreground-secondary hover:bg-muted",
           )}
         >
-          <AlarmClock size={13} aria-hidden="true" />
+          <ClockExclamationPoint size={13} aria-hidden="true" />
           Overdue only
           {overdueOnly ? <X size={13} aria-hidden="true" /> : null}
         </button>
@@ -386,19 +595,42 @@ function Queue({
           <button
             type="button"
             className={buttonVariants({ variant: "link", size: "sm" })}
-            onClick={() => {
-              setHighOnly(false);
-              setOverdueOnly(false);
-              setTag("");
-            }}
+            onClick={() =>
+              setFilters({
+                risk: "",
+                overdue: false,
+                tag: "",
+                assignee: "",
+                channel: "",
+              })
+            }
           >
             clear
           </button>
         ) : null}
         <span className="ml-auto flex items-center gap-3">
+          <span className="hidden text-[13px] text-muted-foreground xl:inline">
+            J / K to move · A assign · R resolve
+          </span>
           <span className="text-[13px] text-muted-foreground tabular-nums">
             Showing {rows.length} of {total}
           </span>
+          {cards && canTriage && rows.length > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              intent="neutral"
+              aria-pressed={selecting}
+              onClick={() => {
+                setSelecting(!selecting);
+                if (selecting) setChecked(new Set());
+              }}
+            >
+              <ListChecks aria-hidden="true" />
+              {selecting ? "Done" : "Select"}
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"
@@ -411,20 +643,6 @@ function Queue({
           </Button>
         </span>
       </div>
-
-      {canTriage && selection.size > 0 ? (
-        <BulkBar
-          session={session}
-          selected={[...selection]}
-          tagsInSelection={tagsInSelection(all, selection)}
-          onClear={() => setChecked(new Set())}
-          onDone={(summary) => {
-            setDone(summary);
-            setChecked(new Set());
-            reload();
-          }}
-        />
-      ) : null}
 
       {incidents.loading && !incidents.data ? (
         <BlockSkeleton label="Loading incidents" rows={6} />
@@ -451,7 +669,11 @@ function Queue({
               />
             ) : (
               <div className="overflow-x-auto">
-                <table className="table-cards w-full border-collapse text-sm">
+                <table
+                  className="table-cards w-full border-collapse text-sm"
+                  data-cards="lines"
+                  data-selecting={selecting || undefined}
+                >
                   <thead>
                     <tr className="bg-head">
                       {canTriage ? (
@@ -477,17 +699,26 @@ function Queue({
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((incident) => (
+                    {rows.map((incident, i) => (
                       <IncidentRow
                         key={incident.id}
                         incident={incident}
+                        cursor={cursor === i}
                         selected={selectedId === incident.id}
                         checkable={canTriage}
                         checked={selection.has(incident.id)}
                         onCheck={() =>
                           setChecked(toggleSelected(selection, incident.id))
                         }
-                        onSelect={() => setSelectedId(incident.id)}
+                        onSelect={() => {
+                          // In Select mode a tap on the card ticks it.
+                          if (cards && selecting && canTriage)
+                            setChecked(toggleSelected(selection, incident.id));
+                          else {
+                            setCursor(i);
+                            setSelectedId(incident.id);
+                          }
+                        }}
                         autoTicket={autoTicket}
                       />
                     ))}
@@ -499,11 +730,21 @@ function Queue({
               <span>
                 {open} open · {overdue} overdue
               </span>
-              {canTriage ? (
+              {canTriage && selection.size > 0 ? (
+                <BulkBar
+                  session={session}
+                  selected={[...selection]}
+                  tagsInSelection={tagsInSelection(all, selection)}
+                  onClear={() => setChecked(new Set())}
+                  onDone={(summary) => {
+                    setDone(summary);
+                    setChecked(new Set());
+                    reload();
+                  }}
+                />
+              ) : canTriage ? (
                 <span aria-live="polite">
-                  {selection.size > 0
-                    ? `${selection.size} of ${rows.length} selected`
-                    : "Select incidents to assign, resolve or tag them together."}
+                  Select incidents to assign, resolve or tag them together.
                 </span>
               ) : null}
             </div>
@@ -515,13 +756,17 @@ function Queue({
               incident={selected}
               session={session}
               canTriage={canTriage}
+              focusResolve={focusResolve}
               ticketChoices={ticketDestinationChoices(
                 ticketing.data?.destinations ?? [],
               )}
               onResolve={resolve}
               onChanged={reload}
               onTrusted={onTrusted}
-              onClose={closePanel}
+              onClose={() => {
+                setFocusResolve(false);
+                closePanel();
+              }}
             />
           ) : null}
         </>
@@ -574,6 +819,7 @@ function initials(text: string): string {
 
 function IncidentRow({
   incident,
+  cursor,
   selected,
   checkable,
   checked,
@@ -581,6 +827,8 @@ function IncidentRow({
   onSelect,
   autoTicket,
 }: {
+  /** The J / K keyboard highlight. */
+  cursor: boolean;
   incident: Incident;
   selected: boolean;
   checkable: boolean;
@@ -593,19 +841,24 @@ function IncidentRow({
   const shown = displayUser(incident.user_ref, userContext(incident));
   const n = incident.event_count;
   const td = "border-b border-border/60 px-3 py-3.5 align-middle";
+  const host = incident.hostname || shortPath(incident.device_id, 20) || "—";
   return (
     <tr
+      data-incident-row={incident.id}
       className={cn(
         "clickable cursor-pointer transition-colors hover:bg-muted/60",
         CARD_EDGE[bandOf(incident.risk_score)],
         (selected || checked) &&
           "bg-[color-mix(in_srgb,var(--primary)_7%,var(--card))]",
+        cursor && "outline-2 -outline-offset-2 outline-ring",
       )}
       aria-selected={selected}
+      aria-current={cursor || undefined}
       onClick={onSelect}
     >
       {checkable ? (
         <td
+          data-card="select"
           className={cn(td, "pr-0 pl-4", BAND_EDGE[bandOf(incident.risk_score)])}
           onClick={(e) => e.stopPropagation()}
         >
@@ -619,6 +872,7 @@ function IncidentRow({
       ) : null}
       <td
         data-label="Risk"
+        data-card="chips"
         className={cn(
           td,
           !checkable && BAND_EDGE[bandOf(incident.risk_score)],
@@ -627,12 +881,12 @@ function IncidentRow({
       >
         <RiskBadge score={incident.risk_score} />
       </td>
-      <td data-label="What happened" data-wide className={td}>
+      <td data-label="What happened" data-wide data-card="title" className={td}>
         <b className="block font-semibold text-foreground">
           {n} {n === 1 ? "event" : "events"}
           {incident.policy_name ? ` matched “${incident.policy_name}”` : ""}
         </b>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground max-[899.98px]:hidden">
           <span className="inline-flex items-center gap-1">
             <ChannelIcon channel={incident.channel} />
             {channelLabel(incident.channel)}
@@ -644,7 +898,24 @@ function IncidentRow({
           </span>
         </div>
       </td>
-      <td data-label="Person · device" className={td}>
+      {/* The card's second line (below 900 px): person, device, channel and
+          when, in place of the two cells a card has no room for. */}
+      <td data-card="meta" className="min-[900px]:hidden">
+        <UserName
+          user={incident.user_ref}
+          pseudonymous={incident.user_pseudonymous}
+          max={22}
+        />
+        {" · "}
+        {host}
+        {" · "}
+        {channelLabel(incident.channel)}
+        {" · "}
+        <span title={absoluteTime(incident.last_seen)}>
+          {relativeTime(incident.last_seen)}
+        </span>
+      </td>
+      <td data-label="Person · device" data-card="hide" className={td}>
         <div className="flex min-w-0 items-center gap-2.5">
           <span
             aria-hidden="true"
@@ -661,7 +932,7 @@ function IncidentRow({
             />
             <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
               <span className="truncate" title={incident.device_id}>
-                {incident.hostname || shortPath(incident.device_id, 20) || "—"}
+                {host}
               </span>
               {(incident.tags ?? []).map((t) => (
                 <Badge
@@ -679,7 +950,7 @@ function IncidentRow({
           attributed={incident.attributed_unverified_mailbox}
         />
       </td>
-      <td data-label="Status" className={td}>
+      <td data-label="Status" data-card="badge" className={td}>
         <StatusBadge status={incident.status} />
         {incident.resolution ? (
           <div className="mt-1 text-xs text-muted-foreground">
@@ -697,10 +968,10 @@ function IncidentRow({
           </div>
         ) : null}
       </td>
-      <td data-label="SLA" className={td}>
+      <td data-label="SLA" data-card="chips" className={td}>
         <SlaCell incident={incident} />
       </td>
-      <td className={cn(td, "pr-3 pl-0 text-right")}>
+      <td data-card="hide" className={cn(td, "pr-3 pl-0 text-right")}>
         <Button
           type="button"
           variant="ghost"
@@ -745,7 +1016,7 @@ function SlaCell({ incident }: { incident: Incident }) {
         </StatusChip>
         <span
           aria-hidden="true"
-          className="block h-1 w-full max-w-[130px] rounded-full bg-tone-danger-dot"
+          className="block h-1 w-full max-w-[130px] rounded-full bg-tone-danger-dot max-[899.98px]:hidden"
         />
       </div>
     );
@@ -753,13 +1024,31 @@ function SlaCell({ incident }: { incident: Incident }) {
   if (incident.status !== "resolved" && incident.sla_due_at) {
     const hoursLeft =
       (new Date(incident.sla_due_at).getTime() - Date.now()) / 3_600_000;
+    // The bar is the share of the SLA window already used (first seen to
+    // the deadline), as the mockup draws it under the chip.
+    const fill = slaCell(incident).fill ?? 0;
     return (
-      <StatusChip
-        tone={hoursLeft < 24 ? "warning" : "success"}
-        title={`SLA due ${absoluteTime(incident.sla_due_at)}`}
-      >
-        {slaSpan(incident.sla_due_at) ? `${slaSpan(incident.sla_due_at)} left` : `Due ${relativeTime(incident.sla_due_at)}`}
-      </StatusChip>
+      <div className="flex flex-col gap-1">
+        <StatusChip
+          tone={hoursLeft < 24 ? "warning" : "success"}
+          title={`SLA due ${absoluteTime(incident.sla_due_at)}`}
+        >
+          {slaSpan(incident.sla_due_at) ? `${slaSpan(incident.sla_due_at)} left` : `Due ${relativeTime(incident.sla_due_at)}`}
+        </StatusChip>
+        <span
+          aria-hidden="true"
+          data-slot="sla-bar"
+          className="block h-1 w-full max-w-[130px] overflow-hidden rounded-full bg-muted max-[899.98px]:hidden"
+        >
+          <span
+            className={cn(
+              "block h-full rounded-full",
+              hoursLeft < 24 ? "bg-tone-warning-dot" : "bg-tone-success-dot",
+            )}
+            style={{ width: `${fill}%` }}
+          />
+        </span>
+      </div>
     );
   }
   return <span className="text-muted-foreground">—</span>;
@@ -774,6 +1063,7 @@ function IncidentPanel({
   incident,
   session,
   canTriage,
+  focusResolve = false,
   ticketChoices = [],
   onResolve,
   onChanged,
@@ -783,6 +1073,8 @@ function IncidentPanel({
   incident: Incident;
   session: SessionInfo;
   canTriage: boolean;
+  /** Opened with the R key: move the focus to the resolve choices. */
+  focusResolve?: boolean;
   /** Enabled ticketing destinations; with several, the analyst picks one. */
   ticketChoices?: TicketChoice[];
   onResolve: (
@@ -798,6 +1090,18 @@ function IncidentPanel({
   // events hold the rest.
   const events = useIncidentEvents(incident.id);
   const band = bandOf(incident.risk_score);
+  useEffect(() => {
+    if (!focusResolve) return;
+    // After the Sheet has moved the focus into itself.
+    const t = window.setTimeout(() => {
+      const first = document.querySelector<HTMLElement>(
+        ".triage-aside .inbox-resolve button",
+      );
+      first?.scrollIntoView?.({ block: "nearest" });
+      first?.focus();
+    }, 120);
+    return () => window.clearTimeout(t);
+  }, [focusResolve]);
 
   return (
     <Sheet
@@ -955,5 +1259,139 @@ function IncidentPanel({
         />
       </div>
     </Sheet>
+  );
+}
+
+/** The keys the queue answers to, listed for the Shortcuts button and "?". */
+function ShortcutsDialog({
+  open,
+  onOpenChange,
+  canTriage,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  canTriage: boolean;
+}) {
+  const keys: [string, string][] = [
+    ["J", "Move down the list"],
+    ["K", "Move up the list"],
+    ["Enter or O", "Open the highlighted incident"],
+    ...(canTriage
+      ? ([
+          ["A", "Assign the highlighted incident to you"],
+          ["R", "Open it at the resolve choices"],
+        ] as [string, string][])
+      : []),
+    ["?", "Show these shortcuts"],
+    ["Esc", "Close the incident panel"],
+  ];
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Keyboard shortcuts</DialogTitle>
+          <DialogDescription>
+            On the queue, when you are not typing in a field.
+          </DialogDescription>
+        </DialogHeader>
+        <dl className="m-0 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
+          {keys.map(([k, what]) => (
+            <div key={k} className="contents">
+              <dt>
+                <kbd className="inline-flex h-6 min-w-6 items-center justify-center rounded border border-border bg-muted px-1.5 font-mono text-xs text-foreground">
+                  {k}
+                </kbd>
+              </dt>
+              <dd className="m-0 text-foreground-secondary">{what}</dd>
+            </div>
+          ))}
+        </dl>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Saved views: named sets of the queue's filters, kept in this browser for
+ * this person only (lib/incidentQueue.ts; there is no server-side store).
+ * Opening one writes its filters to the address, like any filter change.
+ */
+function SavedViews({ session }: { session: SessionInfo }) {
+  const [params, setParams] = useSearchParams();
+  const [views, setViews] = useState<SavedView[]>(() =>
+    readSavedViews(session.user_id),
+  );
+  const [name, setName] = useState("");
+  const [open, setOpen] = useState(false);
+  const save = (next: SavedView[]) => {
+    setViews(next);
+    writeSavedViews(session.user_id, next);
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <InfoTooltip text="Named sets of these filters, saved in this browser for you only.">
+        <PopoverTrigger asChild>
+          <Button type="button" variant="outline" intent="neutral">
+            <SlidersHorizontal aria-hidden="true" />
+            Saved views
+          </Button>
+        </PopoverTrigger>
+      </InfoTooltip>
+      <PopoverContent align="end" className="w-80" aria-label="Saved views">
+        {views.length === 0 ? (
+          <p className="m-0 text-[13px] text-muted-foreground">
+            No saved views yet. Set the filters, then save them here.
+          </p>
+        ) : (
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {views.map((v) => (
+              <li key={v.name} className="flex items-center gap-1">
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
+                  onClick={() => {
+                    setParams(writeQueueUrl(params, viewToUrlState(v)), {
+                      replace: true,
+                    });
+                    setOpen(false);
+                  }}
+                >
+                  {v.name}
+                </button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Delete saved view ${v.name}`}
+                  onClick={() => save(views.filter((x) => x.name !== v.name))}
+                >
+                  <Trash2 aria-hidden="true" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form
+          className="mt-3 flex gap-2 border-t border-border pt-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!name.trim()) return;
+            save(upsertSavedView(views, name, readQueueUrl(params)));
+            setName("");
+          }}
+        >
+          <Input
+            aria-label="Name for the current filters"
+            placeholder="Save current filters as…"
+            value={name}
+            maxLength={60}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <Button type="submit" variant="outline" className="h-9" disabled={!name.trim()}>
+            Save
+          </Button>
+        </form>
+      </PopoverContent>
+    </Popover>
   );
 }
