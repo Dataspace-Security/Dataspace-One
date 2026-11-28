@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   Activity,
@@ -287,6 +287,17 @@ export function Events({
   });
   const pageSize = phone ? PHONE_PAGE : rowsPerPage;
   const [page, setPage] = useState(() => Math.max(0, Number(params.get("page") ?? 1) - 1 || 0));
+  // The page size flips between 5 (phone) and the chosen rows per page when
+  // the layout changes. Keep the first row on screen in view rather than
+  // keeping a page number that now means other rows, or none.
+  const lastPageSize = useRef(pageSize);
+  useEffect(() => {
+    if (lastPageSize.current === pageSize) return;
+    const firstRow = page * lastPageSize.current;
+    lastPageSize.current = pageSize;
+    setPage(Math.floor(firstRow / pageSize));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageSize]);
   // Any change of what is asked for goes back to the first page.
   const setFilters = (next: EventFilters | ((f: EventFilters) => EventFilters)) => {
     setFiltersState(next);
@@ -374,6 +385,16 @@ export function Events({
     refreshMs: page === 0 ? 20_000 : undefined,
     onUnauthenticated,
   });
+
+  // A ?page= past the end (a shared link after rows aged out of the window,
+  // or a hand-edited address) lands on the last page instead of an empty
+  // table reading "Showing 226–25 of 25".
+  const loadedTotal = events.data?.total_groups;
+  useEffect(() => {
+    if (loadedTotal === undefined) return;
+    const last = Math.max(0, Math.ceil(loadedTotal / pageSize) - 1);
+    if (page > last) setPage(last);
+  }, [loadedTotal, page, pageSize]);
 
   // The rows opened to show their detail. All closed on arrival.
   const [opened, setOpened] = useState<Set<string>>(new Set());
