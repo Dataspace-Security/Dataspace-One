@@ -168,7 +168,9 @@ const VERBS: Record<string, string> = {
   untag: "Untagged", isolate: "Isolated", release: "Released", run: "Ran",
   archive: "Archived", request: "Requested", reveal: "Revealed", set: "Set",
   clear: "Cleared", dismiss: "Dismissed", generate: "Generated",
-  activate: "Activated", expire: "Expired", add: "Added",
+  activate: "Activated", expire: "Expired", add: "Added", pause: "Paused",
+  resume: "Resumed", confirm: "Confirmed", notify: "Notified", reject: "Rejected",
+  sign_in: "Signed in", sign_out: "Signed out", enter: "Entered", decide: "Decided",
 };
 
 /** The action as a sentence, in parts. */

@@ -1070,9 +1070,7 @@ function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void })
         Recent changes
       </h2>
       <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
-        From the Audit log: every kind of change made on this page, from
-        tamper protection and agent secrets to capabilities, remote connect,
-        agent update holds and sign-in security.
+        From the Audit log: every kind of change made on this page.
       </p>
       <div className="mt-3">
         {recent.loading && !recent.data ? (
