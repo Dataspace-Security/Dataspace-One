@@ -619,3 +619,127 @@ export function prefillFromQuery(
   if (stageFrom) form.stage = stageFrom.stage;
   return { form, groupFromDevice, stageFrom };
 }
+
+/* --- The mockup's one-line summaries ----------------------------------------- */
+
+function joinAnd(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/**
+ * Where a rule is carried out, in one line under Applies to (the mockup's
+ * "macOS records only", "All three OS", "Windows only"), read from the same
+ * per-system outcome as the chips it replaces.
+ */
+export function enforcedSummary(r: DeviceRule): string {
+  const on = enforcedOn(r);
+  const enforced = OSES.filter((os) => on[os].outcome === "enforced");
+  const recorded = OSES.filter((os) => on[os].outcome === "recorded");
+  const names = (list: OS[]) => joinAnd(list.map((os) => OS_NAMES[os]));
+  if (enforced.length === OSES.length) return "All three systems";
+  const parts: string[] = [];
+  if (enforced.length > 0)
+    parts.push(`${names(enforced)}${enforced.length === 1 ? " only" : ""}`);
+  if (recorded.length > 0) parts.push(`${names(recorded)} records only`);
+  return parts.length > 0 ? parts.join(" · ") : "Not on any system yet";
+}
+
+/** A device's OS family from the agent's own OS string; undefined for one
+ *  this console does not know. */
+export function osFamily(os: string): OS | undefined {
+  const v = os.trim().toLowerCase();
+  if (v.startsWith("win")) return "windows";
+  if (v === "darwin" || v.startsWith("mac") || v === "osx") return "macos";
+  if (v === "linux" || v.includes("linux")) return "linux";
+  return undefined;
+}
+
+/** A device still in the fleet: neither retired nor uninstalled. */
+function inFleet(d: {
+  RetiredAt?: string | null;
+  UninstalledAt?: string | null;
+}): boolean {
+  return !d.RetiredAt && !d.UninstalledAt;
+}
+
+/** How many devices of each system are in the fleet, and the newest agent
+ *  version among them (for the OS cards' sub-line). */
+export function fleetByOs(
+  devices: readonly {
+    OS: string;
+    AgentVersion: string;
+    RetiredAt?: string | null;
+    UninstalledAt?: string | null;
+  }[],
+): Record<OS, { devices: number; agent?: string }> {
+  const out = {
+    windows: { devices: 0 },
+    macos: { devices: 0 },
+    linux: { devices: 0 },
+  } as Record<OS, { devices: number; agent?: string }>;
+  for (const d of devices) {
+    if (!inFleet(d)) continue;
+    const os = osFamily(d.OS);
+    if (!os) continue;
+    const slot = out[os];
+    slot.devices += 1;
+    if (
+      d.AgentVersion &&
+      (!slot.agent ||
+        d.AgentVersion.localeCompare(slot.agent, undefined, {
+          numeric: true,
+        }) > 0)
+    )
+      slot.agent = d.AgentVersion;
+  }
+  return out;
+}
+
+/** How many fleet devices a rule's scope covers: every device, or its
+ *  group's. */
+export function devicesInScope(
+  r: DeviceRule,
+  devices: readonly {
+    DeviceGroupID?: string | null;
+    RetiredAt?: string | null;
+    UninstalledAt?: string | null;
+  }[],
+): number {
+  return devices.filter(
+    (d) =>
+      inFleet(d) && (!r.device_group || d.DeviceGroupID === r.device_group),
+  ).length;
+}
+
+/** An allow-list end date as the mockup writes it ("31 Dec 2026"), or
+ *  "Expired 31 Dec 2026" once passed; "" for none. */
+export function expiryDate(iso: string | undefined, now: Date): string {
+  if (!iso) return "";
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return iso;
+  const day = t.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  return t.getTime() <= now.getTime() ? `Expired ${day}` : day;
+}
+
+/** The New-rule form filled from an existing rule (Duplicate): its match,
+ *  action, scope, message and stage, a name marked as a copy, and its end
+ *  date only while that is still ahead. */
+export function duplicateForm(
+  name: string,
+  r: DeviceRule,
+  stage: PolicyStage,
+  now: Date = new Date(),
+): DeviceRuleForm {
+  const form = formFromRule(`${name} (copy)`, r);
+  const t = r.expires_at ? new Date(r.expires_at).getTime() : NaN;
+  if (form.expiry === "keep" && !(t > now.getTime())) {
+    form.expiry = "none";
+    form.expiresAt = "";
+  }
+  return { ...form, stage };
+}
