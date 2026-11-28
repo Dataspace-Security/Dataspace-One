@@ -22,6 +22,10 @@ import (
 const (
 	encryptionTTL = 6 * time.Hour
 	userTTL       = 5 * time.Minute
+	// encryptionRetry is how soon a probe that could not tell (a timeout,
+	// a tool missing for a moment) is asked again, rather than leaving
+	// "unknown" for the whole encryptionTTL.
+	encryptionRetry = 15 * time.Minute
 )
 
 // Probes are the per-OS readers; a test replaces them.
@@ -66,7 +70,11 @@ func (c *Collector) Collect() protocol.DeviceFacts {
 	if c.probes.User != nil && (c.userAt.IsZero() || now.Sub(c.userAt) >= userTTL) {
 		c.user, c.userAt = c.probes.User(), now
 	}
-	if c.probes.Encryption != nil && (c.encAt.IsZero() || now.Sub(c.encAt) >= encryptionTTL) {
+	encTTL := encryptionTTL
+	if c.encState == "" {
+		encTTL = encryptionRetry
+	}
+	if c.probes.Encryption != nil && (c.encAt.IsZero() || now.Sub(c.encAt) >= encTTL) {
 		c.encState, c.encMethod = c.probes.Encryption()
 		c.encAt = now
 	}
