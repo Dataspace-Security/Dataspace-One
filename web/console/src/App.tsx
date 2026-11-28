@@ -15,6 +15,7 @@ import {
 } from "./lib/api";
 import { shouldOfferWelcome, welcomeOfferedKey } from "./lib/onboarding";
 import { PlanContext } from "./components/PlanNotice";
+import { RouteTransition } from "./components/RouteTransition";
 import { LicenseBanner } from "./components/LicenseBanner";
 import { EmergencyBanner } from "./components/EmergencyStop";
 import {
@@ -391,8 +392,8 @@ function Shell({
               isOwner={session.role === "owner"}
             />
           )}
-          <div
-            key={location.pathname}
+          <RouteTransition
+            routeKey={location.pathname}
             hidden={showGate(account, location.pathname)}
           >
             <PlanContext.Provider
@@ -401,7 +402,7 @@ function Shell({
                 isOwner: session.role === "owner",
               }}
             >
-              <Routes>
+              <Routes location={location}>
                 <Route
                   path="/"
                   element={
@@ -900,7 +901,7 @@ function Shell({
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </PlanContext.Provider>
-          </div>
+          </RouteTransition>
         </main>
       </div>
 
