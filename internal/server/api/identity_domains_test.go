@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/dataspace-security/dssone/internal/policy"
@@ -61,5 +62,19 @@ func TestMappingANetBIOSDomainIsAdminOnlyAuditedAndReachesTheBundle(t *testing.T
 	}
 	if b := f.publishAndRead(t); len(b.IdentityDomains) != 0 {
 		t.Errorf("bundle identity domains after unmapping = %v", b.IdentityDomains)
+	}
+}
+
+// Govern/Admin live test (low): an integration's error reached the console
+// as "siem: destination url must be ..." -- prefixed and lower-case.
+func TestIntegrationErrorsReadAsSentences(t *testing.T) {
+	f := newFixture(t)
+	rec := f.sendJSON(t, http.MethodPut, "/api/v1/siem", "token-a", map[string]any{"name": "soc", "kind": "splunk_hec", "url": "ftp://x"})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad SIEM save = %d %s, want 400", rec.Code, rec.Body)
+	}
+	msg, _ := decode(t, rec.Body)["error"].(string)
+	if msg == "" || strings.HasPrefix(msg, "siem:") || msg[:1] != strings.ToUpper(msg[:1]) {
+		t.Errorf("SIEM error = %q, want a sentence without the package prefix", msg)
 	}
 }

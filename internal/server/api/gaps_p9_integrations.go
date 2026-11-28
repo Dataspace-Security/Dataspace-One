@@ -94,9 +94,9 @@ func (s *Server) handleTestAllSIEM(w http.ResponseWriter, r *http.Request) {
 			s.log.Warn("siem test-all: open credential", "destination", d.Name, "err", internal)
 			results = append(results, siemTestAllResult{Name: d.Name, Error: "its credential could not be opened"})
 		case badConfig != nil:
-			results = append(results, siemTestAllResult{Name: d.Name, Error: badConfig.Error()})
+			results = append(results, siemTestAllResult{Name: d.Name, Error: integrationMessage(badConfig)})
 		case sendErr != nil:
-			results = append(results, siemTestAllResult{Name: d.Name, Error: sendErr.Error()})
+			results = append(results, siemTestAllResult{Name: d.Name, Error: integrationMessage(sendErr)})
 		default:
 			results = append(results, siemTestAllResult{Name: d.Name, OK: true})
 		}
