@@ -333,7 +333,11 @@ function Queue({
   const selection = pruneSelection(checked, visibleIds);
 
   const reload = () => incidents.reload();
-  const anyFilter = !!filters.risk || overdueOnly || !!tag || !!assignee || !!channel;
+  // The person filter counts: "People with the most risk" links here with
+  // only ?user= set, and then the empty state must say a filter hid the rows
+  // and "Clear filters" must be offered.
+  const anyFilter =
+    !!filters.risk || overdueOnly || !!tag || !!assignee || !!channel || !!user;
 
   /** Opens an incident's page, remembering this view for the way back. */
   const open = (id: string, state?: { resolve?: boolean }) => {

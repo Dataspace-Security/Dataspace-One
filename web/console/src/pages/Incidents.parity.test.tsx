@@ -413,6 +413,16 @@ describe("the queue's mockup functions", () => {
     expect(within(dialog).getByText("Assign the highlighted incident to you")).toBeTruthy();
   });
 
+  it("counts the person filter alone as a filter: the empty state and Clear filters say so", async () => {
+    renderAt("/incidents?status=all&user=nobody.here");
+    expect(
+      await screen.findByText("No incidents match. Widen the status tab or clear a filter."),
+    ).toBeTruthy();
+    expect(screen.queryByText("No incidents with this status.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByTestId("where").textContent).not.toContain("user=");
+  });
+
   it("saves the current filters as a view and opens it again", async () => {
     localStorage.clear();
     renderAt("/incidents?status=open&channel=usb");
