@@ -921,7 +921,11 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 	if m.opt.Keys != nil {
 		req.KeyRotationSeq = m.opt.Keys.Seq()
 	}
-	if plat := m.opt.Platform; plat != nil && (m.rescan.Swap(false) || m.invAt.IsZero() || now.Sub(m.invAt) >= inventoryTTL) {
+	// A "Scan now" is taken off the flag only once a sync carrying the fresh
+	// inventory got through: a failed sync puts it back, and the inventory
+	// time with it, so the next sync carries it rather than waiting a TTL.
+	rescan, prevInvAt := m.rescan.Swap(false), m.invAt
+	if plat := m.opt.Platform; plat != nil && (rescan || m.invAt.IsZero() || now.Sub(m.invAt) >= inventoryTTL) {
 		if f, err := plat.Facts(); err == nil {
 			req.Hostname, req.OS, req.OSVersion, req.Build, req.Arch = f.Hostname, f.OS, f.OSVersion, f.Build, f.Arch
 		}
@@ -987,6 +991,12 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 
 	resp, err := m.opt.API.PatchSync(ctx, req)
 	if err != nil {
+		if rescan {
+			m.rescan.Store(true)
+		}
+		if req.Inventory != nil {
+			m.invAt = prevInvAt
+		}
 		if m.fatal(err) {
 			return true
 		}
