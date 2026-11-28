@@ -358,3 +358,70 @@ func TestReportPackLinksReachTheAPIBesideTheConsole(t *testing.T) {
 		t.Errorf("a report-pack link went to the console (%d), not the API", rec.Code)
 	}
 }
+
+// gaps security L4: a link sent to the wrong person can be revoked, at once,
+// by an owner or admin; the revocation is audited and the link stops working.
+func TestReportPackLinksCanBeRevoked(t *testing.T) {
+	mail := &p8Mailer{}
+	later := func() time.Time { return time.Now().AddDate(0, 0, 100) }
+	f, svc := p8PackFixture(t, later, mail)
+	if rec := f.postJSON(t, "/api/v1/report-schedules", "token-a", map[string]any{
+		"name": "Monthly DPDP link", "framework_ids": []string{"dpdp"}, "cadence": "monthly",
+		"delivery": "link", "format": "csv_zip", "recipients": []string{"wrong@elsewhere.example"},
+	}); rec.Code != http.StatusCreated {
+		t.Fatalf("create link schedule: %d %s", rec.Code, rec.Body)
+	}
+	if err := svc.RunDue(context.Background()); err != nil {
+		t.Fatalf("run due: %v", err)
+	}
+	mail.mu.Lock()
+	sent := append([]sentMail(nil), mail.sent...)
+	mail.mu.Unlock()
+	m := p8LinkRE.FindStringSubmatch(sent[0].Body)
+	if m == nil {
+		t.Fatalf("no link in the email: %q", sent[0].Body)
+	}
+	links := decode(t, f.do(t, http.MethodGet, "/api/v1/report-packs/links", "token-a").Body)["links"].([]any)
+	if len(links) != 1 {
+		t.Fatalf("links = %v", links)
+	}
+	id := links[0].(map[string]any)["id"].(string)
+	path := "/api/v1/report-packs/links/" + id + "/revoke"
+
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{
+		{"token-a-auditor", http.StatusForbidden},
+		{"token-b", http.StatusNotFound},
+	} {
+		if rec := f.postJSON(t, path, tc.token, nil); rec.Code != tc.want {
+			t.Errorf("revoke as %s = %d, want %d", tc.token, rec.Code, tc.want)
+		}
+	}
+	if rec := f.do(t, http.MethodGet, "/public/report-packs/"+m[1], ""); rec.Code != http.StatusOK {
+		t.Fatalf("before revoking, redeem = %d", rec.Code)
+	}
+
+	rec := f.postJSON(t, path, "token-a", nil)
+	if rec.Code != http.StatusOK || decode(t, rec.Body)["revoked_at"] == nil {
+		t.Fatalf("revoke = %d %s", rec.Code, rec.Body)
+	}
+	if rec := f.do(t, http.MethodGet, "/public/report-packs/"+m[1], ""); rec.Code != http.StatusGone {
+		t.Errorf("revoked link = %d, want 410", rec.Code)
+	}
+	if rec := f.postJSON(t, path, "token-a", nil); rec.Code != http.StatusConflict {
+		t.Errorf("revoke twice = %d, want 409", rec.Code)
+	}
+	if got := f.auditActions(t, f.tenantA.ID, "report_pack.link_revoke"); len(got) != 1 ||
+		!strings.Contains(string(got[0].Detail), "wrong@elsewhere.example") {
+		t.Errorf("revoke audit = %+v", got)
+	}
+	if got := f.auditActions(t, f.tenantA.ID, "report_pack.link_download"); len(got) != 1 {
+		t.Errorf("downloads audited = %d, want only the one before revoking", len(got))
+	}
+	links = decode(t, f.do(t, http.MethodGet, "/api/v1/report-packs/links", "token-a-auditor").Body)["links"].([]any)
+	if l := links[0].(map[string]any); l["revoked_at"] == nil || l["downloads"] != float64(1) {
+		t.Errorf("listed link after revoking = %v", l)
+	}
+}

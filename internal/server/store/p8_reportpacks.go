@@ -115,6 +115,9 @@ type ReportPackLink struct {
 	ExpiresAt      time.Time  `json:"expires_at"`
 	Downloads      int        `json:"downloads"`
 	LastDownloadAt *time.Time `json:"last_download_at,omitempty"`
+	// RevokedAt is when an owner or admin revoked the link (0224); a
+	// revoked link no longer works.
+	RevokedAt *time.Time `json:"revoked_at,omitempty"`
 }
 
 // InsertReportPackLink records a link whose token hashes to tokenHash.
@@ -143,7 +146,7 @@ func (db *DB) ListReportPackLinks(ctx context.Context, tenantID uuid.UUID, limit
 	out := []ReportPackLink{}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select id, pack_id, recipient, created_at, expires_at, downloads, last_download_at
+			select id, pack_id, recipient, created_at, expires_at, downloads, last_download_at, revoked_at
 			from report_pack_links order by created_at desc, id limit $1`, limit)
 		if err != nil {
 			return err
@@ -152,7 +155,7 @@ func (db *DB) ListReportPackLinks(ctx context.Context, tenantID uuid.UUID, limit
 		for rows.Next() {
 			var l ReportPackLink
 			if err := rows.Scan(&l.ID, &l.PackID, &l.Recipient, &l.CreatedAt, &l.ExpiresAt,
-				&l.Downloads, &l.LastDownloadAt); err != nil {
+				&l.Downloads, &l.LastDownloadAt, &l.RevokedAt); err != nil {
 				return err
 			}
 			out = append(out, l)
@@ -168,10 +171,56 @@ func (db *DB) ListReportPackLinks(ctx context.Context, tenantID uuid.UUID, limit
 // ErrReportPackLinkExpired is a link past its expiry.
 var ErrReportPackLinkExpired = errors.New("store: report pack link expired")
 
+// ErrReportPackLinkRevoked is a link an owner or admin revoked (0224).
+var ErrReportPackLinkRevoked = errors.New("store: report pack link revoked")
+
+// RevokeReportPackLink stops a link working, now, and appends the audit row
+// audit builds in the same transaction: the revocation and its record commit
+// together. An unknown link is ErrReportPackNotFound; one already revoked is
+// ErrReportPackLinkRevoked.
+func (db *DB) RevokeReportPackLink(ctx context.Context, tenantID, linkID, by uuid.UUID, now time.Time,
+	audit func(ReportPackLink) AuditEntry) (ReportPackLink, error) {
+	var l ReportPackLink
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `
+			update report_pack_links set revoked_at = $2, revoked_by = $3
+			where id = $1 and revoked_at is null
+			returning id, pack_id, recipient, created_at, expires_at, downloads, last_download_at, revoked_at`,
+			linkID, now, by).Scan(&l.ID, &l.PackID, &l.Recipient, &l.CreatedAt, &l.ExpiresAt,
+			&l.Downloads, &l.LastDownloadAt, &l.RevokedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			var exists bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from report_pack_links where id = $1)`, linkID).
+				Scan(&exists); err != nil {
+				return err
+			}
+			if exists {
+				return ErrReportPackLinkRevoked
+			}
+			return ErrReportPackNotFound
+		}
+		if err != nil {
+			return err
+		}
+		entry := audit(l)
+		entry.TenantID = tenantID
+		_, err = db.AppendAuditTx(ctx, tx, entry)
+		return err
+	})
+	if errors.Is(err, ErrReportPackNotFound) || errors.Is(err, ErrReportPackLinkRevoked) {
+		return ReportPackLink{}, err
+	}
+	if err != nil {
+		return ReportPackLink{}, fmt.Errorf("store: revoke report pack link: %w", err)
+	}
+	return l, nil
+}
+
 // RedeemReportPackLink finds the link whose token hashes to tokenHash, in any
 // workspace, and returns its tenant, the link and the pack with its file,
 // counting the download. An unknown token is ErrReportPackNotFound; an
-// expired one ErrReportPackLinkExpired (nothing is counted).
+// expired one ErrReportPackLinkExpired and a revoked one
+// ErrReportPackLinkRevoked (nothing is counted).
 func (db *DB) RedeemReportPackLink(ctx context.Context, tokenHash []byte, now time.Time) (uuid.UUID, ReportPackLink, ReportPack, error) {
 	var (
 		tenantID uuid.UUID
@@ -180,15 +229,18 @@ func (db *DB) RedeemReportPackLink(ctx context.Context, tokenHash []byte, now ti
 	)
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
-			select tenant_id, id, pack_id, recipient, created_at, expires_at, downloads, last_download_at
+			select tenant_id, id, pack_id, recipient, created_at, expires_at, downloads, last_download_at, revoked_at
 			from report_pack_links where token_hash = $1`, tokenHash).
 			Scan(&tenantID, &link.ID, &link.PackID, &link.Recipient, &link.CreatedAt, &link.ExpiresAt,
-				&link.Downloads, &link.LastDownloadAt)
+				&link.Downloads, &link.LastDownloadAt, &link.RevokedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrReportPackNotFound
 		}
 		if err != nil {
 			return err
+		}
+		if link.RevokedAt != nil {
+			return ErrReportPackLinkRevoked
 		}
 		if !now.Before(link.ExpiresAt) {
 			return ErrReportPackLinkExpired
@@ -211,7 +263,8 @@ func (db *DB) RedeemReportPackLink(ctx context.Context, tokenHash []byte, now ti
 			where id = $1`, link.ID, now)
 		return err
 	})
-	if errors.Is(err, ErrReportPackNotFound) || errors.Is(err, ErrReportPackLinkExpired) {
+	if errors.Is(err, ErrReportPackNotFound) || errors.Is(err, ErrReportPackLinkExpired) ||
+		errors.Is(err, ErrReportPackLinkRevoked) {
 		return uuid.Nil, ReportPackLink{}, ReportPack{}, err
 	}
 	if err != nil {
