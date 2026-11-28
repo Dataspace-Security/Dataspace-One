@@ -37,9 +37,24 @@ export function PageTabsList({
       }
     };
     sync();
+    // Counts arriving (or a tab being added) after first paint move the
+    // active tab, so text and child changes re-check too, as does any
+    // change in the row's width (D3-V6).
     const mo = new MutationObserver(sync);
-    mo.observe(row, { subtree: true, attributes: true, attributeFilter: ["data-state"] });
-    return () => mo.disconnect();
+    mo.observe(row, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["data-state"],
+    });
+    const ro =
+      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(sync);
+    if (ro && row.firstElementChild) ro.observe(row.firstElementChild);
+    return () => {
+      mo.disconnect();
+      ro?.disconnect();
+    };
   }, []);
   return (
     <div
