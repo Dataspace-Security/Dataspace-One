@@ -269,6 +269,8 @@ export interface ReportPackLink {
   expires_at: string;
   downloads: number;
   last_download_at?: string;
+  /** When an owner or admin revoked it; a revoked link no longer works. */
+  revoked_at?: string;
 }
 
 export const reportPackExtrasApi = {
@@ -286,6 +288,11 @@ export const reportPackExtrasApi = {
     }),
   links: () =>
     request<{ links: ReportPackLink[] }>("/api/v1/report-packs/links").then((r) => r.links ?? []),
+  /** Stops one link working at once (owner or admin; audited). */
+  revokeLink: (id: string) =>
+    request<ReportPackLink>(`/api/v1/report-packs/links/${encodeURIComponent(id)}/revoke`, {
+      method: "POST",
+    }),
 };
 
 /** The keep-for choices the server accepts, in days. */

@@ -10,6 +10,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/reportpack"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/google/uuid"
 )
 
 // gaps-p8, GC3: report-pack preview, links and file retention. The CSV/ZIP
@@ -21,6 +22,7 @@ func (s *Server) p8ReportPackRoutes() {
 	s.mux.Handle("GET /api/v1/report-packs/settings", s.authenticated(s.handleGetReportPackSettings))
 	s.mux.Handle("PUT /api/v1/report-packs/settings", s.authenticated(s.handlePutReportPackSettings))
 	s.mux.Handle("GET /api/v1/report-packs/links", s.authenticated(s.handleListReportPackLinks))
+	s.mux.Handle("POST /api/v1/report-packs/links/{id}/revoke", s.authenticated(s.handleRevokeReportPackLink))
 	s.mux.Handle("GET /api/v1/report-packs/{id}/file", s.authenticated(s.handleReportPackPDF))
 	// Redeemed by an auditor outside the product: the token is the only
 	// credential, and every use is audited in the sending workspace.
@@ -139,6 +141,42 @@ func (s *Server) handleListReportPackLinks(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, r, http.StatusOK, map[string]any{"links": links})
 }
 
+// handleRevokeReportPackLink stops a link working at once: one sent to the
+// wrong person need not stay live until it expires (gaps security L4).
+// Owner or admin, the roles that schedule packs; audited in the same
+// transaction as the revocation.
+//
+// POST /api/v1/report-packs/links/{id}/revoke
+func (s *Server) handleRevokeReportPackLink(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "no such link")
+		return
+	}
+	link, err := s.db.RevokeReportPackLink(r.Context(), p.TenantID, id, p.UserID, time.Now(),
+		func(l store.ReportPackLink) store.AuditEntry {
+			return s.p8AuditEntry(r, p, "report_pack.link_revoke", "report_pack", l.PackID.String(), map[string]any{
+				"link": l.ID.String(), "recipient": l.Recipient, "downloads": l.Downloads,
+			}, nil, nil)
+		})
+	switch {
+	case errors.Is(err, store.ErrReportPackNotFound):
+		writeError(w, r, http.StatusNotFound, "no such link")
+		return
+	case errors.Is(err, store.ErrReportPackLinkRevoked):
+		writeError(w, r, http.StatusConflict, "this link is already revoked")
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, link)
+}
+
 // handleRedeemReportPackLink serves the pack a link points at, while the
 // link is unexpired, and records the download in the sending workspace's
 // audit log.
@@ -154,6 +192,9 @@ func (s *Server) handleRedeemReportPackLink(w http.ResponseWriter, r *http.Reque
 	switch {
 	case errors.Is(err, store.ErrReportPackLinkExpired):
 		http.Error(w, "This link has expired. Ask the sender for a new one.", http.StatusGone)
+		return
+	case errors.Is(err, store.ErrReportPackLinkRevoked):
+		http.Error(w, "The sender has withdrawn this link. Ask them for a new one.", http.StatusGone)
 		return
 	case errors.Is(err, store.ErrReportPackNotFound):
 		http.Error(w, "This link is not valid, or the file is no longer kept.", http.StatusNotFound)

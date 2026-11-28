@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { createContext, useContext, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -337,7 +337,12 @@ export function ReportPacks({
             <EmptyState title="No packs yet." hint="Generate one above." />
           </div>
         ) : packs.data && packs.data.length > 0 ? (
-          <PackHistory packs={packs.data} links={links.data ?? []} />
+          <PackHistory
+            packs={packs.data}
+            links={links.data ?? []}
+            canRevoke={canSchedule}
+            onLinksChanged={links.reload}
+          />
         ) : (
           <BlockSkeleton rows={6} />
         )}
@@ -860,7 +865,17 @@ function FrameworkCard({
 
 /** report-packs.html's History: a filter bar over the packs loaded, the
  *  table, and a footer that says what is shown. */
-function PackHistory({ packs, links }: { packs: ReportPack[]; links: ReportPackLink[] }) {
+function PackHistory({
+  packs,
+  links,
+  canRevoke = false,
+  onLinksChanged,
+}: {
+  packs: ReportPack[];
+  links: ReportPackLink[];
+  canRevoke?: boolean;
+  onLinksChanged?: () => void;
+}) {
   const [q, setQ] = useState("");
   const [frameworks, setFrameworks] = useState<string[]>([]);
   const [formats, setFormats] = useState<string[]>([]);
@@ -953,12 +968,14 @@ function PackHistory({ packs, links }: { packs: ReportPack[]; links: ReportPackL
         {shown.length === 0 ? (
           <EmptyState title="No pack matches these filters." hint="Widen the range or reset a filter." />
         ) : (
-          <PackTable
-            packs={shown}
-            links={linksByPack}
-            oldestFirst={oldestFirst}
-            onSort={() => setOldestFirst((o) => !o)}
-          />
+          <LinkActions.Provider value={{ canRevoke, onChanged: onLinksChanged }}>
+            <PackTable
+              packs={shown}
+              links={linksByPack}
+              oldestFirst={oldestFirst}
+              onSort={() => setOldestFirst((o) => !o)}
+            />
+          </LinkActions.Provider>
         )}
       </div>
       <div className="px-1 pt-3 text-[13px] text-muted-foreground">
@@ -1135,9 +1152,50 @@ function Controls({ p }: { p: ReportPack }) {
   );
 }
 
+/** Whether the reader may revoke links, and what to do after one is. */
+const LinkActions = createContext<{ canRevoke: boolean; onChanged?: () => void }>({
+  canRevoke: false,
+});
+
+/** A live link's Revoke: it stops working at once (gaps security L4). */
+function RevokeLink({ link }: { link: ReportPackLink }) {
+  const { onChanged } = useContext(LinkActions);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <InfoTooltip
+        text={`Stops the link sent to ${link.recipient} working now. The file stays in History; the revocation is recorded in the audit log.`}
+      >
+        <span className="inline-flex">
+          <ConfirmButton
+            label={busy ? "Revoking…" : `Revoke link for ${link.recipient}`}
+            armedLabel="Confirm revoke"
+            danger
+            disabled={busy}
+            onConfirm={() => {
+              setBusy(true);
+              setError(undefined);
+              reportPackExtrasApi
+                .revokeLink(link.id)
+                .then(() => onChanged?.())
+                .catch((err: unknown) =>
+                  setError(err instanceof Error ? err.message : "Could not revoke the link"),
+                )
+                .finally(() => setBusy(false));
+            }}
+          />
+        </span>
+      </InfoTooltip>
+      {error ? <span className="text-destructive">{error}</span> : null}
+    </span>
+  );
+}
+
 /** packDelivery's words; a failed email also gets a danger chip so it is
  *  seen in a column of addresses. */
 function Delivery({ p, links }: { p: ReportPack; links?: ReportPackLink[] }) {
+  const { canRevoke } = useContext(LinkActions);
   if (p.email_error) {
     return (
       <span className="inline-flex flex-wrap items-center gap-1.5">
@@ -1153,15 +1211,30 @@ function Delivery({ p, links }: { p: ReportPack; links?: ReportPackLink[] }) {
     const used = links.reduce((n, l) => n + l.downloads, 0);
     const expires = links.map((l) => l.expires_at).sort().at(-1)!;
     const live = new Date(expires).getTime() > Date.now();
+    const working = links.filter(
+      (l) => !l.revoked_at && new Date(l.expires_at).getTime() > Date.now(),
+    );
+    const revoked = links.filter((l) => l.revoked_at).length;
+    const state = !live
+      ? " · expired"
+      : working.length === 0
+        ? " · revoked"
+        : revoked > 0
+          ? ` · ${revoked} revoked`
+          : "";
     return (
-      <InfoTooltip
-        text={`Each recipient got a download link; ${live ? `the links work until ${absoluteTime(expires)}` : "the links have expired"}. Every download is in the audit log.`}
-      >
-        <span tabIndex={0}>
-          Link sent to {to.join(", ")} · {used === 0 ? "not downloaded yet" : `downloaded ${used} ${used === 1 ? "time" : "times"}`}
-          {live ? "" : " · expired"}
-        </span>
-      </InfoTooltip>
+      <span className="inline-flex flex-col gap-1">
+        <InfoTooltip
+          text={`Each recipient got a download link; ${live ? `the links work until ${absoluteTime(expires)} unless revoked` : "the links have expired"}. Every download is in the audit log.`}
+        >
+          <span tabIndex={0}>
+            Link sent to {to.join(", ")} ·{" "}
+            {used === 0 ? "not downloaded yet" : `downloaded ${used} ${used === 1 ? "time" : "times"}`}
+            {state}
+          </span>
+        </InfoTooltip>
+        {canRevoke ? working.map((l) => <RevokeLink key={l.id} link={l} />) : null}
+      </span>
     );
   }
   return <>{packDelivery(p)}</>;
