@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -496,6 +497,27 @@ describe("the incident page", () => {
     expect(screen.getByTestId("where").textContent).toBe(`/incidents/${overdue.id}?view=raw`);
     expect(screen.getByLabelText("Add a note for the team")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add note" })).toBeTruthy();
+  });
+
+  it("pages Raw events on the server's cursor and stops when it has none", async () => {
+    const ev = (id: string) => ({ ...event, id, event_id: id, risk_score: 0 });
+    vi.mocked(api.events).mockImplementation((async (q: { before?: string }) => {
+      if (!q.before)
+        return { events: Array.from({ length: 50 }, (_, i) => ev(`a-${i}`)), nextBefore: "cur-1" };
+      if (q.before === "cur-1")
+        return { events: Array.from({ length: 50 }, (_, i) => ev(`b-${i}`)), nextBefore: "cur-2" };
+      return { events: [ev("c-0")], nextBefore: undefined };
+    }) as never);
+    renderAt(`/incidents/${overdue.id}?view=raw`);
+    fireEvent.click(await screen.findByRole("button", { name: "Load 50 more" }));
+    await waitFor(() =>
+      expect(vi.mocked(api.events).mock.calls.at(-1)![0]).toMatchObject({ before: "cur-1" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Load 50 more" }));
+    await waitFor(() =>
+      expect(vi.mocked(api.events).mock.calls.at(-1)![0]).toMatchObject({ before: "cur-2" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Load 50 more|Loading/ })).toBeNull());
   });
 
   it("opens the resolve dialog that names the consequence", async () => {
