@@ -5,10 +5,8 @@ import {
   Cloud,
   DatabaseZap,
   Plus,
-  Radio,
   Send,
   Server,
-  TriangleAlert,
   Webhook,
   X,
 } from "lucide-react";
@@ -27,12 +25,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "../components/PageHeader";
-import { StatBand } from "../components/StatBand";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { EmptyState } from "../components/EmptyState";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { cn } from "@/lib/utils";
 import {
+  IntegrationsBand,
   CardHead,
   INTEGRATIONS_DESCRIPTION,
   INTEGRATIONS_TITLE,
@@ -114,48 +112,6 @@ export function Siem({
   const destinations = feed.data?.destinations ?? [];
   const lagSeconds = feed.data?.lagSeconds ?? 30;
 
-  // A switched-off destination sends nothing, so it is not "connected"
-  // however it last fared.
-  const connected = destinations.filter(
-    (d) => d.enabled && d.last_ok_at && !d.last_error,
-  ).length;
-
-  const cells = [
-    {
-      key: "connected",
-      icon: <Radio aria-hidden="true" />,
-      tileTone: "emerald" as const,
-      valueLabel: `${connected} of ${destinations.length}`,
-      label: "SIEM connected",
-      hint: "Switched-on destinations with a past success and no standing error, of every destination on this page.",
-      countUp: false,
-    },
-    {
-      key: "lag",
-      icon: <Clock4 aria-hidden="true" />,
-      tileTone: "sky" as const,
-      valueLabel: `${lagSeconds} s`,
-      label: "delivery lag",
-      hint: "Delivery is at-least-once and runs about this far behind live, a global figure for the whole feed.",
-      countUp: false,
-    },
-    {
-      key: "sent",
-      icon: <Send aria-hidden="true" />,
-      tileTone: "indigo" as const,
-      value: destinations.reduce((n, d) => n + d.sent_total, 0),
-      label: "events sent",
-      hint: "Every event delivered, added up across the destinations on this page.",
-    },
-    {
-      key: "failing",
-      icon: <TriangleAlert aria-hidden="true" />,
-      tileTone: "orange" as const,
-      value: destinations.filter((d) => d.last_error).length,
-      label: "failing",
-      hint: "Destinations whose last delivery failed; a standing error outranks any past success.",
-    },
-  ];
 
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -257,7 +213,12 @@ export function Siem({
       <PlanNotice feature="siem" />
 
       <div className="mt-4">
-        <StatBand cells={cells} loading={feed.loading && !feed.data} />
+        <IntegrationsBand
+          own="siem"
+          siem={feed.data}
+          loading={feed.loading && !feed.data}
+          onUnauthenticated={onUnauthenticated}
+        />
       </div>
 
       {error ? (
