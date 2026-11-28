@@ -160,12 +160,49 @@ func (s *Server) liveRule(ctx context.Context, tenantID, policyID uuid.UUID) (ru
 	return policy.Policy{}, 0, false, nil
 }
 
+// newestLiveRule is the newest version of a policy any live bundle carries:
+// the tenant-wide one or a device group's. A version a group's bundle runs
+// is published, not a draft, even when the tenant-wide bundle is older.
+// bundleVersion is the bundle that carries it. ok is false when no live
+// bundle carries the policy, or one that might cannot be read.
+func (s *Server) newestLiveRule(ctx context.Context, tenantID, policyID uuid.UUID) (rule policy.Policy, bundleVersion int64, ok bool, err error) {
+	heads, err := s.db.LatestBundlePerScope(ctx, tenantID)
+	if err != nil {
+		return policy.Policy{}, 0, false, err
+	}
+	for _, b := range heads {
+		m, readable := bundle.ManifestFor(b)
+		if !readable {
+			return policy.Policy{}, 0, false, nil
+		}
+		for _, mp := range m.Policies {
+			if mp.ID != policyID.String() {
+				continue
+			}
+			var p policy.Policy
+			if err := json.Unmarshal(mp.Rule, &p); err != nil {
+				return policy.Policy{}, 0, false, nil
+			}
+			if p.Version == 0 {
+				p.Version = mp.Version
+			}
+			if !ok || p.Version > rule.Version {
+				rule, bundleVersion, ok = p, b.Version, true
+			}
+		}
+	}
+	return rule, bundleVersion, ok, nil
+}
+
 // handleDiscardPolicyDraft throws away a policy's unpublished changes.
 //
 // POST /api/v1/policies/{id}/discard-draft
 //
-// The policy is pointed back at the version the tenant-wide live bundle
-// carries for it, with that bundle's name, severity and order. Nothing is
+// The policy is pointed back at the newest version a live bundle carries
+// for it -- the tenant-wide one or a device group's -- with that bundle's
+// name, severity and order. Going back only to the tenant-wide version would
+// mark a version a device group already runs as discarded, and that group's
+// next publish would roll its devices back. Nothing is
 // published, no bundle or rollout is touched, and no device receives
 // anything: devices already run that version. The draft's versions stay on
 // record, marked discarded (0180). The on/off switch and the stage are left
@@ -196,7 +233,7 @@ func (s *Server) handleDiscardPolicyDraft(w http.ResponseWriter, r *http.Request
 		s.fail(w, r, err)
 		return
 	}
-	rule, bundleVersion, live, err := s.liveRule(r.Context(), p.TenantID, policyID)
+	rule, bundleVersion, live, err := s.newestLiveRule(r.Context(), p.TenantID, policyID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
