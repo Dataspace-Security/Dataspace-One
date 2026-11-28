@@ -380,6 +380,10 @@ func (s *Server) handlePatchScan(w http.ResponseWriter, r *http.Request) {
 type softwareSummaryResponse struct {
 	Apps []store.SoftwareApp `json:"apps"`
 	Scan store.SoftwareScan  `json:"scan"`
+	// Capped says the summary read its row limit (MaxRows installs), so the
+	// figures are over those installs, not the whole fleet.
+	Capped  bool `json:"capped,omitempty"`
+	MaxRows int  `json:"max_rows"`
 }
 
 // handleSoftwareSummary is the Software inventory page: every app across the
@@ -396,7 +400,7 @@ func (s *Server) handleSoftwareSummary(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "the search is too long")
 		return
 	}
-	apps, err := s.db.SoftwareSummary(r.Context(), tenantID, store.SoftwareSummaryFilter{Q: q})
+	apps, capped, err := s.db.SoftwareSummary(r.Context(), tenantID, store.SoftwareSummaryFilter{Q: q})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -406,7 +410,8 @@ func (s *Server) handleSoftwareSummary(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, softwareSummaryResponse{Apps: apps, Scan: scan})
+	writeJSON(w, r, http.StatusOK, softwareSummaryResponse{Apps: apps, Scan: scan, Capped: capped,
+		MaxRows: store.SoftwareSummaryMaxRows})
 }
 
 func (s *Server) handleListSoftwarePolicy(w http.ResponseWriter, r *http.Request) {

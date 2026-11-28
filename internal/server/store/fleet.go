@@ -371,6 +371,7 @@ type SoftwareInstall struct {
 	OS        string    `json:"os"`
 	Version   string    `json:"version"`
 	FirstSeen time.Time `json:"first_seen"`
+	LastSeen  time.Time `json:"last_seen"`
 }
 
 // SoftwareVersion is one installed version of an app and how many devices
@@ -408,25 +409,30 @@ type SoftwareSummaryFilter struct {
 // maxInstallsPerApp bounds the device list carried per app.
 const maxInstallsPerApp = 100
 
+// SoftwareSummaryMaxRows bounds the installs one summary reads; capped is
+// reported when it was reached, so the page can say its figures are partial.
+const SoftwareSummaryMaxRows = 50000
+
 // SoftwareSummary aggregates every live device's installed software per app
 // (name and publisher), with the policy entry that applies to each.
-func (db *DB) SoftwareSummary(ctx context.Context, tenantID uuid.UUID, f SoftwareSummaryFilter) ([]SoftwareApp, error) {
+func (db *DB) SoftwareSummary(ctx context.Context, tenantID uuid.UUID, f SoftwareSummaryFilter) (out []SoftwareApp, capped bool, err error) {
 	type key struct{ name, publisher string }
 	apps := map[key]*SoftwareApp{}
 	var order []key
 	policies, err := db.ListSoftwarePolicy(ctx, tenantID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	read := 0
 	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select s.name, s.publisher, s.version, s.device_id, d.hostname, d.os, s.first_seen
+			select s.name, s.publisher, s.version, s.device_id, d.hostname, d.os, s.first_seen, s.last_seen
 			from device_software s
 			join devices d on d.tenant_id = s.tenant_id and d.id = s.device_id
 			where d.retired_at is null and d.uninstalled_at is null
 			  and ($1 = '' or s.name ilike '%' || $1 || '%' or s.publisher ilike '%' || $1 || '%')
 			order by lower(s.name), lower(s.publisher), d.hostname
-			limit 50000`, f.Q)
+			limit $2`, f.Q, SoftwareSummaryMaxRows)
 		if err != nil {
 			return err
 		}
@@ -435,11 +441,12 @@ func (db *DB) SoftwareSummary(ctx context.Context, tenantID uuid.UUID, f Softwar
 			var (
 				name, publisher, version, hostname, os string
 				deviceID                               uuid.UUID
-				first                                  time.Time
+				first, last                            time.Time
 			)
-			if err := rows.Scan(&name, &publisher, &version, &deviceID, &hostname, &os, &first); err != nil {
+			if err := rows.Scan(&name, &publisher, &version, &deviceID, &hostname, &os, &first, &last); err != nil {
 				return err
 			}
+			read++
 			k := key{strings.ToLower(name), strings.ToLower(publisher)}
 			a := apps[k]
 			if a == nil {
@@ -453,7 +460,7 @@ func (db *DB) SoftwareSummary(ctx context.Context, tenantID uuid.UUID, f Softwar
 			}
 			if len(a.Installs) < maxInstallsPerApp {
 				a.Installs = append(a.Installs, SoftwareInstall{DeviceID: deviceID, Hostname: hostname, OS: os,
-					Version: version, FirstSeen: first})
+					Version: version, FirstSeen: first, LastSeen: last})
 			} else {
 				a.InstallsCapped = true
 			}
@@ -480,13 +487,14 @@ func (db *DB) SoftwareSummary(ctx context.Context, tenantID uuid.UUID, f Softwar
 		return rows.Err()
 	})
 	if err != nil {
-		return nil, fmt.Errorf("store: software summary: %w", err)
+		return nil, false, fmt.Errorf("store: software summary: %w", err)
 	}
+	capped = read >= SoftwareSummaryMaxRows
 	byKey := map[key]SoftwarePolicy{}
 	for _, p := range policies {
 		byKey[key{strings.ToLower(p.Name), strings.ToLower(p.Publisher)}] = p
 	}
-	out := make([]SoftwareApp, 0, len(order))
+	out = make([]SoftwareApp, 0, len(order))
 	for _, k := range order {
 		a := apps[k]
 		// A device with two versions of an app is counted once.
@@ -513,7 +521,7 @@ func (db *DB) SoftwareSummary(ctx context.Context, tenantID uuid.UUID, f Softwar
 		}
 		out = append(out, *a)
 	}
-	return out, nil
+	return out, capped, nil
 }
 
 // OSFamily is "windows", "macos", "linux" or "other" for a reported OS.
