@@ -50,11 +50,12 @@ func (s *Server) roleGrantViewOf(ctx context.Context, tenantID uuid.UUID, a stor
 	if err := json.Unmarshal(a.Params, &v.rp); err != nil {
 		return v, err
 	}
-	if v.rp.Route == "user.role" {
+	switch v.rp.Route {
+	case "user.role", "rbac.user_roles":
 		v.target, _ = uuid.Parse(v.rp.PathValues["id"])
 	}
 	// Held from a sign-in or SCIM push: filed in the elevated person's name.
-	v.approverAuth = v.target != uuid.Nil && v.target == a.RequestedBy
+	v.approverAuth = v.rp.Route == "user.role" && v.target != uuid.Nil && v.target == a.RequestedBy
 	if !v.approverAuth {
 		_, role, active, ok, err := s.db.UserAuthority(ctx, tenantID, a.RequestedBy)
 		if err != nil {

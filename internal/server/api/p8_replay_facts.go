@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/google/uuid"
 )
 
@@ -187,6 +188,25 @@ func (s *Server) replayFacts(ctx context.Context, tenantID uuid.UUID, route stri
 		for _, g := range groups {
 			add("IdP group "+g, "becomes "+roleTitleBare(b.GroupRoles[g]))
 		}
+	case "rbac.user_roles":
+		var b struct {
+			Roles []string `json:"roles"`
+		}
+		_ = json.Unmarshal(body, &b)
+		if id, err := uuid.Parse(pathValues["id"]); err == nil {
+			if m, err := s.db.GetMember(ctx, tenantID, id); err == nil {
+				add("Person", m.Email)
+				add("Role now", roleTitleBare(m.Role))
+			}
+		}
+		add("Custom roles after the change", strings.Join(b.Roles, ", "))
+	case "rbac.role_update":
+		var b struct {
+			Permissions []string `json:"permissions"`
+		}
+		_ = json.Unmarshal(body, &b)
+		add("Custom role", pathValues["name"])
+		add("Admin-level permissions it will hold", strings.Join(rbac.AdminLevelIn(b.Permissions), ", "))
 	case "scim.group_role":
 		var b struct {
 			Role string `json:"role"`
