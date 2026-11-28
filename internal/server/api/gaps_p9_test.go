@@ -57,6 +57,13 @@ func TestBreakGlassReviewAndChangeCounts(t *testing.T) {
 		t.Fatalf("review of a live grant = %d %s", rec.Code, rec.Body)
 	}
 
+	// A step-up confirmation stamped with the grant is not a change.
+	if _, err := f.env.DB.AppendAudit(t.Context(), store.AuditEntry{
+		TenantID: f.tenantA.ID, Action: "stepup.authorise", TargetType: "action", TargetID: "policy.update",
+		Detail: json.RawMessage(`{"elevation_grant":"` + id + `"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
 	// Two changes made under the grant, as auditOn stamps them.
 	for i := 0; i < 2; i++ {
 		if _, err := f.env.DB.AppendAudit(t.Context(), store.AuditEntry{
