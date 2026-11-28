@@ -30,19 +30,15 @@ export function repeatKey(e: EventRow): string {
   ].join("\u0000");
 }
 
-/**
- * Repeats are folded inside a clock hour: the incident model itself is
- * "the same burst within an hour", so a copy at 10:02 and one at 11:30
- * are two lines even when everything else matches.
- */
-function hourOf(e: EventRow): string {
-  const d = new Date(e.occurred_at);
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}-${d.getHours()}`;
-}
+/** Two repeats fold when each is within this of its neighbour: the same
+ *  rule the server folds by (store.RepeatWindow). Gap-based, so a burst
+ *  that crosses a clock hour (10:52 to 11:02) stays one line (RA1). */
+export const REPEAT_WINDOW_MS = 3_600_000;
 
 /**
- * Fold a loaded page of events into repeat groups, newest group first.
- * Pure: the caller passes the page and keeps its own ordering.
+ * Fold a loaded page of events into repeat groups, newest group first: the
+ * same key, each event within REPEAT_WINDOW_MS of the previous one.
+ * Pure: the caller passes the page (newest first, as the API returns it).
  */
 export function groupRepeats(
   events: readonly EventRow[],
@@ -52,23 +48,29 @@ export function groupRepeats(
     splitOutcome?: boolean;
   } = {},
 ): RepeatGroup[] {
-  const m = new Map<string, RepeatGroup>();
-  for (const e of events) {
+  const open = new Map<string, { group: RepeatGroup; oldest: number }>();
+  const groups: RepeatGroup[] = [];
+  const sorted = [...events].sort(
+    (a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime(),
+  );
+  for (const e of sorted) {
     const k =
       repeatKey(e) +
-      "\u0000" +
-      hourOf(e) +
       (opts.splitOutcome ? `\u0000${e.verdict}\u0000${e.enforced}` : "");
-    const g = m.get(k);
-    if (g) g.events.push(e);
-    else m.set(k, { rep: e, events: [e] });
+    const at = new Date(e.occurred_at).getTime();
+    const cur = open.get(k);
+    if (cur && cur.oldest - at <= REPEAT_WINDOW_MS) {
+      cur.group.events.push(e);
+      cur.oldest = at;
+    } else {
+      const group = { rep: e, events: [e] };
+      groups.push(group);
+      open.set(k, { group, oldest: at });
+    }
   }
-  // Each group's events arrive newest-first from the API; keep that, and
-  // order the groups by their newest member.
-  return [...m.values()].sort((a, b) =>
-    new Date(b.rep.occurred_at).getTime() -
-    new Date(a.rep.occurred_at).getTime(),
-  );
+  // Built newest-first, so the groups are already ordered by their newest
+  // member.
+  return groups;
 }
 
 /**

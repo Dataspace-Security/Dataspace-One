@@ -7675,6 +7675,12 @@ table[data-compact="true"] .col-opt {
     font-size: 14px;
     color: inherit;
   }
+  /* An opened row's detail keeps its own padding: the card line's
+     "padding: 0 !important" above is for the line cells, not for the
+     detail panel under them (RA3). */
+  .table-cards[data-cards="lines"] tr[data-card-row="detail"] td[colspan] {
+    padding: 12px 14px !important;
+  }
   .table-cards[data-cards="lines"] tr[data-card-row="detail"]::before,
   .table-cards[data-cards="lines"] tr[data-card-row="detail"]::after {
     content: none;
