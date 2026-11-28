@@ -424,6 +424,22 @@ describe("Agent updates", () => {
   });
 });
 
+describe("Security controls: Recent changes after a change here", () => {
+  it("reads the Audit log again right after a rotation (Govern live test)", async () => {
+    m.get.mockResolvedValue(settings({ configured: true }));
+    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+    m.rotate.mockResolvedValue(settings());
+    const list = vi.spyOn(auditP8Api, "list").mockResolvedValue({ entries: [], nextBefore: undefined, nextAfter: undefined });
+    page("owner");
+    await screen.findByRole("region", { name: "Recent changes" });
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByText("Rotate all agent secrets", { selector: "button" }));
+    fireEvent.click(screen.getByText("Rotate now"));
+    await waitFor(() => expect(m.rotate).toHaveBeenCalled());
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  });
+});
+
 describe("Security controls: Recent changes", () => {
   it("reads every action this page can change in one request, and words a capability change", async () => {
     m.get.mockResolvedValue(settings());

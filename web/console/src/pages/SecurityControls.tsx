@@ -122,6 +122,10 @@ export function SecurityControls({
   >();
   // Bumped when a capability is saved, so Remote connect re-reads it.
   const [capsVersion, setCapsVersion] = useState(0);
+  // Every change made here bumps this, so Recent changes reads the Audit
+  // log again at once rather than at its next minute (Govern live test:
+  // a rotation did not show until the card's own refresh).
+  const [changes, setChanges] = useState(0);
 
   // enforcement.kill_switch: owners and admins among the built-in roles.
   const canChange = session.role === "owner" || session.role === "admin";
@@ -138,8 +142,10 @@ export function SecurityControls({
   const s = sec.data;
   if (!s) return null;
 
-  const say = (tone: "success" | "error" | "warning" | "info", text: string) =>
+  const say = (tone: "success" | "error" | "warning" | "info", text: string) => {
     setMessage({ tone, text });
+    if (tone !== "error") setChanges((n) => n + 1);
+  };
 
   // The banner's count: pending requests for what this page proposes. The
   // workspace's approval_mode here covers one thing only: rotating every
@@ -353,7 +359,7 @@ export function SecurityControls({
           ) : null}
         </div>
 
-        <RecentChanges onUnauthenticated={onUnauthenticated} />
+        <RecentChanges onUnauthenticated={onUnauthenticated} version={changes + capsVersion} />
       </div>
     </>
   );
@@ -1133,7 +1139,14 @@ export const RECENT_ACTIONS = [
   "agent.security_policy",
 ] as const;
 
-function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void }) {
+function RecentChanges({
+  onUnauthenticated,
+  version = 0,
+}: {
+  onUnauthenticated: () => void;
+  /** Changes when something on the page changed: read again now. */
+  version?: number;
+}) {
   // One request for every action (the server takes several), not one per
   // action: the card refreshes every minute and shares the per-person rate
   // limit with the rest of the console.
@@ -1142,7 +1155,7 @@ function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void })
       auditP8Api
         .list({ actions: [...RECENT_ACTIONS] }, { limit: 6 })
         .then((r) => r.entries),
-    [],
+    [version],
     { refreshMs: 60_000, onUnauthenticated },
   );
 
