@@ -227,8 +227,10 @@ describe("Device 360", () => {
     const labels = within(card)
       .getAllByRole("button")
       .map((b) => b.textContent);
+    // device.html's order, with Change device group… (D3-5) second.
     expect(labels).toEqual([
       "Query device info now",
+      "Change device group…",
       "Revoke certificates…",
       "Retire device…",
     ]);
