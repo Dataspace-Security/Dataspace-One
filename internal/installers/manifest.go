@@ -53,6 +53,10 @@ const (
 	SchemeDeveloperID  = "developer-id"           // productsign, not notarized
 	SchemeNotarized    = "developer-id+notarized" // productsign + notarytool + stapler
 	SchemeGPG          = "gpg"                    // rpm --addsign, debsigs, a signed repository
+	// SchemeAptRepo is a .deb authenticated by the signed apt repository: the
+	// verified InRelease carries the hash of Packages, which carries the hash
+	// of the .deb. apt checks exactly that chain, not a per-file signature.
+	SchemeAptRepo = "apt-repository"
 )
 
 var schemes = map[string]bool{
@@ -60,6 +64,15 @@ var schemes = map[string]bool{
 	SchemeDeveloperID:  true,
 	SchemeNotarized:    true,
 	SchemeGPG:          true,
+	// Not accepted in SIGNATURES: Build derives it, never a signing step.
+}
+
+var manifestSchemes = map[string]bool{
+	SchemeAuthenticode: true,
+	SchemeDeveloperID:  true,
+	SchemeNotarized:    true,
+	SchemeGPG:          true,
+	SchemeAptRepo:      true,
 }
 
 // Installer is one packaged installer.
@@ -293,7 +306,97 @@ func Build(dir, version string) (*Manifest, error) {
 	if m.Repositories, err = buildRepos(dir, sigs); err != nil {
 		return nil, err
 	}
+	if err := markRepoSignedDebs(dir, m); err != nil {
+		return nil, err
+	}
 	return m, nil
+}
+
+// markRepoSignedDebs marks each unsigned .deb as authenticated by the apt
+// repository when, and only when, the repository's InRelease was verified,
+// InRelease lists the SHA-256 of the Packages file beside it, and Packages
+// lists this .deb with its SHA-256.
+func markRepoSignedDebs(dir string, m *Manifest) error {
+	var apt *Repository
+	for i := range m.Repositories {
+		if m.Repositories[i].Kind == "apt" && m.Repositories[i].Signature.Signed {
+			apt = &m.Repositories[i]
+		}
+	}
+	if apt == nil {
+		return nil
+	}
+	inRelease, err := os.ReadFile(filepath.Join(dir, "InRelease"))
+	if err != nil {
+		return err
+	}
+	_, pkgSum, err := HashFile(filepath.Join(dir, "Packages"))
+	if err != nil {
+		return err
+	}
+	if !releaseListsSHA256(string(inRelease), "Packages", pkgSum) {
+		return fmt.Errorf("the signed InRelease does not list the SHA-256 of Packages; rebuild the apt metadata")
+	}
+	debs, err := packagesSHA256(filepath.Join(dir, "Packages"))
+	if err != nil {
+		return err
+	}
+	for i, inst := range m.Installers {
+		if inst.Kind != "deb" || inst.Signature.Signed {
+			continue
+		}
+		if debs[inst.File] == inst.SHA256 {
+			m.Installers[i].Signature = Signature{
+				Signed:     true,
+				Scheme:     SchemeAptRepo,
+				VerifiedBy: apt.Signature.VerifiedBy + "; Packages SHA256",
+			}
+		}
+	}
+	return nil
+}
+
+// releaseListsSHA256 reports whether a Release/InRelease body's SHA256
+// section lists name with sum.
+func releaseListsSHA256(body, name, sum string) bool {
+	in := false
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if !strings.HasPrefix(line, " ") {
+			in = line == "SHA256:"
+			continue
+		}
+		f := strings.Fields(line)
+		if in && len(f) == 3 && f[2] == name && strings.EqualFold(f[0], sum) {
+			return true
+		}
+	}
+	return false
+}
+
+// packagesSHA256 maps each Filename in an apt Packages file (without a
+// leading "./") to its SHA256 field.
+func packagesSHA256(path string) (map[string]string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, stanza := range strings.Split(strings.ReplaceAll(string(raw), "\r", ""), "\n\n") {
+		var file, sum string
+		for _, line := range strings.Split(stanza, "\n") {
+			switch {
+			case strings.HasPrefix(line, "Filename:"):
+				file = strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(line, "Filename:")), "./")
+			case strings.HasPrefix(line, "SHA256:"):
+				sum = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(line, "SHA256:")))
+			}
+		}
+		if file != "" && sum != "" && !strings.Contains(file, "/") {
+			out[file] = sum
+		}
+	}
+	return out, nil
 }
 
 // buildRepos describes the apt and yum metadata in dir, when there is any.
@@ -460,6 +563,29 @@ func Load(dir string) (*Manifest, error) {
 			}
 		}
 	}
+	// A .deb described as authenticated by the apt repository needs a signed
+	// apt repository whose Packages lists it with the same hash.
+	var debs map[string]string
+	for _, inst := range m.Installers {
+		if inst.Signature.Scheme != SchemeAptRepo {
+			continue
+		}
+		signedApt := false
+		for _, r := range m.Repositories {
+			signedApt = signedApt || (r.Kind == "apt" && r.Signature.Signed)
+		}
+		if !signedApt {
+			return nil, fmt.Errorf("%s: %s is described as signed by the apt repository, which is not signed", ManifestName, inst.File)
+		}
+		if debs == nil {
+			if debs, err = packagesSHA256(filepath.Join(dir, "Packages")); err != nil {
+				return nil, fmt.Errorf("%s: %w", ManifestName, err)
+			}
+		}
+		if debs[inst.File] != inst.SHA256 {
+			return nil, fmt.Errorf("%s: the apt repository's Packages does not list %s with its SHA-256", ManifestName, inst.File)
+		}
+	}
 	if m.Installers == nil {
 		m.Installers = []Installer{}
 	}
@@ -477,7 +603,7 @@ func checkSignature(what string, s Signature, kind string) error {
 		}
 		return nil
 	}
-	if !schemes[s.Scheme] || strings.TrimSpace(s.VerifiedBy) == "" {
+	if !manifestSchemes[s.Scheme] || strings.TrimSpace(s.VerifiedBy) == "" {
 		return fmt.Errorf("%s: %s is marked signed without a known scheme and the check that verified it", ManifestName, what)
 	}
 	if s.Notarized != (s.Scheme == SchemeNotarized) {
@@ -486,7 +612,7 @@ func checkSignature(what string, s Signature, kind string) error {
 	allowed := map[string][]string{
 		"msi": {SchemeAuthenticode},
 		"pkg": {SchemeDeveloperID, SchemeNotarized},
-		"deb": {SchemeGPG},
+		"deb": {SchemeGPG, SchemeAptRepo},
 		"rpm": {SchemeGPG},
 		"":    {SchemeGPG},
 	}[kind]

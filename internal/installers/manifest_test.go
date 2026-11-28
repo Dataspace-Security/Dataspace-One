@@ -232,13 +232,16 @@ func TestBuildRefusesBadSignatures(t *testing.T) {
 }
 
 func TestBuildRepositories(t *testing.T) {
+	packages := "Package: dssone-agent\nFilename: ./dssone-agent_0.1.7-1_amd64.deb\nSHA256: " + sum([]byte("deb")) + "\n\nPackage: other\nFilename: ./pool/x.deb\nSHA256: " + sum([]byte("x")) + "\n"
+	inRelease := "-----BEGIN PGP SIGNED MESSAGE-----\nOrigin: DSS ONE\nSHA256:\n " + sum([]byte(packages)) + " 120 Packages\n-----BEGIN PGP SIGNATURE-----\n"
 	dir := dist(t, map[string]string{
 		"dssone-agent_0.1.7-1_amd64.deb":  "deb",
+		"dssone-agent_0.1.7-1_arm64.deb":  "deb-not-listed",
 		"dssone-agent-0.1.7-1.x86_64.rpm": "rpm",
-		"Packages":                        "p",
+		"Packages":                        packages,
 		"Packages.gz":                     "pz",
 		"Release":                         "r",
-		"InRelease":                       "ir",
+		"InRelease":                       inRelease,
 		"Release.gpg":                     "rg",
 		"dssone-archive-keyring.gpg":      "key",
 		"RPM-GPG-KEY-dssone":              "rkey",
@@ -261,12 +264,17 @@ func TestBuildRepositories(t *testing.T) {
 	if yum.Kind != "yum" || yum.Signature.Signed || yum.Key != "" || strings.Join(yum.Files, ",") != "repodata/abc-primary.xml.gz,repodata/repomd.xml" {
 		t.Errorf("yum %+v", yum)
 	}
+	for _, inst := range m.Installers {
+		if inst.Signature.Signed {
+			t.Errorf("%s signed under unsigned metadata", inst.File)
+		}
+	}
 
 	// Signed: InRelease and repomd.xml.asc verified.
 	if err := os.WriteFile(filepath.Join(dir, "repodata", "repomd.xml.asc"), []byte("asc"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	writeSigs(t, dir, sum([]byte("ir"))+"  InRelease  gpg  gpgv --keyring dssone-archive-keyring.gpg InRelease\n"+
+	writeSigs(t, dir, sum([]byte(inRelease))+"  InRelease  gpg  gpgv --keyring dssone-archive-keyring.gpg InRelease\n"+
 		sum([]byte("asc"))+"  repodata/repomd.xml.asc  gpg  gpg --verify repomd.xml.asc\n")
 	m, err = Build(dir, "0.1.7")
 	if err != nil {
@@ -279,6 +287,18 @@ func TestBuildRepositories(t *testing.T) {
 	if !yum.Signature.Signed || yum.Key != "RPM-GPG-KEY-dssone" {
 		t.Errorf("yum %+v", yum)
 	}
+	got := map[string]Signature{}
+	for _, inst := range m.Installers {
+		got[inst.File] = inst.Signature
+	}
+	// The listed .deb is authenticated through the chain; the unlisted one
+	// is not, and the rpm (no SIGNATURES line) is not either.
+	if s := got["dssone-agent_0.1.7-1_amd64.deb"]; !s.Signed || s.Scheme != SchemeAptRepo {
+		t.Errorf("listed deb %+v", s)
+	}
+	if got["dssone-agent_0.1.7-1_arm64.deb"].Signed || got["dssone-agent-0.1.7-1.x86_64.rpm"].Signed {
+		t.Error("an unlisted deb or an unsigned rpm reads signed")
+	}
 	files := m.Files()
 	for _, f := range []string{"InRelease", "repodata/repomd.xml.asc", "RPM-GPG-KEY-dssone", "dssone-agent_0.1.7-1_amd64.deb"} {
 		if !files[f] {
@@ -287,6 +307,47 @@ func TestBuildRepositories(t *testing.T) {
 	}
 	if files["repodata/.hidden"] {
 		t.Error("Files() lists a hidden file")
+	}
+
+	// Load accepts the chain once SHA256SUMS covers the files.
+	writeSums(t, dir, []string{"dssone-agent_0.1.7-1_amd64.deb", "dssone-agent_0.1.7-1_arm64.deb", "dssone-agent-0.1.7-1.x86_64.rpm"})
+	if err := Write(dir, m); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	// An InRelease that does not list this Packages breaks the chain: refused.
+	if err := os.WriteFile(filepath.Join(dir, "Packages"), []byte(packages+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Build(dir, "0.1.7"); err == nil {
+		t.Fatal("Build accepted a Packages file the signed InRelease does not list")
+	}
+}
+
+// A .deb cannot be described as repository-signed without the repository.
+func TestLoadRefusesAptRepoClaimWithoutSignedRepo(t *testing.T) {
+	dir := dist(t, map[string]string{"dssone-agent_0.1.7-1_amd64.deb": "deb"})
+	m := Manifest{Schema: 1, Version: "0.1.7", Installers: []Installer{{
+		File: "dssone-agent_0.1.7-1_amd64.deb", Kind: "deb", OS: "linux", Arch: "amd64", Version: "0.1.7",
+		Size: 3, SHA256: sum([]byte("deb")),
+		Signature: Signature{Signed: true, Scheme: SchemeAptRepo, VerifiedBy: "gpgv"},
+	}}}
+	b, _ := json.Marshal(m)
+	_ = os.WriteFile(filepath.Join(dir, ManifestName), b, 0o644)
+	if _, err := Load(dir); err == nil {
+		t.Fatal("Load accepted a repository-signed .deb with no signed repository")
+	}
+}
+
+// SIGNATURES cannot claim the derived apt-repository scheme itself.
+func TestSignaturesCannotClaimAptRepo(t *testing.T) {
+	dir := dist(t, map[string]string{"dssone-agent_0.1.7-1_amd64.deb": "deb"})
+	writeSigs(t, dir, sum([]byte("deb"))+"  dssone-agent_0.1.7-1_amd64.deb  apt-repository  trust me\n")
+	if _, err := Build(dir, "0.1.7"); err == nil {
+		t.Fatal("Build accepted apt-repository from SIGNATURES")
 	}
 }
 
