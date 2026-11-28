@@ -10,6 +10,7 @@ import {
 } from "../lib/identity";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { heldPartMessage } from "../lib/api-p8";
 import { ConfirmButton, Loading, Notice, Segmented, Switch } from "./ui";
 import { CopyButton } from "./TwoStep";
 import { Button } from "@/components/ui/button";
@@ -145,7 +146,10 @@ function SamlForm({
         default_role: role,
       });
       setRecoveryCode(saved.recovery_code);
-      setNote({ text: "Saved.", tone: "success" });
+      // M1: Owner or Admin mappings wait for a second person; the rest of
+      // the save applied.
+      const held = heldPartMessage(saved);
+      setNote(held ? { text: held, tone: "warning" } : { text: "Saved.", tone: "success" });
       onSaved();
     } catch (err) {
       setNote({

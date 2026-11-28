@@ -23,6 +23,7 @@ import {
   Segmented,
 } from "../components/ui";
 import { PlanNotice } from "../components/PlanNotice";
+import { heldAccountMessage, heldPartMessage } from "../lib/api-p8";
 import { TwoStepCard } from "../components/TwoStep";
 import { SamlCard } from "../components/SamlCard";
 import { SupportAccessCard } from "../components/SupportAccess";
@@ -513,10 +514,17 @@ function SSOCard({
           .filter(Boolean),
         provision_users: provision,
         default_role: role,
-      })) as { configured: true; recovery_code?: string };
+      })) as { configured: true; recovery_code?: string; pending_approval?: unknown };
       setClientSecret("");
       setRecoveryCode(saved.recovery_code);
-      setNote({ text: "Saved. Sign-in now uses this identity provider." });
+      // M1: an Owner or Admin default role waits for a second person; the
+      // rest of the save applied.
+      const held = heldPartMessage(saved);
+      setNote(
+        held
+          ? { text: held, tone: "warning" }
+          : { text: "Saved. Sign-in now uses this identity provider." },
+      );
       onSaved();
     } catch (err) {
       setNote({
@@ -747,6 +755,12 @@ function ServiceAccountsCard({
         role: String(form.get("role") ?? "analyst"),
       });
       element.reset();
+      // M1: an Owner or Admin service account waits for a second person.
+      const held = heldAccountMessage(sa);
+      if (held) {
+        setError(held);
+        return;
+      }
       accounts.reload();
       setExpanded(sa.id);
     } catch (err) {

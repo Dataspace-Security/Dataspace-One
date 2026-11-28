@@ -1463,6 +1463,19 @@ export interface Member extends User {
   last_seen_at?: string;
   /** "sso" when the tenant has an identity provider, "email_code" otherwise. */
   auth?: "sso" | "email_code";
+  /** An Owner or Admin grant waiting for a second person (M1): asked for on
+   *  this page, or filed when SSO, SAML or SCIM would have made them one. */
+  pending_role?: PendingRole;
+}
+
+/** A role grant waiting in Change approvals (internal/server/api/admin_grants.go). */
+export interface PendingRole {
+  approval_id: string;
+  /** "owner" or "admin"; absent on a request stored before it was recorded. */
+  role?: string;
+  /** "oidc", "saml" or "scim"; absent when asked for on the Members page. */
+  via?: string;
+  expires_at: string;
 }
 
 /** An open invitation -- see internal/server/api/invitations.go. */

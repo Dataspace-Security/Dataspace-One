@@ -27,6 +27,7 @@ import {
   endedAt,
   isDecidable,
   mayApproveAction,
+  autoElevationLine,
   paramsLine,
   statusTone,
 } from "../lib/changeApprovals";
@@ -493,7 +494,9 @@ function PendingCard({
           <div className="text-sm leading-[1.45] break-words">
             {/* The address as the server stores it, never re-cased. */}
             <strong className="font-semibold">{mine ? "You" : who}</strong>{" "}
-            {paramsLine(a) ? (
+            {autoElevationLine(a, mine) ? (
+              <>{autoElevationLine(a, mine)}</>
+            ) : paramsLine(a) ? (
               <>{mine ? "want" : "wants"} to {paramsLine(a).toLowerCase()}</>
             ) : (
               <>{mine ? "asked for" : "asks for"}: {ACTION_LABEL[a.action] ?? a.action.toLowerCase()}</>
