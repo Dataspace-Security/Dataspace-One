@@ -597,3 +597,25 @@ func TestARescanThatNoLongerFindsTheFileClosesItsTask(t *testing.T) {
 		t.Errorf("after rescan: %+v", after)
 	}
 }
+
+func TestPlaybookDeviceGroupAndSLAConditions(t *testing.T) {
+	finance, sales := uuid.New(), uuid.New()
+	pb := store.Playbook{Enabled: true, Triggers: []string{"opened", "escalated"}, DeviceGroupIDs: []uuid.UUID{finance}}
+	inc := store.Incident{Severity: "high", RiskScore: 70}
+	if !MatchesOnDevice(pb, inc, "opened", &finance) {
+		t.Error("an incident on a Finance device did not match")
+	}
+	if MatchesOnDevice(pb, inc, "opened", &sales) || MatchesOnDevice(pb, inc, "opened", nil) || Matches(pb, inc, "opened") {
+		t.Error("a device-group playbook matched outside its groups")
+	}
+
+	sla := store.Playbook{Enabled: true, Triggers: []string{"escalated"}, SLABreached: true}
+	if MatchesOnDevice(sla, inc, "escalated", nil) {
+		t.Error("an escalation for risk alone matched an SLA playbook")
+	}
+	now := time.Now()
+	inc.EscalatedAt = &now
+	if !MatchesOnDevice(sla, inc, "escalated", nil) {
+		t.Error("an incident past its SLA did not match")
+	}
+}

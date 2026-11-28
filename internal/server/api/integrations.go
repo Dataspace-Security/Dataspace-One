@@ -52,6 +52,10 @@ type playbookRequest struct {
 	PolicyIDs   []uuid.UUID     `json:"policy_ids,omitempty"`
 	Channels    []string        `json:"channels,omitempty"`
 	Steps       json.RawMessage `json:"steps"`
+	// GC8 conditions (gaps_p9_integrations.go). Left out on an update means
+	// "as stored", so a client that predates them does not clear them.
+	DeviceGroupIDs *[]uuid.UUID `json:"device_group_ids,omitempty"`
+	SLABreached    *bool        `json:"sla_breached,omitempty"`
 }
 
 var channelNameRe = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
@@ -176,6 +180,14 @@ func (s *Server) savePlaybook(w http.ResponseWriter, r *http.Request, id uuid.UU
 		return
 	}
 	pb.ID = id
+	if err := s.playbookConditions(r, p.TenantID, id, req, &pb); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "not found")
+			return
+		}
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
 	saved, err := s.db.SavePlaybook(r.Context(), pb, &p.UserID)
 	switch {
 	case errors.Is(err, store.ErrPlaybookNameTaken):
@@ -196,6 +208,7 @@ func (s *Server) savePlaybook(w http.ResponseWriter, r *http.Request, id uuid.UU
 		"name": saved.Name, "enabled": saved.Enabled, "triggers": saved.Triggers,
 		"min_severity": saved.MinSeverity, "min_risk": saved.MinRisk,
 		"policy_ids": saved.PolicyIDs, "channels": saved.Channels, "steps": json.RawMessage(saved.Steps),
+		"device_group_ids": saved.DeviceGroupIDs, "sla_breached": saved.SLABreached,
 	})
 	writeJSON(w, r, http.StatusOK, saved)
 }

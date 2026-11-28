@@ -253,8 +253,12 @@ func (f *Forwarder) drainEvents(ctx context.Context, d store.SIEMDestination, de
 		}
 
 		last := events[len(events)-1]
+		received := make([]time.Time, len(wanted))
+		for i := range wanted {
+			received[i] = wanted[i].ReceivedAt
+		}
 		if err := f.db.AdvanceSIEMCursor(ctx, d.TenantID, d.ID,
-			last.ReceivedAt, last.ID, len(wanted)); err != nil {
+			last.ReceivedAt, last.ID, len(wanted), store.SIEMBatchTiming(time.Now(), received)); err != nil {
 			// The send succeeded and the cursor did not move, so the next pass
 			// re-sends this batch. At-least-once, in the direction that keeps
 			// events rather than loses them.

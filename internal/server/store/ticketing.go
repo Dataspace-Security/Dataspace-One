@@ -42,6 +42,12 @@ type TicketingDestination struct {
 	// LastSyncAt and LastSyncError are the status poll's health.
 	LastSyncAt    *time.Time `json:"last_sync_at,omitempty"`
 	LastSyncError string     `json:"last_sync_error,omitempty"`
+	// CloseOnResolve closes the ticket there when its incident is resolved
+	// here; IncludeRealName puts the person's real name on tickets even
+	// while the workspace shows pseudonyms (0221, GC8). Set through
+	// SetTicketingOptions, never by the upsert, so an edit keeps them.
+	CloseOnResolve  bool `json:"close_on_resolve"`
+	IncludeRealName bool `json:"include_real_name"`
 
 	// SecretSealed never leaves the server and is omitted from JSON, the same
 	// reasoning as SIEMDestination's own field.
@@ -58,14 +64,16 @@ type TicketingDestination struct {
 const ticketingColumns = `id, tenant_id, name, url, secret_sealed, enabled,
 	last_ok_at, coalesce(last_error, ''), last_error_at, tickets_created, created_at,
 	auto_file_ticket, kind, config, auto_create, min_severity, min_risk,
-	on_external_resolve, resolve_as, last_sync_at, coalesce(last_sync_error, '')`
+	on_external_resolve, resolve_as, last_sync_at, coalesce(last_sync_error, ''),
+	close_on_resolve, include_real_name`
 
 func scanTicketingDestination(row pgx.Row) (TicketingDestination, error) {
 	var d TicketingDestination
 	err := row.Scan(&d.ID, &d.TenantID, &d.Name, &d.URL, &d.SecretSealed, &d.Enabled,
 		&d.LastOKAt, &d.LastError, &d.LastErrorAt, &d.TicketsCreated, &d.CreatedAt,
 		&d.AutoFileTicket, &d.Kind, &d.Config, &d.AutoCreate, &d.MinSeverity, &d.MinRisk,
-		&d.OnExternalResolve, &d.ResolveAs, &d.LastSyncAt, &d.LastSyncError)
+		&d.OnExternalResolve, &d.ResolveAs, &d.LastSyncAt, &d.LastSyncError,
+		&d.CloseOnResolve, &d.IncludeRealName)
 	return d, err
 }
 
@@ -226,6 +234,93 @@ func (db *DB) RecordTicketingSync(ctx context.Context, tenantID, destID uuid.UUI
 			update ticketing_destinations
 			set last_sync_at = now(), last_sync_error = nullif($2, '')
 			where id = $1`, destID, clip(reason, 500))
+		return err
+	})
+}
+
+// SetTicketingOptions sets a destination's close-on-resolve and real-name
+// switches (nil leaves one as it is) and returns the destination before and
+// after. pgx.ErrNoRows when no destination has that name.
+func (db *DB) SetTicketingOptions(ctx context.Context, tenantID uuid.UUID, name string, closeOnResolve, includeRealName *bool) (before, after TicketingDestination, err error) {
+	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		before, err = scanTicketingDestination(tx.QueryRow(ctx,
+			`select `+ticketingColumns+` from ticketing_destinations where name = $1 for update`, name))
+		if err != nil {
+			return err
+		}
+		after, err = scanTicketingDestination(tx.QueryRow(ctx, `
+			update ticketing_destinations
+			set close_on_resolve  = coalesce($2, close_on_resolve),
+			    include_real_name = coalesce($3, include_real_name)
+			where name = $1
+			returning `+ticketingColumns, name, closeOnResolve, includeRealName))
+		return err
+	})
+	return before, after, err
+}
+
+// IncidentTicketToClose is a ticket filed for an incident that has since
+// been resolved here, on a destination that closes tickets on resolve.
+type IncidentTicketToClose struct {
+	IncidentTicket
+	Resolution string
+}
+
+// IncidentTicketsToClose lists, for one destination, the open tickets whose
+// incident is resolved here and that DSS ONE has not closed there yet.
+func (db *DB) IncidentTicketsToClose(ctx context.Context, tenantID, destID uuid.UUID, limit int) ([]IncidentTicketToClose, error) {
+	var out []IncidentTicketToClose
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select t.id, t.tenant_id, t.incident_id, t.destination_id, t.destination_name, t.kind,
+			       coalesce(t.external_key, ''), coalesce(t.external_id, ''), coalesce(t.external_url, ''),
+			       t.state, coalesce(t.external_status, ''), coalesce(t.last_error, ''), t.source, t.created_at,
+			       t.last_synced_at, t.applied_at, coalesce(i.resolution, '')
+			from incident_tickets t
+			join incidents i on i.id = t.incident_id
+			where t.destination_id = $1 and t.state = 'open' and t.closed_there_at is null
+			  and t.external_id is not null and i.status = 'resolved'
+			order by i.resolved_at nulls last
+			limit $2`, destID, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var c IncidentTicketToClose
+			r := &c.IncidentTicket
+			if err := rows.Scan(&r.ID, &r.TenantID, &r.IncidentID, &r.DestinationID, &r.DestinationName, &r.Kind,
+				&r.ExternalKey, &r.ExternalID, &r.ExternalURL, &r.State, &r.ExternalStatus, &r.LastError,
+				&r.Source, &r.CreatedAt, &r.LastSyncedAt, &r.AppliedAt, &c.Resolution); err != nil {
+				return err
+			}
+			out = append(out, c)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: tickets to close: %w", err)
+	}
+	return out, nil
+}
+
+// MarkIncidentTicketClosedThere records that DSS ONE closed a ticket on the
+// far side. The ticket also counts as resolved and applied, so the status
+// poll does not carry the close back as a "resolved there" note. errText,
+// when set, is a failed attempt: kept on the row, and the ticket stays open
+// to be tried again.
+func (db *DB) MarkIncidentTicketClosedThere(ctx context.Context, tenantID, ticketID uuid.UUID, status, errText string) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if errText != "" {
+			_, err := tx.Exec(ctx, `update incident_tickets set last_error = $2 where id = $1`, ticketID, clip(errText, 500))
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			update incident_tickets
+			set closed_there_at = now(), state = 'resolved', applied_at = coalesce(applied_at, now()),
+			    external_status = coalesce(nullif($2, ''), external_status), last_error = null
+			where id = $1`, ticketID, status)
 		return err
 	})
 }

@@ -174,42 +174,19 @@ func (s *Server) handleTestSIEMDestination(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	dest := siem.Destination{
-		Name: stored.Name, Kind: stored.Kind, URL: stored.URL,
-		// MinRisk is deliberately not applied: a test that silently delivered
-		// nothing because the threshold filtered it would read as a pass.
-		Reach:  s.siemReach,
-		Config: stored.Config,
-	}
-	if len(stored.SecretSealed) > 0 && s.sealer != nil {
-		secret, err := s.sealer.Open(r.Context(), stored.SecretSealed)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		dest.Secret = secret
-	}
-
-	sink, err := siem.NewSink(dest)
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+	sendErr, badConfig, internal := s.sendSIEMTest(r, p, stored)
+	if internal != nil {
+		s.fail(w, r, internal)
 		return
 	}
-	defer sink.Close()
-
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
-
-	sendErr := sink.Send(ctx, s.siemHost, []store.Event{testEvent()})
-
-	s.auditOn(r, p, "siem.test", "siem_destination", stored.Name, map[string]any{
-		"ok": sendErr == nil,
-	})
+	if badConfig != nil {
+		writeError(w, r, http.StatusBadRequest, badConfig.Error())
+		return
+	}
 
 	if sendErr != nil {
 		// Reported to the admin rather than swallowed: the whole point of the
 		// button is to see the failure now.
-		_ = s.db.RecordSIEMFailure(r.Context(), p.TenantID, stored.ID, sendErr.Error())
 		writeJSON(w, r, http.StatusOK, map[string]any{"ok": false, "error": sendErr.Error()})
 		return
 	}
@@ -332,4 +309,46 @@ func (s *Server) siemAddrOK(host string) error {
 		return nil
 	}
 	return s.siemReach.Blocked(ip)
+}
+
+// sendSIEMTest sends one test event to a stored destination, audits it and
+// records a failure on the destination, as the per-destination test always
+// has. badConfig is set when no sink could be built from the destination
+// (nothing was sent, and nothing is audited); internal when its credential
+// could not be opened. Shared with test-all.
+func (s *Server) sendSIEMTest(r *http.Request, p tenancy.Principal, stored store.SIEMDestination) (sendErr, badConfig, internal error) {
+	dest := siem.Destination{
+		Name: stored.Name, Kind: stored.Kind, URL: stored.URL,
+		// MinRisk is deliberately not applied: a test that silently delivered
+		// nothing because the threshold filtered it would read as a pass.
+		Reach:  s.siemReach,
+		Config: stored.Config,
+	}
+	if len(stored.SecretSealed) > 0 && s.sealer != nil {
+		secret, err := s.sealer.Open(r.Context(), stored.SecretSealed)
+		if err != nil {
+			return nil, nil, err
+		}
+		dest.Secret = secret
+	}
+
+	sink, err := siem.NewSink(dest)
+	if err != nil {
+		return nil, err, nil
+	}
+	defer sink.Close()
+
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+
+	sendErr = sink.Send(ctx, s.siemHost, []store.Event{testEvent()})
+
+	s.auditOn(r, p, "siem.test", "siem_destination", stored.Name, map[string]any{
+		"ok": sendErr == nil,
+	})
+
+	if sendErr != nil {
+		_ = s.db.RecordSIEMFailure(r.Context(), p.TenantID, stored.ID, sendErr.Error())
+	}
+	return sendErr, nil, nil
 }

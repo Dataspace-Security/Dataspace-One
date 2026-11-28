@@ -143,6 +143,12 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 				writeError(w, r, http.StatusUnauthorized, "invalid credentials")
 				return
 			}
+			// Count this key's call by how it was answered, whatever
+			// answers it from here on: IP refusal, rate limit, scope, or
+			// the handler (gaps_p9_apiusage.go, GC9).
+			uw := &usageWriter{ResponseWriter: w, status: http.StatusOK}
+			w = uw
+			defer s.recordAPIKeyCall(r, sa.TenantID, sa.TokenID, uw)
 			if !s.bearerIPAllowed(r.Context(), sa.TenantID, clientIP(r)) {
 				s.refuseIP(w, r, sa.TenantID)
 				return
