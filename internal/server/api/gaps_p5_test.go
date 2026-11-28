@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/policy"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
@@ -211,6 +212,32 @@ func TestDiscardingADraftNeverTouchesTheLiveBundle(t *testing.T) {
 	}
 }
 
+// Low 2: a version a device group's bundle already runs is published, not a
+// draft. Discarding goes back to it, not to the older tenant-wide version,
+// so the group's next publish does not roll its devices back.
+func TestDiscardingADraftKeepsAVersionAGroupRuns(t *testing.T) {
+	f := newFixture(t)
+	id, _ := f.policy(t, "Block USB", true)
+	// Tenant-wide bundle: v1. The group's bundle: v2. The draft: v3.
+	f.publish(t, map[string]any{})
+	group := createGroup(t, f, "token-a", "branch-laptops")
+	f.updatePolicy(t, id, "Block USB v2", "block")
+	f.publish(t, map[string]any{"device_group_id": group["ID"].(string), "note": "branch first"})
+	f.updatePolicy(t, id, "Block USB v3", "block")
+
+	rec := f.postJSON(t, "/api/v1/policies/"+id+"/discard-draft", "token-a", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("discard = %d %s", rec.Code, rec.Body)
+	}
+	if res := decode(t, rec.Body); res["from"] != float64(3) || res["to"] != float64(2) {
+		t.Errorf("discard = %v, want from 3 to 2 (the group's version)", res)
+	}
+	detail := f.do(t, http.MethodGet, "/api/v1/policies/"+id, "token-a")
+	if got := decode(t, detail.Body); got["Name"] != "Block USB v2" || got["CurrentVersion"] != float64(2) {
+		t.Errorf("after discard the policy is %v v%v, want Block USB v2 v2", got["Name"], got["CurrentVersion"])
+	}
+}
+
 func TestDiscardingANeverPublishedPolicyPointsAtDelete(t *testing.T) {
 	f := newFixture(t)
 	id, _ := f.policy(t, "Never shipped", true)
@@ -336,6 +363,38 @@ func TestADirectoryGroupScopesAPolicyAndExpandsAtPublish(t *testing.T) {
 	groups := decode(t, rec.Body)["groups"].([]any)
 	if len(groups) != 1 || groups[0].(map[string]any)["members"] != float64(1) {
 		t.Errorf("directory groups = %v", groups)
+	}
+	// H4: no device has reported anita as its user yet, so the editor is
+	// told the rule cannot be enforced for her...
+	if groups[0].(map[string]any)["unmatched"] != float64(1) {
+		t.Errorf("unmatched before any device = %v, want 1", groups[0])
+	}
+	// ...a device reporting someone else changes nothing...
+	dev, err := f.env.DB.EnrollDevice(ctx, store.Device{TenantID: f.tenantA.ID, MachineID: "DIR-1", Hostname: "fin-1", OS: "windows"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		user      string
+		unmatched float64
+	}{
+		{`ALPHA\ravi`, 1},
+		{"anita@other.example", 1},
+		// ...and one reporting her Windows sign-in, DOMAIN\name, matches.
+		{`ALPHA\Anita`, 0},
+		{"anita", 0},
+	} {
+		if err := f.env.DB.UpsertDeviceFacts(ctx, f.tenantA.ID, dev.ID, store.DeviceFactsIn{PrimaryUser: c.user}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		rec = f.do(t, http.MethodGet, "/api/v1/directory-groups", "token-a-auditor")
+		got := decode(t, rec.Body)["groups"].([]any)[0].(map[string]any)["unmatched"]
+		if got != c.unmatched {
+			t.Errorf("device user %q: unmatched = %v, want %v", c.user, got, c.unmatched)
+		}
+		if want := c.unmatched == 0; policy.IdentityMatches("anita@alpha.example", c.user) != want {
+			t.Errorf("the SQL and policy.IdentityMatches disagree on %q", c.user)
+		}
 	}
 	rec = f.do(t, http.MethodGet, "/api/v1/directory-groups", "token-b")
 	if groups := decode(t, rec.Body)["groups"].([]any); len(groups) != 0 {

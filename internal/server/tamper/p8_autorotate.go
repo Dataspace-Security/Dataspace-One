@@ -33,7 +33,15 @@ func (s *Service) AutoRotateOnce(ctx context.Context, now time.Time) ([]uuid.UUI
 	}
 	var done []uuid.UUID
 	for _, d := range due {
+		rotated := false
 		err := s.db.InTenant(ctx, d.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+			// Due is re-checked under the schedule row's lock: another
+			// replica may have rotated since the list above was read.
+			dueAt, still, err := store.ClaimAutoRotationTx(ctx, tx, d.TenantID, now)
+			if err != nil || !still {
+				return err
+			}
+			d.DueAt = dueAt
 			sealed, err := s.NewSealedKey(ctx)
 			if err != nil {
 				return err
@@ -51,20 +59,23 @@ func (s *Service) AutoRotateOnce(ctx context.Context, now time.Time) ([]uuid.UUI
 				TenantID: d.TenantID, Action: "agent.secrets.rotate", TargetType: "tenant",
 				TargetID: d.TenantID.String(), Detail: detail, OccurredAt: now,
 			})
+			rotated = err == nil
 			return err
 		})
 		if err != nil {
 			s.log.Warn("scheduled agent secret rotation failed", "tenant", d.TenantID, "err", err)
 			continue
 		}
-		done = append(done, d.TenantID)
+		if rotated {
+			done = append(done, d.TenantID)
+		}
 	}
 	return done, nil
 }
 
 // RunAutoRotate runs AutoRotateOnce every AutoRotateInterval until ctx ends.
-// Safe on every replica: two passes racing rotate at most twice, both
-// recorded, and the second finds the schedule no longer due.
+// Safe on every replica: each rotation re-checks the schedule under its row
+// lock (store.ClaimAutoRotationTx), so passes racing rotate once per cycle.
 func (s *Service) RunAutoRotate(ctx context.Context, log *slog.Logger) {
 	if s == nil {
 		return

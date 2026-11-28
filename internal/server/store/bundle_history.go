@@ -295,7 +295,7 @@ func (db *DB) DatasetDigests(ctx context.Context, tenantID uuid.UUID, names []st
 
 // CreateRolloutReplacing starts a rollout for a bundle that rolls another
 // back: in the same transaction, the rolled-back rollout is closed as
-// rolled_back (from rolling or halted), so no device that has not yet taken
+// rolled_back (from rolling, halted or complete), so no device that has not yet taken
 // the bad bundle is ever offered it again, and the new bundle starts at the
 // internal ring like every other.
 func (db *DB) CreateRolloutReplacing(ctx context.Context, tenantID, bundleID, rolledBack uuid.UUID) (Rollout, error) {

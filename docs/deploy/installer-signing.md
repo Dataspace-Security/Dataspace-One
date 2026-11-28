@@ -39,7 +39,7 @@ A base64 value for a secret: `base64 -w0 cert.pfx` (Linux) or
 
 | Installer | Signed with | Checked by (in CI, before it is recorded) | Console label |
 |---|---|---|---|
-| MSI | Authenticode (osslsigncode, SHA-256, timestamped) | `osslsigncode verify`, then `signtool verify /pa` on windows-latest (release) | Signed |
+| MSI | Authenticode (osslsigncode, SHA-256, timestamped) | `osslsigncode verify` (this alone records the `SIGNATURES` line); in a release, `signtool verify /pa` on windows-latest then gates publishing, after the line is recorded | Signed |
 | .pkg | productsign with Developer ID Installer; binaries codesigned; notarized and stapled | `pkgutil --check-signature`, `xcrun stapler validate`, `spctl --assess --type install` | Notarized (or Signed, when only signed) |
 | .rpm | `rpm --addsign` (GPG) | `rpm -K` against only the exported public key | Signed |
 | .deb | not signed per package: apt checks the repository, not the file | the apt repository's `InRelease` by `gpgv`; the manifest marks a `.deb` "apt-repository" only when that verified `InRelease` lists the `Packages` hash and `Packages` lists the `.deb`'s hash | Signed repo |

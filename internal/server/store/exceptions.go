@@ -47,7 +47,10 @@ type ExceptionGrant struct {
 	// ActorUser is who the grant covers on the device; empty for anyone.
 	ActorUser string `json:"actor_user,omitempty"`
 	// Destination is the host it is narrowed to; empty for any.
-	Destination    string     `json:"destination,omitempty"`
+	Destination string `json:"destination,omitempty"`
+	// Channel is the channel it is narrowed to; empty for any. Set on a
+	// single-use grant: the channel of the request it was approved for.
+	Channel        string     `json:"channel,omitempty"`
 	Duration       string     `json:"duration"`
 	StartsAt       time.Time  `json:"starts_at"`
 	ExpiresAt      time.Time  `json:"expires_at"`
@@ -66,7 +69,8 @@ type ExceptionGrant struct {
 const grantColumns = `g.id, g.device_id, coalesce(d.hostname, ''), g.policy_id, g.policy_name, g.source,
 	g.approval_id, g.code_seq, coalesce(g.actor_user, ''), coalesce(g.destination, ''), g.duration,
 	g.starts_at, g.expires_at, g.created_by, coalesce(cu.email, ''), g.created_at,
-	g.revoked_at, g.revoked_by, coalesce(ru.email, ''), coalesce(g.revoke_note, ''), g.once`
+	g.revoked_at, g.revoked_by, coalesce(ru.email, ''), coalesce(g.revoke_note, ''), g.once,
+	coalesce(g.channel, '')`
 
 const grantFrom = `from exception_grants g
 	left join devices d on d.tenant_id = g.tenant_id and d.id = g.device_id
@@ -78,7 +82,7 @@ func scanGrant(row pgx.Row) (ExceptionGrant, error) {
 	err := row.Scan(&g.ID, &g.DeviceID, &g.Hostname, &g.PolicyID, &g.PolicyName, &g.Source,
 		&g.ApprovalID, &g.CodeSeq, &g.ActorUser, &g.Destination, &g.Duration,
 		&g.StartsAt, &g.ExpiresAt, &g.CreatedBy, &g.CreatedByEmail, &g.CreatedAt,
-		&g.RevokedAt, &g.RevokedBy, &g.RevokedByEmail, &g.RevokeNote, &g.Once)
+		&g.RevokedAt, &g.RevokedBy, &g.RevokedByEmail, &g.RevokeNote, &g.Once, &g.Channel)
 	return g, err
 }
 
@@ -178,18 +182,26 @@ func (db *DB) ApproveException(ctx context.Context, tenantID uuid.UUID, in Appro
 			ApprovalApproved, &now, &in.DecidedBy, in.Note, granted, in.Once
 
 		if req.PolicyID != nil {
-			destination := ""
+			destination, channel := "", ""
 			if in.Narrow {
 				destination = req.Destination
+			}
+			if in.Once {
+				// One use of the operation the person asked about: on the
+				// channel, and to the destination, the request was filed
+				// for -- not the first other operation the policy matches.
+				destination, channel = req.Destination, req.Channel
 			}
 			id := NewID()
 			if _, err := tx.Exec(ctx, `
 				insert into exception_grants
 					(id, tenant_id, device_id, policy_id, policy_name, source, approval_id,
-					 actor_user, destination, duration, starts_at, expires_at, created_by, created_at, once)
-				values ($1, $2, $3, $4, $5, 'request', $6, $7, $8, $9, $10, $11, $12, $10, $13)`,
+					 actor_user, destination, duration, starts_at, expires_at, created_by, created_at, once,
+					 channel)
+				values ($1, $2, $3, $4, $5, 'request', $6, $7, $8, $9, $10, $11, $12, $10, $13, $14)`,
 				id, tenantID, req.DeviceID, *req.PolicyID, req.PolicyName, req.ID,
-				nullable(req.ActorUser), nullable(destination), granted, now, now.Add(exceptionDurations[granted].d), in.DecidedBy, in.Once); err != nil {
+				nullable(req.ActorUser), nullable(destination), granted, now, now.Add(exceptionDurations[granted].d), in.DecidedBy, in.Once,
+				nullable(channel)); err != nil {
 				return err
 			}
 			g, err := getGrantTx(ctx, tx, tenantID, id)

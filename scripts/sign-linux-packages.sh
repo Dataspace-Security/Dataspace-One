@@ -74,6 +74,10 @@ for f in "${rpms[@]}"; do
         echo "sign-linux-packages: $(basename "$f") did not verify" >&2
         exit 1
     }
+    # rpmsign rewrites the package under this script's umask 077 (0600);
+    # published files must stay world-readable for the server image.
+    chmod 0644 "$f"
     echo "$(sha256sum "$f" | awk '{print $1}')  $(basename "$f")  gpg  rpm -K" >>"$dir/SIGNATURES"
 done
+chmod 0644 "$dir/SIGNATURES"
 echo "sign-linux-packages: ${#rpms[@]} .rpm signed and verified (rpm -K)"

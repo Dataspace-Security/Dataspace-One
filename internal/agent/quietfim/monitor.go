@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -71,8 +72,14 @@ type Options struct {
 	Scan func(path string) []protocol.MatchSummary
 	// Owner names the account owning a file; nil means this OS's reader.
 	Owner func(fi fs.FileInfo) string
-	Now   func() time.Time
-	Log   *slog.Logger
+	// Refused reports whether a Post error is the control plane refusing the
+	// report as malformed (a 400). A server older than the permissions kind
+	// refuses a whole report that holds one, and retrying the same report
+	// would stall FIM reporting until the groups age out; Report then sends
+	// it again without them. Nil: never.
+	Refused func(error) bool
+	Now     func() time.Time
+	Log     *slog.Logger
 }
 
 type entry struct {
@@ -397,7 +404,9 @@ func signature(path string, fi fs.FileInfo) string {
 	case fi.Size() > maxHashBytes:
 		return "size:" + strconv.FormatInt(fi.Size(), 10) + "@" + strconv.FormatInt(fi.ModTime().UnixNano(), 10)
 	}
-	f, err := os.Open(path)
+	// Lstat said regular, but the path may have been swapped for a FIFO
+	// since: never block on it while holding the monitor's lock.
+	f, err := OpenRegular(path)
 	if err != nil {
 		return "unreadable"
 	}
@@ -408,6 +417,9 @@ func signature(path string, fi fs.FileInfo) string {
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
+
+// errNotRegular is OpenRegular refusing what is not a regular file.
+var errNotRegular = errors.New("quietfim: not a regular file")
 
 func groupKey(day, path, kind string) string { return day + "\x00" + kind + "\x00" + path }
 
@@ -472,7 +484,18 @@ func (m *Monitor) Report(ctx context.Context, force bool) {
 	report := protocol.FIMReport{Groups: m.recentLocked(now)}
 	m.mu.Unlock()
 
-	if err := m.opt.Post(ctx, report); err != nil {
+	err := m.opt.Post(ctx, report)
+	if err != nil && m.opt.Refused != nil && m.opt.Refused(err) {
+		if older, dropped := withoutKind(report, protocol.FIMPermissions); dropped > 0 {
+			// An older server: it has no column for a permissions change.
+			// What it can store goes; the permission changes stay on this
+			// device's log only.
+			m.opt.Log.Info("the control plane does not take permission changes; reporting without them",
+				"dropped", dropped)
+			err = m.opt.Post(ctx, older)
+		}
+	}
+	if err != nil {
 		m.opt.Log.Debug("fim roll-up not sent; will retry", "err", err)
 		return
 	}
@@ -486,6 +509,17 @@ func (m *Monitor) Report(ctx context.Context, force bool) {
 		}
 	}
 	m.saveLocked()
+}
+
+// withoutKind is r without the groups of one kind, and how many it dropped.
+func withoutKind(r protocol.FIMReport, kind string) (protocol.FIMReport, int) {
+	out := protocol.FIMReport{Groups: make([]protocol.FIMGroup, 0, len(r.Groups))}
+	for _, g := range r.Groups {
+		if g.Kind != kind {
+			out.Groups = append(out.Groups, g)
+		}
+	}
+	return out, len(r.Groups) - len(out.Groups)
 }
 
 // recentLocked is today's and yesterday's groups, sorted.

@@ -193,6 +193,8 @@ export interface SavedView {
   overdue?: boolean;
   tag?: string;
   sort?: string;
+  /** The person filter (?user=), as the list shows them. */
+  user?: string;
   savedAt: string;
 }
 
@@ -326,6 +328,7 @@ export function viewToUrlState(v: SavedView): QueueUrlState {
     sort: (QUEUE_SORTS as readonly string[]).includes(v.sort ?? "")
       ? (v.sort as QueueSort)
       : "default",
+    ...(v.user ? { user: v.user } : {}),
   };
 }
 
@@ -346,6 +349,7 @@ export function upsertSavedView(
     overdue: s.overdue || undefined,
     tag: s.tag || undefined,
     sort: s.sort === "default" ? undefined : s.sort,
+    user: s.user || undefined,
     savedAt: now.toISOString(),
   };
   return [

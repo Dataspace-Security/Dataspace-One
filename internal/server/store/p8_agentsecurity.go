@@ -398,9 +398,7 @@ func (db *DB) AutoRotationsDue(ctx context.Context, now time.Time) ([]AutoRotate
 	var out []AutoRotateDue
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select p.tenant_id,
-			       greatest(coalesce(s.secrets_rotated_at, p.auto_rotate_since), p.auto_rotate_since)
-			         + make_interval(days => p.rotate_every_days)
+			select p.tenant_id, `+autoRotateDueExpr+`
 			from agent_security_policy p
 			left join agent_security_settings s on s.tenant_id = p.tenant_id
 			where p.auto_rotate and p.auto_rotate_since is not null`)
@@ -423,6 +421,47 @@ func (db *DB) AutoRotationsDue(ctx context.Context, now time.Time) ([]AutoRotate
 		return nil, fmt.Errorf("store: auto rotations due: %w", err)
 	}
 	return out, nil
+}
+
+// autoRotateDueExpr is when a workspace's schedule next rotates.
+const autoRotateDueExpr = `greatest(coalesce(s.secrets_rotated_at, p.auto_rotate_since), p.auto_rotate_since)
+	+ make_interval(days => p.rotate_every_days)`
+
+// ClaimAutoRotationTx re-checks, inside the transaction that will rotate,
+// that the workspace's scheduled rotation is still due, holding the
+// schedule row locked until that transaction ends. AutoRotationsDue reads
+// outside any lock, so two replicas (each runs a pass at start) can both see
+// a rotation due; the second to get here waits for the first to commit and
+// then finds it no longer due, so one cycle never rotates twice -- which
+// would overwrite previous_key_sealed with the first rotation's key and lose
+// the uninstall code every offline device still holds. due is false with no
+// error when the schedule is off, gone, or not due.
+//
+// The lock is taken by its own statement first: a statement reading the
+// settings row as well would, after waiting, re-check only the locked row
+// and keep the settings row it read before the wait.
+func ClaimAutoRotationTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, now time.Time) (time.Time, bool, error) {
+	var one int
+	err := tx.QueryRow(ctx, `select 1 from agent_security_policy where tenant_id = $1 for update`, tenantID).Scan(&one)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("store: lock rotation schedule: %w", err)
+	}
+	var dueAt time.Time
+	err = tx.QueryRow(ctx, `
+		select `+autoRotateDueExpr+`
+		from agent_security_policy p
+		left join agent_security_settings s on s.tenant_id = p.tenant_id
+		where p.tenant_id = $1 and p.auto_rotate and p.auto_rotate_since is not null`, tenantID).Scan(&dueAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("store: rotation schedule: %w", err)
+	}
+	return dueAt, !dueAt.After(now), nil
 }
 
 // NextAutoRotation is when the schedule next rotates, or nil when it is off.

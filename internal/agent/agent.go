@@ -322,13 +322,11 @@ func New(opt Options) (*Agent, error) {
 			DefaultUser:     user,
 			DeviceID:        opt.Identity.DeviceID,
 			OCR:             ocr,
-			// "Approve once": the first decision a single-use grant waives
-			// spends it.
-			GrantUsed: func(id string) {
-				if grants != nil && grants.ConsumeOnce(id) {
-					opt.Log.Info("single-use exception spent", "grant_id", id)
-				}
-			},
+			// "Approve once": a decision claims the single-use grant it
+			// was waived by, and the caller spends it once the operation
+			// went ahead (decision.Loop.Settle).
+			Grants: grants,
+			Log:    opt.Log,
 		}),
 		client:     api,
 		collectors: enabled,
@@ -625,6 +623,10 @@ func (a *Agent) handle(obs collector.Observation) {
 	if err != nil {
 		return
 	}
+	// A collector reports what already happened, or what enforcement has
+	// already stopped: a single-use grant that waived it is spent unless the
+	// operation was stopped after all.
+	a.loop.Settle(result, !result.Applied)
 	a.verdicts.Add(1)
 	if result.Inspected {
 		a.inspects.Add(1)

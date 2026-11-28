@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -46,6 +47,7 @@ vi.mock("../lib/api-p2", async () => {
 import { api, type EventRow } from "../lib/api";
 import { p2Api, type EventGroup, type EventGroupPage } from "../lib/api-p2";
 import { Events, eventsUrl, filtersFromUrl } from "./Events";
+import { PHONE_QUERY } from "../lib/responsive";
 
 globalThis.ResizeObserver ??= class {
   observe() {}
@@ -194,6 +196,44 @@ describe("the events page", () => {
     expect(screen.getByTestId("where").textContent).toContain("page=2");
     fireEvent.change(screen.getByRole("combobox", { name: /Rows per page/ }), { target: { value: "50" } });
     await waitFor(() => expect(lastQuery()).toMatchObject({ limit: 50, offset: 0 }));
+  });
+
+  it("clamps a ?page= past the end to the last page", async () => {
+    vi.mocked(p2Api.eventGroups).mockImplementation(async (q) =>
+      (q.offset ?? 0) >= 25
+        ? page([], { total_groups: 25, total_events: 30 })
+        : page([group(row({}), 6)], { total_groups: 25, total_events: 30 }),
+    );
+    renderEvents("/events?page=10");
+    expect(await screen.findByText("Page 1 of 1")).toBeTruthy();
+    expect(lastQuery().offset).toBe(0);
+    expect(screen.getByText("Showing 1–1 of 25 groups · 30 events")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("where").textContent).not.toContain("page="));
+  });
+
+  it("keeps the first row in view when the layout flips the page size", async () => {
+    let phone = false;
+    const listeners = new Set<() => void>();
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === PHONE_QUERY ? phone : false,
+      media: query,
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+    })) as unknown as typeof window.matchMedia;
+    try {
+      vi.mocked(p2Api.eventGroups).mockResolvedValue(
+        page([group(row({}), 6)], { total_groups: 200, total_events: 400 }),
+      );
+      renderEvents("/events?page=3");
+      await waitFor(() => expect(lastQuery()).toMatchObject({ offset: 50, limit: 25 }));
+      phone = true;
+      act(() => listeners.forEach((fn) => fn()));
+      // Row 51 was first on screen; on 5-row pages that is page 11.
+      await waitFor(() => expect(lastQuery()).toMatchObject({ offset: 50, limit: 5 }));
+    } finally {
+      window.matchMedia = real;
+    }
   });
 
   it("opens on the window a link names (?range=)", async () => {
