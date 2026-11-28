@@ -538,9 +538,11 @@ function Detail({
           {mode === "story" ? (
             <>
               <IncidentStory incident={incident} items={timeline} session={session} />
+              {/* The server sends the newest runs (by last event, newest
+                  first), so the cap drops the oldest ones. */}
               {data.event_groups > runEvents.length ? (
                 <p className="mt-3 mb-0 text-[12.5px] text-foreground-secondary">
-                  The first {runEvents.length} of {data.event_groups} runs are shown; Raw events lists every event.
+                  The newest {runEvents.length} of {data.event_groups} runs are shown; Raw events lists every event.
                 </p>
               ) : null}
             </>

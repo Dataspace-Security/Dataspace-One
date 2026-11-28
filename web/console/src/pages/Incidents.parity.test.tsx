@@ -479,6 +479,14 @@ describe("the incident page", () => {
     expect(screen.getByText("High incidents are due within 4 h")).toBeTruthy();
   });
 
+  it("says the newest runs are shown when the story is capped", async () => {
+    vi.mocked(p2Api.incident).mockResolvedValue({ ...detail(), event_groups: 250 });
+    renderAt(`/incidents/${overdue.id}`);
+    expect(
+      await screen.findByText(/The newest 1 of 250 runs are shown; Raw events lists every event\./),
+    ).toBeTruthy();
+  });
+
   it("links the device and offers Story and Raw events", async () => {
     renderAt(`/incidents/${overdue.id}`);
     await screen.findByRole("heading", { name: /ravi\.k copied/ });
