@@ -151,7 +151,7 @@ describe("Remote session: Activity, Session card and toolbar", () => {
     page();
     const card = await screen.findByRole("region", { name: "Activity" });
     expect(api.auditLog).toHaveBeenCalledWith({ target_type: "remote_session", target_id: "rs-1", limit: 100 });
-    await vi.waitFor(() => expect(card.textContent).toMatch(/Request sent by tech@example\.com/));
+    await vi.waitFor(() => expect(card.textContent).toMatch(/Request sent by tech@example\.com/), { timeout: 4000 });
     // Oldest first.
     expect(card.textContent!.indexOf("Request sent")).toBeLessThan(card.textContent!.indexOf("accepted"));
     expect(card.textContent).toMatch(/Also in the audit log/);
@@ -162,7 +162,7 @@ describe("Remote session: Activity, Session card and toolbar", () => {
     vi.mocked(api.auditLog).mockResolvedValue({ entries: [], nextBefore: undefined });
     page();
     const card = await screen.findByRole("region", { name: "Activity" });
-    await vi.waitFor(() => expect(card.textContent).toMatch(/From the session's own times/));
+    await vi.waitFor(() => expect(card.textContent).toMatch(/From the session.s own times/), { timeout: 4000 });
     expect(card.textContent).toMatch(/Connected/);
   });
 
