@@ -419,7 +419,9 @@ export type MemberActionId =
   | "evidence"
   | "reinstate"
   | "suspend"
-  | "remove";
+  | "remove"
+  /** Remove a member's second factors (gaps-p9, GC4; Members.tsx adds it). */
+  | "reset2fa";
 
 export interface MemberActionItem {
   id: MemberActionId;
