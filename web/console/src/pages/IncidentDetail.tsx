@@ -1076,6 +1076,11 @@ function TurnToBlock({
 /** Every event of the incident as it came, newest first, paged. */
 function RawEvents({ incidentId }: { incidentId: string }) {
   const [extra, setExtra] = useState<EventRow[]>([]);
+  // The server's own keyset cursor from the last page loaded: undefined until
+  // "Load 50 more" is used, null once a page came back without one (the end).
+  // Never an event's occurred_at: many events share a second, and paging on
+  // the timestamp alone returns the same rows again and the button sticks.
+  const [after, setAfter] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const first = useAsync(() => api.events({ incident_id: incidentId, limit: 50 }), [incidentId]);
   if (first.loading && !first.data)
@@ -1088,8 +1093,8 @@ function RawEvents({ incidentId }: { incidentId: string }) {
         No events are attached to this incident yet.
       </p>
     );
-  const cursor = extra.at(-1)?.occurred_at ?? first.data?.nextBefore;
-  const more = extra.length > 0 ? extra.length % 50 === 0 : Boolean(first.data?.nextBefore);
+  const cursor = after === undefined ? first.data?.nextBefore : after ?? undefined;
+  const more = Boolean(cursor);
   const th = "h-9 border-b border-border px-2 text-left text-xs font-semibold text-foreground-secondary";
   const td = "border-b border-border/60 px-2 py-2 align-top";
   return (
@@ -1138,6 +1143,7 @@ function RawEvents({ incidentId }: { incidentId: string }) {
             try {
               const next = await api.events({ incident_id: incidentId, limit: 50, before: cursor });
               setExtra((x) => [...x, ...next.events]);
+              setAfter(next.nextBefore ?? null);
             } finally {
               setBusy(false);
             }
