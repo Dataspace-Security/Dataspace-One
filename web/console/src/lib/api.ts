@@ -3036,6 +3036,8 @@ export const api = {
     framework_ids: string[];
     from: string;
     to: string;
+    /** gaps-p8 (GC3): "pdf" (the default) or "csv_zip". */
+    format?: "pdf" | "csv_zip";
   }) =>
     request<{ packs: ReportPack[] | null }>("/api/v1/report-packs", {
       method: "POST",
@@ -4050,11 +4052,28 @@ export interface LegalHold {
 export type ReportCadence = "weekly" | "monthly" | "quarterly";
 
 export interface ReportPackFrameworks {
-  frameworks: { id: string; name: string; authority: string }[];
+  frameworks: {
+    id: string;
+    name: string;
+    authority: string;
+    /** gaps-p8 (GC3): what a pack generated now lists, control by control. */
+    contents?: {
+      ref: string;
+      title: string;
+      status: ControlStatus;
+      covered: boolean;
+      outside_docs?: number;
+    }[];
+  }[];
   cadences: ReportCadence[];
   /** Whether the deployment can send email at all. Without it a schedule
    *  can only save its packs for download. */
   mail_configured: boolean;
+  /** gaps-p8 (GC3): the pack formats and deliveries the server accepts, and
+   *  whether link delivery can work here (a mail relay and a public address). */
+  formats?: ("pdf" | "csv_zip")[];
+  deliveries?: ("email" | "link" | "download")[];
+  link_ready?: boolean;
 }
 
 export interface ReportPack {
@@ -4074,14 +4093,19 @@ export interface ReportPack {
   sha256: string;
   emailed_to: string[] | null;
   email_error?: string;
+  /** gaps-p8 (GC3): "pdf" or "csv_zip" (a ZIP of CSV files). */
+  format?: "pdf" | "csv_zip";
 }
 
 export interface ReportScheduleInput {
   name: string;
   framework_ids: string[];
   cadence: ReportCadence;
-  delivery: "email" | "download";
+  /** "link" (gaps-p8, GC3) emails an expiring download link instead of the file. */
+  delivery: "email" | "download" | "link";
   recipients: string[];
+  /** gaps-p8 (GC3): "pdf" (the default) or "csv_zip". */
+  format?: "pdf" | "csv_zip";
 }
 
 export interface ReportSchedule extends ReportScheduleInput {
