@@ -58,6 +58,34 @@ beforeEach(() => {
   m.request.mockImplementation((path: string, init?: RequestInit) => {
     if (path === "/api/v1/destination-groups" && !init?.method)
       return Promise.resolve({ groups: [webmail] });
+    if (path.startsWith("/api/v1/destination-groups/stats"))
+      return Promise.resolve({
+        range: "7d",
+        since: "",
+        risky_events: 13,
+        corporate_events: 0,
+        groups: [
+          {
+            slug: "personal-webmail",
+            account_kind: "personal",
+            events: 13,
+            hosts: [
+              {
+                pattern: "mail.google.com",
+                matched_by: "domain",
+                note: "",
+                events: 9,
+              },
+              {
+                pattern: "*.yahoo.com",
+                matched_by: "subdomains",
+                note: "",
+                events: 4,
+              },
+            ],
+          },
+        ],
+      });
     if (path.startsWith("/api/v1/destination-groups/test"))
       return Promise.resolve({
         url: "https://mail.google.com/",
@@ -127,6 +155,20 @@ describe("Destinations", () => {
     expect(await within(card).findByText("1 policy")).toBeTruthy();
   });
 
+  it("shows events per host and the risky total from the server", async () => {
+    open();
+    const card = await screen.findByRole("region", {
+      name: "Personal webmail",
+    });
+    const link = await within(card).findByRole("link", { name: "9" });
+    expect(link.getAttribute("href")).toBe(
+      "/events?to=mail.google.com&range=7d",
+    );
+    expect(within(card).getByText("4")).toBeTruthy();
+    expect(within(card).getByText(/13 events in 7 days/)).toBeTruthy();
+    expect(screen.getByText("risky events · 7 d")).toBeTruthy();
+  });
+
   it("adds a destination by saving the whole list with the new host appended", async () => {
     open();
     await screen.findByRole("region", { name: "Personal webmail" });
@@ -192,7 +234,9 @@ describe("Destinations", () => {
   it("refuses to remove a list's last website (delete the list instead)", async () => {
     m.request.mockImplementation((path: string, init?: RequestInit) => {
       if (path === "/api/v1/destination-groups" && !init?.method)
-        return Promise.resolve({ groups: [{ ...webmail, domains: ["mail.google.com"] }] });
+        return Promise.resolve({
+          groups: [{ ...webmail, domains: ["mail.google.com"] }],
+        });
       return Promise.resolve({});
     });
     open();
@@ -296,7 +340,9 @@ describe("Destinations", () => {
       ["personal-webmail", ["mail.google.com"]],
     ]);
     expect(
-      await screen.findByText(/Moved \*\.yahoo\.com from "Personal webmail" to "GenAI services"/),
+      await screen.findByText(
+        /Moved \*\.yahoo\.com from "Personal webmail" to "GenAI services"/,
+      ),
     ).toBeTruthy();
   });
 
@@ -310,6 +356,8 @@ describe("Destinations", () => {
       );
     });
     await screen.findByRole("menuitem", { name: /Remove/ });
-    expect(screen.queryByRole("menuitem", { name: /Move to another list/ })).toBeNull();
+    expect(
+      screen.queryByRole("menuitem", { name: /Move to another list/ }),
+    ).toBeNull();
   });
 });
