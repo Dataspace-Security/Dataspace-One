@@ -19,6 +19,7 @@ import {
   ShieldOff,
   SquareTerminal,
   Unplug,
+  Users,
 } from "lucide-react";
 import {
   ApiError,
@@ -95,6 +96,14 @@ import { ErrorState } from "../components/ErrorState";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { COLUMN_HINTS } from "./Devices";
+import { fleetApi } from "../lib/api-p7";
+import {
+  ChangeGroupDialog,
+  HealthCard,
+  InstallPatchDialog,
+  TamperChip,
+  headerFacts,
+} from "./device360-p7";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
@@ -253,6 +262,22 @@ export function DeviceDetail({
     [id],
     { onUnauthenticated },
   );
+
+  // The agent's machine facts (GB4): person, address, encryption, CPU, disk.
+  const facts = useAsync(() => fleetApi.deviceFacts(id), [id], {
+    refreshMs: 60_000,
+    onUnauthenticated,
+  });
+  const canAdmin = session.role === "owner" || session.role === "admin";
+  const groups = useAsync(
+    () => (canAdmin ? api.deviceGroups() : Promise.resolve([])),
+    [canAdmin],
+    { onUnauthenticated },
+  );
+  const [groupOpen, setGroupOpen] = useState(false);
+  const [installFor, setInstallFor] = useState<
+    { package_id: string; title: string; kev: boolean } | undefined
+  >();
 
   const [error, setError] = useState<string | undefined>();
   const [note, setNote] = useState<string | undefined>();
@@ -579,6 +604,7 @@ export function DeviceDetail({
         device={device}
         quarantined={isQuarantined}
         protection={protection.data}
+        facts={facts.data}
         actions={
           <>
             {canRemote ? (
@@ -655,6 +681,7 @@ export function DeviceDetail({
               busy={busy}
               hostname={device.Hostname}
               onAction={act}
+              onChangeGroup={canAdmin && !retired ? () => setGroupOpen(true) : undefined}
             />
           </>
         }
@@ -720,6 +747,12 @@ export function DeviceDetail({
                 error={protection.error}
                 onRetry={protection.reload}
               />
+              <HealthCard
+                facts={facts.data}
+                error={facts.error}
+                onRetry={facts.reload}
+                patchLevel={patchLevelOf(holdsPatcher && !retired ? patches.data : undefined)}
+              />
             </div>
           </div>
         </PageTabsContent>
@@ -747,6 +780,7 @@ export function DeviceDetail({
               patches={patches.data}
               error={patches.error}
               onRetry={patches.reload}
+              onInstall={canAdmin ? setInstallFor : undefined}
             />
           </PageTabsContent>
         ) : null}
@@ -839,6 +873,7 @@ export function DeviceDetail({
                 items={actions}
                 busy={busy}
                 onAction={act}
+                onChangeGroup={canAdmin && !retired ? () => setGroupOpen(true) : undefined}
               />
               {retired ? null : (
                 <div
@@ -865,6 +900,35 @@ export function DeviceDetail({
         </PageTabsContent>
       </PageTabs>
 
+      {groupOpen ? (
+        <ChangeGroupDialog
+          deviceId={device.ID}
+          hostname={device.Hostname}
+          currentGroupId={device.DeviceGroupID ?? null}
+          groups={groups.data ?? []}
+          onClose={() => setGroupOpen(false)}
+          onDone={(message) => {
+            setGroupOpen(false);
+            setError(undefined);
+            setNote(message);
+            reloadAll();
+          }}
+        />
+      ) : null}
+      {installFor ? (
+        <InstallPatchDialog
+          deviceId={device.ID}
+          hostname={device.Hostname}
+          patch={installFor}
+          onClose={() => setInstallFor(undefined)}
+          onDone={(message) => {
+            setInstallFor(undefined);
+            setError(undefined);
+            setNote(message);
+            patches.reload();
+          }}
+        />
+      ) : null}
       {remoteOpen && s ? (
         <RemoteDialog
           deviceId={device.ID}
@@ -878,27 +942,44 @@ export function DeviceDetail({
   );
 }
 
+/** The Health card's patch row, from the device's patch state. */
+function patchLevelOf(
+  p?: Readable<Awaited<ReturnType<typeof patchLiveApi.device>>>,
+): { label: string; tone: "success" | "warning" | "neutral" } | undefined {
+  if (!p || p.forbidden) return undefined;
+  const v = p.value;
+  if (v.missing_patches.length > 0)
+    return { label: `${v.missing_patches.length} missing`, tone: "warning" };
+  if (v.state === "compliant") return { label: "Fully patched", tone: "success" };
+  return { label: "Not confirmed", tone: "neutral" };
+}
+
 /* --- Header -------------------------------------------------------------- */
 
 function DeviceHero({
   device,
   quarantined,
   protection,
+  facts,
   actions,
 }: {
   device: Device;
   quarantined: boolean;
   protection?: Awaited<ReturnType<typeof coverageApi.deviceProtection>>;
+  facts?: Awaited<ReturnType<typeof fleetApi.deviceFacts>>;
   actions: ReactNode;
 }) {
   const os = osDisplay(device.OS, device.OSVersion);
   const retired = !!device.RetiredAt;
   const headline = protection ? protectionHeadline(protection) : undefined;
   const group = protection?.device.device_group_name;
+  const reported = headerFacts(facts);
   const meta = [
     `${device.OS}${device.OSVersion ? ` ${device.OSVersion}` : ""}`,
+    reported.person,
     group,
     device.AgentVersion ? `agent ${device.AgentVersion}` : undefined,
+    reported.ip,
   ].filter(Boolean);
   return (
     <section
@@ -968,6 +1049,7 @@ function DeviceHero({
               Ring: {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
               {device.RingPinned ? " · pinned" : ""}
             </StatusChip>
+            {!retired ? <TamperChip facts={facts} /> : null}
             {headline ? (
               <StatusChip tone={statusToneOf(headline.tone)} variant="tint">
                 {headline.tone === "good" ? (
@@ -1052,11 +1134,14 @@ function MoreMenu({
   busy,
   hostname,
   onAction,
+  onChangeGroup,
 }: {
   items: DeviceActionItem[];
   busy: boolean;
   hostname: string;
   onAction: (id: DeviceActionId) => void;
+  /** "Change device group…", for the roles that may move a device. */
+  onChangeGroup?: () => void;
 }) {
   return (
     <DropdownMenu>
@@ -1077,6 +1162,15 @@ function MoreMenu({
         {items.map((item) => (
           <MenuItem key={item.id} item={item} onAction={onAction} />
         ))}
+        {onChangeGroup ? (
+          <DropdownMenuItem
+            title="Moves this device into another device group, which decides its bundle when the group has its own."
+            onSelect={onChangeGroup}
+          >
+            <Users aria-hidden="true" />
+            Change device group…
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -1144,10 +1238,12 @@ function DeviceActionsCard({
   items: all,
   busy,
   onAction,
+  onChangeGroup,
 }: {
   items: DeviceActionItem[];
   busy: boolean;
   onAction: (id: DeviceActionId) => void;
+  onChangeGroup?: () => void;
 }) {
   const items = CARD_ORDER.map((id) => all.find((a) => a.id === id)).filter(
     (a): a is DeviceActionItem => !!a,
@@ -1158,13 +1254,41 @@ function DeviceActionsCard({
       <p className="mt-0.5 mb-3 text-[13px] text-foreground-secondary">
         Each one is recorded in the audit log.
       </p>
-      {items.length === 0 ? (
+      {items.length === 0 && !onChangeGroup ? (
         <p className="m-0 text-[13px] text-muted-foreground">
           Your role has no actions on this device.
         </p>
       ) : null}
       <div className="flex flex-col gap-2 empty:hidden">
-        {items.map((item) => (
+        {items.slice(0, 1).map((item) => (
+          <InfoTooltip key={item.id} text={item.title ?? item.label}>
+            <Button
+              type="button"
+              intent={ACTION_INTENT[item.id]}
+              className="w-full justify-start"
+              disabled={busy}
+              onClick={() => onAction(item.id)}
+            >
+              {ACTION_ICON[item.id]}
+              {CARD_LABEL[item.id] ?? item.label}
+            </Button>
+          </InfoTooltip>
+        ))}
+        {onChangeGroup ? (
+          <InfoTooltip text="Moves this device into another device group, which decides its bundle when the group has its own. Asks for a reason; recorded in the audit log.">
+            <Button
+              type="button"
+              intent="configure"
+              className="w-full justify-start"
+              disabled={busy}
+              onClick={onChangeGroup}
+            >
+              <Users aria-hidden="true" />
+              Change device group…
+            </Button>
+          </InfoTooltip>
+        ) : null}
+        {items.slice(1).map((item) => (
           <InfoTooltip key={item.id} text={item.title ?? item.label}>
             <Button
               type="button"
@@ -1993,11 +2117,14 @@ function PatchesTab({
   patches,
   error,
   onRetry,
+  onInstall,
 }: {
   deviceId: string;
   patches?: Readable<Awaited<ReturnType<typeof patchLiveApi.device>>>;
   error?: string;
   onRetry: () => void;
+  /** "Install now" for the roles that may deploy (D3-4). */
+  onInstall?: (p: { package_id: string; title: string; kev: boolean }) => void;
 }) {
   const p = patches && !patches.forbidden ? patches.value : undefined;
   return (
@@ -2029,6 +2156,11 @@ function PatchesTab({
                   <th scope="col" className={TH}>Severity</th>
                   <th scope="col" className={TH}>Status</th>
                   <th scope="col" className={TH}>Released</th>
+                  {onInstall ? (
+                    <th scope="col" className={TH}>
+                      <span className="sr-only">Action</span>
+                    </th>
+                  ) : null}
                 </tr>
               </thead>
               <tbody>
@@ -2064,6 +2196,24 @@ function PatchesTab({
                     <td className={cn(TD, "text-xs whitespace-nowrap text-muted-foreground")} title={absoluteTime(x.release_date)}>
                       {x.release_date ? relativeTime(x.release_date) : "—"}
                     </td>
+                    {onInstall ? (
+                      <td className={cn(TD, "text-right")}>
+                        {excepted ? null : (
+                          <InfoTooltip text="Installs it on this device: now, if the device already holds it for an approved deployment; otherwise a deployment for this device alone that waits for approval.">
+                            <Button
+                              type="button"
+                              size="sm"
+                              intent={x.kev.length > 0 ? undefined : "neutral"}
+                              onClick={() =>
+                                onInstall({ package_id: x.package_id, title: x.title, kev: x.kev.length > 0 })
+                              }
+                            >
+                              {x.kev.length > 0 ? "Install now" : "Install"}
+                            </Button>
+                          </InfoTooltip>
+                        )}
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>
@@ -2113,7 +2263,9 @@ function SoftwareTab({
   const shown = rows
     ? rows.filter(
         (r) =>
-          (!needle || r.name.toLowerCase().includes(needle)) &&
+          (!needle ||
+            r.name.toLowerCase().includes(needle) ||
+            (r.publisher ?? "").toLowerCase().includes(needle)) &&
           (!publisher || r.publisher === publisher),
       )
     : [];
@@ -2127,7 +2279,7 @@ function SoftwareTab({
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder={`Search ${rows.length}${rows.length >= SOFTWARE_LIMIT ? "+" : ""} apps`}
-            aria-label="Search this device's applications by name"
+            aria-label="Search this device's applications by name or publisher"
           />
           <InfoTooltip text="Shows only the applications from one publisher, as the agent reported it.">
             <label

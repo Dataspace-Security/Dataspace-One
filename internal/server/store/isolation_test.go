@@ -136,6 +136,9 @@ var tenantScopedTables = []string{
 	"posture_snapshots",
 	// gaps-p5: discarded drafts (0180), rollout moves (0181), ring gates (0182).
 	"policy_version_discards", "rollout_moves", "rollout_ring_gates",
+	// gaps-p7 fleet: device facts, the software catalogue policy and FIM
+	// watched paths (0200-0202).
+	"device_facts", "software_policy", "fim_watch_paths",
 }
 
 func pgCode(err error) string {

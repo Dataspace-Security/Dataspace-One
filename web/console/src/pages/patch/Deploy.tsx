@@ -141,7 +141,7 @@ export function DeploymentsPanel({
         </EmptyState>
       ) : (
         <div className={TABLE_CARD}>
-          <table className="table-cards">
+          <table className="table-cards" data-cards="lines">
             <thead>
               <tr>
                 <th>Deployment</th>
@@ -155,7 +155,7 @@ export function DeploymentsPanel({
             <tbody>
               {rows.map((d) => (
                 <tr key={d.id}>
-                  <td data-label="Deployment">
+                  <td data-label="Deployment" data-card="title">
                     <span className="font-semibold">{d.name}</span>
                     <div className="text-xs text-muted-foreground">
                       {d.operation} · {d.rings[d.current_ring]?.name ?? "ring"}{" "}
@@ -165,7 +165,7 @@ export function DeploymentsPanel({
                         : ""}
                     </div>
                   </td>
-                  <td data-label="State">
+                  <td data-label="State" data-card="badge">
                     <ToneBadge
                       tone={deploymentStateTone(d.state)}
                       title={d.state_reason}
@@ -173,21 +173,21 @@ export function DeploymentsPanel({
                       {deploymentStateLabel(d.state)}
                     </ToneBadge>
                   </td>
-                  <td data-label="Policy" className="text-foreground-secondary">
+                  <td data-label="Policy" data-card="meta" className="text-foreground-secondary">
                     {d.admin_only ? "Admin only" : "Users may defer"}
                     {d.deadline ? ` · ${deadlineText(d.deadline, false)}` : ""}
                   </td>
-                  <td data-label="Targets">
+                  <td data-label="Targets" data-card="meta">
                     {countsSummary(d.counts) || "none yet"}
                   </td>
                   <td
-                    data-label="Created"
+                    data-label="Created" data-card="meta"
                     className="text-xs whitespace-nowrap text-muted-foreground"
                     title={absoluteTime(d.created_at)}
                   >
                     {relativeTime(d.created_at)}
                   </td>
-                  <td data-label="Details">
+                  <td data-label="Details" data-card="full">
                     <Button
                       type="button"
                       size="sm"
@@ -470,7 +470,7 @@ function DeploymentDetail({
 function TargetTable({ targets }: { targets: PatchTarget[] }) {
   return (
     <div className={TABLE_CARD}>
-      <table className="table-cards">
+      <table className="table-cards" data-cards="lines">
         <thead>
           <tr>
             <th>Device</th>
@@ -486,14 +486,14 @@ function TargetTable({ targets }: { targets: PatchTarget[] }) {
             const pct = downloadPercent(t.bytes_done, t.bytes_total);
             return (
               <tr key={`${t.deployment_id}:${t.endpoint_id}`}>
-                <td data-label="Device">
+                <td data-label="Device" data-card="title">
                   {t.hostname || t.endpoint_id}
                   {t.detail ? <div className="text-xs text-muted-foreground">{t.detail}</div> : null}
                 </td>
-                <td data-label="Ring" className="num">
+                <td data-label="Ring" data-card="meta" className="num">
                   {t.ring + 1}
                 </td>
-                <td data-label="State">
+                <td data-label="State" data-card="badge">
                   <ToneBadge tone={targetStateTone(t.state)}>
                     {targetStateLabel(t.state)}
                     {t.state === "downloading" && pct !== undefined
@@ -507,7 +507,7 @@ function TargetTable({ targets }: { targets: PatchTarget[] }) {
                     </div>
                   ) : null}
                 </td>
-                <td data-label="Deadline">
+                <td data-label="Deadline" data-card="chips">
                   {t.overdue ? (
                     <ToneBadge tone="critical">
                       {deadlineText(t.deadline, true)}
@@ -518,13 +518,13 @@ function TargetTable({ targets }: { targets: PatchTarget[] }) {
                     </span>
                   )}
                 </td>
-                <td data-label="Deferred until" className="text-muted-foreground">
+                <td data-label="Deferred until" data-card="meta" className="text-muted-foreground">
                   {t.deferred_until
                     ? `${relativeTime(t.deferred_until)}${t.defer_count ? ` (x${t.defer_count})` : ""}`
                     : "-"}
                 </td>
                 <td
-                  data-label="Staged"
+                  data-label="Staged" data-card="meta"
                   className="text-muted-foreground"
                   title={absoluteTime(t.staged_at)}
                 >

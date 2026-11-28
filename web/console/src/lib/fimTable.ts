@@ -11,7 +11,7 @@ import { csvCell } from "./csv";
 /** fim.html's Change badge: Created ok / Modified info / Deleted danger. */
 export function changeBadge(kind: string): {
   label: string;
-  tone: "success" | "info" | "danger" | "neutral";
+  tone: "success" | "info" | "danger" | "warning" | "neutral";
 } {
   switch (kind) {
     case "created":
@@ -21,6 +21,9 @@ export function changeBadge(kind: string): {
       return { label: "Modified", tone: "info" };
     case "deleted":
       return { label: "Deleted", tone: "danger" };
+    case "permissions":
+      // A mode change with the content unchanged (gaps-p7).
+      return { label: "Permissions", tone: "warning" };
   }
   return { label: fimKindLabel(kind), tone: "neutral" };
 }

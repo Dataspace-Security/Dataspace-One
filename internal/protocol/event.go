@@ -213,6 +213,9 @@ type Heartbeat struct {
 	// Settings is the signed agent settings document this agent holds (see
 	// agentsettings.go). Nil from an agent too old to have any.
 	Settings *SettingsState `json:"settings,omitempty"`
+	// Facts are the machine facts the console's Device 360 shows (fleet.go).
+	// Nil from an agent that predates them.
+	Facts *DeviceFacts `json:"facts,omitempty"`
 }
 
 type Health struct {

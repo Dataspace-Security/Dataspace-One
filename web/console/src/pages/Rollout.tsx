@@ -784,7 +784,7 @@ function PromotionWindow({
   );
 }
 
-function WindowForm({
+export function WindowForm({
   initial,
   onCancel,
   onSaved,

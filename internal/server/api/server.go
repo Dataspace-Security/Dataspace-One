@@ -1175,6 +1175,11 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/rollouts/gates", s.authenticated(s.handleRingGates))
 	s.mux.Handle("PUT /api/v1/rollouts/gates/{ring}", s.authenticated(s.handleSetRingGate))
 	s.mux.Handle("GET /api/v1/rollouts/{id}/devices", s.authenticated(s.handleRolloutDevices))
+
+	// --- gaps-p7 ---
+	// Fleet: device facts, device group, install on one device, patch
+	// rescan, software catalogue, FIM watched paths and review (fleet.go).
+	s.fleetRoutes()
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.
