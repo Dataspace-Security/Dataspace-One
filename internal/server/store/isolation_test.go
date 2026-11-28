@@ -119,6 +119,9 @@ var tenantScopedTables = []string{
 	"tenant_support_access",
 	// The per-workspace counts and audit mark of the mail add-in backfill (0131).
 	"mail_addin_backfill_audit",
+	// gaps-p3 (0160-0162): request settings, once-only notice claims and
+	// verified email domains. All tenant-scoped with forced RLS.
+	"approval_request_settings", "notification_claims", "tenant_domains",
 }
 
 func pgCode(err error) string {

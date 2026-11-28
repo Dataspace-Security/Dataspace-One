@@ -32,9 +32,14 @@ alter table approval_requests
 
 -- Requests already pending when this ships get the default window from now,
 -- not from when they were filed: an upgrade must not expire a queue at once.
+-- A data migration runs as dlp_migrate with no tenant bound, so RLS is off
+-- for the table for this transaction only (the 0021 pattern); ALTER TABLE is
+-- transactional, so a failure re-enables it with everything else.
+alter table approval_requests disable row level security;
 update approval_requests
 set expires_at = now() + interval '48 hours'
 where status = 'pending' and expires_at is null;
+alter table approval_requests enable row level security;
 
 -- The sweep's work list: pending requests by expiry, across tenants.
 create index if not exists approval_requests_expiry_idx
