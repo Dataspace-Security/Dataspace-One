@@ -273,7 +273,7 @@ function AddDevicesStatBand({
     cells.push({
       key: "systems",
       icon: <OsMark os="windows" />,
-      tileTone: "windows",
+      tileTone: "sky",
       valueLabel: `${ready.length} OS`,
       label:
         ready.length > 0
