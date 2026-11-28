@@ -1,6 +1,24 @@
 import { useState } from "react";
-import { api, type ChangeApproval, type SessionInfo } from "../lib/api";
-import { absoluteTime, relativeTime, shortText } from "../lib/format";
+import { Link } from "react-router-dom";
+import {
+  Check,
+  CircleAlert,
+  Clock3,
+  GitPullRequest,
+  History,
+  Hourglass,
+  ShieldCheck,
+  Undo2,
+  X,
+} from "lucide-react";
+import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
+import {
+  api,
+  type ChangeApproval,
+  type ChangeAction,
+  type SessionInfo,
+} from "../lib/api";
+import { absoluteTime, humanize, relativeTime, shortText } from "../lib/format";
 import {
   ACTION_LABEL,
   CHANGE_ACTIONS,
@@ -11,22 +29,21 @@ import {
   statusLabel,
   statusTone,
 } from "../lib/changeApprovals";
+import { ApiError, policyApi, type SimulationResult } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
-import {
-  EmptyState,
-  Loading,
-  Notice,
-  PageHead,
-  Segmented,
-  Switch,
-} from "../components/ui";
-
-type Tab = "pending" | "decided";
-
-const TABS: readonly { value: Tab; label: string }[] = [
-  { value: "pending", label: "Pending" },
-  { value: "decided", label: "Decided" },
-];
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
+import { DataTable } from "../components/DataTable";
+import { EmptyState } from "../components/EmptyState";
+import { ErrorState } from "../components/ErrorState";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { Notice } from "../components/ui";
+import { cn } from "@/lib/utils";
 
 /**
  * Two-person change approval: a tenant can require a second, different
@@ -40,6 +57,9 @@ const TABS: readonly { value: Tab; label: string }[] = [
  * reason, and the settings that put an action behind two people in the
  * first place -- with the server's own warning that two-person approval on
  * the panic button delays the panic button.
+ *
+ * The expiry is the server's 24 hours: a pending request the nobody acts
+ * on lapses after a day, and the queue shows each one's own deadline.
  */
 export function ChangeApprovals({
   session,
@@ -48,9 +68,9 @@ export function ChangeApprovals({
   session: SessionInfo;
   onUnauthenticated: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>("pending");
   const [error, setError] = useState<string | undefined>();
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [openId, setOpenId] = useState<string>();
 
   // One request for every status, like the incident tabs: pending and
   // decided are split client-side, so a decision moves a row between the two
@@ -69,6 +89,61 @@ export function ChangeApprovals({
 
   const canDecide = session.role !== "auditor";
 
+  const mineCount = pendingRows.filter((a) => a.requested_by === session.user_id).length;
+  const oldestWaiting = pendingRows.length
+    ? pendingRows.reduce((m, a) => (a.requested_at < m ? a.requested_at : m), pendingRows[0]!.requested_at)
+    : undefined;
+  const now = new Date();
+  const monthAgo = new Date(now.getTime() - 30 * 24 * 3600_000);
+  const decided = (all.data ?? []).filter((a) => DECIDED_STATUSES.includes(a.status));
+  const in30d = decided.filter((a) => a.decided_at && new Date(a.decided_at) >= monthAgo);
+  const approved30 = in30d.filter((a) => a.status === "approved").length;
+  const applyFailed30 = in30d.filter((a) => a.status === "approved_apply_failed").length;
+  const rejectedExpired30 = in30d.filter(
+    (a) => a.status === "denied" || a.status === "expired",
+  ).length;
+
+  const cells: StatCell[] = [
+    {
+      key: "waiting",
+      icon: <Hourglass aria-hidden="true" />,
+      tileTone: pendingRows.length ? "orange" : "emerald",
+      value: pendingRows.length,
+      label:
+        pendingRows.length > 0
+          ? `waiting${mineCount > 0 ? ` · ${mineCount} ${mineCount === 1 ? "is" : "are"} yours` : ""}`
+          : "waiting",
+      hint: "Changes that still need a second, different person to decide. Yours are marked.",
+    },
+    {
+      key: "oldest",
+      icon: <Clock3 aria-hidden="true" />,
+      tileTone: oldestWaiting ? "orange" : "indigo",
+      valueLabel: oldestWaiting ? relativeTime(oldestWaiting).replace("ago", "") : "—",
+      label: oldestWaiting ? "oldest waiting" : "no one is waiting",
+      hint: oldestWaiting
+        ? "The request at the back of the queue; every one expires on its own 24-hour clock."
+        : "Nothing is in the queue, so there is no waiting time to report.",
+      countUp: false,
+    },
+    {
+      key: "approved",
+      icon: <ShieldCheck aria-hidden="true" />,
+      tileTone: "emerald",
+      value: approved30 + applyFailed30,
+      label: `approved in 30 days${applyFailed30 ? ` · ${applyFailed30} apply failed` : ""}`,
+      hint: "Second-person approvals in the last 30 days; ones whose application then failed are counted apart.",
+    },
+    {
+      key: "rejected",
+      icon: <CircleAlert aria-hidden="true" />,
+      tileTone: rejectedExpired30 ? "orange" : "indigo",
+      value: rejectedExpired30,
+      label: "rejected or expired in 30 days",
+      hint: "Decisions that kept a change from applying, or requests nobody decided before their 24 hours ran out.",
+    },
+  ];
+
   const decide = async (a: ChangeApproval, approve: boolean) => {
     setError(undefined);
     try {
@@ -80,6 +155,7 @@ export function ChangeApprovals({
         delete next[a.id];
         return next;
       });
+      if (openId === a.id) setOpenId(undefined);
       all.reload();
     } catch (err) {
       // Self-approval is a 403 the server refuses again ("you cannot
@@ -103,123 +179,539 @@ export function ChangeApprovals({
     }
   };
 
-  const counts = {
-    pending: pendingRows.length,
-    decided: decidedRows.length,
-  };
+  const decidedColumns: LegacyColumnDef<ChangeApproval>[] = [
+    {
+      id: "decided",
+      meta: { label: "Decided" },
+      enableSorting: true,
+      sortFn: (x, y) =>
+        ((x.original as ChangeApproval).decided_at ?? "").localeCompare(
+          (y.original as ChangeApproval).decided_at ?? "",
+        ),
+      cell: ({ row }) => (
+        <span
+          className="text-[13px] text-foreground-secondary tabular-nums"
+          title={row.original.decided_at ? absoluteTime(row.original.decided_at) : ""}
+        >
+          {row.original.decided_at ? relativeTime(row.original.decided_at) : "—"}
+        </span>
+      ),
+    },
+    {
+      id: "outcome",
+      meta: { label: "Outcome" },
+      enableSorting: false,
+      cell: ({ row }) => <OutcomeBadge a={row.original} />,
+    },
+    {
+      id: "action",
+      meta: { label: "Action" },
+      enableSorting: false,
+      cell: ({ row }) =>
+        ACTION_LABEL[row.original.action] ?? row.original.action,
+    },
+    {
+      id: "change",
+      meta: { label: "Change" },
+      enableSorting: false,
+      cell: ({ row }) => (
+        <div className="min-w-0">
+          <span className="text-[13px] text-foreground-secondary" title={paramsLine(row.original)}>
+            {shortText(paramsLine(row.original), 60) || "—"}
+          </span>
+          <Why reason={row.original.reason} />
+        </div>
+      ),
+    },
+    {
+      id: "requested_by",
+      meta: { label: "Requested by" },
+      enableSorting: false,
+      cell: ({ row }) => (
+        <span className="text-[13px] text-foreground-secondary">
+          {row.original.requested_by_email || "—"}
+        </span>
+      ),
+    },
+    {
+      id: "decided_by",
+      meta: { label: "Decided by" },
+      enableSorting: false,
+      cell: ({ row }) => (
+        <span className="text-[13px] text-foreground-secondary">
+          {row.original.decided_by_email || "—"}
+        </span>
+      ),
+    },
+    {
+      id: "note",
+      meta: { label: "Note" },
+      enableSorting: false,
+      cell: ({ row }) => (
+        <span className="block max-w-[320px] truncate text-[13px]" title={row.original.decision_note}>
+          {row.original.decision_note ? shortText(row.original.decision_note, 48) : "—"}
+        </span>
+      ),
+    },
+  ];
 
   return (
     <>
-      <PageHead
+      <PageHeader
         title="Change approvals"
-        subtitle="The changes that need a second person: enforcement off, retention, the billing plan, and publishing policies. An emergency publish always comes here."
+        description="A second person checks risky changes before they take effect. Nobody can approve their own change."
+        actions={
+          <InfoTooltip text="Opens the Audit log, where every decision and its note are recorded alongside the change they made.">
+            <Link to="/audit" className={buttonVariants({ intent: "export", size: "sm" })}>
+              <History aria-hidden="true" />
+              Audit log
+            </Link>
+          </InfoTooltip>
+        }
       />
 
-      {error ? <Notice>{error}</Notice> : null}
-
-      <div className="filters">
-        <Segmented
-          kind="tabs"
-          label="Filter by status"
-          value={tab}
-          onChange={setTab}
-          options={TABS.map((t) => ({ ...t, count: counts[t.value] }))}
-        />
-        <span className="filters-divider" aria-hidden="true" />
-        <span className="muted filters-status">
-          A pending change expires after 24 hours; nobody has to act on it past
-          that.
-        </span>
+      <div className="mt-4">
+        <StatBand cells={cells} />
       </div>
 
-      {all.loading && !all.data ? (
-        <Loading />
-      ) : all.error ? (
-        <Notice>{all.error}</Notice>
-      ) : tab === "pending" ? (
-        <div className="table-wrap">
-          {pendingRows.length === 0 ? (
-            <EmptyState>Nothing is waiting on a second person.</EmptyState>
-          ) : (
-            <table className="table-cards">
-              <thead>
-                <tr>
-                  <th>Action</th>
-                  <th>Change</th>
-                  <th>Requested</th>
-                  <th>By</th>
-                  <th>Expires</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {pendingRows.map((a) => (
-                  <PendingRow
-                    key={a.id}
-                    a={a}
-                    session={session}
-                    canDecide={canDecide}
-                    note={noteDrafts[a.id] ?? ""}
-                    onNoteChange={(note) =>
-                      setNoteDrafts((prev) => ({ ...prev, [a.id]: note }))
-                    }
-                    onDecide={decide}
-                    onCancel={() => void cancel(a)}
-                  />
-                ))}
-              </tbody>
-            </table>
-          )}
+      {error ? (
+        <div className="mt-4">
+          <Notice>{error}</Notice>
         </div>
-      ) : (
-        <div className="table-wrap">
-          {decidedRows.length === 0 ? (
-            <EmptyState>Nothing has been decided yet.</EmptyState>
-          ) : (
-            <table className="table-cards">
-              <thead>
-                <tr>
-                  <th>Decided</th>
-                  <th>Outcome</th>
-                  <th>Action</th>
-                  <th>Change</th>
-                  <th>Requested by</th>
-                  <th>Decided by</th>
-                  <th>Note</th>
-                </tr>
-              </thead>
-              <tbody>
-                {decidedRows.map((a) => (
-                  <tr key={a.id}>
-                    <td
-                      className="muted"
-                      title={a.decided_at ? absoluteTime(a.decided_at) : ""}
-                    >
-                      {a.decided_at ? relativeTime(a.decided_at) : "—"}
-                    </td>
-                    <td>
-                      <OutcomeBadge a={a} />
-                    </td>
-                    <td>{ACTION_LABEL[a.action] ?? a.action}</td>
-                    <td className="muted" title={paramsLine(a)}>
-                      {shortText(paramsLine(a), 60)}
-                      <Why reason={a.reason} />
-                    </td>
-                    <td className="muted">{a.requested_by_email || "—"}</td>
-                    <td className="muted">{a.decided_by_email || "—"}</td>
-                    <td title={a.decision_note}>
-                      {a.decision_note ? shortText(a.decision_note, 48) : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      )}
+      ) : null}
 
-      <SettingsCard session={session} onUnauthenticated={onUnauthenticated} />
+      <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 flex flex-col gap-6">
+          <section aria-label="Waiting for approval">
+              <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2.5">
+                <h2 className="text-[13px] font-semibold text-foreground-secondary">
+                  Waiting for approval
+                </h2>
+                <span className="text-[12px] text-muted-foreground">
+                  Requests expire after 24 h
+                </span>
+              </div>
+              {all.loading && !all.data ? (
+                <div className="flex flex-col gap-3">
+                  {[0, 1, 2].map((i) => (
+                    <div
+                      key={i}
+                      className="h-16 animate-pulse rounded-lg border border-border bg-card"
+                      aria-hidden="true"
+                    />
+                  ))}
+                </div>
+              ) : all.error ? (
+                <div className="rounded-lg border border-border bg-card shadow-sm">
+                  <ErrorState what="change approvals" hint={all.error} onRetry={all.reload} />
+                </div>
+              ) : pendingRows.length === 0 ? (
+                <div className="rounded-lg border border-border bg-card shadow-sm">
+                  <EmptyState
+                    title="Nothing is waiting on a second person."
+                    hint="Changes that need a second person show up here."
+                  />
+                </div>
+              ) : (
+                <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+                  <div className="flex flex-col divide-y divide-border">
+                    {pendingRows.map((a) => (
+                      <PendingCard
+                        key={a.id}
+                        a={a}
+                        session={session}
+                        canDecide={canDecide}
+                        open={openId === a.id}
+                        onToggle={() => setOpenId(openId === a.id ? undefined : a.id)}
+                        note={noteDrafts[a.id] ?? ""}
+                        onNoteChange={(note) =>
+                          setNoteDrafts((prev) => ({ ...prev, [a.id]: note }))
+                        }
+                        onDecide={decide}
+                        onCancel={() => void cancel(a)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+          </section>
+          <section aria-label="History">
+              <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2.5">
+                <h2 className="text-[13px] font-semibold text-foreground-secondary">
+                  History
+                </h2>
+                <span className="text-[12px] text-muted-foreground">
+                  All decisions
+                </span>
+              </div>
+              {/* One fetch feeds both lists; when it fails, the queue above
+                  already shows the error and its retry. */}
+              {all.error && !all.data ? (
+                <p className="rounded-lg border border-border bg-card px-4 py-6 text-center text-[13px] text-foreground-secondary shadow-sm">
+                  The history loads with the queue above.
+                </p>
+              ) : (
+              <DataTable
+                columns={decidedColumns}
+                data={decidedRows}
+                getRowId={(r) => r.id}
+                loading={all.loading && !all.data}
+                error={all.error ? "change approvals" : undefined}
+                onRetry={all.reload}
+                totalRows={decidedRows.length}
+                viewMenu={false}
+                emptyTitle="Nothing has been decided yet."
+                emptyHint="Approved and rejected changes land here once someone weighs in."
+                ariaLive="decided change approvals"
+              />
+              )}
+          </section>
+        </div>
+
+        <aside className="flex h-fit flex-col gap-4">
+          <SettingsCard session={session} onUnauthenticated={onUnauthenticated} />
+          <RulesCard />
+        </aside>
+      </div>
     </>
+  );
+}
+
+/* --- The queue: one card per pending request, expandable to the diff ------ */
+
+function PendingCard({
+  a,
+  session,
+  canDecide,
+  open,
+  onToggle,
+  note,
+  onNoteChange,
+  onDecide,
+  onCancel,
+}: {
+  a: ChangeApproval;
+  session: SessionInfo;
+  canDecide: boolean;
+  open: boolean;
+  onToggle: () => void;
+  note: string;
+  onNoteChange: (note: string) => void;
+  onDecide: (a: ChangeApproval, approve: boolean) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const mine = a.requested_by === session.user_id;
+  const actionable = canDecide && !mine;
+  const mayApprove = mayApproveAction(session.role, a.action);
+  const decidable = isDecidable(a);
+  const [busy, setBusy] = useState(false);
+
+  // The last-week simulation needs permission to publish policies; a
+  // decider without it is told that, not that the deployment lacks it.
+  const impact = useAsync<ImpactRead | undefined>(
+    () =>
+      open && a.action === "bundle.publish"
+        ? policyApi.simulateBundle().then(
+            (result): ImpactRead => ({ result }),
+            (err): ImpactRead => ({
+              refused: err instanceof ApiError && err.status === 403,
+            }),
+          )
+        : Promise.resolve(undefined),
+    [open, a.id],
+  );
+
+  const decide = (approve: boolean) => {
+    setBusy(true);
+    void onDecide(a, approve).finally(() => setBusy(false));
+  };
+
+  return (
+    <article
+      className={cn("border-l-[3px] px-5 py-3.5", open ? "border-l-ring bg-primary/5" : "border-l-transparent")}
+      aria-label={`${ACTION_LABEL[a.action] ?? a.action} requested by ${a.requested_by_email}`}
+    >
+      <div className="flex flex-wrap items-start gap-3">
+        <span className="size-8 shrink-0 rounded-full bg-muted text-center text-xs font-semibold leading-8 text-foreground-secondary">
+          {((a.requested_by_email || "?").split("@")[0] ?? "A").slice(0, 2).toUpperCase()}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold">
+            <strong>{humanize(a.requested_by_email || "Someone")}</strong>{" "}
+            {paramsLine(a) ? (
+              <>wants to {paramsLine(a).toLowerCase()}</>
+            ) : (
+              <>{ACTION_LABEL[a.action] ?? a.action.toLowerCase()}.</>
+            )}
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <GitPullRequest aria-hidden="true" className="size-3.5" />
+              {ACTION_LABEL[a.action] ?? a.action}
+            </span>
+            <span title={absoluteTime(a.requested_at)} className="tabular-nums">
+              asked {relativeTime(a.requested_at)}
+            </span>
+            {decidable ? (
+              <span title={absoluteTime(a.expires_at)} className="tabular-nums">
+                expires in {relativeTime(a.expires_at).replace("in ", "")}
+              </span>
+            ) : (
+              <span className="font-medium text-tone-danger-fg">expired</span>
+            )}
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {mine ? (
+            <>
+              <StatusChip tone="neutral" dot>
+                Yours
+              </StatusChip>
+              <InfoTooltip text="Cancels your request; nothing changes, and the cancellation is recorded in the Audit log.">
+                <Button type="button" variant="outline" size="sm" intent="undo" onClick={onCancel}>
+                  <Undo2 aria-hidden="true" />
+                  Cancel request
+                </Button>
+              </InfoTooltip>
+            </>
+          ) : actionable ? (
+            <StatusChip tone="warning" dot>
+              Waiting on you
+            </StatusChip>
+          ) : (
+            <StatusChip tone="neutral" dot>
+              Waiting on a second person
+            </StatusChip>
+          )}
+          <button
+            type="button"
+            className={buttonVariants({ size: "sm", intent: "neutral" })}
+            aria-expanded={open}
+            aria-controls={`diff-${a.id}`}
+            onClick={onToggle}
+          >
+            {open ? "Hide details" : "Review"}
+          </button>
+        </div>
+      </div>
+
+      {a.reason ? <Why reason={a.reason} /> : null}
+
+      {open ? (
+        <div id={`diff-${a.id}`} className={cn("mt-3 grid gap-4 border-t border-border pt-3", "sm:grid-cols-2")}>
+          <DiffBox a={a} impact={impact.data} loading={impact.loading && !impact.data} />
+          <div className="flex flex-col gap-3">
+            {decidable && actionable ? (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={`note-${a.id}`} className="text-[12px] text-muted-foreground">
+                  Your note (optional)
+                </Label>
+                <Textarea
+                  id={`note-${a.id}`}
+                  rows={3}
+                  placeholder="Why are you approving or rejecting? It goes in the Audit log with your decision."
+                  value={note}
+                  onChange={(e) => onNoteChange(e.target.value)}
+                />
+              </div>
+            ) : null}
+            {mine ? (
+              <p className="text-[12.5px] text-muted-foreground">
+                Your own request: a second, different person must decide it. You can
+                cancel it above.
+              </p>
+            ) : !actionable ? (
+              <p className="text-[12.5px] text-muted-foreground">
+                Only a decider who is not the requester can act.
+              </p>
+            ) : decidable ? (
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <InfoTooltip
+                    text={
+                      !decidable
+                        ? "This request expired; ask the requester to propose it again."
+                        : "Rejects the change; it does not apply and the requester sees your note."
+                    }
+                  >
+                    <Button
+                      type="button"
+                      size="sm"
+                      intent="danger"
+                      disabled={busy || !decidable}
+                      onClick={() => decide(false)}
+                    >
+                      <X aria-hidden="true" />
+                      {busy ? "Working…" : "Reject"}
+                    </Button>
+                  </InfoTooltip>
+                  <InfoTooltip
+                    text={
+                      !mayApprove
+                        ? "Approving applies the change, so it needs the permission to make it. You can reject it."
+                        : "Applies the change now; your note and name are recorded in the Audit log."
+                    }
+                  >
+                    <Button
+                      type="button"
+                      size="sm"
+                      intent="approve"
+                      disabled={busy || !decidable || !mayApprove}
+                      onClick={() => decide(true)}
+                    >
+                      <Check aria-hidden="true" />
+                      {busy ? "Working…" : "Approve and apply"}
+                    </Button>
+                  </InfoTooltip>
+                </div>
+            ) : (
+              <p className="text-[13px] text-foreground-secondary">
+                This request expired; ask {a.requested_by_email || "the requester"} to propose it
+                again.
+              </p>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+/** The last-week simulation for a publish: its result, or why there is none. */
+type ImpactRead = { result?: SimulationResult; refused?: boolean };
+
+/** The diff of what would change, with the last-week impact for publishes. */
+function DiffBox({
+  a,
+  impact: read,
+  loading,
+}: {
+  a: ChangeApproval;
+  impact?: ImpactRead;
+  loading: boolean;
+}) {
+  const impact = read?.result;
+  const p = (a.params ?? {}) as Record<string, unknown>;
+  const lines: Array<{ sign?: "+" | "−"; field: string; value: string }> = [];
+  if (a.action === "bundle.publish" && "draft" in p) {
+    const speed = String(p.speed ?? "standard");
+    const n = Number(p.policies ?? 0);
+    const scope = p.device_group_id ? "one device group" : "all devices";
+    lines.push({ field: "Publish", value: `${speed} rollout of ${n} policies to ${scope}` });
+    if (typeof p.source_version === "number") lines.push({ field: "From", value: `v${p.source_version}` });
+    if (typeof p.target_version === "number") lines.push({ field: "To", value: `v${p.target_version}` });
+    // The request carries the scope, speed, note and policy count -- no
+    // action -- so nothing else is claimed here.
+    if (typeof p.note === "string" && p.note.trim()) lines.push({ field: "Note", value: p.note });
+  } else {
+    for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== null) {
+      lines.push({ field: humanize(k), value: String(v) });
+    }
+  }
+
+  return (
+    <div className="min-w-0 rounded-lg border border-border">
+      <div className="flex items-center justify-between border-b border-border bg-muted px-3 py-1.5 text-[12.5px]">
+        <span className="font-semibold">
+          {ACTION_LABEL[a.action] ?? a.action}
+        </span>
+        <span className="text-muted-foreground tabular-nums">
+          {lines.length} change{lines.length === 1 ? "" : "s"}
+        </span>
+      </div>
+      {lines.length === 0 ? (
+        <p className="px-3 py-2 text-[13px] text-muted-foreground">No detail.</p>
+      ) : (
+        <ul className="divide-y divide-border">
+          {lines.map((l, i) => (
+            <li
+              key={`${l.field}-${i}`}
+              className={cn(
+                "grid grid-cols-[22px_92px_minmax(0,1fr)] items-baseline gap-2 px-3 py-1.5 font-mono text-[12.5px]",
+                l.sign === "+" && "bg-tone-success-bg/40 text-tone-success-fg",
+              )}
+            >
+              <span aria-hidden="true">{l.sign ?? ""}</span>
+              <span className="text-foreground-secondary">{l.field}</span>
+              <span className="min-w-0 break-words">{l.value}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {a.action === "bundle.publish" ? (
+        loading ? (
+          <p className="border-t border-border px-3 py-2 text-[12.5px] text-muted-foreground">
+            Simulating the last week on the current settings…
+          </p>
+        ) : impact ? (
+          <p className="border-t border-border px-3 py-2 text-[12.5px] text-foreground-secondary">
+            <strong>Last 7 days:</strong> {impact.matched} match{impact.matched === 1 ? "" : "es"}
+            {impact.newly_blocked > 0 ? `, ${impact.newly_blocked} of them would be blocked at the new action` : ""}
+            . Based on events, not a forecast.
+          </p>
+        ) : (
+          <p className="border-t border-border px-3 py-2 text-[12.5px] text-muted-foreground">
+            {read?.refused
+              ? "The last-week impact needs permission to publish policies, which your role does not have."
+              : "The last-week impact could not be worked out just now."}
+          </p>
+        )
+      ) : null}
+    </div>
+  );
+}
+
+/* --- The rules card: how long, who is told, and what skips the queue ------ */
+
+function RulesCard() {
+  return (
+    <section
+      className="rounded-lg border border-border bg-card p-5 shadow-sm"
+      aria-label="Rules"
+    >
+      <h3 className="text-[15px] leading-[1.5] font-semibold text-foreground">Rules</h3>
+      <dl className="mt-0.5 flex flex-col divide-y divide-border border-t border-border text-[13px] [&>div:last-child]:pb-0">
+        <div className="flex items-start gap-3 py-3">
+          <div className="min-w-0 flex-1">
+            <dt className="text-[13.5px] leading-[1.5] font-semibold">Expire unanswered requests after</dt>
+            <dd className="ms-0 text-[12px] leading-[1.5] text-muted-foreground">
+              A request nobody decides in that time lapses and the requester can propose it
+              again.
+            </dd>
+          </div>
+          <dd className="ms-0 flex shrink-0 items-center gap-1.5">
+            <span className="inline-flex h-7 items-center rounded-md bg-primary px-2.5 text-[12.5px] font-semibold text-primary-foreground tabular-nums">
+              24 h
+            </span>
+            <InfoTooltip text="The server's own clock expires a pending request after 24 hours; a longer window would need a server change that does not exist yet.">
+              <button
+                type="button"
+                className="text-[12px] font-medium text-link underline-offset-2 hover:underline"
+              >
+                why
+              </button>
+            </InfoTooltip>
+          </dd>
+        </div>
+        <div className="flex items-start gap-3 py-3">
+          <div className="min-w-0 flex-1">
+            <dt className="text-[13.5px] leading-[1.5] font-semibold">Emergency access</dt>
+            <dd className="ms-0 text-[12px] leading-[1.5] text-muted-foreground">
+              An analyst&apos;s break-glass elevation can wait for a second person when the
+              owner turns the two-person rule on; every change made with it is still
+              recorded.
+            </dd>
+          </div>
+          <dd className="ms-0 shrink-0 pt-0.5">
+            <Link
+              to="/break-glass"
+              className="text-[13px] font-medium text-link underline-offset-2 hover:underline"
+            >
+              Break-glass
+            </Link>
+          </dd>
+        </div>
+      </dl>
+    </section>
   );
 }
 
@@ -230,124 +722,18 @@ function OutcomeBadge({ a }: { a: ChangeApproval }) {
       ? "approved, apply failed"
       : statusLabel(a.status);
   return (
-    <span className="badge" data-tone={tone}>
-      <span className="badge-dot" aria-hidden="true" />
+    <StatusChip tone={statusToneOf(tone)} dot>
       {label}
-    </span>
+    </StatusChip>
   );
 }
 
-function PendingRow({
-  a,
-  session,
-  canDecide,
-  note,
-  onNoteChange,
-  onDecide,
-  onCancel,
-}: {
-  a: ChangeApproval;
-  session: SessionInfo;
-  canDecide: boolean;
-  note: string;
-  onNoteChange: (note: string) => void;
-  onDecide: (a: ChangeApproval, approve: boolean) => void;
-  onCancel: () => void;
-}) {
-  const mine = a.requested_by === session.user_id;
-  const actionable = canDecide && !mine;
-  const mayApprove = mayApproveAction(session.role, a.action);
-
-  return (
-    <tr>
-      <td data-label="Action" title={a.action}>
-        {ACTION_LABEL[a.action] ?? a.action}
-      </td>
-      <td data-label="Change" className="muted" title={paramsLine(a)}>
-        {shortText(paramsLine(a), 60) || "—"}
-        <Why reason={a.reason} />
-      </td>
-      <td
-        data-label="Requested"
-        className="muted"
-        title={absoluteTime(a.requested_at)}
-      >
-        {relativeTime(a.requested_at)}
-      </td>
-      <td data-label="By" className="muted">
-        {a.requested_by_email || "—"}
-        {mine ? <span> · you</span> : null}
-      </td>
-      <td
-        data-label="Expires"
-        className="muted"
-        title={absoluteTime(a.expires_at)}
-      >
-        {relativeTime(a.expires_at)}
-        {isDecidable(a) ? null : (
-          <div className="tile-note attention" style={{ marginTop: 2 }}>
-            expired
-          </div>
-        )}
-      </td>
-      <td data-wide>
-        {mine ? (
-          <span className="muted" style={{ fontSize: 12.5 }}>
-            Your own request -- a second, different person must decide it.
-          </span>
-        ) : actionable ? (
-          <div className="approval-actions">
-            <input
-              className="input"
-              type="text"
-              placeholder="Note (optional)"
-              value={note}
-              onChange={(e) => onNoteChange(e.target.value)}
-            />
-            <button
-              className="button button-small"
-              data-decision="approve"
-              disabled={!mayApprove}
-              title={
-                mayApprove
-                  ? undefined
-                  : "Approving applies the change, so it needs the permission to make it. You can deny it."
-              }
-              onClick={() => onDecide(a, true)}
-            >
-              Approve
-            </button>
-            <button
-              className="button button-small"
-              data-decision="deny"
-              onClick={() => onDecide(a, false)}
-            >
-              Deny
-            </button>
-          </div>
-        ) : (
-          <span className="muted" style={{ fontSize: 12.5 }}>
-            Only a decider who is not the requester can act.
-          </span>
-        )}
-        {mine ? (
-          <button
-            type="button"
-            className="button button-small"
-            style={{ marginTop: 6 }}
-            onClick={onCancel}
-          >
-            Cancel request
-          </button>
-        ) : null}
-      </td>
-    </tr>
-  );
-}
-
-/** The mode of every covered action, and the warning that putting the
- *  panic button behind two people delays the panic button. Only
- *  approval.configure (the owner) may change them; everyone else reads. */
+/**
+ * The mode of every covered action, and the warning that putting the
+ * panic button behind two people delays the panic button. Only
+ * approval.configure (the owner and the admin) may change them; a two-person
+ * mode can be switched back off by an owner alone. Everyone else reads.
+ */
 function SettingsCard({
   session,
   onUnauthenticated,
@@ -355,8 +741,6 @@ function SettingsCard({
   session: SessionInfo;
   onUnauthenticated: () => void;
 }) {
-  // approval.configure: owners and admins in the built-in matrix; a custom
-  // role could carry it too, and the server's 403 is the answer then.
   const isOwner = session.role === "owner";
   const canConfigure = session.role === "owner" || session.role === "admin";
   const [message, setMessage] = useState<
@@ -368,7 +752,7 @@ function SettingsCard({
   });
 
   const setMode = async (
-    action: (typeof CHANGE_ACTIONS)[number],
+    action: ChangeAction,
     mode: "direct" | "two_person",
   ) => {
     setMessage(undefined);
@@ -387,50 +771,56 @@ function SettingsCard({
     }
   };
 
-  if (settings.loading && !settings.data) return <Loading />;
-  if (settings.error) return <Notice>{settings.error}</Notice>;
+  if (settings.loading && !settings.data)
+    return (
+      <section className="rounded-lg border border-border bg-card p-5 shadow-sm" aria-label="What needs approval">
+        <h3 className="text-[15px] font-semibold">What needs approval</h3>
+        <div className="mt-3 flex flex-col gap-2.5" aria-hidden="true">
+          {CHANGE_ACTIONS.map((a) => (
+            <div key={a} className="h-9 animate-pulse rounded bg-muted" />
+          ))}
+        </div>
+      </section>
+    );
+  if (settings.error && !settings.data)
+    return (
+      <section className="rounded-lg border border-border bg-card shadow-sm" aria-label="What needs approval">
+        <h3 className="px-5 pt-5 text-[15px] font-semibold">What needs approval</h3>
+        <div className="p-2">
+          <ErrorState what="approval settings" hint={settings.error} onRetry={settings.reload} />
+        </div>
+      </section>
+    );
 
   const s = settings.data;
 
   return (
-    <div className="card" style={{ marginTop: 20 }}>
-      <h2 className="card-title">Which actions need a second person</h2>
-      <p className="tile-note" style={{ marginTop: -6 }}>
-        The default is direct: nothing here waits. Turn one on and its requests
-        land in the queue above until a different person decides it or it
-        expires.
+    <section
+      className="rounded-lg border border-border bg-card shadow-sm"
+      aria-label="What needs approval"
+    >
+      <div className="px-5 pt-[18px] pb-1.5">
+      <h3 className="text-[15px] leading-[1.5] font-semibold">What needs approval</h3>
+      <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
+        Owners and admins can change this; the change applies at once, and only an
+        owner can switch a two-person approval off.
       </p>
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
-
       {s?.warnings["enforcement.disable"] ? (
-        <div className="notice notice-warning">
+        <div className="mt-2.5 rounded-md border border-tone-warning-dot/40 bg-tone-warning-bg px-3 py-2 text-[12.5px] text-tone-warning-fg">
           {s.warnings["enforcement.disable"]}
         </div>
       ) : null}
-
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: 10,
-          marginTop: 12,
-        }}
-      >
+      </div>
+      <div className="flex flex-col divide-y divide-border border-t border-border">
         {CHANGE_ACTIONS.map((action) => {
           const mode = s?.settings[action] ?? "direct";
           const warning = s?.warnings[action];
           return (
-            <div
-              key={action}
-              style={{ display: "flex", alignItems: "center", gap: 10 }}
-            >
-              <div style={{ flexGrow: 1, minWidth: 0 }}>
-                <strong>{ACTION_LABEL[action]}</strong>
-                <div
-                  className="muted"
-                  style={{ fontSize: 12.5 }}
-                  title={action}
-                >
+            <div key={action} className="flex items-center gap-3 px-5 py-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-[13.5px] leading-[1.5] font-semibold">{ACTION_LABEL[action]}</div>
+                <div className="text-[12px] leading-[1.5] text-muted-foreground">
                   {mode === "two_person"
                     ? (warning ??
                       (action === "bundle.publish"
@@ -441,33 +831,49 @@ function SettingsCard({
                       : "Applies directly; no approval."}
                 </div>
               </div>
-              <Switch
-                checked={mode === "two_person"}
-                onChange={(v) =>
-                  void setMode(action, v ? "two_person" : "direct")
-                }
-                label="Two-person approval"
-                disabled={!canConfigure || (mode === "two_person" && !isOwner)}
-                title={
-                  mode === "two_person" && !isOwner
-                    ? "Only an owner can switch a two-person approval off."
-                    : undefined
-                }
-                name={`two-person-${action}`}
-              />
+              {(() => {
+                const ownerOnly = canConfigure && mode === "two_person" && !isOwner;
+                const sw = (
+                  <Switch
+                    checked={mode === "two_person"}
+                    onCheckedChange={(v) =>
+                      void setMode(action, v ? "two_person" : "direct")
+                    }
+                    aria-label={`${ACTION_LABEL[action]}: two-person approval`}
+                    disabled={!canConfigure || (mode === "two_person" && !isOwner)}
+                  />
+                );
+                // A disabled switch takes no hover, so the wrapper carries
+                // the reason.
+                return ownerOnly ? (
+                  <InfoTooltip text="Only an owner can switch a two-person approval off.">
+                    <span
+                      className="inline-flex"
+                      tabIndex={0}
+                      title="Only an owner can switch a two-person approval off."
+                    >
+                      {sw}
+                    </span>
+                  </InfoTooltip>
+                ) : (
+                  sw
+                );
+              })()}
             </div>
           );
         })}
       </div>
-
+      <p className="border-t border-border px-5 py-3 text-[12px] text-muted-foreground">
+        Always need a second person: high-tier scripts, unattended remote sessions
+        {", and break-glass when the owner requires it."}
+      </p>
       {!canConfigure ? (
-        <p className="tile-note" style={{ marginTop: 10 }}>
-          Changing the modes needs{" "}
-          <span className="mono">approval.configure</span>; the mode applies to
-          every request from that moment.
+        <p className="px-5 pb-4 text-[12.5px] text-muted-foreground">
+          Only Owners and Admins can change this; a two-person mode can be
+          switched off by an owner alone.
         </p>
       ) : null}
-    </div>
+    </section>
   );
 }
 
@@ -475,8 +881,8 @@ function SettingsCard({
 function Why({ reason }: { reason: string }) {
   if (!reason) return null;
   return (
-    <div className="tile-note" title={reason}>
-      Why: {shortText(reason, 120)}
-    </div>
+    <p className="mt-1.5 border-l-2 border-border pl-2.5 text-[12.5px] text-foreground-secondary">
+      <strong className="font-medium">Why:</strong> {shortText(reason, 200)}
+    </p>
   );
 }

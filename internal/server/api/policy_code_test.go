@@ -3,6 +3,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -83,7 +84,7 @@ func TestAPlanShowsCreatesUpdatesAndDeletesAndApplyDoesThem(t *testing.T) {
 				"stage": "simulate",
 				"document": map[string]any{
 					"match":  map[string]any{"channel": []string{"print"}},
-					"action": map[string]any{"verdict": "warn"}}},
+					"action": map[string]any{"verdict": "log"}}},
 		},
 		"prune": true,
 	}
@@ -151,6 +152,128 @@ func TestAnInvalidDocumentChangesNothing(t *testing.T) {
 	}
 	if n := len(f.exportPolicies(t, "token-a")["policies"].([]any)); n != 1 {
 		t.Errorf("%d policies after a refused apply, want the original 1", n)
+	}
+}
+
+// An apply that deletes or weakens a policy asks for step-up, as deleting
+// one by hand does; one that only adds or strengthens does not.
+func TestAnImportThatWeakensAPolicyAsksForStepUp(t *testing.T) {
+	f := newFixture(t)
+	f.policy(t, "Block USB", true)
+	f.policy(t, "Draft rule", false)
+	cookie := f.signIn(t, "token-a")
+	apply := func(doc map[string]any, hdr map[string]string) *httptest.ResponseRecorder {
+		return f.idReq(t, http.MethodPost, "/api/v1/policies/import?mode=apply", cookie, doc, hdr)
+	}
+	// edit returns a copy of the current export with fn applied to the
+	// named policy (or with that policy left out, when fn is nil).
+	edit := func(name string, fn func(p map[string]any)) map[string]any {
+		var doc map[string]any
+		b, _ := json.Marshal(f.exportPolicies(t, "token-a"))
+		_ = json.Unmarshal(b, &doc)
+		var kept []any
+		for _, p := range doc["policies"].([]any) {
+			p := p.(map[string]any)
+			if p["name"] == name {
+				if fn == nil {
+					continue
+				}
+				fn(p)
+			}
+			kept = append(kept, p)
+		}
+		doc["policies"] = kept
+		return doc
+	}
+	exported := func() string {
+		b, _ := json.Marshal(f.exportPolicies(t, "token-a")["policies"])
+		return string(b)
+	}
+
+	// Adding a policy and turning a disabled one on: no step-up asked.
+	doc := edit("Draft rule", func(p map[string]any) { p["enabled"] = true })
+	doc["policies"] = append(doc["policies"].([]any), map[string]any{
+		"name": "Log print", "severity": "low", "eval_order": 30, "enabled": true, "stage": "simulate",
+		"document": map[string]any{
+			"match":  map[string]any{"channel": []string{"print"}},
+			"action": map[string]any{"verdict": "log"}}})
+	if rec := apply(doc, nil); rec.Code != http.StatusOK {
+		t.Fatalf("adding and strengthening = %d %s", rec.Code, rec.Body)
+	}
+	// Strengthening a stage and a verdict: none either.
+	doc = edit("Log print", func(p map[string]any) {
+		p["stage"] = "enforce"
+		p["document"].(map[string]any)["action"] = map[string]any{"verdict": "block"}
+	})
+	if rec := apply(doc, nil); rec.Code != http.StatusOK {
+		t.Fatalf("strengthening = %d %s", rec.Code, rec.Body)
+	}
+
+	// Each weakening, with no factor proven: refused, nothing written.
+	before := exported()
+	imports := f.countAudit(t, "policy.import")
+	for name, doc := range map[string]map[string]any{
+		"prune": func() map[string]any {
+			d := edit("Block USB", nil)
+			d["prune"] = true
+			return d
+		}(),
+		"enabled -> disabled": edit("Block USB", func(p map[string]any) { p["enabled"] = false }),
+		"enforce -> notify":   edit("Block USB", func(p map[string]any) { p["stage"] = "notify" }),
+		"enforce -> simulate": edit("Block USB", func(p map[string]any) { p["stage"] = "simulate" }),
+		"block -> log": edit("Block USB", func(p map[string]any) {
+			p["document"].(map[string]any)["action"] = map[string]any{"verdict": "log"}
+		}),
+	} {
+		rec := apply(doc, reason(goodReason))
+		got := decode(t, rec.Body)
+		if rec.Code != http.StatusForbidden || got["code"] != "step_up_required" || got["action"] != "policy.import_weaken" {
+			t.Errorf("%s without a factor = %d %v, want 403 step_up_required", name, rec.Code, got)
+		}
+	}
+	if after := exported(); after != before {
+		t.Errorf("a refused import changed the policies:\n%s\nwas\n%s", after, before)
+	}
+	if n := f.countAudit(t, "policy.import"); n != imports {
+		t.Errorf("policy.import rows = %d, want %d", n, imports)
+	}
+	// Without prune, leaving a policy out of the file deletes nothing, so it
+	// is not a weakening.
+	if rec := apply(edit("Block USB", nil), nil); rec.Code != http.StatusOK {
+		t.Errorf("a partial file without prune = %d %s", rec.Code, rec.Body)
+	}
+
+	// A fresh factor and a reason: the weakening applies, and says what it
+	// weakened and why on the record.
+	f.enrolTOTP(t, cookie)
+	doc = edit("Draft rule", nil)
+	doc["prune"] = true
+	for _, p := range doc["policies"].([]any) {
+		if p := p.(map[string]any); p["name"] == "Block USB" {
+			p["stage"] = "simulate"
+		}
+	}
+	if rec := apply(doc, nil); errorCode(t, rec) != "step_up_required" {
+		t.Errorf("a fresh factor and no reason = %d %s", rec.Code, rec.Body)
+	}
+	if rec := apply(doc, reason(goodReason)); rec.Code != http.StatusOK {
+		t.Fatalf("weakening with step-up = %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(exported(), "Draft rule") {
+		t.Error("the pruned policy survived")
+	}
+	d := f.auditDetails(t, "policy.import")
+	last := d[len(d)-1]
+	var row struct {
+		Weakens []string `json:"weakens"`
+	}
+	_ = json.Unmarshal([]byte(last), &row)
+	if !strings.Contains(last, goodReason) || !strings.Contains(last, `"step_up"`) ||
+		strings.Join(row.Weakens, "; ") != "Block USB: stage enforce -> simulate; Draft rule: deleted" {
+		t.Errorf("policy.import audit = %s, want the step-up and what it weakened", last)
+	}
+	if got := f.auditDetails(t, "stepup.authorise"); len(got) != 1 || !strings.Contains(got[0], "policy.import_weaken") {
+		t.Errorf("stepup.authorise = %v", got)
 	}
 }
 

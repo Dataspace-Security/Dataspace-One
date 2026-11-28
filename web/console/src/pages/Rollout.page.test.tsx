@@ -1,0 +1,341 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+vi.mock("../lib/api", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: {
+      rolloutStatus: vi.fn(),
+      deviceGroups: vi.fn(),
+      rolloutWindow: vi.fn(),
+      agentRollout: vi.fn(),
+      agentVersions: vi.fn(),
+      promoteRollout: vi.fn(),
+      promoteRolloutThroughRings: vi.fn(),
+      haltRollout: vi.fn(),
+      rollbackRollout: vi.fn(),
+    },
+  };
+});
+// The agent-version card is its own component with its own tests.
+vi.mock("../components/AgentVersionCard", () => ({
+  AgentVersionCard: () => null,
+}));
+
+import { api, type RolloutStatus } from "../lib/api";
+import { Rollout } from "./Rollout";
+
+// Radix measures an open tooltip; jsdom has no ResizeObserver.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
+type Mock = ReturnType<typeof vi.fn>;
+const mocked = api as unknown as {
+  rolloutStatus: Mock;
+  deviceGroups: Mock;
+  rolloutWindow: Mock;
+  promoteRollout: Mock;
+  promoteRolloutThroughRings: Mock;
+  haltRollout: Mock;
+  rollbackRollout: Mock;
+};
+
+const rings = [
+  { ring: 0, name: "pilot", devices: 2, pinned: 2 },
+  { ring: 1, name: "canary", devices: 3, pinned: 0 },
+  { ring: 2, name: "early", devices: 0, pinned: 0 },
+  { ring: 3, name: "broad", devices: 8, pinned: 0 },
+  { ring: 4, name: "general", devices: 4, pinned: 0 },
+];
+
+const row = {
+  id: "r-3",
+  bundle_id: "b-3",
+  bundle_version: 3,
+  ring: 1,
+  ring_name: "canary",
+  status: "rolling" as const,
+  rollback_to: 2,
+  started_at: "2026-11-26T08:00:00Z",
+  ring_entered_at: "2026-11-26T09:00:00Z",
+  auto_promote: true,
+};
+
+const health = {
+  ring: 1,
+  devices: 3,
+  reporting: 3,
+  on_version: 2,
+  total_crashes: 0,
+  crashed_devices: 0,
+  verdict_timeouts: 0,
+  max_rss_bytes: 16 << 20,
+  avg_cpu_percent: 0.4,
+};
+
+function status(over: Partial<RolloutStatus> = {}): RolloutStatus {
+  return {
+    active: row,
+    rolling: [
+      {
+        ...row,
+        assessment: {
+          ring: 1,
+          health,
+          promote: true,
+          reason: "ready",
+          soaked: true,
+        },
+      },
+    ],
+    rings,
+    recent: [
+      row,
+      {
+        ...row,
+        id: "r-2",
+        bundle_version: 2,
+        status: "complete",
+        rollback_to: undefined,
+      },
+    ],
+    enforcement: { disabled: false },
+    can_promote: true,
+    ...over,
+  } as RolloutStatus;
+}
+
+const owner = {
+  user_id: "u",
+  tenant_id: "t",
+  email: "o@x.example",
+  role: "owner",
+  may_view_evidence: false,
+};
+
+function renderPage(session = owner) {
+  return render(
+    <MemoryRouter>
+      <Rollout session={session} onUnauthenticated={() => {}} />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  mocked.rolloutStatus.mockResolvedValue(status());
+  mocked.deviceGroups.mockResolvedValue([]);
+  mocked.rolloutWindow.mockResolvedValue({
+    enabled: false,
+    start_minute: 0,
+    end_minute: 1440,
+    days: 127,
+    timezone: "UTC",
+    open_now: true,
+  });
+  mocked.haltRollout.mockResolvedValue({});
+  mocked.promoteRollout.mockResolvedValue({ ring_name: "early" });
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("Rollout page", () => {
+  it("draws the stat band, every ring and the history from the status", async () => {
+    renderPage();
+    expect(await screen.findByText("Bundle v3 pipeline")).toBeTruthy();
+    const band = screen.getByRole("group", { name: "Page summary" });
+    expect(within(band).getByText("bundle at the canary ring")).toBeTruthy();
+    expect(within(band).getByText("2/3")).toBeTruthy();
+    // Devices in early, broad and general: rings it has not reached.
+    expect(within(band).getByText("devices in rings it has not reached")).toBeTruthy();
+    for (const label of [
+      "pilot · 2 devices (12%)",
+      "canary · 3 devices (18%)",
+      "early · 0 devices (0%)",
+      "broad · 8 devices (47%)",
+      "general · 4 devices (24%)",
+    ])
+      expect(screen.getByText(label)).toBeTruthy();
+    // The current ring carries its health checklist.
+    expect(screen.getByText("Agents that crashed")).toBeTruthy();
+    expect(screen.getByText("Rollout history")).toBeTruthy();
+    expect(screen.getByText("every ring")).toBeTruthy();
+    expect(screen.getByText("complete")).toBeTruthy();
+  });
+
+  it("promotes from the header and reports where the bundle went", async () => {
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Promote to the next ring/ }),
+    );
+    await waitFor(() =>
+      expect(mocked.promoteRollout).toHaveBeenCalledWith("r-3", false),
+    );
+    expect(
+      await screen.findByText("Bundle v3 is now at the early ring."),
+    ).toBeTruthy();
+  });
+
+  it("halts through the ⋯ menu, with the default reason when none is given", async () => {
+    renderPage();
+    const more = await screen.findByRole("button", {
+      name: "More rollout actions",
+    });
+    await act(async () => {
+      fireEvent.pointerDown(more, { button: 0, pointerType: "mouse" });
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Halt this rollout/ }));
+    const field = await screen.findByLabelText("What did you see?");
+    fireEvent.submit(field.closest("form")!);
+    await waitFor(() =>
+      expect(mocked.haltRollout).toHaveBeenCalledWith(
+        "r-3",
+        "halted from the console",
+      ),
+    );
+  });
+
+  it("asks for a reason before rolling back", async () => {
+    mocked.rollbackRollout.mockResolvedValue({ version: 4, restored_from: 2 });
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Roll back to v2/ }),
+    );
+    const confirm = await screen.findByRole("button", {
+      name: "Roll back to v2",
+    });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "agents restarting" },
+    });
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(mocked.rollbackRollout).toHaveBeenCalledWith(
+        "r-3",
+        "agents restarting",
+      ),
+    );
+  });
+
+  it("keeps one promote button while a ring waits for reporting devices", async () => {
+    mocked.rolloutStatus.mockResolvedValue(
+      status({
+        rolling: [
+          {
+            ...row,
+            assessment: {
+              ring: 1,
+              health,
+              promote: false,
+              reason: "waiting",
+              soaked: true,
+              awaiting_devices: true,
+              reporting_needed: 2,
+            },
+          },
+        ],
+      }),
+    );
+    renderPage();
+    expect(await screen.findByRole("button", { name: /Promote now/ })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /Promote to the next ring/ }),
+    ).toBeNull();
+  });
+
+  it("offers Promote anyway when a gate failed after the soak", async () => {
+    mocked.rolloutStatus.mockResolvedValue(
+      status({
+        rolling: [
+          {
+            ...row,
+            assessment: {
+              ring: 1,
+              health,
+              promote: false,
+              reason: "health over threshold",
+              soaked: true,
+            },
+          },
+        ],
+      }),
+    );
+    renderPage();
+    const promote = await screen.findByRole("button", {
+      name: /Promote to the next ring/,
+    });
+    expect((promote as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Promote anyway" }));
+    await waitFor(() =>
+      expect(mocked.promoteRollout).toHaveBeenCalledWith("r-3", true),
+    );
+  });
+
+  it("is read-only for an analyst", async () => {
+    renderPage({ ...owner, role: "analyst" });
+    expect(
+      await screen.findByText(
+        "Promoting, halting or rolling back a rollout requires an admin role.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /Promote to the next ring/ }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "More rollout actions" }),
+    ).toBeNull();
+  });
+
+  it("shows the emergency stop when it is engaged", async () => {
+    mocked.rolloutStatus.mockResolvedValue(
+      status({ enforcement: { disabled: true, reason: "bad rule" } }),
+    );
+    renderPage();
+    expect(await screen.findByText("Emergency stop engaged.")).toBeTruthy();
+    expect(screen.getByText("Engaged")).toBeTruthy();
+    expect(screen.getByText(/Reason given: bad rule/)).toBeTruthy();
+  });
+
+  it("shows the server's message with Retry when the status cannot load", async () => {
+    mocked.rolloutStatus.mockRejectedValue(new Error("server unavailable"));
+    renderPage();
+    expect(await screen.findByText("Couldn't load the rollout")).toBeTruthy();
+    expect(screen.getByText("server unavailable")).toBeTruthy();
+  });
+
+  it("offers a halted rollout's roll back while nothing newer rolls", async () => {
+    mocked.rolloutStatus.mockResolvedValue(
+      status({
+        active: undefined,
+        rolling: [],
+        recent: [
+          { ...row, status: "halted", halt_reason: "agents restarting" },
+        ],
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText("Bundle v3 · halted at the canary ring"),
+    ).toBeTruthy();
+    expect(screen.getByText(/agents restarting\. Rings it already/)).toBeTruthy();
+    expect(screen.getByText("No bundle is rolling out right now.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Roll back to v2/ }));
+    expect(await screen.findByText("Roll back v3?")).toBeTruthy();
+  });
+});

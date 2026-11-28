@@ -226,6 +226,11 @@ func writeExempt(method, path string) bool {
 	if suspensionExempt(method, path) {
 		return true
 	}
+	// Proving or enrolling a second factor: an owner signing in to a
+	// read-only console to pay must get past the MFA gate first.
+	if mfaExempt(method, path) {
+		return true
+	}
 	if underPath(path, "/api/v1/billing") || underPath(path, "/api/v1/account") {
 		return true
 	}
@@ -584,12 +589,15 @@ func (s *Server) handlePlatformPaymentRecovered(w http.ResponseWriter, r *http.R
 
 // --- SSO break-glass ------------------------------------------------------
 
-// A recovery code is minted when SSO is configured and shown once. When the
-// identity provider breaks -- a rotated certificate is the usual way -- an
-// owner can trade the code for a sixty-minute session, fix the
-// configuration, and optionally open email-code sign-in to everyone until
-// it is fixed. Owners only: this is the one path around the IdP, and the
-// people it is for are the people who configured the IdP.
+// A recovery code is minted when SSO (OIDC or SAML) is configured, or by an
+// owner under Sign-in settings (recoverycode.go), and shown once. It is the
+// workspace's, not either SSO configuration's. When the identity provider
+// breaks -- a rotated certificate is the usual way -- or an IP allow-list
+// no longer matches the office's address, an owner can trade the code for
+// a sixty-minute session, fix the configuration, and optionally open
+// email-code sign-in to everyone until it is fixed. Owners only: this is
+// the one path around the IdP, and the people it is for are the people who
+// configured the IdP.
 
 const (
 	recoveryCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -646,7 +654,7 @@ type recoveryRequest struct {
 
 // handleRecovery: POST /api/v1/auth/recovery {tenant, email, code}.
 //
-// One answer for every failure -- unknown tenant, no SSO, no code minted,
+// One answer for every failure -- unknown tenant, no code minted,
 // wrong code, code already used, not an owner -- the same discipline
 // handleVerifyOTP keeps: this endpoint is unauthenticated, and it must not
 // say which of those it was. The count of attempts left is reported because
@@ -716,9 +724,9 @@ func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	tenantID, hash, err := s.db.OIDCRecoveryCodeHash(r.Context(), slug)
+	tenantID, hash, err := s.db.SignInRecoveryCodeHash(r.Context(), slug)
 	if err != nil {
-		if !errors.Is(err, store.ErrNoOIDCConfig) {
+		if !errors.Is(err, store.ErrNoRecoveryCode) {
 			s.fail(w, r, err)
 			return
 		}
@@ -750,9 +758,17 @@ func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p := tenancy.Principal{UserID: user.ID, TenantID: user.TenantID, Email: user.Email, Role: user.Role, SessionID: session.ID}
-	s.auditOn(r, p, "session.break_glass", "session", session.ID.String(), map[string]any{
+	detail := map[string]any{
 		"expires_at": session.ExpiresAt, "ip": clientIP(r), "recovery_code_consumed": true,
-	})
+	}
+	// A break-glass session is not held to the workspace's IP allow-list
+	// (middleware.go) -- it is the way back in when the list is wrong -- so
+	// the record says when it was used from outside the list.
+	if settings, err := s.db.IdentitySettingsFor(r.Context(), user.TenantID); err == nil &&
+		!ipAllowed(settings.IPAllowlist, clientIP(r)) {
+		detail["ip_allowlist_bypassed"] = true
+	}
+	s.auditOn(r, p, "session.break_glass", "session", session.ID.String(), detail)
 	s.log.Warn("signed in via break-glass recovery code; the code is spent", "email", user.Email, "tenant", user.TenantID)
 
 	http.SetCookie(w, &http.Cookie{

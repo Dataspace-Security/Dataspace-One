@@ -101,6 +101,33 @@ jobs:
           npx --yes @cyclonedx/cyclonedx-npm --output-format json \
               --output-file ../../dist/console-sbom.json
 
+      # The browser extension, signed as a CRX3 with the key whose public half
+      # is in web/extension/manifest.json, so it installs under the ID every
+      # force-install policy names. The private key is the
+      # DSSONE_EXTENSION_KEY secret and nowhere else; a fork or a run without
+      # it publishes no extension rather than one under another ID. Its own
+      # checksum file, like the console's: SHA256SUMS stays what anyone can
+      # rebuild without the key.
+      - name: Browser extension
+        id: extension
+        env:
+          DSSONE_EXTENSION_KEY: ${{ secrets.DSSONE_EXTENSION_KEY }}
+        run: |
+          if [ -z "$DSSONE_EXTENSION_KEY" ]; then
+            echo "::warning::DSSONE_EXTENSION_KEY is not set; this release has no browser extension package"
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          scripts/build-extension.sh
+          cat dist/SHA256SUMS.extension
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Attest the extension
+        if: steps.extension.outputs.built == 'true'
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/dssone.crx
+
       # SLSA build provenance, signed with a short-lived certificate tied to
       # this workflow's identity. `gh attestation verify` checks a downloaded
       # binary against it without anyone having to trust a file we also host.

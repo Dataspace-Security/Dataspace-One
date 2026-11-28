@@ -62,6 +62,12 @@ func (a *Agent) fileApproval(ctx context.Context, filing browser.ApprovalFiling)
 		Channel:   filing.Channel,
 		ActorUser: cmp.Or(filing.ActorUser, a.user),
 		Message:   filing.Message,
+		Kind:      filing.Kind,
+		Reason:    filing.Reason,
+		Duration:  filing.Duration,
+		PolicyID:  filing.PolicyID,
+
+		Destination: filing.Destination,
 	})
 	if err != nil {
 		a.log.Warn("could not file an approval request", "err", err)
@@ -69,6 +75,12 @@ func (a *Agent) fileApproval(ctx context.Context, filing browser.ApprovalFiling)
 		return err
 	}
 	a.browser.NoteApprovalFiled(filing.DedupeKey, resp.ID, resp.Status)
+	if filing.Kind == protocol.ApprovalKindException {
+		// Someone is waiting on an approver: ask after the device's
+		// exceptions often for a while, so an approval reaches them on
+		// their next try rather than minutes later.
+		a.exceptionFastUntil.Store(time.Now().Add(exceptionFastWindow).UnixNano())
+	}
 	return nil
 }
 
@@ -92,6 +104,11 @@ func (a *Agent) pollApprovals(ctx context.Context) error {
 			a.log.Debug("approval status poll failed", "id", id, "err", err)
 		case resp.Status != protocol.ApprovalStatusPending:
 			a.browser.NoteApprovalDecision(key, id, resp.Status, resp.Note)
+			// An exception decided: the grant, or the decline, is in the
+			// device's exceptions document; fetch it now.
+			if isExceptionKey(key) {
+				a.kickExceptions()
+			}
 		}
 	}
 	return nil

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   api,
   type PatchDeployment,
@@ -24,26 +24,55 @@ import {
   rolloutActions,
   type RolloutAction,
 } from "../../lib/patch";
+import { FLEET_RINGS, patchLiveApi } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
+import { cn } from "@/lib/utils";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import {
   ConfirmReason,
   EmptyState,
   Loading,
   Notice,
-  PageHead,
 } from "../../components/ui";
-import { isPatchAdmin, ToneBadge, type PatchPageProps } from "./shared";
+import {
+  CARD,
+  TABLE_CARD,
+  PanelHead,
+  isPatchAdmin,
+  ToneBadge,
+  type PatchPageProps,
+} from "./shared";
+import {
+  ADVANCE_PATCH_THROUGH_RINGS_HINT,
+  PromoteThroughRingsButton,
+  walkNotice,
+} from "../../components/PromoteThroughRings";
 
 /**
- * Patches · Deploy.
+ * Deployments, on the Patches page.
  *
  * Deployments, their delivery policy and the two-phase state of every target
  * (download and stage first, install later). Owner/admin can create a
  * deployment and ask staged devices to install now; the API enforces both
  * again. A deployment that end users may defer needs a deadline, so the form
- * says so up front rather than waiting for the server to refuse it.
+ * says so up front rather than waiting for the server to refuse it. A new
+ * deployment travels the fleet rings (pilot first) unless named device-group
+ * rings are chosen.
  */
-export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
+export function DeploymentsPanel({
+  session,
+  onUnauthenticated,
+  deployFor,
+  onChanged,
+}: PatchPageProps & {
+  /** A package the list asked to deploy: opens the form with it chosen. */
+  deployFor?: string;
+  /** Something changed that the patch list should re-read. */
+  onChanged?: () => void;
+}) {
   const isAdmin = isPatchAdmin(session);
   const list = useAsync(() => api.patchDeployments(), [], {
     refreshMs: 30_000,
@@ -52,6 +81,9 @@ export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
   const [selected, setSelected] = useState<string | undefined>();
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState<string | undefined>();
+  useEffect(() => {
+    if (deployFor) setCreating(true);
+  }, [deployFor]);
 
   const rows = list.data?.deployments ?? [];
 
@@ -59,30 +91,38 @@ export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
   if (list.error && !list.data) return <Notice>{list.error}</Notice>;
 
   return (
-    <>
-      <PageHead
-        title="Deploy patches"
-        subtitle="Approved patches rolling out to the fleet, and the history of past deployments."
+    <section
+      aria-label="Deployments"
+      id="deployments"
+      className="flex min-w-0 flex-col gap-3"
+    >
+      <PanelHead
+        title="Deployments"
+        description="Approved patches rolling out ring by ring, and the history of past deployments."
         actions={
           isAdmin ? (
-            <button
-              className="button button-primary"
+            <Button
+              type="button"
+              intent={creating ? "neutral" : "primary"}
               onClick={() => setCreating((v) => !v)}
             >
               {creating ? "Close form" : "New deployment"}
-            </button>
-          ) : undefined
+            </Button>
+          ) : null
         }
       />
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {creating && isAdmin ? (
         <CreateDeployment
+          key={deployFor ?? ""}
+          initialPackageId={deployFor}
           onCreated={(d) => {
             setCreating(false);
             setNotice(
               `Deployment ${d.name} created. It waits for approval before any device is told to download.`,
             );
             list.reload();
+            onChanged?.();
           }}
         />
       ) : null}
@@ -93,7 +133,7 @@ export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
           while it rolls out.
         </EmptyState>
       ) : (
-        <div className="table-wrap">
+        <div className={TABLE_CARD}>
           <table className="table-cards">
             <thead>
               <tr>
@@ -109,10 +149,13 @@ export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
               {rows.map((d) => (
                 <tr key={d.id}>
                   <td data-label="Deployment">
-                    <strong>{d.name}</strong>
-                    <div className="muted">
-                      {d.operation} · ring {d.current_ring + 1} of{" "}
-                      {d.rings.length}
+                    <span className="font-semibold">{d.name}</span>
+                    <div className="text-xs text-muted-foreground">
+                      {d.operation} · {d.rings[d.current_ring]?.name ?? "ring"}{" "}
+                      ({d.current_ring + 1} of {d.rings.length})
+                      {d.source && d.source !== "manual"
+                        ? ` · ${d.source === "rule" ? "auto-approve rule" : "expedited"}`
+                        : ""}
                     </div>
                   </td>
                   <td data-label="State">
@@ -123,7 +166,7 @@ export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
                       {deploymentStateLabel(d.state)}
                     </ToneBadge>
                   </td>
-                  <td data-label="Policy" className="muted">
+                  <td data-label="Policy" className="text-foreground-secondary">
                     {d.admin_only ? "Admin only" : "Users may defer"}
                     {d.deadline ? ` · ${deadlineText(d.deadline, false)}` : ""}
                   </td>
@@ -132,14 +175,16 @@ export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
                   </td>
                   <td
                     data-label="Created"
-                    className="muted"
+                    className="text-xs whitespace-nowrap text-muted-foreground"
                     title={absoluteTime(d.created_at)}
                   >
                     {relativeTime(d.created_at)}
                   </td>
                   <td data-label="Details">
-                    <button
-                      className="button button-small"
+                    <Button
+                      type="button"
+                      size="sm"
+                      intent="export"
                       onClick={() =>
                         setSelected(
                           selected === d.deployment_id
@@ -149,7 +194,7 @@ export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
                       }
                     >
                       {selected === d.deployment_id ? "Hide" : "Details"}
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               ))}
@@ -163,10 +208,13 @@ export function PatchesDeploy({ session, onUnauthenticated }: PatchPageProps) {
           id={selected}
           isAdmin={isAdmin}
           onUnauthenticated={onUnauthenticated}
-          onChanged={() => list.reload()}
+          onChanged={() => {
+            list.reload();
+            onChanged?.();
+          }}
         />
       ) : null}
-    </>
+    </section>
   );
 }
 
@@ -177,6 +225,17 @@ const ROLLOUT_DONE: Record<RolloutAction, string> = {
   resume: "Resumed",
   cancel: "Cancelled",
   advance: "Advanced to the next ring:",
+  "advance-all": "Advanced through the remaining rings:",
+};
+
+/** The purpose colours (DESIGN-SYSTEM §4): pause amber, resume and
+ *  advance green, cancel red. */
+const ROLLOUT_INTENT: Record<RolloutAction, "undo" | "approve" | "danger"> = {
+  pause: "undo",
+  resume: "approve",
+  cancel: "danger",
+  advance: "approve",
+  "advance-all": "approve",
 };
 
 const ROLLOUT_BODY: Record<RolloutAction, string> = {
@@ -187,6 +246,7 @@ const ROLLOUT_BODY: Record<RolloutAction, string> = {
   cancel:
     "Ends the deployment: nothing further is assigned and it cannot be restarted — create a new one to try again. The reason goes to the audit log.",
   advance: "",
+  "advance-all": "",
 };
 
 function DeploymentDetail({
@@ -210,6 +270,7 @@ function DeploymentDetail({
   // request is in flight.
   const [pending, setPending] = useState<RolloutAction | undefined>();
   const [working, setWorking] = useState(false);
+  const [pullTo, setPullTo] = useState<number | undefined>();
 
   if (detail.loading && !detail.data) return <Loading />;
   if (detail.error && !detail.data) return <Notice>{detail.error}</Notice>;
@@ -226,8 +287,15 @@ function DeploymentDetail({
     setFailure(undefined);
     setNotice(undefined);
     try {
-      await api.patchDeploymentAction(d.deployment_id, action, reason);
-      setNotice(`${ROLLOUT_DONE[action]} ${d.name}.`);
+      if (action === "advance-all") {
+        const { walk } = await api.advancePatchDeploymentThroughRings(
+          d.deployment_id,
+        );
+        setNotice(walkNotice(d.name, walk));
+      } else {
+        await api.patchDeploymentAction(d.deployment_id, action, reason);
+        setNotice(`${ROLLOUT_DONE[action]} ${d.name}.`);
+      }
       setPending(undefined);
       detail.reload();
       onChanged();
@@ -242,9 +310,14 @@ function DeploymentDetail({
   };
 
   return (
-    <div className="card">
-      <h2 className="card-title">{d.name}</h2>
-      <p className="tile-note" style={{ marginTop: -6 }}>
+    <div className={cn(CARD, "flex min-w-0 flex-col gap-3")}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="m-0 text-[15px] font-semibold tracking-tight">{d.name}</h2>
+        <ToneBadge tone={deploymentStateTone(d.state)} title={d.state_reason}>
+          {deploymentStateLabel(d.state)}
+        </ToneBadge>
+      </div>
+      <p className="m-0 text-[13px] text-foreground-secondary">
         {countsSummary(d.counts) || "No targets yet"}
         {overdue > 0 ? ` · ${overdue} overdue` : ""}. Bandwidth{" "}
         {d.bandwidth_kbps > 0 ? `${d.bandwidth_kbps} kbps` : "uncapped"}, reboot{" "}
@@ -253,33 +326,105 @@ function DeploymentDetail({
         {d.window_start ? `, window ${d.window_start}-${d.window_end} UTC` : ""}
         .
       </p>
+      {d.promotion ? (
+        <p className="m-0 rounded-md bg-selection px-3 py-2 text-[13px] text-selection-foreground">
+          <span className="font-semibold">
+            {d.promotion.ring_name || `Ring ${d.current_ring + 1}`}:
+          </span>{" "}
+          {d.promotion.reason}
+        </p>
+      ) : null}
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {failure ? <Notice>{failure}</Notice> : null}
 
+      {isAdmin &&
+      (d.state === "active" || d.state === "paused") &&
+      d.current_ring > 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="pull-ring" className="text-sm text-foreground-secondary">
+            Pull back to
+          </label>
+          <select
+            id="pull-ring"
+            className="select"
+            value={pullTo ?? ""}
+            onChange={(e) =>
+              setPullTo(
+                e.target.value === "" ? undefined : Number(e.target.value),
+              )
+            }
+          >
+            <option value="">choose a ring</option>
+            {d.rings.slice(0, d.current_ring).map((r, i) => (
+              <option key={i} value={i}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
+      {pullTo !== undefined ? (
+        <ConfirmReason
+          title={`Pull ${d.name} back to ${d.rings[pullTo]?.name ?? "that ring"}`}
+          body="It pauses there, and machines in the later rings that have not started installing are cancelled; a device that already downloaded the patch is told to drop it. Installs already running or done stay. The reason goes to the audit log."
+          confirmLabel="Pull back"
+          busy={working}
+          onConfirm={(reason) => {
+            setWorking(true);
+            setFailure(undefined);
+            patchLiveApi
+              .pull(d.deployment_id, pullTo, reason)
+              .then((res) => {
+                setNotice(
+                  `Pulled back: ${res.cancelled} pending install${res.cancelled === 1 ? "" : "s"} cancelled${res.kept ? `, ${res.kept} already started or done` : ""}.`,
+                );
+                setPullTo(undefined);
+                detail.reload();
+                onChanged();
+              })
+              .catch((err) =>
+                setFailure(
+                  err instanceof Error ? err.message : "Could not pull back",
+                ),
+              )
+              .finally(() => setWorking(false));
+          }}
+          onCancel={() => setPullTo(undefined)}
+        />
+      ) : null}
+
       {controls.length > 0 ? (
         <div
-          className="chips"
+          className="flex flex-wrap items-center gap-2"
           role="group"
           aria-label="Rollout controls"
-          style={{ margin: "8px 0" }}
         >
-          {controls.map((c) => (
-            <button
-              key={c.action}
-              type="button"
-              className={
-                c.action === "cancel"
-                  ? "button button-small button-danger"
-                  : "button button-small"
-              }
-              disabled={working}
-              onClick={() =>
-                c.needsReason ? setPending(c.action) : void run(c.action, "")
-              }
-            >
-              {c.label}
-            </button>
-          ))}
+          {controls.map((c) =>
+            c.action === "advance-all" ? (
+              <PromoteThroughRingsButton
+                key={c.action}
+                label={c.label}
+                hint={ADVANCE_PATCH_THROUGH_RINGS_HINT}
+                busy={false}
+                disabled={working}
+                size="sm"
+                onClick={() => void run(c.action, "")}
+              />
+            ) : (
+              <Button
+                key={c.action}
+                type="button"
+                size="sm"
+                intent={ROLLOUT_INTENT[c.action]}
+                disabled={working}
+                onClick={() =>
+                  c.needsReason ? setPending(c.action) : void run(c.action, "")
+                }
+              >
+                {c.label}
+              </Button>
+            ),
+          )}
         </div>
       ) : null}
 
@@ -317,7 +462,7 @@ function DeploymentDetail({
 
 function TargetTable({ targets }: { targets: PatchTarget[] }) {
   return (
-    <div className="table-wrap">
+    <div className={TABLE_CARD}>
       <table className="table-cards">
         <thead>
           <tr>
@@ -336,7 +481,7 @@ function TargetTable({ targets }: { targets: PatchTarget[] }) {
               <tr key={`${t.deployment_id}:${t.endpoint_id}`}>
                 <td data-label="Device">
                   {t.hostname || t.endpoint_id}
-                  {t.detail ? <div className="muted">{t.detail}</div> : null}
+                  {t.detail ? <div className="text-xs text-muted-foreground">{t.detail}</div> : null}
                 </td>
                 <td data-label="Ring" className="num">
                   {t.ring + 1}
@@ -349,7 +494,7 @@ function TargetTable({ targets }: { targets: PatchTarget[] }) {
                       : ""}
                   </ToneBadge>
                   {t.trigger ? (
-                    <div className="muted">
+                    <div className="text-xs text-muted-foreground">
                       {triggerLabel(t.trigger)}
                       {t.trigger_by ? ` (${t.trigger_by})` : ""}
                     </div>
@@ -361,19 +506,19 @@ function TargetTable({ targets }: { targets: PatchTarget[] }) {
                       {deadlineText(t.deadline, true)}
                     </ToneBadge>
                   ) : (
-                    <span className="muted">
+                    <span className="text-muted-foreground">
                       {deadlineText(t.deadline, false)}
                     </span>
                   )}
                 </td>
-                <td data-label="Deferred until" className="muted">
+                <td data-label="Deferred until" className="text-muted-foreground">
                   {t.deferred_until
                     ? `${relativeTime(t.deferred_until)}${t.defer_count ? ` (x${t.defer_count})` : ""}`
                     : "-"}
                 </td>
                 <td
                   data-label="Staged"
-                  className="muted"
+                  className="text-muted-foreground"
                   title={absoluteTime(t.staged_at)}
                 >
                   {t.staged_at ? relativeTime(t.staged_at) : "-"}
@@ -452,7 +597,7 @@ function InstallStaged({
     >
       <fieldset className="fieldset">
         <legend>Install staged now</legend>
-        <p className="tile-note">
+        <p className="mt-0 mb-3 text-[13px] text-foreground-secondary">
           Asks devices that have already downloaded the patch to install it now.
           Only staged or deferred devices are affected ({installable} right
           now).
@@ -476,10 +621,10 @@ function InstallStaged({
         {scopeKind === "ring" ? (
           <div className="field">
             <label htmlFor="install-ring">Ring number (1 is the first)</label>
-            <input
+            <Input
               id="install-ring"
-              className="input"
               type="number"
+              className="max-w-[120px]"
               min={1}
               max={Math.max(1, deployment.rings.length)}
               value={ring}
@@ -492,9 +637,8 @@ function InstallStaged({
             <label htmlFor="install-devices">
               Endpoint ids (separated by commas or spaces)
             </label>
-            <input
+            <Input
               id="install-devices"
-              className="input"
               value={devices}
               onChange={(e) => setDevices(e.target.value)}
             />
@@ -512,22 +656,21 @@ function InstallStaged({
         ) : null}
         <div className="field">
           <label htmlFor="install-reason">Reason</label>
-          <input
+          <Input
             id="install-reason"
-            className="input"
             required
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="Required, and written to the audit log."
           />
         </div>
-        <button
+        <Button
           type="submit"
-          className="button button-primary"
+          intent="approve"
           disabled={busy || !scopeReady || !reason.trim()}
         >
           {busy ? "Requesting…" : "Install staged now"}
-        </button>
+        </Button>
       </fieldset>
     </form>
   );
@@ -537,12 +680,16 @@ function InstallStaged({
 
 function CreateDeployment({
   onCreated,
+  initialPackageId,
 }: {
   onCreated: (d: PatchDeployment) => void;
+  initialPackageId?: string;
 }) {
   const approved = useAsync(() => api.patchPackages("approved"), []);
-  const [packageId, setPackageId] = useState("");
+  const [packageId, setPackageId] = useState(initialPackageId ?? "");
   const [name, setName] = useState("");
+  const [ringMode, setRingMode] = useState<"fleet" | "groups">("fleet");
+  const [speed, setSpeed] = useState("standard");
   const [operation, setOperation] = useState("install");
   const [ringsText, setRingsText] = useState("");
   const [windowStart, setWindowStart] = useState("");
@@ -562,10 +709,11 @@ function CreateDeployment({
   const rollback = operation === "rollback";
   const forcedAdminOnly = rollback || adminOnly;
   const needsDeadline = operation === "install" && !adminOnly && !deadline;
+  const fleet = ringMode === "fleet";
   const ready =
     packageId !== "" &&
     name.trim() !== "" &&
-    rings.length > 0 &&
+    (fleet || rings.length > 0) &&
     !needsDeadline &&
     (!rollback || justification.trim() !== "");
 
@@ -573,7 +721,9 @@ function CreateDeployment({
     const body: PatchNewDeployment = {
       package_id: packageId,
       name: name.trim(),
-      rings,
+      rings: fleet ? [] : rings,
+      ring_mode: ringMode,
+      speed: fleet ? speed : "",
       max_failure_pct: 20,
       max_retries: 2,
       window_start: windowStart,
@@ -604,13 +754,15 @@ function CreateDeployment({
 
   return (
     <form
-      className="card"
+      className={CARD}
       onSubmit={(e) => {
         e.preventDefault();
         if (ready) void submit();
       }}
     >
-      <h2 className="card-title">New deployment</h2>
+      <h2 className="m-0 mb-3 text-[15px] font-semibold tracking-tight">
+        New deployment
+      </h2>
       {error ? <Notice>{error}</Notice> : null}
       <div className="field">
         <label htmlFor="dep-package">Approved package</label>
@@ -630,46 +782,94 @@ function CreateDeployment({
       </div>
       <div className="field">
         <label htmlFor="dep-name">Name</label>
-        <input
+        <Input
           id="dep-name"
-          className="input"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
       </div>
       <div className="field">
         <label htmlFor="dep-op">Operation</label>
-        <select
-          id="dep-op"
-          className="select"
+        <Select
           value={operation}
-          onChange={(e) => setOperation(e.target.value)}
+          onValueChange={(v) => setOperation(v)}
         >
-          <option value="install">Install</option>
-          <option value="rollback">Roll back (admin only)</option>
-        </select>
+          <SelectTrigger id="dep-op">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="install">
+              Install
+            </SelectItem>
+            <SelectItem value="rollback">
+              Roll back (admin only)
+            </SelectItem>
+          </SelectContent>
+        </Select>
       </div>
       <div className="field">
-        <label htmlFor="dep-rings">
-          Rings: one per line, as name: group, group
-        </label>
-        <textarea
-          id="dep-rings"
-          className="input"
-          rows={3}
-          value={ringsText}
-          onChange={(e) => setRingsText(e.target.value)}
-          placeholder={"Pilot: it-staff\nEveryone: all-devices"}
-        />
+        <label htmlFor="dep-ringmode">Rings</label>
+        <Select
+          value={ringMode}
+          onValueChange={(v) => setRingMode(v as "fleet" | "groups")}
+        >
+          <SelectTrigger id="dep-ringmode">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="fleet">
+              Fleet rings: {FLEET_RINGS.join(", ")}
+            </SelectItem>
+            <SelectItem value="groups">
+              Named rings of device groups
+            </SelectItem>
+          </SelectContent>
+        </Select>
       </div>
+      {fleet ? (
+        <div className="field">
+          <label htmlFor="dep-speed">Speed</label>
+          <Select
+            value={speed}
+            onValueChange={(v) => setSpeed(v)}
+          >
+            <SelectTrigger id="dep-speed">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="standard">
+                Standard: a day in each ring, widens when 90% installed
+              </SelectItem>
+              <SelectItem value="cautious">
+                Cautious: same gates, a person widens every ring
+              </SelectItem>
+              <SelectItem value="emergency">
+                Emergency: no ring waits, still halts on failures
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      ) : (
+        <div className="field">
+          <label htmlFor="dep-rings">
+            Rings: one per line, as name: group, group
+          </label>
+          <Textarea
+            id="dep-rings"
+            rows={3}
+            value={ringsText}
+            onChange={(e) => setRingsText(e.target.value)}
+            placeholder={"Pilot: it-staff\nEveryone: all-devices"}
+          />
+        </div>
+      )}
       <div className="field">
         <label htmlFor="dep-deadline">
           Install deadline
           {needsDeadline ? " (required when users may defer)" : ""}
         </label>
-        <input
+        <Input
           id="dep-deadline"
-          className="input"
           type="datetime-local"
           value={deadline}
           onChange={(e) => setDeadline(e.target.value)}
@@ -677,9 +877,8 @@ function CreateDeployment({
       </div>
       <div className="field">
         <label htmlFor="dep-ws">Maintenance window start (UTC, HH:MM)</label>
-        <input
+        <Input
           id="dep-ws"
-          className="input"
           type="time"
           value={windowStart}
           onChange={(e) => setWindowStart(e.target.value)}
@@ -687,9 +886,8 @@ function CreateDeployment({
       </div>
       <div className="field">
         <label htmlFor="dep-we">Maintenance window end (UTC, HH:MM)</label>
-        <input
+        <Input
           id="dep-we"
-          className="input"
           type="time"
           value={windowEnd}
           onChange={(e) => setWindowEnd(e.target.value)}
@@ -697,25 +895,34 @@ function CreateDeployment({
       </div>
       <div className="field">
         <label htmlFor="dep-reboot">Reboot policy</label>
-        <select
-          id="dep-reboot"
-          className="select"
+        <Select
           value={rebootPolicy}
-          onChange={(e) => setRebootPolicy(e.target.value)}
+          onValueChange={(v) => setRebootPolicy(v)}
         >
-          <option value="never">Never reboot</option>
-          <option value="in_window">Reboot inside the window</option>
-          <option value="at_deadline">Reboot at the deadline</option>
-        </select>
+          <SelectTrigger id="dep-reboot">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="never">
+              Never reboot
+            </SelectItem>
+            <SelectItem value="in_window">
+              Reboot inside the window
+            </SelectItem>
+            <SelectItem value="at_deadline">
+              Reboot at the deadline
+            </SelectItem>
+          </SelectContent>
+        </Select>
       </div>
       <div className="field">
         <label htmlFor="dep-bw">
           Download bandwidth limit (kbps, 0 = none)
         </label>
-        <input
+        <Input
           id="dep-bw"
-          className="input"
           type="number"
+          className="max-w-[120px]"
           min={0}
           value={bandwidth}
           onChange={(e) => setBandwidth(Number(e.target.value))}
@@ -725,10 +932,10 @@ function CreateDeployment({
         <label htmlFor="dep-defer">
           Longest single postponement (minutes, 5 to 10080)
         </label>
-        <input
+        <Input
           id="dep-defer"
-          className="input"
           type="number"
+          className="max-w-[120px]"
           min={5}
           max={10080}
           value={deferStep}
@@ -752,34 +959,31 @@ function CreateDeployment({
         />
         Allow administrators to install outside the maintenance window
       </label>
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={autoAdvance}
-          onChange={(e) => setAutoAdvance(e.target.checked)}
-        />
-        Advance to the next ring automatically
-      </label>
+      {fleet ? null : (
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={autoAdvance}
+            onChange={(e) => setAutoAdvance(e.target.checked)}
+          />
+          Advance to the next ring automatically
+        </label>
+      )}
       {rollback ? (
         <div className="field">
           <label htmlFor="dep-just">
             Justification (required for a rollback)
           </label>
-          <input
+          <Input
             id="dep-just"
-            className="input"
             value={justification}
             onChange={(e) => setJustification(e.target.value)}
           />
         </div>
       ) : null}
-      <button
-        type="submit"
-        className="button button-primary"
-        disabled={busy || !ready}
-      >
+      <Button type="submit" disabled={busy || !ready}>
         {busy ? "Creating…" : "Create deployment"}
-      </button>
+      </Button>
     </form>
   );
 }

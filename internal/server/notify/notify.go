@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/mailer"
+	"github.com/dataspace-security/dssone/internal/server/people"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/siem"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -48,6 +49,34 @@ const (
 	// time-boxed elevation began or ended (0084 widens the preference check).
 	BreakglassActivated Kind = "breakglass.activated"
 	BreakglassEnded     Kind = "breakglass.ended"
+	// BreakglassRequested: while the owner's two-person rule is on (0131), a
+	// break-glass activation is queued and nothing is elevated until a
+	// second, different, step-up-proven owner or admin approves it. Every
+	// owner and administrator is told at the request, the moment that second
+	// person is needed.
+	BreakglassRequested Kind = "breakglass.requested"
+	// DeviceCoverageGap is a device that newly stopped being fully protected:
+	// extension gone quiet, set to enforce with nothing to block with, silent
+	// past the tenant's limit (0098 widens the preference check).
+	DeviceCoverageGap Kind = "device.coverage_gap"
+	// AgentTamper tells administrators a device reported tampering: its
+	// config edited, its service hardening removed, or an uninstall tried
+	// without the code (0097 widens the preference check).
+	AgentTamper Kind = "agent.tamper"
+	// AdaptiveStrictRepeat is stricter-on-repeat engaging: one user's
+	// justified overrides of one rule reached the threshold, and the rule now
+	// blocks for them for a day (0100). Sent to admins only.
+	AdaptiveStrictRepeat Kind = "adaptive.strict_repeat"
+	// DeviceIsolated is a device cut off the network, or let back on, or an
+	// isolation the device could not apply (0113).
+	DeviceIsolated Kind = "device.isolated"
+	// FIMChanges is changes to watched files on one device on one day: one
+	// feed row per device-day, never one per change (0113).
+	FIMChanges Kind = "fim.changes"
+	// RemoteUnattended is an unattended remote session starting on a server
+	// or kiosk: nobody at the device was asked, so the owners are told
+	// (0115).
+	RemoteUnattended Kind = "remote.unattended"
 )
 
 // Timing is how often a person wants email for a kind.
@@ -95,8 +124,37 @@ var Catalog = []Definition{
 		DefaultEmail: true, DefaultTiming: TimingDaily},
 	{Kind: BreakglassActivated, Label: "Break-glass access started", Note: "Someone took time-boxed elevated access. Always on.",
 		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true, Critical: true},
+	// Always on, like the activation itself: a pending request no one sees is
+	// a second person who never arrives.
+	{Kind: BreakglassRequested, Label: "Break-glass access requested",
+		Note:         "A second person's approval is waiting for a break-glass activation. Always on.",
+		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true, Critical: true},
 	{Kind: BreakglassEnded, Label: "Break-glass access ended", Note: "An elevation was revoked or expired",
 		DefaultEmail: true, DefaultTiming: TimingInstant},
+	// Daily by default: a gap is worth knowing about the same day, and a
+	// fleet-wide one (an extension update that broke) is one email, not one
+	// per device. The console feed still gets it as it happens.
+	{Kind: DeviceCoverageGap, Label: "Device coverage gap", Note: "A device stopped being fully protected",
+		DefaultEmail: true, DefaultTiming: TimingDaily},
+	// Critical: someone interfering with the agent is a security event.
+	{Kind: AgentTamper, Label: "Agent tampering", Note: "A device's agent was altered, or someone tried to remove it without the code",
+		DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
+	// Hourly: an admin wants to know the same morning that a rule now blocks
+	// someone, and may lift it; one email an hour rolls up a busy day.
+	{Kind: AdaptiveStrictRepeat, Label: "Stricter-on-repeat engaged",
+		Note:         "A rule now blocks one user for a day after repeated justified overrides",
+		DefaultEmail: true, DefaultTiming: TimingHourly},
+	// Instant: someone at that device has just lost the network, or got it
+	// back, and the people who answer the helpdesk phone should know.
+	{Kind: DeviceIsolated, Label: "Device isolated or released", Note: "A device was cut off the network, let back on, or could not be isolated",
+		DefaultEmail: true, DefaultTiming: TimingInstant},
+	// Daily: file integrity is a summary, not an alarm per change.
+	{Kind: FIMChanges, Label: "Watched files changed", Note: "Daily summary of changes to hosts, sudoers, cron, services and startup files",
+		DefaultEmail: true, DefaultTiming: TimingDaily},
+	// Always on: nobody at the device was asked, so somebody must hear.
+	{Kind: RemoteUnattended, Label: "Unattended remote session started",
+		Note:         "A technician connected to a server or kiosk without anyone there to ask. Always on.",
+		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true},
 }
 
 // Lookup finds a kind's definition.
@@ -160,6 +218,8 @@ type Service struct {
 	log     *slog.Logger
 	now     func() time.Time
 	sync    bool
+	// people names users under the tenant's pseudonym setting; see Who.
+	people *people.Resolver
 }
 
 // New builds a Service.
@@ -167,7 +227,8 @@ func New(db *store.DB, opt Options) *Service {
 	s := &Service{
 		db: db, mail: opt.Mailer, sealer: opt.Sealer, reach: opt.Reach,
 		baseURL: strings.TrimRight(opt.BaseURL, "/"), log: opt.Log, now: opt.Now,
-		sync: opt.SyncDelivery,
+		sync:   opt.SyncDelivery,
+		people: people.NewResolver(db, opt.Sealer),
 	}
 	if s.log == nil {
 		s.log = slog.Default()

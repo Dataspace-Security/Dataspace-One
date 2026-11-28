@@ -69,6 +69,9 @@ func (r policyRequest) validate() error {
 	if conditionIsEmpty(r.Document.Match) {
 		return errors.New("the match condition is empty, so this policy could never fire")
 	}
+	if err := conditionBeforeFailsSafe(r.Document.Match, r.Document.Action.Verdict); err != nil {
+		return err
+	}
 	switch r.Document.Action.CaptureEvidence {
 	case "", policy.EvidenceNone, policy.EvidenceRedacted:
 	case policy.EvidenceFull:
@@ -109,6 +112,24 @@ func (r policyRequest) validate() error {
 			"to send a disarmed copy back to, so it is evaluated and has no observable effect. " +
 			"Scope this rule's condition to that channel, or turn sanitize_attachment off")
 	}
+	// A warn notice or a justify prompt can only be shown where there is a
+	// surface to show it (promptSafeChannels: the browser host and the webmail
+	// add-in). A rule whose condition can reach anything else -- a USB copy,
+	// a print job, a clipboard paste the extension never sees -- would let
+	// the data through and say nothing to the person, so the verdict must not
+	// be asked for there. Confinement to the prompt channels is the test:
+	// a condition that names only those channels keeps the rule honest, and
+	// an unscoped or a channel the list excludes (a leaf, or an OR branch, or
+	// a bare data selector) is refused.
+	if (r.Document.Action.Verdict == policy.Warn || r.Document.Action.Verdict == policy.Justify) &&
+		!conditionIsChannelSafe(r.Document.Match, promptSafeChannels) {
+		return errors.New("action.verdict: " + string(r.Document.Action.Verdict) +
+			" shows the employee a notice or asks them why, which only the browser " +
+			"(an upload or paste) and the webmail add-in can do; on every other channel " +
+			"the operation goes ahead and nobody is told, so the verdict silently becomes a " +
+			"plain allow. Scope this rule's condition to the browser_upload, ai_prompt or " +
+			"email channel, or use a different verdict")
+	}
 	if r.Document.Action.RedactContent && !conditionIsChannelSafe(r.Document.Match, redactSafeChannels) {
 		return errors.New("action.redact_content: only has synchronous rewrite machinery on the " +
 			"ai_prompt and browser_upload channels; on every other channel the endpoint has " +
@@ -122,6 +143,9 @@ func (r policyRequest) validate() error {
 			"overrides never produces a deny, so it is evaluated and has no observable effect. " +
 			"Set a blocking verdict, or turn fail_closed off")
 	}
+	if err := validateJustifyReasons(r.Document.Action); err != nil {
+		return err
+	}
 	if r.Document.Action.RedactContent && r.Document.Action.SanitizeAttachment {
 		// The decision loop checks RedactedContent before SanitizedContent and
 		// returns on the first hit (internal/agent/browser/server.go's Handle),
@@ -134,10 +158,65 @@ func (r policyRequest) validate() error {
 			"the same rule -- only the redaction would apply, and any macro sanitize_attachment " +
 			"was meant to strip would still be present in what goes through. Use two rules instead")
 	}
+	if err := validateGuidance(r.Document); err != nil {
+		return err
+	}
 	if depth := conditionDepth(r.Document.Match); depth > 12 {
 		// Bounded so a pathological rule cannot make evaluation expensive on
 		// every endpoint in the fleet.
 		return errors.New("the match condition is nested too deeply")
+	}
+	return nil
+}
+
+// Bounds on action.reasons: enough for every reason a real policy lists, few
+// and short enough to read in a prompt that is holding someone's upload.
+const (
+	maxJustifyReasons     = 8
+	maxJustifyReasonBytes = 120
+)
+
+// validateJustifyReasons checks the choices a Justify prompt offers.
+//
+// Only Justify asks the user anything, so a list on any other verdict is
+// refused rather than stored to do nothing -- the same stance fail_closed
+// takes off a blocking verdict. Each reason must be a short, distinct line of
+// printable text: it is shown verbatim on the endpoint and comes back as the
+// event's justification, where a blank or a duplicate would read as two
+// different answers that are the same one.
+func validateJustifyReasons(a policy.Action) error {
+	if len(a.Reasons) == 0 {
+		return nil
+	}
+	if a.Verdict != policy.Justify {
+		return errors.New("action.reasons: only a justify verdict asks the user for a reason; " +
+			"set the verdict to justify, or remove the reasons")
+	}
+	if len(a.Reasons) > maxJustifyReasons {
+		return fmt.Errorf("action.reasons: at most %d reasons", maxJustifyReasons)
+	}
+	seen := make(map[string]bool, len(a.Reasons))
+	for _, reason := range a.Reasons {
+		trimmed := strings.TrimSpace(reason)
+		if trimmed == "" {
+			return errors.New("action.reasons: a reason is blank")
+		}
+		if trimmed != reason {
+			return fmt.Errorf("action.reasons: %q has leading or trailing spaces", reason)
+		}
+		if len(reason) > maxJustifyReasonBytes {
+			return fmt.Errorf("action.reasons: %q is longer than %d characters", reason, maxJustifyReasonBytes)
+		}
+		for _, ch := range reason {
+			if ch < 0x20 || ch == 0x7f {
+				return fmt.Errorf("action.reasons: %q contains a control character", reason)
+			}
+		}
+		key := strings.ToLower(reason)
+		if seen[key] {
+			return fmt.Errorf("action.reasons: %q is listed twice", reason)
+		}
+		seen[key] = true
 	}
 	return nil
 }
@@ -254,6 +333,30 @@ var sanitizeSafeChannels = map[policy.Channel]bool{
 var redactSafeChannels = map[policy.Channel]bool{
 	policy.AIPrompt:      true,
 	policy.BrowserUpload: true,
+}
+
+// promptSafeChannels is the only channels where an employee actually sees a
+// warn notice or a justify prompt. Both verdicts are permit-with-UI: they let
+// the operation through and hand the experience to the service. That service
+// only exists where the browser extension (an upload or paste, and the AI
+// reply it renders) or the webmail add-in (an attachment check or a send) can
+// draw it. Every other channel -- a USB copy, a print job, a clipboard paste
+// the extension never sees, a cloud-sync or git push -- has no surface to
+// show the notice on: the operation happens and nobody is told, so "warn" and
+// "justify" there silently degrade to a plain allow that only records the
+// event. Refusing them at save time is the difference between a policy an
+// administrator believes asks the person something and one that does not.
+//
+// ai_response is in the set even though the dedicated justify check below
+// still refuses it for justify specifically: a warn notice on an AI reply
+// renders in the extension (TestPlainVerdictsAreAcceptedOnAIResponse), so the
+// channel is prompt-capable -- it just cannot *hold* the reply open for a
+// justification, which is the narrower, separate rule.
+var promptSafeChannels = map[policy.Channel]bool{
+	policy.BrowserUpload: true,
+	policy.AIPrompt:      true,
+	policy.AIResponse:    true,
+	policy.Email:         true,
 }
 
 // conditionIsChannelSafe reports whether c can only ever match on a channel
@@ -387,7 +490,59 @@ func conditionIsEmpty(c policy.Condition) bool {
 	return len(c.Channel) == 0 && len(c.Operation) == 0 &&
 		conditionDataEmpty(c.Data) && conditionSubjectEmpty(c.Subject) &&
 		conditionDeviceEmpty(c.Device) && conditionDestinationEmpty(c.Destination) &&
-		conditionApplicationEmpty(c.Application)
+		conditionApplicationEmpty(c.Application) && conditionBeforeEmpty(c.Before)
+}
+
+// conditionBeforeFailsSafe refuses a "before" that an agent predating it
+// would turn into a hole. Such an agent decodes the node as an empty
+// condition, which matches nothing. Where that only shrinks an allow's match
+// it is harmless -- the allow exempts less -- and where it only widens a
+// restricting rule's match (a "before" under an odd number of nots) the rule
+// stops more. The other two cases fail open: a block whose match needs a
+// "before" never fires there, and an allow whose match needs "not before"
+// fires from the day it is published. A device-control rule's expiry
+// compiles to the safe kind (policy.DeviceRule.Validate refuses one on
+// anything but an allow), so this only ever stops a hand-written match.
+func conditionBeforeFailsSafe(c policy.Condition, verdict policy.Verdict) error {
+	if !beforeFailsOpen(c, true, verdict == policy.Allow) {
+		return nil
+	}
+	if verdict == policy.Allow {
+		return errors.New("match: this allow depends on a \"before\" being false (it sits under a " +
+			"not). An agent too old to read \"before\" treats it as matching nothing, so there the " +
+			"allow would apply from the moment it is published. Give the allow's own window with " +
+			"before, not the time around it")
+	}
+	return fmt.Errorf("match: this %s rule only fires while its \"before\" holds. An agent too "+
+		"old to read \"before\" treats it as matching nothing, so on those devices the rule would "+
+		"never fire. Only an allow can end by itself; change or remove this rule when it should end",
+		verdict)
+}
+
+// beforeFailsOpen reports whether c holds a "before" whose reading as false
+// on an older agent would widen an allow or narrow anything else. positive
+// is false under an odd number of nots.
+func beforeFailsOpen(c policy.Condition, positive, allow bool) bool {
+	if c.Before != nil && positive != allow {
+		return true
+	}
+	for _, sub := range c.All {
+		if beforeFailsOpen(sub, positive, allow) {
+			return true
+		}
+	}
+	for _, sub := range c.Any {
+		if beforeFailsOpen(sub, positive, allow) {
+			return true
+		}
+	}
+	return c.Not != nil && beforeFailsOpen(*c.Not, !positive, allow)
+}
+
+// conditionBeforeEmpty: a "before" with no time (the zero instant) matches
+// nothing an endpoint will ever report.
+func conditionBeforeEmpty(t *time.Time) bool {
+	return t == nil || t.IsZero()
 }
 
 // conditionDataEmpty: DataCondition.matches returns false when none of
@@ -395,7 +550,8 @@ func conditionIsEmpty(c policy.Condition) bool {
 // MinConfidence or MinRecords or MinSimilarity on its own cannot match,
 // because the thresholds are read only when their selector names something.
 func conditionDataEmpty(d *policy.DataCondition) bool {
-	return d == nil || (d.Detector == "" && d.Label == "" && d.Dataset == "" && d.Fingerprint == "")
+	return d == nil || (d.Detector == "" && d.Label == "" && d.Dataset == "" && d.Fingerprint == "" &&
+		len(d.SourceDomains) == 0)
 }
 
 func conditionSubjectEmpty(s *policy.Subject) bool {
@@ -403,12 +559,14 @@ func conditionSubjectEmpty(s *policy.Subject) bool {
 }
 
 func conditionDeviceEmpty(d *policy.DeviceSel) bool {
-	return d == nil || (len(d.IDs) == 0 && len(d.Tags) == 0 && len(d.OS) == 0)
+	return d == nil || (len(d.IDs) == 0 && len(d.Tags) == 0 && len(d.OS) == 0 && len(d.Groups) == 0)
 }
 
 func conditionDestinationEmpty(d *policy.DestinationSel) bool {
 	return d == nil || (len(d.Kinds) == 0 && len(d.Domains) == 0 &&
-		len(d.USBVIDs) == 0 && len(d.USBPIDs) == 0 && len(d.Serials) == 0)
+		len(d.Groups) == 0 &&
+		len(d.USBVIDs) == 0 && len(d.USBPIDs) == 0 && len(d.Serials) == 0 && d.Account == "" &&
+		d.Encrypted == nil)
 }
 
 // conditionApplicationEmpty: an all-zero application{} has no process to name.
@@ -477,6 +635,9 @@ func conditionSingleFieldPerNode(c policy.Condition) error {
 	if !conditionApplicationEmpty(c.Application) {
 		set++
 	}
+	if !conditionBeforeEmpty(c.Before) {
+		set++
+	}
 	if set > 1 {
 		var names []string
 		if len(c.All) > 0 {
@@ -508,6 +669,9 @@ func conditionSingleFieldPerNode(c policy.Condition) error {
 		}
 		if !conditionApplicationEmpty(c.Application) {
 			names = append(names, "application")
+		}
+		if !conditionBeforeEmpty(c.Before) {
+			names = append(names, "before")
 		}
 		return fmt.Errorf("match: one condition node says one thing, but this one says %s at "+
 			"the same time -- only %s would be enforced and the rest silently dropped. Say each "+
@@ -560,12 +724,16 @@ func conditionNoEmptyLeaves(c policy.Condition) error {
 			"device.ids or device.os")
 	}
 	if c.Destination != nil && conditionDestinationEmpty(c.Destination) {
-		return fmt.Errorf("match: destination names no kind, domain or serial, so it matches " +
-			"nothing; name at least one of destination.kinds, .domains or .serials")
+		return fmt.Errorf("match: destination names no kind, domain, group or serial, so it matches " +
+			"nothing; name at least one of destination.kinds, .domains, .groups or .serials")
 	}
 	if c.Application != nil && conditionApplicationEmpty(c.Application) {
 		return fmt.Errorf("match: application names no process, so it matches nothing; name the " +
 			"executables in application.processes")
+	}
+	if c.Before != nil && conditionBeforeEmpty(c.Before) {
+		return fmt.Errorf("match: before names no time, so it matches nothing; give an " +
+			"RFC 3339 time, or leave it out")
 	}
 	if c.Data != nil && conditionDataEmpty(c.Data) {
 		return fmt.Errorf("match: data names no detector, label, dataset or fingerprint, so it " +
@@ -604,6 +772,10 @@ func (s *Server) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
 	var req policyRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	if err := compileDeviceControl(req.Name, &req.Document); err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := req.validate(); err != nil {
@@ -664,12 +836,26 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "malformed request")
 		return
 	}
+	if err := compileDeviceControl(req.Name, &req.Document); err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := req.validate(); err != nil {
 		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := s.referencesResolve(r.Context(), p.TenantID, req.Document.Match); err != nil {
 		s.refuseReference(w, r, err)
+		return
+	}
+	// Turning a policy that is on off, lowering its verdict or narrowing its
+	// match asks for the same step-up as deleting it (policy_weaken.go). The
+	// stage is not part of this request; it has its own endpoint. A policy
+	// that is not found here is left to UpdatePolicy's 404.
+	weakens, ok := s.singlePolicyWeakening(w, r, p, policyID, "policy.update_weaken", func(before storedPolicy) policyAfter {
+		return policyAfter{Enabled: req.Enabled, Stage: before.Stage, Document: &req.Document}
+	})
+	if !ok {
 		return
 	}
 
@@ -695,10 +881,14 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.audit(r, p, "policy.update", policyID.String(), map[string]any{
+	detail := map[string]any{
 		"name": req.Name, "version": version, "enabled": req.Enabled,
 		"fail_closed": req.Document.Action.FailClosed,
-	})
+	}
+	if len(weakens) > 0 {
+		detail["weakens"] = weakens
+	}
+	s.audit(r, p, "policy.update", policyID.String(), detail)
 
 	writeJSON(w, r, http.StatusOK, map[string]any{"version": version})
 }
@@ -731,6 +921,9 @@ func (s *Server) handleDeletePolicy(w http.ResponseWriter, r *http.Request) {
 	policyID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed policy id")
+		return
+	}
+	if !s.requireStepUp(w, r, p, "policy.delete") {
 		return
 	}
 
@@ -801,6 +994,10 @@ func (s *Server) handleSimulatePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := compileDeviceControl(req.Name, &req.Document); err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
 	candidate := policyRequest{Name: req.Name, Severity: req.Severity, Document: req.Document}
 	if candidate.Name == "" {
 		candidate.Name = "candidate"
@@ -881,6 +1078,16 @@ func (s *Server) auditOn(r *http.Request, p tenancy.Principal, action, targetTyp
 		}
 		withGrant["elevation_grant"] = p.ElevationGrantID.String()
 		detail = withGrant
+	}
+	if stepUp := stepUpAuditDetail(r.Context()); stepUp != nil {
+		// Acting under step-up: the reason typed and the factor proven ride
+		// on the row for the act itself (stepup.go).
+		withStepUp := make(map[string]any, len(detail)+1)
+		for k, v := range detail {
+			withStepUp[k] = v
+		}
+		withStepUp["step_up"] = stepUp
+		detail = withStepUp
 	}
 	body := []byte("{}")
 	if detail != nil {
@@ -979,6 +1186,14 @@ func (s *Server) handleSetPolicyEnabled(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
+	// Switching off a policy that is on asks for the same step-up as
+	// deleting it (policy_weaken.go); switching one on never does.
+	weakens, ok := s.singlePolicyWeakening(w, r, p, policyID, "policy.disable", func(before storedPolicy) policyAfter {
+		return policyAfter{Enabled: *req.Enabled, Stage: before.Stage}
+	})
+	if !ok {
+		return
+	}
 
 	if err := s.db.SetPolicyEnabled(r.Context(), p.TenantID, policyID, *req.Enabled); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -996,7 +1211,11 @@ func (s *Server) handleSetPolicyEnabled(w http.ResponseWriter, r *http.Request) 
 	if *req.Enabled {
 		action = "policy.enable"
 	}
-	s.audit(r, p, action, policyID.String(), nil)
+	var detail map[string]any
+	if len(weakens) > 0 {
+		detail = map[string]any{"weakens": weakens}
+	}
+	s.audit(r, p, action, policyID.String(), detail)
 
 	writeJSON(w, r, http.StatusOK, map[string]any{"enabled": *req.Enabled})
 }
@@ -1042,7 +1261,7 @@ var validPolicyChannels = map[policy.Channel]bool{
 	policy.BrowserUpload: true, policy.Email: true, policy.CloudSync: true,
 	policy.NetworkShare: true, policy.Archive: true, policy.Screenshot: true,
 	policy.AIPrompt: true, policy.AIResponse: true, policy.FIM: true,
-	policy.File: true,
+	policy.File: true, policy.CodePush: true,
 }
 
 // policyChannelNames lists validPolicyChannels for an error message.
@@ -1106,6 +1325,20 @@ func conditionNamesKnownVocabulary(c policy.Condition) error {
 			if !slices.Contains(policy.DestinationKinds, kind) {
 				return fmt.Errorf("destination.kinds: %q is not a destination kind, so the rule "+
 					"could never fire; the kinds are %s", kind, strings.Join(policy.DestinationKinds, ", "))
+			}
+		}
+		switch c.Destination.Account {
+		case "", policy.AccountPersonal, policy.AccountCorporate:
+		default:
+			return fmt.Errorf("destination.account: %q is not an account kind; use %q or %q",
+				c.Destination.Account, policy.AccountPersonal, policy.AccountCorporate)
+		}
+	}
+	if c.Data != nil {
+		for _, d := range c.Data.SourceDomains {
+			if _, ok := policy.NormaliseDomainPattern(d); !ok {
+				return fmt.Errorf("data.source_domains: %q is not a domain; write it as "+
+					"example.com or *.example.com", d)
 			}
 		}
 	}

@@ -26,9 +26,19 @@ func (s *Server) announceApproval(ctx context.Context, device tenancy.Device, re
 		return
 	}
 	host := s.db.DeviceHostname(ctx, device.TenantID, device.DeviceID)
+	if req.Kind == store.ApprovalKindException {
+		// The reason is left out for the same reason the message is: it is
+		// their own words about the data they were moving.
+		s.notifier.Emit(ctx, device.TenantID, notify.ApprovalRequested, notify.Payload{
+			Title: "Exception requested",
+			Body:  notify.DescribeSubject(s.notifier.Who(ctx, device.TenantID, req.ActorUser), req.Channel, host) + " asked for an exception to a policy.",
+			Link:  "/approvals",
+		})
+		return
+	}
 	s.notifier.Emit(ctx, device.TenantID, notify.ApprovalRequested, notify.Payload{
 		Title: "Approval requested",
-		Body:  notify.DescribeSubject(req.ActorUser, req.Channel, host) + " asked to proceed and is waiting on a decision.",
+		Body:  notify.DescribeSubject(s.notifier.Who(ctx, device.TenantID, req.ActorUser), req.Channel, host) + " asked to proceed and is waiting on a decision.",
 		Link:  "/approvals",
 	})
 }

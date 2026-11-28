@@ -25,14 +25,14 @@ var ErrNewerBundle = errors.New("store: a newer bundle has been published in tha
 
 const bundleDetailColumns = `b.id, b.tenant_id, b.device_group_id, b.version, b.signing_key_id,
        b.policy_count, b.compiled_at, b.manifest, coalesce(b.note, ''), b.restored_from,
-       b.compiled_by, coalesce(u.email, '')`
+       b.compiled_by, coalesce(u.email, ''), b.honours_create_incident`
 
 func scanBundleDetail(row pgx.Row, payload bool) (Bundle, error) {
 	var b Bundle
 	var manifest []byte
 	dest := []any{&b.ID, &b.TenantID, &b.DeviceGroupID, &b.Version, &b.SigningKeyID,
 		&b.PolicyCount, &b.CompiledAt, &manifest, &b.Note, &b.RestoredFrom,
-		&b.CompiledBy, &b.CompiledByEmail}
+		&b.CompiledBy, &b.CompiledByEmail, &b.HonoursCreateIncident}
 	if payload {
 		dest = append(dest, &b.Payload, &b.Signature)
 	}
@@ -300,4 +300,32 @@ func (db *DB) DatasetDigests(ctx context.Context, tenantID uuid.UUID, names []st
 // internal ring like every other.
 func (db *DB) CreateRolloutReplacing(ctx context.Context, tenantID, bundleID, rolledBack uuid.UUID) (Rollout, error) {
 	return db.CreateRolloutWith(ctx, tenantID, bundleID, RolloutOptions{AutoPromote: true, RolledBack: &rolledBack})
+}
+
+// GroupBundleVersions maps each device group that has a bundle of its own to
+// that bundle's newest version. A group in this map is served its own bundle
+// and never the tenant-wide one, so a tenant-wide publish does not reach it.
+func (db *DB) GroupBundleVersions(ctx context.Context, tenantID uuid.UUID) (map[uuid.UUID]int64, error) {
+	out := map[uuid.UUID]int64{}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select device_group_id, max(version)
+			from policy_bundles
+			where device_group_id is not null
+			group by device_group_id`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id uuid.UUID
+			var v int64
+			if err := rows.Scan(&id, &v); err != nil {
+				return err
+			}
+			out[id] = v
+		}
+		return rows.Err()
+	})
+	return out, err
 }

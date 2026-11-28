@@ -326,3 +326,87 @@ func TestAStarterTenantIsToldWhatItsPlanActuallyKeeps(t *testing.T) {
 		t.Errorf("Usage shows %v days of events kept on Starter, want the plan's 30", got)
 	}
 }
+
+// The legal hold, as the console reads it: owner only to set and release,
+// readable by every role, and the answer says when, by whom (an address, not
+// a uuid) and why, under snake_case keys like the rest of the API.
+func TestALegalHoldIsOwnerOnlyAndSaysWhoAndWhen(t *testing.T) {
+	f := adaptiveFixture(t)
+	hold := map[string]any{"reason": "regulator request, docket 2291"}
+
+	for _, tok := range []string{"token-a", "token-a-auditor", "token-a-analyst"} {
+		if rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention/legal-hold", tok, hold); rec.Code != http.StatusForbidden {
+			t.Errorf("PUT as %s: %d, want 403: %s", tok, rec.Code, rec.Body)
+		}
+		if rec := f.do(t, http.MethodDelete, "/api/v1/retention/legal-hold", tok); rec.Code != http.StatusForbidden {
+			t.Errorf("DELETE as %s: %d, want 403: %s", tok, rec.Code, rec.Body)
+		}
+	}
+
+	rec := f.do(t, http.MethodGet, "/api/v1/retention/legal-hold", "token-a-auditor")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET with no hold: %d %s", rec.Code, rec.Body)
+	}
+	if body := decode(t, rec.Body); body["legal_hold"] != nil {
+		t.Fatalf("no hold is set, yet GET answered %v", body["legal_hold"])
+	}
+
+	for _, blank := range []string{"", "   \t\n"} {
+		rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention/legal-hold", "token-a-owner", map[string]any{"reason": blank})
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("PUT as the owner with reason %q: %d, want 400: %s", blank, rec.Code, rec.Body)
+		}
+	}
+	if f.countAudit(t, "retention.legal_hold") != 0 {
+		t.Error("a refused blank-reason hold was audited as placed")
+	}
+	if body := decode(t, f.do(t, http.MethodGet, "/api/v1/retention/legal-hold", "token-a").Body); body["legal_hold"] != nil {
+		t.Fatalf("a blank-reason PUT placed a hold: %v", body["legal_hold"])
+	}
+
+	rec = f.sendJSON(t, http.MethodPut, "/api/v1/retention/legal-hold", "token-a-owner", hold)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT as the owner: %d %s", rec.Code, rec.Body)
+	}
+	if f.countAudit(t, "retention.legal_hold") != 1 {
+		t.Error("placing the hold was not audited")
+	}
+
+	for _, tok := range []string{"token-a-owner", "token-a", "token-a-auditor"} {
+		rec := f.do(t, http.MethodGet, "/api/v1/retention/legal-hold", tok)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET as %s: %d %s", tok, rec.Code, rec.Body)
+		}
+		got, ok := decode(t, rec.Body)["legal_hold"].(map[string]any)
+		if !ok {
+			t.Fatalf("GET as %s: no legal_hold object: %s", tok, rec.Body)
+		}
+		if got["reason"] != "regulator request, docket 2291" {
+			t.Errorf("GET as %s: reason = %v", tok, got["reason"])
+		}
+		if got["held_by_email"] != "owner@alpha.example" {
+			t.Errorf("GET as %s: held_by_email = %v, want owner@alpha.example", tok, got["held_by_email"])
+		}
+		if s, _ := got["held_at"].(string); s == "" {
+			t.Errorf("GET as %s: held_at missing: %v", tok, got)
+		}
+		if _, leaked := got["TenantID"]; leaked {
+			t.Errorf("GET as %s: the tenant id is serialised: %v", tok, got)
+		}
+	}
+
+	rec = f.do(t, http.MethodDelete, "/api/v1/retention/legal-hold", "token-a-owner")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("DELETE as the owner: %d %s", rec.Code, rec.Body)
+	}
+	if released, _ := decode(t, rec.Body)["released"].(bool); !released {
+		t.Errorf("DELETE did not report the hold released: %s", rec.Body)
+	}
+	if f.countAudit(t, "retention.legal_hold_release") != 1 {
+		t.Error("releasing the hold was not audited")
+	}
+	rec = f.do(t, http.MethodGet, "/api/v1/retention/legal-hold", "token-a")
+	if body := decode(t, rec.Body); body["legal_hold"] != nil {
+		t.Errorf("the hold is still served after release: %v", body["legal_hold"])
+	}
+}

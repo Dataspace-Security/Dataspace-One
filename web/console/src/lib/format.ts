@@ -1,5 +1,10 @@
 import type { RiskBand } from "./api";
 
+export type { RiskBand } from "./api";
+
+/** Re-exported so the new S0/S2-era data libs (incidentQueue, overview) can
+ *  take a band without reaching into lib/api.ts themselves. */
+
 /**
  * Risk band thresholds. These mirror internal/server/risk.BandOf; the console
  * derives the band rather than being told it, so a score and its band can never
@@ -13,26 +18,23 @@ export function bandOf(score: number): RiskBand {
 }
 
 /**
- * Status tone for a risk band.
- *
- * Bands and tones are separate on purpose: the band drives the ordinal ramp in
- * the distribution bar, the tone drives the status colour on a badge. Using one
- * palette for both would put four status hues adjacent in a bar, which fails
- * the colour separation checks.
+ * Badge tone for a risk band or a severity: the band itself. The badge styles
+ * give each its severity colour (Low blue, Medium amber, High orange,
+ * Critical red) and the badge always carries the word, so colour is never the
+ * only signal.
  */
-export function toneOf(
-  band: RiskBand,
-): "good" | "warning" | "serious" | "critical" {
-  switch (band) {
-    case "low":
-      return "good";
-    case "medium":
-      return "warning";
-    case "high":
-      return "serious";
-    case "critical":
-      return "critical";
-  }
+export function toneOf(band: RiskBand): RiskBand {
+  return band;
+}
+
+/** A policy or finding severity as a badge tone; anything unknown is neutral. */
+export function severityTone(severity: string): RiskBand | "neutral" {
+  return severity === "low" ||
+    severity === "medium" ||
+    severity === "high" ||
+    severity === "critical"
+    ? severity
+    : "neutral";
 }
 
 export const BANDS: readonly RiskBand[] = ["low", "medium", "high", "critical"];
@@ -324,15 +326,40 @@ export function installCommands(token: {
 /**
  * The MSI for IT pushing the agent to a fleet with Intune, Configuration Manager
  * or Group Policy. Undefined where `installCommands` is empty.
+ *
+ * With EXTENSION_UPDATE_URL when the deployment serves the browser extension,
+ * so the install also writes Chrome and Edge's force-install policy. Only that
+ * exact URL on the installer's own origin is used.
  */
 export function fleetInstallCommand(token: {
+  enrolment_code?: string;
+  installer_url?: string;
+  extension_update_url?: string;
+}): string | undefined {
+  const parts = installerParts(token);
+  if (!parts) return undefined;
+  const { code, origin } = parts;
+  const ext =
+    token.extension_update_url === `${origin}/downloads/extension/update.xml`
+      ? ` EXTENSION_UPDATE_URL=${token.extension_update_url}`
+      : "";
+  return `irm ${origin}/downloads/agent/DataspaceOneAgent-x64.msi -OutFile DataspaceOneAgent-x64.msi; msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code}${ext} /quiet`;
+}
+
+/**
+ * The Windows install for a management tool when this server does not host the
+ * MSI: the same windows.ps1 one-liner, with DSSONE_REQUIRE_SYSTEM so a run that
+ * is not elevated fails instead of quietly installing for one user (see the
+ * script's own header). Undefined where `installCommands` is empty.
+ */
+export function fleetScriptCommand(token: {
   enrolment_code?: string;
   installer_url?: string;
 }): string | undefined {
   const parts = installerParts(token);
   if (!parts) return undefined;
   const { code, origin } = parts;
-  return `irm ${origin}/downloads/agent/DataspaceOneAgent-x64.msi -OutFile DataspaceOneAgent-x64.msi; msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code} /quiet`;
+  return `$env:DSSONE_CODE='${code}'; $env:DSSONE_REQUIRE_SYSTEM='1'; irm ${origin}/install/windows.ps1 | iex`;
 }
 
 /**
@@ -476,6 +503,7 @@ const CHANNEL_NAMES: Record<string, string> = {
   browser_upload: "Browser upload",
   clipboard: "Clipboard",
   cloud_sync: "Cloud sync",
+  code_push: "Code push",
   email: "Email",
   file: "File write",
   fim: "File integrity",
@@ -549,4 +577,23 @@ export function describeUserAgent(ua: string | null | undefined): string {
               : undefined;
   if (browser && os) return `${browser} on ${os}`;
   return browser ?? os ?? (s.length > 40 ? `${s.slice(0, 40)}…` : s);
+}
+
+/** The channels that own a colour in the fixed channel palette
+ *  (styles.css, --ch-*). Every other channel is drawn in --ch-other. */
+export const PALETTE_CHANNELS: readonly string[] = [
+  "browser_upload",
+  "ai_prompt",
+  "usb",
+  "clipboard",
+  "email",
+  "print",
+  "cloud_sync",
+  "file",
+];
+
+/** The CSS colour for a channel: the same on every chart, legend and row. */
+export function channelColor(channel: string | null | undefined): string {
+  const c = channel === "removable" ? "usb" : (channel ?? "");
+  return PALETTE_CHANNELS.includes(c) ? `var(--ch-${c})` : "var(--ch-other)";
 }

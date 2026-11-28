@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -94,9 +95,11 @@ func (db *DB) EnrollDevice(ctx context.Context, d Device) (Device, error) {
 			    os            = excluded.os,
 			    os_version    = excluded.os_version,
 			    agent_version = excluded.agent_version,
-			    -- A machine that re-enrolls is back; clear any quarantine.
+			    -- A machine that re-enrolls is back; clear any quarantine,
+			    -- and any uninstall tombstone (0122).
 			    quarantined_at    = null,
-			    quarantine_reason = null
+			    quarantine_reason = null,
+			    uninstalled_at    = null
 			where devices.retired_at is null
 			returning id, enrolled_at, bundle_version`,
 			NewID(), d.TenantID, d.DeviceGroupID, d.MachineID, d.Hostname,
@@ -154,7 +157,7 @@ func (db *DB) ListDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, er
 			       health_spool_depth, health_spool_bytes, health_events_dropped,
 			       health_insecure_transport, health_user_mode,
 			       retired_at, coalesce(retirement_reason, ''), retired_by,
-			       coalesce(rb.email, '')
+			       coalesce(rb.email, ''), uninstalled_at
 			from devices
 			left join users rb on rb.id = retired_by
 			order by retired_at nulls first, hostname`)
@@ -173,7 +176,7 @@ func (db *DB) ListDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, er
 				&d.SpoolDepth, &d.SpoolBytes, &d.EventsDropped,
 				&d.InsecureTransport, &d.UserMode,
 				&d.RetiredAt, &d.RetirementReason, &d.RetiredBy,
-				&d.RetiredByEmail); err != nil {
+				&d.RetiredByEmail, &d.UninstalledAt); err != nil {
 				return err
 			}
 			out = append(out, d)
@@ -232,6 +235,16 @@ type DeviceHealth struct {
 	// service; see 0091_device_user_mode.sql.
 	UserMode bool
 
+	// BrowserInstall is what the agent finds set up for the browser
+	// extension; nil from an agent that does not report it, which clears
+	// what an earlier one said. See 0105_device_browser_install.sql.
+	BrowserInstall *BrowserInstall
+
+	// OCR is "available" or "unavailable": whether the agent found tesseract
+	// to read scanned images and image-only PDFs. Empty from an agent that
+	// does not report it, which stores null. See 0107_mail_addin_and_ocr.sql.
+	OCR string
+
 	// Mode is the stance the agent is configured to take: "monitor" or
 	// "enforce". Empty (an agent too old to say) leaves the stored mode alone,
 	// as does anything else, so a malformed beat cannot flip a device's
@@ -242,6 +255,59 @@ type DeviceHealth struct {
 	// fleet always read as monitoring and the rollout gate that asks "can the
 	// devices in enforce mode still block" never had a device to ask about.
 	Mode string
+
+	// CustomRejected is, per tenant-detector id, why this endpoint would not
+	// run that detector. The map the agent's content layer built for the
+	// current bundle: empty (or nil) when every tenant detector runs, so the
+	// stored column goes back to '{}' and an earlier rejection does not
+	// outlive the detector being fixed. See 0123.
+	CustomRejected map[string]string
+}
+
+// BrowserInstall mirrors protocol.BrowserInstall: which browsers have a
+// force-install entry for the extension and its native host registered, and
+// whether a Windows machine is managed ("yes", "no", or "" unknown).
+type BrowserInstall struct {
+	Policy     []string `json:"policy,omitempty"`
+	NativeHost []string `json:"native_host,omitempty"`
+	Managed    string   `json:"managed,omitempty"`
+	UserScope  bool     `json:"user_scope,omitempty"`
+}
+
+// json is the column value: nil (SQL null) for nil.
+func (b *BrowserInstall) json() []byte {
+	if b == nil {
+		return nil
+	}
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return nil
+	}
+	return raw
+}
+
+// UninstallTombstoneGrace is how long after an uninstall tombstone (0122) a
+// heartbeat leaves it standing; a heartbeat later than that clears it.
+const UninstallTombstoneGrace = 5 * time.Minute
+
+// customRejectedJSON is the column value for a heartbeat beat. A nil map is
+// the "the endpoint did not report this field" case -- every agent older than
+// 0123's field -- and passes as SQL null so the UPDATE below leaves the
+// stored figure alone rather than clearing it. An explicit empty map *is*
+// the "everything runs now" report and stores '{}', which is what lets a
+// detector that was dropped stop counting once it is fixed.
+func customRejectedJSON(m map[string]string) []byte {
+	if m == nil {
+		return nil
+	}
+	if len(m) == 0 {
+		return []byte("{}")
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return []byte("{}")
+	}
+	return raw
 }
 
 // Heartbeat records liveness and health. Returns pgx.ErrNoRows when the device
@@ -272,14 +338,30 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			    health_insecure_transport = $16,
 			    health_user_mode = $17,
 			    mode = case when $18::text in ('monitor', 'enforce') then $18::text else mode end,
-			    health_reported_at = $2
+			    health_browser_install = $19::jsonb,
+			    health_ocr = case when $20::text in ('available', 'unavailable') then $20::text end,
+			    -- Null means "the endpoint did not report the field" (every agent
+			    -- older than 0123's field), so the stored figure stays: overwriting
+			    -- it with '{}' would clear a rejection the new reporters recorded.
+			    health_custom_rejected = case when $22::jsonb is not null
+			        then $22::jsonb else health_custom_rejected end,
+			    health_reported_at = $2,
+			    -- The uninstall tombstone (0122) stands while the device is
+			    -- quiet. Heard from well after it -- a reinstall that kept the
+			    -- identity, or an uninstall that stopped after the code was
+			    -- checked -- the agent is evidently still here. The grace
+			    -- covers the beat a still-running agent sends between the
+			    -- report and its service being removed.
+			    uninstalled_at = case when uninstalled_at > $2::timestamptz - $21::interval then uninstalled_at end
 			where id = $1`,
 			deviceID, at, bundleVersion,
 			health.Crashes, health.VerdictTimeouts, health.RSSBytes,
 			health.CPUPercent, health.SpoolDepth, health.ExtensionOK,
 			health.ContentVersion, health.ContentRejected,
 			health.ShimHealthy, health.SpoolBytes, health.UptimeSeconds,
-			health.EventsDropped, health.InsecureTransport, health.UserMode, health.Mode)
+			health.EventsDropped, health.InsecureTransport, health.UserMode, health.Mode,
+			health.BrowserInstall.json(), health.OCR, UninstallTombstoneGrace,
+			customRejectedJSON(health.CustomRejected))
 		if err != nil {
 			return err
 		}

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { api, type FindingRow, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime, shortPath } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
 import {
   ConfirmButton,
   EmptyState,
@@ -9,6 +11,7 @@ import {
   Notice,
   PageHead,
 } from "../components/ui";
+import { CleanupTasks, CleanupToolbar } from "./CleanupTasks";
 
 const LABELS = ["RESTRICTED", "CONFIDENTIAL"];
 
@@ -79,6 +82,15 @@ export function Inventory({
   const [labelFormError, setLabelFormError] = useState<string | undefined>();
 
   const isAdmin = session.role === "owner" || session.role === "admin";
+  // Clean-up tasks email people, so they take a triage role; an auditor reads.
+  const canTriage = session.role !== "auditor";
+  const [selected, setSelected] = useState<string[]>([]);
+  const [cleanupNote, setCleanupNote] = useState<string | undefined>();
+  const [cleanupKey, setCleanupKey] = useState(0);
+  const toggle = (id: string) =>
+    setSelected((s) =>
+      s.includes(id) ? s.filter((x) => x !== id) : [...s, id],
+    );
 
   const inventory = useAsync(() => api.inventory(), [], { onUnauthenticated });
   const findings = useAsync(
@@ -190,6 +202,7 @@ export function Inventory({
       {inventory.error ? <Notice>{inventory.error}</Notice> : null}
       {floorError ? <Notice>{floorError}</Notice> : null}
       {floorNote ? <Notice tone="success">{floorNote}</Notice> : null}
+      {cleanupNote ? <Notice tone="success">{cleanupNote}</Notice> : null}
 
       <div className="tile-row">
         {rollup.length === 0 ? (
@@ -247,7 +260,7 @@ export function Inventory({
                     <td className="num">{l.rank}</td>
                     <td>
                       <ConfirmButton
-                        className="button button-small"
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
                         danger
                         label="Remove"
                         armedLabel="Confirm remove"
@@ -263,16 +276,14 @@ export function Inventory({
             <p className="tile-note">No custom labels configured yet.</p>
           )}
           <div className="filters">
-            <input
-              className="input"
+            <Input
               aria-label="Label name"
               placeholder="Name (e.g. SECRET)"
               value={newLabelName}
               onChange={(e) => setNewLabelName(e.target.value)}
               disabled={labelFormBusy}
             />
-            <input
-              className="input"
+            <Input
               type="number"
               aria-label="Label rank"
               placeholder="Rank"
@@ -282,7 +293,7 @@ export function Inventory({
               style={{ width: 90 }}
             />
             <button
-              className="button button-primary"
+              className={buttonVariants({ variant: "default" })}
               onClick={() => void addLabel()}
               disabled={labelFormBusy}
             >
@@ -296,13 +307,28 @@ export function Inventory({
         {LABELS.map((l) => (
           <button
             key={l}
-            className={l === label ? "button button-primary" : "button"}
+            className={
+              l === label
+                ? buttonVariants({ variant: "default" })
+                : buttonVariants({ variant: "outline" })
+            }
             onClick={() => setLabel(l)}
           >
             {l}
           </button>
         ))}
       </div>
+
+      {canTriage ? (
+        <CleanupToolbar
+          selected={selected}
+          onClear={() => setSelected([])}
+          onCreated={(m) => {
+            setCleanupNote(m);
+            setCleanupKey((k) => k + 1);
+          }}
+        />
+      ) : null}
 
       {findings.loading && !findings.data ? (
         <Loading />
@@ -318,6 +344,11 @@ export function Inventory({
             <table>
               <thead>
                 <tr>
+                  {canTriage ? (
+                    <th>
+                      <span className="sr-only">Select</span>
+                    </th>
+                  ) : null}
                   <th>File</th>
                   <th>Device</th>
                   <th className="num">Size</th>
@@ -330,6 +361,16 @@ export function Inventory({
               <tbody>
                 {rows.map((f: FindingRow) => (
                   <tr key={f.id}>
+                    {canTriage ? (
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${shortPath(f.path)}`}
+                          checked={selected.includes(f.id)}
+                          onChange={() => toggle(f.id)}
+                        />
+                      </td>
+                    ) : null}
                     <td>
                       {/* Paths come off an endpoint and can contain anything a
                           user can name a file. React escapes it; the title
@@ -412,6 +453,12 @@ export function Inventory({
           )}
         </div>
       )}
+
+      <CleanupTasks
+        canTriage={canTriage}
+        reloadKey={cleanupKey}
+        onUnauthenticated={onUnauthenticated}
+      />
 
       <p className="tile-note" style={{ marginTop: 16 }}>
         A file leaves this list when a completed scan no longer finds it. Scans

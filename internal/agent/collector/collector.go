@@ -42,6 +42,15 @@ const (
 	// destination, because nothing left the machine. The signal is that the
 	// file changed at all, not what it now contains.
 	ChannelFIM = "fim"
+	// ChannelEmail is a message, or an attachment added to one, on its way
+	// out of a webmail page (the browser extension) or Outlook (the add-in,
+	// which reports to the server directly). The destination is the
+	// recipients' domains, never their addresses.
+	ChannelEmail = "email"
+	// ChannelCodePush is the outgoing diff of a `git push`, checked by the
+	// system-wide pre-push hook (internal/agent/githook). The destination is
+	// the remote's host.
+	ChannelCodePush = "code_push"
 )
 
 // Operations an observation can describe.
@@ -92,6 +101,13 @@ const (
 	// once, not on every check that follows, the same way OpIntegrityChanged
 	// is reported once per actual change rather than once per interval.
 	OpIntegrityDeleted = "integrity_deleted"
+
+	// OpAttach is a file attached to an email being written; OpSend is the
+	// message itself being sent (its subject and body).
+	OpAttach = "attach"
+	OpSend   = "send"
+	// OpPush is a `git push`: the commits it would publish, as a diff.
+	OpPush = "push"
 )
 
 type Actor struct {
@@ -105,6 +121,10 @@ type Object struct {
 	// clipboard copy.
 	Path string
 	Size int64
+	// SourceDomains are the hosts the file was downloaded from, as the
+	// operating system recorded them (internal/agent/origin). Filled by the
+	// decision loop when it evaluates a file on disk.
+	SourceDomains []string
 }
 
 type Destination struct {
@@ -122,8 +142,28 @@ type Destination struct {
 	// such a policy compiled, signed, distributed and could never fire.
 	USBVID string
 	USBPID string
-	Domain string
-	Path   string
+	// Encrypted is whether the volume is encrypted (BitLocker To Go,
+	// dm-crypt/LUKS, encrypted APFS), as far as the collector could tell; nil
+	// when it could not. What destination.encrypted matches on.
+	Encrypted *bool
+	Domain    string
+	Path      string
+
+	// AccountDomain and AccountConsumer are what the browser extension could
+	// read about the account signed in to the destination site: its email
+	// domain, or that the site only hosts personal accounts at all. Hints
+	// from the page, never an address. Account is the decision loop's
+	// classification of them against the bundle's corporate domains
+	// (policy.ClassifyAccount): personal, corporate, or empty for unknown.
+	AccountDomain   string
+	AccountConsumer bool
+	Account         string
+
+	// Recipients are an email's recipient domains, as the extension or the
+	// add-in read them -- never the addresses. The decision loop classifies
+	// them against the bundle's corporate domains (policy.ClassifyRecipients)
+	// and sets Kind, Domain and Account from the result.
+	Recipients []string
 }
 
 // Observation is one thing a collector noticed.

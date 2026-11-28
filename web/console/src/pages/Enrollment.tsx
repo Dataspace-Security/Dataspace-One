@@ -1,15 +1,78 @@
-import { useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react";
+import { useSearchParams } from "react-router-dom";
+import {
+  Building2,
+  CloudDownload,
+  Grid2x2,
+  Laptop,
+  History,
+  Info,
+  KeyRound,
+  LaptopMinimal,
+  Plus,
+} from "lucide-react";
 import {
   api,
   type CreatedToken,
-  type DeviceGroup,
+  type EnrollmentToken,
   type SessionInfo,
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { EmptyState, Loading, Notice, PageHead } from "../components/ui";
-import { AgentInstall } from "../components/AgentInstall";
+import { fleetFigures } from "../lib/home";
+import {
+  OS_CHOICES,
+  isSingleUse,
+  parseAgentSums,
+  sumsListMsi,
+  tokenStatus,
+  type OsId,
+} from "../lib/agentInstall";
+import { EmptyState, Loading, Notice } from "../components/ui";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
+import { FleetInstall } from "../components/AgentInstall";
+import { GroupPicker } from "../components/GroupPicker";
+import { OneDeviceEnrol } from "../components/OneDeviceEnrol";
+import { RowMenu } from "../components/RowMenu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { ChoiceCard } from "@/components/ui/choice-card";
+import { CodeBlock } from "@/components/ui/code-block";
+import { Hint } from "@/components/ui/hint";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { StatusChip } from "@/components/ui/status-chip";
+import { Switch } from "@/components/ui/switch";
 
+export type AddMode = "one" | "fleet";
+
+/**
+ * Add devices: one machine in a minute, or a fleet.
+ *
+ * Two paths, kept in the URL (`?mode=one|fleet`) so a link lands on the
+ * right one. One device mints a single-use code only when the command is
+ * copied, downloaded or sent, and watches the device join; many devices
+ * mints a fleet token and shows the command for each management tool. The
+ * token list sits underneath both.
+ */
 export function Enrollment({
   session,
   onUnauthenticated,
@@ -21,48 +84,317 @@ export function Enrollment({
     onUnauthenticated,
   });
   const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
+  // The band's enrolled count, from the Overview's own figures: the page
+  // reads no device list until a code is in use.
+  const home = useAsync(() => api.home(), [], { onUnauthenticated });
+  // Whether this deployment serves the agent installer at all (-agent-dist-dir):
+  // a read from the sign-in endpoint because it is a fact about the deployment,
+  // not the tenant. Absent on a server older than the flag, which then keeps
+  // the page's historical wording.
+  const methods = useAsync(() => api.authMethods(), []);
+  const agentDistributionEnabled = methods.data?.agent_distribution_enabled;
+  const { availability, msiHosted } = useAgentAvailability(
+    agentDistributionEnabled === true,
+  );
+
+  const [params, setParams] = useSearchParams();
+  const mode: AddMode = params.get("mode") === "fleet" ? "fleet" : "one";
+  const setMode = (next: AddMode) => {
+    const p = new URLSearchParams(params);
+    p.set("mode", next);
+    setParams(p, { replace: true });
+  };
+
+  const isAdmin = session.role === "owner" || session.role === "admin";
+  const groupList = groups.data ?? [];
+  const groupName = (id?: string) =>
+    id ? groupList.find((g) => g.ID === id)?.Name : undefined;
+
+  const tokensRef = useRef<HTMLElement>(null);
+  const labelRef = useRef<HTMLInputElement>(null);
+  const reloadTokens = tokens.reload;
+  const onMinted = useCallback(() => reloadTokens(), [reloadTokens]);
+
+  return (
+    <>
+      <PageHeader
+        className="mb-4"
+        title="Add devices"
+        description="Install the agent on one machine in a minute, or roll it out to a fleet."
+        actions={
+          <Hint text="Jump to the list of enrolment tokens and codes on this page.">
+            <Button
+              type="button"
+              intent="export"
+              onClick={() => {
+                tokensRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                tokensRef.current?.focus({ preventScroll: true });
+              }}
+            >
+              <History aria-hidden="true" />
+              Enrolment tokens
+            </Button>
+          </Hint>
+        }
+      />
+
+      <AddDevicesStatBand
+        enrolled={home.data ? fleetFigures(home.data.counts).fleet : undefined}
+        tokens={tokens.data}
+        availability={availability}
+        agentDistributionEnabled={agentDistributionEnabled}
+      />
+
+      <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Hint text="A single-use code for one machine; this page shows it joining.">
+          <ChoiceCard
+            icon={<LaptopMinimal />}
+            tone="indigo"
+            title="One device"
+            subtitle="Single-use code · joins live"
+            selected={mode === "one"}
+            onClick={() => setMode("one")}
+          />
+        </Hint>
+        <Hint text="A token with many uses, and the command for each management tool.">
+          <ChoiceCard
+            icon={<Building2 />}
+            tone="emerald"
+            title="Many devices"
+            subtitle="Intune, Jamf, GPO, images"
+            selected={mode === "fleet"}
+            onClick={() => setMode("fleet")}
+          />
+        </Hint>
+      </div>
+
+      {mode === "one" ? (
+        <OneDeviceEnrol
+          isAdmin={isAdmin}
+          groups={groupList}
+          reloadGroups={groups.reload}
+          agentDistributionEnabled={agentDistributionEnabled}
+          availability={availability}
+          onMinted={onMinted}
+        />
+      ) : (
+        <FleetToken
+          isAdmin={isAdmin}
+          groups={groupList}
+          reloadGroups={groups.reload}
+          groupName={groupName}
+          agentDistributionEnabled={agentDistributionEnabled}
+          msiHosted={msiHosted}
+          labelRef={labelRef}
+          onCreated={onMinted}
+        />
+      )}
+
+      <TokenList
+        sectionRef={tokensRef}
+        tokens={tokens.data}
+        loading={tokens.loading}
+        error={tokens.error}
+        reload={tokens.reload}
+        isAdmin={isAdmin}
+        groupName={groupName}
+        onNewFleetToken={() => {
+          setMode("fleet");
+          // After the form renders.
+          setTimeout(() => {
+            labelRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+            labelRef.current?.focus({ preventScroll: true });
+          }, 0);
+        }}
+      />
+    </>
+  );
+}
+
+/**
+ * The compact header's stat band (mockup add-devices.html), from what this
+ * page already reads and nothing else. The mockup's "enrolled" and "Signed
+ * installers" figures are left out: the device count is only read here once
+ * a code is minted (the join watch), and the server serves raw agent
+ * binaries, not signed installers. A figure still loading, or unknown, is
+ * left out too rather than shown as zero.
+ */
+function AddDevicesStatBand({
+  enrolled,
+  tokens,
+  availability,
+  agentDistributionEnabled,
+}: {
+  enrolled?: number;
+  tokens?: EnrollmentToken[];
+  availability?: Record<OsId, string[]>;
+  agentDistributionEnabled?: boolean;
+}) {
+  const cells: StatCell[] = [];
+  if (enrolled !== undefined) {
+    cells.push({
+      key: "enrolled",
+      icon: <Laptop aria-hidden="true" />,
+      tileTone: "sky",
+      value: enrolled,
+      label: "enrolled",
+      hint: "Devices in the fleet, the Overview's count: uninstalled and retired ones are left out.",
+      to: "/devices",
+    });
+  }
+  if (tokens) {
+    cells.push({
+      key: "tokens",
+      icon: <KeyRound aria-hidden="true" />,
+      tileTone: "indigo",
+      value: tokens.filter((t) => t.usable).length,
+      label: "active tokens",
+      hint: "Fleet tokens and single-use codes that can still enrol a device.",
+    });
+  }
+  if (availability) {
+    const ready = OS_CHOICES.filter((c) => availability[c.id].length > 0);
+    cells.push({
+      key: "systems",
+      icon: <Grid2x2 aria-hidden="true" />,
+      tileTone: "indigo",
+      valueLabel: `${ready.length} OS`,
+      label:
+        ready.length > 0
+          ? `${ready.map((c) => c.name).join(", ")} ready`
+          : "no agent published",
+      hint: "Systems this server has an agent for, from the checksum list it serves beside the binaries.",
+    });
+  }
+  if (agentDistributionEnabled !== undefined) {
+    cells.push({
+      key: "downloads",
+      icon: <CloudDownload aria-hidden="true" />,
+      tileTone: "emerald",
+      valueLabel: agentDistributionEnabled ? "On" : "Off",
+      label: "agent downloads from this server",
+      hint: agentDistributionEnabled
+        ? "This deployment serves the agent installer downloads."
+        : "This deployment was started without the agent distribution settings, so it serves no agent; the page still gives the enrol command for an agent copied to the device.",
+    });
+  }
+  if (cells.length === 0) return null;
+  return (
+    <div className="mb-4" data-testid="add-devices-stat-band">
+      <StatBand cells={cells} />
+    </div>
+  );
+}
+
+/**
+ * Which systems this server has an agent for, from the SHA256SUMS it serves
+ * beside the binaries (the list the install scripts check against). Undefined
+ * when downloads are off or the list cannot be read: then no system is marked
+ * unavailable, because "unknown" is not "missing".
+ */
+function useAgentAvailability(enabled: boolean): {
+  availability?: Record<OsId, string[]>;
+  /** The list names the Windows MSI; false until it is read and does. */
+  msiHosted: boolean;
+} {
+  const [sums, setSums] = useState<Record<OsId, string[]> | undefined>();
+  const [msi, setMsi] = useState(false);
+  useEffect(() => {
+    if (!enabled || typeof fetch === "undefined") return;
+    let cancelled = false;
+    fetch("/downloads/agent/SHA256SUMS", { credentials: "omit" })
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+      .then((text) => {
+        const parsed = parseAgentSums(text);
+        const any = Object.values(parsed).some((a) => a.length > 0);
+        if (cancelled) return;
+        if (any) setSums(parsed);
+        setMsi(sumsListMsi(text));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+  return enabled
+    ? { availability: sums, msiHosted: msi }
+    : { availability: undefined, msiHosted: false };
+}
+
+/** A label with a one-sentence explanation behind an info button. */
+function FieldLabel({
+  htmlFor,
+  children,
+  hint,
+}: {
+  htmlFor: string;
+  children: string;
+  hint: string;
+}) {
+  return (
+    <div className="flex items-center gap-1">
+      <Label htmlFor={htmlFor}>{children}</Label>
+      <Hint text={hint}>
+        <button
+          type="button"
+          aria-label={`About ${children.toLowerCase()}`}
+          className="inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Info className="size-3.5" aria-hidden="true" />
+        </button>
+      </Hint>
+    </div>
+  );
+}
+
+function FleetToken({
+  isAdmin,
+  groups,
+  reloadGroups,
+  groupName,
+  agentDistributionEnabled,
+  msiHosted,
+  labelRef,
+  onCreated,
+}: {
+  isAdmin: boolean;
+  groups: { ID: string; Name: string; TenantID: string; CreatedAt: string }[];
+  reloadGroups: () => void;
+  groupName: (id?: string) => string | undefined;
+  agentDistributionEnabled?: boolean;
+  /** This server's agent list names the Windows MSI. */
+  msiHosted: boolean;
+  labelRef: RefObject<HTMLInputElement | null>;
+  onCreated: () => void;
+}) {
   const [created, setCreated] = useState<CreatedToken | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  // The token whose Revoke has been clicked once. Revoking cannot be undone
-  // and was a single click; the second one, on the same button, confirms.
-  const [confirmRevoke, setConfirmRevoke] = useState<string | undefined>();
-  const [newGroupName, setNewGroupName] = useState("");
   const [groupID, setGroupID] = useState("");
-  const [creatingGroup, setCreatingGroup] = useState(false);
-
-  const isAdmin = session.role === "owner" || session.role === "admin";
-  const groupName = (id?: string) =>
-    (groups.data ?? []).find((g) => g.ID === id)?.Name;
-
-  const addGroup = async () => {
-    const name = newGroupName.trim();
-    if (!name) return;
-    setCreatingGroup(true);
-    setError(undefined);
-    try {
-      const group = await api.createDeviceGroup(name);
-      setNewGroupName("");
-      setGroupID(group.ID);
-      groups.reload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create group");
-    } finally {
-      setCreatingGroup(false);
-    }
+  const [maxUses, setMaxUses] = useState("50");
+  const ids = {
+    label: useId(),
+    group: useId(),
+    max: useId(),
+    days: useId(),
   };
+
+  if (!isAdmin) {
+    return (
+      <Notice tone="warning">
+        Creating enrollment tokens requires an admin role. Minting one grants
+        the ability to add endpoints to this tenant.
+      </Notice>
+    );
+  }
 
   const create = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
-
     // Hold the element, not the event. React clears currentTarget once the
-    // handler returns, so reaching for it after an await gives null -- which
-    // threw and surfaced as a failure notice on a request that had actually
-    // succeeded.
+    // handler returns, so reaching for it after an await gives null.
     const element = event.currentTarget;
     const form = new FormData(element);
-
     setBusy(true);
     setError(undefined);
     try {
@@ -73,8 +405,9 @@ export function Enrollment({
         device_group_id: groupID || undefined,
       });
       setCreated(token);
-      tokens.reload();
+      onCreated();
       element.reset();
+      setMaxUses("50");
       setGroupID("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create token");
@@ -83,282 +416,373 @@ export function Enrollment({
     }
   };
 
-  const revoke = async (id: string) => {
-    setError(undefined);
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      {error ? <Notice>{error}</Notice> : null}
+      <form
+        className="rounded-xl border border-border bg-card px-4 py-3.5 text-card-foreground"
+        onSubmit={create}
+        aria-labelledby={`${ids.label}-title`}
+      >
+        <div className="mb-2.5 flex items-center gap-2">
+          <StepNumber n={1} />
+          <h2 id={`${ids.label}-title`} className="m-0 text-sm font-medium">
+            New fleet token
+          </h2>
+        </div>
+        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Label htmlFor={ids.label}>Label</Label>
+            <Input
+              ref={labelRef}
+              id={ids.label}
+              name="label"
+              placeholder="Finance laptops"
+              required
+              // Not only "required": a label of spaces passes that and is
+              // stored as a name nobody can see.
+              pattern=".*\S.*"
+              title="A name for this token, up to 80 characters"
+              maxLength={80}
+            />
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <FieldLabel
+              htmlFor={ids.group}
+              hint="Devices that enrol with this token join this group for good; policies can then be published to just that group."
+            >
+              Group
+            </FieldLabel>
+            <GroupPicker
+              id={ids.group}
+              groups={groups}
+              value={groupID}
+              onChange={setGroupID}
+              onCreated={reloadGroups}
+              canCreate
+              onError={setError}
+            />
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <FieldLabel
+              htmlFor={ids.max}
+              hint="How many devices may enrol with this token; 0 means no limit, which suits golden images but leaves a bearer credential that never runs out."
+            >
+              Max uses
+            </FieldLabel>
+            <Input
+              id={ids.max}
+              name="max_uses"
+              type="number"
+              min={0}
+              max={1000000}
+              // Required: an emptied field reads as 0 to the server, and 0
+              // means no limit -- an unlimited token nobody asked for.
+              required
+              value={maxUses}
+              onChange={(e) => setMaxUses(e.target.value)}
+            />
+            {maxUses.trim() === "0" ? (
+              <StatusChip tone="warning">Unlimited</StatusChip>
+            ) : null}
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <FieldLabel
+              htmlFor={ids.days}
+              hint="After this many days (1 to 90) the token stops enrolling new devices; enrolled ones are unaffected."
+            >
+              Expires (days)
+            </FieldLabel>
+            <Input
+              id={ids.days}
+              name="expires_in_days"
+              type="number"
+              min={1}
+              max={90}
+              required
+              defaultValue={7}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {/* Lines the button up with the inputs, under the labels. */}
+            <span aria-hidden="true" className="hidden h-5 xl:block" />
+            <Button type="submit" disabled={busy}>
+              <Plus aria-hidden="true" />
+              {busy ? "Creating…" : "Create"}
+            </Button>
+          </div>
+        </div>
+        <p className="m-0 mt-3 text-xs text-muted-foreground">
+          Prefer a finite cap: a token is a bearer credential that ends up in
+          imaging scripts. A device's group is decided once, at enrolment, by
+          the token it used.
+        </p>
+      </form>
+
+      {created ? (
+        <section
+          aria-label="New fleet token"
+          className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-card-foreground"
+        >
+          <div className="flex items-center gap-2">
+            <StepNumber n={2} />
+            <h3 className="m-0 text-sm font-medium">Deploy with your tools</h3>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <div className="text-sm font-medium">
+              Copy this now — it will not be shown again.
+            </div>
+            <p className="m-0 text-xs text-muted-foreground">
+              {created.label.trim() || "This token"}
+              {groupName(created.device_group_id)
+                ? ` enrols into ${groupName(created.device_group_id)}.`
+                : " enrols tenant-wide."}{" "}
+              It is stored only as a hash, so the commands below are the only
+              time it is shown.
+            </p>
+            <CodeBlock code={created.token} label="Enrolment token" />
+          </div>
+          <FleetInstall
+            token={created}
+            groupName={groupName(created.device_group_id)}
+            agentDistributionEnabled={agentDistributionEnabled}
+            msiHosted={msiHosted}
+          />
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function TokenList({
+  sectionRef,
+  tokens,
+  loading,
+  error,
+  reload,
+  isAdmin,
+  groupName,
+  onNewFleetToken,
+}: {
+  sectionRef: RefObject<HTMLElement | null>;
+  tokens?: EnrollmentToken[];
+  loading: boolean;
+  error?: string;
+  reload: () => void;
+  isAdmin: boolean;
+  groupName: (id?: string) => string | undefined;
+  onNewFleetToken: () => void;
+}) {
+  const [showSingleUse, setShowSingleUse] = useState(false);
+  const [revoking, setRevoking] = useState<EnrollmentToken | undefined>();
+  const [revokeError, setRevokeError] = useState<string | undefined>();
+  const switchId = useId();
+  const headingId = useId();
+
+  const all = tokens ?? [];
+  const rows = showSingleUse ? all : all.filter((t) => !isSingleUse(t));
+  const hidden = all.length - rows.length;
+
+  const revoke = async (token: EnrollmentToken) => {
+    setRevokeError(undefined);
     try {
-      await api.revokeEnrollmentToken(id);
-      tokens.reload();
+      await api.revokeEnrollmentToken(token.id);
+      reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not revoke token");
+      setRevokeError(err instanceof Error ? err.message : "Could not revoke token");
     }
   };
 
-  const rows = tokens.data ?? [];
-
   return (
-    <>
-      <PageHead
-        title="Enrollment"
-        subtitle="Tokens an installer presents to enrol a device. Shown once, then only ever as a hash."
-      />
-
-      {error ? <Notice>{error}</Notice> : null}
-
-      {created ? (
-        <NewToken
-          token={created}
-          groupName={groupName(created.device_group_id)}
-        />
-      ) : null}
-
-      {isAdmin ? (
-        <form className="card" style={{ marginBottom: 20 }} onSubmit={create}>
-          <h2 className="card-title">New token</h2>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "2fr 1fr 1fr auto",
-              gap: 12,
-              alignItems: "end",
-            }}
-          >
-            <div className="field" style={{ margin: 0 }}>
-              <label htmlFor="label">Label</label>
-              <input
-                id="label"
-                name="label"
-                className="input"
-                placeholder="Finance laptops"
-                required
-                // Not only "required": a label of spaces passes that and is
-                // stored as a name nobody can see.
-                pattern=".*\S.*"
-                title="A name for this token, up to 80 characters"
-                maxLength={80}
+    <section
+      ref={sectionRef}
+      id="enrolment-tokens"
+      tabIndex={-1}
+      aria-labelledby={headingId}
+      className="mt-6 flex min-w-0 flex-col gap-3 outline-none"
+    >
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h2 id={headingId} className="m-0 mr-auto text-base font-semibold tracking-tight">
+          Enrolment tokens
+        </h2>
+        <div className="flex items-center gap-2">
+          {/* The tooltip sits on a wrapper: as the trigger itself it would
+              stamp its own data-state over the switch's checked state. */}
+          <Hint text="Codes made on this page for one device (single use) are hidden unless this is on.">
+            <span className="inline-flex">
+              <Switch
+                id={switchId}
+                checked={showSingleUse}
+                onCheckedChange={setShowSingleUse}
+                // The shared track is --input when off, 1.5:1 on a card; a
+                // control's boundary needs 3:1, so off reads as slate here.
+                className="data-[state=unchecked]:bg-muted-foreground"
               />
-            </div>
-            <div className="field" style={{ margin: 0 }}>
-              <label htmlFor="max_uses">Max uses</label>
-              <input
-                id="max_uses"
-                name="max_uses"
-                className="input"
-                type="number"
-                min={0}
-                max={1000000}
-                // Required: an emptied field reads as 0 to the server, and 0
-                // means no limit -- an unlimited token nobody asked for.
-                required
-                title="How many endpoints may enrol with this token; 0 for no limit"
-                defaultValue={50}
-              />
-            </div>
-            <div className="field" style={{ margin: 0 }}>
-              <label htmlFor="expires_in_days">Expires in (days)</label>
-              <input
-                id="expires_in_days"
-                name="expires_in_days"
-                className="input"
-                type="number"
-                min={1}
-                max={90}
-                required
-                defaultValue={7}
-              />
-            </div>
-            <button
-              className="button button-primary"
-              type="submit"
-              disabled={busy}
-            >
-              {busy ? "Creating…" : "Create"}
-            </button>
-          </div>
-          <p className="tile-note">
-            Zero max uses means unlimited, for golden images. Prefer a finite
-            cap — a token is a bearer credential that ends up in imaging
-            scripts.
-          </p>
+            </span>
+          </Hint>
+          <Label htmlFor={switchId} className="text-sm font-normal">
+            Show single-use codes
+          </Label>
+        </div>
+        {isAdmin ? (
+          <Button type="button" intent="approve" size="sm" onClick={onNewFleetToken}>
+            <Plus aria-hidden="true" />
+            New fleet token
+          </Button>
+        ) : null}
+      </div>
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "2fr 2fr auto",
-              gap: 12,
-              alignItems: "end",
-              marginTop: 4,
-            }}
-          >
-            <div className="field" style={{ margin: 0 }}>
-              <label htmlFor="device-group">Device group (optional)</label>
-              <select
-                id="device-group"
-                className="input"
-                value={groupID}
-                onChange={(e) => setGroupID(e.target.value)}
-              >
-                <option value="">Tenant-wide (no group)</option>
-                {(groups.data ?? []).map((g: DeviceGroup) => (
-                  <option key={g.ID} value={g.ID}>
-                    {g.Name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field" style={{ margin: 0 }}>
-              <label htmlFor="new-group">Or make a new group</label>
-              <input
-                id="new-group"
-                className="input"
-                placeholder="branch-laptops"
-                value={newGroupName}
-                onChange={(e) => setNewGroupName(e.target.value)}
-              />
-            </div>
-            <button
-              type="button"
-              className="button button-small"
-              onClick={addGroup}
-              disabled={creatingGroup || !newGroupName.trim()}
-            >
-              {creatingGroup ? "Adding…" : "Add group"}
-            </button>
-          </div>
-          <p className="tile-note">
-            A device's group is decided once, at enrollment, by which token it
-            used — there is no way to move an already-enrolled device into a
-            different one. A grouped token also lets policies be published to
-            just that group, from Review &amp; publish on the Policies page.
-          </p>
-        </form>
-      ) : (
-        <Notice tone="warning">
-          Creating enrollment tokens requires an admin role. Minting one grants
-          the ability to add endpoints to this tenant.
-        </Notice>
-      )}
+      {revokeError ? <Notice>{revokeError}</Notice> : null}
 
-      {tokens.loading && !tokens.data ? (
+      {loading && !tokens ? (
         <Loading />
-      ) : tokens.error ? (
-        <Notice>{tokens.error}</Notice>
+      ) : error ? (
+        <Notice>{error}</Notice>
+      ) : rows.length === 0 ? (
+        <div className="rounded-lg border border-border bg-card shadow-sm">
+          <EmptyState>
+            {all.length === 0
+              ? "No enrolment tokens yet."
+              : `No fleet tokens. ${hidden} single-use code${hidden === 1 ? " is" : "s are"} hidden.`}
+          </EmptyState>
+        </div>
       ) : (
-        <div className="table-wrap">
-          {rows.length === 0 ? (
-            <EmptyState>No enrollment tokens.</EmptyState>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Label</th>
-                  <th>Group</th>
-                  <th>Status</th>
-                  <th className="num">Uses</th>
-                  <th>Expires</th>
-                  {isAdmin ? <th /> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((token) => (
+        <div className="table-wrap overflow-hidden rounded-lg border border-border bg-card shadow-sm [&_th]:bg-head [&_th]:text-xs [&_th]:font-semibold [&_th]:text-foreground-secondary">
+          <table className="table-cards">
+            <thead>
+              <tr>
+                <th>Label</th>
+                <th>Group</th>
+                <th>Uses</th>
+                <th>Status</th>
+                <th>Expires</th>
+                {isAdmin ? (
+                  <th>
+                    <span className="sr-only">Actions</span>
+                  </th>
+                ) : null}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((token) => {
+                const status = tokenStatus(token);
+                return (
                   <tr key={token.id}>
                     {/* Wraps: tokens made before labels were capped can
                         carry one long enough to push every column after it
                         out of the card. */}
-                    <td style={{ overflowWrap: "anywhere", maxWidth: 320 }}>
+                    <td data-label="Label" data-wide className="max-w-80 [overflow-wrap:anywhere]">
                       {token.label.trim() || (
-                        <span className="muted">unlabelled</span>
+                        <span className="text-muted-foreground">unlabelled</span>
                       )}
                     </td>
-                    <td className="muted">
-                      {groupName(token.device_group_id) ?? "tenant-wide"}
+                    <td data-label="Group" className="text-foreground-secondary">
+                      {groupName(token.device_group_id) ?? "Tenant-wide"}
                     </td>
-                    <td>
-                      {token.revoked_at ? (
-                        <span className="muted">revoked</span>
-                      ) : token.usable ? (
-                        "usable"
-                      ) : (
-                        <span className="muted">spent or expired</span>
-                      )}
+                    <td data-label="Uses">
+                      <UsesBar uses={token.uses} max={token.max_uses} />
                     </td>
-                    <td className="num">
-                      {token.uses}
-                      {token.max_uses > 0 ? ` / ${token.max_uses}` : " / ∞"}
+                    <td data-label="Status">
+                      <StatusChip tone={status.tone}>{status.label}</StatusChip>
                     </td>
                     <td
-                      className="muted"
+                      data-label="Expires"
+                      className="whitespace-nowrap text-foreground-secondary"
                       title={absoluteTime(token.expires_at)}
                     >
-                      {relativeTime(token.expires_at)}
+                      {status.label === "Spent" || status.label === "Revoked"
+                        ? "—"
+                        : status.label === "Expired"
+                          ? `expired ${relativeTime(token.expires_at)}`
+                          : `expires ${relativeTime(token.expires_at)}`}
                     </td>
                     {isAdmin ? (
-                      <td>
-                        {token.revoked_at ? null : (
-                          <button
-                            className={
-                              confirmRevoke === token.id
-                                ? "button button-small button-danger"
-                                : "button button-small"
-                            }
-                            onClick={() => {
-                              if (confirmRevoke === token.id) {
-                                setConfirmRevoke(undefined);
-                                void revoke(token.id);
-                              } else {
-                                setConfirmRevoke(token.id);
-                              }
-                            }}
-                            onBlur={() => setConfirmRevoke(undefined)}
-                            title={
-                              confirmRevoke === token.id
-                                ? "Click again to revoke it for good"
-                                : "Revoke this token; it cannot be un-revoked"
-                            }
-                          >
-                            {confirmRevoke === token.id
-                              ? "Confirm revoke"
-                              : "Revoke"}
-                          </button>
-                        )}
-                      </td>
+                      token.revoked_at ? (
+                        <td />
+                      ) : (
+                        <RowMenu
+                          subject={token.label.trim() || "unlabelled token"}
+                          items={[
+                            {
+                              id: "revoke",
+                              label: "Revoke…",
+                              danger: true,
+                              title: "Stop this token enrolling any more devices; it cannot be undone.",
+                            },
+                          ]}
+                          onAction={() => setRevoking(token)}
+                        />
+                      )
                     ) : null}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
-    </>
+
+      <AlertDialog
+        open={!!revoking}
+        onOpenChange={(open) => {
+          if (!open) setRevoking(undefined);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Revoke {revoking?.label.trim() || "this token"}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              No new device can enrol with it. Devices that already enrolled
+              stay enrolled. A revoked token cannot be un-revoked.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (revoking) void revoke(revoking);
+              }}
+            >
+              Revoke
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
   );
 }
 
-/**
- * The one moment the token exists.
- *
- * It is shown once and stored only as a hash, so this is also the only moment a
- * ready-to-run install command can be assembled. The page used to print
- * `dssone-agent enroll -server <url> -token <token>` directly beneath the secret it
- * was about to forget, leaving the administrator to paste one into the other by
- * hand — on the screen whose own heading says the value will not come back.
- *
- * `install`, not `enroll`: enrolling leaves a machine that stops reporting at the
- * next reboot, because nothing registered a service.
- */
-function NewToken({
-  token,
-  groupName,
-}: {
-  token: CreatedToken;
-  groupName?: string;
-}) {
+/** "12 / 50 used" with a bar; no bar when there is no limit. */
+function UsesBar({ uses, max }: { uses: number; max: number }) {
+  const text = `${uses} / ${max > 0 ? max : "∞"} used`;
   return (
-    <Notice tone="success">
-      <strong>Copy this now — it will not be shown again.</strong>
-      <div className="secret">{token.token}</div>
-      <div style={{ marginTop: 10 }}>
-        <AgentInstall token={token} groupName={groupName} />
-      </div>
-    </Notice>
+    <div className="flex min-w-24 flex-col gap-1">
+      <span className="whitespace-nowrap text-xs text-foreground-secondary">
+        {text}
+      </span>
+      {max > 0 ? (
+        <span aria-hidden="true" className="block h-1 w-full max-w-28 overflow-hidden rounded-full bg-muted">
+          <span
+            className="block h-full rounded-full bg-primary"
+            style={{ width: `${Math.min(100, (uses / max) * 100)}%` }}
+          />
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/** The round step number, drawn as the shared StepCard draws its own. */
+function StepNumber({ n }: { n: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-full bg-(--tile-indigo-bg) text-xs font-medium text-link"
+    >
+      {n}
+    </span>
   );
 }

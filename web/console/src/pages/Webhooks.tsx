@@ -1,15 +1,37 @@
-import { useState } from "react";
-import { Check, Copy, Plus } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  Check,
+  Copy,
+  MoreHorizontal,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 import { api, type WebhookDelivery, type WebhookEndpoint } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { Chip, EmptyState, Loading, Notice } from "../components/ui";
+import { Chip, Notice } from "../components/ui";
+import { EmptyState } from "../components/EmptyState";
+import { BlockSkeleton } from "../components/BlockSkeleton";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
 import {
   canAddEndpoint,
   canRetry,
   deliveryStatus,
   endpointStatus,
-  endpointSummary,
   eventDescription,
   hostOf,
   secretNotice,
@@ -18,8 +40,14 @@ import {
   type Status,
 } from "../lib/webhooks";
 
+/** What the Developers page's stat band reads from this section. */
+export interface WebhooksSummary {
+  endpoints: number;
+  failing: number;
+}
+
 /**
- * Outbound webhooks: the Developers page's right column.
+ * Outbound webhooks: the Developers page's lower-left block.
  *
  * Two cards. The first is the endpoints a tenant subscribed, each with the
  * four things an operator does to one: send a test, rotate the secret,
@@ -27,13 +55,17 @@ import {
  * because the delivery is what gets debugged -- "did the 503 at 14:02 get
  * retried?" has to be answerable here, with a button to retry it now.
  *
- * The signing secret appears exactly once, in the green panel after a
- * create or a rotate, and nowhere else: the server does not return it again.
+ * The signing secret appears exactly once, in the panel after a create or
+ * a rotate, and nowhere else: the server does not return it again, so an
+ * endpoint row says so instead of drawing a masked value.
  */
 export function WebhooksSection({
   onUnauthenticated,
+  onSummary,
 }: {
   onUnauthenticated: () => void;
+  /** Endpoint and failing counts, each time the list loads. */
+  onSummary?: (summary: WebhooksSummary) => void;
 }) {
   const feed = useAsync(() => api.webhooks(), [], { onUnauthenticated });
   const deliveries = useAsync(() => api.webhookDeliveries(25), [], {
@@ -63,6 +95,18 @@ export function WebhooksSection({
     : [...WEBHOOK_EVENTS];
   const problem = urlProblem(url);
   const canAdd = canAddEndpoint(url, events) && busy === undefined;
+
+  useEffect(() => {
+    if (!feed.data || !onSummary) return;
+    const list = feed.data.endpoints ?? [];
+    onSummary({
+      endpoints: list.length,
+      failing: list.filter((e) => endpointStatus(e).label === "Failing")
+        .length,
+    });
+    // onSummary is a state setter in the page; the data is the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feed.data]);
 
   const refresh = () => {
     feed.reload();
@@ -229,36 +273,62 @@ export function WebhooksSection({
     }
   };
 
+  const rows = deliveries.data ?? [];
+
   return (
-    <div className="hooks">
+    <div className="flex flex-col gap-5">
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
 
-      <section className="card hooks-card">
-        <div className="hooks-head">
-          <h2 className="card-title">Webhook endpoints</h2>
-          <button
-            type="button"
-            className="button button-small"
-            aria-expanded={adding}
-            onClick={() => setAdding((v) => !v)}
-          >
-            <Plus size={14} aria-hidden="true" /> Add endpoint
-          </button>
+      <section
+        aria-labelledby="webhooks-title"
+        className="rounded-lg border border-border bg-card shadow-sm"
+      >
+        <div className="flex flex-wrap items-center gap-3 px-5 py-4">
+          <div className="min-w-[240px] flex-1">
+            <h3
+              id="webhooks-title"
+              className="text-[15px] font-semibold tracking-tight text-foreground"
+            >
+              Webhooks
+            </h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              DSS ONE posts JSON to these addresses when the events you pick
+              happen. Each request is signed so you can check it came from us.
+            </p>
+          </div>
+          <InfoTooltip text="Opens the form for a new endpoint; adding one sends it a test delivery straight away.">
+            <Button
+              variant="outline"
+              intent="approve"
+              size="sm"
+              aria-expanded={adding}
+              onClick={() => setAdding((v) => !v)}
+            >
+              <Plus aria-hidden="true" />
+              Add webhook
+            </Button>
+          </InfoTooltip>
         </div>
 
         {adding ? (
           <form
-            className="hooks-form"
+            className="flex flex-col gap-3 border-t border-border px-5 py-4"
+            aria-label="New webhook endpoint"
             onSubmit={(e) => {
               e.preventDefault();
               if (canAdd) void add();
             }}
           >
-            <div className="field" style={{ margin: 0 }}>
-              <label htmlFor="hook-url">URL</label>
-              <input
+            <div>
+              <label
+                htmlFor="hook-url"
+                className="mb-1 block text-[12.5px] font-medium text-foreground-secondary"
+              >
+                URL
+              </label>
+              <Input
                 id="hook-url"
-                className="input mono"
+                className="font-mono"
                 type="url"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
@@ -268,12 +338,19 @@ export function WebhooksSection({
                 autoFocus
               />
               {problem ? (
-                <span id="hook-url-problem" className="hooks-problem">
+                <span
+                  id="hook-url-problem"
+                  className="mt-1 block text-[12.5px] text-destructive-text"
+                >
                   {problem}
                 </span>
               ) : null}
             </div>
-            <div className="chips" role="group" aria-label="Events to deliver">
+            <div
+              className="flex flex-wrap gap-1.5"
+              role="group"
+              aria-label="Events to deliver"
+            >
               {eventNames.map((name) => (
                 <Chip
                   key={name}
@@ -281,66 +358,78 @@ export function WebhooksSection({
                   onClick={() => toggleEvent(name)}
                   title={eventDescription(name)}
                 >
-                  {name}
+                  <span className="font-mono text-xs">{name}</span>
                 </Chip>
               ))}
             </div>
-            <div className="hooks-actions">
-              <button
-                type="submit"
-                className="button button-primary"
-                disabled={!canAdd}
-              >
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="submit" disabled={!canAdd}>
                 {busy === "add" ? "Adding…" : "Add and send test"}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className="button"
+                variant="outline"
+                intent="neutral"
                 onClick={() => setAdding(false)}
               >
                 Cancel
-              </button>
+              </Button>
             </div>
           </form>
         ) : null}
 
         {secret ? (
-          <div className="hooks-secret" role="status">
-            <strong>{secret.text}</strong>
-            <div className="hooks-secret-row">
-              <code className="hooks-code">{secret.value}</code>
-              <button
-                type="button"
-                className="button button-small"
+          <div
+            className="border-t border-[color-mix(in_srgb,var(--primary)_45%,transparent)] bg-[color-mix(in_srgb,var(--primary)_5%,var(--card))] px-5 py-4"
+            role="status"
+          >
+            <strong className="text-[13.5px] font-semibold text-foreground">
+              {secret.text}
+            </strong>
+            <div className="mt-2.5 flex max-w-[640px] flex-wrap items-center gap-2 md:flex-nowrap">
+              <code className="flex h-[38px] min-w-0 flex-[1_1_100%] items-center overflow-x-auto rounded-[9px] border border-input bg-card px-3 font-mono text-[13px] whitespace-nowrap text-foreground select-all md:flex-1">
+                {secret.value}
+              </code>
+              <Button
+                variant="outline"
+                intent="share"
+                size="sm"
                 onClick={() => void copy()}
               >
                 {copied ? (
-                  <Check size={14} aria-hidden="true" />
+                  <Check aria-hidden="true" />
                 ) : (
-                  <Copy size={14} aria-hidden="true" />
-                )}{" "}
+                  <Copy aria-hidden="true" />
+                )}
                 {copied ? "Copied" : "Copy"}
-              </button>
-              <button
-                type="button"
-                className="button button-small"
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-foreground-secondary"
                 onClick={() => setSecret(undefined)}
               >
                 Done
-              </button>
+              </Button>
             </div>
           </div>
         ) : null}
 
         {feed.loading && !feed.data ? (
-          <Loading />
+          <div className="border-t border-border p-5">
+            <BlockSkeleton className="border-0 p-0 shadow-none" rows={2} />
+          </div>
         ) : feed.error ? (
-          <Notice>{feed.error}</Notice>
+          <div className="border-t border-border px-5 py-4">
+            <Notice>{feed.error}</Notice>
+          </div>
         ) : endpoints.length === 0 ? (
-          <EmptyState>
-            No endpoints yet. Add one to be told the moment an incident opens,
-            an approval waits, or enforcement is switched off.
-          </EmptyState>
+          <div className="border-t border-border">
+            <EmptyState
+              title="No endpoints yet."
+              hint="Add one to be told the moment an incident opens, an approval waits, or enforcement is switched off."
+            />
+          </div>
         ) : (
           endpoints.map((e) => (
             <EndpointRow
@@ -359,58 +448,84 @@ export function WebhooksSection({
         )}
       </section>
 
-      <section className="card hooks-card">
-        <div className="hooks-head">
-          <h2 className="card-title">Recent deliveries</h2>
-          <span className="tile-note" style={{ margin: 0 }}>
+      <section
+        aria-labelledby="deliveries-title"
+        className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
+          <h3
+            id="deliveries-title"
+            className="text-[15px] font-semibold tracking-tight text-foreground"
+          >
+            Recent deliveries
+          </h3>
+          <span className="text-xs text-muted-foreground">
             Retried 5× over 4 h, then parked
           </span>
         </div>
         {deliveries.loading && !deliveries.data ? (
-          <Loading />
+          <div className="border-t border-border p-5">
+            <BlockSkeleton className="border-0 p-0 shadow-none" rows={3} />
+          </div>
         ) : deliveries.error ? (
-          <Notice>{deliveries.error}</Notice>
-        ) : (deliveries.data ?? []).length === 0 ? (
-          <EmptyState>
-            Nothing delivered yet. Each notice an endpoint receives, or fails
-            to, is listed here.
-          </EmptyState>
+          <div className="border-t border-border px-5 py-4">
+            <Notice>{deliveries.error}</Notice>
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="border-t border-border">
+            <EmptyState
+              title="Nothing delivered yet."
+              hint="Each notice an endpoint receives, or fails to, is listed here."
+            />
+          </div>
         ) : (
-          <div className="table-wrap hooks-table">
-            <table>
+          <div className="overflow-x-auto border-t border-border">
+            <table className="w-full min-w-[640px] border-collapse text-sm">
               <thead>
-                <tr>
-                  <th>Event</th>
-                  <th>Endpoint</th>
-                  <th>Response</th>
-                  <th>When</th>
-                  <th />
+                <tr className="bg-head">
+                  <th scope="col" className={TH}>Event</th>
+                  <th scope="col" className={TH}>Endpoint</th>
+                  <th scope="col" className={TH}>Response</th>
+                  <th scope="col" className={TH}>When</th>
+                  <th scope="col" className={cn(TH, "w-28")}>
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {(deliveries.data ?? []).map((d) => (
-                  <tr key={d.id}>
-                    <td className="mono hooks-event">{d.event}</td>
-                    <td className="mono hooks-host">{d.host}</td>
-                    <td>
+                {rows.map((d) => (
+                  <tr key={d.id} className="border-t border-border">
+                    <td className="h-[52px] px-3 align-middle font-mono text-[12.5px]">
+                      {d.event}
+                    </td>
+                    <td className="px-3 align-middle font-mono text-[12.5px] text-foreground-secondary">
+                      {d.host}
+                    </td>
+                    <td className="px-3 align-middle">
                       <Pill status={deliveryStatus(d)} title={d.error} />
                     </td>
                     <td
-                      className="hooks-when"
+                      className="px-3 align-middle whitespace-nowrap text-foreground-secondary"
                       title={absoluteTime(d.created_at)}
                     >
                       {relativeTime(d.created_at)}
                     </td>
-                    <td style={{ textAlign: "right" }}>
+                    <td className="px-3 text-right align-middle">
                       {canRetry(d) ? (
-                        <button
-                          type="button"
-                          className="button button-small"
-                          disabled={busy === "retry:" + d.id}
-                          onClick={() => void retry(d)}
-                        >
-                          {busy === "retry:" + d.id ? "Retrying…" : "Retry now"}
-                        </button>
+                        <InfoTooltip text="Delivers this notice again now and reports the response.">
+                          <Button
+                            variant="outline"
+                            intent="refresh"
+                            size="sm"
+                            disabled={busy === "retry:" + d.id}
+                            onClick={() => void retry(d)}
+                          >
+                            <RefreshCw aria-hidden="true" />
+                            {busy === "retry:" + d.id
+                              ? "Retrying…"
+                              : "Retry now"}
+                          </Button>
+                        </InfoTooltip>
                       ) : null}
                     </td>
                   </tr>
@@ -424,11 +539,30 @@ export function WebhooksSection({
   );
 }
 
+const TH =
+  "h-[42px] px-3 text-left font-sans text-xs font-medium whitespace-nowrap text-muted-foreground";
+
+const TONE: Record<Status["tone"], StatusTone> = {
+  good: "success",
+  warning: "warning",
+  critical: "danger",
+  neutral: "neutral",
+  info: "info",
+};
+
 function Pill({ status, title }: { status: Status; title?: string }) {
   return (
-    <span className="badge" data-tone={status.tone} title={title}>
-      <span className="badge-dot" aria-hidden="true" />
+    <StatusChip tone={TONE[status.tone]} title={title}>
       {status.label}
+    </StatusChip>
+  );
+}
+
+/** An event name as a small mono tag, the API-keys scope look. */
+function EventTag({ children }: { children: string }) {
+  return (
+    <span className="inline-flex h-5 items-center rounded-[5px] bg-selection px-1.5 font-mono text-[11.5px] whitespace-nowrap text-selection-foreground">
+      {children}
     </span>
   );
 }
@@ -455,75 +589,132 @@ function EndpointRow({
   onRemove: () => void;
 }) {
   const working = (what: string) => busy === what + ":" + e.id;
+  const allEvents = e.events.length === WEBHOOK_EVENTS.length;
+  let last = "none yet";
+  if (!e.enabled) last = "paused";
+  else if (e.last_delivery_at) {
+    last = relativeTime(e.last_delivery_at);
+    if (e.last_status != null) last += ` · ${e.last_status}`;
+  }
   return (
-    <div className="hooks-row">
-      <span className="mono hooks-url" title={e.url}>
-        {e.url}
-      </span>
-      <Pill status={endpointStatus(e)} />
-      <span className="hooks-summary">
-        {endpointSummary(e, relativeTime)}
-        {e.previous_valid_until
-          ? ` · old secret valid until ${absoluteTime(e.previous_valid_until)}`
-          : ""}
-      </span>
-      <div className="hooks-actions">
-        <button
-          type="button"
-          className="button button-small"
-          onClick={onTest}
-          disabled={busy !== undefined}
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 border-t border-border px-5 py-3.5 md:grid-cols-[minmax(0,1fr)_170px_210px]">
+      <div className="min-w-0">
+        <div
+          className="font-mono text-[12.5px] font-medium break-all text-foreground"
+          title={e.url}
         >
-          {working("test") ? "Sending…" : "Send test"}
-        </button>
-        <button
-          type="button"
-          className="button button-small"
-          onClick={onRotate}
-          disabled={busy !== undefined}
-        >
-          {working("rotate") ? "Rotating…" : "Rotate secret"}
-        </button>
-        <button
-          type="button"
-          className="button button-small"
-          onClick={onToggle}
-          disabled={busy !== undefined}
-        >
-          {working("toggle") ? "Working…" : e.enabled ? "Pause" : "Resume"}
-        </button>
-        <span style={{ flexGrow: 1 }} />
-        {confirming ? (
-          <span className="hooks-confirm">
-            <span>Deliveries to it stop at once.</span>
-            <button
-              type="button"
-              className="button button-small button-danger"
-              onClick={onRemove}
+          {e.url}
+        </div>
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {allEvents ? (
+            <EventTag>all events</EventTag>
+          ) : (
+            e.events.map((name) => <EventTag key={name}>{name}</EventTag>)
+          )}
+        </div>
+      </div>
+      <div>
+        <Pill status={endpointStatus(e)} />
+        <div className="mt-1 text-xs text-muted-foreground">
+          Last delivery {last}
+        </div>
+      </div>
+      <div>
+        <div className="text-xs text-muted-foreground">Signing secret</div>
+        <div className="text-xs text-foreground-secondary">
+          Shown once, when added or rotated
+        </div>
+        {e.previous_valid_until ? (
+          <StatusChip
+            tone="info"
+            variant="tint"
+            className="mt-1 h-auto py-1 leading-snug whitespace-normal"
+          >
+            Old secret valid until {absoluteTime(e.previous_valid_until)}
+          </StatusChip>
+        ) : null}
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <InfoTooltip text="Sends a test delivery to this address now and reports the response code.">
+            <Button
+              variant="outline"
+              intent="neutral"
+              size="sm"
+              onClick={onTest}
               disabled={busy !== undefined}
             >
-              {working("remove") ? "Removing…" : "Remove"}
-            </button>
-            <button
-              type="button"
-              className="button button-small"
-              onClick={onCancelRemove}
+              {working("test") ? "Sending…" : "Send test"}
+            </Button>
+          </InfoTooltip>
+          <InfoTooltip text="Creates a new signing secret and shows it once; the old one keeps verifying for 24 hours.">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-foreground-secondary"
+              onClick={onRotate}
               disabled={busy !== undefined}
             >
-              Keep
-            </button>
+              {working("rotate") ? "Rotating…" : "Rotate"}
+            </Button>
+          </InfoTooltip>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground"
+                aria-label={`More actions for ${hostOf(e.url)}`}
+                disabled={busy !== undefined}
+              >
+                <MoreHorizontal aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem onSelect={onToggle}>
+                {e.enabled ? (
+                  <Pause aria-hidden="true" />
+                ) : (
+                  <Play aria-hidden="true" />
+                )}
+                {working("toggle") ? "Working…" : e.enabled ? "Pause" : "Resume"}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={onAskRemove}>
+                <Trash2 aria-hidden="true" />
+                Remove…
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {working("toggle") ? (
+            <span className="text-xs text-muted-foreground" role="status">
+              Working…
+            </span>
+          ) : null}
+        </div>
+      </div>
+      {confirming ? (
+        <div className="flex flex-wrap items-center justify-end gap-2 md:col-span-3">
+          <span className="text-[13px] text-foreground-secondary">
+            Deliveries to it stop at once.
           </span>
-        ) : (
-          <button
-            type="button"
-            className="button button-small button-danger"
-            onClick={onAskRemove}
+          <Button
+            variant="destructive"
+            size="sm"
+            onClick={onRemove}
             disabled={busy !== undefined}
           >
-            Remove
-          </button>
-        )}
-      </div>
+            {working("remove") ? "Removing…" : "Remove"}
+          </Button>
+          <Button
+            variant="outline"
+            intent="neutral"
+            size="sm"
+            onClick={onCancelRemove}
+            disabled={busy !== undefined}
+          >
+            Keep
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

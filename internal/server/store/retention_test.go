@@ -241,6 +241,19 @@ func TestPurgingAnIncidentTakesItsNotes(t *testing.T) {
 		t.Fatalf("a 500-day-old incident was deleted against a 7-year window (deleted %d)", n)
 	}
 
+	// An open incident is not a deletion candidate, whatever its age: the sweep
+	// may only take cases that are finished. Resolve it first, and the open
+	// case is still safe.
+	if _, err = testDB.PurgeIncidentsBefore(ctx, tenant.ID, time.Now().Add(-400*24*time.Hour), 100); err != nil {
+		t.Fatalf("purge incidents: %v", err)
+	}
+	if got := countNotes(t, tenant); got != 1 {
+		t.Fatalf("an open incident was destroyed before it was resolved (%d notes remain, want 1)", got)
+	}
+	if err = testDB.ResolveIncident(ctx, tenant.ID, incidents[0].ID, "false_positive", user); err != nil {
+		t.Fatalf("resolve incident: %v", err)
+	}
+
 	// Now with a window it actually exceeds.
 	n, err = testDB.PurgeIncidentsBefore(ctx, tenant.ID, time.Now().Add(-400*24*time.Hour), 100)
 	if err != nil {
@@ -256,6 +269,65 @@ func TestPurgingAnIncidentTakesItsNotes(t *testing.T) {
 	// note being rewritten, not to make an expired investigation immortal.
 	if got := countNotes(t, tenant); got != 0 {
 		t.Errorf("%d notes survived their incident", got)
+	}
+}
+
+func TestALegalHoldFreezesIncidentDeletion(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "RET-6")
+	ageEventInto(t, tenant, device, "hold-source", 500*24*time.Hour, nil, true)
+
+	incidents, err := testDB.ListIncidents(ctx, tenant.ID, "", 10)
+	if err != nil || len(incidents) != 1 {
+		t.Fatalf("want 1 incident, got %d (%v)", len(incidents), err)
+	}
+	user := newUser(t, tenant, "counsel@bank.example")
+
+	// An open case is never a deletion candidate on its own, whatever its age:
+	// the sweep may only take cases that are finished.
+	cutoff := time.Now().Add(-400 * 24 * time.Hour)
+	if n, err := testDB.PurgeIncidentsBefore(ctx, tenant.ID, cutoff, 100); err != nil || n != 0 {
+		t.Fatalf("an open incident was purged (deleted %d, err %v), want 0", n, err)
+	}
+	if err := testDB.ResolveIncident(ctx, tenant.ID, incidents[0].ID, "false_positive", user); err != nil {
+		t.Fatalf("resolve incident: %v", err)
+	}
+
+	// Now the case is deletable -- and a hold is the only thing that stops it.
+	// Set the hold; the purge, whatever its window, matches no row.
+	hold, err := testDB.SetLegalHold(ctx, tenant.ID, user, "regulator request, docket 2291")
+	if err != nil {
+		t.Fatalf("set hold: %v", err)
+	}
+	if hold.Reason != "regulator request, docket 2291" || hold.HeldBy == nil || *hold.HeldBy != user {
+		t.Errorf("hold = %+v", hold)
+	}
+	if n, err := testDB.PurgeIncidentsBefore(ctx, tenant.ID, cutoff, 100); err != nil || n != 0 {
+		t.Fatalf("with a hold in force the purge deleted %d incidents (err %v), want 0", n, err)
+	}
+
+	// A second hold for the same tenant refreshes rather than stacks.
+	if _, err := testDB.SetLegalHold(ctx, tenant.ID, user, "docket 2291, renewed"); err != nil {
+		t.Fatalf("renew hold: %v", err)
+	}
+	if got, err := testDB.GetLegalHold(ctx, tenant.ID); err != nil || got.Reason != "docket 2291, renewed" {
+		t.Fatalf("renewed hold = %+v (%v)", got, err)
+	}
+
+	// Release it; the purge can delete again.
+	if removed, err := testDB.ReleaseLegalHold(ctx, tenant.ID); err != nil || !removed {
+		t.Fatalf("release hold: removed %v (err %v)", removed, err)
+	}
+	if _, err := testDB.GetLegalHold(ctx, tenant.ID); !errors.Is(err, store.ErrNoLegalHold) {
+		t.Errorf("after release, GetLegalHold gave %v, want ErrNoLegalHold", err)
+	}
+	n, err := testDB.PurgeIncidentsBefore(ctx, tenant.ID, cutoff, 100)
+	if err != nil {
+		t.Fatalf("purge after release: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("the resolved incident still survives after the hold was released (deleted %d, want 1)", n)
 	}
 }
 

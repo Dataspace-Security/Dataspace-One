@@ -36,11 +36,12 @@ import (
 
 // Classifier kinds, in the order the console lists them.
 const (
-	KindPolicy      = "policy"
-	KindDetector    = "detector"
-	KindFingerprint = "fingerprint"
-	KindDataset     = "dataset"
-	KindLabel       = "label"
+	KindPolicy           = "policy"
+	KindDetector         = "detector"
+	KindFingerprint      = "fingerprint"
+	KindDataset          = "dataset"
+	KindLabel            = "label"
+	KindDestinationGroup = "destination_group"
 )
 
 type Manifest struct {
@@ -116,6 +117,39 @@ func fingerprintEntry(name string, shingles, hashes int, bitsSHA256 []byte) Mani
 		Summary: plural(shingles, "shingle", "shingles")}
 }
 
+func groupEntry(spec policy.DestinationGroupSpec) ManifestClassifier {
+	summary := ""
+	if len(spec.Domains) > 0 {
+		summary = plural(len(spec.Domains), "pattern", "patterns")
+	}
+	if spec.Kind != "" {
+		if summary != "" {
+			summary += ", "
+		}
+		summary += "kind " + spec.Kind
+	}
+	// The account kind is what a group says about whose account the
+	// destinations are; "mixed" (the default) says nothing and is left out of
+	// the summary for the same reason the console does.
+	if spec.AccountKind != "" && spec.AccountKind != "mixed" {
+		if summary != "" {
+			summary += ", "
+		}
+		summary += spec.AccountKind + " account"
+	}
+	return ManifestClassifier{Kind: KindDestinationGroup, Name: spec.Slug,
+		Hash: digest(spec), Summary: summary}
+}
+
+func groupEntries(in map[string]policy.DestinationGroupSpec) []ManifestClassifier {
+	out := make([]ManifestClassifier, 0, len(in))
+	for _, spec := range in {
+		out = append(out, groupEntry(spec))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
 func datasetEntry(name string, fields []string, records, hashes int, linked bool, bitsSHA256 []byte) ManifestClassifier {
 	return ManifestClassifier{Kind: KindDataset, Name: name,
 		Hash: digest(struct {
@@ -144,7 +178,8 @@ func plural(n int, one, many string) string {
 // ManifestOf describes a compiled bundle.
 func ManifestOf(b policy.Bundle) Manifest {
 	return assemble(b.Policies, b.CustomDetectors, b.Labels,
-		fingerprintEntries(b.Fingerprints), datasetEntries(b.Datasets))
+		fingerprintEntries(b.Fingerprints), datasetEntries(b.Datasets),
+		groupEntries(b.DestinationGroups))
 }
 
 func fingerprintEntries(in []fingerprint.Index) []ManifestClassifier {
@@ -164,11 +199,12 @@ func datasetEntries(in []edm.Index) []ManifestClassifier {
 }
 
 func assemble(policies []policy.Policy, detectors []detection.PatternSpec, labels []detection.Label,
-	fingerprints, datasets []ManifestClassifier) Manifest {
+	fingerprints, datasets, groups []ManifestClassifier) Manifest {
 
 	m := Manifest{
-		Policies:    make([]ManifestPolicy, 0, len(policies)),
-		Classifiers: make([]ManifestClassifier, 0, len(detectors)+len(labels)+len(fingerprints)+len(datasets)),
+		Policies: make([]ManifestPolicy, 0, len(policies)),
+		Classifiers: make([]ManifestClassifier, 0,
+			len(detectors)+len(labels)+len(fingerprints)+len(datasets)+len(groups)),
 	}
 	for _, p := range policies {
 		m.Policies = append(m.Policies, policyEntry(p))
@@ -181,6 +217,7 @@ func assemble(policies []policy.Policy, detectors []detection.PatternSpec, label
 	for _, l := range labels {
 		m.Classifiers = append(m.Classifiers, labelEntry(l))
 	}
+	m.Classifiers = append(m.Classifiers, groups...)
 	return m
 }
 
@@ -215,6 +252,15 @@ func ManifestFor(b store.Bundle) (Manifest, bool) {
 // (the plan gate) without a second read.
 func (s *Service) Draft(ctx context.Context, tenantID uuid.UUID) (Manifest, error) {
 	compiled, err := s.compiledPolicies(ctx, tenantID)
+	if err != nil {
+		return Manifest{}, err
+	}
+	// The digest the approval flow records is Digest(ManifestOf(b)) of what a
+	// publish would ship, and publish expands the groups into the policies
+	// before signing (groupsFor in PublishWith). Draft must do the same, or
+	// the digest a second person approved would not match the digest the
+	// bundle it actually ships carries.
+	groups, err := s.groupsFor(ctx, tenantID, compiled)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -254,7 +300,7 @@ func (s *Service) Draft(ctx context.Context, tenantID uuid.UUID) (Manifest, erro
 			}
 		}
 	}
-	return assemble(compiled, specs, labels, fps, dss), nil
+	return assemble(compiled, specs, labels, fps, dss, groupEntries(groups)), nil
 }
 
 // Change is one difference between two manifests.
@@ -329,7 +375,8 @@ func Diff(from, to Manifest) []Change {
 			cls = append(cls, Change{Kind: c.Kind, ID: c.Name, Name: c.Name, Change: "removed", Summary: c.Summary})
 		}
 	}
-	rank := map[string]int{KindDetector: 0, KindFingerprint: 1, KindDataset: 2, KindLabel: 3}
+	rank := map[string]int{KindDetector: 0, KindFingerprint: 1, KindDataset: 2, KindLabel: 3,
+		KindDestinationGroup: 4}
 	sort.Slice(cls, func(i, j int) bool {
 		if cls[i].Kind != cls[j].Kind {
 			return rank[cls[i].Kind] < rank[cls[j].Kind]

@@ -168,6 +168,10 @@ type Identity struct {
 	Name     string
 	// RedirectTo is where the console should land, already validated.
 	RedirectTo string
+	// MFA is whether the identity provider says the person used a second
+	// factor, from the id_token's amr (RFC 8176) or acr claim. The
+	// workspace decides whether to take its word (accept_idp_mfa).
+	MFA bool
 }
 
 // Complete verifies the callback and returns the authenticated identity.
@@ -237,10 +241,12 @@ func (s *Service) Complete(ctx context.Context, sealedState, code, returnedState
 	}
 
 	var claims struct {
-		Email         string `json:"email"`
-		EmailVerified *bool  `json:"email_verified"`
-		Name          string `json:"name"`
-		PreferredName string `json:"preferred_username"`
+		Email         string   `json:"email"`
+		EmailVerified *bool    `json:"email_verified"`
+		Name          string   `json:"name"`
+		PreferredName string   `json:"preferred_username"`
+		AMR           []string `json:"amr"`
+		ACR           string   `json:"acr"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		return Identity{}, fmt.Errorf("%w: could not read claims: %v", ErrRejected, err)
@@ -267,6 +273,7 @@ func (s *Service) Complete(ctx context.Context, sealedState, code, returnedState
 		Email:      email,
 		Name:       firstNonEmpty(claims.Name, claims.PreferredName, email),
 		RedirectTo: state.RedirectTo,
+		MFA:        AssertedMFA(claims.AMR, claims.ACR),
 	}, nil
 }
 
@@ -381,6 +388,26 @@ func (s *Service) openState(ctx context.Context, encoded string) (authState, err
 }
 
 // --- Helpers --------------------------------------------------------------
+
+// AssertedMFA reports whether an id_token says a second factor was used:
+// an amr value (RFC 8176) naming one -- "mfa", a one-time code, a hardware
+// or software key, a smart card -- or an acr naming multi-factor or an
+// assurance level that implies it. Absent both, nothing is assumed.
+func AssertedMFA(amr []string, acr string) bool {
+	for _, v := range amr {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "mfa", "otp", "hwk", "swk", "sc", "fido", "u2f", "webauthn":
+			return true
+		}
+	}
+	acr = strings.ToLower(acr)
+	for _, marker := range []string{"mfa", "multi-factor", "multifactor", "multipleauthn", "aal2", "aal3"} {
+		if strings.Contains(acr, marker) {
+			return true
+		}
+	}
+	return false
+}
 
 func randomToken() (string, error) {
 	raw := make([]byte, 32)

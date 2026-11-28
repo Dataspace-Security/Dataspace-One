@@ -64,6 +64,47 @@ func TestClientIPFor(t *testing.T) {
 	}
 }
 
+// resolveClientIPView is the same rule with the parts that the IP
+// allow-list's save path has to explain: which address is used, whether the
+// peer was a configured proxy, and whether a header that was not read even
+// reached the server.
+func TestResolveClientIPView(t *testing.T) {
+	lb, err := ParseTrustedProxies("10.0.0.0/8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name      string
+		remote    string
+		forwarded []string
+		trusted   []netip.Prefix
+		want      clientIPView
+	}{
+		{"header present, peer untrusted: the peer is the client and the header is unread",
+			"203.0.113.9:4242", []string{"198.51.100.7"}, nil,
+			clientIPView{ip: "203.0.113.9", peer: "203.0.113.9", trusted: false, forwarded: true}},
+		{"header present, peer untrusted even with ranges configured",
+			"203.0.113.9:4242", []string{"198.51.100.7"}, lb,
+			clientIPView{ip: "203.0.113.9", peer: "203.0.113.9", trusted: false, forwarded: true}},
+		{"no header, peer untrusted: nothing to flag",
+			"203.0.113.9:4242", nil, nil,
+			clientIPView{ip: "203.0.113.9", peer: "203.0.113.9", trusted: false, forwarded: false}},
+		{"header present, peer trusted: the hop is the client, nothing to flag",
+			"10.1.1.1:443", []string{"198.51.100.7"}, lb,
+			clientIPView{ip: "198.51.100.7", peer: "10.1.1.1", trusted: true, forwarded: true}},
+		{"peer trusted, no header: nothing to flag",
+			"10.1.1.1:443", nil, lb,
+			clientIPView{ip: "10.1.1.1", peer: "10.1.1.1", trusted: true, forwarded: false}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := resolveClientIPView(c.remote, c.forwarded, c.trusted); got != c.want {
+				t.Errorf("resolveClientIPView(%q, %q) = %+v, want %+v", c.remote, c.forwarded, got, c.want)
+			}
+		})
+	}
+}
+
 func TestParseTrustedProxies(t *testing.T) {
 	got, err := ParseTrustedProxies(" 10.0.0.0/8 ,192.0.2.1,, ::1 , 2001:db8::1/64")
 	if err != nil {

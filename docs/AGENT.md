@@ -76,6 +76,135 @@ lifetime would buy nothing.
 heartbeat. A crashed agent is a machine with no protection and no telemetry saying so; the
 counter is what makes a bad release visible during a staged rollout instead of after it.
 
+## Device isolation: what stays reachable
+
+An isolated device (`internal/agent/isolation`) keeps loopback, DHCP, ICMPv6, its own DNS
+resolvers on port 53 (any resolver when the order allows DNS), the administrator's
+exceptions, and one path out for the agent: the control plane, directly or through the
+proxy the agent rides to it (the explicit setting, or the environment or system proxy it
+falls back to). The exceptions are for every program. The control plane and its proxy are
+kept for the agent alone, as tightly as each firewall can express it: a corporate proxy
+that every program could use is the whole internet, and an isolation that leaves it open
+is not one.
+
+| OS | Rule that keeps the agent's path | Who else can use it (`control_path_scope`) |
+| --- | --- | --- |
+| Linux, nftables | `ip daddr <addr> tcp dport <port> socket cgroupv2 level 2 "system.slice/DataspaceDLPAgent.service" accept`; everything else to it falls to the chain's `policy drop` | nobody (`agent`) |
+| Linux, iptables | `-A DSSONE-ISO-OUT -d <addr> -p tcp --dport <port> -m cgroup --path system.slice/DataspaceDLPAgent.service -j ACCEPT`, then `-j DROP` | nobody (`agent`) |
+| Linux, no usable cgroup | the same rules with `meta skuid 0` / `-m owner --uid-owner 0` | every root process (`root`) |
+| macOS, pf | `pass out quick proto { tcp udp } from any to <addr> port <port> user 0`, then `block drop quick all` | every root process (`root`) |
+| Windows, WFP | in our own WFP sublayer (`ALE_AUTH_CONNECT_V4/V6`): permit `<addr>:<port>` tcp/udp for `ALE_APP_ID` = the agent's executable (hard permit), then block the same `<addr>:<port>` for everyone; the Windows Firewall block rules leave the address out | nobody (`agent`) |
+| Windows, WFP unavailable | none: the proxy and control plane addresses are left out of the block rules | every program (`all`) |
+
+- **Linux** matches the agent by its systemd service cgroup, read from `/proc/self/cgroup`
+  at each apply, so it is the unit's real name. It is used only on the unified (v2)
+  hierarchy at `/sys/fs/cgroup` and only for a `.service` cgroup, which holds that
+  service's processes and nothing else; an agent started by hand from a login session, or
+  a hybrid v1/v2 system, gets the uid rule instead. When `nft` or the kernel refuses the
+  cgroup match (nftables before 1.0, Linux before 5.13, a kernel without `xt_cgroup` for
+  iptables) the backend writes the uid rules and reports `root`. The rule holds the
+  cgroup's id, and systemd makes a new cgroup each time the service starts; the agent
+  writes its rules again as soon as it starts, so for that moment it is the restarted
+  agent's own connection that is refused, never another program's.
+- **macOS**: pf has no notion of a process or a launchd job, only a socket's user. The
+  agent runs as root, so **any other root process on the Mac can still reach the control
+  plane and the proxy** while it is isolated, and through the proxy the internet.
+- **Windows**: a Windows Firewall block rule cannot exempt one program (`program=` narrows
+  a rule to a program, never to "all but" one), and setting the profiles' default outbound
+  action to block does not deny other programs either: every enabled outbound allow rule
+  already on the machine lets its program past a default block. So the netsh block rules
+  leave the control plane and proxy addresses out, as before, and the agent's service adds
+  Windows Filtering Platform filters of its own from user mode (`isolation/wfp.go`,
+  `fwpuclnt.dll`, no driver): a persistent provider and sublayer with fixed keys
+  (`cb5278c7-4cd5-459c-90a7-0b844a270289`, `a3e4dc21-808a-4240-b3d3-27754108144a`),
+  sublayer weight `0xFFFF`, and per control path destination in `ALE_AUTH_CONNECT_V4/V6` a
+  permit (weight 15, `FWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT`) on remote address, port,
+  TCP/UDP and `ALE_APP_ID` = the agent's executable, and a block (weight 1, an ordinary
+  filter block, which WFP makes hard) on the same address and port for everyone else.
+  - Arbitration: within our sublayer the heavier permit decides for the agent; everyone
+    else gets the block. Across sublayers a block beats every soft permit, including
+    Windows Firewall's built-in outbound allows. The agent's hard permit cannot be
+    overridden by an ordinary block in a later sublayer, but a "veto" still can, so the
+    netsh rules keep leaving the address out rather than counting on the hard permit to
+    beat them. **A third-party product with its own sublayer evaluated before ours (one at
+    the same weight is ordered arbitrarily) that hard-permits a program to the same
+    destination could still override our block for that program.**
+  - Persistence: the session is not dynamic and everything is `FWPM_*_FLAG_PERSISTENT`,
+    so an agent crash or restart does not lift the scoping (a dynamic session would, which
+    fails open). Apply is one transaction: delete every filter under our provider, add the
+    provider and sublayer if missing, add the new filters; a restarted agent re-applies the
+    same way. Release (code, expiry, `dssone-agent isolation release` with the agent
+    stopped, uninstall) enumerates every filter, deletes those whose provider is ours,
+    then the sublayer and the provider. It needs no memory of what was added.
+  - The permit names the agent by its executable's path. Self-update and rollback swap
+    the binary in place at that one path (`selfupdate.Paths.InPlace`), so the updated
+    agent matches the permit even before it re-applies.
+  - `control_path_scope` is `agent` only when the filters went in. When they cannot be
+    written (the Base Filtering Engine service stopped, a 32-bit build), the block rules
+    still go in, **every program can reach the control plane and the proxy**, the scope
+    is `all`, and the agent logs why.
+  - Other ports on the control plane and proxy addresses stay open to every program, as
+    for any Windows exception. (The agent's own proxy lookup and connection are
+    in-process, `internal/agent/client/proxy_windows.go`, so the app-id permit covers
+    them.)
+- Replies are never scoped and need not be: a reply comes in only on a connection the
+  device opened to that address and port.
+- DNS to the device's resolvers stays open to every program, as before; a resolver that
+  forwards to the internet is a narrow channel out (DNS tunnelling) that isolation does not
+  close.
+
+**The scope is reported, not implied.** Each backend says which programs its rules let
+through (`Backend.Scope`); the agent sends it with the `applied` report
+(`protocol.IsolationReport.control_path_scope`, again if a later re-apply changes it), the
+server stores it on the isolation (`device_isolations.control_path_scope`, migration
+0125) and adds it to the audit entry and the "is isolated" notification, and the device's
+Isolation panel in the console shows "Console path: agent only / open to root programs /
+open to every program", the wider ones flagged, each with a one-sentence hint. An active
+isolation from an agent too old to report it shows "Console path: not reported": those
+agents left the path open to every program. On the device, `isolation-status.txt` and
+`dssone-agent isolation status` say the same.
+
+Tested by `internal/agent/isolation/scope_test.go` (the rule text per backend, the
+fallbacks and the report) and, against real nftables and iptables, by
+`TestNamespaceIsolationKeepsTheProxyForTheAgent`, which builds a throwaway user and
+network namespace pair with a forward proxy and checks that the agent's cgroup reaches the
+control plane directly and through the proxy while another cgroup reaches neither:
+
+```sh
+systemd-run --user --scope --quiet env DSSONE_ISOLATION_NETNS=1 \
+    go test -count=1 -run TestNamespaceIsolationKeepsTheProxyForTheAgent ./internal/agent/isolation/
+```
+
+**No pilot may claim Windows isolation until every item below has passed on a real
+machine.** The Windows filters are tested only as a plan and against a fake filter engine
+(`internal/agent/isolation/wfp_test.go`); they have not run on Windows. Check on a real
+machine behind a proxy, once with Windows Defender Firewall on for every profile, and
+again with one third-party antivirus/firewall installed:
+
+1. Isolate the device. The agent still checks in through the proxy, and the console shows
+   "Console path: agent only".
+2. `Invoke-WebRequest https://example.com -Proxy http://<proxy>:<port>` in PowerShell
+   fails, and so does `Invoke-WebRequest https://<control plane>/` direct.
+3. Kill the agent process (`taskkill /f /im dssone-agent.exe`, with service recovery off
+   for the test): step 2 still fails. Start it again: it checks in, and
+   `netsh wfp show filters` lists each of our filters once.
+4. App id across an in-place update while isolated. Run a self-update. The old process is
+   renamed aside (`dssone-agent.exe.prev`) before it exits, and may stop matching the
+   permit, which names the original path. That is acceptable only if it exits within
+   seconds: record how long it runs after the rename. The new process, at the original
+   path, must match the permit at once and check in without a re-apply being needed.
+5. Reboot while isolated. The filters are still there after boot (the Base Filtering Engine
+   restores persistent filters), step 2 still fails, the agent reconnects through the
+   proxy, and the console still shows "Console path: agent only".
+6. Defender Firewall on for every profile, and one third-party antivirus/firewall: steps
+   1-5 and 7 pass with each.
+7. Release with the agent stopped. `taskkill /f /im dssone-agent.exe`, then
+   `dssone-agent isolation release -code <code>`. Afterwards `netsh wfp show filters` (it
+   writes `filters.xml`) has no filter, sublayer or provider named "DSS ONE device
+   isolation", and the proxy is open to every program again: step 2's
+   `Invoke-WebRequest` through the proxy succeeds. Repeat with the agent running, and with
+   an uninstall.
+
 ## Windows implementation
 
 | Channel | API | Notes |
@@ -166,6 +295,15 @@ install commands rather than ones that cannot work.
 dssone-agent.exe uninstall
 ```
 
+Tell the people whose machines you enrol what the agent records: publish the employee
+notice (console **Settings › Employee notice**) and link
+`https://<your-console-host>/notice/<workspace-slug>` from the install announcement. It
+lists what is recorded (policy events only: which policy, data types, masked snippets,
+channel, destination), what is never collected (screens, keystrokes, browsing history,
+location, process lists), how long records are kept, and whom to contact. The browser's
+block and warn messages link to it too. See
+[deploy/README.md](deploy/README.md#tell-employees-what-is-recorded).
+
 `uninstall` deliberately keeps the enrolled identity. That is what lets a machine come back
 as *itself* after a reinstall rather than as a new device consuming a second licence seat
 and orphaning its history; `-purge` removes it when that is genuinely what you want.
@@ -216,6 +354,34 @@ binary, so the independent checks are the release checksums and attestation
 (docs/adr/0009), so SmartScreen may warn. The Unix script has been run end to end against a
 local server, including refusing a tampered download; the PowerShell script has not been run
 on a Windows machine.
+
+**The browser extension comes with it.** The scripts also fetch `dssone-browser-host` and put
+it beside the agent, and `install` registers it as the extension's native messaging host. When
+the server serves the signed extension (`dssone.crx` in `-agent-dist-dir`), the scripts pass
+`-extension-update-url`, and a system install writes Chrome and Edge's force-install policy
+pointing at `/downloads/extension/update.xml`. On Windows the browsers honour that only on
+domain-, Entra- or MDM-managed machines; macOS needs an MDM profile. What is written where,
+and those limits: [docs/deploy/browser-extension.md](deploy/browser-extension.md).
+
+**How the browser host reaches the agent.** The browser starts `dssone-browser-host` as the
+signed-in user; the agent answers it on a local channel. On Windows that is the named pipe
+`\\.\pipe\dataspace-dlp-browser`. A system agent on Linux and macOS cannot use a socket in its
+state directory, which only root can enter, so it serves from a runtime directory of its own:
+`/run/dssone/browser.sock` on Linux (systemd creates `/run/dssone` for the unit through
+`RuntimeDirectory=`) and `/var/run/dssone/browser.sock` on macOS (the agent creates it). The
+directory is root-owned and 0755, so only root can put anything in it; the socket is 0666, so
+every user's host can connect. The agent refuses to start the channel if the directory already
+exists as a symlink, a file, or a directory another account owns, and clears a socket a crashed
+agent left only after checking that nothing answers on it. Each connection is identified from the
+kernel (`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on macOS), and its browser events are recorded
+against that uid's account rather than the service account or anything the extension says;
+answers go back only on the connection that asked, and a justification prompt can only be
+answered by the account it was put to. A per-user agent keeps the socket in its own data
+directory, 0600, and accepts only its own user. The host tries the system socket, then the
+signed-in user's install, then the old location in the system data directory; `-data-dir`
+makes it look in that one directory only. It refuses a socket served by any account but root or
+its own user. Windows pipe connections are not identified yet: browser events there still carry
+the agent's default user.
 
 **Without administrator rights.** Run without elevation (or without `sudo`), the same scripts
 install for the signed-in user instead of refusing: the agent goes to

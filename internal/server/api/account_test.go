@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/api"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/totp"
 	"github.com/google/uuid"
 )
 
@@ -52,8 +55,15 @@ func uncachedFixture(t *testing.T, customize func(*api.Options)) *fixture {
 	return f
 }
 
+// addOwner returns the tenant-A owner, creating it on first call. A test may
+// call it (for the break-glass assertions) and then let configureSSO call it
+// again; the second call is a no-op, so the two always agree on who the
+// owner is.
 func (f *fixture) addOwner(t *testing.T) store.User {
 	t.Helper()
+	if owner, err := f.env.DB.UserByEmail(context.Background(), f.tenantA.ID, "owner@alpha.example"); err == nil {
+		return owner
+	}
 	owner, err := f.env.DB.CreateUser(context.Background(), store.User{
 		TenantID: f.tenantA.ID, Email: "owner@alpha.example", Role: "owner",
 	})
@@ -391,12 +401,55 @@ func TestPlatformOperationsAreUnconfiguredWithoutAToken(t *testing.T) {
 
 var recoveryCodeShape = regexp.MustCompile(`^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$`)
 
-func (f *fixture) configureSSO(t *testing.T) string {
-	t.Helper()
-	rec := f.accountJSON(t, http.MethodPut, "/api/v1/auth/oidc/config", "token-a", map[string]any{
+// ssoBody is the fixed sign-in configuration the SSO save tests exchange; a
+// different issuer per fixture is not what they are asserting about.
+func ssoBody() map[string]any {
+	return map[string]any{
 		"issuer": "https://idp.example", "client_id": "console", "client_secret": "s3cret",
 		"allowed_domains": []string{}, "provision_users": false, "default_role": "analyst",
-	}, nil)
+	}
+}
+
+// ssoSession returns the tenant-A owner's step-up-proven console session,
+// enrolling the owner's TOTP on first use and caching it so a test that
+// saves SSO more than once proves the factor only once (a confirmed TOTP
+// enrolment cannot be re-enrolled). The owner's mfa_at stays fresh across the
+// test's short lifetime, so the cached session keeps passing step-up.
+func (f *fixture) ssoSession(t *testing.T) *http.Cookie {
+	t.Helper()
+	if f.ssoStepUpSession != nil {
+		return f.ssoStepUpSession
+	}
+	owner := f.addOwner(t)
+	cookie := f.sessionFor(t, owner)
+	f.enrolTOTP(t, cookie)
+	f.ssoStepUpSession = cookie
+	return cookie
+}
+
+// proveFactorOn proves the owner's confirmed TOTP on a session that does not
+// yet carry it -- the break-glass session, which is the owner's only way back
+// in when SSO is broken and so is held to the workspace's MFA requirement.
+// Each call spends a fresh time step (a code works once), advancing the
+// fixture's cached step so a later prove on yet another session is fresh too.
+func (f *fixture) proveFactorOn(t *testing.T, cookie *http.Cookie) {
+	t.Helper()
+	f.ssoSession(t)
+	f.ssoTotpStep++
+	rec := f.idReq(t, http.MethodPost, "/api/v1/me/mfa/verify", cookie,
+		map[string]string{"code": totp.HOTP(f.ssoTotpSecret, uint64(f.ssoTotpStep), totp.Digits)}, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("prove factor on session = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// configureSSO saves the sign-in configuration the way the owner can: with a
+// fresh second factor and a typed reason. The save is what mints the
+// break-glass code, and the code is the owner's, so it is the owner who gets
+// it back.
+func (f *fixture) configureSSO(t *testing.T) string {
+	t.Helper()
+	rec := f.idReq(t, http.MethodPut, "/api/v1/auth/oidc/config", f.ssoSession(t), ssoBody(), reason(goodReason))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("configure SSO: %d %s", rec.Code, rec.Body)
 	}
@@ -407,20 +460,177 @@ func (f *fixture) configureSSO(t *testing.T) string {
 	return code
 }
 
+// ssoAdminSave attempts the same save with the admin bearer: refused outright
+// (403) now that the save is owner-only -- an admin who could point SSO at an
+// IdP they control and assert the owner's email would mint an owner session.
+func (f *fixture) ssoAdminSave(t *testing.T) *httptest.ResponseRecorder {
+	t.Helper()
+	return f.accountJSON(t, http.MethodPut, "/api/v1/auth/oidc/config", "token-a", ssoBody(), nil)
+}
+
 func TestSSOSaveMintsARecoveryCodeShownOnce(t *testing.T) {
 	f := newFixture(t)
 	code := f.configureSSO(t)
+
+	// The same save by the admin is refused outright: it is owner-only, the
+	// escalation hole this test exists to close.
+	admin := f.ssoAdminSave(t)
+	if admin.Code != http.StatusForbidden {
+		t.Fatalf("admin save = %d %s, want 403 (owner-only)", admin.Code, admin.Body)
+	}
 
 	rec := f.do(t, http.MethodGet, "/api/v1/auth/oidc/config", "token-a")
 	if strings.Contains(rec.Body.String(), code) || strings.Contains(rec.Body.String(), "recovery") {
 		t.Error("the recovery code is readable back from the configuration")
 	}
+	// Only the owner's save is audited; the refused admin save is not.
 	if f.countAudit(t, "oidc.configure") != 1 {
-		t.Error("configuring SSO was not audited")
+		t.Error("configuring SSO was not audited exactly once")
 	}
-	// Saving again rotates it.
+	// Saving again (as the owner) rotates it.
 	if again := f.configureSSO(t); again == code {
 		t.Error("a second save returned the same recovery code")
+	}
+}
+
+// A refused step-up must stop the save, not annotate it: no configuration
+// written, no audit row, no recovery code, the response is the step-up
+// refusal itself. This is the fail-open the old order had -- PutOIDCConfig
+// ran first, then a failed step-up was only recorded and the handler kept
+// going to a second write.
+func TestSSOSaveStopsWhenTheStepUpIsRefused(t *testing.T) {
+	f := newFixture(t)
+	owner := f.addOwner(t)
+	// A bare session: no second factor, no fresh step-up.
+	cookie := f.sessionFor(t, owner)
+
+	rec := f.idReq(t, http.MethodPut, "/api/v1/auth/oidc/config", cookie, ssoBody(), reason(goodReason))
+	if rec.Code != http.StatusForbidden || errorCode(t, rec) != "step_up_required" {
+		t.Fatalf("owner save without step-up = %d %s, want the step-up refusal", rec.Code, rec.Body)
+	}
+
+	// Nothing was written, and the save left no audit trail.
+	if _, err := f.env.DB.OIDCConfigByTenant(t.Context(), f.tenantA.ID); !errors.Is(err, store.ErrNoOIDCConfig) {
+		t.Errorf("a refused save wrote the configuration: %v", err)
+	}
+	if n := f.countAudit(t, "oidc.configure"); n != 0 {
+		t.Errorf("a refused save was audited %d times", n)
+	}
+	// A recovery code was not minted or handed over by the refused save.
+	if strings.Contains(rec.Body.String(), "recovery_code") {
+		t.Error("the refusal response carries a recovery code")
+	}
+	oneJSONResponse(t, rec)
+
+	// Now over an existing configuration, with the email-code fallback open
+	// and the recovery code spent: a save refused at the step-up (a fresh
+	// factor, but no reason) must leave all three exactly as they were.
+	code := f.configureSSO(t)
+	glass := f.breakGlass(t, owner, code)
+	if rec := f.accountJSON(t, http.MethodPost, "/api/v1/auth/oidc/fallback", "", nil,
+		map[string]string{"Cookie": glass.String(), "Sec-Fetch-Site": "same-origin"}); rec.Code != http.StatusOK {
+		t.Fatalf("open the fallback = %d %s", rec.Code, rec.Body)
+	}
+	configures, stepUps := f.countAudit(t, "oidc.configure"), f.countAudit(t, "stepup.authorise")
+
+	// The owner's own step-up-proven session (fresh factor), minus the reason.
+	fresh := f.ssoSession(t)
+	swapped := ssoBody()
+	swapped["issuer"] = "https://other-idp.example"
+	rec = f.idReq(t, http.MethodPut, "/api/v1/auth/oidc/config", fresh, swapped, nil)
+	if rec.Code != http.StatusForbidden || errorCode(t, rec) != "step_up_required" {
+		t.Fatalf("owner save with no reason = %d %s, want the step-up refusal", rec.Code, rec.Body)
+	}
+	oneJSONResponse(t, rec)
+	if cfg, err := f.env.DB.OIDCConfigByTenant(t.Context(), f.tenantA.ID); err != nil || cfg.Issuer != "https://idp.example" {
+		t.Errorf("after a refused save the issuer is %q (%v), want the saved one kept", cfg.Issuer, err)
+	}
+	if got := f.countAudit(t, "oidc.configure"); got != configures {
+		t.Errorf("a refused save added %d oidc.configure rows", got-configures)
+	}
+	if got := f.countAudit(t, "stepup.authorise"); got != stepUps {
+		t.Errorf("a refused save added %d stepup.authorise rows", got-stepUps)
+	}
+	methods := decode(t, f.do(t, http.MethodGet, "/api/v1/auth/methods?tenant="+f.tenantA.Slug, "").Body)
+	if methods["otp_fallback_until"] == nil {
+		t.Error("a refused save closed the email-code fallback")
+	}
+	status := decode(t, f.idReq(t, http.MethodGet, "/api/v1/security/recovery-code", f.signIn(t, "token-a"), nil, nil).Body)
+	if status["set"] != false {
+		t.Errorf("a refused save minted a recovery code: %v", status)
+	}
+}
+
+// oneJSONResponse fails unless the body is exactly one JSON value: a handler
+// that wrote its refusal and then carried on would append a second.
+func oneJSONResponse(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	dec := json.NewDecoder(bytes.NewReader(rec.Body.Bytes()))
+	var first, second any
+	if err := dec.Decode(&first); err != nil {
+		t.Fatalf("response is not JSON: %v (%s)", err, rec.Body)
+	}
+	if err := dec.Decode(&second); !errors.Is(err, io.EOF) {
+		t.Errorf("response carries more than one JSON value: %s", rec.Body)
+	}
+}
+
+// breakGlass redeems the owner's recovery code and returns the break-glass
+// session, with the owner's factor proven on it (an owner with a confirmed
+// factor is held to the MFA requirement on every session).
+func (f *fixture) breakGlass(t *testing.T, owner store.User, code string) *http.Cookie {
+	t.Helper()
+	rec := f.accountJSON(t, http.MethodPost, "/api/v1/auth/recovery", "", map[string]string{
+		"tenant": f.tenantA.Slug, "email": owner.Email, "code": code,
+	}, map[string]string{"X-Forwarded-For": "recovery-" + uuid.NewString()})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("recovery = %d %s", rec.Code, rec.Body)
+	}
+	glass := sessionCookieOf(rec)
+	if glass == nil {
+		t.Fatal("no break-glass session cookie")
+	}
+	f.proveFactorOn(t, glass)
+	return glass
+}
+
+// The break-glass session is the owner's way back in when SSO is what broke,
+// so it saves the fixed configuration (OIDC or SAML) without the step-up's
+// reason -- the same request from an ordinary owner session is refused.
+func TestABreakGlassSessionSavesTheSSOFixWithoutAStepUp(t *testing.T) {
+	f, idp := samlFixture(t)
+	owner := f.addOwner(t)
+	code := f.configureSSO(t)
+	glass := f.breakGlass(t, owner, code)
+
+	// The owner's ordinary session, factor fresh, with no reason: refused.
+	ordinary := f.ssoSession(t)
+	if rec := f.idReq(t, http.MethodPut, "/api/v1/auth/oidc/config", ordinary, ssoBody(), nil); errorCode(t, rec) != "step_up_required" {
+		t.Fatalf("ordinary owner session, no reason = %d %s, want the step-up refusal", rec.Code, rec.Body)
+	}
+
+	rec := f.idReq(t, http.MethodPut, "/api/v1/auth/oidc/config", glass, ssoBody(), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("break-glass OIDC save = %d %s, want 200", rec.Code, rec.Body)
+	}
+	oneJSONResponse(t, rec)
+	if next, _ := decode(t, rec.Body)["recovery_code"].(string); !recoveryCodeShape.MatchString(next) || next == code {
+		t.Errorf("break-glass OIDC save returned recovery code %q, want a fresh one", next)
+	}
+	if n := f.countAudit(t, "oidc.configure"); n != 2 {
+		t.Errorf("oidc.configure rows = %d, want 2 (the owner's save and the break-glass one)", n)
+	}
+
+	rec = f.idReq(t, http.MethodPut, "/api/v1/auth/saml/config", glass,
+		map[string]any{"metadata_xml": idp.metadata(), "email_attribute": "mail"}, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("break-glass SAML save = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if next, _ := decode(t, rec.Body)["recovery_code"].(string); !recoveryCodeShape.MatchString(next) {
+		t.Errorf("break-glass SAML save returned recovery code %q", next)
+	}
+	if n := f.countAudit(t, "saml.configure"); n != 1 {
+		t.Errorf("saml.configure rows = %d, want 1", n)
 	}
 }
 
@@ -463,7 +673,12 @@ func TestBreakGlassRecovery(t *testing.T) {
 		t.Errorf("GET /session on a break-glass cookie = %d %s", rec.Code, rec.Body)
 	}
 
-	// The fallback: break-glass sessions only.
+	// The fallback: break-glass sessions only. The owner enrolled TOTP to save
+	// the SSO, so the owner has a confirmed factor and the break-glass session
+	// is held to the workspace's MFA requirement: it owes a fresh second
+	// factor before it may reach the (non-MFA-exempt) fallback endpoint.
+	f.proveFactorOn(t, cookie)
+
 	ordinary := f.signIn(t, "token-a")
 	rec = f.accountJSON(t, http.MethodPost, "/api/v1/auth/oidc/fallback", "", nil,
 		map[string]string{"Cookie": ordinary.String(), "Sec-Fetch-Site": "same-origin"})

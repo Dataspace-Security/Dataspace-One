@@ -432,6 +432,56 @@ func TestTheForwarderNeverSendsEvidence(t *testing.T) {
 	}
 }
 
+// TestTheUnverifiedMailboxReachesTheSIEMAsItsOwnField: an add-in event that
+// only claims a mailbox must reach the SOC with the mailbox under its own
+// key and no user -- the forwarder's read query and the CEF line both have to
+// keep the claim out of suser, or the forgery 0129 closed quietly re-opens.
+func TestTheUnverifiedMailboxReachesTheSIEMAsItsOwnField(t *testing.T) {
+	f := newFixture(t, 0)
+	ctx := context.Background()
+
+	res, err := f.db.IngestEvent(ctx, f.tenant.ID, store.IncomingEvent{
+		EventID: "addin-only", DeviceID: f.device, OccurredAt: time.Now().Add(-time.Hour),
+		Channel: "email", Operation: "send",
+		UnverifiedMailbox: "josef.k@example.com",
+		Verdict:           "block", Enforced: true,
+		CreateIncident: true,
+	}, func(int) (int, json.RawMessage) { return 80, nil })
+	if err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	if _, err := f.env.AdminConn(t).Exec(ctx,
+		`update events set received_at = now() - interval '1 hour' where id = $1`, res.EventUUID); err != nil {
+		t.Fatalf("backdate: %v", err)
+	}
+	f.rewind()
+
+	f.pass()
+
+	f.sink.mu.Lock()
+	defer f.sink.mu.Unlock()
+	var e *store.Event
+	for _, batch := range f.sink.sent {
+		for i := range batch {
+			if batch[i].UnverifiedMailbox != "" {
+				e = &batch[i]
+			}
+		}
+	}
+	if e == nil {
+		t.Fatalf("the add-in event did not reach the sink with its claimed mailbox: %+v", f.sink.sent)
+	}
+	if e.ActorUser != "" {
+		t.Errorf("the forwarder repopulated the user from the claimed mailbox: %q", e.ActorUser)
+	}
+	if e.UnverifiedMailbox != "josef.k@example.com" {
+		t.Errorf("the claimed mailbox = %q", e.UnverifiedMailbox)
+	}
+	if line := FormatCEF("dlp.example", *e); strings.Contains(line, "suser=") || !strings.Contains(line, `dsUnverifiedMailbox=josef.k@example.com`) {
+		t.Errorf("the rendered line misreports the claim: %s", line)
+	}
+}
+
 // The destination survives the whole path: ingest, the forwarder's own query,
 // and the rendered line.
 //

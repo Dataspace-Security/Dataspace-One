@@ -1,0 +1,87 @@
+<!doctype html>
+<!--
+  The task pane: why a message was held, and "send it with a business
+  reason" where the policy allows that. Opened by "Give a reason" on the
+  Smart Alerts dialog, or from the ribbon. The server fills {{K}}.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DSS ONE</title>
+    <style>
+      body {
+        font:
+          14px/1.5 "Segoe UI",
+          system-ui,
+          sans-serif;
+        color: #0f172a;
+        margin: 16px;
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0 0 8px;
+      }
+      p {
+        margin: 0 0 12px;
+        color: #475569;
+      }
+      fieldset {
+        border: 0;
+        margin: 0 0 10px;
+        padding: 0;
+      }
+      label.choice {
+        display: flex;
+        gap: 8px;
+        padding: 3px 0;
+        cursor: pointer;
+      }
+      textarea {
+        width: 100%;
+        min-height: 84px;
+        box-sizing: border-box;
+        padding: 8px;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        font: inherit;
+      }
+      button {
+        font: inherit;
+        padding: 7px 14px;
+        border-radius: 6px;
+        cursor: pointer;
+        border: 1px solid #1d4ed8;
+        background: #1d4ed8;
+        color: #fff;
+        margin-top: 10px;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      #status {
+        margin-top: 12px;
+      }
+    </style>
+    <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+    <script src="launchevent.js?k={{K}}"></script>
+    <script src="taskpane.js"></script>
+  </head>
+  <body>
+    <h1 id="title">Data protection</h1>
+    <p id="why">Nothing is waiting on you for this message.</p>
+    <p id="instead" hidden></p>
+    <form id="form" hidden>
+      <fieldset id="choices" aria-label="Choose a reason"></fieldset>
+      <textarea
+        id="reason"
+        maxlength="2000"
+        aria-label="Business reason"
+        placeholder="Why does this need to go to these recipients?"
+      ></textarea>
+      <button id="send" type="submit" disabled>Record the reason</button>
+    </form>
+    <p id="status" role="status"></p>
+  </body>
+</html>

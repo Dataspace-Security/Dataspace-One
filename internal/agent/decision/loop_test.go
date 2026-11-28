@@ -400,6 +400,10 @@ func TestRedactContentMasksAnAIPrompt(t *testing.T) {
 	if !strings.Contains(got.RedactedContent, "summarise this") {
 		t.Errorf("RedactedContent = %q, lost text outside the matched span", got.RedactedContent)
 	}
+	// A prompt gets a typed placeholder, not a mask.
+	if got.RedactedContent != "summarise this: aadhaar [AADHAAR-1]" {
+		t.Errorf("RedactedContent = %q, want a typed placeholder", got.RedactedContent)
+	}
 	if !got.Event.Verdict.Redacted {
 		t.Error("Event.Verdict.Redacted = false, want true -- the wire event must say content was actually rewritten")
 	}

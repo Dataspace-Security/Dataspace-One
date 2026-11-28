@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/dataspace-security/dssone/internal/server/automation"
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/siem"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -30,6 +31,18 @@ type ticketingRequest struct {
 	// Enabled, a PUT replaces the stored value wholesale, so a client that
 	// wants to keep it on must keep sending it on.
 	AutoFileTicket *bool `json:"auto_file_ticket,omitempty"`
+
+	// Native destinations (0111): the kind, its settings, and when it
+	// opens a record by itself. Secret is then the credential -- the
+	// ServiceNow password or OAuth client secret, the Jira API token or
+	// personal access token.
+	Kind              string          `json:"kind,omitempty"`
+	Config            json.RawMessage `json:"config,omitempty"`
+	AutoCreate        *bool           `json:"auto_create,omitempty"`
+	MinSeverity       string          `json:"min_severity,omitempty"`
+	MinRisk           *int            `json:"min_risk,omitempty"`
+	OnExternalResolve string          `json:"on_external_resolve,omitempty"`
+	ResolveAs         string          `json:"resolve_as,omitempty"`
 }
 
 func (s *Server) handleListTicketingDestinations(w http.ResponseWriter, r *http.Request) {
@@ -69,16 +82,56 @@ func (s *Server) handlePutTicketingDestination(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// A client that predates native kinds (or a toggle that resends only
+	// what it changes) leaves these out. Left out means "as stored", not
+	// "reset": a re-save must not turn a Jira destination into a webhook
+	// and drop its token.
+	if stored, err := s.db.TicketingDestinationByName(r.Context(), p.TenantID,
+		strings.ToLower(strings.TrimSpace(req.Name))); err == nil {
+		if req.Kind == "" {
+			req.Kind = stored.Kind
+		}
+		if len(req.Config) == 0 && req.Kind == stored.Kind {
+			req.Config = stored.Config
+		}
+		if req.AutoCreate == nil {
+			req.AutoCreate = &stored.AutoCreate
+		}
+		if req.MinSeverity == "" {
+			req.MinSeverity = stored.MinSeverity
+		}
+		if req.MinRisk == nil {
+			req.MinRisk = &stored.MinRisk
+		}
+		if req.OnExternalResolve == "" {
+			req.OnExternalResolve = stored.OnExternalResolve
+		}
+		if req.ResolveAs == "" {
+			req.ResolveAs = stored.ResolveAs
+		}
+	}
+
 	dest, err := s.validateTicketing(req)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
+
 	dest.TenantID = p.TenantID
 	// As with SIEM: switching a destination on is the paid part; saving it
 	// off is how a downgraded workspace pauses what it has.
 	if dest.Enabled && !s.requireFeature(w, r, p, billing.FeatureTicketing) {
 		return
+	}
+
+	// A native destination cannot work without its credential. A re-save
+	// may leave it out (the stored one is kept) unless the kind changed.
+	if ticketing.Native(dest.Kind) && req.Secret == "" {
+		stored, err := s.db.TicketingDestinationByName(r.Context(), p.TenantID, dest.Name)
+		if err != nil || len(stored.SecretSealed) == 0 || stored.Kind != dest.Kind {
+			writeError(w, r, http.StatusBadRequest, credentialHint(dest.Kind))
+			return
+		}
 	}
 
 	if req.Secret != "" {
@@ -100,9 +153,12 @@ func (s *Server) handlePutTicketingDestination(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// The URL and settings are in the audit entry; the credential never is.
 	s.auditOn(r, p, "ticketing.configure", "ticketing_destination", saved.Name, map[string]any{
 		"url": saved.URL, "enabled": saved.Enabled, "signed": len(dest.SecretSealed) > 0,
-		"auto_file_ticket": saved.AutoFileTicket,
+		"auto_file_ticket": saved.AutoFileTicket, "kind": saved.Kind,
+		"auto_create": saved.AutoCreate, "min_severity": saved.MinSeverity, "min_risk": saved.MinRisk,
+		"on_external_resolve": saved.OnExternalResolve,
 	})
 	writeJSON(w, r, http.StatusOK, saved)
 }
@@ -171,6 +227,9 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// Raising a ticket for a case is opening it: the ticket names the real
+	// user, and with pseudonyms on that is recorded as a reveal.
+	s.revealOnOpen(r, p, incidentID, "ticket")
 
 	dests, err := s.db.ListTicketingDestinations(r.Context(), p.TenantID)
 	if err != nil {
@@ -187,6 +246,11 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 	dest, err := pickTicketingDestination(enabled, req.Destination)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if ticketing.Native(dest.Kind) {
+		s.createNativeTicket(w, r, p, incidentID, dest)
 		return
 	}
 
@@ -283,9 +347,60 @@ func (s *Server) validateTicketing(req ticketingRequest) (store.TicketingDestina
 		d.AutoFileTicket = *req.AutoFileTicket
 	}
 
+	d.Kind = strings.TrimSpace(req.Kind)
+	if d.Kind == "" {
+		d.Kind = ticketing.KindWebhook
+	}
+	if !ticketing.ValidKind(d.Kind) {
+		return store.TicketingDestination{}, fmt.Errorf("kind must be one of webhook, servicenow, jira_cloud, jira_dc")
+	}
+	cfg, err := ticketing.ParseConfig(d.Kind, req.Config)
+	if err != nil {
+		return store.TicketingDestination{}, err
+	}
+	d.Config = cfg
+	if req.AutoCreate != nil {
+		d.AutoCreate = *req.AutoCreate
+	}
+	if d.AutoCreate && !ticketing.Native(d.Kind) {
+		return store.TicketingDestination{}, fmt.Errorf("opening a record for every new incident needs a ServiceNow or Jira destination; a webhook can file on escalation (auto_file_ticket)")
+	}
+	d.MinSeverity = strings.TrimSpace(req.MinSeverity)
+	if d.MinSeverity == "" {
+		d.MinSeverity = "high"
+	}
+	switch d.MinSeverity {
+	case "low", "medium", "high", "critical":
+	default:
+		return store.TicketingDestination{}, fmt.Errorf("min_severity must be low, medium, high or critical")
+	}
+	if req.MinRisk != nil {
+		if *req.MinRisk < 0 || *req.MinRisk > 100 {
+			return store.TicketingDestination{}, fmt.Errorf("min_risk must be between 0 and 100")
+		}
+		d.MinRisk = *req.MinRisk
+	}
+	d.OnExternalResolve = strings.TrimSpace(req.OnExternalResolve)
+	if d.OnExternalResolve == "" {
+		d.OnExternalResolve = "annotate"
+	}
+	if d.OnExternalResolve != "annotate" && d.OnExternalResolve != "resolve" {
+		return store.TicketingDestination{}, fmt.Errorf("on_external_resolve must be annotate or resolve")
+	}
+	d.ResolveAs = strings.TrimSpace(req.ResolveAs)
+	if d.ResolveAs == "" {
+		d.ResolveAs = "true_positive"
+	}
+	if !validResolutions[d.ResolveAs] {
+		return store.TicketingDestination{}, fmt.Errorf("resolve_as must be true_positive, false_positive or accepted_risk")
+	}
+
 	u, err := url.Parse(d.URL)
 	if err != nil || u.Host == "" {
 		return store.TicketingDestination{}, fmt.Errorf("url is not a URL")
+	}
+	if u.User != nil {
+		return store.TicketingDestination{}, fmt.Errorf("url must not carry credentials; put them in the credential field")
 	}
 	if u.Scheme != "https" && !(u.Scheme == "http" && s.siemReach == siem.ReachPrivate) {
 		return store.TicketingDestination{}, fmt.Errorf("url must be https")
@@ -294,4 +409,40 @@ func (s *Server) validateTicketing(req ticketingRequest) (store.TicketingDestina
 		return store.TicketingDestination{}, err
 	}
 	return d, nil
+}
+
+// credentialHint names what a native destination's credential is.
+func credentialHint(kind string) string {
+	switch kind {
+	case ticketing.KindServiceNow:
+		return "a ServiceNow destination needs its credential: the integration user's password, or the OAuth client secret"
+	case ticketing.KindJiraCloud:
+		return "a Jira Cloud destination needs an API token (id.atlassian.com, Security, API tokens)"
+	case ticketing.KindJiraDC:
+		return "a Jira Data Center destination needs a personal access token"
+	}
+	return "this destination needs its credential"
+}
+
+// createNativeTicket files an incident to a ServiceNow or Jira destination
+// for an analyst, or reports the record it already has there.
+func (s *Server) createNativeTicket(w http.ResponseWriter, r *http.Request, p tenancy.Principal, incidentID uuid.UUID, dest store.TicketingDestination) {
+	row, created, err := s.automation.FileTicket(r.Context(), p.TenantID, incidentID, dest,
+		automation.SourceAnalyst, &p.UserID, p.Email)
+	if errors.Is(err, store.ErrIncidentNotFound) {
+		writeError(w, r, http.StatusNotFound, "not found")
+		return
+	}
+	s.auditOn(r, p, "incident.ticket_created", "incident", incidentID.String(), map[string]any{
+		"destination": dest.Name, "kind": dest.Kind, "ok": err == nil,
+		"external_key": row.ExternalKey, "existing": err == nil && !created,
+	})
+	if err != nil {
+		writeJSON(w, r, http.StatusOK, map[string]any{"ok": false, "destination": dest.Name, "error": err.Error()})
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"ok": true, "destination": dest.Name, "existing": !created,
+		"external_key": row.ExternalKey, "external_url": row.ExternalURL, "ticket": row,
+	})
 }

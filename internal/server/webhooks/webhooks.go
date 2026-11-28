@@ -45,6 +45,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/people"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/siem"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -138,6 +139,9 @@ type Service struct {
 	// than on its next poll. Buffered one deep: a hundred emits during a
 	// pass collapse into one extra pass.
 	wake chan struct{}
+
+	// people shows a notice's user under the tenant's pseudonym setting.
+	people *people.Resolver
 }
 
 // New builds a service. baseURL is the console's public address, used for
@@ -165,8 +169,9 @@ func New(db *store.DB, sealer pki.Sealer, reach siem.Reach, baseURL string, now 
 				return http.ErrUseLastResponse
 			},
 		},
-		log:  slog.Default(),
-		wake: make(chan struct{}, 1),
+		log:    slog.Default(),
+		people: people.NewResolver(db, sealer),
+		wake:   make(chan struct{}, 1),
 	}
 }
 
@@ -267,6 +272,16 @@ func (s *Service) Emit(ctx context.Context, tenantID uuid.UUID, event string, da
 		return
 	}
 
+	// A notice names its user the way the tenant's lists do: a pseudonym
+	// while "Show pseudonyms until a case is opened" is on (people.View),
+	// nothing at all if the setting cannot be read. Done here, once, so no
+	// emission point can forget it.
+	view, err := s.people.ForTenant(ctx, tenantID)
+	if err != nil {
+		view = people.Opaque()
+	}
+	data = view.Payload(data)
+
 	now := s.now().UTC()
 	var rows []store.WebhookDelivery
 	for _, e := range endpoints {
@@ -310,7 +325,43 @@ func (s *Service) EnqueueTest(ctx context.Context, tenantID, endpointID uuid.UUI
 	return d.ID, nil
 }
 
+// EventPlaybookStep is what a playbook's "call a webhook" step delivers. Not
+// subscribable: it goes to the one endpoint the step names.
+const EventPlaybookStep = "playbook.step"
+
+// EmitTo enqueues a notice for one named endpoint, whatever its
+// subscriptions: a playbook step that calls a webhook. The notice goes
+// through the same queue, signing, retry and pseudonym rule as Emit, and a
+// paused endpoint gets a skipped row, as Emit gives it.
+func (s *Service) EmitTo(ctx context.Context, tenantID, endpointID uuid.UUID, event string, data map[string]any) (uuid.UUID, error) {
+	if s == nil || s.db == nil {
+		return uuid.Nil, errors.New("webhooks: not configured")
+	}
+	e, err := s.db.GetWebhookEndpoint(ctx, tenantID, endpointID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	view, err := s.people.ForTenant(ctx, tenantID)
+	if err != nil {
+		view = people.Opaque()
+	}
+	d, err := s.newDelivery(tenantID, e, event, view.Payload(data), s.now().UTC())
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if !e.Enabled {
+		d.NextAttemptAt = nil
+		d.Error = "skipped: endpoint paused"
+	}
+	if err := s.db.InsertWebhookDeliveries(ctx, tenantID, []store.WebhookDelivery{d}); err != nil {
+		return uuid.Nil, err
+	}
+	s.poke()
+	return d.ID, nil
+}
+
 func (s *Service) newDelivery(tenantID uuid.UUID, e store.WebhookEndpoint, event string, data map[string]any, now time.Time) (store.WebhookDelivery, error) {
+
 	id := store.NewID()
 	if data == nil {
 		data = map[string]any{}

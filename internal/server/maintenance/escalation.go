@@ -62,6 +62,7 @@ func RunEscalationSweep(ctx context.Context, db *store.DB, log *slog.Logger, reg
 
 func escalationSweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, mail mailer.Sender, baseURL string, sealer pki.Sealer, reach siem.Reach, notifier *notify.Service) {
 	now := time.Now()
+	ctx = context.WithValue(ctx, passStartedKey{}, now)
 
 	// filedThisPass dedupes across the two triggers below, not within
 	// either one -- EscalateOverdueIncidents and MarkRiskThresholdBreached
@@ -87,7 +88,7 @@ func escalationSweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, re
 	}
 
 	for _, inc := range escalated {
-		subject, body := slaBreachEmail(inc, baseURL)
+		subject, body := slaBreachEmail(withShownUser(ctx, db, sealer, inc), baseURL)
 		if mail != nil && inc.AssignedEmail != "" {
 			if err := mail.Send(ctx, inc.AssignedEmail, subject, body); err != nil {
 				// Best-effort, the same as every other notification this
@@ -135,6 +136,7 @@ func riskBreached(ctx context.Context, db *store.DB, log *slog.Logger, reg *metr
 			if full, err := db.GetIncident(ctx, b.TenantID, b.ID); err != nil {
 				log.Warn("risk threshold email: load incident failed", "incident", b.ID, "err", err)
 			} else {
+				full.UserRef = shownUser(ctx, db, sealer, b.TenantID, b.ID, full.UserRef)
 				subject, body := riskBreachEmail(full, baseURL)
 				notifyEscalationContacts(ctx, db, mail, log, b.TenantID, b.ID, subject, body)
 			}
@@ -173,6 +175,14 @@ func fileTicketOnce(ctx context.Context, db *store.DB, log *slog.Logger, filedTh
 		return
 	}
 	filedThisPass[incidentID] = true
+	// The automation worker (internal/server/automation) runs the tenant's
+	// "escalated" playbooks and files to native ServiceNow and Jira
+	// destinations. Keyed by the pass, so an incident escalated by both
+	// triggers in one pass runs its playbooks once.
+	if err := db.EnqueueIncidentAutomation(ctx, tenantID, incidentID, store.TriggerEscalated,
+		fmt.Sprintf("escalated:%d", passStarted(ctx).Unix())); err != nil {
+		log.Warn("escalation: queue automation failed", "incident", incidentID, "err", err)
+	}
 	autoFileTickets(ctx, db, log, tenantID, incidentID, sealer, reach)
 }
 
@@ -206,7 +216,11 @@ func autoFileTickets(ctx context.Context, db *store.DB, log *slog.Logger, tenant
 
 	var due []store.TicketingDestination
 	for _, d := range dests {
-		if d.Enabled && d.AutoFileTicket {
+		// Webhook destinations only. A native ServiceNow or Jira
+		// destination is filed by the automation worker from the queue row
+		// written above, which records the external key and makes the
+		// record exactly once.
+		if d.Enabled && d.AutoFileTicket && (d.Kind == "" || d.Kind == ticketing.KindWebhook) {
 			due = append(due, d)
 		}
 	}
@@ -228,7 +242,7 @@ func autoFileTickets(ctx context.Context, db *store.DB, log *slog.Logger, tenant
 	ticket := ticketing.Ticket{
 		TenantSlug: tenant.Slug, IncidentID: full.ID, Severity: full.Severity,
 		Status: full.Status, RiskScore: full.RiskScore, Channel: full.Channel,
-		ActorUser:   full.UserRef,
+		ActorUser:   shownUser(ctx, db, sealer, tenantID, incidentID, full.UserRef),
 		Summary:     ticketing.Summarize(full.Severity, full.EventCount, full.Channel),
 		EventCount:  full.EventCount,
 		FirstSeen:   full.FirstSeen,
@@ -344,7 +358,18 @@ func notifyOverdue(ctx context.Context, notifier *notify.Service, inc store.Esca
 	notifier.Emit(ctx, inc.TenantID, notify.IncidentOverdue, notify.Payload{
 		Title: "Incident past SLA",
 		Body: fmt.Sprintf("A %s-severity incident is open past its response deadline: %s. Assigned to %s.",
-			inc.Severity, notify.DescribeSubject(inc.UserRef, inc.Channel, ""), assignee),
+			inc.Severity, notify.DescribeSubject(notifier.Who(ctx, inc.TenantID, inc.UserRef), inc.Channel, ""), assignee),
 		Link: notify.IncidentLink(inc.ID),
 	})
+}
+
+type passStartedKey struct{}
+
+// passStarted is when the current sweep pass began: one key for every
+// incident a pass escalates.
+func passStarted(ctx context.Context) time.Time {
+	if t, ok := ctx.Value(passStartedKey{}).(time.Time); ok {
+		return t
+	}
+	return time.Now()
 }

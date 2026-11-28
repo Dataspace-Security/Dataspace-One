@@ -8,7 +8,8 @@ import (
 // Portable half of the macOS socket listener. No build tag: nothing here
 // touches the OS, so a unit test can cover it on any platform.
 //
-// User-mode half only; no extension exists to connect (see deploy/shims/macos).
+// User-mode half. The extension that connects is source in deploy/shims/macos
+// and has never been built, signed or loaded.
 
 // ErrUnsafeSocketDir means the directory that would hold the verdict socket
 // cannot be trusted, so the listener refuses to start.

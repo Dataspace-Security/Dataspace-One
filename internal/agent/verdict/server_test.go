@@ -309,6 +309,25 @@ func TestOnlyStoppingVerdictsDeny(t *testing.T) {
 	}
 }
 
+// Quarantine blocks. It is the one verdict the docs and the policy editor
+// must keep describing the same way as the endpoint: it denies the
+// operation and records it, and keeps no copy of the file -- it is not a
+// vault that the file is moved into. If this ever stops holding, a
+// "quarantine to a vault" promise drifting back into the copy is not far
+// behind.
+func TestQuarantineDeniesAndKeepsNoCopy(t *testing.T) {
+	if !policy.Quarantine.Blocks() {
+		t.Fatal("Quarantine no longer blocks; the endpoint would no longer deny it")
+	}
+	d := deciderFunc(func(collector.Observation) (verdict.Result, error) {
+		return verdict.Result{Verdict: policy.Quarantine, Applied: true}, nil
+	})
+	h := start(t, d, verdict.Budget)
+	if resp := h.ask(t, usbCopy(11)); resp.Decision != verdict.DecisionDeny {
+		t.Errorf("a quarantine verdict produced %v; it must deny, keeping no copy of the file", resp.Decision)
+	}
+}
+
 // --- Framing ---------------------------------------------------------------
 
 func TestRequestRoundTrips(t *testing.T) {

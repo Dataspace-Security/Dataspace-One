@@ -9,6 +9,7 @@ import {
 import {
   ApiError,
   api,
+  type LicenseState,
   type OnboardingState,
   type SessionInfo,
 } from "./lib/api";
@@ -25,31 +26,49 @@ import {
 import { Dashboard } from "./pages/Dashboard";
 import { DataFlow } from "./pages/DataFlow";
 import { Devices } from "./pages/Devices";
+import { DeviceDetail } from "./pages/DeviceDetail";
+import { RemoteSessionPage } from "./pages/RemoteSession";
+import { RemoteSessions } from "./pages/RemoteSessions";
 import { Enrollment } from "./pages/Enrollment";
 import { Events } from "./pages/Events";
 import { Incidents } from "./pages/Incidents";
+import { IncidentDetail } from "./pages/IncidentDetail";
 import { MyActivity } from "./pages/MyActivity";
 import { Approvals } from "./pages/Approvals";
 import { Login } from "./pages/Login";
 import { Policies } from "./pages/Policies";
+import { PolicyTemplates } from "./pages/PolicyTemplates";
 import { Datasets } from "./pages/Datasets";
 import { Fingerprints } from "./pages/Fingerprints";
 import { Classifiers } from "./pages/Classifiers";
 import { CustomDetectors } from "./pages/CustomDetectors";
 import { Inventory } from "./pages/Inventory";
-import { Notifications } from "./pages/Notifications";
+import { Fim } from "./pages/Fim";
+import { Notifications, NotificationSettings } from "./pages/Notifications";
 import { Status } from "./pages/Status";
+import { Trust } from "./pages/Trust";
 import { Billing } from "./pages/Billing";
 import { Members } from "./pages/Members";
 import { Usage } from "./pages/Usage";
 import { Siem } from "./pages/Siem";
 import { Ticketing } from "./pages/Ticketing";
+import { Playbooks } from "./pages/Playbooks";
+import { CleanupConfirm } from "./pages/CleanupConfirm";
 import { Audit } from "./pages/Audit";
 import { pageTitle } from "./lib/nav";
 import { Compliance } from "./pages/Compliance";
+import { ReportPacks } from "./pages/ReportPacks";
+import { RetentionSettings } from "./pages/RetentionSettings";
+import { EmployeeNotice } from "./pages/EmployeeNotice";
 import { Rollout } from "./pages/Rollout";
 import { Software } from "./pages/Software";
-import { Settings } from "./pages/Settings";
+import { Scripts } from "./pages/Scripts";
+import { Settings as SignInSettings } from "./pages/Settings";
+import { SettingsHome } from "./pages/SettingsHome";
+import { DeviceControl } from "./pages/DeviceControl";
+import { Destinations } from "./pages/Destinations";
+import { Adaptive } from "./pages/Adaptive";
+import { SectionTabs } from "./components/SectionTabs";
 import { Onboarding } from "./pages/Onboarding";
 import { Signup } from "./pages/Signup";
 import { Platform } from "./pages/platform/Platform";
@@ -59,14 +78,15 @@ import { Roles } from "./pages/Roles";
 import { ScimGroups } from "./pages/ScimGroups";
 import { ChangeApprovals } from "./pages/ChangeApprovals";
 import { BreakGlass } from "./pages/BreakGlass";
-import { PatchesNeeded } from "./pages/patch/Needed";
-import { PatchesCatalog } from "./pages/patch/Catalog";
-import { PatchesApprove } from "./pages/patch/Approve";
-import { PatchesDeploy } from "./pages/patch/Deploy";
+import { SecurityControls } from "./pages/SecurityControls";
+import { Patches } from "./pages/patch/Patches";
+import { legacyRedirect } from "./lib/patchLive";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { CommandPalette } from "./components/CommandPalette";
 import { isPaletteShortcut } from "./lib/palette";
+import { IdentityGuard } from "./components/IdentityGuard";
+import { classifySessionError, reconnectingText } from "./lib/sessionCheck";
 
 type SessionState =
   | { status: "loading" }
@@ -80,22 +100,45 @@ export function App() {
   // Ask the server who we are rather than trusting anything stored locally.
   // The cookie is httpOnly, so this is the only way to know, and it means a
   // session revoked from another device is noticed on the next page load.
+  // Only a 401 signs out: a rate limit, a server error or a network blip
+  // keeps the state and asks again (lib/sessionCheck.ts), with a small
+  // "Reconnecting…" notice meanwhile.
+  const [reconnecting, setReconnecting] = useState<string | undefined>();
   useEffect(() => {
     let cancelled = false;
-    api
-      .session()
-      .then((info) => {
-        if (!cancelled) setSession({ status: "in", info });
-      })
-      .catch(() => {
-        if (!cancelled) setSession({ status: "out" });
-      });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = (attempt: number) => {
+      api
+        .session()
+        .then((info) => {
+          if (cancelled) return;
+          setReconnecting(undefined);
+          setSession({ status: "in", info });
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          const f = classifySessionError(err, attempt);
+          if (f.kind === "out") {
+            setReconnecting(undefined);
+            setSession({ status: "out" });
+            return;
+          }
+          setReconnecting(reconnectingText(f));
+          timer = setTimeout(() => check(attempt + 1), f.delayMs);
+        });
+    };
+    check(0);
     return () => {
       cancelled = true;
+      if (timer) clearTimeout(timer);
     };
   }, []);
 
   const signedOut = useCallback(() => setSession({ status: "out" }), []);
+  const signedIn = useCallback(
+    (info: SessionInfo) => setSession({ status: "in", info }),
+    [],
+  );
 
   // The status page is public and stands outside the shell: it renders
   // whether or not there is a session, and before the session check has
@@ -103,6 +146,11 @@ export function App() {
   // sign-in is not working.
   if (location.pathname === "/status") {
     return <Status />;
+  }
+  // The trust page is public for the same reason: a buyer's reviewer reads
+  // it before anyone at their company has an account.
+  if (location.pathname === "/trust") {
+    return <Trust />;
   }
 
   // The platform operator console likewise stands outside the workspace shell:
@@ -112,8 +160,23 @@ export function App() {
     return <Platform />;
   }
 
+  // A file owner's clean-up link: public, no session asked for. The token
+  // is in the fragment, which never reaches the server.
+  if (location.pathname === "/cleanup") {
+    return <CleanupConfirm />;
+  }
+
   if (session.status === "loading") {
-    return <div className="empty">Loading…</div>;
+    return (
+      <div className="empty">
+        Loading…
+        {reconnecting ? (
+          <p role="status" aria-live="polite" className="session-reconnecting">
+            {reconnecting}
+          </p>
+        ) : null}
+      </div>
+    );
   }
 
   if (session.status === "out") {
@@ -127,7 +190,16 @@ export function App() {
     return <Login onSignedIn={(info) => setSession({ status: "in", info })} />;
   }
 
-  return <Shell session={session.info} onSignedOut={signedOut} />;
+  // The second-factor gate, the step-up prompt and the idle sign-out.
+  return (
+    <IdentityGuard
+      session={session.info}
+      onSession={signedIn}
+      onSignedOut={signedOut}
+    >
+      <Shell session={session.info} onSignedOut={signedOut} />
+    </IdentityGuard>
+  );
 }
 
 function Shell({
@@ -219,6 +291,23 @@ function Shell({
     };
   }, []);
 
+  // The deployment's licence, from the Shell's one call: the sidebar's
+  // workspace card reads the seat line off it, and the top bar's pill says
+  // which state it runs in. Best effort, like the tenant name.
+  const [license, setLicense] = useState<LicenseState | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .license()
+      .then((s) => {
+        if (!cancelled) setLicense(s);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // The command palette: closed, or open with the text that opened it.
   // ⌘K / Ctrl+K toggles it from anywhere; the top bar's box opens it with
   // whatever was typed there. Mounted only while open (see the component).
@@ -266,6 +355,7 @@ function Shell({
         tenantName={tenantName}
         onboarding={onboarding}
         products={account.state?.products}
+        license={license}
         onSignOut={signOut}
       />
 
@@ -273,6 +363,7 @@ function Shell({
         <Topbar
           session={session}
           tenantName={tenantName}
+          license={license}
           onSignOut={signOut}
           onSearch={openPalette}
         />
@@ -292,6 +383,14 @@ function Shell({
             tenantName={tenantName}
             pathname={location.pathname}
           />
+          {showGate(account, location.pathname) ? null : (
+            <SectionTabs
+              role={session.role}
+              path={location.pathname}
+              nav={{ onboarding, products: account.state?.products }}
+              isOwner={session.role === "owner"}
+            />
+          )}
           <div
             key={location.pathname}
             hidden={showGate(account, location.pathname)}
@@ -321,6 +420,17 @@ function Shell({
                     />
                   }
                 />
+                {/* One incident on its own page; /incidents?id= still opens
+                    the queue's panel. */}
+                <Route
+                  path="/incidents/:id"
+                  element={
+                    <IncidentDetail
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
                 <Route
                   path="/approvals"
                   element={
@@ -332,7 +442,9 @@ function Shell({
                 />
                 <Route
                   path="/events"
-                  element={<Events onUnauthenticated={onSignedOut} />}
+                  element={
+                    <Events session={session} onUnauthenticated={onSignedOut} />
+                  }
                 />
                 <Route
                   path="/devices"
@@ -343,10 +455,47 @@ function Shell({
                     />
                   }
                 />
+                {/* Remote connect: the history, and one session's viewer. */}
+                <Route
+                  path="/remote"
+                  element={
+                    <RemoteSessions
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/remote/:id"
+                  element={
+                    <RemoteSessionPage
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                {/* Adding devices is the Devices page's own primary action
+                    now; the old address lands on the same flow. */}
                 <Route
                   path="/enrollment"
+                  element={<Navigate to="/devices/add" replace />}
+                />
+                <Route
+                  path="/devices/add"
                   element={
                     <Enrollment
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                {/* Device 360: one device on its own page (the Devices
+                    drawer stays; "/devices/add" above is a static route
+                    and wins over this one). */}
+                <Route
+                  path="/devices/:id"
+                  element={
+                    <DeviceDetail
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
@@ -368,6 +517,17 @@ function Shell({
                   path="/bundles"
                   element={<Navigate to="/policies#versions" replace />}
                 />
+                {/* The template gallery: a pre-fill page under Protect,
+                    next to the Policies it opens. */}
+                <Route
+                  path="/policy-templates"
+                  element={
+                    <PolicyTemplates
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
                 <Route
                   path="/rollout"
                   element={
@@ -377,17 +537,23 @@ function Shell({
                     />
                   }
                 />
+                {/* Data types: one library with four tabs. The old pages'
+                    addresses land on their tab. */}
                 <Route
-                  path="/datasets"
+                  path="/data-types"
+                  element={<Classifiers onUnauthenticated={onSignedOut} />}
+                />
+                <Route
+                  path="/data-types/fingerprints"
                   element={
-                    <Datasets
+                    <Fingerprints
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
                   }
                 />
                 <Route
-                  path="/detectors"
+                  path="/data-types/detectors"
                   element={
                     <CustomDetectors
                       session={session}
@@ -396,13 +562,52 @@ function Shell({
                   }
                 />
                 <Route
+                  path="/data-types/datasets"
+                  element={
+                    <Datasets
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
                   path="/classifiers"
-                  element={<Classifiers onUnauthenticated={onSignedOut} />}
+                  element={<Navigate to="/data-types" replace />}
                 />
                 <Route
                   path="/fingerprints"
+                  element={<Navigate to="/data-types/fingerprints" replace />}
+                />
+                <Route
+                  path="/detectors"
+                  element={<Navigate to="/data-types/detectors" replace />}
+                />
+                <Route
+                  path="/datasets"
+                  element={<Navigate to="/data-types/datasets" replace />}
+                />
+                <Route
+                  path="/destinations"
                   element={
-                    <Fingerprints
+                    <Destinations
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/device-control"
+                  element={
+                    <DeviceControl
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/adaptive"
+                  element={
+                    <Adaptive
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
@@ -415,6 +620,12 @@ function Shell({
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
+                  }
+                />
+                <Route
+                  path="/fim"
+                  element={
+                    <Fim session={session} onUnauthenticated={onSignedOut} />
                   }
                 />
                 <Route
@@ -435,9 +646,45 @@ function Shell({
                   element={<Software onUnauthenticated={onSignedOut} />}
                 />
                 <Route
+                  path="/scripts"
+                  element={
+                    <Scripts
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
                   path="/compliance"
                   element={
                     <Compliance
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/report-packs"
+                  element={
+                    <ReportPacks
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/settings/retention"
+                  element={
+                    <RetentionSettings
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/settings/employee-notice"
+                  element={
+                    <EmployeeNotice
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
@@ -465,9 +712,32 @@ function Shell({
                   }
                 />
                 <Route
+                  path="/playbooks"
+                  element={
+                    <Playbooks
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+
+                {/* Settings is one page listing every setting; sign-in
+                    settings, which used to be /settings itself, moved under
+                    it. */}
+                <Route
                   path="/settings"
                   element={
-                    <Settings
+                    <SettingsHome
+                      session={session}
+                      nav={{ onboarding, products: account.state?.products }}
+                      onSignOut={signOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/settings/sign-in"
+                  element={
+                    <SignInSettings
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
@@ -522,6 +792,15 @@ function Shell({
                   }
                 />
                 <Route
+                  path="/settings/security"
+                  element={
+                    <SecurityControls
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
                   path="/welcome"
                   element={
                     <Onboarding
@@ -569,51 +848,46 @@ function Shell({
                     />
                   }
                 />
-                {/* The Patcher pillar. The routes exist for every tenant --
-                a route table is not a permission -- but the sidebar only
-                offers them when the tenant holds Patcher (lib/nav.ts's
-                "patches" group gate), the same way other product views are
-                reached by path but listed only when entitled. */}
+                {/* The Patcher pillar: one page. The routes exist for every
+                tenant -- a route table is not a permission -- but the sidebar
+                only offers it when the tenant holds Patcher (lib/nav.ts's
+                "patches" gate), the same way other product views are reached
+                by path but listed only when entitled. Each tab is its own
+                address (/patches/needed, deployments, approvals, automation,
+                catalogue); the old sub-pages redirect to the tab that holds
+                what they showed. */}
                 <Route
-                  path="/patches/needed"
+                  path="/patches"
+                  element={<Navigate to="/patches/needed" replace />}
+                />
+                <Route
+                  path="/patches/:tab"
                   element={
-                    <PatchesNeeded
+                    <Patches
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
                   }
                 />
-                <Route
-                  path="/patches/catalog"
-                  element={
-                    <PatchesCatalog
-                      session={session}
-                      onUnauthenticated={onSignedOut}
-                    />
-                  }
-                />
-                <Route
-                  path="/patches/approve"
-                  element={
-                    <PatchesApprove
-                      session={session}
-                      onUnauthenticated={onSignedOut}
-                    />
-                  }
-                />
-                <Route
-                  path="/patches/deploy"
-                  element={
-                    <PatchesDeploy
-                      session={session}
-                      onUnauthenticated={onSignedOut}
-                    />
-                  }
-                />
-                <Route path="*" element={<Navigate to="/" replace />} />
+                {(["catalog", "approve", "deploy"] as const).map((view) => (
+                  <Route
+                    key={view}
+                    path={`/patches/${view}`}
+                    element={<Navigate to={legacyRedirect(view)} replace />}
+                  />
+                ))}
                 {/* Every role: the bell in the Topbar lands here, and personal
                 preferences are each person's own. Only the sidebar entry is
                 admin-gated, through the Organization group. */}
+                <Route
+                  path="/notifications/settings"
+                  element={
+                    <NotificationSettings
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
                 <Route
                   path="/notifications"
                   element={
@@ -623,6 +897,7 @@ function Shell({
                     />
                   }
                 />
+                <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </PlanContext.Provider>
           </div>

@@ -105,7 +105,7 @@ func TestElevationNeverReachesGovernancePermissions(t *testing.T) {
 }
 
 func TestOwnerOnlyPermissions(t *testing.T) {
-	for _, p := range []rbac.Permission{rbac.RBACManage, rbac.BreakglassRevoke, rbac.BillingChange} {
+	for _, p := range []rbac.Permission{rbac.RBACManage, rbac.BreakglassRevoke, rbac.BillingChange, rbac.PeopleIdentify} {
 		if !rbac.BuiltIn("owner").Has(p) {
 			t.Errorf("owner lacks %s", p)
 		}
@@ -157,5 +157,78 @@ func TestLegacyEquivalenceMatrix(t *testing.T) {
 				t.Errorf("%s: %s for %s = %v, want %v", m.legacy, m.perm, role, got, want)
 			}
 		}
+	}
+}
+
+// TestOperationsPermissionsAreTheOwnersAlone: Phase 8's rights -- isolating a
+// device, retrieving a file, remote sessions, scripts, FIM -- belong to the
+// owner by default and to nobody else, are each separate (isolating is not
+// releasing, seeing a screen is not controlling it), and an elevation never
+// adds one.
+func TestOperationsPermissionsAreTheOwnersAlone(t *testing.T) {
+	want := []rbac.Permission{
+		"device.isolate", "device.release", "file.retrieve",
+		"remote.view", "remote.control", "remote.files", "remote.shell",
+		"script.run", "fim.view",
+	}
+	if len(rbac.Operations) != len(want) {
+		t.Fatalf("operations = %v", rbac.Operations)
+	}
+	for i, p := range want {
+		if rbac.Operations[i] != p || !rbac.Known(p) {
+			t.Errorf("operations[%d] = %q, want %q in the catalogue", i, rbac.Operations[i], p)
+		}
+		if !rbac.BuiltIn("owner").Has(p) {
+			t.Errorf("owner lacks %s", p)
+		}
+		// script.run is a shared admin capability (owner and admin both run
+		// the library); the other operations rights are the owner's alone.
+		// Roles that must NOT hold a given right by default or via elevation:
+		nonHolders := []string{"analyst", "auditor"}
+		if p != rbac.ScriptRun {
+			nonHolders = append([]string{"admin"}, nonHolders...)
+		} else if !rbac.BuiltIn("admin").Has(p) {
+			t.Errorf("admin lacks the shared %s", p)
+		}
+		for _, role := range nonHolders {
+			if rbac.BuiltIn(role).Has(p) {
+				t.Errorf("%s holds %s by default", role, p)
+			}
+			if rbac.Effective(role, nil, true).Has(p) {
+				t.Errorf("an elevated %s gains %s", role, p)
+			}
+		}
+	}
+	// One right does not bring another.
+	eff := rbac.Effective("analyst", []string{"device.release", "remote.view"}, false)
+	if eff.Has(rbac.DeviceIsolate) || eff.Has(rbac.RemoteControl) || !eff.Has(rbac.DeviceRelease) || !eff.Has(rbac.RemoteView) {
+		t.Errorf("custom-role set = %v", eff.Slice())
+	}
+}
+
+// Remote connect's permissions are the owner's alone among the built-in
+// roles (and inert until the workspace turns remote connect on, which the API
+// checks); an elevation never adds them, and a custom role can.
+func TestRemotePermissionsAreOwnerOnlyAndNeverElevated(t *testing.T) {
+	remote := []rbac.Permission{rbac.RemoteView, rbac.RemoteControl, rbac.RemoteFiles, rbac.RemoteShell}
+	for _, p := range remote {
+		if !rbac.Known(p) {
+			t.Fatalf("%s is not in the catalogue", p)
+		}
+		if !rbac.BuiltIn("owner").Has(p) {
+			t.Errorf("owner lacks %s", p)
+		}
+		for _, role := range []string{"admin", "analyst", "auditor"} {
+			if rbac.BuiltIn(role).Has(p) {
+				t.Errorf("%s holds %s by default", role, p)
+			}
+			if rbac.Effective(role, nil, true).Has(p) {
+				t.Errorf("an elevated %s holds %s", role, p)
+			}
+		}
+	}
+	helpdesk := rbac.Effective("analyst", []string{"remote.view", "remote.control"}, false)
+	if !helpdesk.Has(rbac.RemoteView) || !helpdesk.Has(rbac.RemoteControl) || helpdesk.Has(rbac.RemoteShell) {
+		t.Errorf("help-desk custom role = %v", helpdesk.Slice())
 	}
 }

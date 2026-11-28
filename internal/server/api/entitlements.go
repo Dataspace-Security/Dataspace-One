@@ -106,8 +106,8 @@ func (s *Server) rulesBeyondPlanIn(ctx context.Context, tenantID uuid.UUID, rule
 	var feature billing.Feature
 	var names []string
 	for _, p := range rules {
-		var detectors, datasets, fingerprints []string
-		collectReferences(p.Match, &detectors, &datasets, &fingerprints)
+		var detectors, datasets, fingerprints, groups []string
+		collectReferences(p.Match, &detectors, &datasets, &fingerprints, &groups)
 		var f billing.Feature
 		switch {
 		case !edm && len(datasets) > 0:

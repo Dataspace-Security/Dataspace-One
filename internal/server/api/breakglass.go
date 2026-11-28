@@ -3,6 +3,8 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/breakglass"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
@@ -33,6 +35,42 @@ func (s *Server) handleActivateBreakGlass(w http.ResponseWriter, r *http.Request
 	var body breakGlassBody
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
+	if !s.requireStepUp(w, r, p, "breakglass.activate") {
+		return
+	}
+	settings, err := s.db.IdentitySettingsFor(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if settings.BreakglassTwoPerson {
+		// The two-person rule (0131): nothing elevates yet. The request is
+		// validated, queued as a change approval and every owner and admin
+		// told; the executor the approval runs (breakglass_approvals.go)
+		// creates the grant when the second person approves it.
+		if len(strings.TrimSpace(body.Reason)) < breakglass.MinReasonLen {
+			writeError(w, r, http.StatusBadRequest, breakglass.ErrReasonTooShort.Error())
+			return
+		}
+		limit := settings.BreakglassMaxMinutes
+		if limit == 0 {
+			limit = int(breakglass.MaxDuration / time.Minute)
+		}
+		if err := breakglass.ValidateMinutes(body.Minutes, limit); err != nil {
+			writeError(w, r, http.StatusBadRequest, err.Error())
+			return
+		}
+		a, err := s.changes.Request(r.Context(), p, store.ChangeActionBreakGlassActivate,
+			breakGlassActivateParams{Reason: body.Reason, Minutes: body.Minutes, ClientIP: clientIP(r)},
+			body.Reason)
+		if err != nil {
+			s.changeError(w, r, err)
+			return
+		}
+		s.breakglass.RequestedAlert(r.Context(), p.TenantID, p.Email, a.ID.String())
+		writeJSON(w, r, http.StatusAccepted, map[string]any{"queued": true, "change_approval": a})
 		return
 	}
 	g, err := s.breakglass.Activate(r.Context(), p, body.Reason, body.Minutes, clientIP(r))

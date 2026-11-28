@@ -63,6 +63,12 @@ type Actor struct {
 	User    string `json:"user"`
 	SID     string `json:"sid,omitempty"`
 	Process string `json:"process,omitempty"`
+	// UnverifiedMailbox is a sending mailbox the reporter was told but could
+	// not verify -- the Outlook add-in's, which any holder of the tenant's
+	// add-in token can set to any address. It is recorded beside the event
+	// and shown as unverified; it is never the event's user, so it never
+	// names who an incident is about. Empty for every agent event.
+	UnverifiedMailbox string `json:"unverified_mailbox,omitempty"`
 }
 
 type Object struct {
@@ -196,6 +202,12 @@ type Heartbeat struct {
 	BundleVersion int64     `json:"bundle_version"`
 	Mode          string    `json:"mode"`
 	Health        Health    `json:"health"`
+	// Update is where this agent's self-update stands; absent on an agent
+	// that has never been offered one, and on agents older than the field.
+	Update *AgentUpdateStatus `json:"update,omitempty"`
+	// Settings is the signed agent settings document this agent holds (see
+	// agentsettings.go). Nil from an agent too old to have any.
+	Settings *SettingsState `json:"settings,omitempty"`
 }
 
 type Health struct {
@@ -227,6 +239,16 @@ type Health struct {
 	ContentVersion  int  `json:"content_version"`
 	ContentRejected bool `json:"content_rejected"`
 
+	// CustomRejected names, per tenant-detector id, why this endpoint would
+	// not run that one detector (a build that is too old for it, a regex this
+	// engine cannot compile, ...). The agent always sends it, as {} when every
+	// tenant detector runs, so a detector that is fixed stops being counted; a
+	// beat without the field (an older agent) leaves the server's record as it
+	// was. The server turns this into the console's "Rejected on N devices"
+	// line; without it a device silently runs 19 of 20 detectors and the page
+	// says all 20 are live.
+	CustomRejected map[string]string `json:"custom_rejected"`
+
 	// InsecureTransport is set when this endpoint is not verifying the control
 	// plane's certificate.
 	//
@@ -249,6 +271,57 @@ type Health struct {
 	// stop it: a weaker guarantee than a system service, which the console
 	// shows rather than presenting the device as equally protected.
 	UserMode bool `json:"user_mode,omitempty"`
+
+	// TamperDetected is set while the agent has evidence that something on the
+	// machine altered it: config.json's protected fields or signature edited,
+	// or the service's hardening removed. TamperReason says which, for a
+	// person. Cleared once the agent has put things back and nothing new has
+	// happened.
+	TamperDetected bool   `json:"tamper_detected,omitempty"`
+	TamperReason   string `json:"tamper_reason,omitempty"`
+	// TamperKind is TamperConfigChanged or TamperServiceChanged.
+	TamperKind string `json:"tamper_kind,omitempty"`
+	// TamperProtected is whether service hardening is actually in effect here,
+	// as opposed to switched on in the console: a per-user install, or macOS,
+	// cannot be hardened the way a Windows service can.
+	TamperProtected bool `json:"tamper_protected,omitempty"`
+
+	// BrowserInstall is what the agent finds set up for the browser
+	// extension: absent from agents that predate it, which says nothing
+	// either way.
+	BrowserInstall *BrowserInstall `json:"browser_install,omitempty"`
+
+	// OCR is whether the agent can read text out of scanned images and
+	// image-only PDFs: OCRAvailable when it found tesseract on the machine,
+	// OCRUnavailable when it did not. Absent from agents that predate it,
+	// which says nothing either way.
+	OCR string `json:"ocr,omitempty"`
+}
+
+// Values of Health.OCR.
+const (
+	OCRAvailable   = "available"
+	OCRUnavailable = "unavailable"
+)
+
+// BrowserInstall is which browsers on the device have been told to install
+// the DSS ONE extension and can start its native host. Read from the machine
+// on every heartbeat (internal/agent/browserinstall), whoever set it up.
+type BrowserInstall struct {
+	// Policy lists the browsers ("chrome", "edge", "chromium") with a
+	// force-install entry for the extension.
+	Policy []string `json:"policy,omitempty"`
+	// NativeHost lists the browsers the native messaging host is registered
+	// with, for this extension, with the host binary present.
+	NativeHost []string `json:"native_host,omitempty"`
+	// Managed is "yes" or "no" on Windows: whether the machine is joined to a
+	// domain or Entra ID, enrolled in MDM or in Chrome Browser Cloud
+	// Management. Chrome and Edge ignore a force-install from outside their
+	// stores on a machine that is none of these. Empty where it does not apply
+	// or could not be read.
+	Managed string `json:"managed,omitempty"`
+	// UserScope is set for a per-user install, which cannot write policy.
+	UserScope bool `json:"user_scope,omitempty"`
 }
 
 // EnrollRequest is sent once, carrying a short-lived tenant enrollment token.

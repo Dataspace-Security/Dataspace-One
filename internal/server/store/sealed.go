@@ -130,7 +130,61 @@ var sealedColumns = []struct {
 		reseal: `update tenant_oidc set client_secret = $2 where tenant_id = $1`,
 	},
 	{
+		kind: "agent uninstall key",
+		// One per tenant (0097). Codes are derived from it, so a KEK rotation
+		// that left it behind would make every uninstall code unrevealable.
+		list: `
+			select tenant_id, 'generation ' || code_generation, uninstall_key_sealed, false, tenant_id
+			from agent_security_settings
+			where $1::uuid is null or tenant_id = $1`,
+		reseal: `update agent_security_settings set uninstall_key_sealed = $2 where tenant_id = $1`,
+	},
+	{
+		kind: "agent previous uninstall key",
+		// Kept one rotation back so a device that has not checked in since can
+		// still be removed with the code it accepts. Retired: nothing but a
+		// reveal for such a device opens it, and a failure must not block a
+		// rekey.
+		list: `
+			select tenant_id, 'generation ' || (code_generation - 1), previous_key_sealed, true, tenant_id
+			from agent_security_settings
+			where previous_key_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update agent_security_settings set previous_key_sealed = $2 where tenant_id = $1`,
+	},
+	{
+		kind: "exception code key",
+		// One per tenant (0102). Every device's offline-code key is derived
+		// from it, so a KEK rotation that left it behind would leave nobody
+		// able to issue an offline exception code.
+		list: `
+			select tenant_id, 'offline exception codes', key_sealed, false, tenant_id
+			from exception_code_keys
+			where $1::uuid is null or tenant_id = $1`,
+		reseal: `update exception_code_keys set key_sealed = $2 where tenant_id = $1`,
+	},
+	{
+		kind: "ticketing destination credential",
+		// A webhook signing key, or since 0111 a ServiceNow password or
+		// OAuth secret, a Jira API token or personal access token.
+		list: `
+			select tenant_id, name, secret_sealed, false, id from ticketing_destinations
+			where secret_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update ticketing_destinations set secret_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "clean-up link key",
+		// One per tenant (0111). Signs the links file owners confirm a
+		// clean-up task with; left behind, every link already sent stops
+		// working.
+		list: `
+			select tenant_id, 'clean-up links', key_sealed, false, tenant_id
+			from cleanup_link_keys
+			where $1::uuid is null or tenant_id = $1`,
+		reseal: `update cleanup_link_keys set key_sealed = $2 where tenant_id = $1`,
+	},
+	{
 		kind: "webhook signing secret",
+
 		list: `
 			select tenant_id, url, secret_sealed, false, id from webhook_endpoints
 			where $1::uuid is null or tenant_id = $1`,
@@ -146,6 +200,16 @@ var sealedColumns = []struct {
 			from webhook_endpoints
 			where previous_secret_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
 		reseal: `update webhook_endpoints set previous_secret_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "retrieved file",
+		// A file a device uploaded for an incident (0113), held until its
+		// retrieval expires (at most 30 days) and then cleared. Left behind
+		// by a rekey, an analyst could no longer open one still in date.
+		list: `
+			select tenant_id, path, content_sealed, false, id from file_retrievals
+			where content_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update file_retrievals set content_sealed = $2 where id = $1`,
 	},
 }
 

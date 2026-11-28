@@ -22,10 +22,15 @@ import (
 //     update must not be able to serve a stale verdict, and including the
 //     version makes that structural instead of depending on an invalidation
 //     call happening.
+//   - overrides is policy.Bundle.OverrideEpoch: which time-boxed overrides
+//     were in force for this user and device. An override lapses on the
+//     endpoint's clock without the bundle changing, and a verdict decided
+//     under it must not be served once it has.
 type cacheKey struct {
 	hash          string
 	context       string
 	bundleVersion int64
+	overrides     string
 }
 
 // verdictCache is a bounded LRU over recent decisions.

@@ -14,7 +14,7 @@ vi.mock("../lib/api", async () => {
   return {
     ...actual,
     api: {
-      customDetectors: vi.fn(),
+      customDetectorsWithStatus: vi.fn(),
       putCustomDetector: vi.fn(),
       tryCustomDetector: vi.fn(),
       deleteCustomDetector: vi.fn(),
@@ -25,8 +25,16 @@ vi.mock("../lib/api", async () => {
 import { api } from "../lib/api";
 import { CustomDetectors } from "./CustomDetectors";
 
+// The D-1 row menu renders a Radix primitive that measures its panel; jsdom
+// has no ResizeObserver, so stub it like the sibling page tests do.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
 const m = api as unknown as {
-  customDetectors: ReturnType<typeof vi.fn>;
+  customDetectorsWithStatus: ReturnType<typeof vi.fn>;
   putCustomDetector: ReturnType<typeof vi.fn>;
 };
 const session = {
@@ -49,12 +57,31 @@ const existing = {
   updated_at: "2026-01-01T00:00:00Z",
 };
 
+const allShipping = {
+  key_encryption_key: true,
+  custom_detectors: true,
+  datasets: true,
+  fingerprints: true,
+};
+
 beforeEach(() => {
-  m.customDetectors.mockResolvedValue([existing]);
+  m.customDetectorsWithStatus.mockResolvedValue({
+    detectors: [existing],
+    contentFeatures: allShipping,
+  });
   m.putCustomDetector.mockResolvedValue({ id: "custom_falcon" });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -82,5 +109,84 @@ describe("saving a detector whose id is already in use", () => {
     await fillNewDetector("Kestrel", "kestrel");
     fireEvent.click(screen.getByRole("button", { name: /save detector/i }));
     await waitFor(() => expect(m.putCustomDetector).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("what the devices and the server report", () => {
+  it("shows a detector the devices rejected, with the count and reason", async () => {
+    m.customDetectorsWithStatus.mockResolvedValue({
+      detectors: [
+        {
+          ...existing,
+          rejected: {
+            devices: 3,
+            reason: "unsupported regex feature",
+            reported_at: "2026-01-02T00:00:00Z",
+          },
+        },
+      ],
+      contentFeatures: allShipping,
+    });
+    render(<CustomDetectors session={session} onUnauthenticated={() => {}} />);
+    expect(
+      await screen.findByText("Rejected on 3 devices: unsupported regex feature"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Content features inactive/)).toBeNull();
+  });
+
+  it("says no rejections were reported when none were", async () => {
+    render(<CustomDetectors session={session} onUnauthenticated={() => {}} />);
+    expect(await screen.findByText("No rejections reported")).toBeTruthy();
+  });
+
+  it("warns that content is inactive when the server has no KEK", async () => {
+    m.customDetectorsWithStatus.mockResolvedValue({
+      detectors: [existing],
+      contentFeatures: {
+        key_encryption_key: false,
+        custom_detectors: false,
+        datasets: false,
+        fingerprints: false,
+      },
+    });
+    render(<CustomDetectors session={session} onUnauthenticated={() => {}} />);
+    expect(
+      await screen.findByText(
+        /^Content features inactive: no key encryption key configured\./,
+      ),
+    ).toBeTruthy();
+  });
+});
+
+describe("row actions (D-1)", () => {
+  it("puts Edit and Delete behind the row's ⋯, and Delete asks in a dialog first", async () => {
+    const del = (api as unknown as { deleteCustomDetector: ReturnType<typeof vi.fn> })
+      .deleteCustomDetector;
+    del.mockResolvedValue(undefined);
+    render(<CustomDetectors session={session} onUnauthenticated={() => {}} />);
+    const row = (await screen.findByText("Falcon", { selector: "td" })).closest("tr")!;
+    // No free-standing Edit or red Delete in the row any more.
+    expect(row.querySelectorAll("button")).toHaveLength(1);
+    expect(row.querySelector(".bg-destructive")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Falcon" }));
+    const items = screen.getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["Edit", "Delete…"]);
+    expect(items[1]!.getAttribute("data-danger")).toBe("true");
+
+    fireEvent.click(items[1]!);
+    expect(del).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Delete “Falcon”?");
+    fireEvent.click(screen.getByRole("button", { name: "Delete detector" }));
+    await waitFor(() => expect(del).toHaveBeenCalledWith("falcon"));
+  });
+
+  it("opens Edit from the menu into the form", async () => {
+    render(<CustomDetectors session={session} onUnauthenticated={() => {}} />);
+    await screen.findByText("Falcon", { selector: "td" });
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Falcon" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Falcon");
   });
 });

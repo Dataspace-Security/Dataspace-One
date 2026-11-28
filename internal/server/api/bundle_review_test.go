@@ -126,7 +126,7 @@ func TestPendingCountsPoliciesAndClassifiersUntilPublished(t *testing.T) {
 	}
 
 	// Editing the rule: changed, with both forms for the reviewer's diff.
-	f.updatePolicy(t, id, "Block USB", "warn")
+	f.updatePolicy(t, id, "Block USB", "log")
 	body = f.pending(t, "token-a", "")
 	c := changeFor(t, body, id)
 	if c["change"] != "changed" || c["before"] == nil || c["after"] == nil {
@@ -253,6 +253,65 @@ func TestPendingIsPerScope(t *testing.T) {
 	}
 }
 
+// A group published to on its own runs that bundle and never the tenant-wide
+// one, so a tenant-wide publish does not reach it. The review and the group
+// list both name such a group, with its version, so the console can say so.
+func TestPendingAndGroupsListGroupsWithTheirOwnBundle(t *testing.T) {
+	f := newFixture(t)
+	f.policy(t, "Block USB", true)
+	pinned := createGroup(t, f, "token-a", "branch-laptops")
+	pinnedID := pinned["ID"].(string)
+	plain := createGroup(t, f, "token-a", "head-office")
+	plainID := plain["ID"].(string)
+
+	body := f.pending(t, "token-a", "")
+	if own, _ := body["own_bundle_groups"].([]any); own == nil || len(own) != 0 {
+		t.Fatalf("before any group publish, own_bundle_groups = %v, want an empty list", body["own_bundle_groups"])
+	}
+
+	published := f.publish(t, map[string]any{"device_group_id": pinnedID, "note": "branch first"})
+	f.publish(t, map[string]any{"note": "everyone"})
+
+	body = f.pending(t, "token-a", "")
+	own, _ := body["own_bundle_groups"].([]any)
+	if len(own) != 1 {
+		t.Fatalf("own_bundle_groups = %v, want only branch-laptops", body["own_bundle_groups"])
+	}
+	g := own[0].(map[string]any)
+	if g["device_group_id"] != pinnedID || g["name"] != "branch-laptops" || g["version"] != published["version"] {
+		t.Errorf("own bundle group = %v, want branch-laptops at v%v", g, published["version"])
+	}
+
+	rec := f.do(t, http.MethodGet, "/api/v1/device-groups", "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("device groups = %d %s", rec.Code, rec.Body)
+	}
+	listed := map[string]map[string]any{}
+	for _, raw := range decode(t, rec.Body)["groups"].([]any) {
+		grp := raw.(map[string]any)
+		listed[grp["ID"].(string)] = grp
+	}
+	if v := listed[pinnedID]["own_bundle_version"]; v != published["version"] {
+		t.Errorf("branch-laptops own_bundle_version = %v, want %v", v, published["version"])
+	}
+	if v, ok := listed[plainID]["own_bundle_version"]; ok {
+		t.Errorf("head-office has no bundle of its own, own_bundle_version = %v", v)
+	}
+	if listed[plainID]["Name"] != "head-office" {
+		t.Errorf("the group's own fields should still be listed: %v", listed[plainID])
+	}
+
+	// Another tenant's group bundles are not listed here.
+	other := createGroup(t, f, "token-b", "beta-group")
+	if rec := f.postJSON(t, "/api/v1/bundles/publish", "token-b",
+		map[string]any{"device_group_id": other["ID"], "allow_empty": true}); rec.Code != http.StatusCreated {
+		t.Fatalf("tenant B group publish = %d %s", rec.Code, rec.Body)
+	}
+	if own, _ := f.pending(t, "token-a", "")["own_bundle_groups"].([]any); len(own) != 1 {
+		t.Errorf("tenant A sees %v, want only its own group", own)
+	}
+}
+
 func TestPublishRecordsTheNoteInTheAuditEntry(t *testing.T) {
 	f := newFixture(t)
 	f.policy(t, "Block USB", true)
@@ -291,7 +350,7 @@ func TestRestoreRepublishesAnOldVersionAsANewOne(t *testing.T) {
 	f := newFixture(t)
 	id, _ := f.policy(t, "Block USB", true)
 	v1 := f.publish(t, map[string]any{"note": "block"})["version"].(float64)
-	f.updatePolicy(t, id, "Block USB", "warn")
+	f.updatePolicy(t, id, "Block USB", "log")
 	v2 := f.publish(t, map[string]any{"note": "warn"})["version"].(float64)
 
 	path := fmt.Sprintf("/api/v1/bundles/%d/restore", int64(v1))
@@ -395,7 +454,7 @@ func TestRollbackRestoresThePreviousVersionAndClosesTheRollout(t *testing.T) {
 		t.Errorf("rolling back the first bundle = %d %s, want 409", rec.Code, rec.Body)
 	}
 
-	f.updatePolicy(t, id, "Block USB", "warn")
+	f.updatePolicy(t, id, "Block USB", "log")
 	v2 := f.publish(t, map[string]any{"note": "warn"})["version"].(float64)
 	active := f.rolloutStatus(t)["active"].(map[string]any)
 	if active["bundle_version"] != v2 || active["rollback_to"] != v1 {
@@ -460,7 +519,7 @@ func TestRollbackOfAHaltedRolloutSkipsBadVersions(t *testing.T) {
 	id, _ := f.policy(t, "Block USB", true)
 	v1 := f.publish(t, map[string]any{"note": "good"})["version"].(float64)
 
-	f.updatePolicy(t, id, "Block USB", "warn")
+	f.updatePolicy(t, id, "Block USB", "log")
 	f.publish(t, map[string]any{"note": "bad"})
 	bad := f.rolloutStatus(t)["active"].(map[string]any)["id"].(string)
 	if rec := f.postJSON(t, "/api/v1/rollouts/"+bad+"/halt", "token-a", map[string]any{"reason": "crashes"}); rec.Code != http.StatusOK {
@@ -492,7 +551,7 @@ func TestAHaltedRolloutCanBeRolledBack(t *testing.T) {
 	f := newFixture(t)
 	id, _ := f.policy(t, "Block USB", true)
 	v1 := f.publish(t, map[string]any{"note": "good"})["version"].(float64)
-	f.updatePolicy(t, id, "Block USB", "warn")
+	f.updatePolicy(t, id, "Block USB", "log")
 	f.publish(t, map[string]any{"note": "bad"})
 	bad := f.rolloutStatus(t)["active"].(map[string]any)["id"].(string)
 	if rec := f.postJSON(t, "/api/v1/rollouts/"+bad+"/halt", "token-a", map[string]any{"reason": "crashes"}); rec.Code != http.StatusOK {

@@ -91,6 +91,9 @@ func (s *Server) handleAssignIncident(w http.ResponseWriter, r *http.Request) {
 
 	s.auditOn(r, p, "incident.assign", "incident", incidentID.String(),
 		map[string]any{"assigned_to": req.AssignedTo})
+	if req.AssignedTo != nil {
+		s.revealOnOpen(r, p, incidentID, "assign")
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"assigned_to": req.AssignedTo})
 }
 
@@ -115,9 +118,9 @@ func (s *Server) handleSetIncidentStatus(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusBadRequest, "malformed request")
 		return
 	}
-	if req.Status != "new" && req.Status != "investigating" {
+	if req.Status != "new" && req.Status != "investigating" && req.Status != "waiting" {
 		writeError(w, r, http.StatusBadRequest,
-			"status must be new or investigating; use /resolve to close an incident")
+			"status must be new, investigating or waiting; use /resolve to close an incident")
 		return
 	}
 
@@ -132,6 +135,9 @@ func (s *Server) handleSetIncidentStatus(w http.ResponseWriter, r *http.Request)
 
 	s.auditOn(r, p, "incident.status", "incident", incidentID.String(),
 		map[string]any{"status": req.Status})
+	if req.Status == "investigating" {
+		s.revealOnOpen(r, p, incidentID, "investigate")
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"status": req.Status})
 }
 
@@ -261,12 +267,18 @@ func (s *Server) handleEventEvidence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The agent produced a JSON array of masked values, and this is where
+	// that promise is checked rather than assumed: every "redacted" value
+	// is held to the shape the detectors' own masking produces before it is
+	// shown (maskedEvidence). Something that is not that array is not shown.
+	evidence, err = maskedEvidence(evidence)
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "no readable evidence was captured for that event")
+		return
+	}
+
 	s.auditOn(r, p, "evidence.view", "event", eventID.String(), nil)
 
-	// Passed through as stored. The agent produced a JSON array of masked
-	// values; re-encoding it here would mean this process parsing evidence for
-	// no reason, and the one rule about this data is that it is touched as
-	// little as possible.
 	w.Header().Set("Content-Type", "application/json")
 	// Belt and braces against an intermediary caching the one response in the
 	// product that is access-controlled per user rather than per tenant.

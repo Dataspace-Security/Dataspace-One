@@ -28,6 +28,35 @@ func (f *fixture) oidcGetFrom(t *testing.T, path, sourceIP string) *httptest.Res
 	return rec
 }
 
+// TestOIDCCallbackClearsTheStateCookieInTheResponse: the clear used to be a
+// defer that ran after the redirect had been written, so the browser never
+// saw it. Every outcome, failures included, must carry the expiring cookie.
+func TestOIDCCallbackClearsTheStateCookieInTheResponse(t *testing.T) {
+	f := newFixture(t)
+	for _, path := range []string{
+		"/api/v1/auth/oidc/callback?error=access_denied",
+		"/api/v1/auth/oidc/callback?code=x&state=y",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("X-Forwarded-For", "test-"+uuid.NewString())
+		req.AddCookie(&http.Cookie{Name: "dlp_oidc", Value: "sealed-state"})
+		rec := httptest.NewRecorder()
+		f.server.ServeHTTP(rec, req)
+		if rec.Code != http.StatusFound {
+			t.Fatalf("%s: status = %d, want 302", path, rec.Code)
+		}
+		cleared := false
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == "dlp_oidc" && c.MaxAge < 0 && c.Path == "/api/v1/auth/oidc" {
+				cleared = true
+			}
+		}
+		if !cleared {
+			t.Errorf("%s: the state cookie was not cleared; Set-Cookie = %q", path, rec.Header().Values("Set-Cookie"))
+		}
+	}
+}
+
 // TestOIDCConfigNeverReturnsANullDomainsList: a never-configured tenant reads
 // its own OIDC config before anyone has ever set one, and the console's own
 // SSOCard treats `allowed_domains` as an array unconditionally

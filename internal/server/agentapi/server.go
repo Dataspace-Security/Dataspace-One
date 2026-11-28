@@ -12,15 +12,23 @@ import (
 	"crypto/x509"
 	"log/slog"
 	"net/http"
+	"strings"
+	"sync/atomic"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/agentupdate"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/commands"
 	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	"github.com/dataspace-security/dssone/internal/server/exceptions"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/itops"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
+	"github.com/dataspace-security/dssone/internal/server/remote"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tamper"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
 	"github.com/google/uuid"
 )
@@ -39,6 +47,11 @@ const maxBodyBytes = 64 << 10
 // 1 MB (docs/AGENT_PROTOCOL.md §2); the headroom covers long Windows paths in a
 // full batch without inviting a body that has to be buffered indefinitely.
 const maxEventBatchBytes = 4 << 20
+
+// maxCommandResultBytes is the cap for a command answer: a script's result
+// is at most protocol.ScriptStdoutCap+ScriptStderrCap per step, for two
+// steps, and JSON escaping can multiply that by six.
+const maxCommandResultBytes = 512 << 10
 
 const eventsPath = "/api/agent/v1/events"
 
@@ -93,6 +106,28 @@ type Server struct {
 	// webhooks announces approval requests the fleet files; nil means no
 	// subscribers. See SetWebhooks.
 	webhooks *webhooks.Service
+
+	// releases serves agent update binaries; nil until SetAgentReleases.
+	// Atomic so it may be set while the listener is already serving.
+	releases atomic.Pointer[agentupdate.Catalog]
+	// tamper signs agent settings and records tamper reports; nil leaves the
+	// heartbeat as it was and the report route unconfigured. See SetTamper.
+	tamper *tamper.Service
+
+	// fpWindow and fpMax override the per-device limit on false-positive
+	// reports when set; see SetFalsePositiveRateLimit.
+	fpWindow time.Duration
+	fpMax    int
+	// exceptions signs each device's exceptions document; nil leaves the
+	// route answering 503. See SetExceptions.
+	exceptions *exceptions.Service
+	// itops serves the ops document and takes isolation reports, retrieved
+	// files and FIM roll-ups; nil leaves those routes answering 503. See
+	// SetITOps.
+	itops *itops.Service
+	// remote is remote connect; nil leaves its routes answering 503. See
+	// SetRemote.
+	remote *remote.Service
 }
 
 // SetWebhooks wires outbound notices for requests this listener files. Set
@@ -185,6 +220,18 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + patchSyncPath, Handler: s.handlePatchSync},
 		{Pattern: "POST " + approvalsPath, Handler: s.handleCreateApproval},
 		{Pattern: "GET " + approvalStatusPath, Handler: s.handleApprovalStatus},
+		{Pattern: "GET " + agentUpdateFilePath, Handler: s.handleAgentUpdateFile},
+		{Pattern: "POST " + tamperPath, Handler: s.handleTamperReport},
+		{Pattern: "POST " + falsePositivesPath, Handler: s.handleFalsePositive},
+		{Pattern: "GET " + protocol.ExceptionsPath, Handler: s.handleExceptions},
+		{Pattern: "GET " + protocol.OpsPath, Handler: s.handleOps},
+		{Pattern: "POST " + protocol.OpsIsolationPath, Handler: s.handleIsolationReport},
+		{Pattern: "PUT " + protocol.RetrievalUploadPath, Handler: s.handleRetrievalUpload},
+		{Pattern: "POST " + protocol.FIMReportPath, Handler: s.handleFIMReport},
+		{Pattern: "POST " + protocol.RemoteStatePath, Handler: s.handleRemoteState},
+		{Pattern: "GET " + protocol.RemoteSignalPath, Handler: s.handleRemoteSignalPoll},
+		{Pattern: "POST " + protocol.RemoteSignalPath, Handler: s.handleRemoteSignalPost},
+		{Pattern: "GET " + protocol.RemoteICEPath, Handler: s.handleRemoteICE},
 	}
 }
 
@@ -258,8 +305,20 @@ func limitBody(next http.Handler) http.Handler {
 		// larger cap. The 64 KB default is sized for a heartbeat.
 		// A patch sync carries the software inventory, which is the same size
 		// class.
-		if r.URL.Path == eventsPath || r.URL.Path == findingsPath || r.URL.Path == patchSyncPath {
+		if r.URL.Path == eventsPath || r.URL.Path == findingsPath || r.URL.Path == patchSyncPath ||
+			r.URL.Path == protocol.FIMReportPath {
 			limit = maxEventBatchBytes
+		}
+		// A script's answer carries its capped output, which JSON escaping
+		// can grow several times over (protocol.ScriptStdoutCap).
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, commandsPath+"/") &&
+			strings.HasSuffix(r.URL.Path, "/result") {
+			limit = maxCommandResultBytes
+		}
+		// A retrieved file: the handler holds it to the retrieval's own cap,
+		// this to the most any workspace may set.
+		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, retrievalUploadPrefix) {
+			limit = maxRetrievalUpload
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)

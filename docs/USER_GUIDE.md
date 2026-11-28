@@ -29,6 +29,7 @@ verified, and this guide follows the same rule.
 - [Compliance & audit](#compliance--audit)
 - [Integrations](#integrations)
 - [Platform, licensing & deployment](#platform-licensing--deployment)
+- [Mass deployment](#mass-deployment)
 - [What isn't built yet](#what-isnt-built-yet)
 
 ## What it is
@@ -350,7 +351,10 @@ the network that have never enrolled at all.
   holds about a named person by email — across events, incidents, notes, approval requests,
   and the audit log — export it, or permanently erase the identifying link (not the
   underlying investigation record itself) with a "type the name to confirm" safeguard before
-  the button is even clickable, the only action in the console that asks for that.
+  the button is even clickable, the only action in the console that asks for that. While a
+  legal hold is on, an erasure request erases nothing: the person's data is kept, the
+  request is recorded with what was kept, and a new request after the hold is released
+  erases it.
 - **Draft breach notifications.** One click on a severe incident assembles a starting-point
   report from data the product already holds — the incident record, the events behind it,
   its audit timeline — while leaving every fact it genuinely cannot know (which regulation
@@ -421,6 +425,36 @@ test that has actually been exercised once — but it has no stated recovery-tim
 recovery-point target yet, because the drill ran on a small test database, not
 production-scale data. **Not yet built:** AWS KMS / Azure Key Vault / PKCS#11 as alternative
 key-manager backends, and Helm charts (Docker Compose is the supported path today).
+
+## Mass deployment
+
+Putting the agent on hundreds or thousands of machines uses the tools IT already runs, and
+every route ends in the same command, so the settings have the same names everywhere: an
+enrolment code (`TOKEN`), optionally a control plane address, a proxy and the browser
+extension's update URL. Step-by-step guides, each with prerequisites, the silent install
+command, detection rules, upgrades, uninstall under tamper protection, proxies, the browser
+extension, checking the result in the console and where the logs are:
+
+- **Windows with Microsoft Intune** — the MSI as a Win32 app: [docs/deploy/intune.md](deploy/intune.md)
+- **Windows with Group Policy or Configuration Manager** — a startup script, Software
+  Installation with a transform, an SCCM application, or a push from an admin workstation:
+  [docs/deploy/gpo-sccm.md](deploy/gpo-sccm.md)
+- **Linux** — deb and rpm packages enrolled from `/etc/dssone/agent.env`, with an Ansible
+  example: [docs/deploy/linux.md](deploy/linux.md)
+- **macOS with Jamf Pro**: [docs/deploy/jamf.md](deploy/jamf.md)
+- **The browser extension** on every platform: [docs/deploy/browser-extension.md](deploy/browser-extension.md)
+
+The index, with the paths, services and log locations on each platform and how agents
+update themselves ring by ring once enrolled, is [docs/deploy/README.md](deploy/README.md).
+
+**Partial:** none of these routes has been run against a real fleet yet. The Linux packages
+are installed, started under systemd, upgraded and removed nightly in Ubuntu, Debian and
+Rocky containers, and the MSI is built and its tables checked (its install test on a
+Windows VM is written and has not had its first run), but enrolment from a package against a
+real control plane has not been run. The binaries are
+unsigned until the EV code-signing certificate and the Apple Developer ID arrive, so expect
+SmartScreen and Gatekeeper warnings and allow-list by hash meanwhile. Agent self-update does
+not yet work on the Linux packages; upgrade those with the package.
 
 ## What isn't built yet
 

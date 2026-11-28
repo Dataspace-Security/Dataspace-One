@@ -1,13 +1,17 @@
 import {
   Fragment,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { MoreHorizontal } from "lucide-react";
 import { nextMenuIndex } from "../lib/deviceActions";
+import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 
 /** One entry of a row's ⋯ menu. */
 export interface RowMenuItem<Id extends string = string> {
@@ -17,7 +21,8 @@ export interface RowMenuItem<Id extends string = string> {
   danger?: boolean;
   /** A separator rule above this item. */
   dividerBefore?: boolean;
-  /** Why it is offered or refused; shown on hover. */
+  /** What it does, or why it is refused; shown on hover, and on keyboard
+   *  focus for an item that can take focus. */
   title?: string;
   /** Offered but refused for this row; the title says why. */
   disabled?: boolean;
@@ -36,7 +41,9 @@ export interface RowMenuItem<Id extends string = string> {
  * when it opens: the table scrolls sideways inside its card, and a menu
  * positioned inside that scroll box would be clipped on the last rows. It
  * opens upward from a trigger near the bottom of the window, so it never
- * hangs below the viewport.
+ * hangs below the viewport. It is drawn at the end of the page (a portal),
+ * not inside the sticky actions cell, so the rows below (their own sticky
+ * cells, or the next phone card) never paint over it.
  */
 export function RowMenu<Id extends string>({
   subject,
@@ -73,13 +80,30 @@ export function RowMenu<Id extends string>({
       ? Math.min(window.innerHeight, tabs.top)
       : window.innerHeight;
     const below = rect.bottom + 4 + estimated <= floor;
+    // Right-aligned to the trigger, as in a table's last column. On a card
+    // the ⋯ can sit at the left, where that would run off the screen: then
+    // the menu opens from the trigger's left edge instead, kept 8 px inside
+    // the viewport either way. The width is the menu's own once drawn.
+    const vw = window.innerWidth;
+    const width = menu.current?.offsetWidth ?? 0;
+    const right = Math.max(8, vw - rect.right);
+    const horizontal =
+      vw - right - width >= 8
+        ? { right }
+        : { left: Math.max(8, Math.min(rect.left, vw - width - 8)) };
     setPlace({
       ...(below
         ? { top: rect.bottom + 4 }
         : { bottom: window.innerHeight - rect.top + 4 }),
-      right: Math.max(8, window.innerWidth - rect.right),
+      ...horizontal,
     });
   };
+
+  // Placed again once the menu is drawn and has a width, before it paints.
+  useLayoutEffect(() => {
+    if (open) place_();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const toggle = () => {
     if (open) {
@@ -101,7 +125,12 @@ export function RowMenu<Id extends string>({
     if (!open) return;
     enabledItems()[0]?.focus({ preventScroll: true });
     const onPointer = (e: MouseEvent) => {
-      if (cell.current && !cell.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        cell.current &&
+        !cell.current.contains(target) &&
+        !menu.current?.contains(target)
+      ) {
         setOpen(false);
       }
     };
@@ -125,7 +154,10 @@ export function RowMenu<Id extends string>({
       return;
     }
     if (e.key === "Tab") {
-      close(false);
+      // Back on the trigger before the browser moves focus, so Tab goes on
+      // from the row (not from the end of the page, where the menu is drawn).
+      trigger.current?.focus({ preventScroll: true });
+      setOpen(false);
       return;
     }
     const buttons = enabledItems();
@@ -139,10 +171,16 @@ export function RowMenu<Id extends string>({
 
   return (
     <td className="row-actions" data-wide ref={cell}>
-      <button
+      {/* The mockup's row "⋯" (DESIGN-SYSTEM §4): a quiet ghost button, a
+          muted icon with no border, taking a light teal fill on its own
+          hover, while its row is hovered, and while its menu is open
+          (index.css .row-menu-trigger). */}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="row-menu-trigger"
         ref={trigger}
         type="button"
-        className="button button-small button-icon"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
@@ -156,37 +194,53 @@ export function RowMenu<Id extends string>({
           }
         }}
       >
-        <MoreHorizontal size={14} strokeWidth={2.25} aria-hidden="true" />
-      </button>
-      {open ? (
-        <div
-          ref={menu}
-          className="menu"
-          role="menu"
-          aria-label={label}
-          style={place}
-          onKeyDown={onKeyDown}
-        >
-          {items.map((item) => (
-            <Fragment key={item.id}>
-              {item.dividerBefore ? <hr /> : null}
-              <button
-                type="button"
-                role="menuitem"
-                data-danger={item.danger ? "true" : undefined}
-                title={item.title}
-                disabled={item.disabled}
-                onClick={() => {
-                  close(true);
-                  onAction(item.id);
-                }}
-              >
-                {item.label}
-              </button>
-            </Fragment>
-          ))}
-        </div>
-      ) : null}
+        <MoreHorizontal size={16} strokeWidth={2} aria-hidden="true" />
+      </Button>
+      {open
+        ? createPortal(
+            <div
+              ref={menu}
+              className="menu"
+              role="menu"
+              aria-label={label}
+              style={place}
+              onKeyDown={onKeyDown}
+            >
+              {items.map((item) => {
+                const button = (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-danger={item.danger ? "true" : undefined}
+                    // A disabled item takes no focus or pointer events, so its
+                    // reason stays the native title; the rest get the tooltip.
+                    title={item.disabled ? item.title : undefined}
+                    disabled={item.disabled}
+                    onClick={() => {
+                      close(true);
+                      onAction(item.id);
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                );
+                return (
+                  <Fragment key={item.id}>
+                    {item.dividerBefore ? <hr /> : null}
+                    {item.title && !item.disabled ? (
+                      <Hint text={item.title} side="left">
+                        {button}
+                      </Hint>
+                    ) : (
+                      button
+                    )}
+                  </Fragment>
+                );
+              })}
+            </div>,
+            document.body,
+          )
+        : null}
     </td>
   );
 }

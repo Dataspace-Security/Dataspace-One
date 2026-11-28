@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/billing"
+	"github.com/dataspace-security/dssone/internal/server/breakglass"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/changeapproval"
 	"github.com/dataspace-security/dssone/internal/server/notify"
@@ -68,6 +69,9 @@ type planParams struct {
 func (s *Server) txAudit(ctx context.Context, tx pgx.Tx, p tenancy.Principal, action, targetType, target string, detail map[string]any) error {
 	if p.ElevationGrantID != uuid.Nil {
 		detail["elevation_grant"] = p.ElevationGrantID.String()
+	}
+	if stepUp := stepUpAuditDetail(ctx); stepUp != nil && detail != nil {
+		detail["step_up"] = stepUp
 	}
 	body, _ := json.Marshal(detail)
 	uid := p.UserID
@@ -493,13 +497,67 @@ func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bo
 				return
 			}
 		}
+		// Approving applies the change, so it owes the same second factor the
+		// request did (approvalStepUp). An approval that skipped it would be
+		// the way round the step-up the requester had to give.
+		if !s.approvalStepUp(w, r, p, pending.Action) {
+			return
+		}
 	}
 	a, err := s.changes.Decide(r.Context(), p, id, approve, body.Note)
 	if err != nil {
+		if approve && errors.Is(err, breakglass.ErrAlreadyActive) {
+			// The grant was created in Apply; a refusal there rolls the
+			// decision back, so the request stays pending and says why.
+			writeError(w, r, http.StatusConflict, "the requester already holds a live break-glass grant; end it first")
+			return
+		}
 		s.changeError(w, r, err)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, a)
+}
+
+// stepUpKind is the second factor an act asks for before it is done -- or,
+// for an act that waits for a second person, before it is queued.
+type stepUpKind int
+
+const (
+	stepUpNone stepUpKind = iota
+	stepUpOrdinary
+	stepUpProtection
+)
+
+// approvalStepUps mirrors the request side: each change action maps to the
+// step-up its request makes, so approving it (which is what applies it) is
+// held to the same bar. An action not listed asks for none at request time
+// either -- billing, retention, a patch expedite, a bundle publish.
+//
+//   - enforcement.disable: requireProtectionStepUp (rollout.go)
+//   - agent.secrets.rotate: requireStepUp (tamper.go)
+//   - script.run.high: requireStepUp (scripts.go) -- the approval runs it
+//   - remote.unattended: requireStepUp (remote.go) -- the approval opens it
+//   - breakglass.activate: requireStepUp (breakglass.go) -- the request does
+//     the ordinary breakglass.activate step-up; the approval is the one that
+//     elevates, so it is held to the same bar
+var approvalStepUps = map[string]stepUpKind{
+	store.ChangeActionEnforcementDisable: stepUpProtection,
+	store.ChangeActionAgentSecretsRotate: stepUpOrdinary,
+	store.ChangeActionScriptRunHigh:      stepUpOrdinary,
+	store.ChangeActionRemoteUnattended:   stepUpOrdinary,
+	store.ChangeActionBreakGlassActivate: stepUpOrdinary,
+}
+
+// approvalStepUp asks for the step-up approving action owes, writing the
+// refusal itself. It reports whether the approval may go ahead.
+func (s *Server) approvalStepUp(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action string) bool {
+	switch approvalStepUps[action] {
+	case stepUpProtection:
+		return s.requireProtectionStepUp(w, r, p, action)
+	case stepUpOrdinary:
+		return s.requireStepUp(w, r, p, action)
+	}
+	return true
 }
 
 func (s *Server) handleApproveChange(w http.ResponseWriter, r *http.Request) {
@@ -567,6 +625,18 @@ func (s *Server) handlePutChangeSettings(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusBadRequest, "unknown action")
 		return
 	}
+	if body.Action == store.ChangeActionScriptRunHigh {
+		// A high-tier script is always two-person; the 400 above is the whole
+		// answer, and the return is what keeps the second response from
+		// being written on top of it.
+		writeError(w, r, http.StatusBadRequest, "a high-tier script always needs a second person; there is no mode to set")
+		return
+	}
+	if body.Action == store.ChangeActionRemoteUnattended {
+		// Not a tenant's choice: nobody is at the device to say no (remote.go).
+		writeError(w, r, http.StatusBadRequest, "an unattended remote session always needs a second person")
+		return
+	}
 	if body.Mode != store.ChangeModeDirect && body.Mode != store.ChangeModeTwoPerson {
 		writeError(w, r, http.StatusBadRequest, "mode must be direct or two_person")
 		return
@@ -618,12 +688,29 @@ func gatedPermission(action string) (rbac.Permission, bool) {
 		return rbac.EnforcementKillSw, true
 	case store.ChangeActionBundlePublish:
 		return rbac.PolicyPublish, true
+	case store.ChangeActionScriptRunHigh:
+		// Whoever approves a high-tier script could have run it (scripts.go).
+		return scriptApprovePermission(), true
+	case store.ChangeActionPatchExpedite:
+		return rbac.PatchApprove, true
+	case store.ChangeActionAgentSecretsRotate:
+		// Owner-only to ask, like billing, so the approver is held to the
+		// level billing's is: approval.configure, an administrator.
+		return rbac.ApprovalConfigure, true
+	case store.ChangeActionRemoteUnattended:
+		// The second person must be able to start a session themselves.
+		return rbac.RemoteView, true
 	case store.ChangeActionBilling:
 		// Not rbac.BillingChange: that is owner-only, and the one who asks for a
 		// billing change is an owner, so requiring it of the approver too would
 		// leave a workspace with a single owner unable to approve anything. An
 		// administrator holds approval.configure, and that is the level the
 		// second person has to be at.
+		return rbac.ApprovalConfigure, true
+	case store.ChangeActionBreakGlassActivate:
+		// The one who asks for the elevation is the analyst (breakglass.request);
+		// the second person has to be at least an owner or admin, which is
+		// approval.configure, the billing precedent.
 		return rbac.ApprovalConfigure, true
 	}
 	return "", false

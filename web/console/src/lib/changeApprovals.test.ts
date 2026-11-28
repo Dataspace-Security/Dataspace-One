@@ -41,6 +41,10 @@ describe("actionLabel", () => {
     expect(actionLabel("billing.change")).toBe("Change the billing plan");
     expect(actionLabel("something.unknown")).toBe("something.unknown");
   });
+
+  it("labels a queued break-glass request, not the raw string", () => {
+    expect(actionLabel("breakglass.activate")).toBe("Break-glass elevation");
+  });
 });
 
 describe("paramsLine", () => {
@@ -98,6 +102,32 @@ describe("paramsLine", () => {
         }),
       ),
     ).toBe("maintenance window");
+  });
+
+  it("reads a queued break-glass request as reason and window", () => {
+    expect(
+      paramsLine(
+        approval({
+          action: "breakglass.activate",
+          params: {
+            reason: "production incident INC-4821 needs the patch pushed",
+            minutes: 45,
+          },
+        }),
+      ),
+    ).toBe(
+      "production incident INC-4821 needs the patch pushed · up to 45 minutes",
+    );
+    expect(
+      paramsLine(
+        approval({
+          action: "breakglass.activate",
+          params: { reason: "production incident INC-4821 needs the patch pushed", minutes: 0 },
+        }),
+      ),
+    ).toBe(
+      "production incident INC-4821 needs the patch pushed · the default window",
+    );
   });
 });
 
@@ -170,6 +200,7 @@ describe("mayApproveAction", () => {
       "retention.change",
       "enforcement.disable",
       "billing.change",
+      "breakglass.activate",
     ]) {
       expect(mayApproveAction("analyst", action)).toBe(false);
       expect(mayApproveAction("auditor", action)).toBe(false);

@@ -26,6 +26,19 @@ const (
 	// emergency-speed publish always needs a second person; a tenant can put
 	// every publish behind one.
 	ChangeActionBundlePublish = "bundle.publish"
+	// ChangeActionPatchExpedite is "expedite this KEV patch now" (0112): an
+	// emergency deployment that skips the ring waits. A tenant can put it
+	// behind a second person.
+	ChangeActionPatchExpedite = "patch.expedite"
+	// ChangeActionBreakGlassActivate is a break-glass elevation that, because
+	// the owner turned on the workspace's two-person mode
+	// (tenant_identity_settings.breakglass_two_person, 0131), waits for a
+	// second, different, step-up-proven approver before it takes effect. It
+	// is not a change-approval *setting*: the mode lives on the identity
+	// settings, so an administrator's per-action list
+	// (change_approval_settings) never carries it and the 0131 migration
+	// widens only change_approvals.
+	ChangeActionBreakGlassActivate = "breakglass.activate"
 )
 
 // Approval modes.
@@ -48,7 +61,9 @@ const (
 func ChangeAction(a string) bool {
 	switch a {
 	case ChangeActionEnforcementDisable, ChangeActionRetention, ChangeActionBilling,
-		ChangeActionBundlePublish:
+		ChangeActionBundlePublish, ChangeActionAgentSecretsRotate,
+		ChangeActionScriptRunHigh, ChangeActionRemoteUnattended, ChangeActionPatchExpedite,
+		ChangeActionBreakGlassActivate:
 		return true
 	}
 	return false
@@ -131,6 +146,8 @@ func (db *DB) ChangeApprovalSettings(ctx context.Context, tenantID uuid.UUID) (m
 		ChangeActionRetention:          ChangeModeDirect,
 		ChangeActionBilling:            ChangeModeDirect,
 		ChangeActionBundlePublish:      ChangeModeDirect,
+		ChangeActionAgentSecretsRotate: ChangeModeDirect,
+		ChangeActionPatchExpedite:      ChangeModeDirect,
 	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select action, mode from change_approval_settings`)

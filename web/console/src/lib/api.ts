@@ -7,6 +7,20 @@
  * unauthenticate every request.
  */
 
+import {
+  announceNavCountsChanged,
+  announceSettingsCountsChanged,
+  changesNavCounts,
+  changesSettingsCounts,
+} from "./navCounts";
+
+/** Tells the shell's live counts that a successful change may have moved
+ *  them: the sidebar's badges and the Settings tab counts. */
+function announceCounts(path: string, method: string | undefined): void {
+  if (changesNavCounts(path, method)) announceNavCountsChanged();
+  if (changesSettingsCounts(path, method)) announceSettingsCountsChanged();
+}
+
 /** What a person is told when the request never reached the server. */
 export const NETWORK_ERROR =
   "Can't reach the server. Check your connection and try again.";
@@ -15,6 +29,13 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The server's machine-readable reason, e.g. "step_up_required". */
+    readonly code?: string,
+    /** The parsed error body, for a caller that needs more than the text. */
+    readonly body?: unknown,
+    /** The server's Retry-After, in seconds, when it sent one (a 429 or a
+     *  503 says how long to wait before asking again). */
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = "ApiError";
@@ -46,6 +67,64 @@ export async function request<T>(
   init: RequestInit = {},
   bearer?: string,
 ): Promise<T> {
+  try {
+    const out = await send<T>(path, init, bearer, hookHeaders(bearer));
+    announceCounts(path, init.method);
+    return out;
+  } catch (err) {
+    if (bearer || !(err instanceof ApiError)) throw err;
+    // The retry goes through send(), not request(), so a request is retried
+    // at most once whatever the hooks decide.
+    for (const hook of requestHooks) {
+      const recovered = hook.recover?.(err, (extra) =>
+        send(path, init, bearer, { ...hookHeaders(bearer), ...extra }),
+      );
+      if (recovered) {
+        const out = (await recovered) as T;
+        announceCounts(path, init.method);
+        return out;
+      }
+    }
+    throw err;
+  }
+}
+
+/**
+ * What the identity modules attach to every session request: lib/idle.ts's
+ * background flag, and lib/stepUp.ts's reason and second factor, asked for
+ * when the server answers step_up_required and then retried once. A hook's
+ * recover returns undefined to let the failure through unchanged.
+ */
+export interface RequestHook {
+  headers?: () => Record<string, string> | undefined;
+  recover?: (
+    err: ApiError,
+    retry: (headers: Record<string, string>) => Promise<unknown>,
+  ) => Promise<unknown> | undefined;
+}
+
+const requestHooks: RequestHook[] = [];
+
+/** Adds a hook; the returned function removes it. */
+export function addRequestHook(hook: RequestHook): () => void {
+  requestHooks.push(hook);
+  return () => {
+    const i = requestHooks.indexOf(hook);
+    if (i >= 0) requestHooks.splice(i, 1);
+  };
+}
+
+function hookHeaders(bearer?: string): Record<string, string> {
+  if (bearer) return {};
+  return Object.assign({}, ...requestHooks.map((h) => h.headers?.() ?? {}));
+}
+
+async function send<T>(
+  path: string,
+  init: RequestInit,
+  bearer: string | undefined,
+  extraHeaders: Record<string, string>,
+): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -55,6 +134,7 @@ export async function request<T>(
         Accept: "application/json",
         ...(init.body ? { "Content-Type": "application/json" } : {}),
         ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+        ...extraHeaders,
         ...init.headers,
       },
     });
@@ -89,10 +169,31 @@ export async function request<T>(
       (body as { error?: string; detail?: string } | undefined)?.error ??
       (body as { detail?: string } | undefined)?.detail ??
       `${response.status} ${response.statusText}`;
-    throw new ApiError(response.status, message);
+    const code = (body as { code?: unknown } | undefined)?.code;
+    throw new ApiError(
+      response.status,
+      message,
+      typeof code === "string" ? code : undefined,
+      body,
+      retryAfterSeconds(response.headers?.get?.("Retry-After") ?? null),
+    );
   }
 
   return body as T;
+}
+
+/** Retry-After as seconds: the delta-seconds form, or an HTTP date turned
+ *  into the seconds left until it. Undefined when absent or unreadable. */
+export function retryAfterSeconds(
+  value: string | null,
+  now: number = Date.now(),
+): number | undefined {
+  if (!value) return undefined;
+  const v = value.trim();
+  if (/^\d+$/.test(v)) return Number(v);
+  const at = Date.parse(v);
+  if (Number.isNaN(at)) return undefined;
+  return Math.max(0, Math.ceil((at - now) / 1000));
 }
 
 /* --- Types: mirror the Go structs ---------------------------------------- */
@@ -108,6 +209,11 @@ export interface AuthMethods {
   /** Whether self-serve workspace creation is offered (the server's
    *  -signup flag; never on the private edition). */
   signup?: boolean;
+  /** Whether this deployment serves the agent installer at all
+   *  (-agent-dist-dir): the add-devices page offers download commands and
+   *  installer files only when it is, and says so when it is not. Absent on
+   *  a server older than the flag. */
+  agent_distribution_enabled?: boolean;
 }
 
 export interface OIDCConfig {
@@ -159,13 +265,60 @@ export interface Summary {
   risk_bands: Record<RiskBand, number>;
   events_day: number;
   events_block_day: number;
+  /** Events the endpoint actually carried out today, not merely verdicted. */
+  events_enforced_day: number;
+  policies_enabled: number;
+  bundle_version: number;
+}
+
+/** One device's specific protection state, from the server's home.Compute. */
+export type DeviceProtectionState =
+  | "protected"
+  | "offline"
+  | "no_policies"
+  | "monitoring_only"
+  | "os_cannot_block"
+  | "emergency_stop"
+  | "uninstalled";
+
+/**
+ * The fleet's protection picture, computed once on the server so Home and
+ * Devices read the same "Protected" (GET /api/v1/home).
+ */
+export interface Home {
+  devices: {
+    id: string;
+    hostname: string;
+    state: DeviceProtectionState;
+    reason?: string;
+  }[];
+  counts: {
+    live: number;
+    protected: number;
+    enforcing: number;
+    monitoring: number;
+    offline: number;
+    /** Offline devices not seen for 60 days (quarantined): a subset of
+     *  `offline`, still in the fleet. */
+    quarantined: number;
+    no_policies: number;
+    os_cannot_block: number;
+    emergency_stop: number;
+    /** Removed with the uninstall code; not part of `live`. */
+    uninstalled: number;
+  };
+  emergency_stop: boolean;
+  events_enforced_day: number;
+  incidents_open: number;
+  incidents_overdue: number;
+  incidents_resolved_week: number;
   policies_enabled: number;
   bundle_version: number;
 }
 
 export interface Incident {
   id: string;
-  status: "new" | "investigating" | "resolved";
+  status: "new" | "investigating" | "waiting" | "resolved";
   resolution?: string;
   severity: string;
   risk_score: number;
@@ -202,6 +355,39 @@ export interface Incident {
   // riskBreached. Absent means the incident has not crossed it (or has no
   // threshold configured).
   risk_threshold_breached_at?: string;
+
+  /** The policy's current name, for the preview (lib/inbox.ts). */
+  policy_name?: string;
+  /** Free-form labels, sorted. Absent from an older server. */
+  tags?: string[];
+  /** On a false positive: the detector blamed and why (lib/inbox.ts). */
+  fp_detector?: string;
+  fp_cause?: string;
+  /** When the subject's manager was last emailed about it. */
+  manager_escalated_at?: string;
+  /** Opened, before the Outlook add-in's mailbox was treated as unverified,
+   *  from an add-in event that recorded the claimed mailbox as its user:
+   *  user_ref is that claim. Not re-pointed; shown as a flag
+   *  (components/UnverifiedMailbox). */
+  attributed_unverified_mailbox?: boolean;
+  /** user_ref is a pseudonym ("User 7F3A2C"), not the recorded user: the
+   *  workspace shows pseudonyms until a case is opened. Show it with
+   *  displayUser (lib/people.ts). */
+  user_pseudonymous?: boolean;
+  /** Someone opened or assigned the case, so its user is shown as recorded. */
+  identity_revealed?: boolean;
+  /** Events in this incident the employee reported as a false positive from
+   *  the block or warn message. Counts towards tuning. */
+  employee_fp_reports?: number;
+  /** ServiceNow and Jira records made for this incident, with links. */
+  tickets?: IncidentTicket[];
+}
+
+/** An employee's "Report as false positive" on the message an event showed
+ *  them. The comment is their own words, optional. */
+export interface EmployeeReport {
+  reported_at: string;
+  comment?: string;
 }
 
 export interface IncidentNote {
@@ -230,6 +416,9 @@ export interface EventRow {
   channel: string;
   operation: string;
   actor_user?: string;
+  /** The sending mailbox the Outlook add-in claimed, which nothing verified.
+   *  Never the event's user: shown as a claim (components/UnverifiedMailbox). */
+  unverified_mailbox?: string;
   object_path?: string;
   label?: string;
   /** Where it went. `destination_kind` is the risk model's vocabulary --
@@ -282,6 +471,25 @@ export interface EventRow {
    *  the fact that answers "why is this Restricted" when the evidence
    *  panel below shows nothing that would explain it on its own. */
   user_applied?: boolean;
+  /** actor_user is a pseudonym (lib/people.ts). */
+  user_pseudonymous?: boolean;
+  /** The employee reported this event as a false positive. */
+  employee_fp_report?: EmployeeReport;
+  /** The policy that decided the event, when one matched. */
+  policy_id?: string;
+  /** The device group the event's computer is in now (not necessarily when
+   *  the event happened); absent when it is in none. */
+  device_group_id?: string;
+}
+
+/** An offline exception code just issued (POST /devices/{id}/exception-code). */
+export interface OfflineExceptionCode {
+  code: string;
+  grant_id: string;
+  policy_id: string;
+  policy_name: string;
+  duration: string;
+  expires_at: string;
 }
 
 export interface ApprovalRequest {
@@ -291,6 +499,22 @@ export interface ApprovalRequest {
   channel: string;
   actor_user?: string;
   message: string;
+  // "approval" for an approve verdict's request, "exception" for a person
+  // asking for an exception to the policy that stopped them (lib/exceptions.ts).
+  // Absent from an older server, which only had approvals.
+  kind?: "approval" | "exception";
+  // An exception request's own: the person's reason, the time box asked for
+  // ("1h", "1d", "1w"), and the policy it is about (its current name, when it
+  // still exists).
+  reason?: string;
+  duration?: string;
+  policy_id?: string;
+  policy_name?: string;
+  // The host the stopped operation was going to, which an approver may
+  // narrow the exception to, and the time box actually granted (never
+  // longer than duration).
+  destination?: string;
+  granted_duration?: string;
   requested_at: string;
   status: "pending" | "approved" | "denied";
   decided_at?: string;
@@ -301,6 +525,8 @@ export interface ApprovalRequest {
   // always absent, so there is nothing to resolve there.
   decided_by_email?: string;
   note?: string;
+  /** actor_user is a pseudonym (lib/people.ts). */
+  user_pseudonymous?: boolean;
 }
 
 export interface RiskFactor {
@@ -312,6 +538,8 @@ export interface RiskFactor {
 export interface Device {
   ID: string;
   TenantID: string;
+  /** The group its enrolment token put it in; null for tenant-wide. */
+  DeviceGroupID?: string | null;
   MachineID: string;
   Hostname: string;
   OS: string;
@@ -343,6 +571,10 @@ export interface Device {
   RetiredBy?: string | null;
   /** Resolved from RetiredBy server-side. Empty when RetiredBy is unset. */
   RetiredByEmail?: string;
+  /** The uninstall tombstone: when the agent reported it was removed with the
+   *  uninstall code. Null for a device still in the fleet. Cleared by a later
+   *  heartbeat or a re-enrolment. */
+  UninstalledAt?: string | null;
 
   /**
    * Whether the endpoint reported its kernel enforcement shim attached.
@@ -422,6 +654,9 @@ export interface CreatedToken {
    *  deployment hosts the agent, and only beside `enrolment_code`: it is what
    *  lets the console show one line that downloads, verifies and enrols. */
   installer_url?: string;
+  /** The browser extension's update manifest on that origin, when it serves
+   *  the extension: the MSI's EXTENSION_UPDATE_URL. */
+  extension_update_url?: string;
 }
 
 /** Which tenant this session belongs to, and what edition it runs. */
@@ -593,7 +828,15 @@ export type ChangeAction =
   | "enforcement.disable"
   | "retention.change"
   | "billing.change"
-  | "bundle.publish";
+  | "bundle.publish"
+  | "agent.secrets.rotate"
+  | "patch.expedite"
+  /**
+   * Queued while the owner's two-person break-glass rule is on
+   * (sign-in settings, 0131): the elevation takes effect only when a
+   * different, step-up-proven owner or admin approves it.
+   */
+  | "breakglass.activate";
 
 export type ChangeApprovalMode = "direct" | "two_person";
 
@@ -636,6 +879,20 @@ export interface BreakGlassGrant {
   /** "expired" when the sweep ended it, "" while live. */
   end_reason?: string;
   client_ip?: string;
+}
+
+/**
+ * The answer when the owner's two-person break-glass rule is on: nothing was
+ * elevated. The request is a pending change approval
+ * ("breakglass.activate"), and it takes effect only when a different,
+ * step-up-proven owner or admin approves it in Change approvals.
+ */
+export interface QueuedBreakGlass {
+  queued: true;
+  change_approval: Pick<
+    ChangeApproval,
+    "id" | "status" | "expires_at" | "requested_by_email"
+  >;
 }
 
 export interface BundleSummary {
@@ -722,6 +979,17 @@ export interface BundlePending {
   classifier_count: number;
   policies: Record<string, PolicyLiveStatus>;
   can_publish: boolean;
+  /** Device groups with a bundle of their own. Their devices run that
+   *  bundle, never the tenant-wide one, so a tenant-wide publish does not
+   *  reach them. */
+  own_bundle_groups: OwnBundleGroup[];
+}
+
+export interface OwnBundleGroup {
+  device_group_id: string;
+  name: string;
+  /** The newest version published to this group alone. */
+  version: number;
 }
 
 /** GET /api/v1/bundles/compare */
@@ -740,6 +1008,9 @@ export interface DeviceGroup {
   TenantID: string;
   Name: string;
   CreatedAt: string;
+  /** The newest bundle published to this group alone. Set, a tenant-wide
+   *  publish does not reach the group; absent, it runs the tenant-wide one. */
+  own_bundle_version?: number;
 }
 
 /** Rings, in the order a bundle travels through them. */
@@ -767,6 +1038,9 @@ export interface RingHealth {
    *  their enforcement hook (the kernel shim) attached. */
   enforcing?: number;
   blocking?: number;
+  /** Devices on this bundle that reported recently: the count the reporting
+   *  floor (2) is judged on. */
+  reporting_on_version?: number;
 }
 
 export interface RolloutRow {
@@ -824,6 +1098,15 @@ export interface RolloutAssessment {
   hold?: boolean;
   /** A cautious rollout that passed every gate and waits to be widened. */
   awaiting_approval?: boolean;
+  /** Soaked, but fewer devices in the ring reported on the bundle than its
+   *  reporting floor: it does not widen on its own, and waits for a manual
+   *  promote. */
+  awaiting_devices?: boolean;
+  /** The ring's reporting floor: 2 for the pilot ring; for a later ring 2,
+   *  or every device when it has fewer. */
+  reporting_needed?: number;
+  /** A ring after the pilot with no devices: passed without a soak. */
+  skipped?: boolean;
   /** Ready, but the promotion window is closed or a freeze is on. */
   outside_window?: boolean;
   frozen?: boolean;
@@ -833,6 +1116,23 @@ export interface RolloutAssessment {
 }
 
 export type RollingRollout = RolloutRow & { assessment?: RolloutAssessment };
+
+/** What a promote through every remaining ring did: where the rollout now
+ *  stands, the rings it passed, and why it stopped early if it did. */
+export interface RingWalk {
+  from_ring: number;
+  ring: number;
+  ring_name: string;
+  steps: {
+    from_ring: number;
+    to_ring: number;
+    from_ring_name: string;
+    to_ring_name: string;
+  }[];
+  stopped: boolean;
+  stop_reason?: string;
+  frozen?: boolean;
+}
 
 /** When rollouts may widen on their own. Days is a mask, Monday = bit 0. */
 export interface RolloutWindow {
@@ -864,6 +1164,9 @@ export interface RolloutStatus {
   rings: RingSummary[];
   recent: RolloutRow[] | null;
   enforcement: EnforcementState;
+  /** The caller holds rollout.manage (promote and halt). Absent from a
+   *  server that predates it. */
+  can_promote?: boolean;
 }
 
 export interface InventoryRow {
@@ -951,6 +1254,23 @@ export interface CustomDetector {
   label: "" | "CONFIDENTIAL" | "RESTRICTED";
   created_at: string;
   updated_at: string;
+  /**
+   * Present when live devices reported, in their last heartbeat, that they
+   * could not run this detector (usually an agent too old for it). The
+   * reason is the most recent reporter's own error.
+   */
+  rejected?: { devices: number; reason: string; reported_at: string };
+}
+
+/**
+ * Which content features this deployment ships to devices, read off the same
+ * server fields that gate publishing, uploads and the bundle builder.
+ */
+export interface ContentFeatures {
+  key_encryption_key: boolean;
+  custom_detectors: boolean;
+  datasets: boolean;
+  fingerprints: boolean;
 }
 
 export interface CustomDetectorInput {
@@ -971,7 +1291,8 @@ export interface TenantLabel {
 }
 
 /** What an upload produced. Counts, never content. */
-export type SIEMKind = "syslog_tcp" | "syslog_tls" | "webhook" | "splunk_hec";
+export type SIEMKind =
+  "syslog_tcp" | "syslog_tls" | "webhook" | "splunk_hec" | "sentinel";
 
 /**
  * A SIEM forwarding destination.
@@ -986,6 +1307,9 @@ export interface SIEMDestination {
   url: string;
   min_risk: number;
   enabled: boolean;
+  /** Non-secret settings a kind needs beyond its URL (Sentinel's directory,
+   *  application, rule and stream names). */
+  config?: Record<string, string>;
   sent_total: number;
   last_ok_at?: string;
   last_error?: string;
@@ -1000,6 +1324,7 @@ export interface SIEMDestinationInput {
   secret?: string;
   min_risk?: number;
   enabled?: boolean;
+  config?: Record<string, string>;
 }
 
 /**
@@ -1018,6 +1343,35 @@ export interface TicketingDestination {
   last_error?: string;
   last_error_at?: string;
   created_at: string;
+  /** webhook, or a native client that returns the record's key. */
+  kind?: TicketingKind;
+  config?: Record<string, string>;
+  /** Open a record when an incident opens, at or above both floors. */
+  auto_create?: boolean;
+  min_severity?: string;
+  min_risk?: number;
+  /** What a record resolved on the far side does here. */
+  on_external_resolve?: "annotate" | "resolve";
+  resolve_as?: string;
+  last_sync_at?: string;
+  last_sync_error?: string;
+}
+
+export type TicketingKind = "webhook" | "servicenow" | "jira_cloud" | "jira_dc";
+
+/** A ServiceNow or Jira record made for an incident. */
+export interface IncidentTicket {
+  id: string;
+  incident_id: string;
+  destination: string;
+  kind: TicketingKind;
+  external_key?: string;
+  external_url?: string;
+  state: "pending" | "open" | "failed" | "resolved";
+  external_status?: string;
+  last_error?: string;
+  source: "analyst" | "auto" | "playbook" | "escalation";
+  created_at: string;
 }
 
 export interface TicketingDestinationInput {
@@ -1026,6 +1380,13 @@ export interface TicketingDestinationInput {
   secret?: string;
   enabled?: boolean;
   auto_file_ticket?: boolean;
+  kind?: TicketingKind;
+  config?: Record<string, string>;
+  auto_create?: boolean;
+  min_severity?: string;
+  min_risk?: number;
+  on_external_resolve?: "annotate" | "resolve";
+  resolve_as?: string;
 }
 
 export interface DatasetUpload {
@@ -1531,6 +1892,13 @@ export interface PatchNewDeployment {
   admin_only: boolean;
   bandwidth_kbps: number;
   defer_step_minutes: number;
+  /** groups (the rings above) | fleet (pilot .. general; rings filled in). */
+  ring_mode?: string;
+  /** standard | cautious | emergency; sets the soak and success gate. */
+  speed?: string;
+  soak_minutes?: number;
+  min_success_pct?: number;
+  auto_ring_limit?: number;
 }
 
 export interface PatchDeployment extends PatchNewDeployment {
@@ -1552,6 +1920,11 @@ export interface PatchDeployment extends PatchNewDeployment {
   scope_endpoints: number;
   scope_excluded: number;
   policy_rev: number;
+  ring_entered_at?: string;
+  /** manual | rule | expedite */
+  source?: string;
+  /** The promoter's reading of the current ring (gated deployments). */
+  promotion?: { ring_name: string; reason: string; promote: boolean };
 }
 
 export interface PatchTarget {
@@ -1696,6 +2069,7 @@ export const api = {
     }),
 
   summary: () => request<Summary>("/api/v1/summary"),
+  home: () => request<Home>("/api/v1/home"),
 
   license: () => request<LicenseState>("/api/v1/license"),
 
@@ -1720,7 +2094,10 @@ export const api = {
       body: JSON.stringify({ assigned_to: assignedTo }),
     }),
 
-  setIncidentStatus: (id: string, status: "new" | "investigating") =>
+  setIncidentStatus: (
+    id: string,
+    status: "new" | "investigating" | "waiting",
+  ) =>
     request<{ status: string }>(`/api/v1/incidents/${id}/status`, {
       method: "POST",
       body: JSON.stringify({ status }),
@@ -1774,11 +2151,36 @@ export const api = {
       "/api/v1/approvals/decided",
     ).then((r) => r.approvals ?? []),
 
-  decideApproval: (id: string, approve: boolean, note?: string) =>
+  /**
+   * Decides one request. For an exception request, approving also grants
+   * the exception: `duration` may shorten the time box asked for (never
+   * lengthen it) and `narrow` limits it to the destination asked about
+   * (the server's default).
+   */
+  decideApproval: (
+    id: string,
+    approve: boolean,
+    note?: string,
+    grant?: { duration?: string; narrow?: boolean },
+  ) =>
     request<{ id: string; status: string }>(`/api/v1/approvals/${id}/decide`, {
       method: "POST",
-      body: JSON.stringify({ approve, note }),
+      body: JSON.stringify({ approve, note, ...grant }),
     }),
+
+  /**
+   * Issues an offline one-time exception code for a device that cannot
+   * reach the server. Audited; the code is in this response and nowhere
+   * else.
+   */
+  deviceExceptionCode: (
+    deviceId: string,
+    body: { policy_id: string; duration: string; reason: string },
+  ) =>
+    request<OfflineExceptionCode>(
+      `/api/v1/devices/${deviceId}/exception-code`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
 
   /**
    * Lists events.
@@ -1970,10 +2372,14 @@ export const api = {
       (r) => r.bundles ?? [],
     ),
 
+  /** allowEmpty publishes a bundle with no enabled policies, which the
+   *  server refuses without it. Send it only after the admin has ticked that
+   *  they understand devices in scope stop enforcing by policy. */
   publishBundle: (
     deviceGroupId?: string,
     note?: string,
     speed: PublishSpeed = "standard",
+    allowEmpty = false,
   ) =>
     request<PublishOutcome>("/api/v1/bundles/publish", {
       method: "POST",
@@ -1981,6 +2387,7 @@ export const api = {
         ...(deviceGroupId ? { device_group_id: deviceGroupId } : {}),
         ...(note ? { note } : {}),
         speed,
+        ...(allowEmpty ? { allow_empty: true } : {}),
       }),
     }),
 
@@ -2082,6 +2489,10 @@ export const api = {
       { method: "POST", body: JSON.stringify({ force }) },
     ),
 
+  /** Promote through every remaining ring, after the pilot ring passed. */
+  promoteRolloutThroughRings: (id: string) =>
+    request<RingWalk>(`/api/v1/rollouts/${id}/promote-all`, { method: "POST" }),
+
   haltRollout: (id: string, reason: string) =>
     request<{ status: string; reason: string }>(`/api/v1/rollouts/${id}/halt`, {
       method: "POST",
@@ -2132,6 +2543,13 @@ export const api = {
     request<PatchDeployment>(
       `/api/v1/patch/deployments/${encodeURIComponent(id)}/${action}`,
       { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+
+  /** Advance through every remaining ring, after the first ring passed. */
+  advancePatchDeploymentThroughRings: (id: string) =>
+    request<{ deployment: PatchDeployment; walk: RingWalk }>(
+      `/api/v1/patch/deployments/${encodeURIComponent(id)}/advance-all`,
+      { method: "POST", body: "{}" },
     ),
 
   installStagedPatch: (id: string, scope: PatchInstallScope, reason: string) =>
@@ -2330,6 +2748,16 @@ export const api = {
       "/api/v1/detectors/custom",
     ).then((r) => r.detectors ?? []),
 
+  /** The list plus the per-detector device rejections and content-feature state. */
+  customDetectorsWithStatus: () =>
+    request<{
+      detectors: CustomDetector[] | null;
+      content_features?: ContentFeatures;
+    }>("/api/v1/detectors/custom").then((r) => ({
+      detectors: r.detectors ?? [],
+      contentFeatures: r.content_features,
+    })),
+
   putCustomDetector: (input: CustomDetectorInput) =>
     request<CustomDetector>("/api/v1/detectors/custom", {
       method: "PUT",
@@ -2408,6 +2836,17 @@ export const api = {
       body: JSON.stringify(input),
     }),
 
+  /**
+   * "Test connection" for a ServiceNow or Jira destination: one read with
+   * the stored credential, nothing created. Resolves with ok false and the
+   * vendor's reason rather than throwing, as createTicket does.
+   */
+  testTicketingDestination: (name: string) =>
+    request<{ ok: boolean; detail?: string; error?: string }>(
+      "/api/v1/ticketing/" + encodeURIComponent(name) + "/test",
+      { method: "POST" },
+    ),
+
   deleteTicketingDestination: (name: string) =>
     request<{ deleted: string }>(
       "/api/v1/ticketing/" + encodeURIComponent(name),
@@ -2421,13 +2860,19 @@ export const api = {
    * point, not a generic exception message.
    */
   createTicket: (incidentId: string, destination?: string) =>
-    request<{ ok: boolean; destination?: string; error?: string }>(
-      "/api/v1/incidents/" + encodeURIComponent(incidentId) + "/ticket",
-      {
-        method: "POST",
-        body: destination ? JSON.stringify({ destination }) : undefined,
-      },
-    ),
+    request<{
+      ok: boolean;
+      destination?: string;
+      error?: string;
+      /** A native destination's record: its key and link, and whether it
+       *  already existed. */
+      external_key?: string;
+      external_url?: string;
+      existing?: boolean;
+    }>("/api/v1/incidents/" + encodeURIComponent(incidentId) + "/ticket", {
+      method: "POST",
+      body: destination ? JSON.stringify({ destination }) : undefined,
+    }),
 
   compliance: () =>
     request<{
@@ -2550,6 +2995,80 @@ export const api = {
       | { retention: RetentionSettings; clamped: boolean }
       | { approval_id: string; status: string; message?: string }
     >("/api/v1/retention", { method: "PUT", body: JSON.stringify(change) }),
+
+  /** The workspace's legal hold, or null when none is in force. Readable by
+   *  every role. */
+  legalHold: () =>
+    request<{ legal_hold: LegalHold | null }>(
+      "/api/v1/retention/legal-hold",
+    ).then((r) => r.legal_hold),
+
+  /**
+   * Places (or, while one is in force, re-dates and re-words) the hold.
+   * Owner only and stepped up: the first attempt is refused with
+   * step_up_required and the console's step-up prompt retries it.
+   */
+  setLegalHold: (reason: string) =>
+    request<{ legal_hold: LegalHold }>("/api/v1/retention/legal-hold", {
+      method: "PUT",
+      body: JSON.stringify({ reason }),
+    }).then((r) => r.legal_hold),
+
+  /** Lifts the hold. Owner only and stepped up, like placing it. */
+  releaseLegalHold: () =>
+    request<{ released: boolean }>("/api/v1/retention/legal-hold", {
+      method: "DELETE",
+    }),
+
+  /* --- Report packs, employee notice ------------------------------------ */
+
+  reportPackFrameworks: () =>
+    request<ReportPackFrameworks>("/api/v1/report-packs/frameworks"),
+  reportPacks: (limit = 100) =>
+    request<{ packs: ReportPack[] | null }>(
+      `/api/v1/report-packs?limit=${limit}`,
+    ).then((r) => r.packs ?? []),
+  generateReportPacks: (body: {
+    framework_ids: string[];
+    from: string;
+    to: string;
+  }) =>
+    request<{ packs: ReportPack[] | null }>("/api/v1/report-packs", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then((r) => r.packs ?? []),
+  reportSchedules: () =>
+    request<{ schedules: ReportSchedule[] | null }>(
+      "/api/v1/report-schedules",
+    ).then((r) => r.schedules ?? []),
+  createReportSchedule: (body: ReportScheduleInput) =>
+    request<ReportSchedule>("/api/v1/report-schedules", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateReportSchedule: (
+    id: string,
+    body: ReportScheduleInput & { enabled: boolean },
+  ) =>
+    request<ReportSchedule>(
+      `/api/v1/report-schedules/${encodeURIComponent(id)}`,
+      { method: "PUT", body: JSON.stringify(body) },
+    ),
+  deleteReportSchedule: (id: string) =>
+    request<void>(`/api/v1/report-schedules/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  notice: () => request<NoticeSettings>("/api/v1/notice"),
+  setNotice: (body: {
+    published: boolean;
+    contact_email: string;
+    extra_text: string;
+  }) =>
+    request<NoticeSettings>("/api/v1/notice", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
 
   /**
    * What the risk scorer's off-hours factor is evaluated against. Readable
@@ -2819,6 +3338,9 @@ export const api = {
 
   // GET /api/v1/status -- public, no sign-in, no tenant data.
   status: () => request<PlatformStatus>("/api/v1/status"),
+
+  // GET /api/v1/trust -- public, no sign-in: the trust page's static data.
+  trust: () => request<TrustPage>("/api/v1/trust"),
 
   // GET /api/v1/releases -- the embedded release notes, newest first.
   releases: () => request<Releases>("/api/v1/releases"),
@@ -3115,8 +3637,14 @@ export const api = {
       (r) => r.grants ?? [],
     ),
 
+  /**
+   * Requests a break-glass elevation. With the owner's two-person rule on
+   * the answer is the queued approval, not a grant: `queued: true` and a
+   * `change_approval` waiting for a second person. The 202 is a success,
+   * not an error, so a queued answer must not throw.
+   */
   breakGlassRequest: (reason: string, minutes: number) =>
-    request<BreakGlassGrant>("/api/v1/break-glass", {
+    request<BreakGlassGrant | QueuedBreakGlass>("/api/v1/break-glass", {
       method: "POST",
       body: JSON.stringify({ reason, minutes }),
     }),
@@ -3163,6 +3691,10 @@ export interface DataCondition {
   label?: string;
   min_count?: number;
   min_confidence?: number;
+  /** Where the file was downloaded from (Windows Mark-of-the-Web, macOS
+   *  kMDItemWhereFroms); "example.com" or "*.example.com". Never matches on
+   *  Linux, which records no origin. */
+  source_domains?: string[];
 }
 
 export interface Condition {
@@ -3172,7 +3704,15 @@ export interface Condition {
   channel?: string[];
   operation?: string[];
   data?: DataCondition;
-  destination?: { kinds?: string[]; domains?: string[] };
+  // The editor's form carries a control for it (the application selector
+  // in its "who and where" panel), and the evaluator matches on it.
+  application?: { processes?: string[] };
+  destination?: {
+    kinds?: string[];
+    domains?: string[];
+    groups?: string[];
+    account?: "personal" | "corporate";
+  };
 }
 
 export interface PolicyAction {
@@ -3183,11 +3723,21 @@ export interface PolicyAction {
   capture_evidence?: string;
   redact_content?: boolean;
   sanitize_attachment?: boolean;
+  /** The choices a justify prompt offers; absent means free text only. */
+  reasons?: string[];
+  /** One line the person who is stopped reads: what to do instead. */
+  instead?: string;
+  /** https URL of the sanctioned AI tool; an ai_prompt block offers
+   *  "Use <tool> instead". */
+  approved_ai_tool?: string;
 }
 
 export interface PolicyDocument {
   match: Condition;
   action: PolicyAction;
+  /** Set on a device-control rule (lib/deviceControl.ts). The server compiles
+   *  match and action from it on every save. */
+  device_control?: import("./deviceControl").DeviceRule;
 }
 
 export interface PolicyDetail extends Policy {
@@ -3233,6 +3783,45 @@ export interface PolicyInput {
   eval_order: number;
   enabled: boolean;
   document: PolicyDocument;
+}
+
+/* --- Policy templates: the gallery's catalogue ---------------------------- */
+
+// The Read API behind the template gallery: one ready-made policy per common
+// case, grouped into packs by use case, the DPDP Act 2023 pack first. The
+// catalogue is the control plane's own content (internal/server/api's
+// policy_templates.go), served by GET /api/v1/policy-templates with a
+// country filter, and the console turns a chosen card into the editor's
+// EditorState through lib/templates.ts.
+
+export interface PolicyTemplate {
+  id: string;
+  pack: string;
+  title: string;
+  sentence: string;
+  /** The market the template is written for; the unscoped default is "". */
+  country?: string;
+  severity: string;
+  /** The badge: "log" (record), "warn" or "block". */
+  verdict: string;
+  name: string;
+  message?: string;
+  document: PolicyDocument;
+}
+
+export interface TemplatePack {
+  id: string;
+  label: string;
+  blurb: string;
+  country?: string;
+  count: number;
+  templates: PolicyTemplate[];
+}
+
+export interface PolicyTemplates {
+  countries: string[];
+  count: number;
+  packs: TemplatePack[];
 }
 
 export const policyApi = {
@@ -3292,6 +3881,16 @@ export const policyApi = {
 
   simulateBundle: () =>
     request<SimulationResult>("/api/v1/bundles/simulate", { method: "POST" }),
+
+  // The template catalogue. The country filter is the "India first" in the
+  // product's own words: an empty string keeps the whole catalogue, and a
+  // market the catalogue has no pack for answers an empty one.
+  templates: (country?: string) =>
+    request<PolicyTemplates>(
+      `/api/v1/policy-templates${
+        country ? `?country=${encodeURIComponent(country)}` : ""
+      }`,
+    ),
 };
 
 /* --- Compliance ----------------------------------------------------------- */
@@ -3402,6 +4001,101 @@ export interface RetentionResponse {
    *  that a page listing three windows cannot be read as listing all the data
    *  this product holds. */
   not_swept: { class: string; reason: string }[];
+  /** Every kind of data, with what applies to it. Absent from servers that
+   *  predate the retention settings page. */
+  classes?: RetentionClass[];
+}
+
+/**
+ * One kind of data the product keeps, as the retention settings page shows
+ * it. `field` is present when the window is editable through PUT
+ * /api/v1/retention; null days mean "kept indefinitely" (or, for set_days,
+ * "not set by this tenant").
+ */
+export interface RetentionClass {
+  key: string;
+  label: string;
+  description: string;
+  field?: "event_days" | "evidence_days" | "incident_days" | "lake_days";
+  set_days: number | null;
+  default_days: number | null;
+  effective_days: number | null;
+  plan_cap_days: number;
+  min_days?: number;
+  max_days?: number;
+  note: string;
+}
+
+/** A tenant legal hold (GET/PUT /api/v1/retention/legal-hold). What it
+ *  protects is described, once, in lib/legalHold.ts. */
+export interface LegalHold {
+  held_at: string;
+  held_by?: string;
+  /** Empty when the holder's account has since been deleted. */
+  held_by_email?: string;
+  reason: string;
+}
+
+/* --- Report packs --------------------------------------------------------- */
+
+export type ReportCadence = "weekly" | "monthly" | "quarterly";
+
+export interface ReportPackFrameworks {
+  frameworks: { id: string; name: string; authority: string }[];
+  cadences: ReportCadence[];
+  /** Whether the deployment can send email at all. Without it a schedule
+   *  can only save its packs for download. */
+  mail_configured: boolean;
+}
+
+export interface ReportPack {
+  id: string;
+  framework_id: string;
+  framework_name: string;
+  period_from: string;
+  period_to: string;
+  generated_at: string;
+  generated_by_email?: string;
+  trigger: "on_demand" | "scheduled";
+  schedule_id?: string;
+  schedule_name?: string;
+  summary: ComplianceSummary;
+  size_bytes: number;
+  /** Hex SHA-256 of the PDF, so a copy received by email can be matched. */
+  sha256: string;
+  emailed_to: string[] | null;
+  email_error?: string;
+}
+
+export interface ReportScheduleInput {
+  name: string;
+  framework_ids: string[];
+  cadence: ReportCadence;
+  delivery: "email" | "download";
+  recipients: string[];
+}
+
+export interface ReportSchedule extends ReportScheduleInput {
+  id: string;
+  enabled: boolean;
+  next_run_at: string;
+  last_run_at?: string;
+  last_error?: string;
+  created_at: string;
+  created_by_email?: string;
+}
+
+/* --- Employee notice ------------------------------------------------------ */
+
+export interface NoticeSettings {
+  published: boolean;
+  contact_email: string;
+  extra_text: string;
+  updated_at?: string;
+  updated_by_email?: string;
+  /** Absolute when the server knows its public address, else a path. */
+  url: string;
+  slug: string;
 }
 
 export interface WorkingHours {
@@ -3515,8 +4209,32 @@ export interface AuditQuery {
 }
 
 /**
+ * What a legal hold kept from one erasure request, as the server records it
+ * (dsar_erasures.withheld): rows per category that the request would
+ * otherwise have erased, with reason "legal_hold" and when the hold was set.
+ * Never the hold's own reason. Categories are absent on servers that predate
+ * them.
+ */
+export interface ErasureWithheld {
+  reason: string;
+  hold_since: string;
+  note?: string;
+  events?: number;
+  incidents?: number;
+  incident_notes?: number;
+  approval_requests?: number;
+  exception_grants?: number;
+  false_positive_reports?: number;
+  adaptive_escalations?: number;
+  tamper_reports?: number;
+  cleanup_tasks?: number;
+  remote_sessions?: number;
+}
+
+/**
  * What EraseSubjectData touched: how many rows in each free-text column
- * named the erased identifier before the call, now redacted.
+ * named the erased identifier before the call, now redacted. While a legal
+ * hold is in force every count is zero and `withheld` says what was kept.
  */
 export interface SubjectErasure {
   identifier: string;
@@ -3525,6 +4243,11 @@ export interface SubjectErasure {
     incidents: number;
     incident_notes: number;
     approval_requests: number;
+    exception_grants?: number;
+    false_positive_reports?: number;
+    adaptive_escalations?: number;
+    tamper_reports?: number;
+    withheld?: ErasureWithheld;
   };
 }
 
@@ -3569,6 +4292,58 @@ export interface SubjectExport {
   /** Names every category that hit its page cap -- this export may not be
    *  complete for a subject with a long enough history. */
   truncated?: string[];
+  // The categories below are absent from servers that predate them.
+  false_positive_reports?: {
+    device_id: string;
+    event_id: string;
+    policy_id?: string;
+    comment?: string;
+    reported_at: string;
+  }[];
+  exception_grants?: Record<string, unknown>[];
+  adaptive_escalations?: {
+    id: string;
+    policy_id: string;
+    trigger_count: number;
+    created_at: string;
+    expires_at: string;
+    lifted_at?: string;
+  }[];
+  incident_tags?: { incident_id: string; tag: string; created_at: string }[];
+  pseudonym_reveals?: {
+    incident_id: string;
+    revealed_at: string;
+    revealed_by_email?: string;
+  }[];
+  tamper_reports?: {
+    id: string;
+    device_id: string;
+    hostname: string;
+    kind: string;
+    detail: string;
+    occurred_at: string;
+    received_at: string;
+  }[];
+  /** Outlook add-in checks: a subset of `events`, listed apart. */
+  mail_check_events?: EventRow[];
+  /** Earlier erasures of this person, recorded beside the audit log. */
+  erasures?: {
+    erased_at: string;
+    counts: Record<string, number>;
+    /** Set when a legal hold kept the data from that request. */
+    withheld?: ErasureWithheld;
+  }[];
+  /** A readable account of the export: per-category counts, and the same
+   *  as plain text for the person who asked. */
+  summary?: {
+    categories: {
+      key: string;
+      label: string;
+      count: number;
+      truncated: boolean;
+    }[];
+    text: string;
+  };
 }
 
 export interface EventQuery {
@@ -3610,6 +4385,7 @@ export const EVENT_CHANNELS = [
   "browser_upload",
   "clipboard",
   "cloud_sync",
+  "code_push",
   "email",
   "file",
   "fim",
@@ -4025,6 +4801,80 @@ export interface PlatformStatus {
   region: string;
   components: StatusComponent[];
   incidents: StatusIncident[];
+}
+
+/* --- Trust page ----------------------------------------------------------- */
+
+/** Fixed vocabulary; the server sets the wording in status_label. */
+export type TrustCertStatus =
+  "not_started" | "audit_window_not_opened" | "in_progress" | "complete";
+
+export interface TrustAdvisory {
+  id: string;
+  title: string;
+  /** YYYY-MM-DD */
+  published: string;
+  updated: string;
+  severity: "critical" | "high" | "medium" | "low" | "informational";
+  cves: string[];
+  affected: string;
+  fixed_in: string;
+  summary: string;
+  details: string;
+  action_required: string;
+  credit: string;
+  withdrawn: boolean;
+  withdrawn_reason: string;
+  /** The advisory's permanent server-rendered address. */
+  permalink: string;
+}
+
+/** GET /api/v1/trust: operator-maintained data from docs/trust, plus the
+ *  deployment's region and the compliance catalogue's counts. */
+export interface TrustPage {
+  updated_at: string;
+  contact: { security_email: string; disclosure_url: string };
+  hosting: {
+    /** The deployment's -region label; "" when the operator set none. */
+    deployment_region: string;
+    statement: string;
+    details: string[];
+    signup_regions: { code: string; name: string; location: string }[];
+  };
+  compliance: {
+    summary: string;
+    url: string;
+    frameworks: {
+      id: string;
+      name: string;
+      authority: string;
+      controls: number;
+      checks: number;
+      highlight: boolean;
+      control_list?: { ref: string; title: string }[];
+    }[];
+  };
+  documents: { id: string; title: string; url: string; note: string }[];
+  never_collect: { item: string; detail: string; source: string }[];
+  certifications: {
+    name: string;
+    status: TrustCertStatus;
+    status_label: string;
+    detail: string;
+    as_of: string;
+    evidence_url: string;
+  }[];
+  subprocessors_reviewed: string;
+  subprocessors: {
+    name: string;
+    purpose: string;
+    data: string;
+    location: string;
+    since: string;
+    url: string;
+  }[];
+  /** Newest first. */
+  advisories: TrustAdvisory[];
 }
 
 export type ReleaseKind = "feature" | "fix" | "security" | "deprecation";

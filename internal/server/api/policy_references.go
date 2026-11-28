@@ -24,8 +24,8 @@ type unresolvedReference struct{ msg string }
 
 func (e unresolvedReference) Error() string { return e.msg }
 
-// referencesResolve refuses a rule that names a detector, dataset or
-// fingerprint this tenant does not have.
+// referencesResolve refuses a rule that names a detector, dataset,
+// fingerprint or destination group this tenant does not have.
 //
 // Each of those compiles, signs, ships to every agent and never fires: a
 // detector id the engine does not know matches nothing, and a dataset or
@@ -34,9 +34,16 @@ func (e unresolvedReference) Error() string { return e.msg }
 // incident that never opens. conditionNamesKnownVocabulary closes the same gap
 // for channels and destination kinds, which are fixed; these depend on what
 // this deployment loaded and what this tenant uploaded, so they need the server.
+//
+// A destination group expands to nothing when it is absent at bundle time
+// (the same fail-open a deleted dataset takes), so the name is checked here
+// rather than left to a rule that looked enabled but never fired.
 func (s *Server) referencesResolve(ctx context.Context, tenantID uuid.UUID, match policy.Condition) error {
-	var detectors, datasets, fingerprints []string
-	collectReferences(match, &detectors, &datasets, &fingerprints)
+	if err := s.deviceGroupsResolve(ctx, tenantID, policy.PolicyDocument{Match: match}); err != nil {
+		return err
+	}
+	var detectors, datasets, fingerprints, groups []string
+	collectReferences(match, &detectors, &datasets, &fingerprints, &groups)
 
 	// What the plan includes comes first: "upgrade" is the answer to a rule on
 	// a dataset a Starter workspace kept from its trial, not "fix the name".
@@ -106,6 +113,20 @@ func (s *Server) referencesResolve(ctx context.Context, tenantID uuid.UUID, matc
 			}
 		}
 	}
+
+	if len(groups) > 0 {
+		have, err := s.db.ListDestinationGroups(ctx, tenantID)
+		if err != nil {
+			return fmt.Errorf("list destination groups: %w", err)
+		}
+		for _, slug := range groups {
+			if !slices.ContainsFunc(have, func(g store.DestinationGroup) bool { return g.Slug == slug }) {
+				return unresolvedReference{fmt.Sprintf("destination.groups: no destination group named %q "+
+					"exists in this workspace, so the rule would match no group; create it on the Destinations "+
+					"page first", slug)}
+			}
+		}
+	}
 	return nil
 }
 
@@ -157,27 +178,29 @@ func namesAIChannel(c policy.Condition) bool {
 
 // collectReferences walks a condition the way the evaluator does, so a name
 // buried under an any or a not is found the same as one at the top.
-func collectReferences(c policy.Condition, detectors, datasets, fingerprints *[]string) {
+func collectReferences(c policy.Condition, detectors, datasets, fingerprints, groups *[]string) {
 	for _, sub := range c.All {
-		collectReferences(sub, detectors, datasets, fingerprints)
+		collectReferences(sub, detectors, datasets, fingerprints, groups)
 	}
 	for _, sub := range c.Any {
-		collectReferences(sub, detectors, datasets, fingerprints)
+		collectReferences(sub, detectors, datasets, fingerprints, groups)
 	}
 	if c.Not != nil {
-		collectReferences(*c.Not, detectors, datasets, fingerprints)
+		collectReferences(*c.Not, detectors, datasets, fingerprints, groups)
 	}
-	if c.Data == nil {
-		return
+	if c.Data != nil {
+		if c.Data.Detector != "" {
+			*detectors = append(*detectors, c.Data.Detector)
+		}
+		if c.Data.Dataset != "" {
+			*datasets = append(*datasets, c.Data.Dataset)
+		}
+		if c.Data.Fingerprint != "" {
+			*fingerprints = append(*fingerprints, c.Data.Fingerprint)
+		}
 	}
-	if c.Data.Detector != "" {
-		*detectors = append(*detectors, c.Data.Detector)
-	}
-	if c.Data.Dataset != "" {
-		*datasets = append(*datasets, c.Data.Dataset)
-	}
-	if c.Data.Fingerprint != "" {
-		*fingerprints = append(*fingerprints, c.Data.Fingerprint)
+	if c.Destination != nil {
+		*groups = append(*groups, c.Destination.Groups...)
 	}
 }
 
@@ -195,8 +218,8 @@ func (s *Server) enabledPoliciesUsing(ctx context.Context, tenantID uuid.UUID, d
 		if err := json.Unmarshal(p.Document, &doc); err != nil {
 			return nil, fmt.Errorf("policy %s: %w", p.ID, err)
 		}
-		var detectors, datasets, fingerprints []string
-		collectReferences(doc.Match, &detectors, &datasets, &fingerprints)
+		var detectors, datasets, fingerprints, groups []string
+		collectReferences(doc.Match, &detectors, &datasets, &fingerprints, &groups)
 		if (dataset != "" && slices.Contains(datasets, dataset)) ||
 			(fingerprint != "" && slices.Contains(fingerprints, fingerprint)) {
 			names = append(names, p.Name)

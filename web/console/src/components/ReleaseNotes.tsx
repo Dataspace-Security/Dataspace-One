@@ -13,6 +13,26 @@ import {
 } from "../lib/status";
 import { useModalFocus } from "../lib/useModalFocus";
 import { Chip } from "./ui";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+// Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
+// status badge keeps its meaning on the new primitives.
+function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
+  switch (tone) {
+    case "good":
+    case "success":
+      return "success";
+    case "warning":
+    case "serious":
+      return "warning";
+    case "critical":
+      return "destructive";
+    case "info":
+      return "info";
+    default:
+      return "muted";
+  }
+}
 
 /**
  * The "What changed" panel: a slide-over opened from the version in the
@@ -97,9 +117,8 @@ export function ReleaseNotes({
               sidebar
             </span>
           </div>
-          <button
+          <Button variant="outline" size="sm"
             type="button"
-            className="button button-small"
             onClick={markRead}
             disabled={unread === 0 || marking}
             title={
@@ -109,16 +128,15 @@ export function ReleaseNotes({
             }
           >
             {unread === 0 ? "All read" : marking ? "Marking…" : "Mark all read"}
-          </button>
-          <button
+          </Button>
+          <Button variant="outline" size="sm" className="release-close"
             ref={closeRef}
             type="button"
-            className="button button-small release-close"
             onClick={onClose}
             aria-label="Close release notes"
           >
             <X size={14} strokeWidth={2.25} aria-hidden="true" />
-          </button>
+          </Button>
         </div>
 
         <div className="release-filters">
@@ -186,10 +204,10 @@ function ReleaseRow({
             <span className="release-unread" aria-label="Unread" role="img" />
           ) : null}
           {r.title}
-          <span className="badge" data-tone={kindTone(r.kind)}>
-            <span className="badge-dot" aria-hidden="true" />
+          <Badge variant={badgeVariant(kindTone(r.kind))}>
+            <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
             {kindLabel(r.kind)}
-          </span>
+          </Badge>
         </span>
         <span className="muted release-text">{r.body}</span>
         {r.link ? (

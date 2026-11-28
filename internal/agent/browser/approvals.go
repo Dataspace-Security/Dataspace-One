@@ -48,7 +48,26 @@ type ApprovalFiling struct {
 	Channel   string
 	ActorUser string
 	Message   string
+
+	// Kind, Reason, Duration and PolicyID are set on an exception request
+	// (see exceptions.go) and empty on an approve verdict's request.
+	Kind     string
+	Reason   string
+	Duration string
+	PolicyID string
+	// Destination is the host an exception would be to, so the approver can
+	// narrow it there.
+	Destination string
 }
+
+// filingOutcome is what fileApproval did with a filing.
+type filingOutcome int
+
+const (
+	filingQueued filingOutcome = iota // new, and handed to the background loop
+	filingKnown                       // already filed or decided within ApprovalCacheTTL
+	filingFull                        // new, but the queue was full
+)
 
 // approvalState is what the agent currently believes about one dedupe key.
 type approvalState struct {
@@ -63,12 +82,21 @@ type approvalState struct {
 }
 
 // approvalDedupeKey identifies the content an approve policy is asking
-// about, not the request that asked -- the same content pasted again, from
-// a different click, must land on the same key so a decision on it is
-// honoured. Built the same way the server's own dedupe_key is meant to be:
-// content and destination, never the actor or the time.
+// about and the person asking, not the request that asked -- the same
+// content pasted again, from a different click, must land on the same key so
+// a decision on it is honoured. Never the time.
+//
+// The person is part of it: an approver decides that this user may send
+// this, not that anyone at the machine may. A system agent serves every
+// signed-in user through one socket, so without the user a decision on one
+// person's request would let a second person on the same machine send the
+// same content with nobody asked. obs.Actor.User is the connection's
+// account where the listener identified it (peer.go), else the agent's
+// default, as before.
 func approvalDedupeKey(obs collector.Observation) string {
 	h := sha256.New()
+	h.Write([]byte(obs.Actor.User))
+	h.Write([]byte{0})
 	h.Write([]byte(obs.Channel))
 	h.Write([]byte{0})
 	h.Write([]byte(obs.Destination.Domain))
@@ -106,11 +134,11 @@ func (s *Server) approvalStateFor(key string) (approvalState, bool) {
 // background loop, never from here: this runs inside Handle, under Budget,
 // and the one thing this whole feature must never do is make that call wait
 // on the network. See ApprovalFilings.
-func (s *Server) fileApproval(filing ApprovalFiling) {
+func (s *Server) fileApproval(filing ApprovalFiling) filingOutcome {
 	s.approvalMu.Lock()
 	if _, ok := s.approvals[filing.DedupeKey]; ok {
 		s.approvalMu.Unlock()
-		return
+		return filingKnown
 	}
 	if s.approvals == nil {
 		s.approvals = make(map[string]approvalState)
@@ -122,6 +150,7 @@ func (s *Server) fileApproval(filing ApprovalFiling) {
 
 	select {
 	case s.approvalFilings <- filing:
+		return filingQueued
 	default:
 		// The queue is full. The cache entry above still stands, so this
 		// content is not re-offered on every retry; it simply never reaches
@@ -131,6 +160,7 @@ func (s *Server) fileApproval(filing ApprovalFiling) {
 		// is that the operation does not proceed without a decision, so a
 		// full queue is treated the same as a still-undecided one, not as a
 		// reason to let it through.
+		return filingFull
 	}
 }
 

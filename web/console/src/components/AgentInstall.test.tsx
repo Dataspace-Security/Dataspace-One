@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AgentInstall } from "./AgentInstall";
 import type { CreatedToken } from "../lib/api";
+import { NO_MSI_NOTE } from "../lib/agentInstall";
 
 afterEach(() => {
   cleanup();
@@ -23,9 +24,16 @@ const token: CreatedToken = {
 };
 
 function commands(container: HTMLElement): string[] {
-  return [...container.querySelectorAll(".agent-install-command .command")].map(
-    (n) => n.textContent ?? "",
-  );
+  return [
+    ...container.querySelectorAll(
+      ".agent-install-command [data-slot=code-block] code",
+    ),
+  ].map((n) => n.textContent ?? "");
+}
+
+/** The installer downloads: buttons named after a system. */
+function downloadButtons() {
+  return screen.queryAllByRole("button", { name: /^(Windows|macOS|Linux)$/ });
 }
 
 describe("AgentInstall", () => {
@@ -33,6 +41,10 @@ describe("AgentInstall", () => {
     const { container } = render(<AgentInstall token={token} />);
 
     expect(commands(container)).toHaveLength(3);
+    // Every command has its own copy button: three systems and the MSI.
+    expect(
+      screen.getAllByRole("button", { name: /^Copy .* command$/ }),
+    ).toHaveLength(4);
     for (const name of ["Windows", "macOS", "Linux"]) {
       expect(screen.getByRole("button", { name })).toBeTruthy();
     }
@@ -45,6 +57,41 @@ describe("AgentInstall", () => {
     // The MSI appears once, and nothing assumes the agent is already there.
     expect(container.textContent!.match(/msiexec/g)).toHaveLength(1);
     expect(container.textContent).not.toMatch(/dssone-agent(\.exe)? install/);
+  });
+
+  it("offers the MSI in the fleet disclosure when this server hosts it", () => {
+    const { container } = render(<AgentInstall token={token} msiHosted />);
+    const fleet = container.querySelector("details.agent-install-fleet");
+    expect(fleet?.textContent).toContain("msiexec /i");
+    expect(fleet?.querySelector("[role=note]")).toBeNull();
+  });
+
+  it("offers no MSI command when this server does not host the MSI", () => {
+    const { container } = render(
+      <AgentInstall token={token} msiHosted={false} />,
+    );
+    const fleets = container.querySelectorAll("details.agent-install-fleet");
+    expect(fleets).toHaveLength(1);
+    const fleet = fleets[0]!;
+    expect(fleet.querySelector("summary")?.textContent).toBe(
+      "Fleet deployment (Intune / Configuration Manager / Group Policy)",
+    );
+    // Nothing anywhere that would download the missing MSI.
+    expect(container.textContent).not.toContain("msiexec");
+    expect(container.textContent).not.toContain("DataspaceOneAgent-x64.msi");
+    expect(
+      screen.queryByRole("button", { name: "Copy MSI command" }),
+    ).toBeNull();
+    // The fleet recipes' own note, and the windows.ps1 one-liner run as SYSTEM.
+    expect(fleet.querySelector("[role=note]")?.textContent).toBe(NO_MSI_NOTE);
+    expect(fleet.textContent).toContain(
+      `$env:DSSONE_CODE='${code}'; $env:DSSONE_REQUIRE_SYSTEM='1'; irm ${origin}/install/windows.ps1 | iex`,
+    );
+    expect(
+      screen.getByRole("button", { name: "Copy PowerShell fleet command" }),
+    ).toBeTruthy();
+    expect(fleet.textContent).toContain("Intune:");
+    expect(fleet.textContent).toContain("Configuration Manager / GPO:");
   });
 
   it("names the device group when there is one", () => {
@@ -102,7 +149,58 @@ describe("AgentInstall", () => {
     const { container } = render(
       <AgentInstall token={{ ...token, installer_url: undefined }} />,
     );
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(downloadButtons()).toHaveLength(0);
     expect(container.textContent).toContain(`dssone-agent install ${code}`);
+    expect(
+      screen.getByRole("button", { name: "Copy Enrol command" }),
+    ).toBeTruthy();
+  });
+
+  it("offers no downloads and points to the operator when the deployment hosts no agent", () => {
+    const { container } = render(
+      <AgentInstall
+        token={{ ...token, installer_url: undefined }}
+        agentDistributionEnabled={false}
+      />,
+    );
+    expect(container.textContent).toContain(
+      "Agent downloads are not enabled on this deployment.",
+    );
+    expect(container.textContent).toContain(
+      "Ask the operator to start the server with the agent distribution settings",
+    );
+    // The listener is a separate setting: the one-line enrol command stays.
+    expect(container.textContent).toContain(`dssone-agent install ${code}`);
+    // And nothing that would download from an origin that serves no agent.
+    expect(container.textContent).not.toContain("install/unix.sh");
+    expect(container.textContent).not.toContain("install/windows.ps1");
+    expect(downloadButtons()).toHaveLength(0);
+    // The quiet card with an orange tile, not a filled banner.
+    expect(
+      container.querySelector("[data-slot=notice-card] [data-tone=orange]"),
+    ).toBeTruthy();
+  });
+
+  it("keeps the historical wording when the flag is absent from an older server", () => {
+    const { container } = render(
+      <AgentInstall token={{ ...token, installer_url: undefined }} />,
+    );
+    expect(container.textContent).toContain(
+      "This server does not host the agent.",
+    );
+    expect(container.textContent).not.toContain(
+      "Agent downloads are not enabled",
+    );
+  });
+
+  it("still offers downloads and commands when the deployment does host the agent", () => {
+    const { container } = render(
+      <AgentInstall token={token} agentDistributionEnabled={true} />,
+    );
+    expect(commands(container)).toHaveLength(3);
+    expect(container.textContent).toContain("install/unix.sh");
+    expect(container.textContent).not.toContain(
+      "Agent downloads are not enabled",
+    );
   });
 });

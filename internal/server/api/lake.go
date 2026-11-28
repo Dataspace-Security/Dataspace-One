@@ -113,8 +113,13 @@ func (s *Server) handleLakeEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// An export follows the pseudonym setting: a record shows the user the
+	// way the caller sees users in lists. Cases opened since are not
+	// consulted; the export is a bulk feed, not a case file.
+	view := s.peopleView(r)
 	records := []lake.Record{}
 	next, err := s.lake.Query(r.Context(), tenantID, q, func(rec lake.Record) error {
+		rec = showLakeRecord(view, rec)
 		records = append(records, rec)
 		return nil
 	})
@@ -171,11 +176,13 @@ func (s *Server) handleLakeExport(w http.ResponseWriter, r *http.Request) {
 		out = zw
 	}
 	enc := json.NewEncoder(out)
+	view := s.peopleView(r)
 
 	var count int64
 	var exportErr error
 	for {
 		next, err := s.lake.Query(r.Context(), tenantID, q, func(rec lake.Record) error {
+			rec = showLakeRecord(view, rec)
 			if err := enc.Encode(rec); err != nil {
 				return err
 			}

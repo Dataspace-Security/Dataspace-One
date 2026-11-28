@@ -4,6 +4,7 @@ import type {
   PolicyStage,
   PublishSpeed,
   RollingRollout,
+  RolloutStatus,
 } from "./api";
 import type { Badge } from "./protection";
 
@@ -144,6 +145,83 @@ export function speedSentence(speed: PublishSpeed): string {
   }
 }
 
+/**
+ * The confirm dialog's warning when the pilot ring has no devices: a pilot
+ * ring always needs 2 reporting devices or a manual promote, so with none the
+ * publish waits there until someone promotes it. Undefined when the pilot ring
+ * has devices, is not listed, or the speed skips the wait (emergency).
+ */
+export function pilotEmptyWarning(
+  rings: readonly { ring: number; devices: number }[] | undefined,
+  speed: PublishSpeed,
+): string | undefined {
+  if (speed === "emergency") return undefined;
+  const pilot = rings?.find((r) => r.ring === 0);
+  if (!pilot || pilot.devices > 0) return undefined;
+  return "The pilot ring has 0 devices (across all scopes), so this publish will wait at the pilot ring until someone promotes it.";
+}
+
+/* --- Rings ---------------------------------------------------------------- */
+
+/**
+ * How a device lands in each ring, for the ring's Hint. A derived ring is a
+ * cutoff on a hash of the device id (store.ringCutoffs: 1%, 10%, 50%), so with
+ * a small fleet a ring's real share can be far from its cutoff; the label
+ * shows the real share and this says where the cutoff is.
+ */
+const RING_CUTOFF_HINT: Record<number, string> = {
+  0: "Devices land here only when someone pins them from the Devices page.",
+  1: "Devices whose id hashes below 1% land here.",
+  2: "Devices whose id hashes between 1% and 10% land here.",
+  3: "Devices whose id hashes between 10% and 50% land here.",
+  4: "Devices whose id hashes at or above 50% land here.",
+};
+
+export function ringCutoffHint(ring: number): string | undefined {
+  return RING_CUTOFF_HINT[ring];
+}
+
+/** A ring with its real share of the fleet: "canary · 3 devices (2%)". No
+ *  share with an empty fleet, and "<1%" rather than a 0% that holds devices. */
+export function ringShareLabel(
+  ring: { name: string; devices: number },
+  fleet: number,
+): string {
+  const count = `${ring.devices} ${ring.devices === 1 ? "device" : "devices"}`;
+  if (fleet <= 0) return `${ring.name} · ${count}`;
+  const pct = Math.round((ring.devices / fleet) * 100);
+  const share = ring.devices > 0 && pct === 0 ? "<1%" : `${pct}%`;
+  return `${ring.name} · ${count} (${share})`;
+}
+
+/**
+ * Where the current bundle stands in one ring, in the rollout page's three
+ * words: the ring a moving rollout is in is being checked, rings before it
+ * (or every ring, once the last rollout completed) have it, rings after it
+ * wait. An empty ring follows the same rule: the rollout passes through it.
+ */
+export type RingStage = "checking" | "delivered" | "waiting";
+
+export function ringStage(
+  data: Pick<RolloutStatus, "active" | "recent">,
+  ring: number,
+): RingStage {
+  const complete = (data.recent ?? []).find((r) => r.status === "complete");
+  const reachedThrough = data.active ? data.active.ring : complete ? 4 : -1;
+  if (data.active && ring === data.active.ring) return "checking";
+  return ring <= reachedThrough ? "delivered" : "waiting";
+}
+
+/** The chip for a ring stage: its word and tone. */
+export const RING_STAGE_CHIP: Record<
+  RingStage,
+  { label: string; tone: "warning" | "success" | "neutral" }
+> = {
+  checking: { label: "Checking", tone: "warning" },
+  delivered: { label: "Delivered", tone: "success" },
+  waiting: { label: "Waiting", tone: "neutral" },
+};
+
 /* --- Rollout state --------------------------------------------------------- */
 
 /** The one-line state of a moving rollout, for its card. */
@@ -157,6 +235,11 @@ export function rolloutState(r: RollingRollout): {
     return {
       tone: "warning",
       text: `Held for review. ${capitalise(a.reason.replace(/^held for review: /, ""))}. Promote it anyway if this is what the change was meant to do, or halt or roll it back.`,
+    };
+  if (a.awaiting_devices)
+    return {
+      tone: "warning",
+      text: awaitingDevicesText(r.ring_name, a.reporting_needed),
     };
   if (a.awaiting_approval)
     return {
@@ -172,6 +255,18 @@ export function rolloutState(r: RollingRollout): {
     return { tone: "success", text: `Ready to widen: ${a.reason}.` };
   if (a.soaked) return { tone: "warning", text: `Held back: ${a.reason}.` };
   return { tone: "info", text: `Waiting: ${a.reason}.` };
+}
+
+/**
+ * A soaked ring short of its reporting floor does not widen on its own; this
+ * is what the operator reads, wherever the rollout is shown. The floor: the
+ * pilot ring needs 2 reporting devices; a later ring with 0 devices is
+ * skipped; any other later ring needs min(2, devices) reporting.
+ */
+export function awaitingDevicesText(ringName: string, needed = 2): string {
+  const need =
+    needed === 1 ? "needs its 1 device to report" : `needs ${needed}+ reporting devices`;
+  return `Waiting at ${ringName}: ${need} to advance, or promote it manually.`;
 }
 
 function capitalise(s: string): string {

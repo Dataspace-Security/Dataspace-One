@@ -22,7 +22,8 @@ import (
 //
 //	GET  /api/v1/policies/export          the tenant's policies as one document
 //	POST /api/v1/policies/import?mode=plan   what applying a document would change
-//	POST /api/v1/policies/import?mode=apply  apply it (policy.publish)
+//	POST /api/v1/policies/import?mode=apply  apply it (policy.publish); step-up
+//	                                         when the plan weakens a policy
 //
 // The document is JSON so it diffs cleanly in a repository and needs nothing
 // beyond the standard library on either side. Policies are matched by name,
@@ -168,6 +169,15 @@ func (s *Server) handleImportPolicies(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, fmt.Sprintf("kind must be %q", policyCodeKind))
 		return
 	}
+	// A device-control rule is stored compiled from its rule, whatever match
+	// the file carries. One that does not compile is left as it is, and the
+	// plan reports why (checkPolicyItem).
+	for i := range req.Policies {
+		doc := req.Policies[i].Document
+		if compileDeviceControl(req.Policies[i].Name, &doc) == nil {
+			req.Policies[i].Document = doc
+		}
+	}
 
 	plan, current, err := s.planPolicies(r.Context(), p.TenantID, req)
 	if err != nil {
@@ -186,6 +196,19 @@ func (s *Server) handleImportPolicies(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, r, http.StatusUnprocessableEntity, plan)
 		return
 	}
+	// An apply that deletes a policy, or moves one to a weaker footing, is
+	// held to the bar deleting a policy by hand is (handleDeletePolicy):
+	// step-up. One that only adds or strengthens is not asked. Checked after
+	// the plan is known valid and before anything is written, so a refusal
+	// changes nothing.
+	weakens, err := s.importWeakens(r.Context(), p.TenantID, plan, req, current)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(weakens) > 0 && !s.requireStepUp(w, r, p, "policy.import_weaken") {
+		return
+	}
 	if err := s.applyPolicies(r, p, req, plan, current); err != nil {
 		// Validated up front, so this is a database failure part-way. Say so
 		// plainly: what was applied stays applied, and a fresh plan shows
@@ -196,9 +219,11 @@ func (s *Server) handleImportPolicies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	plan.Applied = true
-	s.audit(r, p, "policy.import", p.TenantID.String(), map[string]any{
-		"summary": plan.Summary, "prune": req.Prune, "base": plan.Base,
-	})
+	detail := map[string]any{"summary": plan.Summary, "prune": req.Prune, "base": plan.Base}
+	if len(weakens) > 0 {
+		detail["weakens"] = weakens
+	}
+	s.audit(r, p, "policy.import", p.TenantID.String(), detail)
 	writeJSON(w, r, http.StatusOK, plan)
 }
 
@@ -257,10 +282,66 @@ func (s *Server) planPolicies(ctx context.Context, tenantID uuid.UUID, req polic
 	return plan, current, nil
 }
 
+// stageRank orders the stages from doing least to doing what the policy
+// says: simulate only records, notify warns, enforce applies the verdict.
+func stageRank(stage string) int {
+	switch policy.Stage(stage) {
+	case policy.StageSimulate:
+		return 0
+	case policy.StageNotify:
+		return 1
+	}
+	return 2
+}
+
+// importWeakens lists what in a plan weakens an existing policy: any delete
+// (prune), and for an update, whatever policyWeakening finds -- the same
+// ranking every single-policy endpoint uses, so only a policy that is on
+// (enabled, at notify or enforce) is asked about being turned off, staged
+// down, given a weaker verdict or a narrower match. A create, an unchanged
+// policy and a change in the stronger direction are not listed.
+func (s *Server) importWeakens(ctx context.Context, tenantID uuid.UUID, plan policyCodePlan, req policyImportRequest,
+	current map[string]store.PolicyAsCode) ([]string, error) {
+	items := map[string]policyCodeItem{}
+	for _, item := range req.Policies {
+		items[strings.ToLower(strings.TrimSpace(item.Name))] = item
+	}
+	var out []string
+	for _, c := range plan.Changes {
+		key := strings.ToLower(c.Name)
+		existing, ok := current[key]
+		if !ok {
+			continue
+		}
+		switch c.Action {
+		case "delete":
+			out = append(out, existing.Name+": deleted")
+		case "update":
+			item := items[key]
+			after := policyAfter{Enabled: item.Enabled, Stage: stageOf(item.Stage)}
+			if contains(c.Fields, "document") {
+				doc := item.Document
+				after.Document = &doc
+			}
+			weakens, err := s.policyWeakening(ctx, tenantID, storedPolicy{
+				Name: existing.Name, Enabled: existing.Enabled, Stage: existing.Stage, Document: existing.Document,
+			}, after)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, weakens...)
+		}
+	}
+	return out, nil
+}
+
 // checkPolicyItem runs the checks the console's editor gets.
 func (s *Server) checkPolicyItem(ctx context.Context, tenantID uuid.UUID, item policyCodeItem) string {
 	req := policyRequest{Name: item.Name, Severity: item.Severity, EvalOrder: item.EvalOrder,
 		Enabled: item.Enabled, Document: item.Document}
+	if err := compileDeviceControl(req.Name, &req.Document); err != nil {
+		return err.Error()
+	}
 	if err := req.validate(); err != nil {
 		return err.Error()
 	}

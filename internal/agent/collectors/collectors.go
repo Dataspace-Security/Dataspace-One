@@ -61,6 +61,27 @@ func (c *FileCollector) Run(ctx context.Context, out chan<- collector.Observatio
 		return nil
 	}
 
+	// A write inside a cloud-sync folder is the cloud-sync collector's to
+	// report, as cloud_sync; reporting it here too would be the same write
+	// twice, once as a file at rest. The watched folders overlap whenever
+	// OneDrive has taken over Desktop and Documents.
+	filtered := make(chan collector.Observation)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case obs := <-filtered:
+				if InSyncRoot(obs.Object.Path) {
+					continue
+				}
+				if !collector.Emit(ctx, out, obs) {
+					return
+				}
+			}
+		}
+	}()
+
 	done := make(chan struct{}, len(c.roots))
 	for _, root := range c.roots {
 		go func(root string) {
@@ -70,7 +91,7 @@ func (c *FileCollector) Run(ctx context.Context, out chan<- collector.Observatio
 				_ = recover()
 				done <- struct{}{}
 			}()
-			_ = watchDirectory(ctx, root, out, c.channel, c.dest, c.actor)
+			_ = watchDirectory(ctx, root, filtered, c.channel, c.dest, c.actor)
 		}(root)
 	}
 

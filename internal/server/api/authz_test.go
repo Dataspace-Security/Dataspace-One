@@ -90,6 +90,7 @@ func authzRoutes() []authzRoute {
 		{"package approve", "POST", "/api/v1/patch/packages/p1/approve", append([]string{"approver"}, adminUp...)},
 		{"deployment create", "POST", "/api/v1/patch/deployments", append([]string{"deployer"}, adminUp...)},
 		{"deployment pause", "POST", "/api/v1/patch/deployments/d1/pause", append([]string{"deployer"}, adminUp...)},
+		{"deployment advance through every ring", "POST", "/api/v1/patch/deployments/d1/advance-all", append([]string{"deployer"}, adminUp...)},
 		{"deployment approve", "POST", "/api/v1/patch/deployments/d1/approve", append([]string{"approver"}, adminUp...)},
 		{"deployment reject", "POST", "/api/v1/patch/deployments/d1/reject", append([]string{"approver"}, adminUp...)},
 		{"install now", "POST", "/api/v1/patch/deployments/d1/install", adminUp},
@@ -104,6 +105,8 @@ func authzRoutes() []authzRoute {
 		{"kill switch", "PUT", "/api/v1/enforcement", adminUp},
 		{"retention", "PUT", "/api/v1/retention", adminUp},
 		{"rollout halt", "POST", "/api/v1/rollouts/" + uuid.NewString() + "/halt", adminUp},
+		{"rollout promote through every ring", "POST", "/api/v1/rollouts/" + uuid.NewString() + "/promote-all", adminUp},
+		{"agent update promote through every ring", "POST", "/api/v1/agent-update/" + uuid.NewString() + "/promote-all", adminUp},
 		{"plan change", "POST", "/api/v1/billing/plan", []string{"owner"}},
 	}
 }

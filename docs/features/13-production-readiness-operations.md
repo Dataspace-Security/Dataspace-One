@@ -183,6 +183,17 @@ middleware rather than needing its own opt-in (see the bullet below).
   three or ten per address. The enroll and OIDC throttles, unauthenticated by definition,
   have only `clientIP`; the ingest throttle's key is the tenant id from the client
   certificate and the general API throttle's a principal id, so neither depends on it.
+- **The IP allow-list's save path flags that same configuration.** An allow-list
+  save that arrives with `X-Forwarded-For` from a peer that is not in
+  `-trusted-proxies` means the server is seeing the load balancer's address, not
+  the users' behind it: the self-lockout check would have passed against the
+  balancer, so a list that excludes it admits or blocks the balancer -- and
+  through it, everyone. `PUT /api/v1/security/identity` therefore refuses such a
+  list outright (`400 untrusted_forwarded_peer`, `internal/server/api/identity.go`)
+  and answers every read and save on that path with `untrusted_forwarded_peer`,
+  which the console's Sign-in security card turns into a warning banner: set
+  `-trusted-proxies` to the proxy's addresses (repository variable
+  `DSSONE_TRUSTED_PROXIES` on the hosted service) to manage real client IPs.
 - **Not covered:** the enrollment-token exchange (`/enroll`, agent-side, deferred to
   infrastructure by design as above) and the device-facing agent API in
   `internal/server/agentapi` beyond ingest and enroll (each covered individually, above) --
@@ -224,10 +235,10 @@ for in a bank's private edition. ADR-0009's "What is still missing" named the ga
   on the machine, which can be older than what this module is pinned to and unable to parse
   this module's stdlib-version-gated syntax -- found by running the scan locally in a
   toolchain-mismatched environment and watching package loading fail before any scan ran.
-- **`.github/dependabot.yml`.** The review half: a reviewable PR proposing each version bump
-  against all three dependency trees (`gomod`, and `npm` for each of the console and
-  extension's independent lockfiles) plus the third-party Actions this repository's own CI
-  runs, rather than nobody being the one who notices a pinned version has gone stale.
+- **`.github/dependabot.yml`: removed 2026-11-28** at the owner's request. It used to open a
+  reviewable PR for each version bump across `gomod`, both npm lockfiles and the third-party
+  Actions. Bumps are now made by hand, and the `vulnerabilities.yml` scans above still catch
+  disclosed CVEs in pinned dependencies.
 - **`make sbom` and `scripts/build-release.sh`.** CycloneDX 1.6 over the Go module graph
   (`cyclonedx-gomod`, installed with the same toolchain-pinning reasoning as `vulncheck`
   above), written to `dist/sbom.json` on every release build and shipped with it —

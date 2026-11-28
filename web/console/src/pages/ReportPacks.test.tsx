@@ -1,0 +1,219 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+vi.mock("../lib/api", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      reportPackFrameworks: vi.fn(),
+      reportPacks: vi.fn(),
+      reportSchedules: vi.fn(),
+      generateReportPacks: vi.fn(),
+      createReportSchedule: vi.fn(),
+      updateReportSchedule: vi.fn(),
+      deleteReportSchedule: vi.fn(),
+      compliance: vi.fn(async () => ({
+        frameworks: [
+          {
+            id: "dpdp",
+            name: "DPDP Act 2023",
+            authority: "MeitY",
+            summary: { total: 2, satisfied: 1, gaps: 1, manual: 0, unknown: 0 },
+            controls: [
+              { ref: "s.8(5)", title: "Breach notification readiness", requirement: "", severity: "high", status: "gap", findings: [] },
+              { ref: "s.8(4)", title: "Reasonable security safeguards", requirement: "", severity: "high", status: "satisfied", findings: [] },
+            ],
+          },
+        ],
+        totals: { total: 2, satisfied: 1, gaps: 1, manual: 0, unknown: 0 },
+      })),
+    },
+  };
+});
+
+import { api, type ReportPack, type ReportSchedule } from "../lib/api";
+import { ReportPacks } from "./ReportPacks";
+
+const m = vi.mocked(api);
+
+const session = (role: string) => ({
+  user_id: "u",
+  tenant_id: "t",
+  email: `${role}@acme.example`,
+  role,
+  may_view_evidence: false,
+});
+
+const pack: ReportPack = {
+  id: "pk-1",
+  framework_id: "dpdp",
+  framework_name: "DPDP Act 2023",
+  period_from: "2026-10-01",
+  period_to: "2026-10-31",
+  generated_at: new Date(Date.now() - 86_400_000).toISOString(),
+  generated_by_email: "owner@acme.example",
+  trigger: "on_demand",
+  summary: { total: 10, satisfied: 7, gaps: 1, manual: 2, unknown: 0 } as ReportPack["summary"],
+  size_bytes: 2048,
+  sha256: "abcdef0123456789abcdef",
+  emailed_to: null,
+  email_error: "relay refused",
+};
+
+const schedule: ReportSchedule = {
+  id: "s-1",
+  name: "Monthly DPDP",
+  framework_ids: ["dpdp"],
+  cadence: "monthly",
+  delivery: "email",
+  recipients: ["auditor@firm.example"],
+  enabled: false,
+  next_run_at: new Date(Date.now() + 86_400_000).toISOString(),
+  created_at: new Date().toISOString(),
+};
+
+function setup(mail = true) {
+  m.reportPackFrameworks.mockResolvedValue({
+    frameworks: [
+      { id: "dpdp", name: "DPDP Act 2023", authority: "MeitY" },
+      { id: "rbi", name: "RBI Cyber Security Framework", authority: "RBI" },
+    ],
+    cadences: ["weekly", "monthly", "quarterly"],
+    mail_configured: mail,
+  });
+  m.reportPacks.mockResolvedValue([pack]);
+  m.reportSchedules.mockResolvedValue([schedule]);
+}
+
+const page = (role = "owner") =>
+  render(
+    <MemoryRouter>
+      <ReportPacks session={session(role)} onUnauthenticated={() => {}} />
+    </MemoryRouter>,
+  );
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("Report packs", () => {
+  it("a card shows its ring and what the pack covers, and Generate PDF makes that one pack", async () => {
+    setup();
+    m.generateReportPacks.mockResolvedValue([{ ...pack, id: "pk-3" }]);
+    page();
+    expect(await screen.findByTitle("50% of this framework's controls are evidenced today")).toBeTruthy();
+    expect(screen.getByText("Reasonable security safeguards")).toBeTruthy();
+    expect(screen.getByText(/Breach notification readiness: open item/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Generate PDF" })[1]!);
+    await waitFor(() => expect(m.generateReportPacks).toHaveBeenCalled());
+    expect(m.generateReportPacks.mock.calls[0]![0].framework_ids).toEqual(["rbi"]);
+    expect(await screen.findByText(/Ready:/)).toBeTruthy();
+  });
+
+  it("generates the ticked frameworks for the chosen period", async () => {
+    setup();
+    m.generateReportPacks.mockResolvedValue([{ ...pack, id: "pk-2" }]);
+    page();
+    const gen = await screen.findByRole("button", { name: /^Generate$/ });
+    expect((gen as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText(/Include DPDP Act 2023/));
+    fireEvent.click(screen.getByLabelText(/Include RBI Cyber Security Framework/));
+    fireEvent.click(screen.getByRole("button", { name: "Generate 2 packs" }));
+    await waitFor(() => expect(m.generateReportPacks).toHaveBeenCalled());
+    const body = m.generateReportPacks.mock.calls[0]![0];
+    expect(body.framework_ids).toEqual(["dpdp", "rbi"]);
+    expect(body.from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(await screen.findByText(/Ready:/)).toBeTruthy();
+    expect(m.reportPacks).toHaveBeenCalledTimes(2);
+  });
+
+  it("lists the history with the author, the controls, a failed email and the download", async () => {
+    setup();
+    page();
+    expect(await screen.findByText("owner@acme.example")).toBeTruthy();
+    expect(
+      screen.getByText("7 of 10 evidenced, 1 gap, 2 manual"),
+    ).toBeTruthy();
+    expect(screen.getByText("Email failed")).toBeTruthy();
+    expect(screen.getByText("relay refused")).toBeTruthy();
+    const link = screen.getByRole("link", { name: /Download PDF/ });
+    expect(link.getAttribute("href")).toBe("/api/v1/report-packs/pk-1/pdf");
+    expect(link.getAttribute("title")).toBe("SHA-256 abcdef0123456789abcdef");
+  });
+
+  it("keeps schedules editable for an owner, with a two-step delete", async () => {
+    setup();
+    m.deleteReportSchedule.mockResolvedValue(undefined as never);
+    page();
+    expect(await screen.findByText("Monthly DPDP")).toBeTruthy();
+    expect(screen.getByText("paused")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(m.deleteReportSchedule).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Delete schedule" }));
+    await waitFor(() => expect(m.deleteReportSchedule).toHaveBeenCalledWith("s-1"));
+    expect(await screen.findByText("Deleted “Monthly DPDP”.")).toBeTruthy();
+  });
+
+  it("New schedule opens the form and saves through scheduleProblem's rules", async () => {
+    setup();
+    m.createReportSchedule.mockResolvedValue(schedule);
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: /New schedule/ }));
+    const save = screen.getByRole("button", { name: "Save schedule" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Q" } });
+    fireEvent.click(screen.getByLabelText("RBI Cyber Security Framework"));
+    fireEvent.change(screen.getByLabelText(/Recipients/), {
+      target: { value: "a@b.example" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
+    await waitFor(() =>
+      expect(m.createReportSchedule).toHaveBeenCalledWith({
+        name: "Q",
+        framework_ids: ["rbi"],
+        cadence: "monthly",
+        delivery: "email",
+        recipients: ["a@b.example"],
+      }),
+    );
+    expect(await screen.findByText("Schedule saved.")).toBeTruthy();
+  });
+
+  it("an auditor reads and generates but cannot schedule", async () => {
+    setup();
+    page("auditor");
+    await screen.findByText("Monthly DPDP");
+    expect(screen.queryByRole("button", { name: /New schedule/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Edit/ })).toBeNull();
+  });
+
+  it("warns when no mail relay is configured", async () => {
+    setup(false);
+    page();
+    expect(
+      await screen.findByText(/no mail relay configured/),
+    ).toBeTruthy();
+  });
+
+  it("shows the server's error with a retry when frameworks fail", async () => {
+    setup();
+    m.reportPackFrameworks.mockRejectedValue(new Error("packs down"));
+    page();
+    expect(await screen.findByText("packs down")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
+    await waitFor(() => expect(m.reportPackFrameworks).toHaveBeenCalledTimes(2));
+  });
+});

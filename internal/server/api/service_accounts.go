@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/pki"
@@ -76,6 +77,19 @@ func (s *Server) handleCreateServiceAccount(w http.ResponseWriter, r *http.Reque
 		writeError(w, r, http.StatusBadRequest, "unknown role")
 		return
 	}
+	// An owner-role service account is an owner's credentials on a machine:
+	// it holds every right the owner has and no second factor at all. Only
+	// the owner -- signing in as a person, not over a token -- may mint one,
+	// the same rule the invitations and role-change handlers keep. An admin
+	// who could mint it would hold the owner's power with no step-up and no
+	// audit identity of its own; the invitation path is where a second owner
+	// is added.
+	if req.Role == "owner" && p.Role != "owner" {
+		s.auditOn(r, p, "authz.denied", "service_account.create", p.TenantID.String(),
+			map[string]any{"role": req.Role, "email": req.Email})
+		writeError(w, r, http.StatusForbidden, "only the workspace owner can create an owner-role service account")
+		return
+	}
 
 	sa, err := s.db.CreateServiceAccount(r.Context(), p.TenantID, req.Email, req.DisplayName, req.Role)
 	if errors.Is(err, store.ErrUserExists) {
@@ -144,6 +158,11 @@ func (s *Server) handleDisableServiceAccount(w http.ResponseWriter, r *http.Requ
 type createServiceAccountTokenRequest struct {
 	Label         string `json:"label"`
 	ExpiresInDays int    `json:"expires_in_days"`
+	// Scopes narrows the token to the surfaces named, the same vocabulary
+	// API keys use, plus scopeProtectionDisable for an owner-role account.
+	// Empty is an unscoped token: everything the account's role allows --
+	// except the acts only protection:disable reaches.
+	Scopes []string `json:"scopes"`
 }
 
 type createServiceAccountTokenResponse struct {
@@ -152,6 +171,7 @@ type createServiceAccountTokenResponse struct {
 	// createTokenResponse follows for enrollment tokens.
 	Token     string     `json:"token"`
 	Label     string     `json:"label"`
+	Scopes    []string   `json:"scopes"`
 	ExpiresAt *time.Time `json:"expires_at"`
 }
 
@@ -189,9 +209,50 @@ func (s *Server) handleCreateServiceAccountToken(w http.ResponseWriter, r *http.
 	// human user's id -- before a token is minted against it. Without this,
 	// a bad id would fail only at the foreign key, indistinguishable here
 	// from any other store error.
-	if _, err := s.db.GetServiceAccount(r.Context(), p.TenantID, saID); err != nil {
+	sa, err := s.db.GetServiceAccount(r.Context(), p.TenantID, saID)
+	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	// An owner-role service account's token is the owner's credentials on a
+	// machine: every owner right, no second factor. An admin minting it would
+	// hold the owner's power unattended -- the same escalation
+	// handleCreateServiceAccount keeps owner-only for the account itself.
+	if sa.Role == "owner" && p.Role != "owner" {
+		s.auditOn(r, p, "authz.denied", "service_account.token.create", p.TenantID.String(),
+			map[string]any{"service_account": saID.String(), "role": sa.Role})
+		writeError(w, r, http.StatusForbidden, "only the workspace owner can mint a token for an owner-role service account")
+		return
+	}
+
+	scopes := make([]string, 0, len(req.Scopes))
+	for _, sc := range req.Scopes {
+		if !validServiceAccountTokenScope(sc) {
+			writeError(w, r, http.StatusBadRequest, "unknown scope "+sc)
+			return
+		}
+		if !slices.Contains(scopes, sc) {
+			scopes = append(scopes, sc)
+		}
+	}
+	// protection:disable is the standing grant that stands in for step-up on
+	// the emergency stop, tamper-off and the uninstall code reveal
+	// (requireProtectionStepUp). It means something only on an owner-role
+	// account, only the owner mints it, and minting it is itself a step-up
+	// act: otherwise one unattended credential would turn into another that
+	// can take protection off the fleet.
+	if slices.Contains(scopes, scopeProtectionDisable) {
+		if sa.Role != "owner" {
+			writeError(w, r, http.StatusBadRequest, scopeProtectionDisable+" can only be given to a token on an owner-role service account")
+			return
+		}
+		if p.Role != "owner" {
+			writeError(w, r, http.StatusForbidden, "only the workspace owner can mint a "+scopeProtectionDisable+" token")
+			return
+		}
+		if !s.requireStepUp(w, r, p, "service_account.token.protection_scope") {
+			return
+		}
 	}
 
 	plaintext, hash, err := pki.NewServiceAccountToken()
@@ -200,8 +261,8 @@ func (s *Server) handleCreateServiceAccountToken(w http.ResponseWriter, r *http.
 		return
 	}
 
-	saved, err := s.db.CreateServiceAccountToken(r.Context(), p.TenantID, saID, hash, req.Label,
-		time.Now().Add(lifetime), &p.UserID)
+	saved, err := s.db.CreateScopedServiceAccountToken(r.Context(), p.TenantID, saID, hash, req.Label,
+		scopes, time.Now().Add(lifetime), &p.UserID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -209,11 +270,12 @@ func (s *Server) handleCreateServiceAccountToken(w http.ResponseWriter, r *http.
 
 	s.auditOn(r, p, "service_account.token.create", "user", saID.String(), map[string]any{
 		"label":      saved.Label,
+		"scopes":     scopes,
 		"expires_at": saved.ExpiresAt.UTC().Format(time.RFC3339),
 		"token":      pki.RedactToken(plaintext, pki.ServiceAccountTokenPrefix),
 	})
 	writeJSON(w, r, http.StatusCreated, createServiceAccountTokenResponse{
-		ID: saved.ID, Token: plaintext, Label: saved.Label, ExpiresAt: saved.ExpiresAt,
+		ID: saved.ID, Token: plaintext, Label: saved.Label, Scopes: scopes, ExpiresAt: saved.ExpiresAt,
 	})
 }
 

@@ -1,0 +1,81 @@
+# Linux packages (deb and rpm) for the Dataspace One agent, built with nfpm by
+# scripts/build-linux-packages.sh. Not signed: see docs/deploy/linux.md.
+#
+# The package lays down the binary, the systemd unit and an example env file.
+# It does not enable the unit. The postinstall enrols and starts the agent
+# only when /etc/dssone/agent.env carries a TOKEN (or the machine is already
+# enrolled, on an upgrade); otherwise it says how to enrol and does nothing.
+#
+# /etc/dssone/agent.env is deliberately not part of the package. An
+# administrator writes it before installing, and if the package owned the same
+# path dpkg would stop at an interactive "configuration file modified" prompt
+# on exactly the unattended installs this is for.
+#
+# Values from the environment, set by the build script:
+#   VERSION       x.y.z
+#   ARCH          amd64 | arm64 (nfpm maps these to x86_64/aarch64 for rpm)
+# and the binaries for ARCH staged at dist/pkg-stage/dssone-agent and
+# dist/pkg-stage/dssone-browser-host (nfpm does not expand the environment in
+# a source path).
+name: dssone-agent
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+version_schema: semver
+release: 1
+section: admin
+priority: optional
+# No public support address exists yet; set one before shipping to customers.
+maintainer: Dataspace One
+vendor: Dataspace
+homepage: https://github.com/dataspace-security/dssone
+license: Proprietary
+description: |-
+  Dataspace One endpoint agent.
+  Watches for sensitive data leaving this device and reports to the Dataspace
+  One control plane. Enrols from /etc/dssone/agent.env (TOKEN, SERVER, PROXY)
+  when one is present at install time; see
+  /usr/share/dssone-agent/agent.env.example.
+
+contents:
+  - src: dist/pkg-stage/dssone-agent
+    dst: /usr/bin/dssone-agent
+    file_info:
+      mode: 0755
+
+  # The browser extension's native host. `dssone-agent install` (run by the
+  # postinstall) registers it with Chrome, Chromium and Edge from beside the
+  # agent; without it the extension cannot reach the agent.
+  - src: dist/pkg-stage/dssone-browser-host
+    dst: /usr/bin/dssone-browser-host
+    file_info:
+      mode: 0755
+
+  # Remote connect's desktop-session helper, started at sign-in in every
+  # graphical session by the XDG autostart entry. It asks before anyone can
+  # see the screen and shows the banner while they do; it does nothing until
+  # the agent hands it a verified session (docs/deploy/remote-connect.md).
+  - src: dist/pkg-stage/dssone-remote-helper
+    dst: /usr/bin/dssone-remote-helper
+    file_info:
+      mode: 0755
+
+  - src: deploy/linux/dssone-remote-helper.desktop
+    dst: /etc/xdg/autostart/dssone-remote-helper.desktop
+    type: config
+    file_info:
+      mode: 0644
+
+  - src: deploy/linux/DataspaceDLPAgent.service
+    dst: /usr/lib/systemd/system/DataspaceDLPAgent.service
+    file_info:
+      mode: 0644
+
+  - src: deploy/unix/agent.env.example
+    dst: /usr/share/dssone-agent/agent.env.example
+    file_info:
+      mode: 0644
+
+scripts:
+  postinstall: deploy/unix/postinstall.sh
+  preremove: deploy/linux/preremove.sh

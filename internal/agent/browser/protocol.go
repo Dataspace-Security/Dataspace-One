@@ -38,6 +38,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/dataspace-security/dssone/internal/coaching"
 )
 
 // Limits on one message.
@@ -92,6 +94,41 @@ const (
 	// See docs/features/03-ai-native-dlp.md for why this is scoped as
 	// detective rather than preventive.
 	KindResponse = "response"
+
+	// KindException is the person who was just stopped asking for an
+	// exception to the policy that stopped them: one click on the prompt,
+	// a reason, and how long they need it for. It carries no content. It
+	// quotes the ExceptionToken from the response that offered it, which is
+	// how the agent knows which policy and which destination it is about
+	// without believing the extension's word for either. See exceptions.go.
+	KindException = "exception"
+
+	// KindFalsePositive is the person who was just stopped or warned saying
+	// the policy got it wrong: one click, an optional comment. It carries no
+	// content; it quotes the ReportToken from the answer that offered it,
+	// which is how the agent knows which event it is about. See fpreport.go.
+	KindFalsePositive = "false_positive"
+	// KindExceptionCode is a person typing an offline one-time exception
+	// code into the block panel. KindNotices is the extension asking, on a
+	// page load, whether there is anything to tell the person about their
+	// exception requests. Neither carries content. See exception_codes.go.
+	KindExceptionCode = "exception_code"
+	KindNotices       = "notices"
+
+	// KindMailAttach is a file attached to a message in a webmail page, and
+	// KindMailSend is the message itself being sent: its subject and body as
+	// Content. Both carry RecipientDomains and are the email channel -- but
+	// only from a page on a webmail host (WebmailHosts). From anywhere else
+	// they are read as the upload and paste they would otherwise be, so a
+	// page cannot move its own traffic off the browser_upload channel by
+	// naming a different kind. See mail.go.
+	KindMailAttach = "mail_attach"
+	KindMailSend   = "mail_send"
+
+	// KindCodePush is the outgoing diff of a `git push`, sent by the
+	// pre-push hook (dssone-browser-host git-pre-push) rather than by the
+	// extension. RemoteURL is where it is going. See codepush.go.
+	KindCodePush = "code_push"
 )
 
 // Request is one question from the extension.
@@ -137,6 +174,41 @@ type Request struct {
 	Justification string `json:"justification,omitempty"`
 	// Declined says the user was asked for a reason and refused to give one.
 	Declined bool `json:"declined,omitempty"`
+
+	// AccountDomain is the email domain of the account signed in to the
+	// page, when the page shows one (see web/extension/account.js); never
+	// the address. AccountConsumer says the site itself only hosts personal
+	// accounts (outlook.live.com, onedrive.live.com). Both are hints the
+	// page gave the extension: the agent classifies them against the
+	// tenant's corporate domains, and an absent or malformed hint is an
+	// unknown account, which no account condition matches.
+	AccountDomain   string `json:"account_domain,omitempty"`
+	AccountConsumer bool   `json:"account_consumer,omitempty"`
+
+	// ExceptionToken, Reason and Duration make up a KindException request:
+	// the token from the response that offered it, why the person needs
+	// the exception, and for how long (ExceptionDurations).
+	ExceptionToken string `json:"exception_token,omitempty"`
+	Reason         string `json:"reason,omitempty"`
+	Duration       string `json:"duration,omitempty"`
+
+	// ReportToken and Comment make up a KindFalsePositive request: the
+	// token from the answer that offered it, and the person's optional
+	// comment (at most MaxReportCommentChars).
+	ReportToken string `json:"report_token,omitempty"`
+	Comment     string `json:"comment,omitempty"`
+	// ExceptionCode is what the person typed into "Enter an exception code"
+	// (KindExceptionCode).
+	ExceptionCode string `json:"exception_code,omitempty"`
+
+	// RecipientDomains are the domains a webmail message is addressed to
+	// (KindMailAttach, KindMailSend): domains only, which the extension cuts
+	// the addresses down to before sending, and which the agent normalises
+	// again on arrival (policy.NormaliseRecipientDomains).
+	RecipientDomains []string `json:"recipient_domains,omitempty"`
+	// RemoteURL is the git remote a KindCodePush is going to, as `git push`
+	// named it to the hook: https, ssh or scp-style.
+	RemoteURL string `json:"remote_url,omitempty"`
 }
 
 // Response is the agent's answer.
@@ -166,6 +238,47 @@ type Response struct {
 	// SanitizedContent is base64 of the disarmed file to use in place of
 	// what the extension sent, present only when Reason is ReasonSanitized.
 	SanitizedContent string `json:"sanitized_content,omitempty"`
+
+	// Reasons are the business reasons the policy author listed, present only
+	// when Reason is ReasonJustify and the policy named some. The extension
+	// offers them as choices beside a free-text box and sends the chosen one
+	// back as Request.Justification, so the agent and the record need nothing
+	// new: an extension that ignores this field still asks for free text.
+	Reasons []string `json:"reasons,omitempty"`
+	// What the person is told about the policy that decided, on a block,
+	// warn, justify, redact or approval prompt: its name, the kinds of data
+	// it was about in plain words, and the administrator's "do this
+	// instead" line. Empty when no policy decided, or the kill switch is
+	// thrown.
+	PolicyName string   `json:"policy_name,omitempty"`
+	DataTypes  []string `json:"data_types,omitempty"`
+	Instead    string   `json:"instead,omitempty"`
+	// ApprovedToolURL and ApprovedToolName are the AI assistant the
+	// organisation sanctions, for an AI prompt the policy stopped or
+	// redacted: "Use <name> instead".
+	ApprovedToolURL  string `json:"approved_tool_url,omitempty"`
+	ApprovedToolName string `json:"approved_tool_name,omitempty"`
+	// ExceptionToken, when set, means the prompt may offer "Ask for an
+	// exception": a KindException request quoting it files one. Opaque,
+	// single-use, and good for ExceptionOfferTTL.
+	ExceptionToken string `json:"exception_token,omitempty"`
+	// ReportToken, when set, means the message may offer "Report as false
+	// positive": a KindFalsePositive request quoting it reports the event
+	// this answer recorded. Opaque, single-use, good for ReportOfferTTL.
+	ReportToken string `json:"report_token,omitempty"`
+	// Coaching is the short notes the message links to ("why this
+	// matters, and what to do instead"), in English and Hindi, already in
+	// the tenant's own wording where it has one. Empty when the tenant
+	// switched coaching off. See internal/coaching.
+	Coaching []coaching.Note `json:"coaching,omitempty"`
+	// NoticeURL is the tenant's published "What DSS ONE records on this
+	// device" page, which the message links to. Empty when none is
+	// published; already checked to be https (decision.noticeURL).
+	NoticeURL string `json:"notice_url,omitempty"`
+
+	// Notices answers KindNotices: what to tell the person about their
+	// exception requests, each once.
+	Notices []ExceptionNotice `json:"notices,omitempty"`
 }
 
 // Reason codes.
@@ -224,6 +337,26 @@ const (
 	// opened; this code only tells the extension there is something to show
 	// the user, not that anything was stopped.
 	ReasonFlagged = "flagged"
+
+	// ReasonExceptionRequested answers a KindException request that was
+	// queued for the control plane; Message says what happens next.
+	ReasonExceptionRequested = "exception_requested"
+	// ReasonExceptionUnavailable answers one that could not be: the offer
+	// expired or was already used, or the queue is full. Message says which.
+	ReasonExceptionUnavailable = "exception_unavailable"
+
+	// ReasonReported answers a KindFalsePositive request that was queued for
+	// the control plane; ReasonReportUnavailable one that could not be (the
+	// offer expired or was used, or the queue is full). Message says which.
+	ReasonReported          = "reported"
+	ReasonReportUnavailable = "report_unavailable"
+	// ReasonExceptionGranted answers a KindExceptionCode request whose code
+	// was accepted; Message says for which policy and until when.
+	// ReasonExceptionCodeRefused answers one that was not; Message says why.
+	ReasonExceptionGranted     = "exception_granted"
+	ReasonExceptionCodeRefused = "exception_code_refused"
+	// ReasonNotices answers a KindNotices request.
+	ReasonNotices = "notices"
 )
 
 var (

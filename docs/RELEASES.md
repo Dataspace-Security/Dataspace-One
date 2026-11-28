@@ -17,6 +17,96 @@ Format, which `internal/server/releases` parses:
 Agent releases are not listed here. They roll out per ring, a fleet is often on
 several versions at once, and the Software page already reports which.
 
+## 2026.11.1 — 2026-11-26
+
+### [security] Break-glass two-person rule
+Under Sign-in settings, an owner can make a break-glass request wait for a
+second person: while the rule is on, a break-glass request is queued in
+Change approvals and takes effect only when a different, step-up-proven
+owner or admin approves it; every owner and admin is told at the request
+and again at the activation. Turning the rule on (or shortening the
+session limit below) asks for nothing; turning it off, or lengthening the
+session limit, asks for step-up with the other sign-in weakenings. The
+session still ends on its own, capped by the owner's limit, 30 to 120
+minutes; a request longer than the limit is refused, and an approval that
+finds a longer limit than the request did only ever shortens the grant.
+Link: /settings/security | Open Sign-in settings
+
+### [security] SSO required
+While on, the emailed one-time code is refused for members: single
+sign-on, the owner recovery code, and an open break-glass window stay
+open, and those are the only ways in. Turning the setting on tightens
+sign-in and asks for nothing; turning it off reopens the email code and
+asks for step-up.
+Link: /settings/sign-in | Require single sign-on
+
+### [security] Vendor support access is off until an owner grants it
+Dataspace support can enter a workspace only while one of its owners has
+granted access, for 1 hour, 1 day or 3 days, with a reason and a second-factor
+check, under Sign-in settings. Revoking it, or the grant running out, ends any
+support session at once. This upgrade turns support access off in every
+workspace and ends any support session live at the time; a workspace support
+had already entered gets an audit row saying so.
+Link: /settings/sign-in | Review vendor support access
+
+### [security] The Outlook add-in does not yet verify the sender
+Correcting an earlier change description: the add-in does not verify which
+mailbox is sending. The mailbox it reports is recorded on the event as an
+unverified mailbox, never as the event's user; it is hidden behind a
+pseudonym like any other user when pseudonyms are on, and it never opens an
+incident against a named person. Checks are also rate limited per add-in
+token. Verified attribution, through the Office nested app authentication
+(SSO) token, is planned.
+Link: /events | See recorded events
+
+### [security] A longer idle timeout asks for step-up
+Saving a longer sign-in idle timeout now asks you to confirm with your second
+factor and say why. A shorter one asks for nothing.
+Link: /settings/security | Open Security controls
+
+### [security] An IP allow-list is refused behind an untrusted load balancer
+While the console is reached through a load balancer the server is not told
+to trust (-trusted-proxies), saving any non-empty IP allow-list is refused:
+the list would be managed against the balancer's address, and through it
+everyone behind it. Saving an empty list (admit everyone) still works, and
+the response keeps saying the address in play is the balancer's.
+Link: /settings/security | Open Security controls
+
+### [security] Weakening sign-in asks for step-up
+A sign-in settings save that weakens sign-in now asks you to confirm with your
+second factor and say why: asking fewer roles for a second factor (including
+turning the requirement off), starting to accept the identity provider's MFA,
+or widening the IP allow-list (adding an entry, widening a range, or clearing
+it). Tightening any of these asks for nothing.
+Link: /settings/security | Open Security controls
+
+### [security] A week-long offline exception code asks for step-up
+Generating an offline exception code for a week now asks for step-up, the same
+as approving an exception for a week. Codes for an hour or a day do not.
+
+### [security] Weakening a policy by import or edit asks for step-up
+Weakening a policy that is on (enabled, at Notify or Enforce) now asks you to
+confirm with your second factor and say why, wherever it is done: switching it
+off from its row, moving it to a weaker stage from the Stage menu, saving it in
+the editor switched off, with a weaker verdict or with a narrower match (a
+detector, dataset, fingerprint, channel or destination taken out), or applying
+a policies-as-code file that does any of these. A policies-as-code apply that
+prunes policies asks too. Creating a policy, strengthening one, or editing one
+that is switched off or in Simulate asks for nothing.
+Link: /policies | Review your policies
+
+### [feature] "Open an incident" decides whether a match opens an incident
+Until now only the verdict decided: Warn and stronger opened an incident, Allow
+and Log did not, whatever the policy's "Open an incident" box said. The box now
+decides, from the first publish after this upgrade. The upgrade sets every
+stored policy's box to what its verdict already did, so nothing changes until
+someone changes the box, and the bundle live at the upgrade keeps the verdict
+rule until a new publish replaces it. A policy in Simulate or Notify still
+follows its verdict. A publish approval that was waiting for a second person
+across the upgrade no longer matches what it was asked for and has to be
+requested again.
+Link: /policies | Review your policies
+
 ## 2026.10.1 — 2026-10-01
 
 ### [feature] Grouped sidebar, workspace chip and a split sign-in

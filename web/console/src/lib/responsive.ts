@@ -1,12 +1,10 @@
-import { Laptop, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import {
-  PINNED,
-  groupOf,
+  SECTIONS,
   groupsFor,
-  matches,
+  sectionOf,
   showsGroup,
   type NavContext,
-  type NavItem,
 } from "./nav";
 
 /**
@@ -41,72 +39,41 @@ export function layoutFor(width: number): Layout {
 }
 
 /**
- * The phone's bottom tab bar: the three pinned pages plus the fleet, under
- * the board's shorter labels. Four tabs and a "More" is as many as 390px
- * fits at a readable size, so everything else goes into the sheet.
+ * The phone's bottom tab bar: the six sections, the same as the sidebar.
+ * Six tabs fit 390px at a readable size with short labels, so there is no
+ * "More" sheet: a section's own pages are the tabs across the top of the
+ * page, exactly as on a desktop.
  */
 export interface PhoneTab {
   to: string;
   label: string;
   icon: LucideIcon;
   end?: boolean;
-}
-
-const pinned = (to: string): NavItem => PINNED.find((i) => i.to === to)!;
-
-export const PHONE_TABS: readonly PhoneTab[] = [
-  { to: "/", label: "Overview", icon: pinned("/").icon, end: true },
-  { to: "/incidents", label: "Incidents", icon: pinned("/incidents").icon },
-  { to: "/approvals", label: "Approvals", icon: pinned("/approvals").icon },
-  { to: "/devices", label: "Fleet", icon: Laptop },
-];
-
-/** The More tab's own id in activeTab's answer. */
-export const MORE_TAB = "more";
-
-/**
- * Which tab lights for a path.
- *
- * The Fleet tab stands for the whole Fleet group, so Events or Enrollment
- * opened from the sheet still show the person which part of the console
- * they are in. Any other page the sheet lists lights More; a path the
- * navigation does not know lights nothing.
- */
-export function activeTab(path: string): string | undefined {
-  const tab = PHONE_TABS.find((t) => matches(t, path));
-  if (tab) return tab.to;
-  const group = groupOf(path);
-  if (group === "fleet") return "/devices";
-  if (group) return MORE_TAB;
-  return undefined;
-}
-
-export interface SheetGroup {
   id: string;
-  label: string;
-  items: readonly NavItem[];
 }
 
-/**
- * What the More sheet lists for a role: every group the sidebar would show
- * them, in sidebar order, minus the pages that already have a tab. A group
- * emptied by that (none today) is dropped rather than shown as a bare
- * heading, and a whole-group product gate (showsGroup) drops a pillar the
- * tenant has not purchased -- the phone sheet gates the Patcher pillar the
- * same way the desktop sidebar does. The per-item feature gate is applied
- * where the sheet renders its items (visibleItems with the same context).
- */
-export function moreSheetGroups(
-  role: string,
-  ctx: NavContext = {},
-): SheetGroup[] {
-  const tabbed = new Set(PHONE_TABS.map((t) => t.to));
+export function phoneTabsFor(role: string, ctx: NavContext = {}): PhoneTab[] {
   return groupsFor(role)
-    .filter((g) => showsGroup(g, ctx))
-    .map((g) => ({
-      id: g.id,
-      label: g.label,
-      items: g.items.filter((it) => !tabbed.has(it.to)),
-    }))
-    .filter((g) => g.items.length > 0);
+    .filter((s) => showsGroup(s, ctx))
+    .map((s) => ({
+      id: s.id,
+      to: s.to,
+      label: s.label,
+      icon: s.icon,
+      end: s.end,
+    }));
+}
+
+/** Every section as a tab, for a role that sees them all. */
+export const PHONE_TABS: readonly PhoneTab[] = SECTIONS.map((s) => ({
+  id: s.id,
+  to: s.to,
+  label: s.label,
+  icon: s.icon,
+  end: s.end,
+}));
+
+/** Which tab lights for a path: the id of the section holding it. */
+export function activeTab(path: string): string | undefined {
+  return sectionOf(path)?.id;
 }

@@ -105,6 +105,20 @@ actually sent crashed outright the moment a search-after-erase (or any search ma
 nothing) hit a category that had never been non-empty. Fixed at the source, not just this
 call site, since anything reading `SubjectRecord` was exposed to it.
 
+**Legal holds.** While the workspace has a legal hold in force (`0120_legal_holds.sql`,
+set and released by an owner on the Retention page), retention deletes nothing of the
+workspace's, and an erasure request erases nothing of the person's: every table erasure
+reaches -- events (linked to an incident or not), incidents, incident notes, the comments on
+their employee reports, approval requests, exception grants, stricter-on-repeat blocks,
+tamper reports, clean-up tasks and remote sessions -- is counted instead of changed. The
+request is still recorded in `dsar_erasures`, with zero erased counts and a `withheld` object
+(`0121_dsar_erasure_withheld.sql`) listing each kept category with its count, reason
+`legal_hold` and when the hold was set; never the hold's own reason, since the record is read
+back into the person's export. The erase response, the Compliance page's notice and "Earlier
+erasures" row, and the export's plain-text summary all say the data was kept because of a
+legal hold. Releasing the hold erases nothing by itself and nothing is queued: a new erasure
+request after the release erases as usual.
+
 ### Automated breach-notification drafting
 `internal/server/compliance/breach_notification.go`, the incident detail view's "Draft
 breach notification" link. Assembles a plain-text starting point for the regulator-facing

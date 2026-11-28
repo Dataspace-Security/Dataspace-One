@@ -17,12 +17,14 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/collector"
 	"github.com/dataspace-security/dssone/internal/cdr"
+	"github.com/dataspace-security/dssone/internal/coaching"
 	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/extract"
 	"github.com/dataspace-security/dssone/internal/policy"
@@ -66,7 +68,18 @@ type Options struct {
 	Now      func() time.Time
 	// Log receives the content-pack decisions. Optional; slog.Default otherwise.
 	Log *slog.Logger
+	// OCR reads text out of images and image-only PDFs when tesseract is on
+	// the machine (extract.FindTesseract). Nil leaves them unread, as they
+	// always were: images are skipped before they are opened.
+	OCR *extract.OCR
 }
+
+// OCR budgets: a browser upload is waiting on a person's click, a file on
+// disk is not.
+const (
+	ocrInlineBudget = 2 * time.Second
+	ocrFileBudget   = 20 * time.Second
+)
 
 // BundleSource supplies the current policy without the loop holding a lock.
 type BundleSource interface {
@@ -109,6 +122,11 @@ type Loop struct {
 	// content caches the detector set built from the bundle's content pack, so
 	// that a regex is compiled when content changes rather than per file.
 	content contentHolder
+	// serverTime is the latest time the control plane reported, in unix
+	// nanoseconds, 0 for none: decisions are never taken earlier (clock.go).
+	serverTime atomic.Int64
+	// deadlines makes a passed expiry a verdict-cache miss (clock.go).
+	deadlines deadlineIndex
 }
 
 func New(bundles BundleSource, opt Options) *Loop {
@@ -155,6 +173,10 @@ type Result struct {
 	// to be.
 	Message    string
 	NotifyUser bool
+	// Reasons are the choices the policy author listed for a Justify prompt
+	// (policy.Action.Reasons). Carried for the same reason Message is: the
+	// browser host is what asks, and it can only offer what reaches it.
+	Reasons []string
 
 	// RedactedContent is obs.Inline with every matched span masked, present
 	// only when the matched policy asked for it (Action.RedactContent), the
@@ -174,6 +196,39 @@ type Result struct {
 	// including on any channel but browser_upload, the same restriction
 	// RedactedContent is already under and for the same reason.
 	SanitizedContent []byte
+
+	// Explain is what the person at the keyboard is told about the policy
+	// that decided, when one did: see Explanation. Zero when no policy
+	// matched.
+	Explain Explanation
+}
+
+// Explanation is "why was I stopped, and what now" for the deciding policy
+// -- the policy's name, the kinds of data it was about in plain words, the
+// administrator's "do this instead" line, and the sanctioned AI tool if the
+// rule names one. Only the browser channel has anywhere to show it today;
+// USB and file operations on Linux have no prompt on the device at all.
+type Explanation struct {
+	PolicyID       string
+	PolicyName     string
+	DataTypes      []string
+	Instead        string
+	ApprovedAITool string
+	// Coaching is the short "why this matters" notes the message links to,
+	// in English and Hindi, already in the tenant's wording; nil when the
+	// tenant switched coaching off or no note fits. See internal/coaching.
+	Coaching []coaching.Note
+	// NoticeURL is the tenant's published "What DSS ONE records on this
+	// device" page, from the bundle; empty when none is published, when the
+	// bundle's value is not a safe link (see noticeURL), or when there is
+	// no deciding policy to explain.
+	NoticeURL string
+
+	// detectors are the detector ids DataTypes was named from, in the same
+	// order; topics are the coaching notes chosen for this decision before
+	// the bundle's settings fill them in.
+	detectors []string
+	topics    []string
 }
 
 // Evaluate runs the full pipeline for one observation.
@@ -186,6 +241,10 @@ type Result struct {
 func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	bundle := l.bundles.Bundle()
 	r, err := l.evaluateWith(bundle, obs)
+	r.Explain.Coaching = coachingNotes(bundle, r.Explain.topics)
+	if r.Explain.PolicyID != "" {
+		r.Explain.NoticeURL = noticeURL(bundle)
+	}
 	if bundle != nil {
 		r.Event.Agent.BundleVersion = bundle.Version
 	}
@@ -198,6 +257,8 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 		return l.result(obs, detection.Result{Label: detection.Internal},
 			policy.Decision{Verdict: policy.Allow}, "", false, nil, nil, false), nil
 	}
+
+	obs = enrich(bundle, obs)
 
 	// FIM reports that a watched file changed, never what it now contains --
 	// the signal is the change itself, on a small set of security-critical
@@ -226,7 +287,15 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	// Detection, EDM and fingerprints all see the extracted text; the macro
 	// check still reads the file itself (Options.Container).
 	container := ""
-	if x, ok := extract.Text([]byte(content), int(l.opt.MaxInspectBytes)); ok {
+	x, ok := extract.Text([]byte(content), int(l.opt.MaxInspectBytes))
+	if l.opt.OCR.Available() {
+		budget := ocrFileBudget
+		if len(obs.Inline) > 0 {
+			budget = ocrInlineBudget
+		}
+		x, ok = l.opt.OCR.Augment([]byte(content), x, ok, int(l.opt.MaxInspectBytes), budget)
+	}
+	if ok {
 		container, content = content, x.Text
 		truncated = truncated || x.Truncated
 	}
@@ -302,10 +371,20 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	// evaluator is about to look at. The fingerprint is taken from the very
 	// Input that is evaluated, so the key cannot drift out of step with the
 	// matchers the way a hand-picked field list did.
-	in := l.input(obs, found, datasets, fingerprints)
+	in := l.input(bundle, obs, found, datasets, fingerprints)
 	key := cacheKey{hash: hash, context: in.CacheFingerprint()}
 	if hash != "" && bundle != nil {
 		key.bundleVersion = bundle.Version
+		// Overrides and approved exceptions both lapse on the endpoint's
+		// clock without the bundle version moving; either changing is a miss.
+		key.overrides = bundle.OverrideEpoch(in)
+		if g := bundle.GrantEpoch(in); g != "" {
+			key.overrides += "|grants:" + g
+		}
+		// So does an expiring rule or policy exception.
+		if n := l.deadlines.passed(bundle, in.At); n > 0 {
+			key.overrides += "|passed:" + strconv.Itoa(n)
+		}
 		if cached, ok := l.cache.get(key); ok {
 			return l.result(obs, found, cached, hash, true, datasets, fingerprints, userFloored), nil
 		}
@@ -351,7 +430,8 @@ func (l *Loop) shouldSkip(obs collector.Observation) bool {
 	if obs.Object.Size == 0 && len(obs.Inline) == 0 {
 		return true
 	}
-	if skipExtensions[strings.ToLower(filepath.Ext(obs.Object.Path))] {
+	if skipExtensions[strings.ToLower(filepath.Ext(obs.Object.Path))] &&
+		!(l.opt.OCR.Available() && extract.IsImageExtension(obs.Object.Path)) {
 		return true
 	}
 
@@ -408,7 +488,7 @@ func (l *Loop) evaluate(bundle *policy.Bundle, obs collector.Observation, found 
 	if bundle == nil {
 		return policy.Decision{Verdict: policy.Log}
 	}
-	return policy.Evaluate(bundle, l.input(obs, found, datasets, fingerprints))
+	return policy.Evaluate(bundle, l.input(bundle, obs, found, datasets, fingerprints))
 }
 
 // input assembles what the evaluator sees.
@@ -417,7 +497,7 @@ func (l *Loop) evaluate(bundle *policy.Bundle, obs collector.Observation, found 
 // rather than on a hand-picked subset of it. A key assembled independently is a
 // second, silent definition of "what determines a verdict", and it was wrong:
 // see policy.Input.CacheFingerprint.
-func (l *Loop) input(obs collector.Observation, found detection.Result,
+func (l *Loop) input(bundle *policy.Bundle, obs collector.Observation, found detection.Result,
 	datasets map[string]policy.DatasetHit, fingerprints map[string]policy.FingerprintHit) policy.Input {
 
 	user := obs.Actor.User
@@ -426,7 +506,9 @@ func (l *Loop) input(obs collector.Observation, found detection.Result,
 	}
 
 	return policy.Input{
-		At:         l.opt.Now(),
+		// Never earlier than the control plane has vouched for: a clock set
+		// back must not revive an expired allow (clock.go).
+		At:         l.decisionTime(bundle),
 		Channel:    policy.Channel(obs.Channel),
 		Operation:  obs.Operation,
 		Label:      found.Label.Name,
@@ -448,11 +530,15 @@ func (l *Loop) input(obs collector.Observation, found detection.Result,
 			// Without these two, a policy naming approved USB vendors or products
 			// evaluates against empty strings and never matches -- which is what
 			// it did, silently, from the day the selector was added.
-			USBVID: obs.Destination.USBVID,
-			USBPID: obs.Destination.USBPID,
+			USBVID:     obs.Destination.USBVID,
+			USBPID:     obs.Destination.USBPID,
+			Account:    obs.Destination.Account,
+			Encrypted:  obs.Destination.Encrypted,
+			Recipients: obs.Destination.Recipients,
 		},
-		Datasets:     datasets,
-		Fingerprints: fingerprints,
+		Datasets:      datasets,
+		Fingerprints:  fingerprints,
+		SourceDomains: obs.Object.SourceDomains,
 	}
 }
 
@@ -502,6 +588,9 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 
 	evidence := captureEvidence(verdict.Evidence, found)
 
+	explained := explain(verdict, found, datasets, fingerprints)
+	explained.topics = coachingTopics(explained, obs, len(datasets) > 0)
+
 	confidence := 0.0
 	for _, c := range found.Confidence {
 		if c > confidence {
@@ -512,8 +601,15 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 	var redactedContent string
 	// Not for a document or an archive: the match positions are in its
 	// extracted text, and a plain-text "redaction" would replace the file.
-	if verdict.RedactContent && len(obs.Inline) > 0 && len(found.Matches) > 0 && !extract.IsContainer(obs.Inline) {
-		redactedContent = redactContent(string(obs.Inline), found.Matches)
+	// Nor for an image read by OCR: its matches are in the recognised text.
+	_, image := extract.ImageKind(obs.Inline)
+	if verdict.RedactContent && len(obs.Inline) > 0 && len(found.Matches) > 0 && !extract.IsContainer(obs.Inline) && !image {
+		if obs.Channel == collector.ChannelAIPrompt {
+			// A prompt gets typed placeholders, not masks: see redactTyped.
+			redactedContent = redactTyped(string(obs.Inline), found.Matches)
+		} else {
+			redactedContent = redactContent(string(obs.Inline), found.Matches)
+		}
 	}
 
 	// stripped, not len(found.Matches) > 0, is the gate: cdr.Sanitize's own
@@ -536,8 +632,10 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 		Inspected:        inspected,
 		Message:          verdict.Message,
 		NotifyUser:       verdict.NotifyUser,
+		Reasons:          verdict.Reasons,
 		RedactedContent:  redactedContent,
 		SanitizedContent: sanitizedContent,
+		Explain:          explained,
 		Event: protocol.Event{
 			Schema:     protocol.Schema,
 			EventID:    newEventID(),

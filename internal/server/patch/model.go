@@ -133,6 +133,11 @@ type Package struct {
 	// RollbackUnsupported says why a rollback deployment is impossible ("" =
 	// supported); see verify.go.
 	RollbackUnsupported string `json:"rollback_unsupported"`
+	// Classification is security, critical, feature, driver or third_party:
+	// the operator's setting when there is one (ClassificationSet), else
+	// derived from what the package is (classify.go).
+	Classification    string `json:"classification"`
+	ClassificationSet bool   `json:"classification_set"`
 }
 
 // Approval is one person's recorded approval of a package or deployment.
@@ -181,6 +186,19 @@ type NewDeployment struct {
 	AdminOnly        bool `json:"admin_only"`
 	BandwidthKbps    int  `json:"bandwidth_kbps"`
 	DeferStepMinutes int  `json:"defer_step_minutes"`
+	// Promotion through the rings (fleetrings.go). RingMode "fleet" replaces
+	// Rings with the fleet's own rings (pilot .. general), the ones policy
+	// bundles and agent updates travel. Speed (standard, cautious,
+	// emergency) sets SoakMinutes, AutoAdvance and AutoRingLimit when they
+	// are not given; MinSuccessPct is the share of a ring that must have
+	// installed (verified) before it widens.
+	RingMode      string `json:"ring_mode"`
+	Speed         string `json:"speed"`
+	SoakMinutes   int    `json:"soak_minutes"`
+	MinSuccessPct int    `json:"min_success_pct"`
+	// AutoRingLimit is the last ring index the promoter widens to on its
+	// own; beyond it a person advances. Nil means every ring.
+	AutoRingLimit *int `json:"auto_ring_limit,omitempty"`
 }
 
 // Deployment is a staged rollout and its lifecycle state.
@@ -205,6 +223,15 @@ type Deployment struct {
 	// PolicyRev rises when the delivery policy changes; a device holding an
 	// older ticket is re-issued one on its next sync.
 	PolicyRev int `json:"policy_rev"`
+	// RingEnteredAt is when the current ring started (soak is measured from
+	// it). Source says what created the deployment: manual, rule (an
+	// auto-approve rule, RuleID) or expedite (a KEV patch sent now).
+	RingEnteredAt string     `json:"ring_entered_at"`
+	Source        string     `json:"source"`
+	RuleID        *uuid.UUID `json:"rule_id,omitempty"`
+	// Promotion is the promoter's reading of the current ring; filled on
+	// reads of an active deployment with a soak or success gate.
+	Promotion *Promotion `json:"promotion,omitempty"`
 }
 
 // Target is one endpoint's state within a deployment.
@@ -258,6 +285,16 @@ type Endpoint struct {
 	InventoryAt  string          `json:"inventory_at"`
 	RetiredAt    string          `json:"retired_at"`
 	Inventory    []InventoryItem `json:"inventory"`
+	// FleetRing is the device's rollout ring (devices.rollout_ring: 0 pilot
+	// .. 4 general), -1 when the endpoint is not backed by a device. It
+	// makes the endpoint a member of the "ring:<name>" group (fleetrings.go).
+	FleetRing int `json:"fleet_ring"`
+	// Reboot state as the device last reported it.
+	RebootPending      bool   `json:"reboot_pending"`
+	RebootPendingSince string `json:"reboot_pending_since,omitempty"`
+	RebootDeferrals    int    `json:"reboot_deferrals"`
+	RebootForcedAt     string `json:"reboot_forced_at,omitempty"`
+	LastSeen           string `json:"last_seen"`
 }
 
 // InventoryItem is one line of an endpoint's reported inventory, used by

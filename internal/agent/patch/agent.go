@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/client"
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/patch/pki"
@@ -119,11 +120,12 @@ func PlatformFor(s *State, dir string) (Platform, error) {
 	return nil, fmt.Errorf("unknown platform %q", s.Platform)
 }
 
-// httpClient talks only to the configured server. Proxies from the
-// environment are ignored so there is no path to anywhere else.
+// httpClient talks only to the configured server, through the site's proxy
+// when it has one (client.ProxyFunc): a proxy relays to that server and
+// nowhere else, and without it a fleet behind a corporate proxy never patches.
 func httpClient(caFile, certFile, keyFile string) (*http.Client, error) {
 	tr := &http.Transport{
-		Proxy:                 nil,
+		Proxy:                 client.ProxyFunc,
 		DialContext:           (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   15 * time.Second,
 		ResponseHeaderTimeout: 60 * time.Second,

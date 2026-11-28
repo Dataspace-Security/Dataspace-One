@@ -9,6 +9,7 @@ package rollout
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -37,11 +38,21 @@ const PromoteInterval = time.Minute
 // bundle through is worse than a crude one that occasionally stops a good one:
 // a halted rollout costs an operator a click, and a bad rollout costs a fleet.
 const (
-	// MinReportingDevices is how many devices must have taken the bundle before
-	// their silence counts as evidence of anything. Below this, a ring cannot
-	// pass — but it cannot fail either, so a tenant with three laptops still
-	// gets through on the soak timer.
+	// MinReportingDevices is how many devices must have taken the bundle
+	// before the crash, timeout, shim and resource rates below are judged.
+	// Below it (but at or above MinReportingForAutoPromote) a ring passes on
+	// its soak alone.
 	MinReportingDevices = 3
+
+	// MinReportingForAutoPromote is how many of a ring's devices must have
+	// reported on the bundle within its soak before the ring widens on its
+	// own. An empty or one-device pilot ring waits for a person to promote
+	// it by hand instead: one machine, or none, is too little to trust a
+	// timer with. A later ring needs this many, or all of its devices when it
+	// has fewer, and is skipped when it has none (ReportingFloor). Agent
+	// updates (internal/server/agentupdate) and fleet-ring patch deployments
+	// (internal/server/patch) use the same floor.
+	MinReportingForAutoPromote = 2
 
 	// MaxCrashRate is the share of devices on the new bundle that may have
 	// recorded a crash. One agent crashing is a bug report; five percent of a
@@ -216,6 +227,19 @@ type Assessment struct {
 	// AwaitingApproval is a cautious rollout whose ring passed every gate
 	// and is waiting for someone to widen it.
 	AwaitingApproval bool `json:"awaiting_approval"`
+	// AwaitingDevices: the ring has soaked, but fewer than
+	// MinReportingForAutoPromote of its devices reported on the bundle (or
+	// none is in it at all), so it will not advance on its own. Not a
+	// failure: a person promotes it by hand, or more devices report, and it
+	// moves.
+	AwaitingDevices bool `json:"awaiting_devices"`
+	// ReportingNeeded is the ring's reporting floor (ReportingFloor): how
+	// many of its devices must report before it widens on its own.
+	ReportingNeeded int `json:"reporting_needed"`
+	// Skipped: a ring after the pilot with no devices in it, passed without
+	// a soak (Promote is set; the window and a cautious speed still apply).
+	// The promoter records the skip in the audit log.
+	Skipped bool `json:"skipped,omitempty"`
 	// SoakEndsAt is when the current ring's soak ends.
 	SoakEndsAt time.Time `json:"soak_ends_at"`
 	// OutsideWindow is a ring that would widen but the tenant's promotion
@@ -268,16 +292,19 @@ func (s *Service) assess(ctx context.Context, r store.Rollout) (Assessment, erro
 	}
 	a.Health = health
 
-	// A ring with nobody in it has nothing to soak: no device can take the bundle
-	// there, so waiting says nothing about whether it is safe. A tenant whose few
-	// laptops all hash into one ring used to wait thirty minutes in each of the
-	// rings before it, hours in all, for a bundle that could not reach anyone
-	// in them. Moving on loses nothing: a device that later lands in a ring the
-	// rollout has already passed simply receives the bundle, as it always did.
-	if health.Devices == 0 {
-		a.Soaked = true
-		a.Promote = true
-		a.Reason = "no devices in this ring, so there is nothing to soak"
+	// A ring after the pilot with no devices in it has nothing to soak and
+	// nobody to report, so it is skipped rather than left waiting for a
+	// person; the pilot ring is never skipped. A ring a person held stays
+	// held.
+	floor, skip := ReportingFloor(r.Ring == store.RingInternal, health.Devices)
+	a.ReportingNeeded = floor
+	if skip && r.HeldAt == nil {
+		a.Soaked, a.Promote, a.Skipped = true, true, true
+		a.Reason = fmt.Sprintf("no devices in the %s ring, so there is nothing to soak", RingName(r.Ring))
+		if !r.AutoPromote {
+			a.AwaitingApproval = true
+			a.Reason += " — waiting for someone to widen it"
+		}
 		return a, nil
 	}
 
@@ -287,25 +314,89 @@ func (s *Service) assess(ctx context.Context, r store.Rollout) (Assessment, erro
 		return a, nil
 	}
 
-	// A ring nobody is in cannot tell us anything, and waiting forever for a
-	// signal that will never come would stall every small tenant's rollout.
-	// Time served is the only evidence available, so take it.
-	if health.OnVersion < MinReportingDevices {
-		a.Promote = true
-		a.Reason = fmt.Sprintf("only %d device(s) on this version — too few to judge, promoting on soak time alone",
-			health.OnVersion)
+	// A person already put this ring on hold: an override refresh
+	// (internal/server/bundle's RefreshOverrides) re-signs the bundle under a
+	// new version but keeps the ring clock, and health and impact are read per
+	// version -- so the refreshed row starts with OnVersion zero, and neither
+	// the reporting floor below nor the "too few to judge" branch after it may
+	// turn that into anything but the hold it was. Only a person
+	// (AdvanceRollout) widens it again, which is what "re-soak the affected
+	// scope" means here.
+	if health.OnVersion < MinReportingDevices && r.HeldAt != nil {
+		a.Hold = true
+		a.Reason = fmt.Sprintf("still held for a person: the refreshed bundle has %d device(s) on it, "+
+			"too few to re-judge, and a held ring is not widened on soak time alone", health.OnVersion)
 		return a, nil
 	}
 
-	if rate := float64(health.CrashedDevices) / float64(health.OnVersion); rate > MaxCrashRate {
-		a.Reason = fmt.Sprintf("%.0f%% of devices on this bundle have crashed (limit %.0f%%)",
-			rate*100, MaxCrashRate*100)
+	// A ring widens on its own only when at least its reporting floor
+	// (ReportingFloor: MinReportingForAutoPromote, or every device of a later
+	// ring smaller than that) of its devices have reported on THIS bundle.
+	// Being on the bundle is itself a report made inside this ring's soak: a
+	// ring can fetch the
+	// bundle only once the rollout has entered it, and bundle_version comes
+	// from the device's own heartbeat; the heartbeat also has to be recent
+	// (the last two hours, the same window Reporting uses), so a device that
+	// took the bundle and went dark is not counted. An empty ring, or one whose single
+	// device is all the evidence there is, used to pass on time alone, so the
+	// first publish to a tenant with an empty pilot ring went everywhere in
+	// minutes. Now it waits here for a person (the promote endpoint) or for
+	// more devices. A device that lands later in a ring the rollout already
+	// passed still just receives the bundle: LatestBundleForRing serves every
+	// ring at or below the rollout's.
+	//
+	// An emergency publish is exempt: it exists to reach a fleet that has to
+	// be blocked now, has no soak, and was already approved by a second
+	// person. The health gate still applies to it.
+	if r.Speed != SpeedEmergency && health.ReportingOnVersion < floor {
+		a.AwaitingDevices = true
+		a.Reason = AwaitingDevicesReason(RingName(r.Ring), health.Devices, health.ReportingOnVersion, floor,
+			"device", "on this bundle", "manual promote")
 		return a, nil
 	}
-	if rate := float64(health.VerdictTimeouts) / float64(health.OnVersion); rate > MaxVerdictTimeoutRate {
-		a.Reason = fmt.Sprintf("%.1f verdict timeouts per device (limit %.1f) — the shim is failing open",
-			rate, MaxVerdictTimeoutRate)
+
+	// Two reporting devices, but fewer than MinReportingDevices on the bundle,
+	// is too small a sample for a crash rate. Time served plus the reporting
+	// floor above is the evidence available, so take it.
+	if health.OnVersion < MinReportingDevices {
+		a.Promote = true
+		if r.Speed == SpeedEmergency {
+			a.Reason = fmt.Sprintf("only %d device(s) on this version — too few to judge, promoting on soak time alone (emergency rollout)",
+				health.OnVersion)
+		} else {
+			// Reached only with the floor met on THIS version (also after an
+			// override refresh, which re-signs under a new version), so it is
+			// never soak time alone.
+			a.Reason = fmt.Sprintf("only %d device(s) on this version — too few to judge; the reporting floor of %d on this bundle is met",
+				health.OnVersion, floor)
+		}
 		return a, nil
+	}
+
+	if why := healthFailure(health); why != "" {
+		a.Reason = why
+		return a, nil
+	}
+
+	a.Promote = true
+	a.Reason = fmt.Sprintf("%d device(s) healthy on this bundle", health.OnVersion)
+	return s.withImpact(ctx, r, a, now)
+}
+
+// healthFailure is why a ring's agent health fails the thresholds, or "" when
+// it passes or fewer than MinReportingDevices devices are on the bundle (too
+// small a sample to judge).
+func healthFailure(health store.RingHealth) string {
+	if health.OnVersion < MinReportingDevices {
+		return ""
+	}
+	if rate := float64(health.CrashedDevices) / float64(health.OnVersion); rate > MaxCrashRate {
+		return fmt.Sprintf("%.0f%% of devices on this bundle have crashed (limit %.0f%%)",
+			rate*100, MaxCrashRate*100)
+	}
+	if rate := float64(health.VerdictTimeouts) / float64(health.OnVersion); rate > MaxVerdictTimeoutRate {
+		return fmt.Sprintf("%.1f verdict timeouts per device (limit %.1f) — the shim is failing open",
+			rate, MaxVerdictTimeoutRate)
 	}
 
 	// A ring set to enforce whose shims are not attached has soaked without
@@ -323,27 +414,21 @@ func (s *Service) assess(ctx context.Context, r store.Rollout) (Assessment, erro
 	// rollout for ever.
 	if health.Enforcing > 0 {
 		if rate := float64(health.Blocking) / float64(health.Enforcing); rate < MinEnforcingRate {
-			a.Reason = fmt.Sprintf(
+			return fmt.Sprintf(
 				"only %d of %d devices set to enforce have an attached shim (%.0f%%, floor %.0f%%) "+
 					"— this ring has not tested enforcement",
 				health.Blocking, health.Enforcing, rate*100, MinEnforcingRate*100)
-			return a, nil
 		}
 	}
 	if health.MaxRSSBytes > MaxRSSBytes {
-		a.Reason = fmt.Sprintf("an agent reached %d MB of memory (limit %d MB)",
+		return fmt.Sprintf("an agent reached %d MB of memory (limit %d MB)",
 			health.MaxRSSBytes>>20, MaxRSSBytes>>20)
-		return a, nil
 	}
 	if health.AvgCPUPercent > MaxCPUPercent {
-		a.Reason = fmt.Sprintf("average CPU is %.1f%% (limit %.1f%%)",
+		return fmt.Sprintf("average CPU is %.1f%% (limit %.1f%%)",
 			health.AvgCPUPercent, MaxCPUPercent)
-		return a, nil
 	}
-
-	a.Promote = true
-	a.Reason = fmt.Sprintf("%d device(s) healthy on this bundle", health.OnVersion)
-	return s.withImpact(ctx, r, a, now)
+	return ""
 }
 
 // withImpact applies the policy-impact gate to an assessment that health has
@@ -449,6 +534,11 @@ func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, err
 		// Waiting for the window or the end of a freeze: not a failure.
 		return a, nil
 	}
+	if a.AwaitingDevices {
+		// Too few reporting devices is neither a failure nor a hold: the ring
+		// waits for a person to promote it, or for more devices to report.
+		return a, nil
+	}
 	if a.Hold {
 		// The impact gate asks a person; the rollout stays where it is.
 		newly, err := s.db.HoldRollout(ctx, r.TenantID, r.ID, a.Reason, s.now())
@@ -484,8 +574,23 @@ func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, err
 		// Cautious: every gate passed and a person widens it.
 		return a, nil
 	}
-	if _, err := s.db.AdvanceRollout(ctx, r.TenantID, r.ID, s.now()); err != nil {
+	// expectedRing is r.Ring: the ring the assessment above judged. A
+	// sibling promoter on another replica may have widened the row since;
+	// the advance then refuses and its evidence, not this late one's, is
+	// what the ring now rests on.
+	to, err := s.db.AdvanceRollout(ctx, r.TenantID, r.ID, r.Ring, s.now())
+	if err != nil {
+		if errors.Is(err, store.ErrStaleRollout) {
+			return a, nil
+		}
 		return a, fmt.Errorf("rollout: advance: %w", err)
+	}
+	if a.Skipped {
+		// The audit row is the record that nothing soaked here: the ring
+		// widened with no device to judge it by.
+		if err := s.auditSkip(ctx, r, to); err != nil {
+			return a, fmt.Errorf("rollout: audit skipped ring: %w", err)
+		}
 	}
 	if s.onAdvance != nil {
 		s.onAdvance(r.TenantID, r.BundleVersion)
@@ -495,8 +600,9 @@ func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, err
 
 // Run promotes eligible rollouts until ctx ends.
 //
-// Safe on every replica: AdvanceRollout takes a row lock, so two promoters
-// cannot skip a ring between them.
+// Safe on every replica: AdvanceRollout takes a row lock and guards on the
+// ring the assessment was made on, so a promoter on one replica cannot widen
+// a ring its sibling on the other already moved past.
 func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 	if log == nil {
 		log = slog.Default()
@@ -512,10 +618,8 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 		}
 
 		// Every rolling rollout, not only those whose soak has elapsed: Assess
-		// is what decides, and it has to see a ring that has nobody in it (which
-		// does not soak) as well as one that has served its time. Filtering on
-		// the soak here meant a fresh rollout was never looked at for thirty
-		// minutes, whatever Assess would have said.
+		// is what decides (an emergency publish has no soak at all), and a
+		// cautious or unsoaked ring is still halted on bad health.
 		ready, err := s.db.RolloutsReadyToPromote(ctx, s.now().Add(time.Minute))
 		if err != nil {
 			log.Warn("could not read rollouts", "err", err)
@@ -531,6 +635,9 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 			switch {
 			case assessment.AwaitingApproval:
 				// A cautious ring that passed: a person widens it.
+			case assessment.AwaitingDevices:
+				// Below the reporting floor: it waits for a person, or for
+				// more devices to report, rather than widening on its own.
 			case assessment.Promote:
 				log.Info("rollout promoted",
 					"tenant", r.TenantID, "bundle_version", r.BundleVersion,
@@ -555,6 +662,10 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 }
 
 // RingName is the operator-facing label for a ring.
+//
+// A name only: the 1/10/50% figures are cutoffs on a hash of the device id
+// (store.ringCutoffs), not each ring's share of a fleet, which with a small
+// fleet can be far from them. The console shows the real share beside it.
 func RingName(ring int16) string {
 	switch ring {
 	case store.RingInternal:
@@ -562,13 +673,13 @@ func RingName(ring int16) string {
 		// hand-picked first ring; the constant keeps its older name.
 		return "pilot"
 	case store.RingCanary:
-		return "canary (1%)"
+		return "canary"
 	case store.RingEarly:
-		return "early (10%)"
+		return "early"
 	case store.RingBroad:
-		return "broad (50%)"
+		return "broad"
 	case store.RingGeneral:
-		return "general (100%)"
+		return "general"
 	default:
 		return fmt.Sprintf("ring %d", ring)
 	}

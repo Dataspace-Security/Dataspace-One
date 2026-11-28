@@ -48,6 +48,15 @@ func (s *Server) handleSetPolicyStage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Moving a policy that is on to a weaker stage asks for the same step-up
+	// as deleting it (policy_weaken.go); moving one up never does.
+	weakens, ok := s.singlePolicyWeakening(w, r, p, policyID, "policy.stage_lower", func(b storedPolicy) policyAfter {
+		return policyAfter{Enabled: b.Enabled, Stage: string(stage)}
+	})
+	if !ok {
+		return
+	}
+
 	before, err := s.db.SetPolicyStage(r.Context(), p.TenantID, policyID, string(stage), time.Now())
 	if errors.Is(err, store.ErrNoPolicy) {
 		writeError(w, r, http.StatusNotFound, "not found")
@@ -61,6 +70,9 @@ func (s *Server) handleSetPolicyStage(w http.ResponseWriter, r *http.Request) {
 		detail := map[string]any{"from": before, "to": string(stage)}
 		if note != "" {
 			detail["note"] = note
+		}
+		if len(weakens) > 0 {
+			detail["weakens"] = weakens
 		}
 		s.audit(r, p, "policy.stage", policyID.String(), detail)
 	}

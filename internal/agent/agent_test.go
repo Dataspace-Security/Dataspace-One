@@ -41,6 +41,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/commands"
 	"github.com/dataspace-security/dssone/internal/server/enrollment"
+	"github.com/dataspace-security/dssone/internal/server/exceptions"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/pki"
@@ -69,6 +70,11 @@ type harness struct {
 	dataDir  string
 	// outage lets a test take the network away from the agent and give it back.
 	outage *outage
+	// exceptions grants exception requests and issues offline codes, as the
+	// console would, and signs each device's exceptions document.
+	exceptions *exceptions.Service
+	// sealer is the harness's key encryption, for services a test adds.
+	sealer pki.Sealer
 }
 
 // newHarness builds the standard group-less harness: the device enrolls into a
@@ -118,6 +124,8 @@ func startHarnessAt(t *testing.T, grouped bool, now func() time.Time) *harness {
 	cmds := commands.New(env.DB, time.Now)
 
 	server := agentapi.New(enroll, bundles, events, cmds, env.DB, slog.New(slog.DiscardHandler), metrics.New())
+	excSvc := exceptions.New(env.DB, sealer, bundles, slog.New(slog.DiscardHandler))
+	server.SetExceptions(excSvc)
 
 	// The command tests queue rows straight through the store, bypassing the
 	// API layer that would normally wake a held /commands poll in-process.
@@ -161,6 +169,9 @@ func startHarnessAt(t *testing.T, grouped bool, now func() time.Time) *harness {
 		watchDir: t.TempDir(),
 		dataDir:  t.TempDir(),
 		outage:   network,
+
+		exceptions: excSvc,
+		sealer:     sealer,
 	}
 
 	token := store.EnrollmentToken{

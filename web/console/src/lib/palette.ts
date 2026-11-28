@@ -1,6 +1,12 @@
 import type { SearchResults } from "./api";
 import { bandLabel, bandOf, toneOf } from "./format";
-import { PINNED, groupsFor, type NavItem } from "./nav";
+import {
+  allItems,
+  groupsFor,
+  NOTIFICATION_SETTINGS,
+  type NavItem,
+} from "./nav";
+import { SIDEBAR_LABELS } from "./shellLayout";
 
 /**
  * The command palette's rules, as plain functions.
@@ -24,7 +30,15 @@ export type PaletteGroupId =
 export type Scope = "all" | PaletteGroupId;
 
 export type Tone =
-  "good" | "warning" | "serious" | "critical" | "neutral" | "info";
+  | "good"
+  | "warning"
+  | "serious"
+  | "critical"
+  | "neutral"
+  | "info"
+  | "low"
+  | "medium"
+  | "high";
 
 export type PaletteAction = "goto" | "theme" | "signout";
 
@@ -112,20 +126,71 @@ function rank<T>(items: readonly T[], q: string, label: (t: T) => string): T[] {
     .map((r) => r.item);
 }
 
-/** Every page this role may see, pinned first then in sidebar order. */
+/** Every page this role may see, in sidebar order, tabs included. A page
+ *  that is also its own first tab (Data types and its Library) is listed
+ *  once, under the page's name. The Settings page itself is listed too. */
 export function pagesFor(role: string): NavItem[] {
-  return [...PINNED, ...groupsFor(role).flatMap((g) => g.items)];
+  const seen = new Set<string>();
+  const out: NavItem[] = [];
+  for (const it of allItems(groupsFor(role))) {
+    if (seen.has(it.to)) continue;
+    seen.add(it.to);
+    out.push(it);
+    // The inbox and its preferences are two pages with distinct names.
+    if (it.to === "/notifications" && !seen.has(NOTIFICATION_SETTINGS.to)) {
+      seen.add(NOTIFICATION_SETTINGS.to);
+      out.push({ ...it, ...NOTIFICATION_SETTINGS });
+    }
+  }
+  const settings = groupsFor(role).find((s) => s.id === "settings");
+  if (settings && !seen.has(settings.to)) {
+    out.push({ to: settings.to, label: settings.label, icon: settings.icon });
+  }
+  return out;
 }
 
-/** The Pages group: console pages whose label matches, as rows. */
+/**
+ * The names a page answers to, the name people see first: the sidebar's
+ * label (SIDEBAR_LABELS: "Overview", "Events", "Requests"), the page's own
+ * title ("Incidents", "Exception requests"), its nav label and the names
+ * the pages had before (Cases, All events) as synonyms.
+ */
+const PAGE_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
+  "/": ["Home"],
+  "/incidents": ["Cases"],
+  "/events": ["All events"],
+  "/approvals": ["Exception requests", "Exceptions"],
+};
+
+export function pageNames(p: Pick<NavItem, "to" | "label" | "title">): string[] {
+  const names = [
+    SIDEBAR_LABELS[p.to],
+    p.title,
+    p.label,
+    ...(PAGE_SYNONYMS[p.to] ?? []),
+  ].filter((n): n is string => !!n);
+  return [...new Set(names)];
+}
+
+/** The best score over every name a page answers to. */
+function pageScore(p: NavItem, q: string): number {
+  return Math.max(...pageNames(p).map((n) => matchScore(n, q)));
+}
+
+/** The Pages group: console pages any of whose names match, as rows titled
+ *  with the name the sidebar shows. */
 export function pageItems(role: string, q: string): PaletteItem[] {
-  return rank(pagesFor(role), q, (p) => p.label).map((p) => ({
-    key: `page:${p.to}`,
-    group: "pages",
-    title: p.label,
-    sub: p.to === "/" ? "Home" : p.to,
-    to: p.to,
-  }));
+  return pagesFor(role)
+    .map((item, order) => ({ item, order, score: pageScore(item, q) }))
+    .filter((r) => r.score > 0)
+    .sort((a, b) => b.score - a.score || a.order - b.order)
+    .map(({ item: p }) => ({
+      key: `page:${p.to}`,
+      group: "pages",
+      title: pageNames(p)[0]!,
+      sub: p.to === "/" ? "Home" : p.to,
+      to: p.to,
+    }));
 }
 
 const ACTIONS: readonly {
@@ -234,7 +299,7 @@ export function resultGroups(res: SearchResults): PaletteGroup[] {
         group: "datasets",
         title: d.name,
         sub: `${d.records.toLocaleString()} record${d.records === 1 ? "" : "s"}`,
-        to: "/datasets",
+        to: "/data-types/datasets",
       })),
     },
   ];

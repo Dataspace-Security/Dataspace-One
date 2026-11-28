@@ -113,10 +113,36 @@ func TestCreateAPIKeyValidatesItsInput(t *testing.T) {
 
 func TestAnOwnerCanMintAKeyThatNeverExpires(t *testing.T) {
 	f := newFixture(t)
-	// The fixture has no owner session; an owner-role service account is one.
-	_, owner := f.createServiceAccount(t, "owner-bot@alpha.example", "owner")
+	// The never-expiring key is the owner's: an owner-role service account is
+	// minted by the owner signing in as a person, and the key is minted by
+	// that owner credential.
+	ownerU := f.owner(t)
+	ownerCookie := f.sessionFor(t, ownerU)
+	ownerSA := map[string]any{"email": "owner-bot@alpha.example", "display_name": "CI bot", "role": "owner"}
 
-	rec := f.postJSON(t, "/api/v1/api-keys", owner, map[string]any{
+	// The admin fixture is refused the owner-role account: it is the owner's
+	// power with no second factor and no audit identity of its own.
+	rec := f.postJSON(t, "/api/v1/service-accounts", "token-a", ownerSA)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("admin minting an owner-role service account = %d, want 403 (body %s)", rec.Code, rec.Body)
+	}
+	if f.countAudit(t, "authz.denied") != 1 {
+		t.Error("the refusal was not audited")
+	}
+
+	// The same mint from the owner's session works.
+	rec = f.idReq(t, http.MethodPost, "/api/v1/service-accounts", ownerCookie, ownerSA, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("owner minting an owner-role service account = %d (body %s)", rec.Code, rec.Body)
+	}
+	id, _ := decode(t, rec.Body)["id"].(string)
+	rec = f.idReq(t, http.MethodPost, "/api/v1/service-accounts/"+id+"/tokens", ownerCookie, map[string]any{"label": "ci"}, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("owner minting the first token = %d (body %s)", rec.Code, rec.Body)
+	}
+	owner, _ := decode(t, rec.Body)["token"].(string)
+
+	rec = f.postJSON(t, "/api/v1/api-keys", owner, map[string]any{
 		"name": "board-report", "scopes": []string{"incidents:read", "devices:read"}, "expires_in_days": 0,
 	})
 	if rec.Code != http.StatusCreated {

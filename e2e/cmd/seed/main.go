@@ -25,8 +25,11 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/policy"
+	"github.com/dataspace-security/dssone/internal/server/bundle"
+	"github.com/dataspace-security/dssone/internal/server/maintenance"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/risk"
+	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/storetest"
 	"github.com/google/uuid"
@@ -87,6 +90,13 @@ type Summary struct {
 	Approvals     int      `json:"approvals"`
 	Policies      int      `json:"policies"`
 	BundleVersion int64    `json:"bundle_version"`
+	// The state the publish's rollout ended in: every real publish starts at
+	// the pilot ring and soaks on the product's own window, so the fixture
+	// does too, and the gate reads it rather than assuming the ring the
+	// server's promoter would have reached by now.
+	RolloutRing     int    `json:"rollout_ring"`
+	RolloutRingName string `json:"rollout_ring_name"`
+	RolloutStatus   string `json:"rollout_status"`
 }
 
 func main() {
@@ -149,11 +159,14 @@ func run() error {
 	}
 	sum.Policies = len(policies)
 
-	bundle, err := seedBundle(ctx, db, tenant.ID, owner.ID, policies)
+	bundle, ro, err := seedBundle(ctx, db, tenant.ID, owner.ID)
 	if err != nil {
 		return err
 	}
 	sum.BundleVersion = bundle.Version
+	sum.RolloutRing = int(ro.Ring)
+	sum.RolloutRingName = rollout.RingName(ro.Ring)
+	sum.RolloutStatus = ro.Status
 
 	devices, err := seedDevices(ctx, db, tenant.ID, bundle.Version)
 	if err != nil {
@@ -383,62 +396,70 @@ func (r rawSealer) Open(ctx context.Context, sealed []byte) ([]byte, error) {
 	return r.inner.Open(ctx, sealed)
 }
 
-// seedBundle records one distributed bundle so the Bundles and Rollout pages
-// have a version to show and every device can report running it.
+// seedBundle publishes the tenant's enabled policies through the real publish
+// path, so the Bundles and Rollout pages have a genuine version to show and
+// every device can report running it.
 //
-// The signing key is a real throwaway ed25519 pair, minted per run: a
-// structurally valid row is publish-ready the moment a deployment with a
-// sealer serves this database (EnsureSigningKey would otherwise return the
-// active row and never mint a real one), and it is re-minted each run by the
-// TRUNCATE+reseed contract -- a fresh fixture every time. Whether the pair is
-// sealed or stored raw follows the run's key configuration: KEK-free (the
-// documented default, a first `go run ./cmd/dssone-server`'s shape) stores it
-// raw because the server has no sealer and nothing ever unseals it; when the
-// patch control plane is enabled -- DLP_CA_KEK (or DLP_E2E_CA_KEK) is set --
-// the server verifies every sealed value opens under its sealer before it
-// will serve, so the key is sealed under that same key and the preflight
-// check passes instead of refusing the deployment.
-func seedBundle(ctx context.Context, db *store.DB, tenantID, author uuid.UUID, policies []store.Policy) (store.Bundle, error) {
-	key, err := pki.NewSigningKey()
-	if err != nil {
-		return store.Bundle{}, fmt.Errorf("mint throwaway signing key: %w", err)
-	}
+// This is what an owner does in the console, not a placeholder a deployment
+// could never have produced: bundle.Service.PublishWith compiles the enabled
+// policies at their current versions, records the manifest beside the signed
+// payload, signs it under a real throwaway ed25519 key that EnsureSigningKey
+// mints (re-minted each run by the TRUNCATE+reseed contract), and starts the
+// rollout at the pilot ring. It is the seed's owner, the same way the
+// console's is, so the e2e environment exercises review, manifest and rollout
+// like a tenant would.
+//
+// The signing key is sealed with the run's sealer, or stored raw when the
+// run is KEK-free (rawSealer is the identity sealer): a deployment with a
+// sealer verifies every sealed value opens under its key, so the key is
+// sealed under that same key and the preflight "sealed values" check passes
+// instead of refusing the deployment; a KEK-free deployment stores and opens
+// the raw key.
+//
+// The rollout options are the console's own standard publish, unmodified:
+// rollout.RolloutOptionsFor(SpeedStandard) is exactly what a plain click of
+// the publish button stores -- standard speed, auto-promotion, the product's
+// default thirty-minute soak per ring (rollout.Soak is a server constant
+// with no test or e2e override, and there is deliberately no shortcut: the
+// ring ladder, the health and the impact gates are the real ones, which the
+// running server's promoter drives on the fleet's own reports, the behaviour
+// the gate is checking). The seed therefore leaves the rollout where every
+// real publish starts -- rolling at the pilot ring, soaking -- and reads it
+// back, so the summary says which ring and status the fixture ends in
+// instead of the scripts guessing.
+func seedBundle(ctx context.Context, db *store.DB, tenantID, author uuid.UUID) (store.Bundle, store.Rollout, error) {
 	sealer, _ := seedSealer()
-	public, sealed, err := key.Seal(ctx, rawSealer{sealer})
+	svc := bundle.New(db, rawSealer{sealer}, time.Now)
+
+	// What the console's publish button sends for a standard publish: standard
+	// speed, auto-promote, the product's own ring and health gates. The
+	// single owner is not behind two-person approval for bundle.publish, so
+	// the publish goes out directly, the way it would in the console.
+	record, err := svc.PublishWith(ctx, tenantID, nil, &author,
+		"e2e seed: initial tenant bundle",
+		rollout.RolloutOptionsFor(rollout.SpeedStandard))
 	if err != nil {
-		return store.Bundle{}, fmt.Errorf("seal throwaway signing key: %w", err)
-	}
-	record, err := db.InsertSigningKey(ctx, store.SigningKeyRecord{
-		TenantID:   tenantID,
-		PublicKey:  public,
-		PrivateKey: sealed,
-	})
-	if err != nil {
-		return store.Bundle{}, fmt.Errorf("insert signing key: %w", err)
+		return store.Bundle{}, store.Rollout{}, fmt.Errorf("publish bundle: %w", err)
 	}
 
-	enabled := 0
-	for _, p := range policies {
-		if p.Enabled {
-			enabled++
-		}
+	// PublishWith started the rollout at the pilot ring; a publish that left
+	// nothing rolling is not the state a tenant would ever have.
+	ro, err := db.RollingInScope(ctx, tenantID, nil)
+	if err != nil {
+		return store.Bundle{}, store.Rollout{}, fmt.Errorf("read back the publish's rollout: %w", err)
 	}
-	return db.InsertBundleFunc(ctx, tenantID, nil, &author, record.ID, enabled,
-		func(version int64) ([]byte, []byte, error) {
-			payload, err := json.Marshal(policy.Bundle{
-				TenantID: tenantID.String(), Version: version, CompiledAt: time.Now().UTC(),
-				DefaultVerdict: policy.Allow, FailOpen: true,
-			})
-			if err != nil {
-				return nil, nil, err
-			}
-			return payload, []byte("e2e-placeholder-signature"), nil
-		})
+	if ro.BundleID != record.ID {
+		return store.Bundle{}, store.Rollout{}, fmt.Errorf(
+			"the rolling rollout is for bundle %s, not the published %s", ro.BundleID, record.ID)
+	}
+	return record, ro, nil
 }
 
 // seedDevices enrols a dozen Windows machines across three offices. Ten have
 // checked in within the hour on the current bundle; two have been silent for
-// three days and are quarantined, so the Devices page shows that state too.
+// longer than the product's quarantine window (maintenance.StaleAfter, 60
+// days) and are quarantined by the same rule and reason the nightly sweep
+// uses, so the Devices page shows that state truthfully ("Not seen in 60 d").
 func seedDevices(ctx context.Context, db *store.DB, tenantID uuid.UUID, bundleVersion int64) ([]store.Device, error) {
 	offices := []string{"MUM", "BLR", "DEL"}
 	now := time.Now()
@@ -461,7 +482,7 @@ func seedDevices(ctx context.Context, db *store.DB, tenantID uuid.UUID, bundleVe
 		seen := now.Add(-time.Duration(2+i*5) * time.Minute)
 		stale := i >= 10
 		if stale {
-			seen = now.Add(-72 * time.Hour)
+			seen = now.Add(-maintenance.StaleAfter - 24*time.Hour)
 		}
 		health := store.DeviceHealth{
 			RSSBytes: 48 << 20, CPUPercent: 0.4, ExtensionOK: i%4 != 3,
@@ -474,7 +495,7 @@ func seedDevices(ctx context.Context, db *store.DB, tenantID uuid.UUID, bundleVe
 		d.BundleVersion = bundleVersion
 		out = append(out, d)
 	}
-	if _, err := db.QuarantineStaleDevicesReturning(ctx, now.Add(-48*time.Hour), "no heartbeat for 48h"); err != nil {
+	if _, err := db.QuarantineStaleDevicesReturning(ctx, now.Add(-maintenance.StaleAfter), maintenance.QuarantineReason); err != nil {
 		return nil, fmt.Errorf("quarantine stale devices: %w", err)
 	}
 	return out, nil
