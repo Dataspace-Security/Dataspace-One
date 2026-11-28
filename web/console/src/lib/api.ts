@@ -3730,6 +3730,10 @@ export interface PolicyAction {
   /** https URL of the sanctioned AI tool; an ai_prompt block offers
    *  "Use <tool> instead". */
   approved_ai_tool?: string;
+  /** The message in other languages, by language tag ("hi"); gaps-p5 GA24. */
+  translations?: Record<string, string>;
+  /** https link to the organisation's data-handling policy; gaps-p5 GA24. */
+  policy_link?: string;
 }
 
 export interface PolicyDocument {
@@ -3742,6 +3746,9 @@ export interface PolicyDocument {
 
 export interface PolicyDetail extends Policy {
   document: PolicyDocument;
+  /** The list's plain line and the source template (gaps-p5). */
+  description?: string;
+  template_id?: string;
 }
 
 export interface PolicyVersion {
@@ -3752,6 +3759,10 @@ export interface PolicyVersion {
   // assigned_email/Device's RetiredByEmail already are -- no join exists for
   // it yet. Left out of the history panel rather than shown as a UUID.
   created_by?: string;
+  /** A draft version someone discarded (gaps-p5 GA22). */
+  discarded?: boolean;
+  /** The author's email, when still known. */
+  created_by_email?: string;
 }
 
 export interface SimulationSample {
@@ -3775,6 +3786,15 @@ export interface SimulationResult {
   affected_users: number;
   affected_devices: number;
   samples: SimulationSample[] | null;
+  /** gaps-p5 GA21: the breakdown (see lib/api-p5.ts SimulationDevice). */
+  by_channel?: Record<string, number>;
+  devices?: import("./api-p5").SimulationDevice[];
+  enforce_matched?: number;
+  monitor_matched?: number;
+  would_stop?: number;
+  only_logged?: number;
+  /** What the live version matched in the same window, when asked for. */
+  live?: { version: number; matched: number };
 }
 
 export interface PolicyInput {
@@ -3783,6 +3803,10 @@ export interface PolicyInput {
   eval_order: number;
   enabled: boolean;
   document: PolicyDocument;
+  /** The line under the name on the list; omitted leaves it as it is. */
+  description?: string;
+  /** The catalogue template a new policy came from (create only). */
+  template_id?: string;
 }
 
 /* --- Policy templates: the gallery's catalogue ---------------------------- */
@@ -3807,6 +3831,8 @@ export interface PolicyTemplate {
   name: string;
   message?: string;
   document: PolicyDocument;
+  /** Framework ids the template helps with (gaps-p5 GA25). */
+  frameworks?: string[];
 }
 
 export interface TemplatePack {
@@ -3822,6 +3848,8 @@ export interface PolicyTemplates {
   countries: string[];
   count: number;
   packs: TemplatePack[];
+  /** The frameworks the kept templates help with (gaps-p5 GA25). */
+  frameworks?: import("./api-p5").TemplateFramework[];
 }
 
 export const policyApi = {
@@ -3873,6 +3901,8 @@ export const policyApi = {
     severity: string;
     document: PolicyDocument;
     window_days?: number;
+    /** Also replay this policy's live version over the same window. */
+    policy_id?: string;
   }) =>
     request<SimulationResult>("/api/v1/policies/simulate", {
       method: "POST",
