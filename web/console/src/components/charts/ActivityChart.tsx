@@ -91,6 +91,17 @@ export interface ActivityChartProps {
 /* Plot geometry, shared by the focus layer and the focus tooltip so the
    keyboard "focus ring on the column" lines up with the bars. */
 const PLOT = { top: 8, right: 8, yAxisWidth: 44, xAxisHeight: 46 };
+/**
+ * Room kept free right of the last bucket so its centred x-axis label (up
+ * to "Today" in 12 px semibold) shows in full. Lines and areas put the last
+ * point on the plot's edge, so they need half a label's width; bars sit in
+ * their bands, which are too narrow for that only when there are many of
+ * them (24 hours, 30 days) on a narrow card.
+ */
+export function edgePad(type: ActivityChartType, buckets: number): number {
+  if (type === "lines" || type === "area") return 24;
+  return buckets > 14 ? 16 : 0;
+}
 
 /**
  * Series fill, straight off the DESIGN-SYSTEM tokens (--chart-1…5 are
@@ -281,6 +292,8 @@ function Plot({
       <XAxis
         dataKey="t"
         height={PLOT.xAxisHeight}
+        // Keeps the last label ("Today", "now") inside the chart (edgePad).
+        padding={{ left: 0, right: edgePad(type, data.length) }}
         interval={0}
         tickLine={false}
         axisLine={false}
@@ -448,11 +461,14 @@ function FocusLayer({
   series,
   range,
   hasChannelSplit,
+  pad,
 }: {
   data: ActivityDatum[];
   series: SeriesKey[];
   range: Range;
   hasChannelSplit: boolean;
+  /** The plot's edge padding (edgePad), so the buckets line up with it. */
+  pad: number;
 }) {
   const [active, setActive] = React.useState<number | null>(null);
   const refs = React.useRef<(HTMLButtonElement | null)[]>([]);
@@ -474,7 +490,7 @@ function FocusLayer({
         className="pointer-events-none absolute"
         style={{
           left: PLOT.yAxisWidth,
-          right: PLOT.right,
+          right: PLOT.right + pad,
           top: PLOT.top,
           bottom: PLOT.xAxisHeight,
         }}
@@ -520,7 +536,7 @@ function FocusLayer({
           className="pointer-events-none absolute z-10"
           style={{
             top: PLOT.top,
-            left: `calc(${PLOT.yAxisWidth}px + (100% - ${PLOT.yAxisWidth + PLOT.right}px) * ${
+            left: `calc(${PLOT.yAxisWidth}px + (100% - ${PLOT.yAxisWidth + PLOT.right + pad}px) * ${
               ((active as number) + 0.5) / n
             })`,
             transform:
@@ -633,6 +649,7 @@ export function ActivityChart({
           series={series}
           range={range}
           hasChannelSplit={hasChannelSplit}
+          pad={edgePad(type, data.length)}
         />
         {empty && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center">

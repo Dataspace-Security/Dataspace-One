@@ -7,7 +7,7 @@ import {
   type ActivityBucket,
   type ChannelKey,
 } from "@/lib/activityChart";
-import { ActivityChart } from "./ActivityChart";
+import { ActivityChart, edgePad } from "./ActivityChart";
 
 // jsdom has no ResizeObserver (recharts skips monitoring and falls back to
 // initialDimension) and no reliable rAF; give recharts a timer-backed rAF so
@@ -282,3 +282,18 @@ describe("ActivityChart — plot rules", () => {
 
 // The "no hard-coded colour" pin lives in ActivityChart.source.test.ts
 // (node environment): every colour in the module is a CSS variable.
+
+describe("edgePad: the last x-axis label is never cut off", () => {
+  it("keeps half a label free past the last point of lines and areas", () => {
+    for (const n of [7, 24, 30]) {
+      expect(edgePad("lines", n)).toBeGreaterThanOrEqual(20);
+      expect(edgePad("area", n)).toBeGreaterThanOrEqual(20);
+    }
+  });
+  it("pads bars only when their bands are narrow (24 hours, 30 days)", () => {
+    expect(edgePad("stacked", 7)).toBe(0);
+    expect(edgePad("grouped", 7)).toBe(0);
+    expect(edgePad("stacked", 30)).toBeGreaterThan(0);
+    expect(edgePad("grouped", 24)).toBeGreaterThan(0);
+  });
+});
