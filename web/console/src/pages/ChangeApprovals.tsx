@@ -678,6 +678,8 @@ function diffValue(v: unknown): string {
 function DiffBox({ a }: { a: ChangeApproval }) {
   const p = (a.params ?? {}) as Record<string, unknown>;
   const lines: Array<{ sign?: "+" | "−"; field: string; value: string }> = [];
+  // A replayed change is one change, its summary; the rest is a note.
+  const replay = "route" in p && "summary" in p;
   if (a.action === "bundle.publish" && "draft" in p) {
     const speed = String(p.speed ?? "standard");
     const n = Number(p.policies ?? 0);
@@ -688,7 +690,7 @@ function DiffBox({ a }: { a: ChangeApproval }) {
     // The request carries the scope, speed, note and policy count -- no
     // action -- so nothing else is claimed here.
     if (typeof p.note === "string" && p.note.trim()) lines.push({ field: "Note", value: p.note });
-  } else if ("route" in p && "summary" in p) {
+  } else if (replay) {
     // A replayed change (role grant, integration): its server-written
     // summary is the change. The body is sealed until it applies, so it is
     // never shown, and the route and path values are internal.
@@ -713,9 +715,11 @@ function DiffBox({ a }: { a: ChangeApproval }) {
         <b className="font-semibold text-foreground">
           {ACTION_LABEL[a.action] ?? a.action}
         </b>
-        <span className="whitespace-nowrap tabular-nums">
-          {lines.length} {lines.length === 1 ? "detail" : "details"}
-        </span>
+        {replay ? null : (
+          <span className="whitespace-nowrap tabular-nums">
+            {lines.length} {lines.length === 1 ? "detail" : "details"}
+          </span>
+        )}
       </div>
       {lines.length === 0 ? (
         <p className="px-3 py-2 font-sans text-[13px] text-muted-foreground">No detail.</p>
