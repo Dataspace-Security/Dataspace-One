@@ -708,6 +708,7 @@ function TicketDestinationCard({
           { label: "Tickets created", value: d.tickets_created.toLocaleString() },
           {
             label: "Opens a record",
+            text: true,
             value: nativeKind ? opens : "—",
             title: nativeKind
               ? d.auto_create
@@ -717,6 +718,7 @@ function TicketDestinationCard({
           },
           {
             label: "Resolved there",
+            text: true,
             title: nativeKind
               ? d.on_external_resolve === "resolve"
                 ? "When the record is resolved in the tool, the incident is resolved here too"

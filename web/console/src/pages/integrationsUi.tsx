@@ -59,7 +59,8 @@ export function KeyValues({
   items,
   className,
 }: {
-  items: { label: string; value: React.ReactNode; title?: string }[];
+  /** `text`: a phrase rather than a figure, set a size smaller so it fits. */
+  items: { label: string; value: React.ReactNode; title?: string; text?: boolean }[];
   className?: string;
 }) {
   return (
@@ -78,7 +79,12 @@ export function KeyValues({
         >
           <span className="block text-[11.5px] text-muted-foreground">{it.label}</span>
           {/* Values wrap rather than clip, so a short phrase stays readable. */}
-          <b className="block text-base leading-snug font-semibold tabular-nums text-foreground [overflow-wrap:anywhere]">
+          <b
+            className={cn(
+              "block leading-snug font-semibold tabular-nums text-foreground [overflow-wrap:anywhere]",
+              it.text ? "text-[13.5px]" : "text-base",
+            )}
+          >
             {it.value}
           </b>
         </div>
