@@ -730,11 +730,22 @@ function EventItem({ event }: { event: EventRow }) {
         </div>
         {next ? (
           <p className="m-0 mt-2.5 flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-[13px] text-foreground-secondary">
-            <Lightbulb
-              size={15}
-              aria-hidden="true"
-              className="mt-0.5 shrink-0 text-primary"
-            />
+            {/* Approved is a settled fact (circle-check); a reason given
+                or declined keeps the lightbulb, as the mockup marks them. */}
+            {event.approved && !event.justification && !event.justification_declined ? (
+              <CircleCheck
+                size={15}
+                aria-hidden="true"
+                data-icon="approved"
+                className="mt-0.5 shrink-0 text-tone-success-fg"
+              />
+            ) : (
+              <Lightbulb
+                size={15}
+                aria-hidden="true"
+                className="mt-0.5 shrink-0 text-primary"
+              />
+            )}
             <span className="[overflow-wrap:anywhere]">{next}</span>
           </p>
         ) : null}
