@@ -8,6 +8,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/api"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/google/uuid"
 )
 
 // heldFacts reads a held change's facts as the approvers' queue serves them.
@@ -77,7 +78,13 @@ func TestAHeldIntegrationChangeSaysWhatItDoesWithoutItsSecrets(t *testing.T) {
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("held options = %d %s", rec.Code, rec.Body)
 	}
-	facts, _ = heldFacts(t, f, approvalID(t, rec, rec.Body.Bytes()))
+	optID := approvalID(t, rec, rec.Body.Bytes())
+	facts, _ = heldFacts(t, f, optID)
+	// Govern N4: the summary names the option, too.
+	if a, err := f.env.DB.GetChangeApproval(t.Context(), f.tenantA.ID, uuid.MustParse(optID)); err != nil ||
+		!strings.Contains(string(a.Params), "turn ON real names on tickets for jira-prod") {
+		t.Errorf("options summary = %s (%v)", a.Params, err)
+	}
 	if got := facts["Real names on tickets"]; !strings.HasPrefix(got, "turns ON") || !strings.Contains(got, "jira-prod") {
 		t.Errorf("real-names fact = %q, want it to say real names turn on for jira-prod", got)
 	}
