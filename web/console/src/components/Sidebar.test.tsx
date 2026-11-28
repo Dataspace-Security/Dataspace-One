@@ -11,7 +11,7 @@ import { MemoryRouter } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { api, type LicenseState, type WorkspaceRow } from "../lib/api";
 import { activeRowFor } from "../lib/shellLayout";
-import { Sidebar } from "./Sidebar";
+import { Sidebar, scrollFadeOf } from "./Sidebar";
 import { useShellRail } from "../store/shellRail";
 
 // Every other call fails quietly: the sidebar's counts are best effort.
@@ -310,5 +310,18 @@ describe("the workspace card on an unlicensed deployment", () => {
   it("adds no 'Unlicensed' line, as the licence banner says nothing there", () => {
     renderAt("/", { licensed: false } as LicenseState);
     expect(screen.queryByText(/unlicensed/i)).toBeNull();
+  });
+});
+
+describe("the nav list's scroll fade (a short window shows there is more)", () => {
+  it("fades nothing when every row fits", () => {
+    expect(scrollFadeOf(0, 640, 640)).toBeUndefined();
+  });
+  it("fades the bottom edge while rows are hidden below", () => {
+    expect(scrollFadeOf(0, 576, 640)).toBe("bottom");
+  });
+  it("fades both edges part-way down, and only the top at the end", () => {
+    expect(scrollFadeOf(30, 576, 640)).toBe("both");
+    expect(scrollFadeOf(64, 576, 640)).toBe("top");
   });
 });

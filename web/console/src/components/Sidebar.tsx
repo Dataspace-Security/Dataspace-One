@@ -453,6 +453,55 @@ function usePosture() {
   };
 }
 
+/**
+ * Which ends of a scrolling box have more content past them: "top",
+ * "bottom", "both" or undefined when everything fits. The nav list carries it
+ * as data-fade, and the CSS fades that edge so a short window shows there is
+ * more to scroll to (the collapsed rail has no visible scrollbar).
+ */
+export function scrollFadeOf(
+  scrollTop: number,
+  clientHeight: number,
+  scrollHeight: number,
+): "top" | "bottom" | "both" | undefined {
+  const above = scrollTop > 1;
+  const below = scrollTop + clientHeight < scrollHeight - 1;
+  if (above && below) return "both";
+  if (above) return "top";
+  if (below) return "bottom";
+  return undefined;
+}
+
+function useScrollFade<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [fade, setFade] = useState<ReturnType<typeof scrollFadeOf>>();
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () =>
+      setFade(scrollFadeOf(el.scrollTop, el.clientHeight, el.scrollHeight));
+    measure();
+    el.addEventListener("scroll", measure, { passive: true });
+    window.addEventListener("resize", measure);
+    // The box itself changes height with the window and the footer.
+    const ro =
+      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    ro?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", measure);
+      window.removeEventListener("resize", measure);
+      ro?.disconnect();
+    };
+  }, []);
+  // The rows come and go as the role, gates and counts load: measure again
+  // after every render (an unchanged value does not re-render).
+  useEffect(() => {
+    const el = ref.current;
+    if (el) setFade(scrollFadeOf(el.scrollTop, el.clientHeight, el.scrollHeight));
+  });
+  return { ref, fade };
+}
+
 function NavGroups({
   session,
   ctx,
@@ -472,8 +521,9 @@ function NavGroups({
     ...(home ? [home] : []),
     ...groups.flat(),
   ]);
+  const { ref, fade } = useScrollFade<HTMLDivElement>();
   return (
-    <div className="nav-groups">
+    <div className="nav-groups" ref={ref} data-fade={fade}>
       {home ? (
         <ul className="nav-group-items nav-home" aria-label="Home">
           <NavRow
