@@ -81,7 +81,15 @@ export function ScopedRotate({
   if (!asking)
     return (
       <InfoTooltip text={t.hint + (gated ? " Needs a second approver." : "")}>
-        <Button type="button" size="sm" intent="refresh" disabled={!available || busy} onClick={() => setAsking(true)}>
+        <Button
+          type="button"
+          size="sm"
+          // The mockup: codes' Rotate all is sky (refresh), the certificates'
+          // Rotate now… the default teal.
+          intent={scope === "codes" ? "refresh" : "neutral"}
+          disabled={!available || busy}
+          onClick={() => setAsking(true)}
+        >
           <RefreshCw aria-hidden="true" />
           {t.label}
         </Button>

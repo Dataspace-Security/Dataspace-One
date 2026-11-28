@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Check,
@@ -930,6 +930,21 @@ function HistoryCard({ a }: { a: ChangeApproval }) {
   );
 }
 
+/** gaps-p8 (GC6): the mockup's row order -- policies, security controls,
+ *  role grants, retention, integrations -- then the actions it does not
+ *  draw. "lock" is the security-approvals lock. */
+const SETTINGS_ORDER: readonly (ChangeAction | "lock")[] = [
+  "bundle.publish",
+  "lock",
+  "agent.secrets.rotate",
+  "enforcement.disable",
+  "role.grant_admin",
+  "retention.change",
+  "integration.change",
+  "billing.change",
+  "patch.expedite",
+];
+
 /** gaps-p8 (GC6): rows in the mockup's words where an action maps to one. */
 const SETTING_TITLE: Partial<Record<ChangeAction, string>> = {
   "role.grant_admin": "Making someone Owner or Admin",
@@ -1048,15 +1063,18 @@ function SettingsCard({
       ) : null}
       </div>
       <div className="flex flex-col divide-y divide-border border-t border-border">
-        {/* gaps-p8 (GC6): the lock that keeps the two security approvals on. */}
-        {policy ? (
+        {SETTINGS_ORDER.map((action) => {
+          if (action === "lock")
+            return policy ? (
+              <Fragment key="lock">
+
           <div className="flex items-center gap-3 px-5 py-3">
             <div className="min-w-0 flex-1">
               <div className="text-[13.5px] leading-[1.5] font-semibold">Security controls</div>
               <div className="text-[12px] leading-[1.5] text-muted-foreground">
                 {locked ? (
-                  <span className="inline-flex items-center gap-1">
-                    <Lock aria-hidden="true" className="size-3.5" />
+                  <span className="inline-flex items-start gap-1">
+                    <Lock aria-hidden="true" className="mt-[3px] size-3.5 shrink-0" />
                     Always on: rotating agent secrets and turning enforcement off always need a second approver
                   </span>
                 ) : (
@@ -1086,8 +1104,8 @@ function SettingsCard({
               </span>
             </InfoTooltip>
           </div>
-        ) : null}
-        {CHANGE_ACTIONS.map((action) => {
+                      </Fragment>
+            ) : null;
           const mode = s?.settings[action] ?? "direct";
           const warning = s?.warnings[action];
           const lockedRow =
