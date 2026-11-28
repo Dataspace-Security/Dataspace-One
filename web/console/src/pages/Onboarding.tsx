@@ -155,11 +155,11 @@ export function Onboarding({
         state.data?.complete || allDone ? (
           <Link to="/" className={buttonVariants({ intent: "primary" })}>
             <Home aria-hidden="true" />
-            Go to Home
+            Go to Overview
           </Link>
         ) : (
           <InfoTooltip
-            text="Hides the Get started checklist from Home and stops this page opening after you sign in; you can still come back to it at /welcome."
+            text="Hides the Get started checklist from Overview and stops this page opening after you sign in; you can still come back to it at /welcome."
           >
             <button
               type="button"
@@ -363,7 +363,7 @@ export function Onboarding({
         <div className="onboarding-foot wl-foot">
           <span className="muted onboarding-foot-note">
             Progress is read from what the workspace has done, so nothing is
-            lost if you leave. The Get started checklist on Home brings you
+            lost if you leave. The Get started checklist on Overview brings you
             back here until you skip it.
           </span>
         </div>
@@ -1002,7 +1002,7 @@ function TeamStep({ state }: { state: OnboardingState | undefined }) {
               className={buttonVariants({ variant: "default", size: "sm" })}
               to="/"
             >
-              Go to Home
+              Go to Overview
             </Link>
           </div>
         </Notice>
