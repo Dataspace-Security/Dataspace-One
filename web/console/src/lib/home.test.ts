@@ -29,12 +29,14 @@ function state(
   over: Partial<OnboardingState> = {},
 ): OnboardingState {
   const ids: OnboardingStep["id"][] = [
+    "verify_domain",
+    "invite_team",
     "install_agent",
     "publish_bundle",
+    "siem_or_ticketing",
+    "alerts_routed",
     "first_event",
     "enforcement_mode",
-    "invite_team",
-    "siem_or_ticketing",
   ];
   return {
     complete: false,
@@ -78,33 +80,36 @@ function compliance(over: Partial<PatchCompliance>): PatchCompliance {
 }
 
 describe("checklist", () => {
-  it("is the four first-run jobs in order, ticked by the server", () => {
+  it("is the welcome page's six rows in order, ticked by the server", () => {
     const steps = checklist(state({ install_agent: true }));
     expect(steps.map((s) => s.id)).toEqual([
-      "add_devices",
-      "switch_on",
-      "test_event",
-      "invite",
+      "verify_domain",
+      "invite_team",
+      "install_agent",
+      "publish_bundle",
+      "siem_or_ticketing",
+      "alerts_routed",
     ]);
-    expect(steps.map((s) => s.done)).toEqual([true, false, false, false]);
-    expect(steps[0]!.href).toBe("/devices/add");
-    expect(steps[1]!.href).toBe("/welcome?step=protect");
+    expect(steps.map((s) => s.done)).toEqual([false, false, true, false, false, false]);
+    expect(steps[2]!.href).toBe("/devices/add");
+    expect(steps[3]!.href).toBe("/welcome?step=protect");
+    expect(steps[0]!.href).toBe("/welcome?step=domain");
   });
 
-  it("shows until every step is done, never after a dismissal", () => {
+  it("shows until every required row is done, never after a dismissal", () => {
     expect(showsChecklist(undefined)).toBe(false);
     expect(showsChecklist(state({}))).toBe(true);
     expect(showsChecklist(state({}, { dismissed: true }))).toBe(false);
-    expect(
-      showsChecklist(
-        state({
-          install_agent: true,
-          publish_bundle: true,
-          first_event: true,
-          invite_team: true,
-        }),
-      ),
-    ).toBe(false);
+    const required = {
+      verify_domain: true,
+      invite_team: true,
+      install_agent: true,
+      publish_bundle: true,
+      alerts_routed: true,
+    };
+    // The optional SIEM row does not keep the card up.
+    expect(showsChecklist(state(required))).toBe(false);
+    expect(showsChecklist(state({ ...required, alerts_routed: false }))).toBe(true);
   });
 });
 
