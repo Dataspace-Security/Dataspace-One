@@ -48,6 +48,7 @@ vi.mock("../lib/api", async () => {
     api: {
       ...actual.api,
       devices: vi.fn(async () => [{ ID: "d-1", Hostname: "fin-lt-07" }]),
+      auditLog: vi.fn(async () => ({ entries: [], nextBefore: undefined })),
     },
   };
 });
@@ -55,7 +56,7 @@ vi.mock("../lib/api", async () => {
 import { agentSecurityApi, type AgentSecurity } from "../lib/agentSecurity";
 import { agentUpdateApi } from "../lib/agentUpdate";
 import { api } from "../lib/api";
-import { holdsUninstallCode, SecurityControls } from "./SecurityControls";
+import { holdsUninstallCode, RECENT_ACTIONS, SecurityControls } from "./SecurityControls";
 
 const m = vi.mocked(agentSecurityApi);
 
@@ -417,6 +418,47 @@ describe("Agent updates", () => {
     vi.mocked(agentUpdateApi.status).mockRejectedValue(new Error("update service unavailable"));
     page("admin");
     expect(await screen.findByText(/update service unavailable/)).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: /Try again/ }).length).toBeGreaterThan(0);
+    expect((await screen.findAllByRole("button", { name: /Try again/ })).length).toBeGreaterThan(0);
+  });
+});
+
+describe("Security controls: Recent changes", () => {
+  it("reads every action this page can change, and words a capability change", async () => {
+    m.get.mockResolvedValue(settings());
+    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+    vi.mocked(api.auditLog).mockImplementation(async (q) => ({
+      entries:
+        q?.action === "capability.enable"
+          ? [
+              {
+                seq: 9,
+                occurred_at: new Date().toISOString(),
+                actor: "samiran@acme.in",
+                action: "capability.enable",
+                target_type: "capability",
+                target_id: "remote_connect",
+                row_hash: "h",
+              },
+            ]
+          : [],
+      nextBefore: undefined,
+    }));
+    page("owner");
+    const card = await screen.findByRole("region", { name: "Recent changes" });
+    await waitFor(() => expect(card.textContent).toMatch(/turned on Remote connect/));
+    const asked = vi.mocked(api.auditLog).mock.calls.map((c) => c[0]!.action);
+    for (const a of [
+      "capability.enable",
+      "capability.disable",
+      "capability.options",
+      "remote.settings.update",
+      "agent_update.halt",
+      "identity.settings",
+      "signin.recovery_code_rotated",
+      "mfa.reset",
+      "agent.tamper_protection",
+    ])
+      expect(asked).toContain(a);
+    expect(RECENT_ACTIONS.length).toBe(12);
   });
 });

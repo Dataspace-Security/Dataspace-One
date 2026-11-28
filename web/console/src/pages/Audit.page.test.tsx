@@ -24,6 +24,13 @@ vi.mock("../lib/api", async () => {
 });
 
 import { api, type AuditEntry } from "../lib/api";
+
+// Radix measures an open popover; jsdom has no ResizeObserver.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 import { Audit, auditCsv } from "./Audit";
 
 const m = vi.mocked(api);
@@ -90,31 +97,89 @@ describe("Audit log", () => {
     ).toBe(String(24 * 7));
   });
 
-  it("filters by action and who, and Clear goes back to all time with no filters", async () => {
+  it("filters by one action and who on the server, and Reset goes back to all time with no filters", async () => {
     m.auditLog.mockResolvedValue({ entries: [entry(1)], nextBefore: undefined });
     m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 1 });
     page();
     await screen.findByText("enabled=true, version=1");
-    await screen.findByRole("option", { name: "device.retire" });
-    fireEvent.change(screen.getByLabelText("Action"), {
-      target: { value: "device.retire" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: /^Action type/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "device.retire" }));
     await waitFor(() =>
       expect(m.auditLog.mock.calls.at(-1)![0]!.action).toBe("device.retire"),
     );
-    fireEvent.change(screen.getByLabelText("Who"), {
+    fireEvent.click(screen.getByRole("button", { name: /^Actor/ }));
+    fireEvent.change(await screen.findByLabelText("Who"), {
       target: { value: "a@b.c" },
     });
     await waitFor(() =>
       expect(m.auditLog.mock.calls.at(-1)![0]!.actor).toBe("a@b.c"),
     );
-    fireEvent.click(screen.getByRole("button", { name: /Clear/ }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: /^Reset/ }));
     await waitFor(() => {
       const q = m.auditLog.mock.calls.at(-1)![0]!;
       expect(q.since).toBeUndefined();
       expect(q.action).toBeUndefined();
       expect(q.actor).toBeUndefined();
     });
+  });
+
+  it("narrows the loaded entries for several action types and for the search, without asking the server", async () => {
+    m.auditLog.mockResolvedValue({
+      entries: [
+        entry(3, { action: "device.retire", detail: undefined, target_type: "device", target_id: "laptop-9" }),
+        entry(2, { action: "policy.enable" }),
+        entry(1, { action: "retention.configure", detail: { event_days: { from: 180, to: 400 } }, target_type: "tenant", target_id: "t" }),
+      ],
+      nextBefore: undefined,
+    });
+    m.auditActions.mockResolvedValue(["device.retire", "policy.enable", "retention.configure"]);
+    m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 3 });
+    page();
+    // Plain sentences, the key kept as the tooltip.
+    expect(await screen.findByText("Retired a device")).toBeTruthy();
+    expect(screen.getByText("180 → 400 days")).toBeTruthy();
+    expect(screen.getByTitle("retention.configure")).toBeTruthy();
+    const calls = m.auditLog.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: /^Action type/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "device.retire" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "retention.configure" }));
+    await waitFor(() => expect(screen.queryByText("enabled=true, version=2")).toBeNull());
+    expect(m.auditLog.mock.calls.at(-1)![0]!.action).toBeUndefined();
+    expect(screen.getByText(/Several action types narrow the 3 entries loaded/)).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search" }), { target: { value: "laptop-9" } });
+    await waitFor(() => expect(screen.queryByText("180 → 400 days")).toBeNull());
+    expect(screen.getByRole("table").textContent).toMatch(/Retired a device/);
+    expect(screen.getByText(/Showing 1 of 3 loaded entries/)).toBeTruthy();
+    // The server was asked once for one action and once without it, never for the search.
+    expect(m.auditLog.mock.calls.slice(calls).every((c) => c[0]!.action === undefined || c[0]!.action === "device.retire")).toBe(true);
+  });
+
+  it("shows the entry number column and sorts oldest first on Time", async () => {
+    m.auditLog.mockResolvedValue({ entries: [entry(2), entry(1)], nextBefore: undefined });
+    m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 2 });
+    page();
+    await screen.findByText("enabled=true, version=2");
+    const cells = () =>
+      Array.from(document.querySelectorAll('tbody td[data-col="seq"]')).map((c) => c.textContent);
+    expect(cells()).toEqual(["#2", "#1"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Time/ }));
+    expect(cells()).toEqual(["#1", "#2"]);
+  });
+
+  it("opens on a target given in the address, over all time", async () => {
+    m.auditLog.mockResolvedValue({ entries: [entry(1)], nextBefore: undefined });
+    m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 1 });
+    render(
+      <MemoryRouter initialEntries={["/audit?target_type=remote_session&target_id=rs-1"]}>
+        <Audit session={session("owner")} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    await screen.findByText("enabled=true, version=1");
+    const q = m.auditLog.mock.calls[0]![0]!;
+    expect(q.target_type).toBe("remote_session");
+    expect(q.target_id).toBe("rs-1");
+    expect(q.since).toBeUndefined();
   });
 
   it("loads older entries by seq cursor", async () => {
@@ -169,8 +234,10 @@ describe("Audit log", () => {
     page();
     await screen.findByText("enabled=true, version=2");
     fireEvent.click(screen.getByRole("button", { name: "Show entry #2" }));
-    expect(screen.getByText("#2")).toBeTruthy();
+    expect(screen.getAllByText("#2").length).toBe(2);
     expect(screen.getByText("Links to #1")).toBeTruthy();
+    // The raw action key stays reachable in the open row.
+    expect(screen.getAllByText("policy.enable").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "All for this target" }));
     await waitFor(() => {
       const q = m.auditLog.mock.calls.at(-1)![0]!;

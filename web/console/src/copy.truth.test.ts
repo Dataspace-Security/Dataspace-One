@@ -34,9 +34,10 @@ describe("copy that matches the product", () => {
     const src = read("./pages/RemoteSessions.tsx");
     expect(src).toContain("unless the device is tagged server or kiosk");
     expect(src).not.toContain("unattended devices, recording and who may connect");
-    expect(src).toContain('s.consent === "pending"');
-    expect(src).toContain('s.consent === "unavailable"');
-    expect(src).toContain('s.consent === "approval_denied"');
+    // One sentence per consent (the CONSENT_HINT map).
+    expect(src).toMatch(/\n  pending: \(\) =>/);
+    expect(src).toMatch(/\n  unavailable: \(\) =>/);
+    expect(src).toMatch(/\n  approval_denied: \(\) =>/);
   });
 
   it("U12: agent versions are fixed on Rollout, a gap is never 'Record outside', Report packs take no uploads", () => {
@@ -106,7 +107,7 @@ describe("review nits", () => {
     const src = read("./pages/Audit.tsx");
     expect(src).not.toContain('"Shows every entry about this target."');
     expect(src).toContain("within the time window and filters already set");
-    expect(src).toContain("Clears the action, who and target filters");
+    expect(src).toContain("Clears the search, actor, action type and target filters");
   });
 
   it("N12: a switched-off SIEM destination is not counted as connected", () => {

@@ -160,6 +160,31 @@ export class RemoteViewer {
     }
   }
 
+  /** The connection's current round trip in milliseconds, from the
+   *  browser's own WebRTC stats (the selected candidate pair), or
+   *  undefined while it is not known. */
+  async rttMs(): Promise<number | undefined> {
+    const pc = this.pc;
+    if (!pc || typeof pc.getStats !== "function") return undefined;
+    try {
+      const stats = await pc.getStats();
+      let rtt: number | undefined;
+      stats.forEach((r) => {
+        const pair = r as { type?: string; state?: string; nominated?: boolean; currentRoundTripTime?: number };
+        if (
+          pair.type === "candidate-pair" &&
+          pair.state === "succeeded" &&
+          pair.nominated &&
+          typeof pair.currentRoundTripTime === "number"
+        )
+          rtt = Math.round(pair.currentRoundTripTime * 1000);
+      });
+      return rtt;
+    } catch {
+      return undefined;
+    }
+  }
+
   send(m: CtlMessage): void {
     if (this.ctl?.readyState === "open") this.ctl.send(JSON.stringify(m));
   }
