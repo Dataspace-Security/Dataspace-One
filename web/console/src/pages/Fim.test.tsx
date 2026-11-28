@@ -3,7 +3,7 @@
 // of a day on screen, a failed refresh that keeps the last good load with
 // Try again, and the server's message on a failed first load.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
@@ -118,5 +118,52 @@ describe("File integrity", () => {
     vi.mocked(itOpsApi.fimSummary).mockRejectedValue(new Error("fim offline"));
     page();
     expect(await screen.findByText("fim offline")).toBeTruthy();
+  });
+});
+
+describe("File integrity as fim.html draws it", () => {
+  it("links each device to its Device 360 Files tab and labels the change", async () => {
+    page();
+    const links = await screen.findAllByRole("link", { name: "laptop-one" });
+    expect(links[0]!.getAttribute("href")).toBe("/devices/d1?tab=files");
+    expect(screen.getAllByText("Modified").length).toBe(14);
+  });
+
+  it("filters the changes by path and says when nothing matches", async () => {
+    page();
+    const box = await screen.findByRole("textbox", { name: "Filter changes by path or device" });
+    fireEvent.change(box, { target: { value: "watched-13" } });
+    expect(screen.getAllByText(/\/etc\/watched-/).map((n) => n.textContent)).toEqual([
+      "/etc/watched-13",
+    ]);
+    fireEvent.change(box, { target: { value: "nothing-like-this" } });
+    expect(screen.getByText("No change matches these filters.")).toBeTruthy();
+  });
+
+  it("counts the watched paths in the band", async () => {
+    vi.mocked(itOpsApi.capabilities).mockResolvedValue({
+      capabilities: [{ name: "fim", enabled: true, options: { extra_paths: ["/opt/a", "/opt/b"] } }],
+    } as never);
+    page();
+    const label = await screen.findByText("watched paths");
+    await within(label.parentElement!).findByText("2");
+  });
+});
+
+import { fimCsv, whenWords } from "../lib/fimTable";
+describe("fim table helpers", () => {
+  it("writes the CSV of what is shown, guarded against formulas", () => {
+    const csv = fimCsv(
+      [{ ...summary.days[0]!, groups: [{ ...summary.days[0]!.groups[0]!, path: "=cmd" }] }],
+      { q: "", kinds: [], devices: [] },
+      false,
+    );
+    expect(csv.split("\n")[1]).toContain("'=cmd");
+  });
+
+  it("words the time as Today or a date", () => {
+    const now = new Date("2026-11-28T12:00:00");
+    expect(whenWords("2026-11-28T10:42:00", now)).toBe("Today, 10:42");
+    expect(whenWords("2026-11-25T16:31:00", now)).toBe("25 Nov, 16:31");
   });
 });

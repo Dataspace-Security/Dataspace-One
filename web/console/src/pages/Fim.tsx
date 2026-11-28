@@ -1,20 +1,24 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   CalendarDays,
+  Download,
+  FileDiff,
+  Fingerprint,
   FolderPlus,
+  FolderSearch,
   FileSearch,
   FileSymlink,
   HardDrive,
-  ListTree,
-  ShieldOff,
+  PlusCircle,
+  Search,
+  TriangleAlert,
+  X,
 } from "lucide-react";
 import { motion } from "motion/react";
-import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import type { SessionInfo } from "../lib/api";
 import {
   fimDaySentence,
-  fimKindLabel,
   fimOptions,
   fullySuppressed,
   itOpsApi,
@@ -22,13 +26,33 @@ import {
   type FimDay,
   type FimGroup,
 } from "../lib/itOps";
+import {
+  changeBadge,
+  dayRows,
+  fimCsv,
+  whenWords,
+  type FimFilter,
+} from "../lib/fimTable";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { StatusChip } from "@/components/ui/status-chip";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+import { cn } from "@/lib/utils";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { absoluteTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { LoadError, Segmented } from "../components/ui";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand, type StatCell } from "../components/StatBand";
-import { DataTable } from "../components/DataTable";
 import { ErrorState } from "../components/ErrorState";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
@@ -71,6 +95,26 @@ export function Fim({
   });
 
   const stagger = useStaggerContainer();
+  // The Recent changes toolbar (fim.html): search, Change type, Device, and
+  // whether update-only changes are shown.
+  const [filter, setFilter] = useState<FimFilter>({ q: "", kinds: [], devices: [] });
+  const [withUpdates, setWithUpdates] = useState(false);
+  const exportCsv = () => {
+    const d = res.data;
+    if (!d || d.forbidden) return;
+    const blob = new Blob([fimCsv(d.days, filter, withUpdates)], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `file-integrity-${days}d.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+  const canExport = !!res.data && !res.data.forbidden && res.data.days.length > 0;
 
   const header = (
     <PageHeader
@@ -87,6 +131,14 @@ export function Fim({
             ]}
             label="Period"
           />
+          <InfoTooltip text="Downloads the changes listed below as a CSV file, with the filters applied; the download is made in your browser.">
+            <span className="inline-flex">
+              <Button intent="export" onClick={exportCsv} disabled={!canExport}>
+                <Download aria-hidden="true" />
+                Export
+              </Button>
+            </span>
+          </InfoTooltip>
           {/* fim.html's primary action. The watched paths are edited on
               Security controls, so this goes there (owners only). */}
           {session.role === "owner" ? (
@@ -136,13 +188,25 @@ export function Fim({
     return { changes, suppressed, files: fileSet.size, devices: deviceSet.size };
   }, [res.data]);
 
+  const extraPathCount = fimOptions(
+    caps.data?.capabilities.find((c) => c.name === "fim")?.options ?? {},
+  ).extra_paths.length;
   const cells = useMemo<StatCell[]>(() => {
     const t = totals;
     return [
       {
+        key: "watched",
+        icon: <FolderSearch aria-hidden="true" />,
+        tileTone: "c1",
+        value: extraPathCount,
+        label: "watched paths",
+        note: "plus the built-in system files",
+        hint: "Paths the owner added on Security controls; hosts, sudoers, cron and services are always watched as well.",
+      },
+      {
         key: "changes",
-        icon: <ListTree aria-hidden="true" />,
-        tileTone: "indigo",
+        icon: <FileDiff aria-hidden="true" />,
+        tileTone: "c2",
         value: t?.changes ?? 0,
         label: `changes in ${days} days`,
         hint: "Every change to a watched file, updates included.",
@@ -150,29 +214,29 @@ export function Fim({
       {
         key: "files",
         icon: <FileSymlink aria-hidden="true" />,
-        tileTone: "sky",
+        tileTone: "slate",
         value: t?.files ?? 0,
         label: "files changed",
         hint: "Distinct watched files with at least one change this period.",
       },
       {
         key: "devices",
-        icon: <HardDrive aria-hidden="true" />,
-        tileTone: "emerald",
+        icon: <TriangleAlert aria-hidden="true" />,
+        tileTone: "warn",
         value: t?.devices ?? 0,
         label: "devices affected",
         hint: "Devices with a change that is not a package or agent update.",
       },
       {
         key: "hidden",
-        icon: <ShieldOff aria-hidden="true" />,
-        tileTone: "orange",
+        icon: <Fingerprint aria-hidden="true" />,
+        tileTone: "high",
         value: t?.suppressed ?? 0,
         label: "hidden update changes",
         hint: "Changes made by package or agent updates, counted but folded away.",
       },
     ];
-  }, [totals, days]);
+  }, [totals, days, extraPathCount]);
 
   if (loading)
     return (
@@ -345,12 +409,13 @@ export function Fim({
             <EmptyState title="No watched file has changed in this period." />
           </div>
         ) : (d?.days ?? []).length > 0 ? (
-          // One card, a header strip per day (fim.md: one change table).
-          <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-            {(d?.days ?? []).map((day) => (
-              <DayBlock key={day.day} day={day} />
-            ))}
-          </div>
+          <ChangeTable
+            days={d?.days ?? []}
+            filter={filter}
+            onFilter={setFilter}
+            withUpdates={withUpdates}
+            onWithUpdates={setWithUpdates}
+          />
         ) : null}
       </motion.div>
     </motion.div>
@@ -367,134 +432,303 @@ function ErrorBlock({ message, onRetry }: { message: string; onRetry: () => void
   );
 }
 
-function DayBlock({ day }: { day: FimDay }) {
-  const [showHidden, setShowHidden] = useState(false);
-  const visible = day.groups.filter((g) => !fullySuppressed(g));
-  const hidden = day.groups.filter(fullySuppressed);
+/**
+ * Recent changes as fim.html draws it: one continuous table (When · Device
+ * · Path · Change · Count), each day opened by a sub-header row with its
+ * sentence, so columns line up across days. A toolbar filters by path,
+ * device or kind; update-only changes stay folded behind one switch. Below
+ * 768 every row is a card.
+ */
+function ChangeTable({
+  days,
+  filter,
+  onFilter,
+  withUpdates,
+  onWithUpdates,
+}: {
+  days: FimDay[];
+  filter: FimFilter;
+  onFilter: (f: FimFilter) => void;
+  withUpdates: boolean;
+  onWithUpdates: (v: boolean) => void;
+}) {
+  const phone = useMediaQuery("(max-width: 767.98px)");
+  const all = days.flatMap((d) => d.groups);
+  const hiddenCount = all.filter(fullySuppressed).length;
+  const kindCounts: Record<string, number> = {};
+  const deviceCounts: Record<string, number> = {};
+  const deviceNames: Record<string, string> = {};
+  for (const g of all) {
+    kindCounts[g.kind] = (kindCounts[g.kind] ?? 0) + 1;
+    deviceCounts[g.device_id] = (deviceCounts[g.device_id] ?? 0) + 1;
+    deviceNames[g.device_id] = g.hostname || g.device_id.slice(0, 12);
+  }
+  const kindNames = Object.fromEntries(
+    Object.keys(kindCounts).map((k) => [k, changeBadge(k).label]),
+  );
+  const any = !!filter.q || filter.kinds.length > 0 || filter.devices.length > 0;
+  const shownDays = days
+    .map((day) => ({ day, rows: dayRows(day, filter, withUpdates) }))
+    .filter((x) => x.rows.length > 0 || !any);
+  const toggle = (list: string[], v: string) =>
+    list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+  const th = "h-[42px] border-b border-border bg-head px-3 text-left text-xs font-medium whitespace-nowrap text-muted-foreground";
+  const td = "h-[52px] border-b border-border/60 px-3 py-2 align-middle text-[13px]";
   return (
-    <section
-      className="border-b border-border last:border-b-0"
-      aria-label={`Changes on ${day.day}`}
-    >
-      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-head px-4 py-2.5">
-        <CalendarDays size={15} aria-hidden="true" className="text-link" />
-        <h3 className="m-0 text-[13px] font-semibold text-foreground">
-          {day.day}
-        </h3>
-        <span className="text-[13px] text-foreground-secondary">
-          {fimDaySentence(day)}
-        </span>
-      </div>
-      {visible.length > 0 ? (
-        <DayTable groups={visible} />
-      ) : hidden.length === 0 ? (
-        <div className="px-4 py-3 text-[13px] text-foreground-secondary">
-          Nothing changed that needs a look.
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-full sm:w-[300px]">
+          <Search
+            size={13}
+            aria-hidden="true"
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            value={filter.q}
+            onChange={(e) => onFilter({ ...filter, q: e.target.value })}
+            placeholder="Filter by path or device…"
+            aria-label="Filter changes by path or device"
+            className="h-[34px] rounded-[8px] bg-card pl-8 text-[13px] md:text-[13px]"
+          />
         </div>
-      ) : null}
-      {hidden.length > 0 ? (
-        <div className="border-t border-border/60 px-4 py-2">
+        <FimFacet
+          label="Change type"
+          hint="Shows only files created, modified or deleted."
+          counts={kindCounts}
+          labels={kindNames}
+          applied={filter.kinds}
+          onToggle={(v) => onFilter({ ...filter, kinds: toggle(filter.kinds, v) })}
+          onClear={() => onFilter({ ...filter, kinds: [] })}
+        />
+        <FimFacet
+          label="Device"
+          hint="Shows only changes on the chosen devices."
+          counts={deviceCounts}
+          labels={deviceNames}
+          applied={filter.devices}
+          onToggle={(v) => onFilter({ ...filter, devices: toggle(filter.devices, v) })}
+          onClear={() => onFilter({ ...filter, devices: [] })}
+        />
+        {any ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onFilter({ q: "", kinds: [], devices: [] })}
+            className="h-[30px] bg-primary/10 px-2.5 text-[13px] font-medium text-link"
+          >
+            Reset
+            <X size={13} aria-hidden="true" />
+          </Button>
+        ) : null}
+        {hiddenCount > 0 ? (
           <button
             type="button"
-            aria-expanded={showHidden}
-            onClick={() => setShowHidden((v) => !v)}
-            className="rounded-md px-2 py-1 text-[13px] text-link hover:underline"
+            aria-pressed={withUpdates}
+            onClick={() => onWithUpdates(!withUpdates)}
+            className="ml-auto rounded-md px-2 py-1 text-[13px] text-link hover:underline"
           >
-            {showHidden
+            {withUpdates
               ? "Hide changes made by updates"
-              : `Show ${hidden.length} file${hidden.length === 1 ? "" : "s"} changed only by updates`}
+              : `Show ${hiddenCount} file${hiddenCount === 1 ? "" : "s"} changed only by updates`}
           </button>
-          {showHidden ? <DayTable groups={hidden} /> : null}
-        </div>
-      ) : null}
-    </section>
+        ) : null}
+      </div>
+
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+        {shownDays.length === 0 ? (
+          <EmptyState title="No change matches these filters." />
+        ) : phone ? (
+          <ul className="m-0 list-none p-0" aria-label="Changes">
+            {shownDays.map(({ day, rows }) => (
+              <Fragment key={day.day}>
+                <li className="flex flex-wrap items-center gap-2 border-b border-border bg-head px-4 py-2 text-[12.5px]">
+                  <CalendarDays size={14} aria-hidden="true" className="text-link" />
+                  <span className="font-semibold text-foreground">{day.day}</span>
+                  <span className="text-foreground-secondary">{fimDaySentence(day)}</span>
+                </li>
+                {rows.map((g) => (
+                  <li
+                    key={`${g.device_id}|${g.path}|${g.kind}`}
+                    className="flex flex-col gap-1 border-b border-border/60 px-4 py-2.5 last:border-b-0"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="mono min-w-0 flex-1 truncate text-[13px]" title={g.path}>
+                        {g.path}
+                      </span>
+                      <ChangeChip kind={g.kind} />
+                    </div>
+                    <div className="text-[12.5px] text-foreground-secondary">
+                      <DeviceLink g={g} /> · {whenWords(g.last_at)} · ×{g.count}
+                      {g.suppressed_count > 0
+                        ? ` (${g.suppressed_count} by ${suppressedLabel(g.suppressed)})`
+                        : ""}
+                      {g.category ? ` · ${g.category}` : ""}
+                    </div>
+                  </li>
+                ))}
+              </Fragment>
+            ))}
+          </ul>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse">
+              <thead>
+                <tr>
+                  <th scope="col" className={th}>When</th>
+                  <th scope="col" className={th}>Device</th>
+                  <th scope="col" className={th}>Path</th>
+                  <th scope="col" className={th}>Change</th>
+                  <th scope="col" className={cn(th, "text-right")}>Count</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shownDays.map(({ day, rows }) => (
+                  <Fragment key={day.day}>
+                    <tr aria-label={`Changes on ${day.day}`}>
+                      <td colSpan={5} className="border-b border-border bg-head/60 px-3 py-2 text-[12.5px]">
+                        <span className="inline-flex items-center gap-2">
+                          <CalendarDays size={14} aria-hidden="true" className="text-link" />
+                          <span className="font-semibold text-foreground">{day.day}</span>
+                          <span className="text-foreground-secondary">{fimDaySentence(day)}</span>
+                        </span>
+                      </td>
+                    </tr>
+                    {rows.map((g) => (
+                      <tr key={`${g.device_id}|${g.path}|${g.kind}`} className="hover:bg-muted/50">
+                        <td
+                          className={cn(td, "whitespace-nowrap text-foreground-secondary tabular-nums")}
+                          title={absoluteTime(g.last_at)}
+                        >
+                          {whenWords(g.last_at)}
+                        </td>
+                        <td className={cn(td, "whitespace-nowrap")}>
+                          <DeviceLink g={g} />
+                        </td>
+                        <td className={cn(td, "max-w-[460px]")}>
+                          <div className="flex items-baseline gap-2">
+                            <span className="mono min-w-0 truncate text-foreground" title={g.path}>
+                              {g.path}
+                            </span>
+                            <span className="shrink-0 text-[12.5px] text-foreground-secondary">
+                              {g.category}
+                            </span>
+                          </div>
+                        </td>
+                        <td className={td}>
+                          <ChangeChip kind={g.kind} />
+                        </td>
+                        <td className={cn(td, "text-right whitespace-nowrap text-foreground-secondary tabular-nums")}>
+                          ×{g.count}
+                          {g.suppressed_count > 0 ? (
+                            <div className="text-[12px]">
+                              {g.suppressed_count} by {suppressedLabel(g.suppressed)}
+                            </div>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                    {rows.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="border-b border-border/60 px-3 py-2.5 text-[13px] text-foreground-secondary">
+                          Nothing changed that needs a look.
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
-function DayTable({ groups }: { groups: FimGroup[] }) {
-  const columns = useMemo<LegacyColumnDef<FimGroup>[]>(
-    () => [
-      {
-        id: "file",
-        meta: { label: "File" },
-        header: "File",
-        cell: ({ row }) => {
-          const g = row.original as FimGroup;
-          return (
-            <div className="flex items-baseline gap-2">
-              <span
-                className="mono min-w-0 truncate text-[13px] text-foreground"
-                title={g.path}
-              >
-                {g.path}
-              </span>
-              <span className="shrink-0 text-[12.5px] text-foreground-secondary">
-                {g.category}
-              </span>
-            </div>
-          );
-        },
-      },
-      {
-        id: "device",
-        meta: { label: "Device" },
-        header: "Device",
-        cell: ({ row }) => {
-          const g = row.original as FimGroup;
-          return g.hostname || g.device_id.slice(0, 12);
-        },
-      },
-      {
-        id: "what",
-        meta: { label: "What" },
-        header: "What",
-        cell: ({ row }) => fimKindLabel((row.original as FimGroup).kind),
-      },
-      {
-        id: "times",
-        meta: { label: "Times" },
-        header: "Times",
-        cell: ({ row }) => {
-          const g = row.original as FimGroup;
-          return (
-            <span className="tabular-nums text-foreground-secondary">
-              ×{g.count}
-              {g.suppressed_count > 0
-                ? ` (${g.suppressed_count} by ${suppressedLabel(g.suppressed)})`
-                : ""}
-            </span>
-          );
-        },
-      },
-      {
-        id: "last",
-        meta: { label: "Last" },
-        header: "Last",
-        cell: ({ row }) => {
-          const g = row.original as FimGroup;
-          return (
-            <span
-              className="tabular-nums text-foreground-secondary"
-              title={absoluteTime(g.last_at)}
-            >
-              {new Date(g.last_at).toLocaleTimeString()}
-            </span>
-          );
-        },
-      },
-    ],
-    [],
-  );
+/** The change as fim.html's outline badge with a dot. */
+function ChangeChip({ kind }: { kind: string }) {
+  const b = changeBadge(kind);
+  return <StatusChip tone={b.tone}>{b.label}</StatusChip>;
+}
 
+/** The device, a teal link to its Device 360 Files tab. */
+function DeviceLink({ g }: { g: FimGroup }) {
   return (
-    <DataTable
-      columns={columns}
-      data={groups}
-      getRowId={(g) => `${g.device_id}|${g.path}|${g.kind}`}
-      viewMenu={false}
-      // Every change of the day on screen, as before the revamp.
-      paginate={false}
-      className="rounded-none border-0 shadow-none"
-    />
+    <Link
+      to={`/devices/${encodeURIComponent(g.device_id)}?tab=files`}
+      className="font-medium text-link hover:underline"
+    >
+      {g.hostname || g.device_id.slice(0, 12)}
+    </Link>
+  );
+}
+
+/** A facet of the change toolbar: dashed until applied, then solid teal. */
+function FimFacet({
+  label,
+  hint,
+  counts,
+  labels,
+  applied,
+  onToggle,
+  onClear,
+}: {
+  label: string;
+  hint: string;
+  counts: Record<string, number>;
+  labels: Record<string, string>;
+  applied: string[];
+  onToggle: (v: string) => void;
+  onClear: () => void;
+}) {
+  const on = applied.length > 0;
+  return (
+    <DropdownMenu>
+      <InfoTooltip text={hint}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className={cn(
+              "inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-[8px] border px-2.5 text-[13px] font-medium whitespace-nowrap text-foreground [&_svg]:size-3.5",
+              on
+                ? "border-primary/55 bg-primary/[0.06] [&>svg]:text-primary"
+                : "border-dashed border-input bg-card hover:bg-muted",
+            )}
+          >
+            <PlusCircle aria-hidden="true" />
+            {label}
+            {on ? (
+              <span className="ml-1 border-l border-border pl-2">
+                <span className="rounded-[4px] bg-selection px-1.5 text-xs text-selection-foreground">
+                  {applied.length > 2
+                    ? `${applied.length} selected`
+                    : applied.map((v) => labels[v] ?? v).join(", ")}
+                </span>
+              </span>
+            ) : null}
+          </button>
+        </DropdownMenuTrigger>
+      </InfoTooltip>
+      <DropdownMenuContent align="start" collisionPadding={8} className="min-w-48">
+        <DropdownMenuLabel>{label}</DropdownMenuLabel>
+        {Object.entries(counts).map(([v, n]) => (
+          <DropdownMenuCheckboxItem
+            key={v}
+            checked={applied.includes(v)}
+            onSelect={(e) => e.preventDefault()}
+            onCheckedChange={() => onToggle(v)}
+          >
+            <span className="flex-1">{labels[v] ?? v}</span>
+            <span className="ml-3 text-xs text-muted-foreground tabular-nums">{n}</span>
+          </DropdownMenuCheckboxItem>
+        ))}
+        {on ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={onClear}>Clear filter</DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
