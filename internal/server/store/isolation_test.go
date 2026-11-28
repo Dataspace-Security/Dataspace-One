@@ -134,6 +134,8 @@ var tenantScopedTables = []string{
 	"approval_request_details", "policy_employee_explanations", "tenant_notice_translations",
 	// The Overview's daily posture score (0140, build package p1).
 	"posture_snapshots",
+	// gaps-p5: discarded drafts (0180), rollout moves (0181), ring gates (0182).
+	"policy_version_discards", "rollout_moves", "rollout_ring_gates",
 }
 
 func pgCode(err error) string {

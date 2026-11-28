@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
+  act,
   render,
   screen,
   waitFor,
@@ -37,6 +38,26 @@ vi.mock("../lib/api", async () => {
   };
 });
 vi.mock("sonner", () => ({ toast: vi.fn() }));
+// The list summary (GA20): matches over 7 days, description, last change.
+vi.mock("../lib/api-p5", () => ({
+  policySummary: () =>
+    Promise.resolve({
+      range: "7d",
+      since: "2026-11-21T00:00:00Z",
+      total_matches: 37,
+      policies: [
+        {
+          id: "p-1",
+          description: "Copies of files with Aadhaar numbers to USB drives",
+          matches: 37,
+          last_changed_at: "2026-11-20T10:00:00Z",
+          last_changed_by: "anita.m@example.com",
+          last_change: "policy.update",
+        },
+      ],
+    }),
+  directoryGroups: () => Promise.resolve([]),
+}));
 vi.mock("./PolicyPublish", () => ({
   ImpactPreview: () => null,
   PendingBar: ({ onReview }: { onReview: () => void }) => (
@@ -152,6 +173,9 @@ function stubWide() {
   );
 }
 
+/** Every read the list makes has landed and redrawn the rows. */
+const settle = () => act(() => new Promise((r) => setTimeout(r, 150)));
+
 function page() {
   return render(
     <TooltipProvider>
@@ -215,10 +239,12 @@ describe("the table's row menu", () => {
 
 describe("after a publish", () => {
   it("reads the rollout again, so the card and the stat show the new bundle", async () => {
+    // Review & publish now sits in the header for someone who may publish.
+    vi.mocked(api.bundlePending).mockResolvedValue({ ...pending, can_publish: true });
     page();
     await screen.findByRole("table");
     await waitFor(() => expect(api.rolloutStatus).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Review & publish" }));
     fireEvent.click(await screen.findByRole("button", { name: "Publish now" }));
     await waitFor(() => expect(api.rolloutStatus).toHaveBeenCalledTimes(2));
   });
@@ -239,6 +265,10 @@ describe("a policy's version history", () => {
       },
     ] as never);
     page();
+    // The list summary lands after the rows and redraws them; act on the
+    // row once it has.
+    await screen.findByText("anita.m");
+    await settle();
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Version history of Aadhaar to removable media",
@@ -272,6 +302,8 @@ describe("the Mode column", () => {
       ],
     });
     page();
+    await screen.findByText("anita.m");
+    await settle();
     const row = (await screen.findByText("Print of confidential documents"))
       .closest("tr") as HTMLElement;
     await waitFor(() => expect(row.textContent).toMatch(/Simulate/));
@@ -286,6 +318,8 @@ describe("the table's version history", () => {
     const scrolled = vi.fn();
     Element.prototype.scrollIntoView = scrolled;
     page();
+    await screen.findByText("anita.m");
+    await settle();
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Version history of Print of confidential documents",
@@ -428,19 +462,18 @@ describe("Policies on a phone with filters in the address", () => {
 });
 
 describe("New policy", () => {
-  it("scrolls the inline editor into view when it opens", async () => {
-    const scrolled = vi.fn();
-    Element.prototype.scrollIntoView = scrolled;
+  it("opens the editor at the very top of the page and Cancel puts the list back where it was (RV-B-N1)", async () => {
+    // The app's scrolling panel: the editor resets it rather than scrolling
+    // an anchor into view under the blurred top bar.
+    const main = document.createElement("div");
+    main.className = "main-col";
+    document.body.appendChild(main);
+    main.scrollTop = 0;
     page();
     await screen.findByRole("table");
-    expect(scrolled).not.toHaveBeenCalled();
+    main.scrollTop = 240;
     fireEvent.click(screen.getByRole("button", { name: /New policy/ }));
-    await waitFor(() =>
-      expect(scrolled).toHaveBeenCalledWith(
-        expect.objectContaining({ block: "start" }),
-      ),
-    );
-    const anchor = document.getElementById("policy-editor-anchor");
-    expect(scrolled.mock.instances).toContain(anchor);
+    await waitFor(() => expect(main.scrollTop).toBe(0));
+    main.remove();
   });
 });

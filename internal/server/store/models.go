@@ -155,4 +155,9 @@ type PolicyVersion struct {
 	Document  json.RawMessage `json:"document"`
 	CreatedAt time.Time       `json:"created_at"`
 	CreatedBy *uuid.UUID      `json:"created_by,omitempty"`
+	// Discarded is a draft version a person discarded (0180); it never
+	// reached a device as this policy's current rule after that.
+	Discarded bool `json:"discarded,omitempty"`
+	// CreatedByEmail is the author's email when the author is still known.
+	CreatedByEmail string `json:"created_by_email,omitempty"`
 }

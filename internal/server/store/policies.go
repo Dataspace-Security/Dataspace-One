@@ -66,7 +66,17 @@ func (db *DB) PublishVersion(ctx context.Context, tenantID, policyID uuid.UUID, 
 		).Scan(&version); err != nil {
 			return err
 		}
-		version++
+		// Past every version on record, not only the current one: a
+		// discarded draft (DiscardPolicyDraft, 0180) leaves current_version
+		// behind its own versions, and a number is never reused -- an
+		// incident cites a version number, and it must mean one rule.
+		var highest int
+		if err := tx.QueryRow(ctx, `
+			select coalesce(max(version), 0) from policy_versions where policy_id = $1`, policyID,
+		).Scan(&highest); err != nil {
+			return err
+		}
+		version = max(version, highest) + 1
 
 		if _, err := tx.Exec(ctx, `
 			insert into policy_versions (tenant_id, policy_id, version, document, created_by)

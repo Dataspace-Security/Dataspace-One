@@ -185,6 +185,53 @@ export function useDetailName(pathname: string): string | undefined {
 }
 
 /**
+ * A page that opens a record on its own address (the policy editor on
+ * /policies) names it with a `data-crumb-child` attribute; this reads it,
+ * the same way useDetailName reads a detail page's h1, so the top bar can
+ * append it as the last crumb ("Acme India › Policies › Customer records").
+ * Undefined while no such element is on the page.
+ */
+export function useChildCrumb(pathname: string): string | undefined {
+  const [name, setName] = useState<string | undefined>();
+  useEffect(() => {
+    setName(undefined);
+    if (typeof document === "undefined") return;
+    const root = document.getElementById("main") ?? document.body;
+    const read = () => {
+      const el = root.querySelector("[data-crumb-child]");
+      const text = el?.getAttribute("data-crumb-child")?.trim() || undefined;
+      setName((prev) => (prev === text ? prev : text));
+    };
+    read();
+    if (typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(read);
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-crumb-child"],
+    });
+    return () => observer.disconnect();
+  }, [pathname]);
+  return name;
+}
+
+/** The trail with a child crumb appended: the page's own crumb becomes a
+ *  link back to it. */
+export function withChildCrumb(
+  trail: Crumb[],
+  pathname: string,
+  child: string | undefined,
+): Crumb[] {
+  if (!child || trail.length === 0) return trail;
+  const out = trail.map((c, i) =>
+    i === trail.length - 1 ? { label: c.label, to: pathname } : c,
+  );
+  out.push({ label: child });
+  return out;
+}
+
+/**
  * The sidebar's rows that read differently from their page's nav name (the
  * mockup's shorter labels): Home is "Overview", All events "Events" and
  * Exception requests "Requests". The sidebar and the crumbs share it.
