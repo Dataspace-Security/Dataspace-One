@@ -52,7 +52,7 @@ import { api, type Incident, type SessionInfo } from "../lib/api";
 import { coverageApi } from "../lib/coverage";
 import { patchLiveApi, type PatchCompliance } from "../lib/patchLive";
 import { PlanContext } from "../components/PlanNotice";
-import { Dashboard, topDestinations } from "./Dashboard";
+import { Dashboard, kpiStripCells, topDestinations } from "./Dashboard";
 
 const session = {
   user_id: "u-1",
@@ -480,6 +480,10 @@ describe("the hero before the fleet counts are known", () => {
     expect(
       screen.getByRole("img", { name: "Devices protected: not known yet" }),
     ).toBeTruthy();
+    // The KPI strip's cell says nothing it does not know: no "0 / 0".
+    const cell = document.querySelector('[data-kpi="protected"]')!;
+    expect(cell.textContent).toContain("—");
+    expect(cell.textContent).not.toContain("0 / 0");
   });
 
   it("says it couldn't read the counts when /home fails", async () => {
@@ -491,5 +495,41 @@ describe("the hero before the fleet counts are known", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).not.toContain(
       "waiting for your first device",
     );
+    const cell = document.querySelector('[data-kpi="protected"]')!;
+    expect(cell.textContent).toContain("—");
+    expect(cell.textContent).not.toContain("/ 0");
+  });
+});
+
+describe("the KPI strip's cells", () => {
+  const base = {
+    summary: { ...summary, range: "7d" } as never,
+    protectedCount: 6,
+    fleetCount: 9,
+    reporting: 8,
+    enrolled: 10,
+    now: Date.now(),
+  };
+
+  it("opens Events on the strip's chosen range from Sensitive events", () => {
+    const events = kpiStripCells(base).find((c) => c.key === "events")!;
+    expect(events.to).toBe("/events?range=7d");
+    const day = kpiStripCells({
+      ...base,
+      summary: { ...summary, range: "24h" } as never,
+    }).find((c) => c.key === "events")!;
+    expect(day.to).toBe("/events?range=24h");
+  });
+
+  it("shows protected of the fleet only once the fleet figures are real", () => {
+    const ready = kpiStripCells({ ...base, fleetState: "ready" });
+    const p = ready.find((c) => c.key === "protected")!;
+    expect(`${p.value}${p.unit}`).toBe("6 / 9");
+    for (const state of ["loading", "failed"] as const) {
+      const c = kpiStripCells({ ...base, protectedCount: 0, fleetCount: 0, fleetState: state })
+        .find((x) => x.key === "protected")!;
+      expect(c.value).toBe("—");
+      expect(c.unit).toBeUndefined();
+    }
   });
 });
