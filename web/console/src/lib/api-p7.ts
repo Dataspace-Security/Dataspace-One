@@ -280,6 +280,13 @@ export function personOf(f?: DeviceFacts): string | undefined {
   return f?.reported && f.primary_user ? f.primary_user : undefined;
 }
 
+/** "ACME\\sanjay.b" → "sanjay.b" for a list cell (devices.html); the full
+ *  account stays in the cell's title. */
+export function shortUser(u: string): string {
+  const i = u.lastIndexOf("\\");
+  return i >= 0 ? u.slice(i + 1) : u;
+}
+
 /** What a software app's status chip says, from its policy and versions. */
 export function softwareStatus(a: SoftwareApp): {
   key: "unapproved" | "outdated" | "approved" | "current" | "unreviewed";

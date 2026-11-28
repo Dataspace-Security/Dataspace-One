@@ -74,3 +74,11 @@ describe("FIM words", () => {
     expect(dayTime(new Date(2026, 10, 25, 16, 31).toISOString(), now)).toBe("25 Nov, 16:31");
   });
 });
+
+import { shortUser } from "./api-p7";
+describe("shortUser", () => {
+  it("drops the domain for the list cell", () => {
+    expect(shortUser("ACME\\sanjay.b")).toBe("sanjay.b");
+    expect(shortUser("root")).toBe("root");
+  });
+});

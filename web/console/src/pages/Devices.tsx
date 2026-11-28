@@ -47,7 +47,7 @@ import {
 } from "../lib/deviceActions";
 import { absoluteTime, formatBytes, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { fleetApi, personOf, type DeviceFacts } from "../lib/api-p7";
+import { fleetApi, personOf, shortUser, type DeviceFacts } from "../lib/api-p7";
 import {
   ConfirmReason,
   EmptyState,
@@ -1258,7 +1258,11 @@ export function Devices({
                         data-label="Person"
                         className={cn("whitespace-nowrap text-foreground", WIDE_ONLY)}
                       >
-                        {personById.get(device.ID) ?? (
+                        {personById.has(device.ID) ? (
+                          <span title={personById.get(device.ID)}>
+                            {shortUser(personById.get(device.ID)!)}
+                          </span>
+                        ) : (
                           <Hint text={personHint(factsById.get(device.ID), facts.data !== undefined)}>
                             <span className="muted" tabIndex={0}>
                               —
@@ -1756,7 +1760,7 @@ function PhoneCard({
         <div className="truncate text-xs text-muted-foreground">
           {osDisplay(device.OS, device.OSVersion).name}
           {" · "}
-          <span title={person ? undefined : personTip}>{person ?? "—"}</span>
+          <span title={person ?? personTip}>{person ? shortUser(person) : "—"}</span>
           {" · "}
           {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
           {device.RingPinned ? " · pinned" : ""}
