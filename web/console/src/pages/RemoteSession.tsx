@@ -9,7 +9,10 @@ import {
   ArrowLeft,
   Expand,
   Eye,
+  FileX,
   Info,
+  ListTree,
+  Lock,
   Monitor,
   Unplug,
   Mouse,
@@ -20,7 +23,7 @@ import {
 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { motion } from "motion/react";
-import { ApiError, type SessionInfo } from "../lib/api";
+import { ApiError, api, type SessionInfo } from "../lib/api";
 import {
   CONSENT_LABEL,
   consentTone,
@@ -37,6 +40,8 @@ import {
 } from "../lib/remote";
 import { RemoteViewer } from "../lib/remoteViewer";
 import { absoluteTime, relativeTime } from "../lib/format";
+import { osDisplay } from "../lib/agentInstall";
+import { useAsync } from "../lib/useAsync";
 import { LoadError, Notice } from "../components/ui";
 import { EmptyState } from "../components/EmptyState";
 import { InfoTooltip } from "../components/InfoTooltip";
@@ -45,6 +50,15 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { IconTile } from "@/components/ui/icon-tile";
 import { cn } from "@/lib/utils";
+import { OsMark } from "../components/OsMark";
+import { consentChipLabel } from "./RemoteSessions";
+import {
+  ActivityList,
+  mayReadAudit,
+  sessionAuditHref,
+  timesNote,
+  useSessionActivity,
+} from "./remoteActivity";
 
 /**
  * One remote session, from the technician's side: the wait while the person
@@ -78,6 +92,12 @@ export function RemoteSessionPage({
   const [closedWhy, setClosedWhy] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  // The stage footer's figures, from this browser's own view of the
+  // connection: the picture size, frames drawn per second, the round trip.
+  const [screenSize, setScreenSize] = useState<{ w: number; h: number }>();
+  const [fps, setFps] = useState<number>();
+  const [rtt, setRtt] = useState<number>();
+  const framesSeen = useRef(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -185,8 +205,10 @@ export function RemoteSessionPage({
           canvas.current.width = w;
           canvas.current.height = h;
         }
+        setScreenSize({ w, h });
       },
       frame: (bitmap) => {
+        framesSeen.current += 1;
         const c = canvas.current;
         const ctx = c?.getContext("2d");
         if (c && ctx) ctx.drawImage(bitmap, 0, 0, c.width, c.height);
@@ -220,6 +242,34 @@ export function RemoteSessionPage({
     },
     [id],
   );
+
+  // Once a second while the screen is up: frames drawn since the last
+  // sample, and the connection's round trip from WebRTC's own stats.
+  const screenUp = (state === "accepted" || state === "active") && hasToken;
+  useEffect(() => {
+    if (!screenUp) return;
+    framesSeen.current = 0;
+    const t = setInterval(() => {
+      setFps(framesSeen.current);
+      framesSeen.current = 0;
+      void viewer.current?.rttMs?.().then(setRtt);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [screenUp]);
+
+  // The device, for its system in the header and the Session card; left
+  // out when it cannot be read.
+  const deviceId = sess?.device_id;
+  const deviceInfo = useAsync(
+    () =>
+      deviceId
+        ? api.getDevice(deviceId).then((r) => r.device).catch(() => undefined)
+        : Promise.resolve(undefined),
+    [deviceId],
+  );
+  // The Activity card: the audit log's entries about this session.
+  const canReadLog = mayReadAudit(me.role);
+  const activity = useSessionActivity(sess, canReadLog, sess ? isLive(sess.state) : false);
 
   // Input, only while the person has allowed it.
   const pending = useRef<{ x: number; y: number } | undefined>(undefined);
@@ -291,6 +341,10 @@ export function RemoteSessionPage({
     );
 
   const mine = sess.technician_id === me.user_id;
+  const os = deviceInfo.data
+    ? osDisplay(deviceInfo.data.OS, deviceInfo.data.OSVersion)
+    : undefined;
+
   const live = isLive(sess.state);
   const left =
     sess.state === "prompted" ? secondsLeft(sess.consent_deadline) : undefined;
@@ -326,12 +380,21 @@ export function RemoteSessionPage({
       <motion.div variants={StaggerChildVariants}>
         <header className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <div className="flex min-w-0 items-start gap-3.5">
-            <span
-              aria-hidden="true"
-              className="hidden size-11 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground shadow-sm sm:inline-flex"
-            >
-              <Monitor className="size-5" />
-            </span>
+            {os?.tone ? (
+              <IconTile
+                tone={os.tone}
+                className="hidden size-11 shrink-0 rounded-[12px] sm:inline-flex [&_svg]:size-6"
+              >
+                <OsMark os={os.tone} />
+              </IconTile>
+            ) : (
+              <span
+                aria-hidden="true"
+                className="hidden size-11 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground shadow-sm sm:inline-flex"
+              >
+                <Monitor className="size-5" />
+              </span>
+            )}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="m-0 text-[20px] font-semibold tracking-tight text-foreground sm:text-2xl">
@@ -351,7 +414,9 @@ export function RemoteSessionPage({
                       tone={statusToneOf(consentTone(sess.consent))}
                       tabIndex={0}
                     >
-                      {CONSENT_LABEL[sess.consent]}
+                      {sess.consent === "accepted"
+                        ? "Consent accepted"
+                        : CONSENT_LABEL[sess.consent]}
                     </StatusChip>
                   </span>
                 </InfoTooltip>
@@ -388,14 +453,25 @@ export function RemoteSessionPage({
               </div>
               <p className="mt-1 text-sm text-foreground-secondary">
                 {sess.local_user ? `${sess.local_user} · ` : ""}
-                started by {mine ? "you" : sess.technician_name || sess.technician_email}{" "}
+                {os ? `${os.name} · ` : ""}
+                started by{" "}
+                {mine
+                  ? `you${sess.technician_email ? ` (${sess.technician_email})` : ""}`
+                  : sess.technician_name || sess.technician_email}{" "}
                 <span className="tabular-nums" title={absoluteTime(sess.requested_at)}>
-                  {relativeTime(sess.requested_at)} ·{" "}
+                  at {clock(sess.requested_at)} ({relativeTime(sess.requested_at)}) ·{" "}
                 </span>
                 <span>
                   {sess.reason || sess.ticket || "No reason given"}
                   {sess.reason && sess.ticket ? ` · ${sess.ticket}` : ""}
                 </span>
+                {live && sess.dispatched_at && sess.expires_at ? (
+                  <InfoTooltip text="A session can run for a fixed time at most; the server ends it then if nobody has.">
+                    <span tabIndex={0} className="cursor-help tabular-nums" title={absoluteTime(sess.expires_at)}>
+                      {" "}· ends by {clock(sess.expires_at)} at the latest
+                    </span>
+                  </InfoTooltip>
+                ) : null}
               </p>
             </div>
           </div>
@@ -517,6 +593,22 @@ export function RemoteSessionPage({
                   ) : null}
                 </div>
                 <span aria-hidden="true" className="h-4 w-px bg-border" />
+                {/* The design's File transfer button, off: the console has
+                    no way to move files in a session, so it says so. */}
+                <InfoTooltip text="File transfer isn't available in a console session, so no file can be moved to or from this device here.">
+                  <span tabIndex={0} className="inline-flex" data-slot="files-disabled">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      intent="neutral"
+                      disabled
+                      aria-label="File transfer, not available"
+                    >
+                      <FileX aria-hidden="true" />
+                      <span className="hidden sm:inline">File transfer</span>
+                    </Button>
+                  </span>
+                </InfoTooltip>
                 {control === "asked" ? (
                   <span className="text-[12.5px] text-foreground-secondary">
                     Waiting for the person to allow control…
@@ -621,6 +713,42 @@ export function RemoteSessionPage({
                   </div>
                 ) : null}
               </div>
+              {/* The stage footer: this browser's own figures for the
+                  connection (WebRTC is always encrypted), and who sees the
+                  banner. */}
+              <div
+                data-slot="stage-footer"
+                className="-mt-1 flex min-w-0 items-center gap-3.5 overflow-hidden px-1 font-mono text-[12px] whitespace-nowrap text-muted-foreground"
+              >
+                <InfoTooltip text="The screen and input travel over WebRTC, which is always encrypted end to end between this browser and the device.">
+                  <span tabIndex={0} className="inline-flex cursor-help items-center gap-1">
+                    <Lock aria-hidden="true" className="size-3.5" />
+                    Encrypted
+                  </span>
+                </InfoTooltip>
+                {screenSize ? (
+                  <span className="tabular-nums" title="The device's screen size as sent">
+                    {screenSize.w} × {screenSize.h}
+                  </span>
+                ) : null}
+                {rtt !== undefined ? (
+                  <span className="tabular-nums" title="Round trip between this browser and the device, from WebRTC's own statistics">
+                    {rtt} ms
+                  </span>
+                ) : null}
+                {fps !== undefined ? (
+                  <span className="tabular-nums" title="Screen frames drawn in the last second">
+                    {fps} fps
+                  </span>
+                ) : null}
+                <span
+                  className="ml-auto inline-flex min-w-0 items-center gap-1 truncate"
+                  title={`The banner on the device's screen is what ${sess.local_user || "the person"} sees for the whole session.`}
+                >
+                  <Eye aria-hidden="true" className="size-3.5 shrink-0" />
+                  Banner shown to {sess.local_user || "the person at the device"}
+                </span>
+              </div>
               <video
                 ref={video}
                 autoPlay
@@ -703,24 +831,48 @@ export function RemoteSessionPage({
             <Info size={16} aria-hidden="true" className="text-link" />
             Session
           </h2>
-          <dl className="m-0 grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-[13.5px] [&_dd]:m-0 [&_dd]:min-w-0 [&_dd]:break-words [&_dd]:text-foreground [&_dt]:text-foreground-secondary [&>div]:contents">
+          <dl className="m-0 grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-[13.5px] [&_dd]:m-0 [&_dd]:min-w-0 [&_dd]:break-words [&_dd]:text-foreground [&_dt]:text-foreground-secondary [&>div]:contents [&_.sub]:block [&_.sub]:text-[12.5px] [&_.sub]:text-foreground-secondary">
             <div>
               <dt>Device</dt>
-              <dd>{sess.hostname}</dd>
-            </div>
-            <div>
-              <dt>Technician</dt>
-              <dd>{sess.technician_name || sess.technician_email}</dd>
-            </div>
-            <div>
-              <dt>Asked</dt>
-              <dd>{absoluteTime(sess.requested_at)}</dd>
-            </div>
-            <div>
-              <dt>Answer</dt>
               <dd>
-                {CONSENT_LABEL[sess.consent]}
-                {sess.local_user ? ` · ${sess.local_user}` : ""}
+                <Link to={`/devices/${sess.device_id}`} className="text-link hover:underline">
+                  {sess.hostname}
+                </Link>
+                {os ? (
+                  <span className="sub">
+                    {os.name}
+                    {os.detail ? ` · ${os.detail}` : ""}
+                  </span>
+                ) : null}
+              </dd>
+            </div>
+            <div>
+              <dt>Person</dt>
+              <dd>{sess.local_user || "No one signed in"}</dd>
+            </div>
+            <div>
+              <dt>Started by</dt>
+              <dd>
+                {sess.technician_name || sess.technician_email}
+                {sess.technician_name && sess.technician_email ? (
+                  <span className="sub">{sess.technician_email}</span>
+                ) : null}
+                <span className="sub tabular-nums">
+                  Asked {absoluteTime(sess.requested_at)}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>Consent</dt>
+              <dd>
+                <StatusChip tone={statusToneOf(consentTone(sess.consent))}>
+                  {consentChipLabel(sess)}
+                </StatusChip>
+                {sess.capabilities_granted.length ? (
+                  <span className="sub mt-1">
+                    Allowed {sess.capabilities_granted.join(", ")}
+                  </span>
+                ) : null}
               </dd>
             </div>
             <div>
@@ -729,7 +881,7 @@ export function RemoteSessionPage({
             </div>
             {sess.reason || sess.ticket ? (
               <div>
-                <dt>Why</dt>
+                <dt>Reason</dt>
                 <dd>
                   {sess.reason || sess.ticket}
                   {sess.ticket ? (
@@ -756,10 +908,62 @@ export function RemoteSessionPage({
               <dd>{sess.capabilities_used.join(", ") || "—"}</dd>
             </div>
             <div>
+              <dt>Recording</dt>
+              <dd>
+                {sess.recorded
+                  ? sess.recording_expires_at
+                    ? `On · kept until ${absoluteTime(sess.recording_expires_at)}`
+                    : "On"
+                  : "Off · only the activity log is kept"}
+              </dd>
+            </div>
+            <div>
               <dt>Session ID</dt>
               <dd className="mono text-[12.5px]">{sess.id}</dd>
             </div>
           </dl>
+        </section>
+      </motion.div>
+
+      {/* remote-session.html's Activity card: the session's audit trail. */}
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <section
+          className="rounded-xl border border-border bg-card px-5 py-4 shadow-sm"
+          aria-label="Activity"
+        >
+          <div className="flex items-center gap-2">
+            <h2 className="m-0 flex items-center gap-2 text-[15px] font-semibold text-foreground">
+              <ListTree size={16} aria-hidden="true" className="text-link" />
+              Activity
+            </h2>
+            {activity.source === "audit" ? (
+              <InfoTooltip text="Every line is also an entry in the tamper-evident audit log.">
+                <span tabIndex={0} className="ml-auto cursor-help text-[12.5px] text-muted-foreground">
+                  Also in the audit log
+                </span>
+              </InfoTooltip>
+            ) : null}
+          </div>
+          {activity.loading ? (
+            <p className="mt-2 text-[13px] text-foreground-secondary">Loading the activity…</p>
+          ) : (
+            <>
+              <ActivityList items={activity.items} />
+              {activity.source === "times" ? (
+                <p className="mt-2 text-[12.5px] text-muted-foreground">
+                  {timesNote(canReadLog, activity.error)}
+                </p>
+              ) : null}
+            </>
+          )}
+          {canReadLog ? (
+            <Link
+              to={sessionAuditHref(sess.id)}
+              className="mt-2 inline-block text-[13px] font-medium text-link underline-offset-2 hover:underline"
+            >
+              Open in the Audit log →
+            </Link>
+          ) : null}
         </section>
       </motion.div>
 
@@ -809,4 +1013,11 @@ export function RemoteSessionPage({
       </div>
     </motion.div>
   );
+}
+
+/** HH:MM in the browser's time zone. */
+function clock(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 }

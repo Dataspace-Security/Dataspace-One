@@ -31,8 +31,20 @@ vi.mock("../lib/remote", async () => {
   };
 });
 
+vi.mock("../lib/api", async () => {
+  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      getDevice: vi.fn().mockRejectedValue(new Error("no")),
+      auditLog: vi.fn().mockResolvedValue({ entries: [], nextBefore: undefined }),
+    },
+  };
+});
+
 import { remoteApi, type RemoteSession } from "../lib/remote";
-import { ApiError } from "../lib/api";
+import { ApiError, api } from "../lib/api";
 import { RemoteSessionPage } from "./RemoteSession";
 
 function sess(over: Partial<RemoteSession> = {}): RemoteSession {
@@ -123,6 +135,45 @@ describe("Remote session", () => {
     vi.mocked(remoteApi.get).mockResolvedValue(sess());
     page();
     expect(await screen.findByText(/Printer setup · HD-42/)).toBeTruthy();
+  });
+});
+
+describe("Remote session: Activity, Session card and toolbar", () => {
+  it("lists the session's audit entries in the Activity card", async () => {
+    vi.mocked(remoteApi.get).mockResolvedValue(sess());
+    vi.mocked(api.auditLog).mockResolvedValue({
+      entries: [
+        { seq: 3, occurred_at: "2026-11-28T10:42:15Z", action: "remote.session.consent", detail: { outcome: "accepted", local_user: "asha" }, target_type: "remote_session", target_id: "rs-1", row_hash: "h" },
+        { seq: 2, occurred_at: "2026-11-28T10:41:08Z", actor: "tech@example.com", action: "remote.session.request", target_type: "remote_session", target_id: "rs-1", row_hash: "h" },
+      ],
+      nextBefore: undefined,
+    });
+    page();
+    const card = await screen.findByRole("region", { name: "Activity" });
+    expect(api.auditLog).toHaveBeenCalledWith({ target_type: "remote_session", target_id: "rs-1", limit: 100 });
+    await vi.waitFor(() => expect(card.textContent).toMatch(/Request sent by tech@example\.com/));
+    // Oldest first.
+    expect(card.textContent!.indexOf("Request sent")).toBeLessThan(card.textContent!.indexOf("accepted"));
+    expect(card.textContent).toMatch(/Also in the audit log/);
+  });
+
+  it("falls back to the session's times when the log has nothing", async () => {
+    vi.mocked(remoteApi.get).mockResolvedValue(sess());
+    vi.mocked(api.auditLog).mockResolvedValue({ entries: [], nextBefore: undefined });
+    page();
+    const card = await screen.findByRole("region", { name: "Activity" });
+    await vi.waitFor(() => expect(card.textContent).toMatch(/From the session's own times/));
+    expect(card.textContent).toMatch(/Connected/);
+  });
+
+  it("links the device to Device 360 and offers File transfer only as off", async () => {
+    vi.mocked(remoteApi.get).mockResolvedValue(sess());
+    page();
+    await screen.findByRole("toolbar", { name: "Session controls" });
+    expect(screen.getByRole("link", { name: "laptop-one" }).getAttribute("href")).toBe("/devices/d1");
+    const files = screen.getByRole("button", { name: /File transfer/ }) as HTMLButtonElement;
+    expect(files.disabled).toBe(true);
+    expect(screen.getByText("Encrypted")).toBeTruthy();
   });
 });
 
