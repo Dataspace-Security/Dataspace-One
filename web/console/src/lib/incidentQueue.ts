@@ -249,6 +249,9 @@ export interface QueueUrlState {
   tag: string;
   /** The row order; "default" is overdue, then risk, then oldest. */
   sort: QueueSort;
+  /** One person, as the list shows them (the Overview's people links);
+   *  "" for anyone. Optional so older callers keep compiling. */
+  user?: string;
 }
 
 const QUEUE_SORTS: readonly QueueSort[] = ["default", "risk", "sla", "time"];
@@ -282,6 +285,9 @@ export function readQueueUrl(params: URLSearchParams): QueueUrlState {
     sort: (QUEUE_SORTS as readonly string[]).includes(params.get("sort") ?? "")
       ? (params.get("sort") as QueueSort)
       : "default",
+    // Only when present, so a plain queue's state (and a saved view made
+    // from it) has the same shape as before.
+    ...(params.get("user") ? { user: params.get("user")! } : {}),
   };
 }
 
@@ -300,6 +306,7 @@ export function writeQueueUrl(
   set("overdue", s.overdue ? "1" : "");
   set("tag", s.tag);
   set("sort", s.sort === "default" ? "" : s.sort);
+  set("user", s.user ?? "");
   return next;
 }
 

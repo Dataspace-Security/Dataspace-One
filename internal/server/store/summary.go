@@ -189,6 +189,23 @@ type RangedSummary struct {
 	// Buckets() long with zeros where nothing happened; the console draws it
 	// as the trend. The last bucket is the one ending now and so is partial.
 	EventsSeries []int `json:"events_series"`
+
+	// The Overview's G1/G3 figures (fillOverviewSeries, overview_p1.go).
+	// EventsSeriesByChannel splits EventsSeries by channel group (keys in
+	// SummaryChannels; the six add up to EventsSeries bucket for bucket).
+	// EventsSeriesPrev and EventsPrev are the same buckets and total over the
+	// window before this one.
+	EventsSeriesByChannel map[string][]int `json:"events_series_by_channel"`
+	EventsSeriesPrev      []int            `json:"events_series_prev"`
+	EventsPrev            int              `json:"events_prev"`
+	// MTTRHours is the median hours from first seen to resolved over the
+	// incidents resolved in the window (IncidentsResolved of them); null when
+	// none was. MTTRHoursPrev is the same over the window before; MTTRSeries
+	// per bucket, null where nothing was resolved.
+	MTTRHours         *float64   `json:"mttr_hours"`
+	MTTRHoursPrev     *float64   `json:"mttr_hours_prev"`
+	MTTRSeries        []*float64 `json:"mttr_series"`
+	IncidentsResolved int        `json:"incidents_resolved"`
 }
 
 // GetSummaryRange computes the dashboard over one of the fixed windows.
@@ -237,6 +254,9 @@ func (db *DB) GetSummaryRange(ctx context.Context, tenantID uuid.UUID, now time.
 		}
 		return rows.Err()
 	})
+	if err == nil {
+		err = db.fillOverviewSeries(ctx, tenantID, now, r, &out)
+	}
 	if err != nil {
 		return RangedSummary{}, fmt.Errorf("store: summary range: %w", err)
 	}

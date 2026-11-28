@@ -334,3 +334,18 @@ describe("no previous series, no invented change (O1)", () => {
     expect(label).toMatch(/peak \d\d:00 with 9/);
   });
 });
+
+describe("the server's 'other' channel (G1)", () => {
+  it("adds into the bucket total and is drawn only when it carries events", () => {
+    const now = new Date(2026, 10, 26, 15, 0, 0);
+    const buckets = makeBuckets({
+      range: "7d",
+      channels: { browser: [0, 0, 0, 0, 0, 0, 2], other: [0, 0, 0, 0, 0, 0, 1] },
+      now,
+    });
+    expect(buckets[6]!.total).toBe(3);
+    expect(visibleSeries(buckets, new Set(), true).series).toContain("other");
+    const none = makeBuckets({ range: "7d", channels: { browser: [0, 0, 0, 0, 0, 0, 2] }, now });
+    expect(visibleSeries(none, new Set(), true).series).not.toContain("other");
+  });
+});
