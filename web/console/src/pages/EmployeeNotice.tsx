@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { ExternalLink, FileText, Megaphone } from "lucide-react";
 import { api, type SessionInfo } from "../lib/api";
-import { relativeTime } from "../lib/format";
+import { dayLabel, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Notice, Switch } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
@@ -114,12 +114,11 @@ export function EmployeeNoticeCard({
           {latest ? (
             <span data-testid="notice-version">
               {" "}
-              v{latest.version} · published{" "}
-              {new Date(latest.published_at).toLocaleDateString(undefined, {
-                day: "numeric",
-                month: "short",
-                year: "numeric",
-              })}
+              {/* Unpublished, v2 is the last version employees saw, not
+                  what they see now. */}
+              {n && !n.published ? "Last published: " : ""}v{latest.version} ·{" "}
+              {n && !n.published ? "" : "published "}
+              {dayLabel(latest.published_at)}
               .
             </span>
           ) : null}

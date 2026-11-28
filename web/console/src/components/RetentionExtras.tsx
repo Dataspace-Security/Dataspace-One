@@ -169,11 +169,13 @@ export function requestResult(r: DsarRequest): {
   text: string;
   tone: "success" | "warning" | "neutral";
 } {
+  const n = r.row_count.toLocaleString();
+  const one = r.row_count === 1;
   if (r.outcome === "withheld")
-    return { text: `Kept · legal hold (${r.row_count.toLocaleString()} rows)`, tone: "warning" };
+    return { text: `Kept · legal hold (${n} ${one ? "row" : "rows"})`, tone: "warning" };
   if (r.outcome === "erased")
-    return { text: `Erased ${r.row_count.toLocaleString()} rows`, tone: "success" };
-  return { text: `${r.row_count.toLocaleString()} records found`, tone: "neutral" };
+    return { text: `Erased ${n} ${one ? "row" : "rows"}`, tone: "success" };
+  return { text: `${n} ${one ? "record" : "records"} found`, tone: "neutral" };
 }
 
 /** The request log under the DSAR card, with the ZIP export. Admin only

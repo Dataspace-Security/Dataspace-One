@@ -130,6 +130,8 @@ export function RetentionSettings({
   const gated = gate.data?.settings["retention.change"] === "two_person";
   const stagger = useStaggerContainer();
 
+  // Bumped after a DSAR search or erasure, so the request log re-reads.
+  const [dsarLogKey, setDsarLogKey] = useState(0);
   const [draft, setDraft] = useState<Partial<Record<Field, string>>>({});
   // Fields switched from the preset list to typing a number of days.
   const [custom, setCustom] = useState<ReadonlySet<Field>>(new Set());
@@ -513,8 +515,8 @@ export function RetentionSettings({
         <div id="data-requests" className="flex min-w-0 flex-col gap-4">
           {canEdit ? (
             <>
-              <DataSubjectRequests layout="card" />
-              <DsarRequestLog />
+              <DataSubjectRequests layout="card" onLogged={() => setDsarLogKey((k) => k + 1)} />
+              <DsarRequestLog reloadKey={dsarLogKey} />
             </>
           ) : (
             <section
