@@ -1557,7 +1557,9 @@ function approveTitle(
       : request.destination
         ? " to any destination"
         : "";
-  return `Lets ${who} send files that match this policy${where} for ${durationWords(duration)}; every upload is still logged.`;
+  const sends = request.channel === "ai_prompt" ? "send prompts" : "send files";
+  const each = request.channel === "ai_prompt" ? "every prompt" : "every upload";
+  return `Lets ${who} ${sends} that match this policy${where} for ${durationWords(duration)}; ${each} is still logged.`;
 }
 
 /** Approve once's tooltip: one use, within the window a single-use grant
@@ -1569,6 +1571,14 @@ function onceTitle(request: RequestP3): string {
   const what = request.object_path ? `upload ${fileName(request.object_path)}` : "do this";
   const where = request.destination ? ` to ${request.destination}` : "";
   return `Lets ${who} ${what}${where} once, within ${onceWindowWords(request.duration)}, only in the same kind of action they asked about.`;
+}
+
+/** What a time-boxed exception lets through, in the channel's words: an
+ *  AI-prompt exception covers prompts, not files (Detect live test N1). */
+export function matchingWords(channel: string | undefined, toThisSite: boolean): string {
+  const what = channel === "ai_prompt" ? "Matching prompts" : "Matching files";
+  if (!toThisSite) return what;
+  return channel === "ai_prompt" ? `${what} to this assistant` : `${what} to this site`;
 }
 
 /** "4 Dec": when a time box granted now ends. */
@@ -1913,9 +1923,7 @@ function RequestSheet({
                       Approve for {durationWords(duration)}
                     </strong>
                     <span>
-                      {narrow && request.destination
-                        ? `Matching files to this site until ${untilWords(duration)}, still logged.`
-                        : `Matching files until ${untilWords(duration)}, still logged.`}
+                      {`${matchingWords(request.channel, narrow && !!request.destination)} until ${untilWords(duration)}, still logged.`}
                     </span>
                   </div>
                   <div className="rq-choice">

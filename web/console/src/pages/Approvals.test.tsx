@@ -710,3 +710,13 @@ describe("Exception requests header on a phone", () => {
     }
   });
 });
+
+describe("the time-box wording fits the channel (Detect live test N1)", () => {
+  it("says prompts for an AI-prompt exception and files otherwise", async () => {
+    const { matchingWords } = await import("./Approvals");
+    expect(matchingWords("ai_prompt", false)).toBe("Matching prompts");
+    expect(matchingWords("ai_prompt", true)).toBe("Matching prompts to this assistant");
+    expect(matchingWords("browser_upload", true)).toBe("Matching files to this site");
+    expect(matchingWords(undefined, false)).toBe("Matching files");
+  });
+});
