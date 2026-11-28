@@ -82,8 +82,53 @@ func onceGrant() policy.Grant {
 func onceLoop(s *onceStore) *decision.Loop {
 	return decision.New(s, decision.Options{
 		AgentVersion: "test", DeviceID: "dev-1", DefaultUser: "samiran@bank.example",
-		Grants: s,
+		Grants: s, Enforce: true,
 	})
+}
+
+// L-3 (final review 2): in monitor mode, or while enforcement is suppressed,
+// the operation goes ahead whatever the grant says, so a grant waived
+// nothing and must not be spent: "approve once" stays for the operation the
+// person asked about.
+func TestASingleUseGrantIsNotSpentWhenNothingWasEnforced(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		enforce  bool
+		suppress bool
+	}{
+		{"monitor mode", false, false},
+		{"enforcement suppressed", true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newOnceStore(blockRestrictedToUSB(), onceGrant())
+			loop := decision.New(s, decision.Options{
+				AgentVersion: "test", DeviceID: "dev-1", DefaultUser: "samiran@bank.example",
+				Grants: s, Enforce: c.enforce,
+			})
+			loop.SetSuppressed(c.suppress)
+			path, size := writeFile(t, "m.csv", "name,aadhaar\nA,"+synthAadhaar(t)+"\n")
+			r, err := loop.Evaluate(usbCopy(path, size))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !r.HoldsGrants() {
+				t.Fatal("no grant held")
+			}
+			loop.Settle(r, !r.Applied) // what the agent and the shim do
+			if s.spent["exception:once"] || s.held["exception:once"] {
+				t.Fatalf("spent=%v held=%v: the grant was spent on an operation nothing would have stopped", s.spent, s.held)
+			}
+		})
+	}
+	// Enforcing, the same operation spends it.
+	s := newOnceStore(blockRestrictedToUSB(), onceGrant())
+	loop := onceLoop(s)
+	path, size := writeFile(t, "e.csv", "name,aadhaar\nA,"+synthAadhaar(t)+"\n")
+	r, _ := loop.Evaluate(usbCopy(path, size))
+	loop.Settle(r, !r.Applied)
+	if !s.spent["exception:once"] {
+		t.Error("enforcing: the grant was not spent on the operation it let through")
+	}
 }
 
 // M8: several copies decided at the same moment share one "approve once":

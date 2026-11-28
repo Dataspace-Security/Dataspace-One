@@ -230,6 +230,9 @@ type Result struct {
 
 	// claims are the single-use grants this decision holds (Loop.Settle).
 	claims []string
+	// enforcing is whether enforcement was live for this decision (not
+	// monitor mode, not suppressed): only then did a grant waive anything.
+	enforcing bool
 }
 
 // HoldsGrants reports whether the result holds single-use grants that the
@@ -239,12 +242,17 @@ func (r Result) HoldsGrants() bool { return len(r.claims) > 0 }
 // Settle spends the single-use grants r holds when taken is true -- the
 // operation they allowed went ahead -- and gives them back otherwise: it was
 // refused, is still waiting on the person, or nobody waited for the answer.
+// A grant is never spent by a decision taken in monitor mode or while
+// enforcement was suppressed (final review 2, L-3): the operation would
+// have gone ahead without it, so it waived nothing, and "approve once" is
+// still owed to the operation the person asked about.
 // Settle each Result once; a second call finds nothing held. Safe on a
 // Result that holds nothing.
 func (l *Loop) Settle(r Result, taken bool) {
 	if l.opt.Grants == nil {
 		return
 	}
+	taken = taken && r.enforcing
 	for _, id := range r.claims {
 		if taken {
 			l.opt.Grants.ConsumeOnce(id)
@@ -754,6 +762,7 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 	return Result{
 		Verdict:          verdict.Verdict,
 		Applied:          applied,
+		enforcing:        l.opt.Enforce && !l.suppressed.Load(),
 		Inspected:        inspected,
 		Message:          verdict.Message,
 		NotifyUser:       verdict.NotifyUser,
