@@ -49,6 +49,22 @@ func statsRange(r *http.Request, now time.Time) (string, time.Time, error) {
 	}
 }
 
+// dataFlowRange is statsRange plus the two wider windows the Data flow page
+// has always offered: 90d and all (since the beginning, a zero since).
+func dataFlowRange(r *http.Request, now time.Time) (string, time.Time, error) {
+	switch r.URL.Query().Get("range") {
+	case "90d":
+		return "90d", now.Add(-90 * 24 * time.Hour), nil
+	case "all":
+		return "all", time.Time{}, nil
+	}
+	rng, since, err := statsRange(r, now)
+	if err != nil {
+		return "", time.Time{}, errors.New("range must be 7d, 30d, 90d or all")
+	}
+	return rng, since, nil
+}
+
 // --- Data types: built-in identifiers -----------------------------------------
 
 // builtInDetector reports whether id is one of the deployment's detectors
@@ -524,7 +540,7 @@ func (s *Server) dataFlowByGroup(w http.ResponseWriter, r *http.Request) (string
 		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
 		return "", time.Time{}, nil, false
 	}
-	rng, since, err := statsRange(r, time.Now())
+	rng, since, err := dataFlowRange(r, time.Now())
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err.Error())
 		return "", time.Time{}, nil, false
@@ -551,7 +567,7 @@ func (s *Server) dataFlowByGroup(w http.ResponseWriter, r *http.Request) (string
 	return rng, since, out, true
 }
 
-// handleDataFlowByGroup is GET /api/v1/analytics/data-flow?by=group&range=7d|30d:
+// handleDataFlowByGroup is GET /api/v1/analytics/data-flow?by=group&range=7d|30d|90d|all:
 // the totals, the outcome split and one row per team and channel. Teams are
 // device groups; a person is never a row. Readable by every role, like the
 // event list it aggregates.
@@ -567,8 +583,12 @@ func (s *Server) handleDataFlowByGroup(w http.ResponseWriter, r *http.Request) {
 		would += f.WouldBlock
 		blocked += f.Blocked
 	}
+	sinceText := ""
+	if !since.IsZero() {
+		sinceText = since.UTC().Format(time.RFC3339)
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
-		"range": rng, "since": since.UTC().Format(time.RFC3339),
+		"range": rng, "since": sinceText,
 		"total": allowed + warned + would + blocked,
 		"outcomes": map[string]int64{
 			"allowed": allowed, "warned": warned, "would_block": would, "blocked": blocked,
@@ -586,7 +606,7 @@ func csvCell(v string) string {
 	return v
 }
 
-// handleDataFlowCSV is GET /api/v1/analytics/data-flow.csv?range=7d|30d: one
+// handleDataFlowCSV is GET /api/v1/analytics/data-flow.csv?range=7d|30d|90d|all: one
 // row per team × channel × outcome, counts only, never event contents. The
 // export is audited (analytics.export).
 func (s *Server) handleDataFlowCSV(w http.ResponseWriter, r *http.Request) {
@@ -618,8 +638,12 @@ func (s *Server) handleDataFlowCSV(w http.ResponseWriter, r *http.Request) {
 			name string
 			n    int64
 		}{{"allowed", f.Allowed}, {"warned", f.Warned}, {"would_block", f.WouldBlock}, {"blocked", f.Blocked}} {
+			sinceText := "all"
+			if !since.IsZero() {
+				sinceText = since.UTC().Format(time.RFC3339)
+			}
 			_ = cw.Write([]string{csvCell(f.GroupName), csvCell(f.Channel), o.name,
-				strconv.FormatInt(o.n, 10), since.UTC().Format(time.RFC3339)})
+				strconv.FormatInt(o.n, 10), sinceText})
 		}
 	}
 	cw.Flush()

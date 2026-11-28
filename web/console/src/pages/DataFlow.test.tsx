@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
@@ -15,10 +15,18 @@ vi.mock("../lib/api", async () => {
   return { ...actual, api: { ...actual.api, dataFlow: vi.fn() } };
 });
 
+vi.mock("../lib/api-p6", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p6")>("../lib/api-p6");
+  return { ...actual, p6Api: { ...actual.p6Api, dataFlowByGroup: vi.fn() } };
+});
+
 import { api, type DataFlowEdge } from "../lib/api";
+import { p6Api, type DataFlowByGroup } from "../lib/api-p6";
 import { DataFlow } from "./DataFlow";
 
 const m = vi.mocked(api);
+const p6 = vi.mocked(p6Api);
 
 const edges: DataFlowEdge[] = [
   {
@@ -41,12 +49,54 @@ const edges: DataFlowEdge[] = [
   },
 ];
 
-const page = () =>
+const byTeam: DataFlowByGroup = {
+  range: "7d",
+  since: "",
+  total: 10,
+  outcomes: { allowed: 3, warned: 1, would_block: 4, blocked: 2 },
+  flows: [
+    {
+      group_id: "g1",
+      group_name: "Finance laptops",
+      channel: "usb",
+      allowed: 0,
+      warned: 0,
+      would_block: 4,
+      blocked: 2,
+      top_destination: "USB 0781:5583",
+      top_label: "pan",
+    },
+    {
+      group_id: "",
+      group_name: "Other",
+      channel: "email",
+      allowed: 3,
+      warned: 1,
+      would_block: 0,
+      blocked: 0,
+      top_destination: "gmail.com",
+      top_label: "aadhaar",
+    },
+  ],
+};
+
+const empty: DataFlowByGroup = {
+  ...byTeam,
+  total: 0,
+  outcomes: { allowed: 0, warned: 0, would_block: 0, blocked: 0 },
+  flows: [],
+};
+
+const page = (path = "/data-flow") =>
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <DataFlow onUnauthenticated={() => {}} />
     </MemoryRouter>,
   );
+
+beforeEach(() => {
+  p6.dataFlowByGroup.mockResolvedValue(byTeam);
+});
 
 afterEach(() => {
   cleanup();
@@ -54,15 +104,24 @@ afterEach(() => {
 });
 
 describe("DataFlow", () => {
-  it("opens on the last 30 days and asks with a since", async () => {
+  it("opens on the last 7 days and asks both views for it", async () => {
     m.dataFlow.mockResolvedValue(edges);
     page();
     await screen.findByText("Events by path");
     expect(
-      screen.getByRole("tab", { name: "Last 30 days" }).getAttribute("aria-selected"),
+      screen
+        .getByRole("tab", { name: "Last 7 days" })
+        .getAttribute("aria-selected"),
     ).toBe("true");
-    const since = m.dataFlow.mock.calls[0]![0];
-    expect(typeof since).toBe("string");
+    expect(typeof m.dataFlow.mock.calls[0]![0]).toBe("string");
+    expect(p6.dataFlowByGroup).toHaveBeenCalledWith("7d");
+  });
+
+  it("reads the range from the address", async () => {
+    m.dataFlow.mockResolvedValue(edges);
+    page("/data-flow?range=30d");
+    await screen.findByText("Events by path");
+    expect(p6.dataFlowByGroup).toHaveBeenCalledWith("30d");
   });
 
   it("All time sends no since", async () => {
@@ -73,41 +132,62 @@ describe("DataFlow", () => {
     await waitFor(() =>
       expect(m.dataFlow.mock.calls.at(-1)![0]).toBeUndefined(),
     );
+    await waitFor(() =>
+      expect(p6.dataFlowByGroup).toHaveBeenLastCalledWith("all"),
+    );
   });
 
-  it("keeps the four totals and every path with its numbers", async () => {
+  it("shows the team totals, the top would-block path and the top flows", async () => {
+    m.dataFlow.mockResolvedValue(edges);
+    page();
+    await screen.findByText("Top flows");
+    expect(screen.getByText("would block · 40%")).toBeTruthy();
+    expect(screen.getByText("warned the person")).toBeTruthy();
+    expect(screen.getByText("top would-block path · 4")).toBeTruthy();
+    expect(
+      screen.getAllByText("Team → channel → outcome").length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByText("USB 0781:5583").length).toBeGreaterThan(0);
+    expect(screen.getByText("Top 2 of 2 team and channel pairs")).toBeTruthy();
+    const ev = screen.getAllByRole("link", { name: "Events" })[0]!;
+    expect(ev.getAttribute("href")).toBe("/events?channel=usb&range=7d");
+  });
+
+  it("keeps every label path with its numbers", async () => {
     m.dataFlow.mockResolvedValue(edges);
     page();
     await screen.findByText("Events by path");
-    expect(screen.getByText("blocked · 20% of events")).toBeTruthy();
-    expect(screen.getByText("paths tracked")).toBeTruthy();
-    expect(screen.getByText("highest risk · out of 100")).toBeTruthy();
-    // Both paths, with the destination ("—" when none) and the risk.
     expect(screen.getByText("removable")).toBeTruthy();
-    expect(screen.getByText("—")).toBeTruthy();
     expect(screen.getAllByText("78").length).toBeGreaterThan(0);
     expect(
       screen.getByTitle("2 blocked, 4 reached its destination"),
     ).toBeTruthy();
   });
 
-  it("shows the empty state when nothing labelled moved", async () => {
+  it("shows the empty state when nothing sensitive moved", async () => {
     m.dataFlow.mockResolvedValue([]);
+    p6.dataFlowByGroup.mockResolvedValue(empty);
     page();
     expect(
-      await screen.findByText("No labelled data moved in this window."),
+      await screen.findByText("No sensitive data moved in this range."),
     ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: /Export/ })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
   });
 
   it("shows the server's error with a retry", async () => {
-    m.dataFlow.mockRejectedValue(new Error("boom from server"));
+    m.dataFlow.mockResolvedValue(edges);
+    p6.dataFlowByGroup.mockRejectedValue(new Error("boom from server"));
     page();
     expect(await screen.findByText("boom from server")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
-    await waitFor(() => expect(m.dataFlow).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getAllByRole("button", { name: /Retry/ })[0]!);
+    await waitFor(() => expect(p6.dataFlowByGroup).toHaveBeenCalledTimes(2));
   });
 
-  it("exports the paths on the page as CSV, and links to Events", async () => {
+  it("exports the server CSV for the range, and the paths as a browser CSV", async () => {
     m.dataFlow.mockResolvedValue(edges);
     let blob: Blob | undefined;
     const create = vi.fn((b: Blob) => {
@@ -122,11 +202,15 @@ describe("DataFlow", () => {
     page();
     await screen.findByText("Events by path");
     expect(
-      screen.getByRole("link", { name: /Open all in Events/ }).getAttribute("href"),
-    ).toBe("/events");
-    fireEvent.click(screen.getByRole("button", { name: /Export/ }));
+      screen.getByRole("link", { name: /Export/ }).getAttribute("href"),
+    ).toBe("/api/v1/analytics/data-flow.csv?range=7d");
+    expect(
+      screen
+        .getAllByRole("link", { name: /Open all in Events/ })[0]!
+        .getAttribute("href"),
+    ).toBe("/events?range=7d");
+    fireEvent.click(screen.getByRole("button", { name: /Paths CSV/ }));
     expect(create).toHaveBeenCalledTimes(1);
-    expect(click).toHaveBeenCalledTimes(1);
     const text = await blob!.text();
     expect(text.split("\n")[0]).toBe(
       "label,channel,destination_kind,events,reached_destination,blocked,highest_risk,last_seen",
@@ -135,12 +219,16 @@ describe("DataFlow", () => {
     click.mockRestore();
   });
 
-  it("offers no export while there is nothing to export", async () => {
-    m.dataFlow.mockResolvedValue([]);
+  it("highlights a team's flows on click and clears on a second click", async () => {
+    m.dataFlow.mockResolvedValue(edges);
     page();
-    await screen.findByText("No labelled data moved in this window.");
-    expect(
-      (screen.getByRole("button", { name: /Export/ }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    await screen.findByText("Top flows");
+    const node = screen.getByRole("button", {
+      name: /^Finance laptops: 6 events/,
+    });
+    fireEvent.click(node);
+    expect(node.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(node);
+    expect(node.getAttribute("aria-pressed")).toBe("false");
   });
 });

@@ -457,6 +457,12 @@ func TestDataFlowByTeamAndOutcome(t *testing.T) {
 		t.Fatalf("tenant B total = %v", b["total"])
 	}
 
+	if all := decode(t, f.do(t, http.MethodGet, "/api/v1/analytics/data-flow?by=group&range=all", "token-a").Body); all["total"] != float64(10) || all["since"] != "" {
+		t.Fatalf("range=all = %v / %v", all["total"], all["since"])
+	}
+	if rec := f.do(t, http.MethodGet, "/api/v1/analytics/data-flow?by=group&range=1y", "token-a"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("range=1y = %d", rec.Code)
+	}
 	csvRec := f.do(t, http.MethodGet, "/api/v1/analytics/data-flow.csv?range=30d", "token-a-analyst")
 	if csvRec.Code != http.StatusOK || !strings.HasPrefix(csvRec.Header().Get("Content-Type"), "text/csv") {
 		t.Fatalf("csv = %d %s", csvRec.Code, csvRec.Header())
