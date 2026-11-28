@@ -27,7 +27,10 @@ var ErrApprovalNotFound = errors.New("store: approval request not found or alrea
 
 // ApprovalRequest is one remote-approval decision, pending or resolved.
 type ApprovalRequest struct {
-	ID        uuid.UUID `json:"id"`
+	ID uuid.UUID `json:"id"`
+	// Number is the request's per-tenant record number, shown as REQ-0412
+	// (0150).
+	Number    int64     `json:"number,omitempty"`
 	DeviceID  uuid.UUID `json:"device_id"`
 	DedupeKey string    `json:"dedupe_key"`
 	Channel   string    `json:"channel"`
@@ -86,7 +89,7 @@ const (
 const approvalColumns = `a.id, a.device_id, a.dedupe_key, a.channel, coalesce(a.actor_user, ''), a.message,
 	       a.requested_at, a.status, a.decided_at, a.decided_by, coalesce(a.note, ''),
 	       a.kind, coalesce(a.reason, ''), coalesce(a.duration, ''), a.policy_id, coalesce(p.name, ''),
-	       coalesce(a.destination, ''), coalesce(a.granted_duration, '')`
+	       coalesce(a.destination, ''), coalesce(a.granted_duration, ''), coalesce(a.number, 0)`
 
 const approvalFrom = `from approval_requests a
 	left join policies p on p.tenant_id = a.tenant_id and p.id = a.policy_id`
@@ -96,7 +99,7 @@ func scanApproval(row pgx.Row, extra ...any) (ApprovalRequest, error) {
 	dest := []any{&req.ID, &req.DeviceID, &req.DedupeKey, &req.Channel, &req.ActorUser, &req.Message,
 		&req.RequestedAt, &req.Status, &req.DecidedAt, &req.DecidedBy, &req.Note,
 		&req.Kind, &req.Reason, &req.Duration, &req.PolicyID, &req.PolicyName,
-		&req.Destination, &req.GrantedDuration}
+		&req.Destination, &req.GrantedDuration, &req.Number}
 	err := row.Scan(append(dest, extra...)...)
 	return req, err
 }
