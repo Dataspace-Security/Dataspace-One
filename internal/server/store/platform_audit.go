@@ -60,6 +60,11 @@ func (db *DB) AppendPlatformAudit(ctx context.Context, e PlatformAuditEntry) (Pl
 	if e.Actor == "" {
 		e.Actor = "platform"
 	}
+	// As in enrichAudit: nothing a client sent may make the row unstorable.
+	e.Actor = auditText(e.Actor, 0)
+	e.Action = auditText(e.Action, 0)
+	e.TargetType = auditText(e.TargetType, 0)
+	e.TargetID = auditText(e.TargetID, 0)
 	detail, err := canonicalJSON(e.Detail)
 	if err != nil {
 		return PlatformAuditEntry{}, fmt.Errorf("store: append platform audit: %w", err)

@@ -1097,9 +1097,12 @@ func (s *Server) handleSimulateBundle(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, result)
 }
 
-// audit records an administrative action. Best effort: a failure to write the
-// audit row must not fail the change it describes, and the hash chain surfaces
-// any gap.
+// audit records an administrative action, after the change it describes has
+// been made. The change cannot be undone from here, so a failed write is
+// logged at error level for the operator rather than turned into a failed
+// response. What makes that acceptable is that nothing a client sends can
+// fail the write: the store makes every text field storable (store.auditText,
+// gaps security C1), so the only failures left are the database's own.
 func (s *Server) audit(r *http.Request, p tenancy.Principal, action, target string, detail map[string]any) {
 	s.auditOn(r, p, action, "policy", target, detail)
 }
@@ -1149,7 +1152,8 @@ func (s *Server) auditOn(r *http.Request, p tenancy.Principal, action, targetTyp
 		TenantID: p.TenantID, ActorID: &p.UserID, ActorEmail: p.Email,
 		Action: action, TargetType: targetType, TargetID: target, Detail: body,
 	}); err != nil {
-		s.log.Warn("could not write audit entry", "action", action, "err", err)
+		s.log.Error("audit entry lost: the change was made but its audit row was not written",
+			"action", action, "tenant", p.TenantID, "request_id", RequestIDFrom(r.Context()), "err", err)
 	}
 }
 

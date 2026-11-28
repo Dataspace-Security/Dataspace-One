@@ -549,7 +549,8 @@ func (s *Server) auditAsPlatform(r *http.Request, tenantID uuid.UUID, action str
 		TenantID: tenantID, ActorEmail: "platform", Action: action,
 		TargetType: "tenant", TargetID: tenantID.String(), Detail: body,
 	}); err != nil {
-		s.log.Warn("could not write audit entry", "action", action, "err", err)
+		s.log.Error("audit entry lost: the change was made but its audit row was not written",
+			"action", action, "tenant", tenantID, "err", err)
 	}
 }
 
