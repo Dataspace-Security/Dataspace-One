@@ -999,7 +999,8 @@ func (db *DB) OnlineDeviceIDs(ctx context.Context, tenantID uuid.UUID, since tim
 }
 
 // CommandBatch summarises the latest batch of one command kind: when it was
-// queued, how many devices it went to and how many have answered.
+// queued, how many devices it went to and how many of them have answered
+// (devices, not commands: two presses a moment apart ask each device twice).
 type CommandBatch struct {
 	QueuedAt *time.Time `json:"queued_at,omitempty"`
 	Devices  int        `json:"devices"`
@@ -1015,9 +1016,9 @@ func (db *DB) LatestCommandBatch(ctx context.Context, tenantID uuid.UUID, kind s
 		return tx.QueryRow(ctx, `
 			with latest as (select max(created_at) as at from device_commands where kind = $1)
 			select (select at from latest),
-			       count(*),
-			       count(*) filter (where c.completed_at is not null and coalesce(c.error, '') = ''),
-			       count(*) filter (where c.completed_at is not null and coalesce(c.error, '') <> '')
+			       count(distinct c.device_id),
+			       count(distinct c.device_id) filter (where c.completed_at is not null and coalesce(c.error, '') = ''),
+			       count(distinct c.device_id) filter (where c.completed_at is not null and coalesce(c.error, '') <> '')
 			from device_commands c, latest
 			where c.kind = $1 and c.created_at >= latest.at - interval '1 minute'`, kind).Scan(
 			&out.QueuedAt, &out.Devices, &out.Answered, &out.Failed)
