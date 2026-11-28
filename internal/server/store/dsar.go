@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/policy"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -484,9 +486,21 @@ func (db *DB) EraseSubjectDataBy(ctx context.Context, tenantID uuid.UUID, identi
 		steps := subjectErasureSteps(identifier, &counts, &withheld)
 		if held && scope == LegalHoldScoped {
 			note = erasureWithheldScopedNote
+			// The hold names people by whatever form it was given; records
+			// carry the form the endpoint reported. Every form the
+			// workspace's mapping ties to a held person is that person
+			// (heldIdentityForms), and so is their bare login, in doubt:
+			// a hold that keeps a namesake's records too errs the safe way.
+			domains, err := IdentityDomainsTx(ctx, tx)
+			if err != nil {
+				return fmt.Errorf("read identity domains: %w", err)
+			}
+			people = heldIdentityForms(people, domains)
 			named := false
-			for _, p := range people {
-				if p == strings.ToLower(strings.TrimSpace(identifier)) {
+			// The identifier's own mapped forms, without its bare login: an
+			// unmapped SUBSID\jdoe is not jdoe@corp.example's to hold.
+			for _, f := range policy.IdentityForms(identifier, domains) {
+				if slices.Contains(people, f) {
 					named = true
 					break
 				}
@@ -559,6 +573,30 @@ func (db *DB) EraseSubjectDataBy(ctx context.Context, tenantID uuid.UUID, identi
 		return ErasedCounts{}, fmt.Errorf("store: erase subject data: %w", err)
 	}
 	return counts, nil
+}
+
+// heldIdentityForms widens a scoped hold's people to every form that may be
+// them, lower-cased and de-duplicated: each as written, the forms the
+// workspace's NetBIOS mapping ties to it (policy.IdentityForms: jdoe@corp.
+// example <-> CORP\jdoe when CORP is mapped to corp.example), and the bare
+// login. The bare login is the doubt case: policy matching never counts it
+// (a carve-out must not widen), but a hold must not narrow, so a record
+// under a bare "jdoe" is kept for jdoe@corp.example's hold. An unmapped
+// DOMAIN\name of someone else (SUBSID\jdoe) is not added.
+func heldIdentityForms(people []string, domains policy.IdentityDomains) []string {
+	out := make([]string, 0, len(people)*3)
+	add := func(f string) {
+		if f != "" && !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	for _, p := range people {
+		for _, f := range policy.IdentityForms(p, domains) {
+			add(f)
+		}
+		add(strings.ToLower(policy.IdentityLogin(p)))
+	}
+	return out
 }
 
 // subjectErasureStep is one statement of an erasure: the rows of one table
