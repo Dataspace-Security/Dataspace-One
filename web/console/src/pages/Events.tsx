@@ -1233,7 +1233,12 @@ function EventDetail({
               </InfoTooltip>
             ) : null}
             {session && session.role !== "auditor" && Object.keys(event.matches ?? {}).length > 0 ? (
-              <NotSensitive event={event} reported={reported} onReported={onReported} />
+              <NotSensitive
+                event={event}
+                reported={reported}
+                reportedDetector={group.not_sensitive?.my_detector}
+                onReported={onReported}
+              />
             ) : null}
           </div>
         </div>
@@ -1280,20 +1285,25 @@ function EventDetail({
 function NotSensitive({
   event,
   reported,
+  reportedDetector,
   onReported,
 }: {
   event: EventRow;
   reported: boolean;
+  /** The detector the caller's stored report names, read back from the
+   *  server so a reload says the same as the click did (Detect N4). */
+  reportedDetector?: string;
   onReported: (on: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
-  // The detector this report names: the one picked here, or the only one.
-  // With several, a reload knows only that a report exists, not which.
+  // The detector this report names: the one picked here, else the one the
+  // stored report names, else the only one.
   const [picked, setPicked] = useState<string | undefined>();
+  const [withdrawn, setWithdrawn] = useState(false);
   const detectors = Object.entries(event.matches ?? {}).sort(([, a], [, b]) => b.count - a.count);
   const only = detectors.length === 1 ? detectors[0]![0] : undefined;
-  const named = picked ?? only;
+  const named = picked ?? (withdrawn ? undefined : reportedDetector || undefined) ?? only;
   const send = async (detector?: string) => {
     setBusy(true);
     setError(undefined);
@@ -1301,6 +1311,7 @@ function NotSensitive({
       if (reported) await p2Api.withdrawNotSensitive(event.id);
       else await p2Api.reportNotSensitive(event.id, detector ?? "");
       setPicked(reported ? undefined : detector);
+      setWithdrawn(reported);
       onReported(!reported);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not record that");

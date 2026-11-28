@@ -210,6 +210,14 @@ func TestNotSensitiveFeedback(t *testing.T) {
 	if ns == nil || ns["count"].(float64) != 1 || ns["mine"] != true {
 		t.Errorf("not_sensitive = %v, want count 1 and mine", g["not_sensitive"])
 	}
+	// Detect live test N4: the detector the caller's report names comes back,
+	// so a reload says "Reported: Aadhaar not sensitive", not just "Reported".
+	if ns != nil && ns["my_detector"] != "aadhaar" {
+		t.Errorf("my_detector = %v, want aadhaar", ns["my_detector"])
+	}
+	if other := f.groups(t, "token-a", "")["groups"].([]any)[0].(map[string]any)["not_sensitive"].(map[string]any); other["mine"] == true || other["my_detector"] != nil {
+		t.Errorf("another person's view = %v, want neither mine nor a detector", other)
+	}
 
 	rec = f.do(t, http.MethodGet, "/api/v1/event-feedback/summary", "token-a-auditor")
 	sum := decode(t, rec.Body)["detectors"].([]any)

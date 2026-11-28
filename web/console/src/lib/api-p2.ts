@@ -53,7 +53,7 @@ export interface EventGroup {
   last: string;
   /** Newest first, at most 50; `count` is always exact. */
   occurrences: EventOccurrence[];
-  not_sensitive?: { count: number; mine: boolean };
+  not_sensitive?: { count: number; mine: boolean; my_detector?: string };
 }
 
 export interface EventCounts {
