@@ -162,8 +162,8 @@ describe("Rollout page", () => {
     const band = screen.getByRole("group", { name: "Page summary" });
     expect(within(band).getByText("bundle at the canary ring")).toBeTruthy();
     expect(within(band).getByText("2/3")).toBeTruthy();
-    // Devices in early, broad and general: rings it has not reached.
-    expect(within(band).getByText("devices in rings it has not reached")).toBeTruthy();
+    // Devices in early, broad and general: rings it has not reached yet.
+    expect(within(band).getByText("devices not offered v3 yet")).toBeTruthy();
     for (const label of [
       "pilot · 2 devices (12%)",
       "canary · 3 devices (18%)",
@@ -182,7 +182,7 @@ describe("Rollout page", () => {
   it("promotes from the header and reports where the bundle went", async () => {
     renderPage();
     fireEvent.click(
-      await screen.findByRole("button", { name: /Promote to the next ring/ }),
+      await screen.findByRole("button", { name: /Promote to early/ }),
     );
     await waitFor(() =>
       expect(mocked.promoteRollout).toHaveBeenCalledWith("r-3", false),
@@ -255,7 +255,7 @@ describe("Rollout page", () => {
     renderPage();
     expect(await screen.findByRole("button", { name: /Promote now/ })).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: /Promote to the next ring/ }),
+      screen.queryByRole("button", { name: /Promote to early/ }),
     ).toBeNull();
   });
 
@@ -278,7 +278,7 @@ describe("Rollout page", () => {
     );
     renderPage();
     const promote = await screen.findByRole("button", {
-      name: /Promote to the next ring/,
+      name: /Promote to early/,
     });
     expect((promote as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Promote anyway" }));
@@ -295,7 +295,7 @@ describe("Rollout page", () => {
       ),
     ).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: /Promote to the next ring/ }),
+      screen.queryByRole("button", { name: /Promote to early/ }),
     ).toBeNull();
     expect(
       screen.queryByRole("button", { name: "More rollout actions" }),
