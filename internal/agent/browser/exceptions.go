@@ -47,6 +47,7 @@ type exceptionOffer struct {
 	policyID   string
 	policyName string
 	channel    string
+	operation  string // collector.Op*: an upload and a paste share a channel
 	what       string // approverContext: file and destination, or destination
 	domain     string
 	// user is the account the prompt was answered to: the connection's,
@@ -83,7 +84,7 @@ func (s *Server) offerException(obs collector.Observation, result Result) string
 	}
 	s.offers[token] = exceptionOffer{
 		policyID: result.PolicyID, policyName: result.PolicyName,
-		channel: obs.Channel, what: approverContext(obs), domain: obs.Destination.Domain,
+		channel: obs.Channel, operation: obs.Operation, what: approverContext(obs), domain: obs.Destination.Domain,
 		user: obs.Actor.User, eventID: result.EventID, expiresAt: now.Add(ExceptionOfferTTL),
 	}
 	return token
@@ -172,6 +173,7 @@ func (s *Server) requestException(ctx context.Context, req Request) Response {
 		// going to, read by the agent rather than claimed by the page.
 		Destination: offer.domain,
 		EventID:     offer.eventID,
+		Operation:   offer.operation,
 	}
 	switch s.fileApproval(filing) {
 	case filingQueued:

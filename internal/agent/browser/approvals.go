@@ -62,6 +62,9 @@ type ApprovalFiling struct {
 	// approver sees that event's file, detections and risk. Empty when the
 	// prompt recorded nothing.
 	EventID string
+	// Operation is the stopped operation (collector.Op*), so a single-use
+	// grant is spent only on the same kind of operation.
+	Operation string
 }
 
 // filingOutcome is what fileApproval did with a filing.

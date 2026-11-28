@@ -68,7 +68,11 @@ type ApprovalRequest struct {
 	// Destination is the host an exception request was about, which an
 	// approver may narrow the grant to. GrantedDuration is the time box an
 	// approver granted, never longer than Duration.
-	Destination     string `json:"destination,omitempty"`
+	Destination string `json:"destination,omitempty"`
+	// Operation is the operation an exception request was filed for
+	// (upload, paste_out, ...), when the agent said (0242); a single-use
+	// grant is spent only on it.
+	Operation       string `json:"operation,omitempty"`
 	GrantedDuration string `json:"granted_duration,omitempty"`
 	// Details are notes the requester added after filing it, oldest first
 	// (0171, selfservice.go). Filled by the list reads that show a request to
@@ -115,7 +119,7 @@ const approvalColumns = `a.id, a.device_id, a.dedupe_key, a.channel, coalesce(a.
 	       a.requested_at, a.status, a.decided_at, a.decided_by, coalesce(a.note, ''),
 	       a.kind, coalesce(a.reason, ''), coalesce(a.duration, ''), a.policy_id, coalesce(p.name, ''),
 	       coalesce(a.destination, ''), coalesce(a.granted_duration, ''), coalesce(a.number, 0),
-	       a.expires_at, a.granted_once, coalesce(a.event_id, ''),
+	       a.expires_at, a.granted_once, coalesce(a.event_id, ''), coalesce(a.operation, ''),
 	       ev.object_path, ev.object_size, ev.matches, ev.label, ev.risk_score, ev.incident_id, ev.occurred_at`
 
 // approvalFrom joins the event a request names, on the same device only: an
@@ -146,7 +150,7 @@ func scanApproval(row pgx.Row, extra ...any) (ApprovalRequest, error) {
 		&req.RequestedAt, &req.Status, &req.DecidedAt, &req.DecidedBy, &req.Note,
 		&req.Kind, &req.Reason, &req.Duration, &req.PolicyID, &req.PolicyName,
 		&req.Destination, &req.GrantedDuration, &req.Number,
-		&req.ExpiresAt, &req.GrantedOnce, &req.EventID,
+		&req.ExpiresAt, &req.GrantedOnce, &req.EventID, &req.Operation,
 		&objectPath, &req.ObjectSize, &matches, &label, &req.RiskScore, &req.IncidentID, &req.EventOccurredAt}
 	if err := row.Scan(append(dest, extra...)...); err != nil {
 		return req, err
@@ -206,6 +210,9 @@ type ExceptionRequest struct {
 	// EventID is the agent's id for the event recorded when the person was
 	// stopped, or empty (0160).
 	EventID string
+	// Operation is the stopped operation (collector.Op*), or empty from an
+	// older agent (0242).
+	Operation string
 }
 
 // CreateExceptionRequest files an exception request into the same queue an
@@ -221,7 +228,7 @@ func (db *DB) CreateExceptionRequest(ctx context.Context, tenantID, deviceID uui
 		ActorUser: in.ActorUser, Message: in.Message,
 		RequestedAt: time.Now().UTC(), Status: ApprovalPending,
 		Kind: ApprovalKindException, Reason: in.Reason, Duration: in.Duration, PolicyID: in.PolicyID,
-		Destination: in.Destination,
+		Destination: in.Destination, Operation: in.Operation,
 	}
 	var inserted bool
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -230,14 +237,15 @@ func (db *DB) CreateExceptionRequest(ctx context.Context, tenantID, deviceID uui
 			return tx.QueryRow(ctx, `
 				insert into approval_requests
 					(id, tenant_id, device_id, dedupe_key, channel, actor_user, message, requested_at,
-					 kind, reason, duration, policy_id, destination, event_id)
-				values ($1, $2, $3, $4, $5, $6, $7, $8, 'exception', $9, $10, $11, $12, $13)
+					 kind, reason, duration, policy_id, destination, event_id, operation)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, 'exception', $9, $10, $11, $12, $13, $14)
 				on conflict (tenant_id, device_id, dedupe_key) where status = 'pending'
 				do update set requested_at = excluded.requested_at
 				where approval_requests.actor_user is not distinct from excluded.actor_user
 				returning id, requested_at, (xmax = 0)`,
 				req.ID, tenantID, deviceID, key, in.Channel, nullable(in.ActorUser), in.Message,
 				req.RequestedAt, in.Reason, in.Duration, in.PolicyID, nullable(in.Destination), nullable(in.EventID),
+				nullable(in.Operation),
 			).Scan(&req.ID, &req.RequestedAt, &inserted)
 		})
 	})
