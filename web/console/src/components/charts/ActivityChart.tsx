@@ -114,6 +114,7 @@ const SERIES_COLORS: Readonly<Record<SeriesKey, string>> = {
   usb: "var(--chart-3)",
   cloud: "var(--chart-4)",
   ai: "var(--chart-5)",
+  other: "var(--chart-6)",
   total: "var(--chart-1)",
 };
 
@@ -124,6 +125,7 @@ const CHART_CONFIG: ChartConfig = {
   usb: { label: SERIES_LABELS.usb, color: "var(--chart-3)" },
   cloud: { label: SERIES_LABELS.cloud, color: "var(--chart-4)" },
   ai: { label: SERIES_LABELS.ai, color: "var(--chart-5)" },
+  other: { label: SERIES_LABELS.other, color: "var(--chart-6)" },
   total: { label: SERIES_LABELS.total, color: "var(--chart-1)" },
 };
 
@@ -143,17 +145,22 @@ function XTick({
   index,
   data,
   labeled,
+  compact = false,
 }: {
   x?: number;
   y?: number;
   index?: number;
   data: readonly ActivityDatum[];
   labeled: readonly number[];
+  /** Phone: the date line keeps the day number only ("23", not "23 Nov"),
+   *  so seven days fit side by side at 390 px (RESPONSIVE §5). */
+  compact?: boolean;
 }) {
   if (index === undefined || !labeled.includes(index)) return <g />;
   const datum = data[index];
   if (!datum) return <g />;
-  const [l1, l2] = datum.label;
+  const [l1, full2] = datum.label;
+  const l2 = compact ? (full2.split(" ")[0] ?? "") : full2;
   const isLast = index === data.length - 1;
   // Inline style, not attributes: the shadcn chart classes pin the tick
   // <text> fill, and the "Today"/"now" emphasis has to win over them.
@@ -268,6 +275,7 @@ function Plot({
   hasChannelSplit,
   showTotals,
   labeled,
+  compact = false,
 }: {
   type: ActivityChartType;
   data: ActivityDatum[];
@@ -281,6 +289,7 @@ function Plot({
   range: Range;
   hasChannelSplit: boolean;
   showTotals: boolean;
+  compact?: boolean;
   labeled: number[];
 }) {
   const id = React.useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -306,6 +315,7 @@ function Plot({
             {...((props as { x?: number; y?: number; index?: number }) ?? {})}
             data={data}
             labeled={labeled}
+            compact={compact}
           />
         )}
       />
@@ -650,6 +660,7 @@ export function ActivityChart({
             hasChannelSplit={hasChannelSplit}
             showTotals={showTotals}
             labeled={labeled}
+            compact={below640}
           />
         </ChartContainer>
         <FocusLayer

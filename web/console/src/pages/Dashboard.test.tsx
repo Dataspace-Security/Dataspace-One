@@ -42,6 +42,22 @@ vi.mock("../lib/patchLive", async () => {
   return { ...actual, patchLiveApi: { compliance: vi.fn() } };
 });
 
+// The p1 endpoints (posture, top destinations, per-OS capability) fail by
+// default, so every block above shows its fallback; the "server gaps"
+// block below answers them.
+vi.mock("../lib/api-p1", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p1")>("../lib/api-p1");
+  return {
+    ...actual,
+    p1Api: {
+      posture: vi.fn(() => Promise.reject(new Error("not served"))),
+      topDestinations: vi.fn(() => Promise.reject(new Error("not served"))),
+      enforcementByOS: vi.fn(() => Promise.reject(new Error("not served"))),
+    },
+  };
+});
+
 vi.mock("../lib/coverage", async () => {
   const actual =
     await vi.importActual<typeof import("../lib/coverage")>("../lib/coverage");
@@ -53,6 +69,7 @@ import { coverageApi } from "../lib/coverage";
 import { patchLiveApi, type PatchCompliance } from "../lib/patchLive";
 import { PlanContext } from "../components/PlanNotice";
 import { Dashboard, kpiStripCells, topDestinations } from "./Dashboard";
+import { p1Api } from "../lib/api-p1";
 
 const session = {
   user_id: "u-1",
@@ -172,6 +189,9 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  vi.mocked(p1Api.posture).mockImplementation(() => Promise.reject(new Error("not served")));
+  vi.mocked(p1Api.topDestinations).mockImplementation(() => Promise.reject(new Error("not served")));
+  vi.mocked(p1Api.enforcementByOS).mockImplementation(() => Promise.reject(new Error("not served")));
 });
 
 function renderOverview(path = "/") {
@@ -560,5 +580,97 @@ describe("the KPI strip's cells", () => {
       expect(c.value).toBe("—");
       expect(c.unit).toBeUndefined();
     }
+  });
+});
+
+describe("the Overview with the p1 server gaps", () => {
+  const posture = {
+    score: 58, max: 100, band: "partly protected",
+    formula: "Out of 100: four equal parts of 25 points.",
+    factors: [
+      { key: "devices", label: "Devices protected", points: 16, max: 25, numerator: 9, denominator: 14, percent: 64, measured: true, detail: "", actionable: true },
+      { key: "policies", label: "Policies enforcing", points: 0, max: 25, numerator: 0, denominator: 4, percent: 0, measured: true, detail: "", actionable: true },
+      { key: "sla", label: "Incidents within SLA", points: 17, max: 25, numerator: 4, denominator: 6, percent: 67, measured: true, detail: "", actionable: true },
+      { key: "patches", label: "Patch compliance", points: 25, max: 25, numerator: 3, denominator: 3, percent: 100, measured: true, detail: "", actionable: true },
+    ],
+    quick_wins: [
+      { key: "policies", label: "Policies enforcing", gain: 25, action: "" },
+      { key: "devices", label: "Devices protected", gain: 9, action: "" },
+    ],
+    previous: 52, previous_on: "2026-11-21", change: 6,
+    history: [
+      { day: "a", score: null, devices_protected: null, devices_fleet: null, live: false },
+      { day: "b", score: 50, devices_protected: 7, devices_fleet: 14, live: false },
+      { day: "c", score: 58, devices_protected: 9, devices_fleet: 14, live: true },
+    ],
+    requests_pending_series: [0, 1, 1, 2, 1, 0, 1],
+    computed_at: "",
+  };
+
+  it("draws the posture score, the week's change and the quick-win clause", async () => {
+    vi.mocked(p1Api.posture).mockResolvedValue(posture as never);
+    renderOverview();
+    expect(await screen.findByRole("img", { name: "Security posture 58 out of 100" })).toBeTruthy();
+    expect(screen.getByTestId("posture-grade").textContent).toBe("Up 6 points this week");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("partly protected");
+    expect(document.body.textContent).toContain(
+      "Bringing policies enforcing and devices protected to full would lift your score to 92.",
+    );
+  });
+
+  it("splits the chart by channel, with the change against the previous period", async () => {
+    vi.mocked(api.summaryRange).mockResolvedValue({
+      ...summary,
+      range: "7d",
+      events_day: 12,
+      events_series: [0, 0, 0, 0, 0, 2, 10],
+      events_series_by_channel: {
+        browser: [0, 0, 0, 0, 0, 1, 4],
+        email: [0, 0, 0, 0, 0, 1, 2],
+        usb: [0, 0, 0, 0, 0, 0, 3],
+        cloud: [0, 0, 0, 0, 0, 0, 0],
+        ai: [0, 0, 0, 0, 0, 0, 1],
+        other: [0, 0, 0, 0, 0, 0, 0],
+      },
+      events_series_prev: [0, 0, 0, 0, 0, 5, 5],
+      events_prev: 10,
+      mttr_hours: 18.2,
+      mttr_hours_prev: 24,
+      mttr_series: [null, null, null, null, null, 20, 18],
+      incidents_resolved: 3,
+    } as never);
+    renderOverview("/?range=7d");
+    expect(await screen.findByRole("button", { name: /Browser: shown/ })).toBeTruthy();
+    // No "Other" chip while it carries nothing.
+    expect(screen.queryByRole("button", { name: /Other: shown/ })).toBeNull();
+    expect(document.body.textContent).toContain("↑ 20% vs previous 7 days");
+    const events = document.querySelector('[data-kpi="events"]')!;
+    expect(events.textContent).toContain("+20%");
+    const mttr = document.querySelector('[data-kpi="mttr"]')!;
+    expect(mttr.textContent).toContain("18 h");
+    expect(mttr.textContent).toContain("−6 h");
+  });
+
+  it("lists where data tried to go and what each OS can block", async () => {
+    vi.mocked(p1Api.topDestinations).mockResolvedValue({
+      range: "24h", total: 4,
+      destinations: [
+        { channel: "usb", kind: "removable", detail: "SanDisk Ultra 64GB", label: "SanDisk Ultra 64GB", count: 3 },
+        { channel: "cloud_sync", kind: "personal", detail: "Dropbox", label: "Dropbox", count: 1 },
+      ],
+    });
+    vi.mocked(p1Api.enforcementByOS).mockResolvedValue({
+      by_os: [
+        { os: "windows", devices: 12, can_block: 0, records_only: 12, in_enforce: 0, monitoring: 12, reason: "Windows agents cannot block yet." },
+        { os: "linux", devices: 2, can_block: 2, records_only: 0, in_enforce: 0, monitoring: 2 },
+      ],
+    });
+    renderOverview();
+    const row = await screen.findByRole("link", { name: /USB · SanDisk Ultra 64GB/ });
+    expect(row.getAttribute("href")).toBe("/events?range=24h&channel=usb&to=SanDisk+Ultra+64GB");
+    expect(screen.getByText("Dropbox · personal")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "What each OS can block" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Windows: 0 of 12 devices can block; 12 only record" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Linux: 2 of 2 devices can block; 0 only record" })).toBeTruthy();
   });
 });
