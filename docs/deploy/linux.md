@@ -29,10 +29,34 @@ platform covers is in [AGENT.md](../AGENT.md).
   (see [Golden images](#golden-images)).
 - The packages, from `scripts/build-linux-packages.sh` (after
   `make release`), named `dssone-agent_<version>-1_<arch>.deb` and
-  `dssone-agent-<version>-1.<arch>.rpm`. They are **not signed**, and there is
-  no public repository: install them as files, or publish them through your
-  own signed internal repository (aptly, reprepro, Pulp, Satellite,
-  Artifactory) and install from there.
+  `dssone-agent-<version>-1.<arch>.rpm`. The `.rpm` and the repository
+  metadata are GPG-signed only when the build had `LINUX_GPG_KEY`
+  ([installer-signing.md](installer-signing.md)); the console's Add devices
+  page and `/downloads/agent/installers.json` say which. Install them as files,
+  from the control plane's own repository (below), or through your own signed
+  internal repository (aptly, reprepro, Pulp, Satellite, Artifactory).
+- The control plane serves its agent folder as a repository when the build
+  wrote the metadata. With a signed build:
+
+  ```sh
+  # Debian / Ubuntu (flat repository)
+  curl -fsSL https://ONE/downloads/agent/dssone-archive-keyring.gpg |
+    sudo tee /usr/share/keyrings/dssone-archive-keyring.gpg >/dev/null
+  echo "deb [signed-by=/usr/share/keyrings/dssone-archive-keyring.gpg] https://ONE/downloads/agent ./" |
+    sudo tee /etc/apt/sources.list.d/dssone.list
+  # RHEL / Rocky
+  sudo tee /etc/yum.repos.d/dssone.repo <<'EOF'
+  [dssone]
+  name=DSS ONE agent
+  baseurl=https://ONE/downloads/agent/
+  gpgcheck=1
+  repo_gpgcheck=1
+  gpgkey=https://ONE/downloads/agent/RPM-GPG-KEY-dssone
+  EOF
+  ```
+
+  An unsigned build has no key to import: apt then needs `[trusted=yes]` and
+  dnf `gpgcheck=0`, which you should not keep in production.
 - An enrolment code from **Devices → Add devices** (`dsone1.…`) with a finite
   **Max uses** and an expiry; revoke it when the rollout is done.
 - Outbound HTTPS from the machines to the control plane's agent port,
