@@ -201,6 +201,15 @@ func (s *Server) handleSetNotice(w http.ResponseWriter, r *http.Request) {
 		"contact_email": map[string]string{"from": before.ContactEmail, "to": after.ContactEmail},
 		"text_changed":  before.ExtraText != after.ExtraText,
 	})
+	// gaps-p8 (GC10): a publish that changes what employees are told is a
+	// new immutable version.
+	if v, created, err := s.db.RecordNoticeVersionIfChanged(r.Context(), p.TenantID, after, &by, p.Email, time.Now()); err != nil {
+		s.log.Warn("could not record notice version", "err", err)
+	} else if created {
+		s.auditOn(r, p, "notice.publish", "notice_version", strconv.Itoa(v.Version), map[string]any{
+			"version": v.Version,
+		})
+	}
 	saved, err := s.db.NoticeSettingsFor(r.Context(), p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)
