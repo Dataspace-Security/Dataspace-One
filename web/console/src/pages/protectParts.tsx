@@ -1,7 +1,9 @@
 import * as React from "react";
-import { CirclePlus, Search, X } from "lucide-react";
+import { CirclePlus, Search, SlidersHorizontal, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -481,5 +483,63 @@ export function ResetButton({
       {children}
       <X size={14} aria-hidden="true" />
     </button>
+  );
+}
+
+/**
+ * The toolbar's "View" menu for a hand-built table (the DataTable's own
+ * View, for the Protect pages that draw their table themselves): one
+ * checkbox per optional column, and "Show all columns" once one is hidden.
+ */
+export function ColumnsMenu<K extends string>({
+  columns,
+  hidden,
+  onChange,
+}: {
+  columns: readonly { id: K; label: string }[];
+  hidden: readonly K[];
+  onChange: (hidden: K[]) => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          intent="neutral"
+          variant="secondary"
+          size="sm"
+          title="Choose which columns the table shows; nothing is filtered."
+        >
+          <SlidersHorizontal size={14} aria-hidden="true" />
+          View
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuLabel>Visible columns</DropdownMenuLabel>
+        {columns.map((c) => (
+          <DropdownMenuCheckboxItem
+            key={c.id}
+            checked={!hidden.includes(c.id)}
+            onCheckedChange={(on) =>
+              onChange(
+                on
+                  ? hidden.filter((h) => h !== c.id)
+                  : [...hidden.filter((h) => h !== c.id), c.id],
+              )
+            }
+            onSelect={(e) => e.preventDefault()}
+          >
+            {c.label}
+          </DropdownMenuCheckboxItem>
+        ))}
+        {hidden.length > 0 ? (
+          <DropdownMenuItem
+            onSelect={() => onChange([])}
+            className="text-foreground-secondary"
+          >
+            Show all columns
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
