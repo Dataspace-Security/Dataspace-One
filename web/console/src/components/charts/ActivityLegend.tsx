@@ -65,7 +65,7 @@ export function ActivityLegend({
   return (
     <div className={cn("flex flex-wrap items-center gap-2", className)}>
       {hasChannelSplit ? (
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 overflow-x-auto">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 overflow-x-auto max-sm:flex-nowrap max-sm:[&>*]:shrink-0">
           {CHANNELS.map((key) => {
             const isOn = !hidden.has(key);
             const total = buckets.reduce((s, b) => s + b[key], 0);
