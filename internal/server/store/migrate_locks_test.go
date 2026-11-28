@@ -46,12 +46,12 @@ func TestLockFriendlyMigrationsEndValid(t *testing.T) {
 	}
 	var recorded bool
 	if err := conn.QueryRow(ctx,
-		`select exists (select 1 from schema_migrations where name = '0225_audit_log_policy_target_idx.sql')`).
+		`select exists (select 1 from schema_migrations where name = '0228_audit_log_policy_target_idx.sql')`).
 		Scan(&recorded); err != nil {
 		t.Fatal(err)
 	}
 	if !recorded {
-		t.Error("0225 not recorded in schema_migrations")
+		t.Error("0228 not recorded in schema_migrations")
 	}
 
 }
