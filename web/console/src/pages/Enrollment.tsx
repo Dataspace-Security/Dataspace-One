@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
+  BadgeCheck,
   Building2,
   CloudDownload,
   Laptop,
@@ -41,6 +42,9 @@ import { StatBand, type StatCell } from "../components/StatBand";
 import { FleetInstall } from "../components/AgentInstall";
 import { GroupPicker } from "../components/GroupPicker";
 import { OneDeviceEnrol } from "../components/OneDeviceEnrol";
+import { PackageCards } from "../components/InstallerPackages";
+import { agentInstallers, type InstallersManifest } from "../lib/api-p10";
+import { trustSummary } from "../lib/installers";
 import { RowMenu } from "../components/RowMenu";
 import {
   AlertDialog,
@@ -97,6 +101,13 @@ export function Enrollment({
   const { availability, msiHosted } = useAgentAvailability(
     agentDistributionEnabled === true,
   );
+  // gaps-p10 (G7): the packaged installers this server lists, with their
+  // sizes, versions, checksums and verified signed state.
+  const installers = useInstallers(agentDistributionEnabled === true);
+  const packageKinds = [
+    installers?.installers.some((i) => i.kind === "msi") ? "MSI" : undefined,
+    installers?.installers.some((i) => i.kind === "pkg") ? "PKG" : undefined,
+  ].filter(Boolean);
 
   const [params, setParams] = useSearchParams();
   const mode: AddMode = params.get("mode") === "fleet" ? "fleet" : "one";
@@ -144,6 +155,7 @@ export function Enrollment({
         tokens={tokens.data}
         availability={availability}
         agentDistributionEnabled={agentDistributionEnabled}
+        installers={installers}
       />
 
       <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -163,7 +175,11 @@ export function Enrollment({
             icon={<Building2 />}
             tone="emerald"
             title="Many devices"
-            subtitle="Intune, Jamf, GPO, images"
+            subtitle={
+              packageKinds.length > 0
+                ? `${packageKinds.join(" and ")} for Intune, Jamf, GPO, images`
+                : "Intune, Jamf, GPO, images"
+            }
             selected={mode === "fleet"}
             className={selectedCard(mode === "fleet")}
             onClick={() => setMode("fleet")}
@@ -178,6 +194,7 @@ export function Enrollment({
           reloadGroups={groups.reload}
           agentDistributionEnabled={agentDistributionEnabled}
           availability={availability}
+          installers={installers}
           onMinted={onMinted}
         />
       ) : (
@@ -188,6 +205,7 @@ export function Enrollment({
           groupName={groupName}
           agentDistributionEnabled={agentDistributionEnabled}
           msiHosted={msiHosted}
+          installers={installers}
           labelRef={labelRef}
           onCreated={onMinted}
         />
@@ -229,22 +247,25 @@ function selectedCard(on: boolean): string {
 
 /**
  * The compact header's stat band (mockup add-devices.html), from what this
- * page already reads and nothing else. The mockup's "enrolled" and "Signed
- * installers" figures are left out: the device count is only read here once
- * a code is minted (the join watch), and the server serves raw agent
- * binaries, not signed installers. A figure still loading, or unknown, is
- * left out too rather than shown as zero.
+ * page already reads and nothing else. The fourth cell is the installers'
+ * signed state from installers.json when the server has one ("Signed" only
+ * when the build verified every installer's signature), else whether agent
+ * downloads are on. A figure still loading, or unknown, is left out rather
+ * than shown as zero.
  */
 function AddDevicesStatBand({
   enrolled,
   tokens,
   availability,
   agentDistributionEnabled,
+  installers,
 }: {
   enrolled?: number;
   tokens?: EnrollmentToken[];
   availability?: Record<OsId, string[]>;
   agentDistributionEnabled?: boolean;
+  /** This server's installers.json (G7), when it has one. */
+  installers?: InstallersManifest;
 }) {
   const cells: StatCell[] = [];
   if (enrolled !== undefined) {
@@ -282,7 +303,20 @@ function AddDevicesStatBand({
       hint: "Systems this server has an agent for, from the checksum list it serves beside the binaries.",
     });
   }
-  if (agentDistributionEnabled !== undefined) {
+  if (agentDistributionEnabled === true && installers) {
+    // add-devices.html's "Signed · installers verified", only when every
+    // installer's signature was verified by the build; otherwise it says
+    // how many are signed, or that none are.
+    const trust = trustSummary(installers);
+    cells.push({
+      key: "installers",
+      icon: <BadgeCheck aria-hidden="true" />,
+      tileTone: trust.allSigned ? "ok" : "warn",
+      valueLabel: trust.value,
+      label: trust.label,
+      hint: trust.hint,
+    });
+  } else if (agentDistributionEnabled !== undefined) {
     cells.push({
       key: "downloads",
       icon: <CloudDownload aria-hidden="true" />,
@@ -337,6 +371,29 @@ function useAgentAvailability(enabled: boolean): {
     : { availability: undefined, msiHosted: false };
 }
 
+/**
+ * This server's installers.json (lib/api-p10.ts). Undefined while loading,
+ * when downloads are off, when the server has no manifest (raw binaries
+ * only), or when it cannot be read: the page then says nothing about
+ * installer packages rather than guessing.
+ */
+function useInstallers(enabled: boolean): InstallersManifest | undefined {
+  const [manifest, setManifest] = useState<InstallersManifest | undefined>();
+  useEffect(() => {
+    if (!enabled || typeof fetch === "undefined") return;
+    let cancelled = false;
+    agentInstallers()
+      .then((m) => {
+        if (!cancelled) setManifest(m);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+  return enabled ? manifest : undefined;
+}
+
 /** A label with a one-sentence explanation behind an info button. */
 /** add-devices.html's field labels: 12 px, muted. */
 const FIELD_LABEL = "text-xs font-normal text-muted-foreground";
@@ -375,6 +432,7 @@ function FleetToken({
   groupName,
   agentDistributionEnabled,
   msiHosted,
+  installers,
   labelRef,
   onCreated,
 }: {
@@ -385,6 +443,8 @@ function FleetToken({
   agentDistributionEnabled?: boolean;
   /** This server's agent list names the Windows MSI. */
   msiHosted: boolean;
+  /** This server's installers.json (G7), when it has one. */
+  installers?: InstallersManifest;
   labelRef: RefObject<HTMLInputElement | null>;
   onCreated: () => void;
 }) {
@@ -436,6 +496,16 @@ function FleetToken({
       setBusy(false);
     }
   };
+
+  // add-devices.html: the package cards head step 2, before and after the
+  // token exists (the packages themselves hold no code).
+  const packages =
+    agentDistributionEnabled !== false && installers ? (
+      <PackageCards
+        manifest={installers}
+        origin={typeof window === "undefined" ? "" : window.location.origin}
+      />
+    ) : null;
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -553,6 +623,7 @@ function FleetToken({
             <StepNumber n={2} />
             <h3 className="m-0 text-sm font-medium">Deploy with your tools</h3>
           </div>
+          {packages}
           <div
             className="flex min-w-0 items-center gap-2.5 rounded-[10px] bg-[#0f172a] px-3.5 py-3 font-mono text-[12.5px] text-[#94a3b8]"
             aria-label="Enrolment token, shown once it is created"
@@ -578,6 +649,7 @@ function FleetToken({
             <StepNumber n={2} />
             <h3 className="m-0 text-sm font-medium">Deploy with your tools</h3>
           </div>
+          {packages}
           <div className="flex min-w-0 flex-col gap-1.5">
             <div className="text-sm font-medium">
               Copy this now — it will not be shown again.
