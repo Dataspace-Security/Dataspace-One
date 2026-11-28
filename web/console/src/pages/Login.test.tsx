@@ -192,6 +192,22 @@ describe("the sign-in page's brand panel and tabs", () => {
   // The revamp's marketing panel dropped the three facts the page always
   // led with; they are product facts (fail-open agent, EDM detectors) and
   // stay.
+  it("opens Trouble signing in? with true tips, the recovery one only where SSO is offered", async () => {
+    mocked.authMethods.mockResolvedValue({ oidc: true, email_otp: true, dev_token: false });
+    render(
+      <MemoryRouter>
+        <Login onSignedIn={() => {}} />
+      </MemoryRouter>,
+    );
+    const link = await screen.findByRole("button", { name: "Trouble signing in?" });
+    expect(link.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(link);
+    expect(link.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(/Check the workspace name/)).toBeTruthy();
+    expect(screen.getByText(/Owner recovery and the recovery code/)).toBeTruthy();
+    expect(screen.getByText(/resend it\s+from Members/)).toBeTruthy();
+  });
+
   it("keeps the channel, detector and fail-mode facts", async () => {
     mocked.authMethods.mockResolvedValue({
       oidc: true,

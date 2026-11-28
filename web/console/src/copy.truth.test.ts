@@ -67,7 +67,10 @@ describe("copy that matches the product", () => {
   it("U17: Ticketing's figure depends on auto-file and never reads a failed fetch as 0", () => {
     const src = read("./pages/Ticketing.tsx");
     expect(src).toContain("Auto-file is off on every destination");
-    expect(src).toContain('valueLabel: "—"');
+    // A failed incidents read reaches the threshold card as "unknown", and
+    // the shared Integrations band shows a dash for a failed read.
+    expect(src).toContain("openIncidents={incidentsFailed ? undefined : openIncidents}");
+    expect(read("./pages/integrationsUi.tsx")).toContain('"—"');
   });
 });
 
@@ -107,7 +110,8 @@ describe("review nits", () => {
   });
 
   it("N12: a switched-off SIEM destination is not counted as connected", () => {
-    expect(read("./pages/Siem.tsx")).toMatch(/d\.enabled && d\.last_ok_at && !d\.last_error/);
+    // The count moved to the Integrations band every tab shares.
+    expect(read("./pages/integrationsUi.tsx")).toMatch(/d\.enabled && d\.last_ok_at && !d\.last_error/);
   });
 
   it("N13: the Templates tooltip does not name only three of the templates", () => {

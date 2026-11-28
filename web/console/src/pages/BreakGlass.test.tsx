@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
@@ -75,7 +76,7 @@ describe("Break-glass", () => {
     expect(
       screen.getByText(/minus the acts that\s+widen the grant/),
     ).toBeTruthy();
-    expect(screen.getByText(/Your own grants\./)).toBeTruthy();
+    expect(screen.getByText(/^Your own grants$/)).toBeTruthy();
     expect(screen.getByText(/No one is elevated right now/)).toBeTruthy();
   });
 
@@ -117,7 +118,7 @@ describe("Break-glass", () => {
   it("links the Audit log without filters it would not apply", async () => {
     m.breakGlass.mockResolvedValue([]);
     page("auditor");
-    await screen.findByText(/read-only: the auditor's view of it/);
+    await screen.findByText(/Every grant in the workspace, read-only/);
     for (const a of screen.getAllByRole("link"))
       expect(a.getAttribute("href") ?? "").not.toMatch(/^\/audit\?/);
   });
@@ -169,5 +170,59 @@ describe("Break-glass", () => {
       expect(chip.closest("[title]")?.getAttribute("title")).toBe("ended early, by olga"),
     );
     expect(container.innerHTML).not.toContain("7c9e6679");
+  });
+});
+
+describe("Break-glass History and the live banner", () => {
+  const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+  const later = new Date(Date.now() + 3600_000).toISOString();
+  const liveGrant = {
+    id: "g-live",
+    user_id: "u-x",
+    user_email: "arjun@acme.in",
+    reason: "Block USB during an incident",
+    requested_at: hourAgo,
+    expires_at: later,
+  };
+  const endedGrant = {
+    id: "g-old",
+    user_id: "u-x",
+    user_email: "arjun@acme.in",
+    reason: "Quarterly drill",
+    requested_at: new Date(Date.now() - 100 * 3600_000).toISOString(),
+    expires_at: new Date(Date.now() - 99 * 3600_000).toISOString(),
+    end_reason: "expired",
+  };
+
+  it("names its columns and lists the running session first as Active", async () => {
+    m.breakGlass.mockResolvedValue([endedGrant, liveGrant] as never);
+    const { container } = page("owner");
+    await screen.findByText("Active");
+    const history = container.querySelector('section[aria-label="History"]')!;
+    const heads = Array.from(history.querySelectorAll("th")).map((th) => th.textContent);
+    expect(heads).toEqual(["Started", "Who", "Reason", "Length", "Status", "Audit log"]);
+    const rows = history.querySelectorAll("tbody tr");
+    expect(rows[0]!.textContent).toContain("Active");
+    expect(rows[1]!.textContent).toContain("Expired");
+    expect(history.textContent).not.toMatch(/You may end any of them/);
+    expect(screen.queryByRole("button", { name: /^View$/ })).toBeNull();
+  });
+
+  it("opens the End now confirm under the banner and puts the cursor in it", async () => {
+    m.breakGlass.mockResolvedValue([liveGrant] as never);
+    page("owner");
+    fireEvent.click(await screen.findByRole("button", { name: "End now" }));
+    const form = screen.getByRole("form", { name: /Confirm ending the grant/ });
+    const banner = screen.getByRole("status");
+    expect(banner.nextElementSibling).toBe(form);
+    expect(document.activeElement).toBe(within(form).getByLabelText("Reason"));
+  });
+
+  it("keeps a focusable wrapper round the disabled request button, so its tooltip still shows", async () => {
+    m.breakGlass.mockResolvedValue([] as never);
+    page("analyst");
+    const button = await screen.findByRole("button", { name: /emergency access/ });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(button.parentElement?.getAttribute("tabindex")).toBe("0");
   });
 });

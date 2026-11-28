@@ -86,14 +86,14 @@ describe("TooltipTrigger asChild", () => {
 });
 
 describe("Switch off track", () => {
-  it("draws the off track in the design's --input with a --muted-foreground boundary (3:1)", () => {
+  it("draws the off track in the design's --input with the lightest boundary that keeps 3:1", () => {
     render(<Switch checked={false} aria-label="Off" />);
     const cls = screen.getByRole("switch", { name: "Off" }).className;
     // The design's neutral off colour…
     expect(cls).toContain("data-[state=unchecked]:bg-input");
     // …and the boundary that keeps a control's 3:1 against a card.
     expect(cls).toContain(
-      "data-[state=unchecked]:shadow-[inset_0_0_0_1px_var(--muted-foreground)]",
+      "data-[state=unchecked]:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--muted-foreground)_75%,var(--card))]",
     );
   });
 });

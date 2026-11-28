@@ -2,13 +2,11 @@ import { useState } from "react";
 import {
   Check,
   Clock4,
-  Cloud,
+  Pencil,
   DatabaseZap,
   Plus,
-  Radio,
   Send,
   Server,
-  TriangleAlert,
   Webhook,
   X,
 } from "lucide-react";
@@ -27,12 +25,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "../components/PageHeader";
-import { StatBand } from "../components/StatBand";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { EmptyState } from "../components/EmptyState";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { cn } from "@/lib/utils";
 import {
+  IntegrationsBand,
   CardHead,
   INTEGRATIONS_DESCRIPTION,
   INTEGRATIONS_TITLE,
@@ -109,53 +107,16 @@ export function Siem({
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState<string | undefined>();
   const [kind, setKind] = useState<SIEMKind>("syslog_tls");
+  // Edit: the form opens filled from this destination (a fresh key remounts
+  // its uncontrolled fields with the new defaults).
+  const [editing, setEditing] = useState<SIEMDestination | undefined>();
+  const [formKey, setFormKey] = useState(0);
+  const [testingAll, setTestingAll] = useState(false);
 
   const isAdmin = session.role === "owner" || session.role === "admin";
   const destinations = feed.data?.destinations ?? [];
   const lagSeconds = feed.data?.lagSeconds ?? 30;
 
-  // A switched-off destination sends nothing, so it is not "connected"
-  // however it last fared.
-  const connected = destinations.filter(
-    (d) => d.enabled && d.last_ok_at && !d.last_error,
-  ).length;
-
-  const cells = [
-    {
-      key: "connected",
-      icon: <Radio aria-hidden="true" />,
-      tileTone: "emerald" as const,
-      valueLabel: `${connected} of ${destinations.length}`,
-      label: "SIEM connected",
-      hint: "Switched-on destinations with a past success and no standing error, of every destination on this page.",
-      countUp: false,
-    },
-    {
-      key: "lag",
-      icon: <Clock4 aria-hidden="true" />,
-      tileTone: "sky" as const,
-      valueLabel: `${lagSeconds} s`,
-      label: "delivery lag",
-      hint: "Delivery is at-least-once and runs about this far behind live, a global figure for the whole feed.",
-      countUp: false,
-    },
-    {
-      key: "sent",
-      icon: <Send aria-hidden="true" />,
-      tileTone: "indigo" as const,
-      value: destinations.reduce((n, d) => n + d.sent_total, 0),
-      label: "events sent",
-      hint: "Every event delivered, added up across the destinations on this page.",
-    },
-    {
-      key: "failing",
-      icon: <TriangleAlert aria-hidden="true" />,
-      tileTone: "orange" as const,
-      value: destinations.filter((d) => d.last_error).length,
-      label: "failing",
-      hint: "Destinations whose last delivery failed; a standing error outranks any past success.",
-    },
-  ];
 
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -173,6 +134,9 @@ export function Siem({
         url: field("url"),
         secret: String(data.get("secret") ?? "") || undefined,
         min_risk: Number(data.get("min_risk") ?? 40),
+        // Editing keeps the destination's on/off state; the server would
+        // otherwise switch a saved destination on.
+        ...(editing && editing.name === field("name") ? { enabled: editing.enabled } : {}),
         config:
           kind === "sentinel"
             ? {
@@ -189,6 +153,8 @@ export function Siem({
           `the console are not replayed.`,
       );
       form.reset();
+      setEditing(undefined);
+      setFormKey((k) => k + 1);
       feed.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save");
@@ -238,6 +204,52 @@ export function Siem({
     el?.focus({ preventScroll: true });
   };
 
+  const startEdit = (d: SIEMDestination) => {
+    setEditing(d);
+    setKind(d.kind);
+    setFormKey((k) => k + 1);
+    setError(undefined);
+    setResult(undefined);
+    // After the form has remounted with this destination's values.
+    requestAnimationFrame(() => {
+      const el = document.getElementById("siem-url");
+      el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      el?.focus({ preventScroll: true });
+    });
+  };
+
+  const cancelEdit = () => {
+    setEditing(undefined);
+    setFormKey((k) => k + 1);
+  };
+
+  // The header's "Send test event": one connectivity test to every
+  // switched-on destination, then one line on how each fared.
+  const enabledDestinations = destinations.filter((d) => d.enabled);
+  const testAll = async () => {
+    setTestingAll(true);
+    setError(undefined);
+    setResult(undefined);
+    const ok: string[] = [];
+    const refused: string[] = [];
+    for (const d of enabledDestinations) {
+      try {
+        const outcome = await api.testSIEMDestination(d.name);
+        if (outcome.ok) ok.push(d.name);
+        else refused.push(`${d.name} (${outcome.error})`);
+      } catch (err) {
+        refused.push(`${d.name} (${err instanceof Error ? err.message : "could not send"})`);
+      }
+    }
+    if (ok.length)
+      setResult(
+        `A test event was delivered to ${ok.join(", ")}. It is marked as a connectivity test and carries no data.`,
+      );
+    if (refused.length) setError(`The test event was refused by ${refused.join(", ")}.`);
+    setTestingAll(false);
+    feed.reload();
+  };
+
   return (
     <>
       <PageHeader
@@ -245,19 +257,46 @@ export function Siem({
         description={INTEGRATIONS_DESCRIPTION}
         actions={
           isAdmin ? (
-            <InfoTooltip text="Goes to the destination form below; nothing is forwarded until you save it.">
-              <Button type="button" onClick={goToForm}>
-                <Plus aria-hidden="true" />
-                Add destination
-              </Button>
-            </InfoTooltip>
+            <>
+              {enabledDestinations.length > 0 ? (
+                <InfoTooltip text="Sends one connectivity test event, carrying no data, to every switched-on destination and says how each fared.">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    intent="share"
+                    onClick={() => void testAll()}
+                    disabled={testingAll}
+                  >
+                    <Send aria-hidden="true" />
+                    {testingAll ? "Sending…" : "Send test event"}
+                  </Button>
+                </InfoTooltip>
+              ) : null}
+              <InfoTooltip text="Goes to the destination form below; nothing is forwarded until you save it.">
+                <Button
+                  type="button"
+                  onClick={() => {
+                    if (editing) cancelEdit();
+                    goToForm();
+                  }}
+                >
+                  <Plus aria-hidden="true" />
+                  Add destination
+                </Button>
+              </InfoTooltip>
+            </>
           ) : undefined
         }
       />
       <PlanNotice feature="siem" />
 
       <div className="mt-4">
-        <StatBand cells={cells} loading={feed.loading && !feed.data} />
+        <IntegrationsBand
+          own="siem"
+          siem={feed.data}
+          loading={feed.loading && !feed.data}
+          onUnauthenticated={onUnauthenticated}
+        />
       </div>
 
       {error ? (
@@ -302,6 +341,7 @@ export function Siem({
                   provider={p}
                   isAdmin={isAdmin}
                   onSetUp={() => {
+                    if (editing) cancelEdit();
                     setKind(p.kinds[p.kinds.length - 1] ?? p.kinds[0]);
                     goToForm();
                   }}
@@ -314,6 +354,7 @@ export function Siem({
                 isAdmin={isAdmin}
                 testing={testing === d.name}
                 onTest={() => test(d.name)}
+                onEdit={() => startEdit(d)}
                 onDelete={() => remove(d.name)}
               />
             ));
@@ -327,6 +368,7 @@ export function Siem({
                 isAdmin={isAdmin}
                 testing={testing === d.name}
                 onTest={() => test(d.name)}
+                onEdit={() => startEdit(d)}
                 onDelete={() => remove(d.name)}
               />
             ))}
@@ -334,17 +376,19 @@ export function Siem({
       )}
 
       <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-        <IntCard aria-label="Add a destination">
+        <IntCard aria-label={editing ? `Edit ${editing.name}` : "Add a destination"}>
           <CardHead
-            title="Add a destination"
+            title={editing ? `Edit ${editing.name}` : "Add a destination"}
             sub={
               isAdmin
-                ? "Saving under a destination's name changes that destination."
+                ? editing
+                  ? "Filled from the saved destination. The secret can't be read back: leave it blank to keep it."
+                  : "Saving under a destination's name changes that destination."
                 : undefined
             }
           />
           {isAdmin ? (
-            <form onSubmit={save} className="flex flex-col gap-4">
+            <form key={formKey} onSubmit={save} className="flex flex-col gap-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="siem-name">Name</Label>
@@ -353,7 +397,13 @@ export function Siem({
                     name="name"
                     placeholder="soc-primary"
                     pattern="[a-z0-9][a-z0-9_\-]{1,62}"
-                    title="Lowercase letters, digits, hyphen or underscore"
+                    title={
+                      editing
+                        ? "The name is the destination's key; to save under a new name, add a destination instead."
+                        : "Lowercase letters, digits, hyphen or underscore"
+                    }
+                    defaultValue={editing?.name}
+                    readOnly={!!editing}
                     required
                   />
                 </div>
@@ -388,6 +438,7 @@ export function Siem({
                             ? "https://dssone-dce.centralindia-1.ingest.monitor.azure.com"
                             : "collector.example.com:6514"
                     }
+                    defaultValue={editing?.url}
                     required
                   />
                 </div>
@@ -395,11 +446,11 @@ export function Siem({
 
               {kind === "sentinel" ? (
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <Field id="siem-tenant" name="tenant_id" label="Directory (tenant) ID" mono placeholder="00000000-…" required />
-                  <Field id="siem-client" name="client_id" label="Application (client) ID" mono placeholder="00000000-…" required />
-                  <Field id="siem-dcr" name="dcr_immutable_id" label="DCR immutable ID" mono placeholder="dcr-…" required />
-                  <Field id="siem-events-stream" name="events_stream" label="Events stream" mono placeholder="Custom-DSSOneEvents_CL" />
-                  <Field id="siem-incidents-stream" name="incidents_stream" label="Incidents stream" mono placeholder="Custom-DSSOneIncidents_CL" />
+                  <Field id="siem-tenant" name="tenant_id" defaultValue={editing?.config?.tenant_id} label="Directory (tenant) ID" mono placeholder="00000000-…" required />
+                  <Field id="siem-client" name="client_id" defaultValue={editing?.config?.client_id} label="Application (client) ID" mono placeholder="00000000-…" required />
+                  <Field id="siem-dcr" name="dcr_immutable_id" defaultValue={editing?.config?.dcr_immutable_id} label="DCR immutable ID" mono placeholder="dcr-…" required />
+                  <Field id="siem-events-stream" name="events_stream" defaultValue={editing?.config?.events_stream} label="Events stream" mono placeholder="Custom-DSSOneEvents_CL" />
+                  <Field id="siem-incidents-stream" name="incidents_stream" defaultValue={editing?.config?.incidents_stream} label="Incidents stream" mono placeholder="Custom-DSSOneIncidents_CL" />
                 </div>
               ) : null}
 
@@ -412,7 +463,7 @@ export function Siem({
                     type="number"
                     min={0}
                     max={100}
-                    defaultValue={40}
+                    defaultValue={editing?.min_risk ?? 40}
                     className="w-28"
                   />
                 </div>
@@ -428,9 +479,16 @@ export function Siem({
                     />
                   </div>
                 ) : null}
-                <Button type="submit" disabled={busy} className="ml-auto">
-                  {busy ? "Saving…" : "Save destination"}
-                </Button>
+                <span className="ml-auto flex items-center gap-2">
+                  {editing ? (
+                    <Button type="button" variant="outline" onClick={cancelEdit} disabled={busy}>
+                      Cancel
+                    </Button>
+                  ) : null}
+                  <Button type="submit" disabled={busy}>
+                    {busy ? "Saving…" : editing ? "Save changes" : "Save destination"}
+                  </Button>
+                </span>
               </div>
 
               <p className="text-[12.5px] text-muted-foreground">
@@ -544,13 +602,32 @@ function ProviderCard({
   );
 }
 
+/** The Azure mark (the mockup's Tabler brand-azure), drawn like a lucide
+ *  icon so the tile sizes it the same way. */
+function AzureMark() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6 7.5l-4 9.5h4l6 -15z" />
+      <path d="M22 20l-7 -15l-3 7l4 5l-8 3z" />
+    </svg>
+  );
+}
+
 /** The tone tile and icon for a destination kind. */
 function kindLook(kind: SIEMKind): { tone: IntegrationTone; icon: React.ReactNode } {
   switch (kind) {
     case "splunk_hec":
       return { tone: "primary", icon: <DatabaseZap /> };
     case "sentinel":
-      return { tone: "indigo", icon: <Cloud /> };
+      return { tone: "indigo", icon: <AzureMark /> };
     case "webhook":
       return { tone: "violet", icon: <Webhook /> };
     default:
@@ -564,12 +641,14 @@ function DestinationCard({
   isAdmin,
   testing,
   onTest,
+  onEdit,
   onDelete,
 }: {
   d: SIEMDestination;
   isAdmin: boolean;
   testing: boolean;
   onTest: () => void;
+  onEdit: () => void;
   onDelete: () => void;
 }) {
   const look = kindLook(d.kind);
@@ -625,6 +704,12 @@ function DestinationCard({
               <Send aria-hidden="true" />
               {testing ? "Sending…" : "Send test"}
             </Button>
+            <InfoTooltip text="Opens the form below filled with this destination's settings; nothing changes until you save.">
+              <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
+                <Pencil aria-hidden="true" />
+                Edit
+              </Button>
+            </InfoTooltip>
             <ConfirmButton label="Delete" danger onConfirm={onDelete} />
           </>
         ) : null}
@@ -643,6 +728,7 @@ function Field({
   placeholder,
   mono,
   required,
+  defaultValue,
 }: {
   id: string;
   name: string;
@@ -650,6 +736,7 @@ function Field({
   placeholder: string;
   mono?: boolean;
   required?: boolean;
+  defaultValue?: string;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -660,6 +747,7 @@ function Field({
         className={mono ? "font-mono text-[13px]" : undefined}
         placeholder={placeholder}
         required={required}
+        defaultValue={defaultValue}
       />
     </div>
   );

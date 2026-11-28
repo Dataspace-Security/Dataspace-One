@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Clock4, History, Plus, Search, TriangleAlert, Zap } from "lucide-react";
+import { Plus, Search, Zap } from "lucide-react";
 import { api, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import {
   STEP_LABELS,
   blankStep,
-  describeConditions,
+  describeConditionParts,
   describeStep,
   integrationsApi,
   stepProblem,
@@ -27,12 +27,12 @@ import { Button } from "@/components/ui/button";
 import { ConfirmButton, Notice } from "../components/ui";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { PageHeader } from "../components/PageHeader";
-import { StatBand } from "../components/StatBand";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { cn } from "@/lib/utils";
 import {
+  IntegrationsBand,
   CardHead,
   INTEGRATIONS_DESCRIPTION,
   INTEGRATIONS_TITLE,
@@ -188,45 +188,7 @@ export function Playbooks({
     ? list.filter((p) => p.name.toLowerCase().includes(filter.trim().toLowerCase()))
     : list;
   const history = runs.data ?? [];
-  const on = list.filter((p) => p.enabled).length;
 
-  const cells = [
-    {
-      key: "playbooks",
-      icon: <Zap aria-hidden="true" />,
-      tileTone: "orange" as const,
-      valueLabel: `${on} of ${list.length}`,
-      label: "playbooks on",
-      hint: "Playbooks that will run when an incident matches; the rest are off but kept.",
-      countUp: false,
-    },
-    {
-      key: "runs",
-      icon: <History aria-hidden="true" />,
-      tileTone: "indigo" as const,
-      value: history.length,
-      label: history.length >= 100 ? "recent runs (newest 100)" : "runs recorded",
-      hint: "Every run is recorded with each step's outcome; a playbook runs once per incident per trigger. This page reads the newest 100.",
-    },
-    {
-      key: "recent",
-      icon: <Clock4 aria-hidden="true" />,
-      tileTone: "sky" as const,
-      // The server lists runs newest first, so the first one is the last run.
-      valueLabel: history.length ? relativeTime(history[0]!.started_at) : "—",
-      label: "last run",
-      hint: "The newest recorded run across every playbook on this page.",
-      countUp: false,
-    },
-    {
-      key: "trouble",
-      icon: <TriangleAlert aria-hidden="true" />,
-      tileTone: "orange" as const,
-      value: history.filter((r) => r.status === "failed" || r.status === "partial").length,
-      label: "runs failed or partly",
-      hint: "Recorded runs where at least one step did not succeed; each step's outcome is under Recent runs.",
-    },
-  ];
 
   return (
     <>
@@ -236,7 +198,12 @@ export function Playbooks({
       />
 
       <div className="mt-4">
-        <StatBand cells={cells} loading={playbooks.loading && !playbooks.data} />
+        <IntegrationsBand
+          own="playbooks"
+          playbooks={playbooks.data}
+          loading={playbooks.loading && !playbooks.data}
+          onUnauthenticated={onUnauthenticated}
+        />
       </div>
 
       {/* The list's own toolbar, as the design draws it: a filter on the
@@ -548,7 +515,18 @@ function PlaybookRow({
             p.enabled ? "text-foreground" : "text-foreground-secondary",
           )}
         >
-          {describeConditions(p)}
+          {describeConditionParts(p).map((part, i) =>
+            part.key ? (
+              <span
+                key={i}
+                className="rounded-[5px] bg-muted px-1.5 py-px font-semibold whitespace-nowrap text-foreground"
+              >
+                {part.text}
+              </span>
+            ) : (
+              <span key={i}>{part.text}</span>
+            ),
+          )}
           <span aria-hidden="true" className="mx-1.5 font-normal text-muted-foreground">
             →
           </span>

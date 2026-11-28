@@ -15,6 +15,7 @@ import {
 import { motion } from "motion/react";
 import { api, type WorkspaceRow } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
+import { REGIONS } from "../lib/signup";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -168,7 +169,7 @@ export function Workspaces({
           actions={
             // The filter is a product feature the mockup lacks; it sits at
             // the start of the actions, before the mockup's one button.
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-start gap-2 md:justify-end">
               {tabs}
               <InfoTooltip text="Opens sign-up for a new workspace; nothing is created until you confirm there.">
                 <Link className={buttonVariants({ variant: "default", className: "px-3.5" })} to="/signup">
@@ -384,7 +385,9 @@ function WorkspaceCard({
       </div>
       <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 text-[13.5px]">
         <dt className="text-muted-foreground">Region</dt>
-        <dd className="m-0 truncate text-right text-foreground">{w.region}</dd>
+        <dd className="m-0 truncate text-right text-foreground" title={w.region}>
+          {workspaceRegion(w.region)}
+        </dd>
         <dt className="text-muted-foreground">Plan</dt>
         <dd className="m-0 truncate text-right text-foreground">{plan}</dd>
         <dt className="text-muted-foreground">Devices</dt>
@@ -475,4 +478,12 @@ export function WorkspaceMark({
       {initials(name)}
     </span>
   );
+}
+
+/** "India · Mumbai" for a region sign-up offers (the mockup's form), the
+ *  code itself for any other; the code stays in the tooltip. */
+export function workspaceRegion(code: string): string {
+  const r = REGIONS.find((x) => x.code === code);
+  if (!r) return code;
+  return `${r.name} · ${r.note.split(" · ")[0]}`;
 }
