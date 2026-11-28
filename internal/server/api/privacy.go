@@ -193,6 +193,7 @@ func (s *Server) approvalRows(r *http.Request, approvals []store.ApprovalRequest
 	for i, a := range approvals {
 		row := approvalRow{ApprovalRequest: a}
 		row.ActorUser, row.UserPseudonymous = view.User(a.ActorUser, false)
+		row.ObjectPath = view.Path(a.ObjectPath, false)
 		out[i] = row
 	}
 	return out

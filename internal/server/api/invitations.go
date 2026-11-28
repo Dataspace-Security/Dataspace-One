@@ -342,5 +342,6 @@ func (s *Server) acceptInvitation(r *http.Request, inv store.Invitation, now tim
 	}, "invitation.accept", "invitation", inv.ID.String(), map[string]any{
 		"email": user.Email, "role": user.Role, "invited_by": inv.InvitedBy.String(),
 	})
+	s.notifyMemberJoined(r.Context(), user)
 	return user, nil
 }

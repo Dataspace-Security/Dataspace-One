@@ -23,6 +23,8 @@ export interface AccountSettings {
 
 /** One approved exception (GET /api/v1/exceptions). */
 export interface ExceptionGrant {
+  /** A single-use grant ("Approve once", gaps-p3): one matching action. */
+  once?: boolean;
   id: string;
   device_id: string;
   hostname?: string;

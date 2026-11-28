@@ -125,6 +125,12 @@ func exceptionRequestOf(req protocol.ApprovalRequest) (store.ExceptionRequest, s
 		Message: req.Message, Reason: reason, Duration: req.Duration,
 		Destination: destination,
 	}
+	// The event id is the agent's own UUID for the event it recorded; the
+	// console reads that event's context on the same device only, so an odd
+	// value costs nothing but the context.
+	if id := strings.TrimSpace(req.EventID); len(id) <= 64 && !strings.ContainsAny(id, " \t\r\n") {
+		in.EventID = id
+	}
 	if req.PolicyID != "" {
 		id, err := uuid.Parse(req.PolicyID)
 		if err != nil {

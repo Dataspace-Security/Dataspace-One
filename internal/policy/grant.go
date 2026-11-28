@@ -37,6 +37,10 @@ type Grant struct {
 	// allowed). Empty means any destination.
 	Domains []string  `json:"domains,omitempty"`
 	Expires time.Time `json:"expires"`
+	// Once marks a single-use grant. The evaluator treats it like any other;
+	// the agent stops offering it after the first decision it waived
+	// (internal/agent/exceptions Store.ConsumeOnce).
+	Once bool `json:"once,omitempty"`
 }
 
 // ActiveAt reports whether the grant is still in force at t. A zero Expires
