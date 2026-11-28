@@ -445,3 +445,36 @@ describe("Scripts as scripts.html draws it", () => {
     expect(screen.getByText("run Install agent v1 on 2 devices")).toBeTruthy();
   });
 });
+
+describe("Scripts: gaps-p7", () => {
+  it("runs on a ring (GB6), sending the ring for the server to resolve", async () => {
+    vi.mocked(api.devices).mockResolvedValue([
+      { ID: "d1", Hostname: "laptop-one", OS: "linux", RolloutRing: 3 } as never,
+      { ID: "d2", Hostname: "laptop-two", OS: "linux", RolloutRing: 3 } as never,
+    ]);
+    vi.mocked(scriptsApi.run).mockResolvedValue({
+      run: { ...run.run, target_device_ids: [], target_rings: [3] },
+      summary: { ...run, pending: 2, succeeded: 0 },
+    });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: /Run script/ }));
+    const form = await screen.findByRole("form", { name: "Run Restart spooler" });
+    fireEvent.click(within(form).getByRole("radio", { name: /Ring/ }));
+    fireEvent.click(await within(form).findByLabelText(/Broad ring/));
+    const reason = within(form).getByLabelText(/Reason/);
+    fireEvent.change(reason, { target: { value: "Printers stuck on the broad ring" } });
+    fireEvent.submit(reason.closest("form")!);
+    await waitFor(() => expect(scriptsApi.run).toHaveBeenCalled());
+    expect(vi.mocked(scriptsApi.run).mock.calls[0]![1]).toMatchObject({
+      device_ids: [],
+      group_ids: [],
+      rings: [3],
+    });
+  });
+
+  it("says so when ?run= names a script that is not in the library (NEW-7)", async () => {
+    page("/scripts?run=nope");
+    expect(await screen.findByText(/That script is not in the library/)).toBeTruthy();
+    expect(screen.queryByRole("form", { name: /Run / })).toBeNull();
+  });
+});
