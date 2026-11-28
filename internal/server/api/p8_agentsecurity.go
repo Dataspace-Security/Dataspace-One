@@ -195,8 +195,24 @@ func (s *Server) handlePutAgentSecurityPolicy(w http.ResponseWriter, r *http.Req
 				every = *req.RotateEveryDays
 			}
 			// Turning the schedule on is a standing rotation: when the
-			// workspace puts rotation behind a second person, so is this.
-			if req.UpdateMode == nil && s.gateChange(w, r, p, store.ChangeActionAgentSecretsRotate,
+			// workspace puts rotation behind a second person, so is this --
+			// whatever else the request carries. An approval replays only
+			// the schedule, so a request that also changes the update mode
+			// is refused rather than half-applied (gaps security H1).
+			if req.UpdateMode != nil {
+				mode, err := s.changes.Mode(r.Context(), p.TenantID, store.ChangeActionAgentSecretsRotate)
+				if err != nil {
+					s.fail(w, r, err)
+					return
+				}
+				if mode == store.ChangeModeTwoPerson {
+					writeError(w, r, http.StatusBadRequest,
+						"Turning on automatic rotation needs a second person in this workspace. "+
+							"Change the update mode in its own request.")
+					return
+				}
+			}
+			if s.gateChange(w, r, p, store.ChangeActionAgentSecretsRotate,
 				rotateParams{Scope: rotateScopeSchedule, EveryDays: every}, strings.TrimSpace(req.Reason)) {
 				return
 			}
