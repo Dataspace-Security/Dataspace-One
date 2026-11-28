@@ -83,6 +83,9 @@ func (a *Agent) newOps(exe string) {
 		Post: func(ctx context.Context, r protocol.FIMReport) error {
 			return a.api().PostFIM(ctx, r)
 		},
+		// A server older than the permissions kind refuses a report with
+		// one in it; the monitor then sends it without them.
+		Refused: client.IsBadRequest,
 		// The administrator's options per path; only in force while FIM is.
 		Watches: func() []protocol.FIMWatch {
 			return a.ops.Settings().FIM.Watches
