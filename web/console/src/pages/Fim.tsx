@@ -342,14 +342,25 @@ export function Fim({
       <div className="flex flex-col gap-5">
         {header}
         {noteLine}
-        {/* The band keeps its place with dashes: nothing is watched. */}
+        {/* The band keeps its place with dashes: nothing is watched. The
+            paths tile still counts the paths that are set, saying they
+            wait (Protect live test N2). */}
         <StatBand
-          cells={cells.map((c) => ({
-            ...c,
-            value: undefined,
-            valueLabel: "—",
-            hint: "File integrity is off, so nothing is being watched.",
-          }))}
+          cells={cells.map((c) =>
+            c.key === "watched"
+              ? {
+                  ...c,
+                  label: `path${watchCount === 1 ? "" : "s"} set · ${groupCount} group${groupCount === 1 ? "" : "s"}`,
+                  note: "not watched while off",
+                  hint: "Paths set for when file integrity is on; devices watch nothing while it is off.",
+                }
+              : {
+                  ...c,
+                  value: undefined,
+                  valueLabel: "—",
+                  hint: "File integrity is off, so nothing is being watched.",
+                },
+          )}
         />
         <div className="rounded-xl border border-border bg-card shadow-sm">
           <EmptyState
@@ -367,6 +378,23 @@ export function Fim({
             }
           />
         </div>
+        {/* Paths set while it is off stay visible and removable: they are
+            what the devices watch once it is switched on. */}
+        {watchCount > 0 ? (
+          <div className="min-w-0">
+            <WatchedPathsCard
+              data={watchData}
+              error={watches.error ?? caps.error}
+              devices={fleet.data ?? []}
+              groups={groups.data ?? []}
+              onChanged={() => {
+                watches.reload();
+                caps.reload();
+              }}
+              onNote={(text, ok) => setNote({ text, ok })}
+            />
+          </div>
+        ) : null}
         {addDialog}
       </div>
     );
