@@ -138,7 +138,7 @@ export function WatchedPathsCard({
   const row = (w: FimWatch) => (
     <li
       key={w.id}
-      className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3.5 border-t border-border px-5 py-[11px] md:grid-cols-[minmax(0,1fr)_290px_80px_48px_36px] min-[1440px]:grid-cols-[minmax(0,1fr)_290px_160px_80px_48px_36px]"
+      className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3.5 border-t border-border px-5 py-[11px] min-[768px]:grid-cols-[minmax(0,1fr)_290px_80px_48px_36px] min-[1440px]:grid-cols-[minmax(0,1fr)_290px_160px_80px_48px_36px]"
     >
       <span className="flex min-w-0 items-center gap-2">
         <Folder aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
