@@ -77,6 +77,16 @@ func (s *Service) WithContent(token string) *Service {
 	return s
 }
 
+// ContentToken is the signed content pack this service puts in every
+// bundle, "" for the built-in detector set, for the server-side sample
+// tester to build the detector set the endpoints build from it.
+func (s *Service) ContentToken() string {
+	if s == nil {
+		return ""
+	}
+	return s.content
+}
+
 // WithDatasets attaches the exact-match index source.
 func (s *Service) WithDatasets(d DatasetSource) *Service {
 	s.datasets = d
@@ -277,6 +287,12 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 	for _, c := range customs {
 		specs = append(specs, c.Spec())
 	}
+	// The built-ins the tenant switched off travel the same way, and each is
+	// a manifest entry, so the publish names it (manifest.go).
+	off, err := s.db.DisabledDetectorIDs(ctx, tenantID)
+	if err != nil {
+		return store.Bundle{}, fmt.Errorf("bundle: disabled detectors: %w", err)
+	}
 
 	return s.signAndRoll(ctx, tenantID, groupID, author, policy.Bundle{
 		Policies:       compiled,
@@ -289,6 +305,7 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 		Labels:            labels,
 		CustomDetectors:   specs,
 		DestinationGroups: groups,
+		DisabledDetectors: off,
 	}, store.BundleMeta{Note: note, HonoursCreateIncident: true}, roll)
 }
 
@@ -300,7 +317,8 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 // newer than the one it holds -- the anti-rollback check that stops a stale
 // bundle being replayed at a fleet -- so going back means going forward with
 // old content. The policies, their rules and versions, the custom detectors,
-// fingerprints, datasets and labels are exactly the old bundle's. Two things
+// fingerprints, datasets, labels and switched-off built-in detectors are
+// exactly the old bundle's. Two things
 // are not, on purpose: the vendor's detector content pack and the group's
 // feature entitlements are today's, because neither is something the tenant
 // authored or something a restore should be able to wind back.
@@ -332,6 +350,7 @@ func (s *Service) Restore(ctx context.Context, tenantID uuid.UUID, version int64
 		Labels:            old.Labels,
 		CustomDetectors:   old.CustomDetectors,
 		DestinationGroups: old.DestinationGroups,
+		DisabledDetectors: old.DisabledDetectors,
 	}, store.BundleMeta{Note: note, RestoredFrom: &from,
 		// The policies are the source's, compiled from whatever their
 		// create_incident said then; restoring a bundle published before

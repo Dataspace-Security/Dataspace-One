@@ -433,3 +433,25 @@ func TestADuplicateCustomIDDoesNotDropTheSet(t *testing.T) {
 		t.Errorf("matches %v, want both custom_falcon and custom_heron running", seen)
 	}
 }
+
+// A built-in detector the tenant switched off reaches the endpoint in the
+// bundle and stops matching there; the others keep running, and a custom
+// detector's id in the list changes nothing.
+func TestASwitchedOffBuiltInStopsMatchingOnTheEndpoint(t *testing.T) {
+	on := newLoop(blockRestrictedToUSB())
+	if got := upiHits(t, on, "ramesh@okhdfcbank"); got != 1 {
+		t.Fatalf("precondition: UPI matches %d, want 1", got)
+	}
+	b := blockRestrictedToUSB()
+	b.DisabledDetectors = []string{"upi_vpa", "custom_ignored"}
+	off := newLoop(b)
+	if got := upiHits(t, off, "ramesh@okhdfcbank"); got != 0 {
+		t.Fatalf("a switched-off detector still matched (%d)", got)
+	}
+	if _, ok := off.Detectors().Get("upi_vpa"); ok {
+		t.Fatal("the switched-off detector is still in the set other scanners use")
+	}
+	if _, ok := off.Detectors().Get("aadhaar"); !ok {
+		t.Fatal("switching one detector off removed another")
+	}
+}
