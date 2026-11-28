@@ -62,11 +62,14 @@ type EventGroup struct {
 // for a reason (warn, justify), how many carry a reason the person gave, and
 // the split by channel.
 type EventCounts struct {
-	Events    int            `json:"events"`
-	Blocked   int            `json:"blocked"`
-	Warned    int            `json:"warned"`
-	Justified int            `json:"justified"`
-	ByChannel map[string]int `json:"by_channel"`
+	Events  int `json:"events"`
+	Blocked int `json:"blocked"`
+	// BlockedEnforced is how many of Blocked a device actually stopped; the
+	// rest were recorded by a device that only monitors ("would have been").
+	BlockedEnforced int            `json:"blocked_enforced"`
+	Warned          int            `json:"warned"`
+	Justified       int            `json:"justified"`
+	ByChannel       map[string]int `json:"by_channel"`
 }
 
 // EventGroupPage is one page of folded groups with the totals behind it.
@@ -204,6 +207,7 @@ func eventCountsTx(ctx context.Context, tx pgx.Tx, f EventFilter) (EventCounts, 
 	rows, err := tx.Query(ctx, `
 		select channel, count(*),
 		       count(*) filter (where verdict in ('block', 'quarantine')),
+		       count(*) filter (where verdict in ('block', 'quarantine') and enforced),
 		       count(*) filter (where verdict in ('warn', 'justify')),
 		       count(*) filter (where coalesce(justification, '') <> '')
 		from events
@@ -216,13 +220,14 @@ func eventCountsTx(ctx context.Context, tx pgx.Tx, f EventFilter) (EventCounts, 
 	defer rows.Close()
 	for rows.Next() {
 		var ch string
-		var n, blocked, warned, justified int
-		if err := rows.Scan(&ch, &n, &blocked, &warned, &justified); err != nil {
+		var n, blocked, enforced, warned, justified int
+		if err := rows.Scan(&ch, &n, &blocked, &enforced, &warned, &justified); err != nil {
 			return out, err
 		}
 		out.ByChannel[ch] = n
 		out.Events += n
 		out.Blocked += blocked
+		out.BlockedEnforced += enforced
 		out.Warned += warned
 		out.Justified += justified
 	}

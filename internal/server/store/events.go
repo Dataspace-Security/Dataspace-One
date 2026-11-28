@@ -423,6 +423,9 @@ type Event struct {
 	// deciding rule's stage and scoped to the device's group.
 	PolicyID      *uuid.UUID `json:"policy_id,omitempty"`
 	DeviceGroupID *uuid.UUID `json:"device_group_id,omitempty"`
+	// PolicyVersion is the version of PolicyID that decided the event, as
+	// the endpoint reported it; nil when none matched or it was not said.
+	PolicyVersion *int `json:"policy_version,omitempty"`
 }
 
 // EventFilter narrows the event list.
@@ -524,7 +527,7 @@ const eventColumns = `id, event_id, device_id, incident_id, occurred_at, receive
 	       user_applied, fingerprints, redacted, sanitized, policy_id,
 	       (select d.device_group_id from devices d where d.id = events.device_id),
 	       coalesce(unverified_mailbox, ''), coalesce(destination_account, ''),
-	       coalesce(object_size, 0)`
+	       coalesce(object_size, 0), policy_version`
 
 func scanEvent(rows pgx.Row) (Event, error) {
 	var e Event
@@ -535,7 +538,7 @@ func scanEvent(rows pgx.Row) (Event, error) {
 		&e.DestinationKind, &e.DestinationDetail,
 		&e.DestinationVID, &e.DestinationPID, &e.Approved, &e.UserApplied,
 		&e.Fingerprints, &e.Redacted, &e.Sanitized, &e.PolicyID,
-		&e.DeviceGroupID, &e.UnverifiedMailbox, &e.DestinationAccount, &e.ObjectSize)
+		&e.DeviceGroupID, &e.UnverifiedMailbox, &e.DestinationAccount, &e.ObjectSize, &e.PolicyVersion)
 	return e, err
 }
 
