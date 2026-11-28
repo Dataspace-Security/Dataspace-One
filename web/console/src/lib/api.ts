@@ -505,6 +505,8 @@ export interface EventRow {
   /** "personal" or "corporate": the kind of account the destination was
    *  signed in with, when the endpoint could tell. */
   destination_account?: string;
+  /** The version of policy_id that decided the event, when reported. */
+  policy_version?: number;
 }
 
 /** An offline exception code just issued (POST /devices/{id}/exception-code). */

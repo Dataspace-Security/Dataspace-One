@@ -5,7 +5,10 @@ import {
   Ban,
   Calendar,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   CirclePlus,
   Download,
   Eye,
@@ -22,12 +25,17 @@ import {
   EVENT_CHANNELS,
   EVENT_VERDICTS,
   api,
-  type EventQuery,
   type EventRow,
   type Policy,
   type RiskFactor,
   type SessionInfo,
 } from "../lib/api";
+import {
+  p2Api,
+  type EventCounts,
+  type EventGroup,
+  type EventGroupQuery,
+} from "../lib/api-p2";
 import { AllowDeviceLink } from "../components/AllowDevice";
 import {
   absoluteTime,
@@ -37,6 +45,8 @@ import {
   describeMatches,
   estateSummary,
   deviceFilterLabel,
+  detectorShort,
+  formatBytes,
   relativeTime,
   shortPath,
 } from "../lib/format";
@@ -47,12 +57,7 @@ import { EmployeeReportNote } from "../components/EmployeeReport";
 import { useLayout } from "../lib/useMediaQuery";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
-import {
-  Chip,
-  LoadError,
-  Notice,
-  RiskBadge,
-} from "../components/ui";
+import { Chip, LoadError, Notice, RiskBadge } from "../components/ui";
 import { UnverifiedMailbox } from "../components/UnverifiedMailbox";
 import { PageHeader } from "../components/PageHeader";
 import { EmptyState } from "../components/EmptyState";
@@ -64,9 +69,8 @@ import { CHIP_TINT, STATUS_TONE_CLASS, type StatusTone } from "@/components/ui/s
 import { cn } from "@/lib/utils";
 import { StatBand } from "../components/StatBand";
 import { Facet } from "../components/Facet";
+import { MultiFacet } from "../components/MultiFacet";
 import { EvidencePanel } from "../components/triage";
-import { toCsv } from "../lib/csv";
-import { groupRepeats, groupSpan, type RepeatGroup } from "../lib/eventGroups";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -75,22 +79,23 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-const PAGE = 100;
+/** The rows-per-page choices; the mockup's default is 25. */
+const PAGE_SIZES = [10, 25, 50, 100] as const;
+const DEFAULT_PAGE_SIZE = 25;
+/** A phone pages in fives: a screen holds about that many cards. */
+const PHONE_PAGE = 5;
 /** The window the page opens on. It is not a filter somebody applied, so it
  *  is not counted as one: "1 filter active" on a fresh load read as though
  *  something were hiding events. */
 const DEFAULT_WINDOW_HOURS = 24 * 7;
-/** A phone pages in fives, as the board does: a screen holds about that
- *  many cards, and "Load 5 more" is a thumb's worth of reading at a time. */
-const PHONE_PAGE = 5;
 
 /** The windows an analyst actually asks for, rather than a date picker. */
-const WINDOWS: { label: string; short: string; hours: number }[] = [
-  { label: "Last hour", short: "1 h", hours: 1 },
-  { label: "Last 24 hours", short: "24 h", hours: 24 },
-  { label: "Last 7 days", short: "7 d", hours: 24 * 7 },
-  { label: "Last 30 days", short: "30 d", hours: 24 * 30 },
-  { label: "All time", short: "All time", hours: 0 },
+const WINDOWS: { label: string; short: string; hours: number; band: string }[] = [
+  { label: "Last hour", short: "1 h", hours: 1, band: "last hour" },
+  { label: "Last 24 hours", short: "24 h", hours: 24, band: "24 hours" },
+  { label: "Last 7 days", short: "7 d", hours: 24 * 7, band: "7 days" },
+  { label: "Last 30 days", short: "30 d", hours: 24 * 30, band: "30 days" },
+  { label: "All time", short: "All time", hours: 0, band: "all time" },
 ];
 
 const CARD = "rounded-lg border border-border bg-card shadow-sm";
@@ -111,13 +116,24 @@ function windowFromRange(range: string | null): number | undefined {
 
 /** The window as the ?range= value a link carries. */
 function rangeOf(hours: number): string {
-  return (
-    Object.entries(RANGE_HOURS).find(([, h]) => h === hours)?.[0] ?? "7d"
-  );
+  return Object.entries(RANGE_HOURS).find(([, h]) => h === hours)?.[0] ?? "7d";
+}
+
+/** The page's filters. Channel and outcome take several values (GA12). */
+export interface EventFilters {
+  channel?: string[];
+  verdict?: string[];
+  destination_kind?: string;
+  min_risk?: number;
+  actor?: string;
+  path?: string;
+  destination_vid?: string;
+  destination_detail?: string;
+  device_id?: string;
 }
 
 /** The filters the address carries, by the query parameter's name. */
-const URL_FILTERS: readonly [string, keyof EventQuery][] = [
+const URL_FILTERS: readonly [string, keyof EventFilters][] = [
   ["channel", "channel"],
   ["destination", "destination_kind"],
   ["outcome", "verdict"],
@@ -128,44 +144,56 @@ const URL_FILTERS: readonly [string, keyof EventQuery][] = [
   ["to", "destination_detail"],
   ["device", "device_id"],
 ];
+const LIST_FILTERS = new Set<keyof EventFilters>(["channel", "verdict"]);
 
-/** The page's filters from the address (E6): a link or a reload opens the
- *  same view. */
-export function filtersFromUrl(params: URLSearchParams): EventQuery {
-  const f: EventQuery = {};
+/** The page's filters from the address: a link or a reload opens the same
+ *  view. Channel and outcome are comma-separated lists. */
+export function filtersFromUrl(params: URLSearchParams): EventFilters {
+  const f: EventFilters = {};
   for (const [key, field] of URL_FILTERS) {
     const v = params.get(key);
     if (!v) continue;
     if (field === "min_risk") {
       const n = Number(v);
       if (Number.isFinite(n) && n > 0) f.min_risk = n;
+    } else if (LIST_FILTERS.has(field)) {
+      const list = v.split(",").map((x) => x.trim()).filter(Boolean);
+      if (list.length) (f as Record<string, string[]>)[field] = list;
     } else (f as Record<string, string>)[field] = v;
   }
   return f;
 }
 
-/** The address for the page's filters, window and grouping, keeping any
- *  other parameter. Defaults are left out, so a fresh page is /events. */
+/** The address for the page's filters, window, grouping, page and page
+ *  size, keeping any other parameter. Defaults are left out, so a fresh page
+ *  is /events. */
 export function eventsUrl(
   params: URLSearchParams,
-  filters: EventQuery,
+  filters: EventFilters,
   windowHours: number,
   grouped: boolean,
+  page = 0,
+  rows = DEFAULT_PAGE_SIZE,
 ): URLSearchParams {
   const next = new URLSearchParams(params);
   for (const [key, field] of URL_FILTERS) {
     const v = filters[field];
-    if (v === undefined || v === "") next.delete(key);
-    else next.set(key, String(v));
+    if (v === undefined || v === "" || (Array.isArray(v) && v.length === 0)) next.delete(key);
+    else next.set(key, Array.isArray(v) ? v.join(",") : String(v));
   }
   if (windowHours === DEFAULT_WINDOW_HOURS) next.delete("range");
   else next.set("range", rangeOf(windowHours));
   if (grouped) next.delete("repeats");
   else next.set("repeats", "each");
+  if (page > 0) next.set("page", String(page + 1));
+  else next.delete("page");
+  if (rows === DEFAULT_PAGE_SIZE) next.delete("rows");
+  else next.set("rows", String(rows));
   return next;
 }
 
-/** The table's columns, for the View menu (E3). */
+/** The table's columns, for the View menu. Label is not one of the mockup's
+ *  eight, so it starts hidden (the label still shows in an opened row). */
 const COLUMNS = [
   { id: "when", label: "When" },
   { id: "channel", label: "Channel" },
@@ -178,82 +206,59 @@ const COLUMNS = [
   { id: "label", label: "Label" },
 ] as const;
 type ColumnId = (typeof COLUMNS)[number]["id"];
-const HIDDEN_KEY = "dlp-events-hidden-columns";
+const HIDDEN_KEY = "dlp-events-hidden-columns-v2";
+const DEFAULT_HIDDEN: ColumnId[] = ["label"];
 
 function readHidden(): Set<ColumnId> {
   try {
     const raw = localStorage.getItem(HIDDEN_KEY);
-    const ids = raw ? (JSON.parse(raw) as unknown) : [];
+    if (raw === null) return new Set(DEFAULT_HIDDEN);
+    const ids = JSON.parse(raw) as unknown;
     return new Set(
       Array.isArray(ids)
         ? (ids.filter((i) => COLUMNS.some((c) => c.id === i)) as ColumnId[])
-        : [],
+        : DEFAULT_HIDDEN,
     );
   } catch {
-    return new Set();
+    return new Set(DEFAULT_HIDDEN);
   }
-}
-
-/**
- * The loaded events as CSV (E2): every row on screen, never more -- the
- * server has no export, so older events need Load more first. Every cell
- * goes through lib/csv's spreadsheet-formula guard (paths, people, reasons
- * and hostnames are typed by someone else).
- */
-export function eventsCsv(
-  rows: readonly EventRow[],
-  hostOf: (id: string) => string | undefined,
-  policyOf: (id: string) => string | undefined,
-): string {
-  const head = [
-    "Occurred at",
-    "Channel",
-    "Operation",
-    "File",
-    "Destination",
-    "Destination detail",
-    "Found",
-    "Outcome",
-    "Verdict",
-    "Enforced",
-    "Risk",
-    "Device",
-    "Device ID",
-    "Person",
-    "Label",
-    "Policy",
-    "Incident",
-    "Reason given",
-  ];
-  return toCsv(
-    head,
-    rows.map((e) => [
-      e.occurred_at,
-      channelLabel(e.channel),
-      e.operation,
-      e.object_path ?? "",
-      e.destination_kind ?? "",
-      e.destination_detail ?? "",
-      describeMatches(e.matches).replace(/, /g, " · "),
-      outcome(e).label,
-      e.verdict,
-      e.enforced ? "yes" : "no",
-      e.risk_score,
-      hostOf(e.device_id) ?? "",
-      e.device_id,
-      e.actor_user ?? "",
-      e.label ?? "",
-      e.policy_id ? (policyOf(e.policy_id) ?? e.policy_id) : "",
-      e.incident_id ?? "",
-      e.justification ?? "",
-    ]),
-  );
 }
 
 /** Now, to the minute: the window's anchor (see Events). */
 function minuteNow(): number {
   return Math.floor(Date.now() / 60_000) * 60_000;
 }
+
+/** A destination kind as the facet says it ("Removable"). */
+function destinationWord(kind: string): string {
+  const words: Record<string, string> = {
+    removable: "Removable",
+    personal: "Personal cloud",
+    external: "External",
+    internal: "Internal",
+    printer: "Printer",
+    share: "Network share",
+    ai: "AI assistant",
+  };
+  return words[kind] ?? kind.charAt(0).toUpperCase() + kind.slice(1);
+}
+
+/** The words for a verdict in the Outcome facet. */
+const VERDICT_WORDS: Record<string, string> = {
+  block: "Block / would block",
+  quarantine: "Quarantine",
+  warn: "Warned",
+  justify: "Asked a reason",
+  approve: "Asked for approval",
+  encrypt: "Encrypted",
+  allow: "Allowed",
+  log: "Logged",
+};
+const VERDICT_SHORT: Record<string, string> = {
+  block: "Block",
+  justify: "Reason",
+  approve: "Approval",
+};
 
 export function Events({
   session,
@@ -263,30 +268,44 @@ export function Events({
   session?: SessionInfo;
   onUnauthenticated: () => void;
 }) {
-  // Every filter, the window and the grouping are in the address (E6):
+  // Every filter, the window, the grouping and the page are in the address:
   // read once on arrival, written back on every change.
   const [params, setParams] = useSearchParams();
-  const [filters, setFilters] = useState<EventQuery>(() =>
-    filtersFromUrl(params),
-  );
+  const [filters, setFiltersState] = useState<EventFilters>(() => filtersFromUrl(params));
   // Separate from `filters` so that typing does not fire a request per
   // keystroke against a table that may hold a year of a bank's activity.
   const [pathDraft, setPathDraft] = useState(() => params.get("q") ?? "");
-  // A link that names a window (?range=24h|7d|30d) opens on it; without
-  // one, or with a value it does not know, the page keeps its default.
-  const [windowHours, setWindowHours] = useState(
+  const [windowHours, setWindowHoursState] = useState(
     () => windowFromRange(params.get("range")) ?? DEFAULT_WINDOW_HOURS,
   );
-  // Group repeats (E1): on, as the mockup opens; ?repeats=each lists every
-  // event.
-  const [grouped, setGrouped] = useState(() => params.get("repeats") !== "each");
+  // Group repeats: on, as the mockup opens; ?repeats=each lists every event.
+  const [grouped, setGroupedState] = useState(() => params.get("repeats") !== "each");
+  const phone = useLayout() === "phone";
+  const [rowsPerPage, setRowsPerPage] = useState(() => {
+    const n = Number(params.get("rows"));
+    return (PAGE_SIZES as readonly number[]).includes(n) ? n : DEFAULT_PAGE_SIZE;
+  });
+  const pageSize = phone ? PHONE_PAGE : rowsPerPage;
+  const [page, setPage] = useState(() => Math.max(0, Number(params.get("page") ?? 1) - 1 || 0));
+  // Any change of what is asked for goes back to the first page.
+  const setFilters = (next: EventFilters | ((f: EventFilters) => EventFilters)) => {
+    setFiltersState(next);
+    setPage(0);
+  };
+  const setWindowHours = (h: number) => {
+    setWindowHoursState(h);
+    setPage(0);
+  };
+  const setGrouped = (g: boolean) => {
+    setGroupedState(g);
+    setPage(0);
+  };
   useEffect(() => {
-    const next = eventsUrl(params, filters, windowHours, grouped);
-    if (next.toString() !== params.toString())
-      setParams(next, { replace: true });
+    const next = eventsUrl(params, filters, windowHours, grouped, page, rowsPerPage);
+    if (next.toString() !== params.toString()) setParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters, windowHours, grouped]);
-  // The View menu's hidden columns, kept in this browser (E3).
+  }, [filters, windowHours, grouped, page, rowsPerPage]);
+  // The View menu's hidden columns, kept in this browser.
   const [hidden, setHidden] = useState<Set<ColumnId>>(readHidden);
   const toggleColumn = (id: ColumnId) =>
     setHidden((was) => {
@@ -300,13 +319,10 @@ export function Events({
       }
       return next;
     });
-  // Device names for the Device column and the search (E5), and policy
-  // names for the open row (EV3): two lists the page already may read.
+  // Device names for the Device column and the search, and policy names for
+  // the open row: two lists the page already may read.
   const devices = useAsync(() => api.devices().catch(() => []), []);
-  const policies = useAsync(
-    () => api.policies().catch(() => [] as Policy[]),
-    [],
-  );
+  const policies = useAsync(() => api.policies().catch(() => [] as Policy[]), []);
   const hostById = useMemo(
     () => new Map((devices.data ?? []).map((d) => [d.ID, d.Hostname])),
     [devices.data],
@@ -315,89 +331,51 @@ export function Events({
     () => new Map((policies.data ?? []).map((p) => [p.ID, p])),
     [policies.data],
   );
-  const [extraPages, setExtraPages] = useState<EventRow[]>([]);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState<string | undefined>();
-  // On a phone the filter bar becomes two rows of chips and the risk
-  // derivation folds behind a "Why" disclosure (see PhoneFilters below and
-  // the Risk cell). Both are DOM differences, so they come from the viewport
-  // rather than from CSS hiding one of two copies.
-  const phone = useLayout() === "phone";
-  const pageSize = phone ? PHONE_PAGE : PAGE;
 
   useEffect(() => {
-    const t = setTimeout(
-      () => setFilters((f) => ({ ...f, path: pathDraft || undefined })),
-      300,
-    );
+    const t = setTimeout(() => {
+      setFiltersState((f) => {
+        const path = pathDraft || undefined;
+        if (f.path === path) return f;
+        setPage(0);
+        return { ...f, path };
+      });
+    }, 300);
     return () => clearTimeout(t);
   }, [pathDraft]);
 
   // The window's lower bound is anchored once -- to the minute the page
   // opened, or the user last changed the window or a filter or pressed
-  // Refresh -- and then held. Computed from a raw Date.now() it changed on
-  // every render (a request loop); recomputed per minute it still changed
-  // the query key whenever the clock rolled over, and a key change discards
-  // the pages the analyst had loaded (35 rows dropped back to 10 and Load
-  // more vanished). The 20-second poll keeps the newest rows fresh anyway:
+  // Refresh -- and then held, so the query key does not change every render
+  // or every minute. The 20-second poll keeps the newest rows fresh anyway:
   // the window has no upper bound.
-  const scopeKey = JSON.stringify({ filters, windowHours, pageSize });
-  const [anchor, setAnchor] = useState(() => ({
-    scope: scopeKey,
-    at: minuteNow(),
-    rev: 0,
-  }));
+  const scopeKey = JSON.stringify({ filters, windowHours, grouped });
+  const [anchor, setAnchor] = useState(() => ({ scope: scopeKey, at: minuteNow(), rev: 0 }));
   if (anchor.scope !== scopeKey) {
-    // Adjusting state while rendering: React re-renders at once with the new
-    // anchor, so the changed scope fetches once, not twice.
     setAnchor((a) => ({ scope: scopeKey, at: minuteNow(), rev: a.rev }));
   }
   const since =
-    windowHours > 0
-      ? new Date(anchor.at - windowHours * 3600_000).toISOString()
-      : undefined;
+    windowHours > 0 ? new Date(anchor.at - windowHours * 3600_000).toISOString() : undefined;
 
-  const query: EventQuery = { ...filters, since, limit: pageSize };
-  // `rev` makes Refresh a new query even within the same minute.
+  const query: EventGroupQuery = {
+    ...filters,
+    since,
+    group: grouped,
+    offset: page * pageSize,
+    limit: pageSize,
+  };
   const key = `${JSON.stringify(query)}#${anchor.rev}`;
-  /** Refresh: re-anchor the window to now and start again from the newest
-   *  page (the pages loaded under the old anchor are dropped with it). */
-  const refresh = () =>
-    setAnchor((a) => ({ scope: a.scope, at: minuteNow(), rev: a.rev + 1 }));
+  /** Refresh: re-anchor the window to now and load the current page again. */
+  const refresh = () => setAnchor((a) => ({ scope: a.scope, at: minuteNow(), rev: a.rev + 1 }));
 
-  const events = useAsync(() => api.events(query), [key], {
-    // Polling is paused once the analyst has paged: a refresh that silently
-    // discarded the pages they loaded would be worse than stale data.
-    refreshMs: extraPages.length === 0 ? 20_000 : undefined,
+  const events = useAsync(() => p2Api.eventGroups(query), [key], {
+    // Polling only on the first page: a refresh that moved the rows under
+    // somebody reading page 3 would be worse than stale data.
+    refreshMs: page === 0 ? 20_000 : undefined,
     onUnauthenticated,
   });
 
-  // Any change of filter invalidates what was paged in under the old one.
-  useEffect(() => {
-    setExtraPages([]);
-    setMoreError(undefined);
-  }, [key]);
-
-  const loadMore = async () => {
-    const cursor = lastCursor(events.data, extraPages);
-    if (!cursor) return;
-    setLoadingMore(true);
-    setMoreError(undefined);
-    try {
-      const next = await api.events({ ...query, before: cursor });
-      setExtraPages((pages) => [...pages, ...next.events]);
-      if (next.events.length < pageSize) setExhausted(true);
-    } catch (err) {
-      setMoreError(err instanceof Error ? err.message : "Could not load more");
-    } finally {
-      setLoadingMore(false);
-    }
-  };
-
-  const [exhausted, setExhausted] = useState(false);
-  useEffect(() => setExhausted(false), [key]);
-  // The rows opened to show their detail (why the score, the policy, the
-  // person and what to do next). All closed on arrival.
+  // The rows opened to show their detail. All closed on arrival.
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const toggle = (id: string) =>
     setOpened((was) => {
@@ -406,29 +384,17 @@ export function Events({
       else next.add(id);
       return next;
     });
+  // "Not sensitive?" answered on this page, until the next load says so.
+  const [reported, setReported] = useState<Record<string, boolean>>({});
 
-  const loadedRows = [...(events.data?.events ?? []), ...extraPages];
-  const exportCsv = () => {
-    const csv = eventsCsv(
-      loadedRows,
-      (id) => hostById.get(id),
-      (id) => policyById.get(id)?.Name,
-    );
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `events-${rangeOf(windowHours)}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
+  const exportHref = p2Api.exportUrl(query);
   const header = (
     <PageHeader
       title="Events"
       description={
         <>
-          Everything agents reported. In normal operation file contents stay
-          on the endpoint — only detector counts and metadata are sent.{" "}
+          Everything agents reported. File contents stay on the device; only
+          detections and metadata are sent.{" "}
           <InfoTooltip text="A file retrieval or remote session, when an administrator turns one on, is a separate, logged exception.">
             <button
               type="button"
@@ -442,25 +408,16 @@ export function Events({
       }
       actions={
         <>
-          <InfoTooltip text="Downloads the events loaded on this page as a CSV file; load more first to include older ones.">
-            <Button
-              type="button"
-              variant="outline"
-              intent="export"
-              disabled={loadedRows.length === 0}
-              onClick={exportCsv}
-            >
-              <Download aria-hidden="true" />
-              Export
+          <InfoTooltip text="Download the events that match the current filters as CSV.">
+            <Button asChild variant="outline" intent="export">
+              <a href={exportHref} download>
+                <Download aria-hidden="true" />
+                Export
+              </a>
             </Button>
           </InfoTooltip>
-          <InfoTooltip text="Load the newest events now and start the list again from the top. The list also refreshes every 20 seconds until you load more.">
-            <Button
-              type="button"
-              variant="outline"
-              intent="refresh"
-              onClick={refresh}
-            >
+          <InfoTooltip text="Load the newest events now; the list also refreshes every 20 seconds.">
+            <Button type="button" variant="outline" intent="refresh" onClick={refresh}>
               <RefreshCw aria-hidden="true" />
               Refresh
             </Button>
@@ -488,18 +445,12 @@ export function Events({
       </div>
     );
 
-  const rows = loadedRows;
-  // Repeats of the same file to the same place within an hour fold into one
-  // line (E1); off, every event is its own line.
-  const groups: RepeatGroup[] = grouped
-    ? groupRepeats(rows, { splitOutcome: true })
-    : rows.map((e) => ({ rep: e, events: [e] }));
+  const data = events.data!;
+  const groups = data.groups;
   const shownColumns = COLUMNS.filter((c) => !hidden.has(c.id));
-  const filtered = Object.values(filters).some(Boolean) || windowHours > 0;
-  const more = !exhausted && Boolean(lastCursor(events.data, extraPages));
   const active =
-    Object.values(filters).filter(Boolean).length +
-    (windowHours > 0 && windowHours !== DEFAULT_WINDOW_HOURS ? 1 : 0);
+    Object.values(filters).filter((v) => (Array.isArray(v) ? v.length > 0 : Boolean(v))).length +
+    (windowHours !== DEFAULT_WINDOW_HOURS ? 1 : 0);
   const resetAll = () => {
     setFilters({});
     setPathDraft("");
@@ -507,15 +458,18 @@ export function Events({
     // search to everything while looking like a reset.
     setWindowHours(DEFAULT_WINDOW_HOURS);
   };
+  const totalGroups = data.total_groups;
+  const pages = Math.max(1, Math.ceil(totalGroups / pageSize));
+  const from = totalGroups === 0 ? 0 : page * pageSize + 1;
+  const to = Math.min(totalGroups, page * pageSize + groups.length);
+  const windowBand = WINDOWS.find((w) => w.hours === windowHours)?.band ?? "7 days";
 
   return (
     <div className="flex flex-col gap-4">
-      {events.error ? (
-        <LoadError message={events.error} onRetry={events.reload} stale />
-      ) : null}
+      {events.error ? <LoadError message={events.error} onRetry={events.reload} stale /> : null}
       {header}
 
-      <ShownBand rows={rows} more={more} className="mb-1" />
+      <TotalsBand counts={data.counts} window={windowBand} filtered={active > 0} className="mb-1" />
 
       {phone ? (
         <PhoneFilters
@@ -525,139 +479,123 @@ export function Events({
           onWindowChange={setWindowHours}
           grouped={grouped}
           onGroupedChange={setGrouped}
-          showing={rows.length}
-          more={more}
           active={active}
           onReset={resetAll}
         />
       ) : (
         <Toolbar
-            filters={filters}
-            onChange={setFilters}
-            pathDraft={pathDraft}
-            onPathChange={setPathDraft}
-            windowHours={windowHours}
-            onWindowChange={setWindowHours}
-            active={active}
-            onReset={resetAll}
-            grouped={grouped}
-            onGroupedChange={setGrouped}
-            hidden={hidden}
-            onToggleColumn={toggleColumn}
-            devices={devices.data ?? []}
-            hostById={hostById}
-          />
+          filters={filters}
+          onChange={setFilters}
+          pathDraft={pathDraft}
+          onPathChange={setPathDraft}
+          windowHours={windowHours}
+          onWindowChange={setWindowHours}
+          active={active}
+          onReset={resetAll}
+          grouped={grouped}
+          onGroupedChange={setGrouped}
+          hidden={hidden}
+          onToggleColumn={toggleColumn}
+          devices={devices.data ?? []}
+          hostById={hostById}
+        />
       )}
 
       <div className={cn(CARD, "overflow-hidden")}>
-        {rows.length === 0 ? (
+        {groups.length === 0 ? (
           <EmptyState
             title={
-              filtered
+              active > 0
                 ? // "No events" and "no events matching this" are different
                   // sentences, and telling an analyst the first when the
                   // second is true is how they conclude nothing happened.
-                  "No events match these filters. Widen the time window or clear a filter."
-                : "No events yet. Enrol an agent and it will start reporting."
+                  "No events match these filters."
+                : "No sensitive events in this period. Agents report here as soon as a policy matches."
+            }
+            action={
+              active > 0 ? (
+                <Button type="button" variant="ghost" size="sm" onClick={resetAll}>
+                  Reset
+                </Button>
+              ) : undefined
             }
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table
-              className="table-cards events-table w-full border-collapse text-sm"
-              data-cards="lines"
-            >
-              <thead>
-                <tr className="bg-head dark:bg-transparent">
-                  {phone ? null : (
-                    <Th className="w-[38px] min-[600px]:max-[1599.98px]:pr-0">
-                      <span className="sr-only">Details</span>
-                    </Th>
-                  )}
-                  {shownColumns.map((c) => (
-                    <Th key={c.id} className={c.id === "what" ? "events-object" : undefined}>
-                      {c.label}
-                    </Th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {groups.map((group) => {
-                  const event = group.rep;
-                  return (
-                    <Fragment key={event.id}>
-                      <EventLine
-                        event={event}
-                        count={group.events.length}
+          <table
+            className="table-cards events-table w-full table-fixed border-collapse text-sm"
+            data-cards="lines"
+          >
+            <thead>
+              <tr className="bg-head dark:bg-transparent">
+                {phone ? null : (
+                  <Th className="w-[38px] min-[600px]:max-[1599.98px]:pr-0">
+                    <span className="sr-only">Details</span>
+                  </Th>
+                )}
+                {shownColumns.map((c) => (
+                  <Th key={c.id} className={COLUMN_WIDTH[c.id]}>
+                    {c.label}
+                  </Th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((group) => {
+                const event = group.event;
+                return (
+                  <Fragment key={event.id}>
+                    <EventLine
+                      event={event}
+                      count={group.count}
+                      phone={phone}
+                      hidden={hidden}
+                      host={hostById.get(event.device_id)}
+                      open={opened.has(event.id)}
+                      onToggle={() => toggle(event.id)}
+                      onSelectDevice={(q) =>
+                        setFilters((f) => ({
+                          ...f,
+                          destination_vid: q.vid,
+                          destination_detail: q.detail,
+                        }))
+                      }
+                    />
+                    {opened.has(event.id) ? (
+                      <EventDetail
+                        group={group}
+                        session={session}
+                        span={shownColumns.length}
                         phone={phone}
-                        hidden={hidden}
+                        policy={event.policy_id ? policyById.get(event.policy_id) : undefined}
+                        policiesLoaded={!!policies.data && policies.data.length > 0}
                         host={hostById.get(event.device_id)}
-                        open={opened.has(event.id)}
-                        onToggle={() => toggle(event.id)}
-                        onSelectDevice={(q) =>
-                          setFilters((f) => ({
-                            ...f,
-                            destination_vid: q.vid,
-                            destination_detail: q.detail,
-                          }))
-                        }
+                        reported={reported[event.id] ?? group.not_sensitive?.mine ?? false}
+                        onReported={(on) => setReported((r) => ({ ...r, [event.id]: on }))}
                       />
-                      {opened.has(event.id) ? (
-                        <EventDetail
-                          event={event}
-                          group={group}
-                          session={session}
-                          span={shownColumns.length}
-                          phone={phone}
-                          policy={
-                            event.policy_id
-                              ? policyById.get(event.policy_id)
-                              : undefined
-                          }
-                          policiesLoaded={!!policies.data && policies.data.length > 0}
-                          host={hostById.get(event.device_id)}
-                        />
-                      ) : null}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
         )}
       </div>
-      <div className="-mt-1 flex flex-wrap items-center gap-x-4 gap-y-2 px-1 text-[13px] text-muted-foreground">
-        <span className="tabular-nums" aria-live="polite">
-          Showing {rows.length.toLocaleString()} event
-          {rows.length === 1 ? "" : "s"}
-          {more ? " so far" : ""}
-          {grouped && groups.length < rows.length
-            ? ` · ${groups.length.toLocaleString()} line${groups.length === 1 ? "" : "s"} with repeats folded`
-            : ""}
-          {active > 0
-            ? ` · ${active} filter${active === 1 ? "" : "s"} active`
-            : ""}
-        </span>
-        {more ? (
-          <span className="ml-auto flex flex-wrap items-center gap-3">
-            <span className="text-xs text-muted-foreground">
-              Paged by timestamp, not by offset, so rows arriving while you
-              read cannot shuffle the page under you.
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              intent="neutral"
-              onClick={loadMore}
-              disabled={loadingMore}
-            >
-              {loadingMore ? "Loading…" : `Load ${pageSize} more`}
-            </Button>
-          </span>
-        ) : null}
-      </div>
-      {moreError ? <Notice>{moreError}</Notice> : null}
+      <Pager
+        phone={phone}
+        grouped={grouped}
+        from={from}
+        to={to}
+        totalGroups={totalGroups}
+        totalEvents={data.total_events}
+        page={page}
+        pages={pages}
+        rowsPerPage={rowsPerPage}
+        onPage={setPage}
+        onRowsPerPage={(n) => {
+          setRowsPerPage(n);
+          setPage(0);
+        }}
+      />
       {phone ? null : (
         <RemovableEstate
           activeVID={filters.destination_vid}
@@ -673,6 +611,116 @@ export function Events({
           }
         />
       )}
+    </div>
+  );
+}
+
+/** The columns' widths at a desktop width: What takes the most, so file
+ *  names are not cut; the fixed layout keeps the table inside its card. */
+const COLUMN_WIDTH: Record<ColumnId, string> = {
+  when: "w-[88px]",
+  channel: "w-[128px]",
+  what: "events-object",
+  where: "w-[150px]",
+  found: "w-[150px] max-[1439.98px]:w-[128px]",
+  outcome: "w-[132px]",
+  risk: "w-[104px]",
+  device: "w-[128px]",
+  label: "w-[104px]",
+};
+
+/**
+ * The footer: "Showing 1–8 of 61 groups · 218 events", rows per page, the
+ * page indicator and the four paging buttons (events.md §4.4). On a phone,
+ * "‹ Page 1 of 3 ›". Every number is the server's total (GA12).
+ */
+function Pager({
+  phone,
+  grouped,
+  from,
+  to,
+  totalGroups,
+  totalEvents,
+  page,
+  pages,
+  rowsPerPage,
+  onPage,
+  onRowsPerPage,
+}: {
+  phone: boolean;
+  grouped: boolean;
+  from: number;
+  to: number;
+  totalGroups: number;
+  totalEvents: number;
+  page: number;
+  pages: number;
+  rowsPerPage: number;
+  onPage: (p: number) => void;
+  onRowsPerPage: (n: number) => void;
+}) {
+  const btn =
+    "grid size-8 place-items-center rounded-md border border-border bg-card text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-55";
+  const summary = grouped
+    ? `Showing ${from.toLocaleString()}–${to.toLocaleString()} of ${totalGroups.toLocaleString()} ${totalGroups === 1 ? "group" : "groups"} · ${totalEvents.toLocaleString()} ${totalEvents === 1 ? "event" : "events"}`
+    : `Showing ${from.toLocaleString()}–${to.toLocaleString()} of ${totalEvents.toLocaleString()} ${totalEvents === 1 ? "event" : "events"}`;
+  if (phone)
+    return (
+      <div className="-mt-1 flex items-center justify-between gap-2 px-1 text-[13px] text-muted-foreground">
+        <span className="tabular-nums" aria-live="polite">
+          {totalEvents.toLocaleString()} events
+        </span>
+        <span className="flex items-center gap-2">
+          <button type="button" className={btn} aria-label="Previous page" disabled={page === 0} onClick={() => onPage(page - 1)}>
+            <ChevronLeft size={16} aria-hidden="true" />
+          </button>
+          <span className="tabular-nums">
+            Page {page + 1} of {pages}
+          </span>
+          <button type="button" className={btn} aria-label="Next page" disabled={page >= pages - 1} onClick={() => onPage(page + 1)}>
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        </span>
+      </div>
+    );
+  return (
+    <div className="-mt-1 flex flex-wrap items-center gap-x-4 gap-y-2 px-1 text-[13px] text-muted-foreground">
+      <span className="tabular-nums" aria-live="polite">
+        {summary}
+      </span>
+      <span className="ml-auto flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2">
+          Rows per page
+          <select
+            className="h-8 rounded-md border border-border bg-card px-2 text-[13px] text-foreground"
+            value={rowsPerPage}
+            onChange={(e) => onRowsPerPage(Number(e.target.value))}
+          >
+            {PAGE_SIZES.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <span className="tabular-nums text-foreground">
+          Page {page + 1} of {pages}
+        </span>
+        <span className="flex items-center gap-1">
+          <button type="button" className={btn} aria-label="First page" disabled={page === 0} onClick={() => onPage(0)}>
+            <ChevronsLeft size={16} aria-hidden="true" />
+          </button>
+          <button type="button" className={btn} aria-label="Previous page" disabled={page === 0} onClick={() => onPage(page - 1)}>
+            <ChevronLeft size={16} aria-hidden="true" />
+          </button>
+          <button type="button" className={btn} aria-label="Next page" disabled={page >= pages - 1} onClick={() => onPage(page + 1)}>
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+          <button type="button" className={btn} aria-label="Last page" disabled={page >= pages - 1} onClick={() => onPage(pages - 1)}>
+            <ChevronsRight size={16} aria-hidden="true" />
+          </button>
+        </span>
+      </span>
     </div>
   );
 }
@@ -1021,12 +1069,13 @@ function EventDestination({
 }
 
 /**
- * An opened row's detail, the width of the table: why the score (the same
- * arithmetic, bold points and cap note as before), the policy and the
- * person, and what to do next.
+ * An opened row's detail, the width of the table (events.md §4.4): why the
+ * score (each factor and its points), the policy and version and the person,
+ * and what to do next -- Open incident, Allow this USB device, Evidence and
+ * "Not sensitive?" -- then, for a folded line, "6 occurrences between 10:02
+ * and 10:09 · show each".
  */
 function EventDetail({
-  event,
   group,
   session,
   span,
@@ -1034,10 +1083,10 @@ function EventDetail({
   policy,
   policiesLoaded,
   host,
+  reported,
+  onReported,
 }: {
-  event: EventRow;
-  /** The repeats this line folds; one event when nothing is folded. */
-  group: RepeatGroup;
+  group: EventGroup;
   session?: SessionInfo;
   /** How many data columns are shown, for the detail cell's span. */
   span: number;
@@ -1046,21 +1095,27 @@ function EventDetail({
   policy?: Policy;
   policiesLoaded: boolean;
   host?: string;
+  /** The caller has reported this event as not sensitive. */
+  reported: boolean;
+  onReported: (on: boolean) => void;
 }) {
+  const event = group.event;
   const [each, setEach] = useState(false);
-  const runs = groupSpan(group);
   const cell =
     "border-b border-b-[color-mix(in_srgb,var(--primary)_25%,var(--border))] bg-[color-mix(in_srgb,var(--primary)_4%,var(--card))]";
+  const hm = (iso: string) => {
+    const d = new Date(iso);
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  };
+  const version = event.policy_version ?? policy?.CurrentVersion;
   return (
     <tr className="event-detail" data-card-row="detail">
-      {phone ? null : (
-        <td className={cn(cell, "shadow-[inset_3px_0_0_var(--primary)]")} />
-      )}
+      {phone ? null : <td className={cn(cell, "shadow-[inset_3px_0_0_var(--primary)]")} />}
       <td
         colSpan={span}
         className={cn(cell, "px-4 py-3", phone && "shadow-[inset_3px_0_0_var(--primary)]")}
       >
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
           <div className="min-w-0">
             <div className="text-xs text-muted-foreground">
               {event.risk_score > 0 ? `Why ${event.risk_score}` : "Why"}
@@ -1080,45 +1135,46 @@ function EventDetail({
                 <Link
                   to={policyEditorLink(event.policy_id)}
                   className="text-link hover:underline"
-                  title={policy ? "Open the policy that decided this" : undefined}
+                  title={
+                    event.policy_version
+                      ? "The policy and the version that decided this event"
+                      : "The policy that decided this event, at its current version"
+                  }
                 >
-                  {policy
-                    ? policy.Name
-                    : policiesLoaded
-                      ? "Deleted policy"
-                      : "Open the policy that decided this"}
+                  {policy ? policy.Name : policiesLoaded ? "Deleted policy" : "Open the policy that decided this"}
+                  {policy && version ? ` · v${version}` : ""}
                 </Link>
               ) : (
                 <span className="text-muted-foreground">No policy matched</span>
               )}
-              {policy ? (
-                <span
-                  className="text-muted-foreground"
-                  title="The policy's current version; the event may have been decided by an earlier one."
-                >
-                  {" "}
-                  · now v{policy.CurrentVersion}
-                </span>
-              ) : null}
             </div>
             <div className="mt-1.5 text-xs text-muted-foreground">Person</div>
             <div className="text-[13px]">
               {event.actor_user ? (
-                <UserName
-                  user={event.actor_user}
-                  pseudonymous={event.user_pseudonymous}
-                  max={40}
-                />
+                <UserName user={event.actor_user} pseudonymous={event.user_pseudonymous} max={40} />
               ) : (
                 <span className="text-muted-foreground">—</span>
               )}
             </div>
+            {event.label || event.object_size || event.destination_account ? (
+              <div className="mt-1.5 text-xs text-muted-foreground">
+                {[
+                  event.label ? `Label ${event.label}${event.user_applied ? " (via label floor)" : ""}` : "",
+                  event.object_size ? formatBytes(event.object_size) : "",
+                  event.destination_account === "personal"
+                    ? "personal account"
+                    : event.destination_account === "corporate"
+                      ? "company account"
+                      : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
+            ) : null}
             {phone && event.object_path ? (
               <>
                 <div className="mt-1.5 text-xs text-muted-foreground">File</div>
-                <div className="text-[13px] [overflow-wrap:anywhere]">
-                  {event.object_path}
-                </div>
+                <div className="text-[13px] [overflow-wrap:anywhere]">{event.object_path}</div>
               </>
             ) : null}
             {phone ? (
@@ -1128,7 +1184,7 @@ function EventDetail({
               </>
             ) : null}
           </div>
-          <div className="flex flex-wrap items-start gap-2">
+          <div className="flex flex-wrap items-start gap-2 md:col-span-2 lg:col-span-1 max-sm:[&>*]:w-full max-sm:[&_a]:w-full max-sm:[&_button]:w-full">
             {event.incident_id ? (
               <InfoTooltip text="Open the incident this event belongs to.">
                 <Button asChild variant="outline" size="sm" intent="neutral">
@@ -1141,7 +1197,7 @@ function EventDetail({
             ) : null}
             <AllowDeviceLink event={event} session={session} />
             {session ? (
-              <InfoTooltip text="Shows this event's masked matches; each view is written to the audit log.">
+              <InfoTooltip text="Show the redacted matches for this event; each view is written to the audit log.">
                 <span className="inline-flex">
                   <EvidencePanel
                     eventID={event.id}
@@ -1152,11 +1208,14 @@ function EventDetail({
                 </span>
               </InfoTooltip>
             ) : null}
+            {session && session.role !== "auditor" && Object.keys(event.matches ?? {}).length > 0 ? (
+              <NotSensitive event={event} reported={reported} onReported={onReported} />
+            ) : null}
           </div>
         </div>
-        {runs ? (
+        {group.count > 1 ? (
           <div className="mt-2.5 text-xs text-muted-foreground">
-            {runs} ·{" "}
+            {group.count} occurrences between {hm(group.first)} and {hm(group.last)} ·{" "}
             <button
               type="button"
               className="border-0 bg-transparent p-0 font-semibold text-link hover:underline"
@@ -1167,12 +1226,19 @@ function EventDetail({
             </button>
             {each ? (
               <ul className="m-0 mt-1.5 list-none border-l-2 border-border py-0 pl-2.5">
-                {group.events.map((o) => (
+                {group.occurrences.map((o) => (
                   <li key={o.id} className="tabular-nums" title={absoluteTime(o.occurred_at)}>
-                    {new Date(o.occurred_at).toLocaleTimeString()} · {o.operation} ·{" "}
-                    {outcome(o).label}
+                    {new Date(o.occurred_at).toLocaleTimeString(undefined, { hour12: false })} ·{" "}
+                    {o.operation} · {outcome(o).label}
+                    {o.object_size ? ` · ${formatBytes(o.object_size)}` : ""}
                   </li>
                 ))}
+                {group.occurrences.length < group.count ? (
+                  <li>
+                    The newest {group.occurrences.length} of {group.count}; untick Group repeats to page
+                    through every one.
+                  </li>
+                ) : null}
               </ul>
             ) : null}
           </div>
@@ -1183,96 +1249,143 @@ function EventDetail({
 }
 
 /**
- * The band over what is on screen: the events loaded for these filters and
- * window, how many of them a policy blocked (or would have), how many warned
- * or asked a reason, and their channels. Counted over the loaded rows only,
- * and labelled so.
+ * "Not sensitive?" (GA14): the analyst reports that this event's match was
+ * not the data the detector took it for. Recorded per analyst, audited, and
+ * counted per detector in Tuning; clicking again withdraws the report.
  */
-function ShownBand({
-  rows,
-  more,
+function NotSensitive({
+  event,
+  reported,
+  onReported,
+}: {
+  event: EventRow;
+  reported: boolean;
+  onReported: (on: boolean) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const detectors = Object.entries(event.matches ?? {}).sort(([, a], [, b]) => b.count - a.count);
+  const top = detectors[0]?.[0] ?? "";
+  return (
+    <InfoTooltip
+      text={
+        reported
+          ? "You reported this match as not sensitive; click to withdraw the report."
+          : "Report this match as not sensitive so the detector can be tuned."
+      }
+    >
+      <span className="inline-flex flex-col">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="text-link"
+          aria-pressed={reported}
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(undefined);
+            try {
+              if (reported) await p2Api.withdrawNotSensitive(event.id);
+              else await p2Api.reportNotSensitive(event.id, top);
+              onReported(!reported);
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "Could not record that");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {reported ? `Reported: ${detectorShort(top)} not sensitive` : "Not sensitive?"}
+        </Button>
+        {error ? <span className="text-xs text-destructive">{error}</span> : null}
+      </span>
+    </InfoTooltip>
+  );
+}
+
+/**
+ * The band over every event the filters match (GA12): how many, how many a
+ * policy blocked or would have, how many warned or asked a reason and how
+ * many reasons were given, and the split by channel. Server totals, not the
+ * rows on this page.
+ */
+function TotalsBand({
+  counts,
+  window,
+  filtered,
   className,
 }: {
-  rows: EventRow[];
-  more: boolean;
+  counts: EventCounts;
+  window: string;
+  filtered: boolean;
   className?: string;
 }) {
-  const blocked = rows.filter(
-    (e) => e.verdict === "block" || e.verdict === "quarantine",
-  ).length;
-  const warned = rows.filter(
-    (e) => e.verdict === "warn" || e.verdict === "justify",
-  ).length;
-  const gaveReason = rows.filter((e) => !!e.justification).length;
-  const byChannel = new Map<string, number>();
-  for (const e of rows)
-    byChannel.set(e.channel, (byChannel.get(e.channel) ?? 0) + 1);
-  const channels = [...byChannel.entries()].sort((a, b) => b[1] - a[1]);
-  const scope = more ? "of those loaded so far" : "of those shown";
-
+  const channels = Object.entries(counts.by_channel ?? {}).sort((a, b) => b[1] - a[1]);
+  const scope = filtered ? "matching these filters" : "in this window";
+  const blockedLabel =
+    counts.blocked === 0 || counts.blocked_enforced === 0
+      ? "would have been blocked"
+      : counts.blocked_enforced === counts.blocked
+        ? "blocked"
+        : `blocked or would have been`;
   return (
     <StatBand
       className={className}
       cells={[
         {
-          key: "shown",
+          key: "events",
           icon: <Activity size={18} />,
           tileTone: "c1",
-          value: rows.length,
+          value: counts.events,
           countUp: false,
-          label: more ? "events loaded so far" : "events shown",
-          hint: "The events loaded for the current filters and time window. Load more fetches older ones.",
+          label: `events · ${window}`,
+          hint: `Every event ${scope}, counted on the server.`,
         },
         {
           key: "blocked",
           icon: <Ban size={18} />,
           tileTone: "danger",
-          value: blocked,
+          value: counts.blocked,
           countUp: false,
-          label: "blocked or would block",
-          hint: `Block and quarantine verdicts ${scope}, whether the device enforced them or only recorded them.`,
+          label: blockedLabel,
+          hint: `Block and quarantine verdicts ${scope}: ${counts.blocked_enforced.toLocaleString()} stopped by a device that enforces, ${(counts.blocked - counts.blocked_enforced).toLocaleString()} only recorded by one that monitors.`,
         },
         {
           key: "warned",
           icon: <TriangleAlert size={18} />,
           tileTone: "warn",
-          value: warned,
+          value: counts.warned,
           countUp: false,
-          label: `warned · ${gaveReason} gave a reason`,
-          hint: `Warn and justify (asked for a reason) verdicts ${scope}, and how many events carry a reason the person gave.`,
+          label: `warned · ${counts.justified.toLocaleString()} gave a reason`,
+          hint: `Warn and ask-a-reason verdicts ${scope}, and how many events carry a reason the person gave.`,
         },
         {
           key: "channels",
           icon: null,
-          label: `by channel · ${scope}`,
+          label: "by channel",
           custom: (
             <div className="flex min-w-0 flex-col justify-center gap-1.5">
-              <div className="text-[12.5px] text-foreground-secondary">
-                by channel · {scope}
-              </div>
-              {rows.length > 0 ? (
+              <div className="text-[12.5px] text-foreground-secondary">by channel</div>
+              {counts.events > 0 ? (
                 <>
                   <div
                     className="flex h-2 w-full max-w-[150px] overflow-hidden rounded-full bg-muted"
                     role="img"
-                    aria-label={channels
-                      .map(([c, n]) => `${channelLabel(c)} ${n}`)
-                      .join(", ")}
+                    aria-label={channels.map(([c, n]) => `${channelLabel(c)} ${n}`).join(", ")}
+                    title={channels.map(([c, n]) => `${channelLabel(c)} ${n}`).join(" · ")}
                   >
                     {channels.map(([c, n]) => (
                       <span
                         key={c}
-                        style={{
-                          width: `${(n / rows.length) * 100}%`,
-                          background: channelColor(c),
-                        }}
+                        style={{ width: `${(n / counts.events) * 100}%`, background: channelColor(c) }}
                       />
                     ))}
                   </div>
                   <div className="text-xs leading-[1.35] text-muted-foreground">
                     {channels
                       .slice(0, 3)
-                      .map(([c, n]) => `${channelLabel(c)} ${n}`)
+                      .map(([c, n]) => `${channelLabel(c)} ${n.toLocaleString()}`)
                       .join(" · ")}
                     {channels.length > 3 ? " · …" : ""}
                   </div>
@@ -1438,20 +1551,11 @@ function RemovableEstate({
   );
 }
 
-/** lastCursor is the occurred_at of the oldest row on screen. */
-function lastCursor(
-  page: { events: EventRow[]; nextBefore?: string } | undefined,
-  extra: EventRow[],
-): string | undefined {
-  const last = extra.at(-1);
-  if (last) return last.occurred_at;
-  return page?.nextBefore;
-}
-
+/** The Risk facet's floors, as the mockup offers them. */
 const RISK_OPTIONS = [
-  { value: "40", label: "40 — medium" },
-  { value: "60", label: "60 — high" },
-  { value: "80", label: "80 — critical" },
+  { value: "20", label: "≥ Low (20)" },
+  { value: "40", label: "≥ Medium (40)" },
+  { value: "60", label: "≥ High (60)" },
 ];
 
 /**
@@ -1479,8 +1583,8 @@ function Toolbar({
   devices,
   hostById,
 }: {
-  filters: EventQuery;
-  onChange: (f: EventQuery) => void;
+  filters: EventFilters;
+  onChange: (f: EventFilters) => void;
   pathDraft: string;
   onPathChange: (v: string) => void;
   windowHours: number;
@@ -1504,11 +1608,10 @@ function Toolbar({
         .filter((d) => d.Hostname.toLowerCase().includes(needle.toLowerCase()))
         .slice(0, 5)
     : [];
-  const set = (k: keyof EventQuery, v: string) =>
+  const set = (k: keyof EventFilters, v: string) =>
     onChange({ ...filters, [k]: v === "" ? undefined : v });
   const windowLabel =
     WINDOWS.find((w) => w.hours === windowHours)?.label ?? "Last 7 days";
-  const risk = RISK_OPTIONS.find((o) => o.value === String(filters.min_risk ?? ""));
 
   return (
     <div
@@ -1581,11 +1684,10 @@ function Toolbar({
         ) : null}
       </div>
 
-      <Facet
+      <MultiFacet
         label="Channel"
-        value={filters.channel ?? ""}
-        shown={filters.channel ? channelLabel(filters.channel) : undefined}
-        onChange={(v) => set("channel", v)}
+        values={filters.channel ?? []}
+        onChange={(v) => onChange({ ...filters, channel: v.length ? v : undefined })}
         options={EVENT_CHANNELS.map((c) => ({ value: c, label: channelLabel(c) }))}
       />
       {/* "What left on removable media" is the first question an
@@ -1595,18 +1697,26 @@ function Toolbar({
         label="Destination"
         value={filters.destination_kind ?? ""}
         onChange={(v) => set("destination_kind", v)}
-        options={DESTINATION_KINDS.map((k) => ({ value: k, label: k }))}
+        shown={filters.destination_kind ? destinationWord(filters.destination_kind) : undefined}
+        options={DESTINATION_KINDS.map((k) => ({ value: k, label: destinationWord(k) }))}
       />
-      <Facet
+      <MultiFacet
         label="Outcome"
-        value={filters.verdict ?? ""}
-        onChange={(v) => set("verdict", v)}
-        options={EVENT_VERDICTS.map((v) => ({ value: v, label: v }))}
+        values={filters.verdict ?? []}
+        onChange={(v) => onChange({ ...filters, verdict: v.length ? v : undefined })}
+        options={EVENT_VERDICTS.map((v) => ({
+          value: v,
+          label: VERDICT_WORDS[v] ?? v,
+          short: VERDICT_SHORT[v] ?? VERDICT_WORDS[v] ?? v,
+        }))}
       />
       <Facet
         label="Risk"
         value={String(filters.min_risk ?? "")}
-        shown={risk ? `≥ ${risk.label}` : undefined}
+        shown={
+          RISK_OPTIONS.find((o) => o.value === String(filters.min_risk ?? ""))?.label ??
+          (filters.min_risk ? `≥ ${filters.min_risk}` : undefined)
+        }
         onChange={(v) =>
           onChange({ ...filters, min_risk: v ? Number(v) : undefined })
         }
@@ -1768,23 +1878,19 @@ function PhoneFilters({
   onWindowChange,
   grouped,
   onGroupedChange,
-  showing,
-  more,
   active,
   onReset,
 }: {
-  filters: EventQuery;
-  onChange: (f: EventQuery) => void;
+  filters: EventFilters;
+  onChange: (f: EventFilters) => void;
   windowHours: number;
   onWindowChange: (h: number) => void;
   grouped: boolean;
   onGroupedChange: (on: boolean) => void;
-  showing: number;
-  more: boolean;
   active: number;
   onReset: () => void;
 }) {
-  const blockOnly = filters.verdict === "block";
+  const blockOnly = (filters.verdict ?? []).includes("block");
   const highOnly = filters.min_risk === 60;
 
   return (
@@ -1805,7 +1911,12 @@ function PhoneFilters({
         <Chip
           on={blockOnly}
           onClick={() =>
-            onChange({ ...filters, verdict: blockOnly ? undefined : "block" })
+            onChange({
+              ...filters,
+              verdict: blockOnly
+                ? (filters.verdict ?? []).filter((v) => v !== "block")
+                : [...(filters.verdict ?? []), "block"],
+            })
           }
         >
           Would block
@@ -1828,24 +1939,23 @@ function PhoneFilters({
         {EVENT_CHANNELS.map((c) => (
           <Chip
             key={c}
-            on={filters.channel === c}
-            onClick={() =>
+            on={(filters.channel ?? []).includes(c)}
+            onClick={() => {
+              const now = filters.channel ?? [];
               onChange({
                 ...filters,
-                channel: filters.channel === c ? undefined : c,
-              })
-            }
+                channel: now.includes(c) ? now.filter((x) => x !== c) : [...now, c],
+              });
+            }}
           >
             {channelLabel(c)}
           </Chip>
         ))}
       </div>
       <p className="m-0 text-xs text-foreground-secondary">
-        Showing {showing.toLocaleString()} event{showing === 1 ? "" : "s"}
-        {more ? " so far" : ""}
         {active > 0
-          ? ` · ${active} filter${active === 1 ? "" : "s"} active`
-          : ""}
+          ? `${active} filter${active === 1 ? "" : "s"} active`
+          : "No filters"}
         {active > 0 ? (
           <>
             {" · "}
