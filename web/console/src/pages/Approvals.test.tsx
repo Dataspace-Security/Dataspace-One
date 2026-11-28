@@ -169,7 +169,7 @@ describe("Exception requests", () => {
     });
   });
 
-  it("declines with a note", async () => {
+  it("denies with a note", async () => {
     render(
       <MemoryRouter>
         <Approvals session={session} onUnauthenticated={() => {}} />
@@ -179,7 +179,11 @@ describe("Exception requests", () => {
       "Note for this decision (optional)",
     );
     fireEvent.change(notes[0]!, { target: { value: "use the share" } });
-    fireEvent.click(screen.getByText("Decline"));
+    // One word for it, in the row and the sheet alike (requests.html).
+    fireEvent.click(
+      document.querySelectorAll('[data-decision="deny"]')[0]! as HTMLElement,
+    );
+    expect(screen.queryByText("Decline")).toBeNull();
     await waitFor(() =>
       expect(api.decideApproval).toHaveBeenCalledWith(
         "a-1",
@@ -432,6 +436,80 @@ describe("Exception requests parity", () => {
     ).toHaveLength(1);
     expect(screen.queryByText("Nothing has been decided yet.")).toBeNull();
   });
+});
+
+describe("Requests: the sheet's decisions", () => {
+  const renderPage = () =>
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+  const openRow = async (text: string) => {
+    const cell = await screen.findByText(text);
+    fireEvent.click(cell.closest("tr")!.querySelector("td")!);
+    return screen.findByRole("dialog");
+  };
+
+  it("offers one approve in an exception's sheet, named for its time box and scope, sending what it did before", async () => {
+    window.history.replaceState(null, "", "/");
+    renderPage();
+    const sheet = await openRow(
+      "customers.csv to drive.google.com — Exception to “No PII to Drive”",
+    );
+    const approves = within(sheet).getAllByRole("button", { name: /^Approve/ });
+    expect(approves).toHaveLength(1);
+    expect(approves[0]!.textContent).toBe("Approve for 1 day · this site");
+    expect(within(sheet).getByRole("button", { name: "Deny" })).toBeTruthy();
+    fireEvent.click(approves[0]!);
+    await waitFor(() =>
+      expect(api.decideApproval).toHaveBeenCalledWith("a-1", true, undefined, {
+        duration: "1d",
+        narrow: true,
+      }),
+    );
+  });
+
+  it("says a typed reason has not been acted on only while the request is pending", async () => {
+    window.history.replaceState(null, "", "/");
+    vi.mocked(api.decidedApprovals).mockResolvedValue([
+      {
+        ...exceptionRequest,
+        id: "dec-r",
+        status: "approved",
+        message: "a decided request with a reason",
+        decided_at: "2026-11-21T09:00:00Z",
+      },
+      {
+        ...approvalRequest,
+        id: "dec-n",
+        status: "denied",
+        message: "a decided request without a reason",
+        decided_at: "2026-11-21T09:00:00Z",
+      },
+    ]);
+    renderPage();
+    let sheet = await openRow(
+      "customers.csv to drive.google.com — Exception to “No PII to Drive”",
+    );
+    expect(sheet.textContent).toContain(
+      "Typed in the warning dialog. The action has not happened yet.",
+    );
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    sheet = await openRow("a decided request with a reason");
+    expect(sheet.textContent).toContain("Typed in the warning dialog.");
+    expect(sheet.textContent).not.toContain("has not happened");
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    sheet = await openRow("a decided request without a reason");
+    expect(sheet.textContent).toContain("No reason given.");
+    expect(sheet.textContent).not.toContain("Typed in the warning dialog");
+    expect(sheet.textContent).not.toContain("has not happened");
+  });
+
 });
 
 describe("Exception requests header on a phone", () => {

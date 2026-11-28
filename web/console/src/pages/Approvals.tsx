@@ -468,7 +468,7 @@ export function Approvals({
           Approving an exception request lifts that policy for that person on
           their device, for the time you choose (as long as they asked or
           shorter) and, unless you untick it, only to the destination they
-          asked about. Their device is told, and so are they. Declining
+          asked about. Their device is told, and so are they. Denying
           tells them too, with your note.
         </p>
       ) : null}
@@ -498,7 +498,7 @@ export function Approvals({
             tileTone: "emerald",
             value: decidedThisWeek.length,
             label: "decided this week",
-            hint: "Approvals and declines since Monday 00:00, from the same source the Requests KPI on the Overview reads.",
+            hint: "Approvals and denials since Monday 00:00, from the same source the Requests KPI on the Overview reads.",
             to: "/approvals",
           },
           {
@@ -996,7 +996,7 @@ function ApprovalRow({
                 onDecide(request.id, false);
               }}
             >
-              {exception ? "Decline" : "Deny"}
+              Deny
             </button>
           </div>
         </td>
@@ -1239,6 +1239,23 @@ export const REQUEST_POLICIES_HREF = "/policies?mode=block,warn,justify";
  * whether it is kept to the destination asked about ("Only to"), or, for the
  * browser/AI-prompt approve verdict, the device's retry going through.
  */
+/**
+ * The approve button's words: the time box and, where the request names a
+ * destination, whether the grant is kept to it ("Approve for 1 hour · this
+ * site") or not ("· any site"). An approve-verdict request is just
+ * "Approve": it is let through once.
+ */
+export function approveLabel(
+  request: ApprovalRequest,
+  duration: string | undefined,
+  narrow: boolean,
+): string {
+  if (!isException(request)) return "Approve";
+  const base = `Approve for ${durationWords(duration)}`;
+  if (!request.destination) return base;
+  return `${base} · ${narrow ? "this site" : "any site"}`;
+}
+
 function approveTitle(
   request: ApprovalRequest,
   duration: string | undefined,
@@ -1352,13 +1369,17 @@ function RequestSheet({
             <div className="rq-sheet-section">
               <h4>Their reason</h4>
               {request.reason ? (
-                <div className="rq-sheet-quote">{request.reason}</div>
+                <>
+                  <div className="rq-sheet-quote">{request.reason}</div>
+                  <p className="muted rq-sheet-note">
+                    {pending
+                      ? "Typed in the warning dialog. The action has not happened yet."
+                      : "Typed in the warning dialog."}
+                  </p>
+                </>
               ) : (
                 <p className="muted">No reason given.</p>
               )}
-              <p className="muted rq-sheet-note">
-                Typed in the warning dialog. The action has not happened yet.
-              </p>
             </div>
 
             <div className="rq-sheet-section">
@@ -1402,7 +1423,7 @@ function RequestSheet({
                 <h4>What each decision does</h4>
                 <div className="rq-choices">
                   <div className="rq-choice">
-                    <strong>Approve for {durationWords(duration)}</strong>
+                    <strong>{approveLabel(request, duration, grant.narrow ?? true)}</strong>
                     <span>
                       {grant.narrow ?? true
                         ? `Matching requests to ${request.destination ?? "the destination"} for ${durationWords(duration)}; still logged.`
@@ -1492,30 +1513,14 @@ function RequestSheet({
                     <span className="muted rq-recorded">
                       Recorded in the audit log
                     </span>
-                    {/* A time box only means something for an exception; an
-                        approve-verdict request is let through once, so it
-                        gets the one Approve. */}
-                    {exception ? (
-                      <button
-                        type="button"
-                        className={buttonVariants({
-                          variant: "secondary",
-                          size: "sm",
-                        })}
-                        title={approveTitle(request, duration, grant.narrow ?? true)}
-                        onClick={() =>
-                          onDecide(true, {
-                            duration,
-                            narrow: grant.narrow ?? true,
-                          })
-                        }
-                      >
-                        Approve for {durationWords(duration)}
-                      </button>
-                    ) : null}
+                    {/* One approve. For an exception it grants the time box
+                        and scope chosen on the request's row, and says so; an
+                        approve-verdict request is let through once, so it is
+                        plain "Approve". */}
                     <button
                       type="button"
                       className={buttonVariants({ variant: "default", size: "sm" })}
+                      data-decision="approve"
                       title={approveTitle(request, duration, grant.narrow ?? true)}
                       onClick={() =>
                         onDecide(
@@ -1526,7 +1531,7 @@ function RequestSheet({
                         )
                       }
                     >
-                      Approve
+                      {approveLabel(request, duration, grant.narrow ?? true)}
                     </button>
                   </div>
                 </>
