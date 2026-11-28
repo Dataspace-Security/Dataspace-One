@@ -199,6 +199,31 @@ describe("DataTable footer text", () => {
     expect(slot?.textContent).toBe("3 items · 1 overdue");
   });
 
+  it("gives a footer-text function the rows shown and the total", () => {
+    viewport([]);
+    table({
+      defaultPageSize: 2,
+      footerText: ({ shown, total }) => `Showing ${shown} of ${total}`,
+    });
+    const slot = document.querySelector('[data-slot="dt-footer-text"]');
+    expect(slot?.textContent).toBe("Showing 2 of 3");
+  });
+
+  it("offers an All page size only when asked, and All shows every row", () => {
+    viewport([]);
+    table({ defaultPageSize: 2 });
+    let select = screen.getByLabelText("Rows per page") as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.text)).toEqual(["10", "25", "50"]);
+    cleanup();
+    const { container } = table({ defaultPageSize: 2, allPageSize: true });
+    select = screen.getByLabelText("Rows per page") as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.text)).toEqual(["10", "25", "50", "All"]);
+    expect(container.querySelectorAll("tbody tr").length).toBe(2);
+    fireEvent.change(select, { target: { value: select.options[3]!.value } });
+    expect(container.querySelectorAll("tbody tr").length).toBe(3);
+    expect(screen.getByText("Page 1 of 1")).toBeTruthy();
+  });
+
   it("leaves the footer as it was when no footer text is given", () => {
     viewport([]);
     table();

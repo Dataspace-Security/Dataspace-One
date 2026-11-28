@@ -75,6 +75,10 @@ type AnyColumn = LegacyColumnDef<any>;
  * always keyboard-focusable (its quietness is CSS opacity, not the DOM).
  */
 
+/** The page size behind "All": every row on one page (finite, so the
+ *  pager's `pageSize × pageIndex` stays a number). */
+const ALL_ROWS = Number.MAX_SAFE_INTEGER;
+
 export interface DataTableFacet {
   id: string;
   label: string;
@@ -138,6 +142,9 @@ export interface DataTableProps<T extends object> {
   renderRowCard?: (row: T) => React.ReactNode;
   /** The "Rows per page" options. */
   pageSizes?: number[];
+  /** Add an "All" choice to "Rows per page" (every row on one page), for a
+   *  list that showed every row before it was paged. Default false. */
+  allPageSize?: boolean;
   defaultPageSize?: number;
   /** false: show every row with no pager, for lists that always showed
    *  every row before the revamp (functional parity). Default true. */
@@ -155,8 +162,11 @@ export interface DataTableProps<T extends object> {
   /** A polite live announcement (e.g. after a bulk action). */
   ariaLive?: string;
   /** Optional text at the footer's left ("6 open · 4 overdue"). Absent,
-   *  the footer is exactly as before. */
-  footerText?: React.ReactNode;
+   *  the footer is exactly as before. A function gets the rows on the
+   *  current page and the total, for a "Showing N of M" line. */
+  footerText?:
+    | React.ReactNode
+    | ((info: { shown: number; total: number }) => React.ReactNode);
   /** Extra classes for a row (a live or highlighted row), from its data. */
   getRowClassName?: (row: T) => string | undefined;
   /** The table sits inside another card: no card of its own, the toolbar
@@ -184,6 +194,7 @@ export function DataTable<T extends object>({
   getRowLink,
   renderRowCard,
   pageSizes = [10, 25, 50],
+  allPageSize = false,
   defaultPageSize = 10,
   paginate = true,
   loading = false,
@@ -575,7 +586,9 @@ export function DataTable<T extends object>({
     >
       {footerText != null ? (
         <span data-slot="dt-footer-text" className="tabular-nums">
-          {footerText}
+          {typeof footerText === "function"
+            ? footerText({ shown: rows.length, total: m })
+            : footerText}
         </span>
       ) : null}
       {selectable ? (
@@ -614,6 +627,7 @@ export function DataTable<T extends object>({
                   {s}
                 </option>
               ))}
+              {allPageSize ? <option value={ALL_ROWS}>All</option> : null}
             </select>
           </label>
           <Pager table={table} />
