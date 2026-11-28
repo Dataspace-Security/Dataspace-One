@@ -214,7 +214,7 @@ function PackageRows({
 }) {
   return (
     <div className={TABLE_CARD}>
-      <table className="table-cards">
+      <table className="table-cards" data-cards="lines">
         <thead>
           <tr>
             <th>Package</th>
@@ -227,7 +227,7 @@ function PackageRows({
         <tbody>
           {rows.map((p) => (
             <tr key={p.id}>
-              <td data-label="Package">
+              <td data-label="Package" data-card="title">
                 <span className="font-semibold">{p.title}</span>
                 <div className="text-xs text-muted-foreground">
                   {p.vendor} {p.version}
@@ -235,7 +235,7 @@ function PackageRows({
                 </div>
               </td>
               <td
-                data-label="Vendor signature"
+                data-label="Vendor signature" data-card="chips"
                 data-wide
                 className="[&_[data-slot=status-chip]]:max-w-full [&_[data-slot=status-chip]]:overflow-hidden"
               >
@@ -245,17 +245,17 @@ function PackageRows({
                   {vendorSignatureLabel(p.vendor_signature)}
                 </ToneBadge>
               </td>
-              <td data-label="Approvals">
+              <td data-label="Approvals" data-card="meta">
                 {p.approvals.length} of {p.approvals_required}
               </td>
               <td
-                data-label="Since"
+                data-label="Since" data-card="meta"
                 className="text-xs whitespace-nowrap text-muted-foreground"
                 title={absoluteTime(p.state_at || p.created_at)}
               >
                 {relativeTime(p.state_at || p.created_at)}
               </td>
-              <td data-label="Actions" data-wide>
+              <td data-label="Actions" data-card="full" data-wide>
                 {isAdmin ? (
                   <div className="flex flex-wrap justify-start gap-1.5 min-[900px]:justify-end">
                     {actions.map(([action, text]) => (
@@ -297,7 +297,7 @@ function DeploymentRows({
 }) {
   return (
     <div className={TABLE_CARD}>
-      <table className="table-cards">
+      <table className="table-cards" data-cards="lines">
         <thead>
           <tr>
             <th>Deployment</th>
@@ -310,25 +310,25 @@ function DeploymentRows({
         <tbody>
           {rows.map((d) => (
             <tr key={d.id}>
-              <td data-label="Deployment">
+              <td data-label="Deployment" data-card="title">
                 <span className="font-semibold">{d.name}</span>
                 <div className="text-xs text-muted-foreground">
                   {d.operation}
                   {d.emergency ? " · emergency" : ""}
                 </div>
               </td>
-              <td data-label="State">
+              <td data-label="State" data-card="badge">
                 <ToneBadge tone={deploymentStateTone(d.state)}>
                   {deploymentStateLabel(d.state)}
                 </ToneBadge>
               </td>
-              <td data-label="Approvals">
+              <td data-label="Approvals" data-card="meta">
                 {d.approvals.length} of {d.approvals_required}
               </td>
-              <td data-label="Created by" className="text-foreground-secondary">
+              <td data-label="Created by" data-card="meta" className="text-foreground-secondary">
                 {d.created_by}
               </td>
-              <td data-label="Actions" data-wide>
+              <td data-label="Actions" data-card="full" data-wide>
                 {isAdmin ? (
                   <div className="flex flex-wrap justify-start gap-1.5 min-[900px]:justify-end">
                     <Button
