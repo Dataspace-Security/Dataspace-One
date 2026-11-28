@@ -15,6 +15,12 @@ import {
 import { motion } from "motion/react";
 import { api, type WorkspaceRow } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
+import { relativeTime } from "../lib/format";
+import { p9Api, type CreateWorkspaceStarted } from "../lib/api-p9";
+import { ApiError } from "../lib/api";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { REGIONS } from "../lib/signup";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -84,6 +90,7 @@ export function Workspaces({
   };
 
   const rows = list.data?.workspaces ?? [];
+  const current = rows.find((w) => w.current);
   const t = totals(rows);
   const counts = tabCounts(rows);
   const visible = filterByTab(rows, tab);
@@ -171,10 +178,19 @@ export function Workspaces({
             // the start of the actions, before the mockup's one button.
             <div className="flex flex-wrap items-center justify-start gap-2 md:justify-end">
               {tabs}
-              <InfoTooltip text="Opens sign-up for a new workspace; nothing is created until you confirm there.">
-                <Link className={buttonVariants({ variant: "default", className: "px-3.5" })} to="/signup">
+              <InfoTooltip text="Opens the form below; nothing is created until you confirm.">
+                <a
+                  className={buttonVariants({ variant: "default", className: "px-3.5" })}
+                  href="#create"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    const el = document.getElementById("create");
+                    el?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+                    document.getElementById("cw-name")?.focus({ preventScroll: true });
+                  }}
+                >
                   <Plus aria-hidden="true" /> Create workspace
-                </Link>
+                </a>
               </InfoTooltip>
             </div>
           }
@@ -223,26 +239,15 @@ export function Workspaces({
         </motion.div>
       )}
 
+      {current ? <ProfileCard current={current} /> : null}
+
       <motion.section
+        id="create"
         variants={StaggerChildVariants}
         aria-label="Creating a workspace and what it shares"
-        className={cn(CARD, "grid overflow-hidden xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]")}
+        className={cn(CARD, "grid scroll-mt-20 overflow-hidden xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]")}
       >
-        <div className="flex flex-col gap-3 p-5">
-          <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
-            Create a workspace
-          </h2>
-          <p className="text-[13px] text-foreground-secondary">
-            Use a separate workspace for another country, a subsidiary or
-            testing. Creating one signs this browser into it, with you as its
-            owner.
-          </p>
-          <div>
-            <Link className={buttonVariants({ variant: "default" })} to="/signup">
-              <Plus aria-hidden="true" /> Create a workspace
-            </Link>
-          </div>
-        </div>
+        <CreateWorkspace current={current} />
         <div className="flex flex-col gap-3 border-t border-border bg-[color-mix(in_srgb,var(--muted)_30%,var(--card))] p-5 xl:border-t-0 xl:border-l">
           <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
             What is shared between workspaces
@@ -260,6 +265,10 @@ export function Workspaces({
                 <SharedItem ok>
                   Your email address: it is how this list finds you in each
                   workspace, once you have confirmed it here with an emailed code.
+                </SharedItem>
+                <SharedItem ok>
+                  Policies, as a one-time copy if you tick the box when creating
+                  one: switched off and unpublished there, and later edits aren't synced
                 </SharedItem>
               </ul>
             </div>
@@ -381,6 +390,12 @@ function WorkspaceCard({
             <CircleCheck aria-hidden="true" className="size-3.5 text-primary" />
             Current
           </Link>
+        ) : w.test_data ? (
+          <InfoTooltip text="An owner labelled this workspace as holding test data only; the label changes nothing else.">
+            <StatusChip tone="warning" variant="tint">
+              Test data only
+            </StatusChip>
+          </InfoTooltip>
         ) : null}
       </div>
       <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 text-[13.5px]">
@@ -430,7 +445,13 @@ function WorkspaceCard({
         )}
       >
         <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-          {w.current ? "You're working here now" : `You are ${w.role} there`}
+          {w.current
+            ? w.test_data
+              ? "You're working here now · test data only"
+              : "You're working here now"
+            : w.last_opened_at
+              ? `Last opened ${relativeTime(w.last_opened_at)}`
+              : `You are ${w.role} there`}
         </span>
         {w.current ? (
           <Link
@@ -486,4 +507,255 @@ export function workspaceRegion(code: string): string {
   const r = REGIONS.find((x) => x.code === code);
   if (!r) return code;
   return `${r.name} · ${r.note.split(" · ")[0]}`;
+}
+
+/**
+ * The current workspace's profile (GC12): its name and test-data label,
+ * which an owner may change; the address and region are fixed.
+ */
+function ProfileCard({ current }: { current: WorkspaceRow }) {
+  const profile = useAsync(() => p9Api.workspaceProfile(), [current.id]);
+  const isOwner = current.role === "owner";
+  const [name, setName] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "success" | "error"; text: string } | undefined>();
+  if (!profile.data) return null;
+  const p = profile.data;
+  const shown = name ?? p.name;
+  const save = async (input: { name?: string; test_data?: boolean }) => {
+    setBusy(true);
+    setMsg(undefined);
+    try {
+      await p9Api.putWorkspaceProfile(input);
+      setMsg({ tone: "success", text: "Saved. The change is in the audit log." });
+      setName(undefined);
+      profile.reload();
+    } catch (err) {
+      setMsg({ tone: "error", text: err instanceof Error ? err.message : "Could not save" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <motion.section variants={StaggerChildVariants} className={cn(CARD, "p-5")} aria-label="Workspace profile">
+      <h2 className="text-[15px] font-semibold tracking-tight text-foreground">Workspace profile</h2>
+      <p className="mt-0.5 text-[13px] text-foreground-secondary">
+        {isOwner
+          ? "The name everyone in this workspace sees. Only an owner can change it."
+          : "The name everyone in this workspace sees; an owner can change it."}
+      </p>
+      <div className="mt-3 grid gap-4 md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-end">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Label htmlFor="wp-name">Name</Label>
+          <div className="flex gap-2">
+            <Input
+              id="wp-name"
+              value={shown}
+              maxLength={200}
+              disabled={!isOwner || busy}
+              onChange={(e) => setName(e.target.value)}
+            />
+            {isOwner && name !== undefined && name.trim() !== p.name ? (
+              <Button type="button" disabled={busy || !name.trim()} onClick={() => void save({ name: name.trim() })}>
+                Save changes
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        <dl className="m-0 grid grid-cols-[auto_auto] gap-x-3 gap-y-1 text-[13px]">
+          <dt className="text-muted-foreground">Address</dt>
+          <dd className="m-0 font-mono text-[12.5px]" title="Type it in the Organisation field when signing in.">
+            {p.slug}
+          </dd>
+          <dt className="text-muted-foreground">Region</dt>
+          <dd className="m-0" title="Where this workspace's data is stored; it can't be changed.">
+            {workspaceRegion(p.region)}
+          </dd>
+        </dl>
+        <InfoTooltip text="A label so nobody mistakes a sandbox for production. It is shown on the workspace cards and changes nothing else.">
+          <label className="flex items-center gap-2 text-[13px]">
+            <Checkbox
+              checked={p.test_data}
+              disabled={!isOwner || busy}
+              onCheckedChange={(v) => void save({ test_data: v === true })}
+              aria-label="Test data only"
+            />
+            Test data only
+          </label>
+        </InfoTooltip>
+      </div>
+      {msg ? (
+        <div className="mt-3">
+          <Notice tone={msg.tone}>{msg.text}</Notice>
+        </div>
+      ) : null}
+    </motion.section>
+  );
+}
+
+/**
+ * Create a workspace from here (GC12): the sign-up path for a signed-in
+ * person -- the same checks, the same emailed code -- with an optional copy
+ * of this workspace's policies (switched off, never published) and the
+ * test-data label. Entering the code makes the workspace and moves this
+ * browser into it.
+ */
+function CreateWorkspace({ current }: { current?: WorkspaceRow }) {
+  const [name, setName] = useState("");
+  const [region, setRegion] = useState<string>(current?.region || REGIONS[0].code);
+  const [copy, setCopy] = useState(false);
+  const [testData, setTestData] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const [started, setStarted] = useState<CreateWorkspaceStarted | undefined>();
+  const [code, setCode] = useState("");
+  const [unavailable, setUnavailable] = useState(false);
+  const canCopy = current?.role === "owner" || current?.role === "admin";
+
+  const reset = () => {
+    setName("");
+    setCopy(false);
+    setTestData(false);
+    setError(undefined);
+    setStarted(undefined);
+    setCode("");
+    window.scrollTo?.({ top: 0, behavior: "smooth" });
+  };
+
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    try {
+      setStarted(
+        await p9Api.createWorkspace({ org_name: name.trim(), region, copy_policies: copy && canCopy, test_data: testData }),
+      );
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) setUnavailable(true);
+      else setError(err instanceof Error ? err.message : "Could not start");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!started) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await p9Api.verifyWorkspaceCode(started.signup_id, code.trim());
+      window.location.assign(import.meta.env.BASE_URL);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not verify the code");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3 p-5">
+      <h2 className="text-[15px] font-semibold tracking-tight text-foreground">Create a workspace</h2>
+      <p className="text-[13px] text-foreground-secondary">
+        Use a separate workspace for another country, a subsidiary, or testing.
+      </p>
+      {unavailable ? (
+        <Notice tone="warning">
+          Creating workspaces isn't turned on for this deployment. Ask whoever runs it to create one for you.
+        </Notice>
+      ) : started ? (
+        <form className="flex flex-col gap-3" onSubmit={verify}>
+          <Notice tone="success">
+            We emailed a code to your address. Enter it to create {started.slug}; it expires{" "}
+            {relativeTime(started.expires_at)}.
+          </Notice>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="cw-code">Code from the email</Label>
+            <Input
+              id="cw-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              className="max-w-[200px] font-mono"
+            />
+          </div>
+          {error ? <Notice tone="error">{error}</Notice> : null}
+          <div className="flex gap-2">
+            <InfoTooltip text="Creates the workspace with you as its Owner and moves this browser into it.">
+              <Button type="submit" disabled={busy || code.trim().length < 6}>
+                {busy ? "Creating…" : "Create workspace"}
+              </Button>
+            </InfoTooltip>
+            <Button type="button" variant="ghost" className="text-foreground-secondary" onClick={reset}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <form className="flex flex-col gap-3" onSubmit={create}>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="cw-name">Name</Label>
+            <Input
+              id="cw-name"
+              value={name}
+              maxLength={200}
+              placeholder="e.g. Acme UK"
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="cw-region">Region</Label>
+            <InfoTooltip text="All of this workspace's data is stored here. The region can't be changed after you create the workspace.">
+              <select
+                id="cw-region"
+                value={region}
+                onChange={(e) => setRegion(e.target.value)}
+                className="h-9 rounded-[9px] border border-input bg-card px-3 text-[13.5px]"
+              >
+                {REGIONS.map((r) => (
+                  <option key={r.code} value={r.code}>
+                    {r.name} · {r.note.split(" · ")[0]}
+                  </option>
+                ))}
+              </select>
+            </InfoTooltip>
+            <span className="text-[12px] text-muted-foreground">Data is stored in this region. You can't change it later.</span>
+          </div>
+          {canCopy && current ? (
+            <InfoTooltip text="Copies policy definitions switched off and unpublished. No events, devices, people or keys are copied.">
+              <label className="flex items-start gap-2 text-[13px]">
+                <Checkbox checked={copy} onCheckedChange={(v) => setCopy(v === true)} className="mt-0.5" />
+                <span>
+                  Start with {current.name}'s policies
+                  <span className="block text-[12px] text-muted-foreground">
+                    Copied as drafts. Nothing is published until you choose to.
+                  </span>
+                </span>
+              </label>
+            </InfoTooltip>
+          ) : null}
+          <label className="flex items-start gap-2 text-[13px]">
+            <Checkbox checked={testData} onCheckedChange={(v) => setTestData(v === true)} className="mt-0.5" />
+            <span>
+              Test data only
+              <span className="block text-[12px] text-muted-foreground">
+                Labels the workspace as a sandbox on these cards.
+              </span>
+            </span>
+          </label>
+          {error ? <Notice tone="error">{error}</Notice> : null}
+          <div className="flex gap-2">
+            <InfoTooltip text="Emails you a code; entering it creates an empty workspace in the chosen region, on a trial, with you as its Owner.">
+              <Button type="submit" disabled={busy || !name.trim()}>
+                {busy ? "Sending…" : "Create workspace"}
+              </Button>
+            </InfoTooltip>
+            <Button type="button" variant="ghost" className="text-foreground-secondary" onClick={reset}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
 }

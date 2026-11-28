@@ -291,8 +291,9 @@ func TestSweeperAuditsAnExpiryOnceAndIsIdempotent(t *testing.T) {
 	// live 30-minute grants that fall due inside this test's +1h window
 	// and would skew "want 1". Clear the table first: this file is the
 	// only user of break_glass_grants in the package, and every prior
-	// test has finished its assertions.
-	if _, err := az.env.AdminConn(t).Exec(ctx, `truncate break_glass_grants`); err != nil {
+	// test has finished its assertions. Cascade: the reviews (0220) hang
+	// off the grants.
+	if _, err := az.env.AdminConn(t).Exec(ctx, `truncate break_glass_grants cascade`); err != nil {
 		t.Fatalf("clear stale grants: %v", err)
 	}
 

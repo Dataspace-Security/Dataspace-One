@@ -281,7 +281,16 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "malformed request")
 		return
 	}
+	s.beginSignup(w, r, req, store.Signup{})
+}
 
+// beginSignup is the rest of handleSignup, shared with the console's
+// "Create workspace" (handleCreateWorkspace): the same checks, the same
+// signups row, the same emailed code and lifetime, the same answer. extras
+// carries the console-only fields (copy policies, test data); the public
+// form passes none. The caller has already applied the sign-up gate, the
+// mailer check and the request rate limit.
+func (s *Server) beginSignup(w http.ResponseWriter, r *http.Request, req signupBody, extras store.Signup) {
 	name := strings.TrimSpace(req.Name)
 	orgName := strings.TrimSpace(req.OrgName)
 	if name == "" || orgName == "" {
@@ -346,6 +355,8 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 	signup, err := s.db.CreateSignup(r.Context(), store.Signup{
 		Email: email, Name: name, OrgName: orgName, Slug: slug,
 		Region: req.Region, Plan: req.Plan, BillingCycle: cycle,
+		CopyPoliciesFrom: extras.CopyPoliciesFrom, CopyRequestedBy: extras.CopyRequestedBy,
+		TestData: extras.TestData,
 	}, hashOTPCode(code), now)
 	if err != nil {
 		s.fail(w, r, err)
@@ -441,6 +452,8 @@ func (s *Server) handleSignupVerify(w http.ResponseWriter, r *http.Request) {
 	s.auditOn(r, p, "user.create", "user", owner.ID.String(), map[string]any{
 		"email": owner.Email, "role": owner.Role, "source": "self-serve",
 	})
+
+	s.afterSignupExtras(r, p, result)
 
 	s.log.Info("workspace created by sign-up", "tenant", result.Tenant.ID, "slug", result.Tenant.Slug,
 		"email", owner.Email, "region", result.Signup.Region, "plan", result.Signup.Plan)

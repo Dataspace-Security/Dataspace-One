@@ -159,8 +159,34 @@ func TestUpgradeAppliesNowAndIssuesAnInvoice(t *testing.T) {
 		t.Errorf("invoice number %q, want INV-<year>-0001", number)
 	}
 	// The manual provider collects nothing, so the invoice is owed, not paid.
-	if inv["status"] != "open" || inv["amount_paise"] != 2760000.0 || inv["seats"] != 25.0 || inv["pdf_url"] != nil {
+	if inv["status"] != "open" || inv["amount_paise"] != 2760000.0 || inv["seats"] != 25.0 {
 		t.Errorf("invoice = %v", inv)
+	}
+	// The PDF is drawn from this row on request (GC11).
+	pdfURL, _ := inv["pdf_url"].(string)
+	if pdfURL != "/api/v1/billing/invoices/"+inv["id"].(string)+"/pdf" {
+		t.Fatalf("pdf_url = %v", inv["pdf_url"])
+	}
+	rec = f.do(t, http.MethodGet, pdfURL, "token-a-auditor")
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/pdf" ||
+		!strings.HasPrefix(rec.Body.String(), "%PDF-") || !strings.Contains(rec.Body.String(), number) ||
+		!strings.Contains(rec.Body.String(), "INR 27,600.00") {
+		t.Errorf("invoice PDF = %d %s", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	if rec := f.do(t, http.MethodGet, pdfURL, "token-a-analyst"); rec.Code != http.StatusForbidden {
+		t.Errorf("an analyst read an invoice PDF: %d", rec.Code)
+	}
+	if rec := f.do(t, http.MethodGet, pdfURL, "token-b"); rec.Code != http.StatusNotFound {
+		t.Errorf("another tenant read the invoice PDF: %d", rec.Code)
+	}
+
+	// The next seat invoice is forecast from the plan: the same amount at
+	// the end of this period.
+	rec = f.do(t, http.MethodGet, "/api/v1/billing", "token-a-auditor")
+	body = decode(t, rec.Body)
+	next, _ := body["next_invoice"].(map[string]any)
+	if next == nil || next["amount_paise"] != 2760000.0 || next["at"] != body["period_ends_at"] {
+		t.Errorf("next_invoice = %v (period ends %v)", body["next_invoice"], body["period_ends_at"])
 	}
 }
 

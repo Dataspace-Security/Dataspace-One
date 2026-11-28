@@ -112,6 +112,7 @@ func (s *Service) FileTicket(ctx context.Context, tenantID, incidentID uuid.UUID
 		if err != nil {
 			return store.IncidentTicket{}, false, err
 		}
+		withRealName(&t, dest, inc)
 		td, err := s.Destination(ctx, dest)
 		if err == nil {
 			_, err = ticketing.Open(ctx, td, t)
@@ -165,11 +166,21 @@ func (s *Service) open(ctx context.Context, tenantID, incidentID uuid.UUID, dest
 	if err != nil {
 		return ticketing.Ref{}, err
 	}
+	withRealName(&t, dest, inc)
 	td, err := s.Destination(ctx, dest)
 	if err != nil {
 		return ticketing.Ref{}, err
 	}
 	return ticketing.Open(ctx, td, t)
+}
+
+// withRealName puts the person's real name on a ticket bound for a
+// destination whose include_real_name switch is on (0221, GC8). Otherwise
+// the ticket keeps the name as the workspace's privacy setting shows it.
+func withRealName(t *ticketing.Ticket, dest store.TicketingDestination, inc store.Incident) {
+	if dest.IncludeRealName {
+		t.ActorUser = inc.UserRef
+	}
 }
 
 func (s *Service) recordHealth(ctx context.Context, tenantID, destID uuid.UUID, err error) {
@@ -243,6 +254,11 @@ func (s *Service) SyncTickets(ctx context.Context) error {
 		}
 		if s.allows != nil && !s.allows(ctx, d.TenantID) {
 			continue
+		}
+		// Close there what was resolved here, before reading states back,
+		// so a ticket this pass closed is not then read as "resolved there".
+		if d.Enabled && d.CloseOnResolve {
+			s.closeResolved(ctx, d)
 		}
 		if err := s.syncDestination(ctx, d); err != nil {
 			_ = s.db.RecordTicketingSync(ctx, d.TenantID, d.ID, err.Error())
@@ -333,4 +349,49 @@ func (s *Service) applyResolved(ctx context.Context, d store.TicketingDestinatio
 		return
 	}
 	s.audit(ctx, d.TenantID, "incident.ticket_resolved_externally", "incident", r.IncidentID.String(), detail)
+}
+
+// closeResolved closes, on the far side, every open ticket of d whose
+// incident has been resolved here (close_on_resolve, 0221). Each close is
+// noted on the incident and audited; a failure is kept on the ticket and
+// tried again on the next pass.
+func (s *Service) closeResolved(ctx context.Context, d store.TicketingDestination) {
+	rows, err := s.db.IncidentTicketsToClose(ctx, d.TenantID, d.ID, SyncBatch)
+	if err != nil || len(rows) == 0 {
+		if err != nil {
+			s.log.Warn("ticket close: list", "destination", d.Name, "err", err)
+		}
+		return
+	}
+	td, err := s.Destination(ctx, d)
+	if err != nil {
+		s.log.Warn("ticket close: destination", "destination", d.Name, "err", err)
+		return
+	}
+	vendor := VendorName(d.Kind)
+	for _, r := range rows {
+		note := "Resolved in DSS ONE"
+		if r.Resolution != "" {
+			note += " as " + strings.ReplaceAll(r.Resolution, "_", " ")
+		}
+		note += "; DSS ONE closed this ticket because the destination is set to close tickets on resolve."
+		cctx, cancel := context.WithTimeout(ctx, callDeadline)
+		status, cerr := ticketing.Close(cctx, td, ticketing.Ref{Key: r.ExternalKey, ID: r.ExternalID, URL: r.ExternalURL}, note)
+		cancel()
+		if cerr != nil {
+			_ = s.db.MarkIncidentTicketClosedThere(ctx, d.TenantID, r.ID, "", cerr.Error())
+			s.log.Warn("ticket close failed", "destination", d.Name, "key", r.ExternalKey, "err", cerr)
+			continue
+		}
+		if err := s.db.MarkIncidentTicketClosedThere(ctx, d.TenantID, r.ID, status, ""); err != nil {
+			s.log.Warn("ticket close: record", "key", r.ExternalKey, "err", err)
+			continue
+		}
+		_ = s.db.AddSystemIncidentNote(ctx, d.TenantID, r.IncidentID, noteAuthor(d),
+			fmt.Sprintf("Closed %s %s there, because this incident was resolved here.", vendor, r.ExternalKey))
+		s.audit(ctx, d.TenantID, "incident.ticket_closed_there", "incident", r.IncidentID.String(), map[string]any{
+			"destination": d.Name, "kind": d.Kind, "external_key": r.ExternalKey, "external_status": status,
+			"via": "close_on_resolve",
+		})
+	}
 }

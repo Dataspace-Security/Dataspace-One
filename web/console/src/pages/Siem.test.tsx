@@ -17,7 +17,21 @@ vi.mock("../lib/api", async () => {
   };
 });
 
+vi.mock("../lib/api-p9", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p9")>("../lib/api-p9");
+  return {
+    ...actual,
+    p9Api: {
+      ...actual.p9Api,
+      siemDelivery: vi.fn(async () => ({ since: new Date().toISOString(), hours: [], delay_threshold_seconds: 300 })),
+      siemTestAll: vi.fn(),
+    },
+  };
+});
+
 import { api, type SIEMDestination } from "../lib/api";
+import { p9Api } from "../lib/api-p9";
 import { Siem } from "./Siem";
 
 const m = vi.mocked(api);
@@ -147,13 +161,17 @@ describe("Siem edit and test-all", () => {
         dest({ id: "sd-4", name: "old", kind: "webhook", enabled: false }),
       ],
     });
-    m.testSIEMDestination.mockImplementation(async (name: string) =>
-      name === "qradar" ? { ok: false, error: "timeout" } : { ok: true },
-    );
+    // One server call tests every switched-on destination (GC8 test-all).
+    vi.mocked(p9Api.siemTestAll).mockResolvedValue({
+      results: [
+        { name: "splunk-soc", ok: true },
+        { name: "qradar", ok: false, error: "timeout" },
+      ],
+    });
     page("admin");
     fireEvent.click(await screen.findByRole("button", { name: "Send test event" }));
-    await waitFor(() => expect(m.testSIEMDestination).toHaveBeenCalledTimes(2));
-    expect(m.testSIEMDestination.mock.calls.map((c) => c[0])).toEqual(["splunk-soc", "qradar"]);
+    await waitFor(() => expect(p9Api.siemTestAll).toHaveBeenCalledTimes(1));
+    expect(m.testSIEMDestination).not.toHaveBeenCalled();
     expect(await screen.findByText(/delivered to splunk-soc/)).toBeTruthy();
     expect(screen.getByText(/refused by qradar \(timeout\)/)).toBeTruthy();
   });

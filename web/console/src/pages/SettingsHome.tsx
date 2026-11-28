@@ -31,6 +31,7 @@ import {
 import { api, type SessionInfo } from "../lib/api";
 import { planName } from "../lib/billing";
 import { mailAddinApi } from "../lib/mailAddin";
+import { addinDeployment } from "../lib/api-p9";
 import { supportAccessApi, supportStatus } from "../lib/supportAccess";
 import { identityApi } from "../lib/identity";
 import {
@@ -171,7 +172,7 @@ export function SettingsHome({
           {
             key: "workspaces",
             title: "Workspaces",
-            description: "Switch to, or create, another workspace",
+            description: "Name and test-data label; switch to, or create, another",
             to: "/workspaces",
             icon: Building2,
             tone: "indigo",
@@ -242,12 +243,14 @@ export function SettingsHome({
             sheet: "outlook" as const,
             icon: Mail,
             tone: "indigo" as const,
+            // GC13: deployed = the add-in has checked mail with the
+            // current token lately, not merely that a token exists.
             chip:
               addinView === undefined
                 ? undefined
-                : addinView.token
-                  ? { tone: "success", text: "Token issued" }
-                  : { tone: "neutral", text: "Token not issued" },
+                : addinDeployment(addinView.token).state === "deployed"
+                  ? { tone: "success", text: addinDeployment(addinView.token).chip }
+                  : { tone: "neutral", text: addinDeployment(addinView.token).chip },
             chipLoading: addinView === undefined && addin.loading,
           },
           linkTile("/developers", "API & developers", "API keys and webhooks", "violet", Code),
@@ -366,21 +369,14 @@ export function SettingsHome({
       countUp: false,
     });
   }
+  const deployment = addin.data ? addinDeployment(addin.data.token) : undefined;
   cells.push({
     key: "outlook",
     icon: <Mail size={20} />,
-    tileTone: addin.data?.token ? "ok" : "warn",
+    tileTone: deployment ? deployment.tone : "warn",
     valueLabel: addin.data ? "Outlook" : "—",
-    label: addin.data
-      ? addin.data.token
-        ? "add-in token issued"
-        : "add-in token not issued"
-      : "outlook add-in",
-    hint: addin.data
-      ? addin.data.token
-        ? "The add-in token is issued; deploy the manifest through Microsoft 365 to check mail on send."
-        : "No add-in token is issued, so Outlook sends without checking it against the email policies."
-      : "Couldn't load the Outlook add-in state.",
+    label: deployment ? deployment.label : "outlook add-in",
+    hint: deployment ? deployment.hint : "Couldn't load the Outlook add-in state.",
     countUp: false,
   });
   // The read resolves to null when there is no hold and to undefined when it

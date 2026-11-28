@@ -1387,6 +1387,10 @@ export interface TicketingDestination {
   resolve_as?: string;
   last_sync_at?: string;
   last_sync_error?: string;
+  /** Close the ticket there when its incident is resolved here (gaps-p9). */
+  close_on_resolve?: boolean;
+  /** Real names on this destination's tickets despite pseudonyms (gaps-p9). */
+  include_real_name?: boolean;
 }
 
 export type TicketingKind = "webhook" | "servicenow" | "jira_cloud" | "jira_dc";
@@ -4550,6 +4554,10 @@ export interface WorkspaceRow {
   /** The tenant's emergency stop (kill switch) is engaged. */
   emergency_stop?: boolean;
   current: boolean;
+  /** Labelled "test data only" (gaps-p9 GC12). */
+  test_data?: boolean;
+  /** The last activity of your own sessions there (gaps-p9 GC12). */
+  last_opened_at?: string | null;
 }
 
 export interface WorkspaceList {
@@ -4787,6 +4795,17 @@ export interface BillingSummary {
   details: BillingDetails;
   payment_method: BillingPaymentMethod;
   plans: BillingPlan[];
+  /** The seat invoice the period-end sweep issues next, or null (gaps-p9 GC11). */
+  next_invoice?: {
+    at: string;
+    plan: string;
+    cycle: string;
+    seats: number;
+    period_start: string;
+    period_end: string;
+    amount_paise: number;
+    currency: string;
+  } | null;
 }
 
 /** POST /api/v1/billing/plan with Enterprise answers this, not a change. */

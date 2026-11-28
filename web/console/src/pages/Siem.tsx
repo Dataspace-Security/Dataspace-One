@@ -18,6 +18,13 @@ import {
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import {
+  bucketByLocalDay,
+  localDayKey,
+  p9Api,
+  shortLag,
+  type SiemDelivery,
+} from "../lib/api-p9";
 import { ConfirmButton, Notice } from "../components/ui";
 import { PlanNotice } from "../components/PlanNotice";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -102,6 +109,12 @@ export function Siem({
   onUnauthenticated: () => void;
 }) {
   const feed = useAsync(() => api.siem(), [], { onUnauthenticated });
+  // Per-hour deliveries per destination (GC8), refetched with the list.
+  const delivery = useAsync(
+    () => p9Api.siemDelivery(7).catch(() => undefined),
+    [feed.data],
+    { onUnauthenticated },
+  );
   const [error, setError] = useState<string | undefined>();
   const [result, setResult] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -232,14 +245,15 @@ export function Siem({
     setResult(undefined);
     const ok: string[] = [];
     const refused: string[] = [];
-    for (const d of enabledDestinations) {
-      try {
-        const outcome = await api.testSIEMDestination(d.name);
-        if (outcome.ok) ok.push(d.name);
-        else refused.push(`${d.name} (${outcome.error})`);
-      } catch (err) {
-        refused.push(`${d.name} (${err instanceof Error ? err.message : "could not send"})`);
+    try {
+      // One server call tests every switched-on destination (GC8 test-all).
+      const { results } = await p9Api.siemTestAll();
+      for (const r of results) {
+        if (r.ok) ok.push(r.name);
+        else refused.push(`${r.name} (${r.error ?? "could not send"})`);
       }
+    } catch (err) {
+      refused.push(err instanceof Error ? err.message : "could not send");
     }
     if (ok.length)
       setResult(
@@ -356,6 +370,7 @@ export function Siem({
                 onTest={() => test(d.name)}
                 onEdit={() => startEdit(d)}
                 onDelete={() => remove(d.name)}
+                delivery={delivery.data}
               />
             ));
           })}
@@ -370,10 +385,15 @@ export function Siem({
                 onTest={() => test(d.name)}
                 onEdit={() => startEdit(d)}
                 onDelete={() => remove(d.name)}
+                delivery={delivery.data}
               />
             ))}
         </div>
       )}
+
+      {delivery.data && destinations.length > 0 ? (
+        <DeliveryHealth delivery={delivery.data} destinations={destinations} />
+      ) : null}
 
       <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <IntCard aria-label={editing ? `Edit ${editing.name}` : "Add a destination"}>
@@ -643,6 +663,7 @@ function DestinationCard({
   onTest,
   onEdit,
   onDelete,
+  delivery,
 }: {
   d: SIEMDestination;
   isAdmin: boolean;
@@ -650,7 +671,17 @@ function DestinationCard({
   onTest: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  delivery?: SiemDelivery;
 }) {
+  // Today's deliveries to this destination (the reader's calendar day).
+  const today = localDayKey(new Date());
+  const mineToday = (delivery?.hours ?? []).filter(
+    (h) => h.destination_id === d.id && localDayKey(new Date(h.hour)) === today,
+  );
+  const sentToday = mineToday.reduce((n, h) => n + h.sent, 0);
+  const lagToday = sentToday
+    ? mineToday.reduce((n, h) => n + h.lag_sum_seconds, 0) / sentToday
+    : undefined;
   const look = kindLook(d.kind);
   const delivering = !d.last_error && !!d.last_ok_at;
   return (
@@ -678,21 +709,50 @@ function DestinationCard({
       <div className="truncate font-mono text-[12.5px] text-foreground-secondary" title={d.url}>
         {d.url}
       </div>
-      <KeyValues
-        items={[
-          { label: "Min risk", value: d.min_risk },
-          { label: "Sent", value: d.sent_total.toLocaleString() },
-          {
-            label: "Last delivered",
-            value: d.last_ok_at ? relativeTime(d.last_ok_at) : "never",
-            title: d.last_ok_at ? absoluteTime(d.last_ok_at) : undefined,
-          },
-        ]}
-      />
+      {delivery ? (
+        <>
+          <KeyValues
+            items={[
+              {
+                label: "Lag",
+                value: lagToday != null ? shortLag(lagToday) : "—",
+                title: "Average time today from the server receiving an event to this destination accepting it.",
+              },
+              {
+                label: "Sent today",
+                value: sentToday.toLocaleString(),
+                title: "Events this destination accepted today.",
+              },
+              {
+                label: "Last event",
+                value: d.last_ok_at ? relativeTime(d.last_ok_at) : "never",
+                title: d.last_ok_at ? absoluteTime(d.last_ok_at) : undefined,
+              },
+            ]}
+          />
+          <p className="-mt-1.5 text-[12px] text-muted-foreground tabular-nums">
+            Min risk {d.min_risk} · {d.sent_total.toLocaleString()} sent in all
+          </p>
+        </>
+      ) : (
+        <KeyValues
+          items={[
+            { label: "Min risk", value: d.min_risk },
+            { label: "Sent", value: d.sent_total.toLocaleString() },
+            {
+              label: "Last delivered",
+              value: d.last_ok_at ? relativeTime(d.last_ok_at) : "never",
+              title: d.last_ok_at ? absoluteTime(d.last_ok_at) : undefined,
+            },
+          ]}
+        />
+      )}
       <HealthDetail destination={d} />
-      <div className="mt-auto flex flex-wrap items-center gap-2">
+      {/* The buttons wrap among themselves; the health chip stays on the
+          first row at the right (MOCK-AUDIT-E NEW 4). */}
+      <div className="mt-auto flex items-start gap-2">
         {isAdmin ? (
-          <>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Button
               type="button"
               variant="outline"
@@ -705,15 +765,15 @@ function DestinationCard({
               {testing ? "Sending…" : "Send test"}
             </Button>
             <InfoTooltip text="Opens the form below filled with this destination's settings; nothing changes until you save.">
-              <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
+              <Button type="button" variant="outline" intent="neutral" size="sm" onClick={onEdit}>
                 <Pencil aria-hidden="true" />
                 Edit
               </Button>
             </InfoTooltip>
             <ConfirmButton label="Delete" danger onConfirm={onDelete} />
-          </>
+          </div>
         ) : null}
-        <span className="ml-auto">
+        <span className="ml-auto shrink-0 pt-[3px]">
           <HealthChip destination={d} />
         </span>
       </div>
@@ -796,4 +856,110 @@ function HealthDetail({ destination }: { destination: SIEMDestination }) {
   // A delivery's time is in the numbers above ("Last delivered").
   if (destination.last_ok_at) return null;
   return <p className="text-[12.5px] text-muted-foreground">nothing sent yet</p>;
+}
+
+/**
+ * Delivery health (GC8): events each destination accepted per day for the
+ * last 7 days, with the part delivered more than five minutes late in the
+ * warn colour. From the server's hourly delivery rows, grouped into the
+ * reader's own days; one destination at a time when there are several.
+ */
+function DeliveryHealth({
+  delivery,
+  destinations,
+}: {
+  delivery: SiemDelivery;
+  destinations: SIEMDestination[];
+}) {
+  const [chosen, setChosen] = useState<string>("all");
+  const rows = delivery.hours.filter((h) => chosen === "all" || h.destination_id === chosen);
+  const days = bucketByLocalDay(rows, 7, (h) => h.sent, (h) => ({
+    delayed: h.delayed,
+    lagSum: h.lag_sum_seconds,
+  }));
+  const sent = days.reduce((n, d) => n + d.value, 0);
+  const delayed = days.reduce((n, d) => n + d.delayed, 0);
+  const lagSum = days.reduce((n, d) => n + d.lagSum, 0);
+  const max = Math.max(1, ...days.map((d) => d.value));
+  const threshold = Math.round(delivery.delay_threshold_seconds / 60);
+  const name =
+    chosen === "all"
+      ? destinations.length === 1
+        ? destinations[0]!.name
+        : "all destinations"
+      : (destinations.find((d) => d.id === chosen)?.name ?? "");
+  return (
+    <IntCard className="mt-4" aria-label="Delivery health">
+      <CardHead
+        title={`Delivery health · ${name}`}
+        sub={
+          sent === 0
+            ? "Nothing was delivered in the last 7 days."
+            : `${sent.toLocaleString()} event${sent === 1 ? "" : "s"} sent in 7 days · ${
+                delayed === 0 ? "none" : delayed.toLocaleString()
+              } delayed more than ${threshold} min · average lag ${shortLag(lagSum / sent)}`
+        }
+        aside={
+          <div className="flex flex-wrap items-center gap-3 text-[12px] text-foreground-secondary">
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="size-2.5 rounded-[3px] bg-primary/75" /> On time
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="size-2.5 rounded-[3px] bg-tone-warning-dot" /> Delayed
+            </span>
+            {destinations.length > 1 ? (
+              <select
+                aria-label="Destination"
+                value={chosen}
+                onChange={(e) => setChosen(e.target.value)}
+                className="h-8 rounded-[9px] border border-input bg-card px-2 text-[12.5px]"
+              >
+                <option value="all">All destinations</option>
+                {destinations.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
+        }
+      />
+      <div className="grid h-[150px] grid-cols-7 items-end gap-3" role="list" aria-label="Events delivered per day">
+        {days.map((d) => {
+          const h = (d.value / max) * 118;
+          const late = d.value ? (d.delayed / d.value) * h : 0;
+          const tip = `${d.date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}: ${d.value} sent${
+            d.delayed ? `, ${d.delayed} delayed` : ""
+          }`;
+          return (
+            <div key={d.key} role="listitem" className="flex h-full flex-col items-center justify-end" title={tip} aria-label={tip}>
+              <span className="mb-1 text-[11.5px] font-semibold tabular-nums">{d.value}</span>
+              <div
+                className="flex w-full max-w-[40px] flex-col overflow-hidden rounded-[6px_6px_2px_2px] bg-primary/75"
+                style={{ height: `${Math.max(d.value ? 3 : 0, h)}px` }}
+              >
+                {late > 0 ? <div className="w-full bg-tone-warning-dot" style={{ height: `${late}px` }} /> : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-2 grid grid-cols-7 gap-3 text-center text-[11.5px] leading-tight text-muted-foreground">
+        {days.map((d, i) => (
+          <span key={d.key}>
+            {i === days.length - 1 ? (
+              <b className="font-semibold text-foreground">Today</b>
+            ) : (
+              <>
+                {d.date.toLocaleDateString([], { weekday: "short" })}
+                <br />
+                {d.date.toLocaleDateString([], { day: "numeric", month: "short" })}
+              </>
+            )}
+          </span>
+        ))}
+      </div>
+    </IntCard>
+  );
 }
