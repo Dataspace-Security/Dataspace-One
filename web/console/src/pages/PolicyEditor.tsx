@@ -37,15 +37,39 @@ import {
   api,
   DESTINATION_KINDS,
   policyApi,
+  type DeviceGroup,
   type PolicyStage,
   type SimulationResult,
 } from "../lib/api";
-import { absoluteTime, relativeTime, shortPath } from "../lib/format";
+import {
+  absoluteTime,
+  channelColor,
+  channelLabel,
+  relativeTime,
+  shortPath,
+} from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import {
+  directoryGroups,
+  discardPolicyDraft,
+  type DirectoryGroup,
+} from "../lib/api-p5";
 import { destinationsApi } from "../lib/destinations";
 import { filterChipClass, Notice, Segmented } from "../components/ui";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { InfoTooltip } from "@/components/InfoTooltip";
+import { toast } from "sonner";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { cn } from "@/lib/utils";
 import { Hint } from "@/components/ui/hint";
@@ -472,14 +496,28 @@ function whereSummary(state: EditorState): string {
 }
 
 /** "2 users · Windows" -- or everyone the bundle reaches. */
-function whoSummary(state: EditorState): string {
+function whoSummary(state: EditorState, names?: Map<string, string>): string {
   const parts: string[] = [];
+  const named = [...state.directoryGroups, ...state.deviceGroups].map(
+    (id) => names?.get(id) ?? "a group",
+  );
+  if (named.length) parts.push(named.join(", "));
   if (state.users.length) parts.push(plural(state.users.length, "user", "users"));
   if (state.deviceIds.length)
     parts.push(plural(state.deviceIds.length, "device", "devices"));
   if (state.deviceOS.length) parts.push(state.deviceOS.join(", "));
   if (state.processes.length)
     parts.push(plural(state.processes.length, "application", "applications"));
+  const excluded = state.excludedGroups.length + state.excludedUsers.length;
+  if (excluded)
+    parts.push(
+      `except ${[
+        ...state.excludedGroups.map((id) => names?.get(id) ?? "a group"),
+        ...(state.excludedUsers.length
+          ? [plural(state.excludedUsers.length, "person", "people")]
+          : []),
+      ].join(", ")}`,
+    );
   return parts.length
     ? parts.join(" · ")
     : "Everyone on the devices it is published to";
@@ -523,9 +561,12 @@ export function PolicyEditor({
   onSaved,
   onCancel,
   back,
+  version,
 }: {
   initial: EditorState;
   policyId?: string;
+  /** The saved version this editor opened, for "Draft v2" (gaps-p5). */
+  version?: number;
   /** The stored policy's stage. Omitted for a new policy, which starts in Simulate. */
   stage?: PolicyStage;
   onSaved: () => void;
@@ -563,6 +604,34 @@ export function PolicyEditor({
   const customs = useAsync(() => api.customDetectors(), []);
   // Named destination lists (Protect > Destinations), offered by name.
   const destinationLists = useAsync(() => destinationsApi.list(), []);
+  // Directory and device groups for "Who it applies to" (GA23).
+  const dirGroups = useAsync(() => directoryGroups(), []);
+  // Whether this policy's saved version is a draft beside a live one
+  // (bundlePending's per-policy state), for the Draft badge and Discard.
+  const liveRead = useAsync(
+    () => (policyId ? api.bundlePending() : Promise.resolve(undefined)),
+    [policyId],
+  );
+  const liveStatus = policyId ? liveRead.data?.policies[policyId] : undefined;
+  const isDraft = liveStatus?.state === "changed" && !!liveStatus.in_bundle;
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const discard = async () => {
+    if (!policyId) return;
+    setDiscardOpen(false);
+    setBusy("save");
+    setError(undefined);
+    try {
+      const res = await discardPolicyDraft(policyId);
+      toast(
+        `Draft discarded. v${res.to} is what devices run, and nothing was published.`,
+      );
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not discard the draft");
+      setBusy(undefined);
+    }
+  };
+  const devGroups = useAsync(() => api.deviceGroups(), []);
   const tagged = stepProblems(
     state,
     content.data?.distributing.confidence_ceilings,
@@ -588,6 +657,10 @@ export function PolicyEditor({
           name: state.name || "candidate",
           severity: state.severity,
           document,
+          // The mockup's "last 7 days", and the live version replayed over
+          // the same window for "+17 vs v1" (GA21).
+          window_days: 7,
+          policy_id: policyId,
         }),
       );
       setSimStale(false);
@@ -686,7 +759,13 @@ export function PolicyEditor({
     what: whatSummary(state, customs.data ?? []),
     where: whereSummary(state),
     then: thenSummary(rung, state.verdict),
-    who: whoSummary(state),
+    who: whoSummary(
+      state,
+      new Map<string, string>([
+        ...(dirGroups.data ?? []).map((g) => [g.id, g.name] as [string, string]),
+        ...(devGroups.data ?? []).map((g) => [g.ID, g.Name] as [string, string]),
+      ]),
+    ),
     review: state.enabled
       ? "Enabled · in the next bundle"
       : "Not enabled · left out of bundles",
@@ -732,7 +811,12 @@ export function PolicyEditor({
         document={document}
       />
     ) : step === "who" ? (
-      <WhoStep state={state} set={set} />
+      <WhoStep
+        state={state}
+        set={set}
+        directory={dirGroups.data ?? []}
+        deviceGroups={devGroups.data ?? []}
+      />
     ) : (
       <ReviewStep state={state} set={set} mode={mode} />
     );
@@ -764,12 +848,27 @@ export function PolicyEditor({
         )}
         <Heading
           id={headingId}
+          data-crumb-child={
+            back
+              ? state.name.trim() || (policyId ? "Untitled policy" : "New policy")
+              : undefined
+          }
           className="m-0 flex min-w-0 flex-wrap items-center gap-2.5 text-[24px] leading-normal font-semibold tracking-[-0.02em] text-foreground"
         >
           <span className="min-w-0 break-words">
             {state.name.trim() ||
               (policyId ? "Untitled policy" : "New policy")}
           </span>
+          {isDraft ? (
+            <StatusChip
+              tone="info"
+              title={`Version ${version ?? "?"} is saved but not published; devices run version ${liveStatus?.in_bundle}.`}
+            >
+              Draft{version ? ` v${version}` : ""}
+            </StatusChip>
+          ) : liveStatus?.state === "unpublished" ? (
+            <StatusChip tone="neutral">Never published</StatusChip>
+          ) : null}
           {policyId ? (
             <StatusChip tone={changed ? "info" : "neutral"}>
               {changed ? "Unsaved changes" : "Saved"}
@@ -781,11 +880,55 @@ export function PolicyEditor({
             {RUNG_INFO[rung].label}
           </StatusChip>
         </Heading>
-        <p className="m-0 text-sm text-foreground-secondary">
-          {policyId
-            ? "Saving a changed rule writes a new version of it. Nothing reaches a device until a bundle is published."
-            : "Nothing is saved until you create the policy, and nothing reaches a device until a bundle is published."}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="m-0 text-sm text-foreground-secondary">
+            {isDraft
+              ? `v${liveStatus?.in_bundle} is live. Nothing in this draft reaches a device until you publish it.`
+              : policyId
+                ? "Saving a changed rule writes a new version of it. Nothing reaches a device until a bundle is published."
+                : "Nothing is saved until you create the policy, and nothing reaches a device until a bundle is published."}
+          </p>
+          {isDraft ? (
+            <InfoTooltip
+              text={`Deletes this draft. v${liveStatus?.in_bundle} stays live and unchanged; nothing is published.`}
+            >
+              <Button
+                type="button"
+                variant="destructive-outline"
+                size="sm"
+                onClick={() => setDiscardOpen(true)}
+                disabled={busy !== undefined}
+              >
+                Discard draft
+              </Button>
+            </InfoTooltip>
+          ) : null}
+        </div>
+        <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                Discard draft{version ? ` v${version}` : ""}?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                v{liveStatus?.in_bundle} stays live and unchanged. The policy
+                goes back to v{liveStatus?.in_bundle}&apos;s rule, name,
+                severity and order; the draft is kept in the version history,
+                marked discarded. Nothing is published, and the on/off switch
+                and stage stay as they are.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep the draft</AlertDialogCancel>
+              <AlertDialogAction
+                className={buttonVariants({ variant: "destructive" })}
+                onClick={() => void discard()}
+              >
+                Discard draft
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </header>
 
       {error ? (
@@ -964,7 +1107,7 @@ export function PolicyEditor({
                 id={`${headingId}-sim`}
                 className="m-0 flex-1 text-[15px] font-semibold"
               >
-                Simulate against recent events
+                Simulate on last 7 days
               </h3>
               <Button
                 type="button"
@@ -988,8 +1131,9 @@ export function PolicyEditor({
             <div className="mt-3 flex flex-col gap-3">
               {!simulation ? (
                 <p className={NOTE}>
-                  Replays the stored events through this candidate before you
-                  publish it. Nothing changes on any endpoint.
+                  Runs this draft against the detections devices reported in
+                  the last 7 days. Files aren&apos;t scanned again, and nothing
+                  changes on any endpoint.
                 </p>
               ) : null}
               {simulation && simStale ? (
@@ -997,6 +1141,9 @@ export function PolicyEditor({
                   The rule changed since the last run. Re-run to see the
                   effect.
                 </Notice>
+              ) : null}
+              {simulation ? (
+                <SimulationBreakdown result={simulation} />
               ) : null}
               {simulation ? <SimulationReport result={simulation} /> : null}
             </div>
@@ -1029,7 +1176,7 @@ export function PolicyEditor({
 
       {/* The footer bar (policy-editor.md §4.5), pinned to the bottom of the
           panel while the editor is on screen. */}
-      <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-[color-mix(in_srgb,var(--background)_90%,transparent)] px-4 py-3 shadow-sm backdrop-blur-md">
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border max-[899.98px]:bottom-[calc(57px+env(safe-area-inset-bottom))] border-border bg-[color-mix(in_srgb,var(--background)_90%,transparent)] px-4 py-3 shadow-sm backdrop-blur-md">
         <span className="mr-auto inline-flex min-w-0 items-center gap-1.5 text-[13px] text-foreground-secondary">
           {changed ? (
             <span
@@ -1656,52 +1803,164 @@ function WhereStep({
 
 /* --- Step 4: Who it applies to --------------------------------------------- */
 
-function WhoStep({ state, set }: { state: EditorState; set: SetField }) {
+function GroupChecks({
+  legend,
+  groups,
+  selected,
+  onChange,
+  empty,
+  hint,
+}: {
+  legend: string;
+  groups: { id: string; name: string; detail?: string }[];
+  selected: string[];
+  onChange: (ids: string[]) => void;
+  empty: string;
+  hint?: string;
+}) {
+  const known = new Set(groups.map((g) => g.id));
+  const missing = selected.filter((id) => !known.has(id));
   return (
-    <StepCard
-      eyebrow="Step 4 of 5"
-      title="Who and which devices"
-      sub={
-        <>
-          Leave these empty to apply to everyone. To apply a policy to one
-          device group, publish it to that group from Publish &amp; rollout; a
-          policy reaches only the groups its bundle is published to.
-        </>
-      }
-    >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <ListInput
-          id="pusers"
-          label="Users"
-          values={state.users}
-          onChange={(v) => set("users", v)}
-          placeholder="priya.n@acme.in"
-          hint="Groups and departments need a directory integration that is not built; the server refuses them."
+    <div className={FIELD}>
+      <span className={LABEL}>{legend}</span>
+      {groups.length === 0 && missing.length === 0 ? (
+        <p className={NOTE}>{empty}</p>
+      ) : (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={legend}>
+          {groups.map((g) => {
+            const on = selected.includes(g.id);
+            return (
+              <button
+                key={g.id}
+                type="button"
+                aria-pressed={on}
+                title={g.detail}
+                onClick={() =>
+                  onChange(on ? selected.filter((x) => x !== g.id) : [...selected, g.id])
+                }
+                className={filterChipClass}
+              >
+                {on ? <Check aria-hidden="true" className="size-3.5" /> : null}
+                {g.name}
+                {g.detail ? (
+                  <span className="text-[11px] text-muted-foreground">{g.detail}</span>
+                ) : null}
+              </button>
+            );
+          })}
+          {missing.map((id) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed
+              onClick={() => onChange(selected.filter((x) => x !== id))}
+              className={filterChipClass}
+              title="This group no longer exists, so it matches no one. Click to remove it."
+            >
+              Removed group
+              <X aria-hidden="true" className="size-3.5" />
+            </button>
+          ))}
+        </div>
+      )}
+      {hint ? <p className={NOTE}>{hint}</p> : null}
+    </div>
+  );
+}
+
+function WhoStep({
+  state,
+  set,
+  directory,
+  deviceGroups,
+}: {
+  state: EditorState;
+  set: SetField;
+  directory: DirectoryGroup[];
+  deviceGroups: DeviceGroup[];
+}) {
+  const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
+  return (
+    <>
+      <StepCard
+        eyebrow="Step 4 of 5"
+        title="Who it applies to"
+        sub="Leave these empty to apply to everyone on the devices the policy is published to. Groups are read when a bundle is published: someone who joins a group is covered from the next publish."
+      >
+        <GroupChecks
+          legend="Directory groups"
+          groups={directory.map((g) => ({ id: g.id, name: g.name, detail: people(g.members) }))}
+          selected={state.directoryGroups}
+          onChange={(v) => set("directoryGroups", v)}
+          empty="No directory groups yet. They come from your identity provider over SCIM (Settings › Identity)."
+          hint="The people in these groups, by the address their device reports."
+        />
+        <GroupChecks
+          legend="Device groups"
+          groups={deviceGroups.map((g) => ({ id: g.ID, name: g.Name }))}
+          selected={state.deviceGroups}
+          onChange={(v) => set("deviceGroups", v)}
+          empty="No device groups yet. Create them on the Devices page."
+          hint="The devices in these groups when the bundle is published."
+        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <ListInput
+            id="pusers"
+            label="Users"
+            values={state.users}
+            onChange={(v) => set("users", v)}
+            placeholder="priya.n@acme.in"
+            hint="Addresses as the device reports the signed-in person."
+          />
+          <ListInput
+            id="pdeviceids"
+            label="Device ids"
+            values={state.deviceIds}
+            onChange={(v) => set("deviceIds", v)}
+          />
+          <ListInput
+            id="pdeviceos"
+            label="Device OS"
+            values={state.deviceOS}
+            onChange={(v) => set("deviceOS", v)}
+            placeholder="windows, darwin, linux"
+            hint="Spelled as the agent reports it: windows, darwin, linux."
+          />
+          <ListInput
+            id="pprocesses"
+            label="Applications"
+            values={state.processes}
+            onChange={(v) => set("processes", v)}
+            placeholder="winword.exe, chrome.exe"
+            hint="Executable names. Publisher and signature checks are not built; the server refuses them."
+          />
+        </div>
+        <p className={NOTE}>
+          Departments are not offered: the directory gives no department per
+          person, so a rule on one could never match. Use a directory group.
+        </p>
+      </StepCard>
+
+      <StepCard
+        title="Excluded people"
+        sub="This policy never matches them. Other policies still apply to them."
+      >
+        <GroupChecks
+          legend="Excluded directory groups"
+          groups={directory.map((g) => ({ id: g.id, name: g.name, detail: people(g.members) }))}
+          selected={state.excludedGroups}
+          onChange={(v) => set("excludedGroups", v)}
+          empty="No directory groups to exclude."
         />
         <ListInput
-          id="pdeviceids"
-          label="Device ids"
-          values={state.deviceIds}
-          onChange={(v) => set("deviceIds", v)}
+          id="pexcluded"
+          label="Excluded people"
+          values={state.excludedUsers}
+          onChange={(v) => set("excludedUsers", v)}
+          placeholder="audit.lead@acme.in"
         />
-        <ListInput
-          id="pdeviceos"
-          label="Device OS"
-          values={state.deviceOS}
-          onChange={(v) => set("deviceOS", v)}
-          placeholder="windows, darwin, linux"
-          hint="Spelled as the agent reports it: windows, darwin, linux."
-        />
-        <ListInput
-          id="pprocesses"
-          label="Applications"
-          values={state.processes}
-          onChange={(v) => set("processes", v)}
-          placeholder="winword.exe, chrome.exe"
-          hint="Executable names. Publisher and signature checks are not built; the server refuses them."
-        />
-      </div>
-    </StepCard>
+      </StepCard>
+    </>
   );
 }
 
@@ -1734,6 +1993,22 @@ function ReviewStep({
             onChange={(e) => set("name", e.target.value)}
             placeholder="Block Aadhaar to removable media"
           />
+        </div>
+        <div className={FIELD}>
+          <label htmlFor="pdescription" className={LABEL}>
+            Description (optional)
+          </label>
+          <Input
+            id="pdescription"
+            value={state.description}
+            maxLength={300}
+            onChange={(e) => set("description", e.target.value)}
+            placeholder="Copies of files with Aadhaar numbers to USB drives"
+          />
+          <p className={NOTE}>
+            One plain line shown under the name on the Policies list. It never
+            reaches a device.
+          </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-[auto_minmax(0,10rem)]">
           <div className={FIELD}>
@@ -1789,6 +2064,96 @@ function ReviewStep({
   );
 }
 
+/* --- Message languages (gaps-p5 GA24) --------------------------------------- */
+
+/** The languages offered for a translated message, by tag, in their own
+ *  script: Hindi first, as the mockup's English | हिन्दी. */
+const MESSAGE_LANGUAGES: { tag: string; name: string; native: string }[] = [
+  { tag: "hi", name: "Hindi", native: "हिन्दी" },
+  { tag: "bn", name: "Bengali", native: "বাংলা" },
+  { tag: "mr", name: "Marathi", native: "मराठी" },
+  { tag: "ta", name: "Tamil", native: "தமிழ்" },
+  { tag: "te", name: "Telugu", native: "తెలుగు" },
+  { tag: "gu", name: "Gujarati", native: "ગુજરાતી" },
+  { tag: "kn", name: "Kannada", native: "ಕನ್ನಡ" },
+  { tag: "ml", name: "Malayalam", native: "മലയാളം" },
+];
+
+function languageName(tag: string): string {
+  return MESSAGE_LANGUAGES.find((l) => l.tag === tag)?.name ?? tag;
+}
+
+/** English | हिन्दी, plus any other language the policy already carries or
+ *  the author adds. */
+function MessageLanguages({
+  value,
+  onChange,
+  translations,
+}: {
+  value: string;
+  onChange: (tag: string) => void;
+  translations: Record<string, string>;
+}) {
+  const shown = new Set(["en", "hi", ...Object.keys(translations)]);
+  if (value !== "en") shown.add(value);
+  const extra = MESSAGE_LANGUAGES.filter((l) => !shown.has(l.tag));
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <Hint text="Employees see the message in the language their browser uses, when you have written it in that language.">
+        <span
+          role="radiogroup"
+          aria-label="Message language"
+          className="inline-flex overflow-hidden rounded-md border border-input text-[13px]"
+        >
+          {[...shown].map((tag) => {
+            const on = tag === value;
+            const label =
+              tag === "en"
+                ? "English"
+                : MESSAGE_LANGUAGES.find((l) => l.tag === tag)?.native ?? tag;
+            return (
+              <button
+                key={tag}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                lang={tag === "en" ? undefined : tag}
+                onClick={() => onChange(tag)}
+                className={cn(
+                  "px-2.5 py-1 font-medium",
+                  on
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-card text-foreground-secondary hover:bg-muted",
+                )}
+              >
+                {label}
+                {tag !== "en" && translations[tag] ? (
+                  <span className="sr-only"> (written)</span>
+                ) : null}
+              </button>
+            );
+          })}
+        </span>
+      </Hint>
+      {extra.length > 0 ? (
+        <select
+          aria-label="Add a language"
+          className="h-7 rounded-md border border-input bg-card px-1.5 text-[12.5px] text-foreground-secondary"
+          value=""
+          onChange={(e) => e.target.value && onChange(e.target.value)}
+        >
+          <option value="">+ Language</option>
+          {extra.map((l) => (
+            <option key={l.tag} value={l.tag}>
+              {l.name} · {l.native}
+            </option>
+          ))}
+        </select>
+      ) : null}
+    </span>
+  );
+}
+
 /* --- Step 3: What happens --------------------------------------------------- */
 
 function ThenStep({
@@ -1813,6 +2178,10 @@ function ThenStep({
   onMode: (m: Mode) => void;
   document: ReturnType<typeof buildDocument>;
 }) {
+  // Which language's message the card is editing (GA24); English is the
+  // message itself, every other language a translation beside it.
+  const [msgLang, setMsgLang] = useState("en");
+  const [linkOn, setLinkOn] = useState(state.policyLink.trim() !== "");
   const rung = rungOf(mode.verdict, mode.stage);
   const redactAllowed = modifierAllowed(state, REDACT_SAFE_CHANNELS);
   const sanitizeAllowed = modifierAllowed(state, SANITIZE_SAFE_CHANNELS);
@@ -1998,19 +2367,80 @@ function ThenStep({
       <StepCard
         title="What the employee sees"
         sub="Shown on the device when the policy matches, where the endpoint can show it. Keep it short and say what to do instead."
+        aside={
+          <MessageLanguages
+            value={msgLang}
+            onChange={setMsgLang}
+            translations={state.translations}
+          />
+        }
       >
         <div className="grid gap-5 min-[1440px]:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-4">
             <div className={FIELD}>
               <label htmlFor="pmessage" className={LABEL}>
                 Message shown to the user
+                {msgLang !== "en" ? ` · ${languageName(msgLang)}` : ""}
               </label>
-              <Input
-                id="pmessage"
-                value={state.message}
-                onChange={(e) => set("message", e.target.value)}
-                placeholder="Aadhaar data cannot be copied to removable media."
-              />
+              {msgLang === "en" ? (
+                <Input
+                  id="pmessage"
+                  value={state.message}
+                  onChange={(e) => set("message", e.target.value)}
+                  placeholder="Aadhaar data cannot be copied to removable media."
+                />
+              ) : (
+                <Input
+                  id="pmessage"
+                  lang={msgLang}
+                  value={state.translations[msgLang] ?? ""}
+                  maxLength={1000}
+                  onChange={(e) => {
+                    const next = { ...state.translations };
+                    if (e.target.value) next[msgLang] = e.target.value;
+                    else delete next[msgLang];
+                    set("translations", next);
+                  }}
+                  placeholder={`The message in ${languageName(msgLang)}, as you want it read`}
+                />
+              )}
+              {msgLang !== "en" ? (
+                <p className={NOTE}>
+                  Written by you, never machine-translated. The browser prompt
+                  shows it to people whose browser uses {languageName(msgLang)};
+                  everyone else, and other prompts, see the English message.
+                </p>
+              ) : null}
+            </div>
+            <div className={FIELD}>
+              <label className="flex items-start gap-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  className={CHECK}
+                  checked={linkOn}
+                  onChange={(e) => {
+                    setLinkOn(e.target.checked);
+                    if (!e.target.checked) set("policyLink", "");
+                  }}
+                />
+                <span>
+                  Link to the data-handling policy
+                  <span className="block text-[12.5px] text-foreground-secondary">
+                    The browser prompt links to your organisation&apos;s own
+                    policy page.
+                  </span>
+                </span>
+              </label>
+              {linkOn ? (
+                <Input
+                  id="ppolicylink"
+                  type="url"
+                  aria-label="Data-handling policy address"
+                  value={state.policyLink}
+                  onChange={(e) => set("policyLink", e.target.value)}
+                  placeholder="https://acme.in/policies/data-handling"
+                />
+              ) : null}
             </div>
             <div className={FIELD}>
               <label htmlFor="pinstead" className={LABEL}>
@@ -2073,13 +2503,26 @@ function ThenStep({
                 DSS ONE
               </div>
               <div className="flex flex-col gap-2 px-3.5 py-3 text-[13px] leading-normal">
-                <p className="m-0 font-medium text-foreground">
-                  {state.message.trim() || (
+                <p
+                  className="m-0 font-medium text-foreground"
+                  lang={msgLang === "en" ? undefined : msgLang}
+                >
+                  {(msgLang === "en"
+                    ? state.message
+                    : state.translations[msgLang] ?? ""
+                  ).trim() || (
                     <span className="font-normal italic text-foreground-secondary">
-                      No message written yet.
+                      {msgLang === "en"
+                        ? "No message written yet."
+                        : `No ${languageName(msgLang)} message yet; the English one is shown.`}
                     </span>
                   )}
                 </p>
+                {state.policyLink.trim() ? (
+                  <span className="text-[12.5px] font-medium text-link underline">
+                    Read the data-handling policy
+                  </span>
+                ) : null}
                 {state.instead.trim() ? (
                   <p className="m-0 text-foreground-secondary">
                     {state.instead}
@@ -2308,6 +2751,13 @@ function WeekImpactLine({
     text = `Could not count the last ${IMPACT_WINDOW_DAYS} days: ${answer.error}`;
   } else if (answer.result) {
     text = impactSentence(weekImpact(answer.result), rung);
+    // Where a block would actually stop something (GA21): devices in
+    // Enforce mode carry it out, devices in Monitor mode only log it.
+    const stop = answer.result.would_stop ?? 0;
+    const logged = answer.result.only_logged ?? 0;
+    if (stop + logged > 0) {
+      text += ` ${stop} would be stopped on Enforce-mode devices; ${logged} on Monitor-mode devices would only be logged.`;
+    }
   }
   return (
     <div className="flex items-start gap-2 rounded-[10px] border border-[color-mix(in_srgb,var(--primary)_22%,transparent)] bg-[color-mix(in_srgb,var(--primary)_7%,var(--card))] px-3 py-2.5 text-[13px] text-link">
@@ -2412,18 +2862,133 @@ function EnforcementNotes({
  * The number that leads is `newly_blocked`, because that is the one an admin is
  * actually deciding about: how much work this stops that is not already stopped.
  */
+
+/**
+ * The simulation's breakdown (policy-editor.md §4.4, GA21): the live
+ * version's count in the same window, matches per channel, and the devices
+ * with the most matches, each with its person and mode. All of it from the
+ * one simulate call; nothing here is estimated.
+ */
+function SimulationBreakdown({ result }: { result: SimulationResult }) {
+  const channels = Object.entries(result.by_channel ?? {}).sort(
+    (a, b) => b[1] - a[1],
+  );
+  const devices = result.devices ?? [];
+  const top = Math.max(1, ...devices.map((d) => d.matched));
+  const live = result.live;
+  const delta = live ? result.matched - live.matched : undefined;
+  return (
+    <div className="flex flex-col gap-3" data-testid="simulation-breakdown">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="text-[30px] font-semibold leading-none tracking-tight tabular-nums">
+          {result.matched.toLocaleString()}
+        </span>
+        <span className="text-sm text-foreground-secondary">
+          {result.matched === 1 ? "event" : "events"} on{" "}
+          {result.affected_devices}{" "}
+          {result.affected_devices === 1 ? "device" : "devices"}
+        </span>
+        {live && delta !== undefined ? (
+          <StatusChip
+            variant="tint"
+            tone="info"
+            title={`v${live.version} matched ${live.matched} ${live.matched === 1 ? "event" : "events"} in the same 7 days.`}
+          >
+            {delta === 0
+              ? `same as v${live.version}`
+              : `${delta > 0 ? "+" : "−"}${Math.abs(delta)} vs v${live.version}`}
+          </StatusChip>
+        ) : null}
+      </div>
+      <p className={NOTE}>
+        {result.matched === 0
+          ? "No events in the last 7 days would have matched."
+          : `Would have matched ${result.matched.toLocaleString()} ${result.matched === 1 ? "event" : "events"} from ${result.affected_users} ${result.affected_users === 1 ? "person" : "people"}. Files weren't scanned again; this uses detections already reported.`}
+      </p>
+      {channels.length > 0 && result.matched > 0 ? (
+        <div>
+          <div
+            className="flex h-2.5 overflow-hidden rounded-full bg-muted"
+            role="img"
+            aria-label={channels
+              .map(([c, n]) => `${channelLabel(c)} ${n}`)
+              .join(", ")}
+          >
+            {channels.map(([c, n]) => (
+              <span
+                key={c}
+                style={{
+                  width: `${(n / result.matched) * 100}%`,
+                  background: channelColor(c),
+                }}
+              />
+            ))}
+          </div>
+          <ul className="m-0 mt-2 flex list-none flex-wrap gap-x-3 gap-y-1 p-0 text-xs text-foreground-secondary">
+            {channels.map(([c, n]) => (
+              <li key={c} className="inline-flex items-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className="size-2 rounded-full"
+                  style={{ background: channelColor(c) }}
+                />
+                {channelLabel(c)} {n.toLocaleString()}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {(result.enforce_matched ?? 0) + (result.monitor_matched ?? 0) > 0 ? (
+        <p className={NOTE} title="By each device's mode now: Enforce-mode devices carry out a Block; Monitor-mode devices only log it.">
+          {result.enforce_matched ?? 0} on Enforce-mode devices ·{" "}
+          {result.monitor_matched ?? 0} on Monitor-mode devices
+        </p>
+      ) : null}
+      {devices.length > 0 ? (
+        <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Devices with the most matches">
+          {devices.map((d) => (
+            <li
+              key={d.device_id}
+              className="grid grid-cols-[minmax(0,1fr)_56px_32px] items-center gap-2 text-[13px]"
+            >
+              <span className="min-w-0 truncate">
+                <Link
+                  to={`/devices/${d.device_id}`}
+                  className="font-semibold text-foreground hover:text-link hover:underline"
+                  title={`${d.hostname || d.device_id} · ${d.mode === "enforce" ? "Enforce mode" : "Monitor mode"}`}
+                >
+                  {d.hostname || "Unnamed device"}
+                </Link>
+                {d.user ? (
+                  <span className="ml-1.5 text-foreground-secondary">
+                    {d.user.split("@")[0]}
+                  </span>
+                ) : null}
+              </span>
+              <span
+                aria-hidden="true"
+                className="h-[5px] overflow-hidden rounded-full bg-muted"
+              >
+                <span
+                  className="block h-full rounded-full bg-primary"
+                  style={{ width: `${Math.max(6, (d.matched / top) * 100)}%` }}
+                />
+              </span>
+              <b className="text-right font-semibold tabular-nums">{d.matched}</b>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 function SimulationReport({ result }: { result: SimulationResult }) {
   const sampled = result.available > result.evaluated;
   const samples = result.samples ?? [];
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-baseline gap-2">
-        <span className="text-[30px] font-semibold leading-none tracking-tight tabular-nums">
-          {result.matched.toLocaleString()}
-        </span>
-        <span className="text-sm text-foreground-secondary">Would match</span>
-      </div>
       <p className={NOTE}>
         Replayed {result.evaluated.toLocaleString()} event
         {result.evaluated === 1 ? "" : "s"} recorded since{" "}

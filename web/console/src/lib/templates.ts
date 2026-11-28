@@ -62,6 +62,10 @@ export function templateEditorState(
   // The form's reader leaves enabled at its stored value; a template is a
   // draft, and a draft is never switched on by a click.
   state.enabled = false;
+  // Where it came from (GA25) and its one plain sentence as the list's
+  // description line, which the author can change before saving.
+  state.templateId = tpl.id;
+  state.description = (tpl.sentence ?? "").slice(0, 300);
   return state;
 }
 

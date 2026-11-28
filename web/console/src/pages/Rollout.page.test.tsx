@@ -30,6 +30,14 @@ vi.mock("../lib/api", async () => {
   };
 });
 // The agent-version card is its own component with its own tests.
+// gaps-p5: no moves recorded yet, so the history is the per-rollout list;
+// the device detail and gates read nothing.
+vi.mock("../lib/api-p5", () => ({
+  rolloutHistory: () => Promise.resolve({ moves: [], total: 0, limit: 6, offset: 0 }),
+  rolloutDevices: () => Promise.reject(new Error("not in this test")),
+  ringGates: () => Promise.reject(new Error("not in this test")),
+  setRingGate: () => Promise.reject(new Error("not in this test")),
+}));
 vi.mock("../components/AgentVersionCard", () => ({
   AgentVersionCard: () => null,
 }));
@@ -174,7 +182,7 @@ describe("Rollout page", () => {
       expect(screen.getByText(label)).toBeTruthy();
     // The current ring carries its health checklist.
     expect(screen.getByText("Agents that crashed")).toBeTruthy();
-    expect(screen.getByText("Rollout history")).toBeTruthy();
+    expect(await screen.findByText("Rollout history")).toBeTruthy();
     expect(screen.getByText("every ring")).toBeTruthy();
     expect(screen.getByText("complete")).toBeTruthy();
   });

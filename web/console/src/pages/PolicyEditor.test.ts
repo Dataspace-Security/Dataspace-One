@@ -184,7 +184,7 @@ describe("editorCanRepresent", () => {
   // Selectors the server has since stopped accepting, or shapes the form has
   // no control for, are carried through rather than dropped or refused.
   it.each([
-    ["subject groups", { subject: { groups: ["contractors"] } }],
+    ["subject departments", { subject: { departments: ["Finance"] } }],
     ["device tags", { device: { tags: ["kiosk"] } }],
     ["a signed-application selector", { application: { signed: false } }],
     [
