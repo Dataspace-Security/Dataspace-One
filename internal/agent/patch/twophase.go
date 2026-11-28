@@ -100,7 +100,9 @@ type Manager struct {
 	dlWake     chan struct{}
 	syncWake   chan struct{}
 	syncForced atomic.Bool
-	cancel     context.CancelFunc
+	// rescan makes the next sync carry a fresh inventory whatever its age.
+	rescan atomic.Bool
+	cancel context.CancelFunc
 
 	// mu serialises read-modify-write of an item's files and guards prompting.
 	mu        sync.Mutex
@@ -161,6 +163,13 @@ func (m *Manager) Wake() {
 		default:
 		}
 	}
+}
+
+// Rescan asks for a fresh inventory on a sync starting now (the console's
+// "Scan now"): the inventory's own cache is skipped once.
+func (m *Manager) Rescan() {
+	m.rescan.Store(true)
+	m.Wake()
 }
 
 // Run blocks until ctx ends or the control plane rejects the certificate. A
@@ -912,7 +921,7 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 	if m.opt.Keys != nil {
 		req.KeyRotationSeq = m.opt.Keys.Seq()
 	}
-	if plat := m.opt.Platform; plat != nil && (m.invAt.IsZero() || now.Sub(m.invAt) >= inventoryTTL) {
+	if plat := m.opt.Platform; plat != nil && (m.rescan.Swap(false) || m.invAt.IsZero() || now.Sub(m.invAt) >= inventoryTTL) {
 		if f, err := plat.Facts(); err == nil {
 			req.Hostname, req.OS, req.OSVersion, req.Build, req.Arch = f.Hostname, f.OS, f.OSVersion, f.Build, f.Arch
 		}
