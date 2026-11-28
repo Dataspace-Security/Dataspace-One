@@ -46,8 +46,9 @@ import { ReleaseNotes } from "./ReleaseNotes";
 const ICON_BUTTON =
   "size-[34px] max-lg:size-10 rounded-md border border-(--iconbtn-border) bg-(--iconbtn) text-(--iconbtn-foreground) hover:bg-[color-mix(in_srgb,var(--primary)_16%,transparent)] hover:text-(--iconbtn-foreground)";
 
-/** Below this the search box would shrink to "Sear…": it becomes an icon. */
-export const SEARCH_ICON_QUERY = "(max-width: 639.98px)";
+/** Below 1024 the search box becomes an icon button that opens ⌘K
+ *  (RESPONSIVE §1: tablet and phone). */
+export const SEARCH_ICON_QUERY = "(max-width: 1023.98px)";
 
 /**
  * The strip above every page, sticky inside the content panel (S1).
@@ -203,7 +204,11 @@ export function Topbar({
 
       <NotificationBell />
       <ThemeToggle className={ICON_BUTTON} />
-      <AvatarMenu session={session} onSignOut={onSignOut} />
+      <AvatarMenu
+        session={session}
+        onSignOut={onSignOut}
+        licensed={!!license?.licensed}
+      />
     </div>
   );
 }
@@ -217,9 +222,13 @@ export function Topbar({
 function AvatarMenu({
   session,
   onSignOut,
+  licensed = false,
 }: {
   session: SessionInfo;
   onSignOut: () => void;
+  /** The environment pill's fact, shown here below 1024 where the bar
+   *  has no room for the pill (S3). */
+  licensed?: boolean;
 }) {
   const role =
     session.role.charAt(0).toUpperCase() + session.role.slice(1);
@@ -252,6 +261,15 @@ function AvatarMenu({
             <span>{role}</span>
           </span>
         </DropdownMenuLabel>
+        {licensed ? (
+          <DropdownMenuLabel
+            className="avatar-menu-env items-center gap-2 py-1 text-xs font-normal text-foreground-secondary"
+            title="The deployment's licence state"
+          >
+            <span className="env-pill-dot" data-env="licensed" aria-hidden="true" />
+            Licensed deployment
+          </DropdownMenuLabel>
+        ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link to="/my-activity" aria-label="My activity">

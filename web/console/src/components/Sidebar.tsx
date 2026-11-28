@@ -10,12 +10,9 @@ import {
   Activity,
   Check,
   ChevronsUpDown,
-  ClipboardList,
   Fingerprint,
   LayoutDashboard,
   Package,
-  Usb,
-  UserSearch,
   LogOut,
   Megaphone,
   Plus,
@@ -45,6 +42,7 @@ import { phoneTabsFor } from "../lib/responsive";
 import {
   activeRowFor,
   isBellPage,
+  isUnderSettings,
   SIDEBAR_LABELS,
   columnMode,
   isSheetBand,
@@ -61,6 +59,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { ReportAnalytics, UsbVertical, UserQuestion } from "./icons/navMarks";
 import { ReleaseNotes } from "./ReleaseNotes";
 
 /**
@@ -255,12 +254,12 @@ const ROW_ORDER = Object.keys(GROUP_OF);
  *  (the model's icons stay for the section tabs and the palette). */
 const ROW_ICONS: Record<string, LucideIcon> = {
   "/": LayoutDashboard,
-  "/approvals": UserSearch,
+  "/approvals": UserQuestion,
   "/policies": ShieldCheck,
-  "/device-control": Usb,
+  "/device-control": UsbVertical,
   "/data-types": Fingerprint,
   "/patches/needed": Package,
-  "/compliance": ClipboardList,
+  "/compliance": ReportAnalytics,
 };
 
 /** Which live section a group's items are read from (the rows'
@@ -854,7 +853,9 @@ function WorkspaceSwitcher({
  * -- no group row lights there, so it is still the only lit row.
  */
 function SettingsRow({ current, rail }: { current: string; rail: boolean }) {
-  const active = sectionOf(current)?.id === "settings" && !isBellPage(current);
+  const active =
+    (sectionOf(current)?.id === "settings" && !isBellPage(current)) ||
+    isUnderSettings(current);
   return (
     <ul className="nav-group-items">
       <NavRow
@@ -1188,7 +1189,11 @@ function PhoneTabs({
 }) {
   const pathname = useLocation().pathname;
   // The bell's page lights no tab, as it lights no sidebar row.
-  const current = isBellPage(pathname) ? undefined : sectionOf(pathname)?.id;
+  const current = isBellPage(pathname)
+    ? undefined
+    : isUnderSettings(pathname)
+      ? "settings"
+      : sectionOf(pathname)?.id;
   return (
     <nav className="phone-tabs" aria-label="Sections">
       {phoneTabsFor(session.role, nav).map((tab) => (

@@ -8,7 +8,11 @@ vi.mock("../lib/api", async () => {
     await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
-    api: { members: vi.fn(), invitations: vi.fn() },
+    api: {
+      members: vi.fn(),
+      invitations: vi.fn(),
+      approvals: vi.fn(async () => []),
+    },
   };
 });
 vi.mock("../lib/integrations", async () => {
@@ -212,5 +216,21 @@ describe("SectionTabs on the settings pages the design draws with tabs", () => {
     const tab = screen.getByRole("link", { name: /^Notifications/ });
     expect(tab.getAttribute("href")).toBe("/notifications/settings");
     expect(tab.getAttribute("aria-current")).toBe("page");
+  });
+});
+
+describe("the Detect strip's Requests count (S4)", () => {
+  it("counts pending requests for a role that decides them, and asks nothing for an auditor", async () => {
+    vi.mocked(api.approvals).mockResolvedValue([
+      { id: "a", status: "pending" },
+      { id: "b", status: "approved" },
+    ] as never);
+    tabs("/incidents", "admin");
+    const requests = await screen.findByRole("link", { name: /Requests/ });
+    await vi.waitFor(() => expect(requests.textContent).toBe("Requests1"));
+    cleanup();
+    vi.mocked(api.approvals).mockClear();
+    tabs("/incidents", "auditor");
+    expect(api.approvals).not.toHaveBeenCalled();
   });
 });
