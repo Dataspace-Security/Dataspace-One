@@ -611,7 +611,7 @@ export function DeviceControl({
             <div role="rowgroup">
               <div
                 role="row"
-                className="hidden grid-cols-[36px_minmax(0,1fr)_170px_120px_100px_32px] items-center gap-3.5 bg-head px-4 py-2.5 text-xs font-medium text-muted-foreground lg:grid"
+                className="hidden grid-cols-[36px_minmax(0,1fr)_220px_120px_100px_32px] items-center gap-3.5 bg-head px-4 py-2.5 text-xs font-medium text-muted-foreground lg:grid"
               >
                 <span role="columnheader" aria-label="Order" />
                 <span role="columnheader">Rule</span>
@@ -919,7 +919,7 @@ function RuleRow({
     <div
       role="row"
       className={
-        "grid grid-cols-[34px_minmax(0,1fr)_auto] items-start gap-3.5 border-t border-border px-4 py-3.5 first:border-t-0 lg:grid-cols-[36px_minmax(0,1fr)_170px_120px_100px_32px] lg:items-center " +
+        "grid grid-cols-[34px_minmax(0,1fr)_auto] items-start gap-3.5 border-t border-border px-4 py-3.5 first:border-t-0 lg:grid-cols-[36px_minmax(0,1fr)_220px_120px_100px_32px] lg:items-center " +
         (r.enabled ? "" : "[&>*:not(:last-child)]:opacity-60")
       }
     >

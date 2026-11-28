@@ -1793,7 +1793,7 @@ export function Policies({
       <div className="flex flex-col gap-5">
         <div
           id="policy-editor-anchor"
-          className="scroll-mt-20"
+          className="scroll-mt-40"
           aria-hidden="true"
         />
         {error ? <Notice>{error}</Notice> : null}
