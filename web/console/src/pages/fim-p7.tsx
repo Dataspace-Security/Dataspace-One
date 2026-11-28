@@ -367,10 +367,14 @@ export function WatchedPathsCard({
 /** fim.html's "Add watched path" dialog. */
 export function AddWatchDialog({
   groups,
+  capabilityOff = false,
   onClose,
   onDone,
 }: {
   groups: DeviceGroup[];
+  /** File integrity is off in Security controls: the path is kept, but
+   *  nothing is watched until it is switched on. */
+  capabilityOff?: boolean;
   onClose: () => void;
   onDone: (text: string) => void;
 }) {
@@ -385,7 +389,11 @@ export function AddWatchDialog({
     setError(undefined);
     try {
       const w = await fleetApi.addFimWatch({ path: path.trim(), device_group_id: group || null, ops, scan_sensitive: scan });
-      onDone(`${w.path} added for ${w.group_name || "every device"}. Devices start watching after their next check-in.`);
+      onDone(
+        capabilityOff
+          ? `${w.path} added for ${w.group_name || "every device"}. Nothing is watched until File integrity is switched on in Security controls.`
+          : `${w.path} added for ${w.group_name || "every device"}. Devices start watching after their next check-in.`,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add it");
     } finally {
@@ -398,8 +406,10 @@ export function AddWatchDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Add watched path</AlertDialogTitle>
           <AlertDialogDescription>
-            Devices in the group watch this folder or file after their next check-in. Only the path,
-            hashes and counts are sent; file contents stay on the device.
+            {capabilityOff
+              ? "File integrity is off in Security controls, so the path is kept but nothing is watched until it is switched on; then devices in the group watch it after their next check-in."
+              : "Devices in the group watch this folder or file after their next check-in."}{" "}
+            Only the path, hashes and counts are sent; file contents stay on the device.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium">

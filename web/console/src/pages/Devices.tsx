@@ -133,7 +133,8 @@ const ENROLLED_COL = "@max-[71.5rem]:hidden";
 
 // Names only: the 1/10/50% figures are hash cutoffs, not shares of the fleet
 // (the Rollout page shows each ring's real share).
-const RING_NAMES = ["internal", "canary", "early", "broad", "general"];
+// Ring 0 is "pilot", as the pin dialog, Rollout and the server (rollout.RingName) call it.
+const RING_NAMES = ["pilot", "canary", "early", "broad", "general"];
 
 export function Devices({
   session,

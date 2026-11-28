@@ -845,9 +845,14 @@ const CARD_EDGE: Record<string, string> = {
   critical: "max-[899.98px]:shadow-[inset_3px_0_0_0_var(--band-critical)]",
 };
 
-/** Two letters for the person's avatar, from the name the page shows. */
+/** Two letters for the person's avatar, from the name the page shows: the
+ *  first letters of two name parts ("sanjay.b" → SB), as the Overview and
+ *  the mockup draw them, else the first two letters. */
 function initials(text: string): string {
-  const letters = text.replace(/[^A-Za-z0-9]/g, "");
+  const local = text.split("@")[0] ?? text;
+  const parts = local.split(/[\s._-]+/).map((p) => p.replace(/[^A-Za-z0-9]/g, "")).filter(Boolean);
+  if (parts.length >= 2) return (parts[0]!.charAt(0) + parts[1]!.charAt(0)).toUpperCase();
+  const letters = local.replace(/[^A-Za-z0-9]/g, "");
   return (letters.slice(0, 2) || "?").toUpperCase();
 }
 

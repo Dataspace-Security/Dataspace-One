@@ -250,8 +250,9 @@ const PAGE = 6;
  * Every bundle move, newest first (rollout.md §4.3): publish, promote (by a
  * person or by its gate), hold, halt, rollback, completion -- with the ring,
  * who, how many devices it reached and how it ended. Moves are recorded from
- * the 0181 migration on; `fallback` shows the per-rollout list for the time
- * before, so the page never goes blank on an older workspace.
+ * the 0181 migration on; `fallback` is the per-rollout list, shown alone
+ * when no move is recorded and under the moves otherwise, so rollouts from
+ * before the first recorded move stay listed.
  */
 export function MoveHistory({
   refreshKey,
@@ -394,6 +395,10 @@ export function MoveHistory({
           </div>
         ) : null}
       </div>
+      {/* The per-rollout list stays under the moves: moves are recorded only
+          from 0181 on, so rollouts from before (and how far each got) would
+          otherwise disappear after the first recorded move. */}
+      {data ? fallback : null}
     </div>
   );
 }

@@ -105,6 +105,20 @@ export function dayLabel(
   return opts.time ? `${day} ${clock}` : day;
 }
 
+/** A full timestamp in the console's own day format, to the second:
+ *  "Sat 28 Nov 2026, 19:22:28" -- not the browser locale's
+ *  "11/28/2026, 7:22:28 PM". "" for no date. */
+export function fullTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const day = d
+    .toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" })
+    .replace(",", "");
+  const clock = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  return `${day}, ${clock}`;
+}
+
 export function absoluteTime(iso: string | null | undefined): string {
   if (!iso) return "";
   const date = new Date(iso);

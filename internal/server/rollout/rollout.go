@@ -314,7 +314,7 @@ func (s *Service) assess(ctx context.Context, r store.Rollout) (Assessment, erro
 
 	if !a.Soaked {
 		remaining := soak - now.Sub(r.RingEnteredAt)
-		a.Reason = fmt.Sprintf("soaking for another %s", remaining.Round(time.Minute))
+		a.Reason = "soaking for another " + SoakWords(remaining)
 		return a, nil
 	}
 
@@ -683,6 +683,32 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 			}
 		}
 	}
+}
+
+// SoakWords is a remaining soak time as people write it: "30 min",
+// "1 h 5 min", "2 h", "1 d 3 h" -- not Go's "30m0s", which reached the
+// console as the reason a ring was waiting. Rounded to the minute; anything
+// under a minute reads "under a minute".
+func SoakWords(d time.Duration) string {
+	m := int(d.Round(time.Minute) / time.Minute)
+	if m < 1 {
+		return "under a minute"
+	}
+	days, hours, mins := m/(24*60), (m/60)%24, m%60
+	parts := []string{}
+	if days > 0 {
+		parts = append(parts, fmt.Sprintf("%d d", days))
+	}
+	if hours > 0 {
+		parts = append(parts, fmt.Sprintf("%d h", hours))
+	}
+	if mins > 0 && days == 0 {
+		parts = append(parts, fmt.Sprintf("%d min", mins))
+	}
+	if len(parts) == 0 {
+		return fmt.Sprintf("%d d", days)
+	}
+	return strings.Join(parts, " ")
 }
 
 // RingName is the operator-facing label for a ring.

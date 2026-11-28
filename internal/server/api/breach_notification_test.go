@@ -2,8 +2,15 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/google/uuid"
 )
 
 func TestBreachNotificationRequiresAuditorOrAdmin(t *testing.T) {
@@ -25,7 +32,8 @@ func TestBreachNotificationRequiresAuditorOrAdmin(t *testing.T) {
 
 func TestBreachNotificationIncludesTheIncidentAndItsEvents(t *testing.T) {
 	f := newFixture(t)
-	incidentID, _ := seedIncident(t, f, f.tenantA,
+	incidentID := seedIncidentWithMatches(t, f,
+		[]protocol.MatchSummary{{Detector: "aadhaar", Count: 412, Confidence: 0.98}},
 		[]byte(`[{"detector":"aadhaar","redacted":"XXXXXXXX9012","count":3}]`))
 
 	rec := f.do(t, http.MethodGet, "/api/v1/incidents/"+incidentID.String()+"/breach-notification", "token-a")
@@ -44,10 +52,23 @@ func TestBreachNotificationIncludesTheIncidentAndItsEvents(t *testing.T) {
 	for _, want := range []string{
 		incidentID.String(), "alpha-bank", "high",
 		"NOT A FINAL SUBMISSION", "TO COMPLETE",
+		// The detection, read from the form ingest really stores.
+		"aadhaar", "412 match(es) across 1 event(s)",
 	} {
 		if !contains(body, want) {
 			t.Errorf("draft missing %q", want)
 		}
+	}
+	if contains(body, "No detector matches") {
+		t.Errorf("draft dropped the incident's detections:\n%s", body)
+	}
+	// The device by its hostname, not only its id.
+	devices, err := f.env.DB.ListDevices(context.Background(), f.tenantA.ID)
+	if err != nil || len(devices) == 0 {
+		t.Fatalf("list devices: %v", err)
+	}
+	if devices[0].Hostname != "" && !contains(body, "Device:         "+devices[0].Hostname) {
+		t.Errorf("draft does not name the device %q:\n%s", devices[0].Hostname, body)
 	}
 	// The evidence (the redacted matched value itself) must never appear:
 	// this document goes to counsel or a regulator, and the whole point of
@@ -100,4 +121,41 @@ func TestBreachNotificationDoesNotCrossTenants(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404 -- tenant B must not read tenant A's incident", rec.Code)
 	}
+}
+
+// seedIncidentWithMatches ingests one incident-raising event whose matches are
+// stored exactly as ingest stores them, through ingest's own encoder -- so a
+// reader that expects some other form fails here, as it did live.
+func seedIncidentWithMatches(t *testing.T, f *fixture, matches []protocol.MatchSummary, evidence []byte) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+	devices, err := f.env.DB.ListDevices(ctx, f.tenantA.ID)
+	if err != nil || len(devices) == 0 {
+		t.Fatalf("list devices: %v (%d found)", err, len(devices))
+	}
+	stored, err := ingest.EncodeMatches(matches)
+	if err != nil {
+		t.Fatalf("encode matches: %v", err)
+	}
+	result, err := f.env.DB.IngestEvent(ctx, f.tenantA.ID, store.IncomingEvent{
+		EventID: uuid.NewString(), DeviceID: devices[0].ID,
+		OccurredAt: time.Now(),
+		Channel:    "usb", Operation: "file_copy",
+		ActorUser:  "priya@alpha.example",
+		ObjectPath: `C:\customers.csv`,
+		Label:      "RESTRICTED",
+		Verdict:    "block", Enforced: true,
+		Matches:        stored,
+		Evidence:       evidence,
+		DedupeKey:      "breach-" + uuid.NewString(),
+		Severity:       "high",
+		CreateIncident: true,
+	}, func(int) (int, json.RawMessage) { return 72, nil })
+	if err != nil {
+		t.Fatalf("ingest event: %v", err)
+	}
+	if result.IncidentID == nil {
+		t.Fatal("ingest produced no incident")
+	}
+	return *result.IncidentID
 }

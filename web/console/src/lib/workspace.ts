@@ -55,3 +55,7 @@ export function workspaceSummary(
     : `Workspace ${name}`;
   return { name, meta, tone: nearCap ? "warn" : "neutral", title };
 }
+
+/** Fired on window with the new name (CustomEvent detail) after an owner
+ *  renames the workspace, so the sidebar's chip follows without a reload. */
+export const TENANT_RENAMED_EVENT = "dlp:tenant-renamed";

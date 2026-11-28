@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -43,7 +45,9 @@ type SearchUser struct {
 }
 
 type SearchIncident struct {
-	ID        uuid.UUID
+	ID uuid.UUID
+	// Number is the per-tenant record number (INC-0006); 0 when unnumbered.
+	Number    int64
 	Severity  string
 	Channel   string
 	RiskScore int
@@ -120,6 +124,17 @@ func (db *DB) Search(ctx context.Context, tenantID uuid.UUID, q SearchQuery) (Se
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		// Short-circuits first. The queries are cheap and, when one hits, the
 		// substring queries below are skipped entirely.
+		if n, ok := IncidentNumberQuery(text); ok {
+			found, err := searchIncidentByNumber(ctx, tx, n)
+			if err != nil {
+				return err
+			}
+			if found != nil {
+				out.Exact = true
+				out.Incidents = append(out.Incidents, *found)
+				return nil
+			}
+		}
 		if id, err := uuid.Parse(text); err == nil {
 			found, err := searchIncidentByID(ctx, tx, id)
 			if err != nil {
@@ -226,12 +241,45 @@ func searchUsers(ctx context.Context, tx pgx.Tx, sub, prefix string, limit int) 
 	return out, rows.Err()
 }
 
+// incidentNumberPattern is an incident's record number as the console
+// prints it, "INC-0006", or typed loosely: "inc-6", "INC 6", "inc6".
+var incidentNumberPattern = regexp.MustCompile(`(?i)^inc[\s-]?0*([1-9][0-9]{0,17})$`)
+
+// IncidentNumberQuery reports whether text names an incident by its record
+// number, and which.
+func IncidentNumberQuery(text string) (int64, bool) {
+	m := incidentNumberPattern.FindStringSubmatch(strings.TrimSpace(text))
+	if m == nil {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+func searchIncidentByNumber(ctx context.Context, tx pgx.Tx, n int64) (*SearchIncident, error) {
+	var i SearchIncident
+	err := tx.QueryRow(ctx, `
+		select id, coalesce(number, 0), severity, coalesce(channel, ''), risk_score, status, coalesce(user_ref, '')
+		from incidents where number = $1`, n,
+	).Scan(&i.ID, &i.Number, &i.Severity, &i.Channel, &i.RiskScore, &i.Status, &i.User)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &i, nil
+}
+
 func searchIncidentByID(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*SearchIncident, error) {
 	var i SearchIncident
 	err := tx.QueryRow(ctx, `
-		select id, severity, coalesce(channel, ''), risk_score, status, coalesce(user_ref, '')
+		select id, coalesce(number, 0), severity, coalesce(channel, ''), risk_score, status, coalesce(user_ref, '')
 		from incidents where id = $1`, id,
-	).Scan(&i.ID, &i.Severity, &i.Channel, &i.RiskScore, &i.Status, &i.User)
+	).Scan(&i.ID, &i.Number, &i.Severity, &i.Channel, &i.RiskScore, &i.Status, &i.User)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -247,7 +295,7 @@ func searchIncidents(ctx context.Context, tx pgx.Tx, sub, prefix string, limit i
 	// severity are the words an analyst would type. Nothing from the events
 	// behind the incident is consulted.
 	rows, err := tx.Query(ctx, `
-		select i.id, i.severity, coalesce(i.channel, ''), i.risk_score, i.status, coalesce(i.user_ref, '')
+		select i.id, coalesce(i.number, 0), i.severity, coalesce(i.channel, ''), i.risk_score, i.status, coalesce(i.user_ref, '')
 		from incidents i
 		where i.user_ref ilike $1 escape '\'
 		   or i.id::text ilike $2 escape '\'
@@ -264,7 +312,7 @@ func searchIncidents(ctx context.Context, tx pgx.Tx, sub, prefix string, limit i
 	out := []SearchIncident{}
 	for rows.Next() {
 		var i SearchIncident
-		if err := rows.Scan(&i.ID, &i.Severity, &i.Channel, &i.RiskScore, &i.Status, &i.User); err != nil {
+		if err := rows.Scan(&i.ID, &i.Number, &i.Severity, &i.Channel, &i.RiskScore, &i.Status, &i.User); err != nil {
 			return nil, err
 		}
 		out = append(out, i)

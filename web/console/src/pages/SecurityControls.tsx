@@ -569,11 +569,22 @@ function UninstallCodes({
         </p>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        {canChange && sec.available ? (
+        {canChange && sec.available && sec.configured ? (
           <Button type="button" size="sm" intent="configure" className="shrink-0" onClick={() => setOpen(true)}>
             <KeyRound aria-hidden="true" />
             Get a code…
           </Button>
+        ) : canChange && sec.available ? (
+          // The server refuses a code until tamper protection has been
+          // switched on once; say so here instead of after picking a device.
+          <InfoTooltip text="Turn on tamper protection first; until then no device needs an uninstall code.">
+            <span className="inline-flex shrink-0" tabIndex={0}>
+              <Button type="button" size="sm" intent="configure" disabled className="pointer-events-none">
+                <KeyRound aria-hidden="true" />
+                Get a code…
+              </Button>
+            </span>
+          </InfoTooltip>
         ) : null}
         {rotate}
       </div>
@@ -1164,7 +1175,13 @@ function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void })
         ) : (
           <ul className="flex flex-col divide-y divide-border">
             {recent.data!.map((e) => {
-              const who = e.actor ? humanize(e.actor) : "The scheduled sweep";
+              // An email stays as written ("samiran@acme.in", not
+              // "Samiran@acme.in"); other actor names read as words.
+              const who = e.actor
+                ? e.actor.includes("@")
+                  ? e.actor
+                  : humanize(e.actor)
+                : "The scheduled sweep";
               return (
                 <li key={`${e.seq}`} className="flex gap-3 py-3 text-[13px] first:pt-0">
                   <span
@@ -1214,8 +1231,16 @@ function actionLine(e: AuditEntry): Part[] {
   switch (e.action) {
     case "agent.tamper_protection":
       return ["changed tamper protection for the whole workspace"];
-    case "agent.secrets.rotate":
-      return ["rotated every agent secret (codes, certificates, signed settings)"];
+    case "agent.secrets.rotate": {
+      // A scoped rotation (codes only, certificates only) is the Audit
+      // log's own sentence; only a full rotation touched everything.
+      const scope = e.detail?.scope;
+      if (scope === "codes") return ["rotated the uninstall codes (certificates were not touched)"];
+      if (scope === "certificates") return ["rotated the device certificates (uninstall codes were not touched)"];
+      if (scope === undefined || scope === "all")
+        return ["rotated every agent secret (codes, certificates, signed settings)"];
+      return lowerFirst(actionParts(e));
+    }
     case "device.uninstall_code.reveal":
       return ["was shown a device's uninstall code"];
     case "device.tamper.acknowledge":

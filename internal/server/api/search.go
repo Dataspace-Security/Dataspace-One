@@ -30,6 +30,9 @@ type searchUserRow struct {
 
 type searchIncidentRow struct {
 	ID string `json:"id"`
+	// Number is the record number the console prints as INC-0006; absent
+	// for an incident that has none.
+	Number int64 `json:"number,omitempty"`
 	// Summary is what the palette prints on the row: severity and channel,
 	// the two facts that say what kind of incident this is without reaching
 	// for anything the events hold.
@@ -145,7 +148,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		out.Incidents = append(out.Incidents, searchIncidentRow{
-			ID: i.ID.String(), Summary: incidentSummary(i.Severity, i.Channel),
+			ID: i.ID.String(), Number: i.Number, Summary: incidentSummary(i.Severity, i.Channel),
 			RiskScore: i.RiskScore, Status: i.Status, User: user,
 		})
 	}
@@ -180,8 +183,11 @@ func incidentSummary(severity, channel string) string {
 
 // matchesBesidesUser reports whether a search hit an incident on something
 // other than its user: its id prefix, channel or severity (store.Search's
-// other three conditions).
+// other three conditions), or its record number (INC-0006).
 func matchesBesidesUser(i store.SearchIncident, q string) bool {
+	if n, ok := store.IncidentNumberQuery(q); ok && n == i.Number {
+		return true
+	}
 	q = strings.ToLower(strings.TrimSpace(q))
 	return strings.HasPrefix(i.ID.String(), q) ||
 		strings.HasPrefix(strings.ToLower(i.Channel), q) ||

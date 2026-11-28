@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { waitingForApproval } from "../lib/api-p8";
 import { Link, useSearchParams } from "react-router-dom";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
@@ -40,6 +41,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Sheet,
   SheetContent,
@@ -191,6 +202,25 @@ export function Members({
     { kind: "remove" | "suspend" | "evidence" | "reset2fa"; row: MemberRow } | undefined
   >();
   const [busy, setBusy] = useState<string | undefined>();
+  // A demotion waits for a confirm; a role change's outcome is also a toast,
+  // because the notice sits above the table, often scrolled out of view.
+  const [roleConfirm, setRoleConfirm] = useState<{ row: MemberRow; role: string } | undefined>();
+  const roleToast = useRef(false);
+  useEffect(() => {
+    if (!roleToast.current || !message) return;
+    roleToast.current = false;
+    if (message.tone === "error") toast.error(message.text);
+    else if (message.tone === "warning") toast.warning(message.text);
+    else toast.success(message.text);
+  }, [message]);
+  const requestRoleChange = (row: MemberRow, role: string) => {
+    if (isDemotion(row.role, role)) {
+      setRoleConfirm({ row, role });
+      return;
+    }
+    roleToast.current = true;
+    void changeRole(row, role);
+  };
 
   const rows = toRows(
     members.data ?? [],
@@ -304,7 +334,7 @@ export function Members({
       const r = await api.resendInvitation(row.id);
       return r.mail === "sent"
         ? `Invite re-sent to ${row.email}. It now expires in 7 days.`
-        : `Invitation for ${row.email} extended by 7 days. Email is not configured on this deployment, so tell them yourself: sign in with their email address and the code it receives.`;
+        : `Invitation for ${row.email} extended by 7 days. Email is not configured on this deployment, so nothing was sent, and they can't accept it yet: accepting needs a sign-in code sent by email.`;
     });
 
   const revokeInvite = (row: MemberRow) =>
@@ -477,7 +507,7 @@ export function Members({
           row={row.original}
           actor={actor}
           busy={busy === row.original.id}
-          onChange={(role) => changeRole(row.original, role)}
+          onChange={(role) => requestRoleChange(row.original, role)}
         />
       ),
     },
@@ -646,16 +676,46 @@ export function Members({
                 invitation={invitationById.get(row.id)}
                 actor={actor}
                 busy={busy === row.id}
-                onChange={(role) => changeRole(row, role)}
+                onChange={(role) => requestRoleChange(row, role)}
                 menu={isAdmin ? menuFor(row) : null}
                 twoStep={twoStepOf(row)}
               />
             )}
             loading={members.loading && !members.data}
             emptyTitle="No members match."
+            allPageSize
           />
         </div>
       )}
+
+      {roleConfirm ? (
+        <AlertDialog open onOpenChange={(o) => !o && setRoleConfirm(undefined)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                Change {roleConfirm.row.email} to {ROLE_LABEL[roleConfirm.role] ?? roleConfirm.role}?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {demotionText(roleConfirm.row.role, roleConfirm.role)} It takes effect at their
+                next request and is written to the audit log; you can change it back here.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep {ROLE_LABEL[roleConfirm.row.role] ?? roleConfirm.row.role}</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  const { row, role } = roleConfirm;
+                  setRoleConfirm(undefined);
+                  roleToast.current = true;
+                  void changeRole(row, role);
+                }}
+              >
+                Change to {ROLE_LABEL[roleConfirm.role] ?? roleConfirm.role}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
 
       {pending?.kind === "reset2fa" ? (
         <section
@@ -736,8 +796,9 @@ export function Members({
             What each role can do
           </h2>
           <p className="mt-1 text-[13px] text-foreground-secondary">
-            Four built-in roles cover most teams; custom roles under
-            Organization › Roles add permissions to them.
+            Five built-in roles: the four below run the console, and Employee
+            signs in to My activity only. Custom roles under Organization ›
+            Roles add permissions to them.
           </p>
           <div className={cn("mt-3 overflow-x-auto", SENTENCE_TH)}>
             <table className="w-full border-collapse text-[13px]">
@@ -770,7 +831,9 @@ export function Members({
           </div>
           <p className="mt-3 text-[12.5px] text-foreground-secondary">
             Auditors see everything and can change nothing. Owners are the only
-            role that can grant or remove the owner role.
+            role that can grant or remove the owner role. Employees can do none
+            of these: they see only their own events, their own requests and the
+            employee notice.
           </p>
         </section>
 
@@ -932,6 +995,23 @@ function MemberCell({
       </span>
     </div>
   );
+}
+
+/** Built-in roles from most to least access; a move down needs a confirm. */
+const ROLE_RANK = ["owner", "admin", "analyst", "auditor", "employee"];
+
+function isDemotion(from: string, to: string): boolean {
+  const a = ROLE_RANK.indexOf(from);
+  const b = ROLE_RANK.indexOf(to);
+  return a >= 0 && b > a;
+}
+
+/** What a demotion takes away, in a sentence. */
+function demotionText(from: string, to: string): string {
+  const was = ROLE_LABEL[from] ?? from;
+  if (to === "employee")
+    return `They lose every console page and keep only My activity: their own events, their own requests and the employee notice.`;
+  return `They lose what ${was} can do and ${ROLE_LABEL[to] ?? to} can't (see What each role can do).`;
 }
 
 /** The role control, and beside it any Owner or Admin grant waiting for a
@@ -1287,7 +1367,7 @@ function InviteSheet({
       const n = r.invitations.length;
       const parts = [
         n > 0
-          ? `Sent ${n} invite${n === 1 ? "" : "s"} as ${ROLE_LABEL[role] ?? role}. They expire in 7 days.`
+          ? `${r.mail === "sent" ? "Sent" : "Created"} ${n} invite${n === 1 ? "" : "s"} as ${ROLE_LABEL[role] ?? role}. They expire in 7 days.`
           : "Nothing to send.",
       ];
       if (r.skipped.length) {
@@ -1295,7 +1375,7 @@ function InviteSheet({
       }
       if (n > 0 && r.mail === "not configured") {
         parts.push(
-          "Email is not configured on this deployment, so tell them yourself: open this console, enter their address, and sign in with the code it sends.",
+          "Email is not configured on this deployment, so no invite was emailed, and they can't accept it yet: accepting needs a sign-in code sent by email. Ask whoever runs this deployment to set up email.",
         );
       }
       onSent(

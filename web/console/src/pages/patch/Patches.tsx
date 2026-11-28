@@ -205,6 +205,8 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
   const [editing, setEditing] = useState<PatchUpdate | undefined>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | undefined>();
+  // A scan that asked no device: not a failure, not a success either.
+  const [scanWarning, setScanWarning] = useState<string | undefined>();
   const [failure, setFailure] = useState<string | undefined>();
 
   // Which devices miss each package (the Devices cell's names), and the
@@ -514,8 +516,13 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
             <ScanNow
               canScan={can.deploy}
               onUnauthenticated={onUnauthenticated}
-              onScanned={(message, ok) => {
-                if (ok) {
+              onScanned={(message, ok, warning) => {
+                setScanWarning(undefined);
+                if (ok && warning) {
+                  setFailure(undefined);
+                  setNotice(undefined);
+                  setScanWarning(message);
+                } else if (ok) {
                   setFailure(undefined);
                   setNotice(message);
                 } else {
@@ -558,6 +565,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
       </div>
 
       {notice ? <Notice tone="success">{notice}</Notice> : null}
+      {scanWarning ? <Notice tone="warning">{scanWarning}</Notice> : null}
       {failure ? <Notice>{failure}</Notice> : null}
 
       <PageTabsContent value="needed" className="flex min-w-0 flex-col gap-3">

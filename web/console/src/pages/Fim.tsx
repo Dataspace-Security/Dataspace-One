@@ -157,6 +157,33 @@ export function Fim({
   };
   const canExport = !!res.data && !res.data.forbidden && res.data.days.length > 0;
 
+  // The off state still lets the owner add a path (the server keeps it), so
+  // the button is live there too and its dialog says when watching starts.
+  const fimOff = !!res.data && !res.data.forbidden && !res.data.capability_enabled;
+  const addDialog = adding ? (
+    <AddWatchDialog
+      groups={groups.data ?? []}
+      capabilityOff={fimOff}
+      onClose={() => setAdding(false)}
+      onDone={(text) => {
+        setAdding(false);
+        setNote({ text, ok: true });
+        watches.reload();
+      }}
+    />
+  ) : null;
+  const noteLine = note ? (
+    <p
+      role="status"
+      className={cn(
+        "m-0 rounded-[10px] px-4 py-2.5 text-[13px]",
+        note.ok ? "bg-tone-success-bg text-tone-success-fg" : "bg-tone-danger-bg text-tone-danger-fg",
+      )}
+    >
+      {note.text}
+    </p>
+  ) : null;
+
   const header = (
     <PageHeader
       title="File integrity"
@@ -183,7 +210,13 @@ export function Fim({
           {/* fim.html's primary action. The watched paths are edited on
               Security controls, so this goes there (owners only). */}
           {session.role === "owner" ? (
-            <InfoTooltip text="Adds a folder or file to watch for a device group; devices start watching after their next policy check-in.">
+            <InfoTooltip
+              text={
+                fimOff
+                  ? "Adds a folder or file to watch for a device group; nothing is watched until File integrity is switched on in Security controls."
+                  : "Adds a folder or file to watch for a device group; devices start watching after their next policy check-in."
+              }
+            >
               <Button onClick={() => setAdding(true)}>
                 <FolderPlus aria-hidden="true" />
                 Add watched path
@@ -308,6 +341,7 @@ export function Fim({
     return (
       <div className="flex flex-col gap-5">
         {header}
+        {noteLine}
         {/* The band keeps its place with dashes: nothing is watched. */}
         <StatBand
           cells={cells.map((c) => ({
@@ -333,6 +367,7 @@ export function Fim({
             }
           />
         </div>
+        {addDialog}
       </div>
     );
 
@@ -344,17 +379,7 @@ export function Fim({
         <StatBand cells={cells} loading={loading} />
       </motion.div>
 
-      {note ? (
-        <p
-          role="status"
-          className={cn(
-            "m-0 rounded-[10px] px-4 py-2.5 text-[13px]",
-            note.ok ? "bg-tone-success-bg text-tone-success-fg" : "bg-tone-danger-bg text-tone-danger-fg",
-          )}
-        >
-          {note.text}
-        </p>
-      ) : null}
+      {noteLine}
 
       <motion.div variants={StaggerChildVariants} className="min-w-0">
         <WatchedPathsCard
@@ -409,17 +434,7 @@ export function Fim({
           />
         ) : null}
       </motion.div>
-      {adding ? (
-        <AddWatchDialog
-          groups={groups.data ?? []}
-          onClose={() => setAdding(false)}
-          onDone={(text) => {
-            setAdding(false);
-            setNote({ text, ok: true });
-            watches.reload();
-          }}
-        />
-      ) : null}
+      {addDialog}
     </motion.div>
   );
 }
