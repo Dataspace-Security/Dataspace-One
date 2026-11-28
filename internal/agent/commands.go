@@ -326,7 +326,9 @@ func (a *Agent) answerPatchScan() protocol.CommandResult {
 		a.patchMgr.Rescan()
 		res.Patch = true
 	}
-	if a.software != nil {
+	// A reporter exists even when inventory is switched off; it is not
+	// running then, so it will not report.
+	if a.software != nil && !a.cfg.SoftwareInventoryDisabled {
 		res.Software = a.software.RunNow()
 	}
 	if !res.Patch && !res.Software {

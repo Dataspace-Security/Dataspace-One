@@ -38,7 +38,8 @@ func (s *Service) StagedOnDevice(ctx context.Context, tenantID uuid.UUID, endpoi
 func DeviceDeploymentName(title, hostname string) string {
 	name := "Install " + strings.TrimSpace(title) + " on " + strings.TrimSpace(hostname)
 	if len(name) > 200 {
-		name = name[:200]
+		// Cut at a byte count, then drop a character the cut split.
+		name = strings.ToValidUTF8(name[:200], "")
 	}
 	return name
 }
