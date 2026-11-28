@@ -1164,7 +1164,13 @@ function RecentChanges({ onUnauthenticated }: { onUnauthenticated: () => void })
         ) : (
           <ul className="flex flex-col divide-y divide-border">
             {recent.data!.map((e) => {
-              const who = e.actor ? humanize(e.actor) : "The scheduled sweep";
+              // An email stays as written ("samiran@acme.in", not
+              // "Samiran@acme.in"); other actor names read as words.
+              const who = e.actor
+                ? e.actor.includes("@")
+                  ? e.actor
+                  : humanize(e.actor)
+                : "The scheduled sweep";
               return (
                 <li key={`${e.seq}`} className="flex gap-3 py-3 text-[13px] first:pt-0">
                   <span
@@ -1214,8 +1220,16 @@ function actionLine(e: AuditEntry): Part[] {
   switch (e.action) {
     case "agent.tamper_protection":
       return ["changed tamper protection for the whole workspace"];
-    case "agent.secrets.rotate":
-      return ["rotated every agent secret (codes, certificates, signed settings)"];
+    case "agent.secrets.rotate": {
+      // A scoped rotation (codes only, certificates only) is the Audit
+      // log's own sentence; only a full rotation touched everything.
+      const scope = e.detail?.scope;
+      if (scope === "codes") return ["rotated the uninstall codes (certificates were not touched)"];
+      if (scope === "certificates") return ["rotated the device certificates (uninstall codes were not touched)"];
+      if (scope === undefined || scope === "all")
+        return ["rotated every agent secret (codes, certificates, signed settings)"];
+      return lowerFirst(actionParts(e));
+    }
     case "device.uninstall_code.reveal":
       return ["was shown a device's uninstall code"];
     case "device.tamper.acknowledge":

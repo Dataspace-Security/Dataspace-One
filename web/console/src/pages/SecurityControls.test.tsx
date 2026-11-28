@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
@@ -462,6 +463,37 @@ describe("Security controls: Recent changes", () => {
       expect(asked).toContain(a);
     expect(list.mock.calls[0]![1]).toEqual({ limit: 6 });
     expect(vi.mocked(api.auditLog)).not.toHaveBeenCalled();
+    list.mockRestore();
+  });
+
+  it("words a codes-only rotation as codes only, and keeps the actor's email as written", async () => {
+    m.get.mockResolvedValue(settings());
+    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+    const at = new Date().toISOString();
+    const list = vi.spyOn(auditP8Api, "list").mockResolvedValue({
+      entries: [
+        {
+          seq: 11, occurred_at: at, actor: "samiran@acme.in",
+          action: "agent.secrets.rotate", target_type: "tenant", target_id: "t",
+          detail: { scope: "codes", code_generation: 2 }, row_hash: "h",
+        },
+        {
+          seq: 10, occurred_at: at, actor: "samiran@acme.in",
+          action: "agent.secrets.rotate", target_type: "tenant", target_id: "t",
+          detail: { scope: "all" }, row_hash: "g",
+        },
+      ],
+      nextBefore: undefined,
+      nextAfter: undefined,
+    });
+    page("owner");
+    const card = await screen.findByRole("region", { name: "Recent changes" });
+    await waitFor(() => expect(card.textContent).toMatch(/rotated the uninstall codes \(certificates were not touched\)/));
+    const items = within(card).getAllByRole("listitem");
+    expect(items[0]!.textContent).not.toMatch(/every agent secret/);
+    expect(items[1]!.textContent).toMatch(/rotated every agent secret/);
+    expect(card.textContent).toMatch(/samiran@acme\.in rotated/);
+    expect(card.textContent).not.toMatch(/Samiran@acme/);
     list.mockRestore();
   });
 });
