@@ -1319,6 +1319,18 @@ function MailForward() {
   );
 }
 
+/** How an invited person can sign in, as far as this deployment can tell:
+ *  an emailed code only where it can send email, the identity provider
+ *  where one is set up. */
+export function inviteSignInWords(emailOTP: boolean | undefined, ssoSetUp: boolean): string {
+  if (emailOTP === true)
+    return `They can sign in with a code emailed to them${ssoSetUp ? ", or through your identity provider" : ""}.`;
+  if (ssoSetUp) return "They can sign in through your identity provider.";
+  if (emailOTP === false)
+    return "This deployment does not send email, so set up single sign-on or a passkey for them to sign in.";
+  return "They sign in with the methods this workspace allows.";
+}
+
 function InviteSheet({
   open,
   session,
@@ -1337,6 +1349,13 @@ function InviteSheet({
   onSent: (text: string, tone: Message["tone"]) => void;
   onUnauthenticated: () => void;
 }) {
+  // Whether this deployment can email a sign-in code at all: the invite
+  // must not promise one it cannot send (Govern/Admin live test).
+  const mail = useAsync(
+    () => (open ? api.authMethods().catch(() => undefined) : Promise.resolve(undefined)),
+    [open],
+    { onUnauthenticated },
+  );
   const [text, setText] = useState("");
   const [role, setRole] = useState("analyst");
   const [sending, setSending] = useState(false);
@@ -1550,8 +1569,8 @@ function InviteSheet({
             <div className="flex items-start gap-2.5 rounded-[10px] bg-tone-warning-bg px-3 py-2.5 text-[13px] text-tone-warning-fg">
               <KeyRound className="mt-px size-4 shrink-0" aria-hidden="true" />
               <span>
-                <b>SSO isn&apos;t required yet.</b> They can sign in with a code emailed
-                to them{ssoSetUp ? ", or through your identity provider" : ""}.
+                <b>SSO isn&apos;t required yet.</b>{" "}
+                {inviteSignInWords(mail.data?.email_otp, ssoSetUp)}
               </span>
             </div>
           ) : null}
