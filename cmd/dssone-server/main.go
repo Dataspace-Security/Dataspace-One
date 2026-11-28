@@ -837,6 +837,9 @@ func run(cfg config, log *slog.Logger) error {
 		go scripts.RunSweeps(ctx, db, log)
 
 		go maintenance.RunFleetGauges(ctx, db, log, reg)
+		// gaps-p8 (GC2): the daily audit chain check behind the Audit log's
+		// "chain checked" stat. Read-only on the log.
+		go maintenance.RunAuditVerifySweep(ctx, db, log, reg)
 		// Account clocks: dunning steps, read-only marks, day-30 suspension.
 		// Independent of SMTP -- the sweep records state, it does not email --
 		// so it runs whether or not a relay is configured.

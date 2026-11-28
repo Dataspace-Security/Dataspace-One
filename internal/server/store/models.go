@@ -147,6 +147,23 @@ type AuditEntry struct {
 	Detail     json.RawMessage
 	PrevHash   []byte
 	RowHash    []byte
+
+	// GC2 enrichment. Covered by the hash only when HashVersion is 2; rows
+	// written before 0210 are version 1 and hash exactly the fields above.
+	// AppendAuditTx fills ActorRole, IP and UserAgent from the request's
+	// AuditContext when the caller leaves them empty, derives Result from
+	// the action name when it is empty, and classifies Sensitive itself.
+	HashVersion int16
+	ActorRole   string
+	IP          string
+	UserAgent   string
+	// Result is "success", "denied" or "failed".
+	Result    string
+	Sensitive bool
+	// Before and After are the changed state, as JSON objects, when the
+	// writer recorded them. Never event content.
+	Before json.RawMessage
+	After  json.RawMessage
 }
 
 // PolicyVersion is one immutable revision of a policy's rule.

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -57,6 +58,9 @@ func (db *DB) AppendAuditTx(ctx context.Context, tx pgx.Tx, e AuditEntry) (Audit
 		return AuditEntry{}, fmt.Errorf("store: append audit: %w", err)
 	}
 	e.Detail = detail
+	if err := enrichAudit(ctx, &e); err != nil {
+		return AuditEntry{}, fmt.Errorf("store: append audit: %w", err)
+	}
 
 	if e.OccurredAt.IsZero() {
 		e.OccurredAt = time.Now()
@@ -92,10 +96,15 @@ func (db *DB) AppendAuditTx(ctx context.Context, tx pgx.Tx, e AuditEntry) (Audit
 
 	if _, err := tx.Exec(ctx, `
 		insert into audit_log (id, tenant_id, seq, occurred_at, actor_id, actor_email,
-		                       action, target_type, target_id, detail, prev_hash, row_hash)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		                       action, target_type, target_id, detail, prev_hash, row_hash,
+		                       hash_version, actor_role, ip, user_agent, result, sensitive,
+		                       before_state, after_state)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+		        $13, $14, $15, $16, $17, $18, $19, $20)`,
 		e.ID, e.TenantID, e.Seq, e.OccurredAt, e.ActorID, e.ActorEmail,
-		e.Action, e.TargetType, e.TargetID, e.Detail, e.PrevHash, e.RowHash); err != nil {
+		e.Action, e.TargetType, e.TargetID, e.Detail, e.PrevHash, e.RowHash,
+		e.HashVersion, e.ActorRole, e.IP, e.UserAgent, e.Result, e.Sensitive,
+		nullableJSON(e.Before), nullableJSON(e.After)); err != nil {
 		return AuditEntry{}, fmt.Errorf("store: append audit: %w", err)
 	}
 	return e, nil
@@ -171,6 +180,26 @@ func auditRowHash(e AuditEntry) []byte {
 	writeField([]byte(e.TargetID))
 	writeField(e.Detail)
 
+	// Version 1 stops here: every row written before 0210 hashes exactly
+	// these fields, and must keep doing so. Version 2 goes on to cover the
+	// enrichment, after a marker field, so a version-2 row relabelled as
+	// version 1 (to strip its role, address or before/after) no longer
+	// matches its own row_hash.
+	if e.HashVersion >= 2 {
+		writeField([]byte("dssone-audit-v2"))
+		writeField([]byte(e.ActorRole))
+		writeField([]byte(e.IP))
+		writeField([]byte(e.UserAgent))
+		writeField([]byte(e.Result))
+		sensitive := []byte{0}
+		if e.Sensitive {
+			sensitive[0] = 1
+		}
+		writeField(sensitive)
+		writeField(e.Before)
+		writeField(e.After)
+	}
+
 	return h.Sum(nil)
 }
 
@@ -196,7 +225,7 @@ func (db *DB) VerifyAuditChain(ctx context.Context, tenantID uuid.UUID) (int64, 
 		rows, err := tx.Query(ctx, `
 			select id, tenant_id, seq, occurred_at, actor_id, coalesce(actor_email, ''),
 			       action, coalesce(target_type, ''), coalesce(target_id, ''),
-			       detail, prev_hash, row_hash
+			       detail, prev_hash, row_hash, `+auditEnrichCols+`
 			from audit_log
 			order by seq`)
 		if err != nil {
@@ -209,11 +238,14 @@ func (db *DB) VerifyAuditChain(ctx context.Context, tenantID uuid.UUID) (int64, 
 
 		for rows.Next() {
 			var e AuditEntry
+			var before, after string
 			if err := rows.Scan(&e.ID, &e.TenantID, &e.Seq, &e.OccurredAt, &e.ActorID,
 				&e.ActorEmail, &e.Action, &e.TargetType, &e.TargetID, &e.Detail,
-				&e.PrevHash, &e.RowHash); err != nil {
+				&e.PrevHash, &e.RowHash, &e.HashVersion, &e.ActorRole, &e.IP,
+				&e.UserAgent, &e.Result, &e.Sensitive, &before, &after); err != nil {
 				return err
 			}
+			e.Before, e.After = rawOrNil(before), rawOrNil(after)
 			// detail round-tripped through jsonb, which renders its own
 			// canonical text (a space after each colon). The row was hashed
 			// over the compact canonicalJSON bytes at append time, so
@@ -244,6 +276,143 @@ func (db *DB) VerifyAuditChain(ctx context.Context, tenantID uuid.UUID) (int64, 
 	return checked, err
 }
 
+// auditEnrichCols are the GC2 columns, read with the empty value standing in
+// for NULL so a version-1 row scans into zero values.
+const auditEnrichCols = `hash_version, coalesce(actor_role, ''), coalesce(ip, ''),
+       coalesce(user_agent, ''), coalesce(result, ''), coalesce(sensitive, false),
+       coalesce(before_state, ''), coalesce(after_state, '')`
+
+func rawOrNil(s string) json.RawMessage {
+	if s == "" {
+		return nil
+	}
+	return json.RawMessage(s)
+}
+
+func nullableJSON(b json.RawMessage) any {
+	if len(b) == 0 {
+		return nil
+	}
+	return string(b)
+}
+
+// AuditContext is what the request knows about the person acting that an
+// audit writer three calls down does not: the role they act in, the address
+// they came from and the client they used. The API's authentication
+// middleware puts it on the request context; AppendAuditTx reads it.
+type AuditContext struct {
+	ActorRole string
+	IP        string
+	UserAgent string
+}
+
+type auditContextKey struct{}
+
+// WithAuditContext attaches the acting request's details for AppendAuditTx.
+func WithAuditContext(ctx context.Context, ac AuditContext) context.Context {
+	return context.WithValue(ctx, auditContextKey{}, ac)
+}
+
+// AuditContextFrom returns the details attached by WithAuditContext.
+func AuditContextFrom(ctx context.Context) (AuditContext, bool) {
+	ac, ok := ctx.Value(auditContextKey{}).(AuditContext)
+	return ac, ok
+}
+
+// enrichAudit fills the GC2 fields of an entry being appended. Every new row
+// is hash version 2.
+func enrichAudit(ctx context.Context, e *AuditEntry) error {
+	e.HashVersion = 2
+	if ac, ok := AuditContextFrom(ctx); ok {
+		if e.ActorRole == "" {
+			e.ActorRole = ac.ActorRole
+		}
+		if e.IP == "" {
+			e.IP = ac.IP
+		}
+		if e.UserAgent == "" {
+			e.UserAgent = ac.UserAgent
+		}
+	}
+	// A user agent is a header the client chose; keep the column bounded.
+	if len(e.UserAgent) > 512 {
+		e.UserAgent = e.UserAgent[:512]
+	}
+	if e.Result == "" {
+		e.Result = AuditResultFor(e.Action)
+	}
+	switch e.Result {
+	case "success", "denied", "failed":
+	default:
+		return fmt.Errorf("audit result %q is not success, denied or failed", e.Result)
+	}
+	if !e.Sensitive {
+		e.Sensitive = AuditSensitive(e.Action)
+	}
+	for _, b := range []*json.RawMessage{&e.Before, &e.After} {
+		if len(*b) == 0 || string(*b) == "null" {
+			*b = nil
+			continue
+		}
+		c, err := canonicalJSON(*b)
+		if err != nil {
+			return err
+		}
+		*b = c
+	}
+	return nil
+}
+
+// AuditResultFor derives an entry's result from its action name, for writers
+// that do not say: the product names refusals and failures in the action
+// itself ("evidence.denied", "auth.ip_refused", "device.isolation.failed").
+func AuditResultFor(action string) string {
+	last := action
+	if i := strings.LastIndexAny(action, "._"); i >= 0 {
+		last = action[i+1:]
+	}
+	switch last {
+	case "denied", "refused", "rejected":
+		return "denied"
+	case "failed":
+		return "failed"
+	}
+	return "success"
+}
+
+// auditSensitivePrefixes are the kinds of change the Audit log counts as
+// sensitive: policies, retention and legal hold, sign-in, enrollment, remote
+// access, and the agent's own protection -- the changes an owner wants to
+// hear about even when they did not make them.
+var auditSensitivePrefixes = []string{
+	// policies
+	"policy.", "bundle.publish", "bundle.restore",
+	// retention, legal hold, data requests
+	"retention.", "dsar.erase", "privacy.update",
+	// sign-in
+	"identity.", "saml.", "oidc.", "signin.", "mfa.reset", "mfa.totp_remove",
+	"mfa.passkey_remove", "session.break_glass", "support_access.",
+	"user.role", "scim.user.role", "rbac.",
+	"api_key.create", "service_account.",
+	// enrollment
+	"enrollment_token.", "device.retire", "device.revoke_certificates",
+	// remote access
+	"remote.",
+	// the agent's own protection
+	"agent.secrets.", "agent.tamper", "enforcement.", "device.uninstall_code",
+	"capability.", "change_approval.configure",
+}
+
+// AuditSensitive says whether an action is a sensitive change.
+func AuditSensitive(action string) bool {
+	for _, p := range auditSensitivePrefixes {
+		if strings.HasPrefix(action, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // AuditFilter narrows the audit log. Every field is optional.
 type AuditFilter struct {
 	// Action is an exact match on the action name: "evidence.view".
@@ -269,7 +438,86 @@ type AuditFilter struct {
 	// offset-free cursor skip one or repeat it.
 	Before *int64
 
+	// GC2 additions. Actions matches any of several action names (Action,
+	// when set, is added to them). Result is success, denied or failed.
+	// Query is a case-insensitive substring of the action, actor, target or
+	// address. Ascending reads oldest first, paging forward with After.
+	Actions   []string
+	Result    string
+	Query     string
+	Sensitive *bool
+	Ascending bool
+	After     *int64
+
 	Limit int
+}
+
+// actionList is the filter's action names, one list for the query.
+func (f AuditFilter) actionList() []string {
+	out := make([]string, 0, len(f.Actions)+1)
+	if f.Action != "" {
+		out = append(out, f.Action)
+	}
+	for _, a := range f.Actions {
+		if a != "" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// auditWhere is the filter as SQL, shared by the list, the export and the
+// stats so the three agree on what "these filters" means. Arguments start at
+// $1.
+func (f AuditFilter) auditWhere() (string, []any) {
+	actions := f.actionList()
+	q := strings.TrimSpace(f.Query)
+	return `(cardinality($1::text[]) = 0 or action = any($1))
+	  and ($2::text = '' or actor_email = $2)
+	  and ($3::text = '' or target_type = $3)
+	  and ($4::text = '' or target_id = $4)
+	  and ($5::timestamptz is null or occurred_at >= $5)
+	  and ($6::timestamptz is null or occurred_at < $6)
+	  and ($7::bigint is null or seq < $7)
+	  and ($8::bigint is null or seq > $8)
+	  and ($9::text = '' or coalesce(result, 'success') = $9)
+	  and ($10::boolean is null or coalesce(sensitive, false) = $10)
+	  and ($11::text = '' or strpos(lower(action || ' ' || coalesce(actor_email, '') || ' ' ||
+	        coalesce(target_type, '') || ' ' || coalesce(target_id, '') || ' ' ||
+	        coalesce(ip, '')), lower($11)) > 0)`,
+		[]any{actions, f.ActorEmail, f.TargetType, f.TargetID, f.Since, f.Until,
+			f.Before, f.After, f.Result, f.Sensitive, q}
+}
+
+// auditSelectCols are the columns scanAuditRow reads, in order.
+const auditSelectCols = `id, tenant_id, seq, occurred_at, actor_id,
+       coalesce(actor_email, ''), action,
+       coalesce(target_type, ''), coalesce(target_id, ''),
+       detail, prev_hash, row_hash, ` + auditEnrichCols
+
+func scanAuditRow(rows pgx.Rows) (AuditEntry, error) {
+	var e AuditEntry
+	var detail, before, after string
+	if err := rows.Scan(&e.ID, &e.TenantID, &e.Seq, &e.OccurredAt,
+		&e.ActorID, &e.ActorEmail, &e.Action, &e.TargetType, &e.TargetID,
+		&detail, &e.PrevHash, &e.RowHash, &e.HashVersion, &e.ActorRole, &e.IP,
+		&e.UserAgent, &e.Result, &e.Sensitive, &before, &after); err != nil {
+		return AuditEntry{}, err
+	}
+	// Stored as text so the exact bytes that were hashed survive; handed
+	// back as raw JSON so a client receives an object rather than a string
+	// holding one. See the column comment in 0001.
+	e.Detail = json.RawMessage(detail)
+	e.Before, e.After = rawOrNil(before), rawOrNil(after)
+	if e.Result == "" {
+		// A version-1 row predates the column; its action name still says
+		// whether it was a refusal.
+		e.Result = AuditResultFor(e.Action)
+	}
+	if e.HashVersion < 2 && !e.Sensitive {
+		e.Sensitive = AuditSensitive(e.Action)
+	}
+	return e, nil
 }
 
 // AuditPageSize clamps a requested page size.
@@ -304,48 +552,214 @@ func AuditPageSize(n int) int {
 // query nobody has measured is the pattern this codebase has recorded twice.
 func (db *DB) ListAuditEntries(ctx context.Context, tenantID uuid.UUID, f AuditFilter) ([]AuditEntry, error) {
 	f.Limit = AuditPageSize(f.Limit)
+	where, args := f.auditWhere()
+	order := "desc"
+	if f.Ascending {
+		order = "asc"
+	}
+	args = append(args, f.Limit)
 
 	var out []AuditEntry
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `
-			select id, tenant_id, seq, occurred_at, actor_id,
-			       coalesce(actor_email, ''), action,
-			       coalesce(target_type, ''), coalesce(target_id, ''),
-			       detail, prev_hash, row_hash
-			from audit_log
-			where ($1::text = '' or action = $1)
-			  and ($2::text = '' or actor_email = $2)
-			  and ($3::text = '' or target_type = $3)
-			  and ($4::text = '' or target_id = $4)
-			  and ($5::timestamptz is null or occurred_at >= $5)
-			  and ($6::timestamptz is null or occurred_at < $6)
-			  and ($7::bigint is null or seq < $7)
-			order by seq desc
-			limit $8`,
-			f.Action, f.ActorEmail, f.TargetType, f.TargetID,
-			f.Since, f.Until, f.Before, f.Limit)
+		rows, err := tx.Query(ctx, `select `+auditSelectCols+`
+			from audit_log where `+where+`
+			order by seq `+order+`
+			limit $12`, args...)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var e AuditEntry
-			var detail string
-			if err := rows.Scan(&e.ID, &e.TenantID, &e.Seq, &e.OccurredAt,
-				&e.ActorID, &e.ActorEmail, &e.Action, &e.TargetType, &e.TargetID,
-				&detail, &e.PrevHash, &e.RowHash); err != nil {
+			e, err := scanAuditRow(rows)
+			if err != nil {
 				return err
 			}
-			// Stored as text so the exact bytes that were hashed survive; handed
-			// back as raw JSON so a client receives an object rather than a
-			// string holding one. See the column comment in 0001.
-			e.Detail = json.RawMessage(detail)
 			out = append(out, e)
 		}
 		return rows.Err()
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: list audit entries: %w", err)
+	}
+	return out, nil
+}
+
+// AuditExportMax caps one CSV export. A log larger than this is exported in
+// date ranges; the header row says when the cap was reached.
+const AuditExportMax = 50000
+
+// ExportAuditEntries reads every entry matching the filter, oldest first, up
+// to AuditExportMax, calling fn for each. The paging fields of the filter are
+// ignored: an export is the whole filtered range.
+func (db *DB) ExportAuditEntries(ctx context.Context, tenantID uuid.UUID, f AuditFilter, fn func(AuditEntry) error) (int, error) {
+	f.Before, f.After, f.Ascending = nil, nil, true
+	where, args := f.auditWhere()
+	args = append(args, AuditExportMax)
+	n := 0
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select `+auditSelectCols+`
+			from audit_log where `+where+`
+			order by seq asc limit $12`, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			e, err := scanAuditRow(rows)
+			if err != nil {
+				return err
+			}
+			if err := fn(e); err != nil {
+				return err
+			}
+			n++
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return n, fmt.Errorf("store: export audit entries: %w", err)
+	}
+	return n, nil
+}
+
+// AuditStats is the Audit log's stat band.
+type AuditStats struct {
+	// Entries, Actors and Sensitive count the entries since the window start:
+	// all of them, the distinct people who acted (system rows excluded), and
+	// the sensitive changes.
+	Entries   int64 `json:"entries"`
+	Actors    int64 `json:"actors"`
+	Sensitive int64 `json:"sensitive"`
+	// Total is every entry in the log, and HeadSeq the newest position.
+	Total   int64 `json:"total"`
+	HeadSeq int64 `json:"head_seq"`
+}
+
+// AuditStatsSince counts the tenant's log since a time. Version-1 rows have
+// no stored sensitive flag, so it is derived from the action for them, the
+// same rule AppendAuditTx applies to new rows.
+func (db *DB) AuditStatsSince(ctx context.Context, tenantID uuid.UUID, since time.Time) (AuditStats, error) {
+	var st AuditStats
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `
+			select count(*), coalesce(max(seq), 0) from audit_log`).Scan(&st.Total, &st.HeadSeq); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			select action, actor_id is not null and coalesce(actor_email, '') <> '',
+			       coalesce(actor_email, ''), hash_version, coalesce(sensitive, false)
+			from audit_log where occurred_at >= $1`, since)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		actors := map[string]bool{}
+		for rows.Next() {
+			var (
+				action, email string
+				person        bool
+				version       int16
+				sensitive     bool
+			)
+			if err := rows.Scan(&action, &person, &email, &version, &sensitive); err != nil {
+				return err
+			}
+			st.Entries++
+			if person {
+				actors[strings.ToLower(email)] = true
+			}
+			if version < 2 {
+				sensitive = AuditSensitive(action)
+			}
+			if sensitive {
+				st.Sensitive++
+			}
+		}
+		st.Actors = int64(len(actors))
+		return rows.Err()
+	})
+	if err != nil {
+		return AuditStats{}, fmt.Errorf("store: audit stats: %w", err)
+	}
+	return st, nil
+}
+
+// AuditVerification is one recorded run of the chain check.
+type AuditVerification struct {
+	VerifiedAt  time.Time `json:"verified_at"`
+	Verified    bool      `json:"verified"`
+	RowsChecked int64     `json:"rows_checked"`
+	HeadSeq     int64     `json:"head_seq"`
+	HeadHash    string    `json:"head_hash,omitempty"`
+	Detail      string    `json:"detail,omitempty"`
+	// VerifiedBy is the person who asked, or empty for the nightly check.
+	VerifiedBy string `json:"verified_by,omitempty"`
+}
+
+// VerifyAndRecordAuditChain runs VerifyAuditChain and records the outcome,
+// with the head it reached, in audit_verifications.
+func (db *DB) VerifyAndRecordAuditChain(ctx context.Context, tenantID uuid.UUID, by string) (AuditVerification, error) {
+	checked, verr := db.VerifyAuditChain(ctx, tenantID)
+	v := AuditVerification{VerifiedAt: time.Now().UTC(), Verified: verr == nil,
+		RowsChecked: checked, VerifiedBy: by}
+	var chainErr *AuditChainError
+	if verr != nil {
+		if !errors.As(verr, &chainErr) {
+			return v, verr
+		}
+		v.Detail = verr.Error()
+		if len(v.Detail) > 2000 {
+			v.Detail = v.Detail[:2000]
+		}
+	}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var head []byte
+		if err := tx.QueryRow(ctx, `
+			select seq, row_hash from audit_log where seq = $1`, checked).
+			Scan(&v.HeadSeq, &head); err != nil && err != pgx.ErrNoRows {
+			return err
+		}
+		if len(head) > 0 {
+			v.HeadHash = fmt.Sprintf("%x", head)
+		}
+		_, err := tx.Exec(ctx, `
+			insert into audit_verifications (id, tenant_id, verified_at, verified,
+			       rows_checked, head_seq, head_hash, detail, verified_by)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			NewID(), tenantID, v.VerifiedAt, v.Verified, v.RowsChecked, v.HeadSeq,
+			head, v.Detail, by)
+		return err
+	})
+	if err != nil {
+		return v, fmt.Errorf("store: record audit verification: %w", err)
+	}
+	return v, verr
+}
+
+// LastAuditVerification is the newest recorded chain check, or nil.
+func (db *DB) LastAuditVerification(ctx context.Context, tenantID uuid.UUID) (*AuditVerification, error) {
+	var out *AuditVerification
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var v AuditVerification
+		var head []byte
+		err := tx.QueryRow(ctx, `
+			select verified_at, verified, rows_checked, head_seq, head_hash, detail, verified_by
+			from audit_verifications order by verified_at desc limit 1`).
+			Scan(&v.VerifiedAt, &v.Verified, &v.RowsChecked, &v.HeadSeq, &head, &v.Detail, &v.VerifiedBy)
+		if err == pgx.ErrNoRows {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if len(head) > 0 {
+			v.HeadHash = fmt.Sprintf("%x", head)
+		}
+		out = &v
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: last audit verification: %w", err)
 	}
 	return out, nil
 }

@@ -82,7 +82,11 @@ func (s *Server) handleMyAudit(w http.ResponseWriter, r *http.Request) {
 
 	rows := make([]auditRow, 0, len(entries))
 	for _, e := range entries {
-		rows = append(rows, auditRowFromEntry(e))
+		row := auditRowFromEntry(e)
+		// Addresses and clients are shown to admins and auditors only
+		// (gaps-p8, GC2), even on a person's own entries.
+		row.IP, row.UserAgent = "", ""
+		rows = append(rows, row)
 	}
 
 	body := map[string]any{"entries": rows}
