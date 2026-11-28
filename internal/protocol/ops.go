@@ -140,6 +140,9 @@ type IsolationAllow struct {
 type FIMSettings struct {
 	Enabled    bool     `json:"enabled"`
 	ExtraPaths []string `json:"extra_paths,omitempty"`
+	// Watches are the administrator's watched paths with their options
+	// (fleet.go); every one is in ExtraPaths too. Absent from older servers.
+	Watches []FIMWatch `json:"watches,omitempty"`
 }
 
 // SignedOpsSettings is an ops document and its signature, exactly as signed.
@@ -393,4 +396,19 @@ type FIMGroup struct {
 	// agent's own update, and Suppressed names the latest reason.
 	SuppressedCount int    `json:"suppressed_count,omitempty"`
 	Suppressed      string `json:"suppressed,omitempty"`
+
+	// Change detail of the latest change in the group, from agents that know
+	// FIMWatch (fleet.go); absent otherwise. SHA256Before/After are the
+	// content hashes either side of it (empty for none: a created file has
+	// no before, a deleted one no after, a file too big to hash neither),
+	// ModeBefore/After its permissions in octal, Owner the account that owns
+	// the file now. Matches are the sensitive-data counts of the changed
+	// file, only for a path watched with ScanSensitive. A polling monitor
+	// cannot know which process made a change, so none is reported.
+	SHA256Before string         `json:"sha256_before,omitempty"`
+	SHA256After  string         `json:"sha256_after,omitempty"`
+	ModeBefore   string         `json:"mode_before,omitempty"`
+	ModeAfter    string         `json:"mode_after,omitempty"`
+	Owner        string         `json:"owner,omitempty"`
+	Matches      []MatchSummary `json:"matches,omitempty"`
 }
