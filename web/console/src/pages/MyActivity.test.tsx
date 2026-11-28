@@ -314,8 +314,12 @@ describe("MyActivity", () => {
   it("keeps Your console actions for console roles", async () => {
     renderPage();
     expect(await screen.findByText("Your console actions")).toBeTruthy();
-    expect(await screen.findByText("policy.disable")).toBeTruthy();
-    expect(await screen.findByText("enabled=false, version=3")).toBeTruthy();
+    // The Audit log's words, not the raw key or key=value JSON (live L10).
+    const cell = await screen.findByTitle("policy.disable");
+    expect(cell.textContent).not.toBe("policy.disable");
+    expect(cell.textContent!.length).toBeGreaterThan(0);
+    expect(await screen.findByText("Enabled: false, Version: 3")).toBeTruthy();
+    expect(screen.queryByText(/enabled=false/)).toBeNull();
     expect(api.myAudit).toHaveBeenCalledTimes(1);
   });
 

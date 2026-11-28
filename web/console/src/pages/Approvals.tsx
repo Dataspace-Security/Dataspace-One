@@ -1125,7 +1125,7 @@ function PendingCard({
             <span>
               {rows.length} pending
               {expiryHours
-                ? ` · requests expire ${hoursWords(expiryHours)} after they are made, and the upload stays held`
+                ? ` · requests expire ${hoursWords(expiryHours)} after they are made, and nothing is sent`
                 : ""}
               {canDecide ? "" : " · your role can't decide requests"}
             </span>
