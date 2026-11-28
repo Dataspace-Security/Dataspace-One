@@ -932,7 +932,9 @@ function EventLine({
               className={cn(
                 CHIP_TINT,
                 STATUS_TONE_CLASS.neutral,
-                "max-w-[150px] whitespace-nowrap",
+                // The column is fixed-width: the chip may not be wider than
+                // its cell, or it runs into the Outcome chip (live L11).
+                "max-w-full whitespace-nowrap",
               )}
               title={found.replace(/, /g, " · ")}
             >
