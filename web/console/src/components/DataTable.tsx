@@ -431,7 +431,7 @@ export function DataTable<T extends object>({
                           : undefined
                       }
                       className={cn(
-                        "h-[42px] border-b border-border px-3 text-left align-middle text-xs font-medium text-muted-foreground",
+                        "h-[42px] border-b border-border px-3 py-0 text-left align-middle text-xs font-medium text-muted-foreground",
                         col.id === "__select"
                           ? "w-11"
                           : col.id === "__actions"
