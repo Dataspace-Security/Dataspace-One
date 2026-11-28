@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -338,6 +339,39 @@ func baseURL(dest Destination) (string, error) {
 // call sends one JSON request and decodes a JSON answer into out (nil to
 // ignore it). The error names the vendor's own reason when there is one,
 // and never the credential.
+// notReachedError is a request that never got an answer: the connection
+// was refused, timed out, or -- most often on a test -- DSS ONE's own
+// address guard (siem.Reach) declined to connect. Its text is the transport
+// error, unchanged; Reason words it for a person, so a caller does not say
+// the vendor "refused" something it never saw.
+type notReachedError struct{ err error }
+
+func (e *notReachedError) Error() string { return e.err.Error() }
+func (e *notReachedError) Unwrap() error { return e.err }
+
+// Reason is why no answer came, as a sentence fragment.
+func (e *notReachedError) Reason() string {
+	var op *net.OpError
+	if errors.As(e.err, &op) && op.Err != nil {
+		if msg := op.Err.Error(); strings.HasPrefix(msg, "siem: ") {
+			return "DSS ONE's own address rules stopped the connection (" +
+				strings.TrimPrefix(msg, "siem: ") + "); nothing was sent"
+		}
+		return "the connection failed: " + op.Err.Error()
+	}
+	return "the connection failed: " + e.err.Error()
+}
+
+// reachedOr words a failed call: "could not reach X: <reason>" when no
+// answer came, else the vendor's refusal as refused says it.
+func reachedOr(err error, vendor, refused string) error {
+	var nr *notReachedError
+	if errors.As(err, &nr) {
+		return fmt.Errorf("ticketing: could not reach %s: %s", vendor, nr.Reason())
+	}
+	return fmt.Errorf("ticketing: %s: %w", refused, err)
+}
+
 func call(ctx context.Context, c *http.Client, method, u string, header http.Header, body, out any) (int, error) {
 	var rd io.Reader
 	if body != nil {
@@ -365,7 +399,7 @@ func call(ctx context.Context, c *http.Client, method, u string, header http.Hea
 		if errors.As(err, &uerr) {
 			err = uerr.Err
 		}
-		return 0, err
+		return 0, &notReachedError{err: err}
 	}
 	defer resp.Body.Close()
 	reply, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
