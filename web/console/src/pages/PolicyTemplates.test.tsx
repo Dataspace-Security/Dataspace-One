@@ -112,7 +112,10 @@ describe("the template gallery", () => {
     mount();
     expect(await screen.findByText("Aadhaar to USB")).toBeTruthy();
     expect(screen.getByText(/^3 ready-made policies/)).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "GenAI" })).toBeTruthy();
+    // One flat grid: the pack is a chip above and a tag on each card.
+    expect(screen.getByRole("button", { name: /^GenAI/ })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "GenAI" })).toBeNull();
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
     fireEvent.change(screen.getByLabelText("Market"), {
       target: { value: "india" },
     });
@@ -169,5 +172,30 @@ describe("the template gallery", () => {
       await screen.findByText(/saving the policy it pre-fills needs an admin role/),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Blank policy/ })).toBeNull();
+  });
+
+  it("opens the editor as a page of its own, and its back link returns to the gallery", async () => {
+    mount();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Aadhaar to USB: Block" }),
+    );
+    await screen.findByRole("button", { name: "Create policy in Simulate" });
+    // Only the editor: no gallery header, chips or grid around it.
+    expect(screen.queryByRole("heading", { name: "Policy templates", level: 1 })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Pack" })).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Policy templates" }));
+    expect(await screen.findByText("Aadhaar by email")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Create policy in Simulate" }),
+    ).toBeNull();
+  });
+
+  it("opens Blank policy as the editor page too, and Cancel returns", async () => {
+    mount();
+    await screen.findByText("Aadhaar to USB");
+    fireEvent.click(screen.getByRole("button", { name: /Blank policy/ }));
+    await screen.findByRole("button", { name: /Create policy in/ });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("Aadhaar to USB")).toBeTruthy();
   });
 });
