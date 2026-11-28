@@ -843,7 +843,7 @@ function RequestCard({
   onChanged,
 }: {
   request: MyRequest;
-  /** The person's other pending requests, each one click away. */
+  /** Other pending requests of this person, each one click away. */
   others: MyRequest[];
   onPick: (id: string) => void;
   onChanged: () => void;
