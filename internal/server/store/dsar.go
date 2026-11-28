@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -393,7 +394,15 @@ type ErasureWithheld struct {
 	RemoteSessions       int `json:"remote_sessions"`
 
 	Note string `json:"note"`
+	// HoldScope is the scope of the hold that kept the rows: "workspace" or
+	// "scoped" (0214). Empty on records written before scoped holds.
+	HoldScope string `json:"hold_scope,omitempty"`
 }
+
+// erasureWithheldScopedNote is erasureWithheldNote for a scoped hold.
+const erasureWithheldScopedNote = "A legal hold naming this person, or a device their records came from, " +
+	"was in force, so nothing was erased. Every row this request would have erased or blanked was kept " +
+	"as it is, and is counted here. Request erasure again once the hold is released to erase it."
 
 // EraseSubjectData redacts identifier out of every free-text column
 // FindSubjectData reads it back from, within tenantID. It is the harder
@@ -447,15 +456,55 @@ func (db *DB) EraseSubjectDataBy(ctx context.Context, tenantID uuid.UUID, identi
 		// for this erasure to commit, so the record never says "kept because
 		// of a hold" about a hold that was released before the rows were
 		// read.
-		var since time.Time
-		err := tx.QueryRow(ctx, `select held_at from legal_holds where tenant_id = $1 for share`,
-			tenantID).Scan(&since)
+		var (
+			since   time.Time
+			scope   string
+			people  []string
+			devices []uuid.UUID
+		)
+		err := tx.QueryRow(ctx, `
+			select held_at, scope, people, device_ids from legal_holds where tenant_id = $1 for share`,
+			tenantID).Scan(&since, &scope, &people, &devices)
 		held := err == nil
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("read legal hold: %w", err)
 		}
+		// A scoped hold (0214) keeps everything of the person when it names
+		// them, or when any record of theirs came from a device it names:
+		// erasing the name on a held device's records would alter held
+		// records, so the whole request is withheld, as under a workspace
+		// hold. A person the hold does not reach is erased as usual.
+		note := erasureWithheldNote
+		if held && scope == LegalHoldScoped {
+			note = erasureWithheldScopedNote
+			named := false
+			for _, p := range people {
+				if p == strings.ToLower(strings.TrimSpace(identifier)) {
+					named = true
+					break
+				}
+			}
+			if !named && len(devices) > 0 {
+				if err := tx.QueryRow(ctx, `
+					select exists (select 1 from events e
+					               where (lower(e.actor_user) = lower($1) or lower(e.unverified_mailbox) = lower($1))
+					                 and e.device_id = any($2))
+					    or exists (select 1 from events_archive e
+					               where (lower(e.actor_user) = lower($1) or lower(e.unverified_mailbox) = lower($1))
+					                 and e.device_id = any($2))
+					    or exists (select 1 from incidents i
+					               where lower(i.user_ref) = lower($1) and i.device_id = any($2))`,
+					identifier, devices).Scan(&named); err != nil {
+					return fmt.Errorf("read scoped legal hold: %w", err)
+				}
+			}
+			held = named
+		}
 
-		withheld := ErasureWithheld{Reason: ErasureWithheldLegalHold, HoldSince: since, Note: erasureWithheldNote}
+		withheld := ErasureWithheld{Reason: ErasureWithheldLegalHold, HoldSince: since, Note: note}
+		if held {
+			withheld.HoldScope = scope
+		}
 		for _, step := range subjectErasureSteps(identifier, &counts, &withheld) {
 			if held {
 				// +=: two steps can share one counter (events.actor_user and
@@ -475,7 +524,15 @@ func (db *DB) EraseSubjectDataBy(ctx context.Context, tenantID uuid.UUID, identi
 		}
 		if held {
 			counts.Withheld = &withheld
-
+		} else {
+			// The request log (0214) names the person on their earlier
+			// requests; a completed erasure takes the name off them too.
+			if _, err := tx.Exec(ctx, `
+				update dsar_requests set subject = null
+				where subject_hash = $1 and subject is not null`,
+				SubjectHash(tenantID, identifier)); err != nil {
+				return fmt.Errorf("blank request log: %w", err)
+			}
 		}
 		return recordErasureTx(ctx, tx, tenantID, identifier, by, counts)
 	})
