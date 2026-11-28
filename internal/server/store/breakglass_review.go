@@ -17,6 +17,8 @@ import (
 // stamps every row a principal writes under an elevation with
 // detail.elevation_grant = <grant id>, so the count is exactly what the
 // Audit log would show for that grant, not an estimate from a time window.
+// The step-up confirmations and refusals stamped the same way are not
+// changes and are left out.
 
 // ErrBreakGlassReviewed means the grant already has its review.
 var ErrBreakGlassReviewed = errors.New("store: break-glass grant already reviewed")
@@ -112,6 +114,7 @@ func (db *DB) BreakGlassActivityFor(ctx context.Context, tenantID uuid.UUID, ids
 				from audit_log a
 				where a.occurred_at >= (select min(requested_at) from g)
 				  and a.detail like '%elevation_grant%'
+				  and a.action not like 'stepup.%' and a.action <> 'authz.denied'
 				  and (a.detail::jsonb ->> 'elevation_grant') = any(array(select id::text from g))
 				group by 1
 			)
