@@ -315,8 +315,10 @@ function Detail({
         }
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Capture phase: this runs before a menu or dialog handles the same key
+    // and closes itself, so Esc that closes a menu does not also leave.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [navigate, canTriage, incident.status]);
 
   const changed = (message?: string) => {
@@ -458,7 +460,7 @@ function Detail({
           </p>
         </div>
         {canTriage ? (
-          <div className="flex shrink-0 flex-row gap-2 sm:flex-col sm:items-stretch max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-20 max-sm:border-t max-sm:border-border max-sm:bg-card max-sm:p-3 max-sm:pb-[max(12px,env(safe-area-inset-bottom))]">
+          <div className="flex shrink-0 flex-row gap-2 sm:flex-col sm:items-stretch max-sm:fixed max-sm:inset-x-0 max-sm:bottom-[calc(57px+env(safe-area-inset-bottom))] max-sm:z-20 max-sm:border-t max-sm:border-border max-sm:bg-card max-sm:p-3 max-sm:shadow-[0_-4px_12px_rgb(0_0_0/0.06)]">
             {incident.status !== "resolved" ? (
               <InfoTooltip text="Close this incident with a resolution; it leaves the open queue.">
                 <Button type="button" className="max-sm:flex-1" onClick={() => setResolveOpen("any")}>
