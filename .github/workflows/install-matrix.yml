@@ -81,6 +81,23 @@ jobs:
       - name: MSI
         run: scripts/build-msi.sh
 
+      # The folder the server would serve: installers.json is written, the
+      # server's own checks pass on it (go test covers those), and with no
+      # signing secrets in this workflow nothing in it may claim "signed".
+      - name: Installer manifest
+        run: |
+          set -euo pipefail
+          d=dist/agentdist
+          mkdir -p "$d"
+          cp dist/pkg/*.deb dist/pkg/*.rpm dist/dssone-agent-linux-amd64 "$d"/
+          cp dist/msi/DataspaceOneAgent.msi "$d"/DataspaceOneAgent-x64.msi
+          scripts/finish-agent-dist.sh "$d" "$VERSION"
+          cat "$d/installers.json"
+          if grep -q '"signed": true' "$d/installers.json"; then
+            echo "::error::an installer claims to be signed in a build with no signing secrets"; exit 1
+          fi
+          (cd "$d" && sha256sum -c SHA256SUMS)
+
       # A stand-in for an enrolled Windows machine, for test-msi.ps1: a
       # self-signed certificate and a random bundle key where enrolment would
       # write them. The same shape test-linux-package-systemd.sh writes.
