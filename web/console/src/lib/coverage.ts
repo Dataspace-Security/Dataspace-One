@@ -544,6 +544,16 @@ export function protectionItems(
   p: DeviceProtection,
   now: Date,
 ): ProtectionItem[] {
+  // A retired device no longer checks in or takes policy: the facts stay,
+  // and the advice for a live device ("retire it", "it picks up the latest on
+  // its next check-in") goes.
+  if (p.device.retired)
+    return [checkInItem(p, now), policyItem(p)].map((i) => ({
+      ...i,
+      tone: "neutral" as const,
+      note: undefined,
+      fix: undefined,
+    }));
   const items = [checkInItem(p, now), policyItem(p)];
   if (!p.health.reported) return items;
   return [

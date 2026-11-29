@@ -207,6 +207,9 @@ export function Scripts({
   const [running, setRunning] = useState<
     { script: Script; mode: RunMode } | undefined
   >();
+  // A hand-off (Device 360, a ?run= link) that the run gate stopped: the
+  // gate's own warning then says so, in one banner.
+  const [handoffBlocked, setHandoffBlocked] = useState(false);
   const [notice, setNotice] = useState<
     { tone?: "success" | "info"; text: string; link?: boolean } | undefined
   >();
@@ -580,11 +583,9 @@ export function Scripts({
       openRun(script, mode, linkDevice ? [linkDevice] : []);
     else if ((!linkRun || named) && (blocked || !canRun))
       // The hand-off (Device 360's Run script, a ?run= link) cannot open
-      // the run form; say why instead of dropping it silently.
-      setNotice({
-        tone: "info",
-        text: `The run form did not open: ${blocked ?? "Running scripts needs the script.run permission."}`,
-      });
+      // the run form; the warning below says why, once, and starts with
+      // that it did not open, instead of a second banner saying the same.
+      setHandoffBlocked(true);
     const p = new URLSearchParams(params);
     p.delete("run");
     p.delete("device");
@@ -686,7 +687,7 @@ export function Scripts({
           {blocked ? (
             <motion.div variants={StaggerChildVariants}>
               <Notice tone="warning">
-                {blocked}{" "}
+                {handoffBlocked ? `The run form did not open: ${blocked}` : blocked}{" "}
                 {!data.capability.enabled &&
                 session.role === "owner" ? (
                   <Link to="/settings/security">Security controls</Link>
