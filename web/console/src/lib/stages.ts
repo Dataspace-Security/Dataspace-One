@@ -200,7 +200,7 @@ export function ringShareLabel(
  * (or every ring, once the last rollout completed) have it, rings after it
  * wait. An empty ring follows the same rule: the rollout passes through it.
  */
-export type RingStage = "checking" | "delivered" | "waiting";
+export type RingStage = "checking" | "paused" | "delivered" | "waiting";
 
 export function ringStage(
   data: Pick<RolloutStatus, "active" | "recent">,
@@ -208,7 +208,8 @@ export function ringStage(
 ): RingStage {
   const complete = (data.recent ?? []).find((r) => r.status === "complete");
   const reachedThrough = data.active ? data.active.ring : complete ? 4 : -1;
-  if (data.active && ring === data.active.ring) return "checking";
+  if (data.active && ring === data.active.ring)
+    return data.active.status === "paused" ? "paused" : "checking";
   return ring <= reachedThrough ? "delivered" : "waiting";
 }
 
@@ -218,6 +219,7 @@ export const RING_STAGE_CHIP: Record<
   { label: string; tone: "warning" | "success" | "neutral" }
 > = {
   checking: { label: "Checking", tone: "warning" },
+  paused: { label: "Paused", tone: "warning" },
   delivered: { label: "Delivered", tone: "success" },
   waiting: { label: "Waiting", tone: "neutral" },
 };
@@ -230,6 +232,8 @@ export function rolloutState(r: RollingRollout): {
   text: string;
 } {
   const a = r.assessment;
+  if (r.status === "paused" || a?.paused)
+    return { tone: "warning", text: pausedText(r) };
   if (!a) return { tone: "info", text: "Waiting for the next check." };
   if (a.hold)
     return {
@@ -262,6 +266,30 @@ export function rolloutState(r: RollingRollout): {
   return { tone: "info", text: `Waiting: ${a.reason}.` };
 }
 
+/** How much of a ring's soak is left, in words; undefined when the server
+ *  did not say. */
+export function soakLeftWords(r: RollingRollout): string | undefined {
+  const s = r.assessment?.soak_remaining_seconds;
+  if (s === undefined) return undefined;
+  if (s <= 0) return undefined;
+  const m = Math.max(1, Math.round(s / 60));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+}
+
+/** What the operator reads for a paused rollout, wherever it is shown. */
+export function pausedText(r: RollingRollout): string {
+  const why = r.pause_reason ? ` (${r.pause_reason})` : "";
+  const left = soakLeftWords(r);
+  const clock = left
+    ? `its soak clock is stopped with ${left} left`
+    : r.assessment?.soaked
+      ? "its soak was already over"
+      : "its soak clock is stopped";
+  return `Paused at the ${r.ring_name} ring${why}. It does not widen, and ${clock}; the rings it reached keep being served it. Resume continues from the ${r.ring_name} ring.`;
+}
+
 /**
  * A soaked ring short of its reporting floor does not widen on its own; this
  * is what the operator reads, wherever the rollout is shown. The floor: the
@@ -282,6 +310,8 @@ export function awaitingDevicesText(ringName: string, needed = 2): string {
  * no devices is skipped by the server instead, so it is not one of these.
  */
 export function cannotSelfPromote(r: RollingRollout): boolean {
+  // A paused rollout promotes neither by itself nor by hand until resumed.
+  if (r.status === "paused") return false;
   const a = r.assessment;
   const h = a?.health;
   if (!a || !h || a.skipped || a.reporting_needed === undefined) return false;

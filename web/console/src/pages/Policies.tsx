@@ -150,6 +150,11 @@ import {
   needsForceOf,
   promoteRollout,
   PromoteDialog,
+  PauseResumeDialog,
+  PAUSE_HINT,
+  RESUME_HINT,
+  pauseRollout,
+  resumeRollout,
   rollBackRollout,
   rollingOf,
   RollBackDialog,
@@ -862,11 +867,11 @@ function StageCell({
  * server reports -- never a fixed three -- and an empty ring stays visible
  * as a compact muted tile, so the strip never lies about the ring count.
  *
- * As in the mockup, the card carries the rollout's two everyday acts: Promote
- * (no confirm, as on /rollout) and Roll back (a reason first, the rollout
- * page's own dialog), with the same calls, gates and wording as /rollout.
- * Halt, the promotion window, Promote anyway and Promote through every ring
- * stay on the rollout page, which "Open rollout" still opens. With more than
+ * As in the mockup, the card carries the rollout's everyday acts: Promote,
+ * Pause or Resume, and Roll back (each confirmed with a reason, in the
+ * rollout page's own dialogs), with the same calls, gates and wording as
+ * /rollout. Halt, the promotion window, Promote anyway and Promote through
+ * every ring stay on the rollout page, which "Open rollout" still opens. With more than
  * one scope rolling the card only links: which rollout to act on is a choice
  * the rollout page lays out.
  */
@@ -909,8 +914,14 @@ function PoliciesRolloutCard({
         : Promise.resolve(undefined),
     [thisBundle?.version, prevBundle?.version],
   );
-  const [busy, setBusy] = useState<"promote" | "rollback" | undefined>();
+  const [busy, setBusy] = useState<
+    "promote" | "rollback" | "pause" | "resume" | undefined
+  >();
   const [rollingBack, setRollingBack] = useState<RolloutRow | undefined>();
+  // Pause and Resume, each confirmed with a required reason (round 6).
+  const [pausing, setPausing] = useState<
+    { kind: "pause" | "resume"; row: RolloutRow } | undefined
+  >();
   // Promote is confirmed first, as on /rollout (FL-5).
   const [promoting, setPromoting] = useState<RollingRollout | undefined>();
   const [actError, setActError] = useState<string | undefined>();
@@ -957,7 +968,10 @@ function PoliciesRolloutCard({
   const canPromote = st.can_promote ?? isAdmin;
   const next = single ? nextRingName(st, single) : undefined;
   const forced = single ? needsForceOf(single) : false;
-  const showPromote = isAdmin && canPromote && single && next;
+  const paused = single?.status === "paused";
+  const showPromote = isAdmin && canPromote && single && next && !paused;
+  // Pause and Resume need rollout.manage, like Promote.
+  const showPauseResume = isAdmin && canPromote && single;
   const showRollBack = isAdmin && single && single.rollback_to !== undefined;
   // Rings the bundle has not been offered to yet, by name.
   const later = active
@@ -965,7 +979,7 @@ function PoliciesRolloutCard({
     : [];
 
   const act = async (
-    what: "promote" | "rollback",
+    what: "promote" | "rollback" | "pause" | "resume",
     fn: () => Promise<string>,
   ) => {
     setBusy(what);
@@ -1101,6 +1115,7 @@ function PoliciesRolloutCard({
                 const { label, tone } = passedEmpty
                   ? { label: "Passed through", tone: "neutral" as const }
                   : RING_STAGE_CHIP[stage];
+                const pausedHere = stage === "paused";
                 const current = active ? ring.ring === active.ring : false;
                 const meterWidth = empty
                   ? 0
@@ -1152,7 +1167,9 @@ function PoliciesRolloutCard({
                         title={
                           passedEmpty
                             ? "This ring has no devices, so the rollout moved past it without delivering to anyone."
-                            : undefined
+                            : pausedHere
+                              ? "The rollout is paused here: it does not widen, and this ring's soak clock is stopped, until someone resumes it."
+                              : undefined
                         }
                       >
                         {label}
@@ -1206,6 +1223,32 @@ function PoliciesRolloutCard({
                 </span>
               </InfoTooltip>
             ) : null}
+            {showPauseResume ? (
+              <InfoTooltip text={paused ? RESUME_HINT(single) : PAUSE_HINT(single)}>
+                <Button
+                  variant={paused ? "default" : "secondary"}
+                  intent={paused ? undefined : "neutral"}
+                  size={paused ? "default" : "sm"}
+                  onClick={() =>
+                    setPausing({ kind: paused ? "resume" : "pause", row: single })
+                  }
+                  disabled={busy !== undefined}
+                >
+                  {paused ? (
+                    <Play aria-hidden="true" />
+                  ) : (
+                    <Pause aria-hidden="true" />
+                  )}
+                  {paused
+                    ? busy === "resume"
+                      ? "Resuming…"
+                      : `Resume from ${single.ring_name}…`
+                    : busy === "pause"
+                      ? "Pausing…"
+                      : "Pause…"}
+                </Button>
+              </InfoTooltip>
+            ) : null}
             {showRollBack ? (
               <InfoTooltip
                 text={`Stops v${single.bundle_version} and publishes v${single.rollback_to}'s content again as a new version, starting at the pilot ring; asks for a reason first.`}
@@ -1223,7 +1266,7 @@ function PoliciesRolloutCard({
               </InfoTooltip>
             ) : null}
             <InfoTooltip
-              text="Rings, gates, history, Halt and the promotion window live on the rollout page; opening it changes nothing."
+              text="Rings, gates, history, Halt (a one-way stop) and the promotion window live on the rollout page; opening it changes nothing."
             >
               <Button intent="neutral" size={showPromote || showRollBack ? "sm" : "default"} asChild>
                 <Link to="/rollout">
@@ -1276,6 +1319,19 @@ function PoliciesRolloutCard({
         onConfirm={(open, reason) => {
           setPromoting(undefined);
           void act("promote", () => promoteRollout(open.row, false, reason));
+        }}
+      />
+      <PauseResumeDialog
+        open={pausing}
+        busy={busy}
+        onClose={() => setPausing(undefined)}
+        onConfirm={(open, reason) => {
+          setPausing(undefined);
+          void act(open.kind, () =>
+            open.kind === "pause"
+              ? pauseRollout(open.row, reason)
+              : resumeRollout(open.row, reason),
+          );
         }}
       />
       <RollBackDialog

@@ -1185,8 +1185,17 @@ export interface RolloutRow {
   ring_name: string;
   /** "stopped": closed as superseded by a newer publish, but no newer
    *  bundle has reached its ring yet, so the rings it reached still run it.
-   *  "superseded" only once one has. */
-  status: "rolling" | "complete" | "halted" | "rolled_back" | "superseded" | "stopped";
+   *  "superseded" only once one has. "paused": a person paused it; it does
+   *  not widen, its soak clock is stopped, and Resume continues it from the
+   *  same ring (a halt, by contrast, is one-way). */
+  status:
+    | "rolling"
+    | "paused"
+    | "complete"
+    | "halted"
+    | "rolled_back"
+    | "superseded"
+    | "stopped";
   /** The bundle's scope; absent for the tenant-wide bundle. */
   device_group_id?: string;
   /** The version a Roll back would restore, when there is one. */
@@ -1203,6 +1212,12 @@ export interface RolloutRow {
   /** Set while the impact gate is holding the rollout for a person. */
   held_at?: string;
   held_reason?: string;
+  /** Set while a person has it paused: since when, and why. */
+  paused_at?: string;
+  pause_reason?: string;
+  /** Paused time already spent in the current ring, which its soak does not
+   *  count. */
+  paused_seconds?: number;
 }
 
 /** One measure the policy-impact gate compares with earlier versions. */
@@ -1249,6 +1264,12 @@ export interface RolloutAssessment {
   frozen?: boolean;
   window_opens_at?: string;
   soak_ends_at?: string;
+  /** The current ring's soak still to serve, in seconds; frozen while the
+   *  rollout is paused. Absent from servers before pause and resume. */
+  soak_remaining_seconds?: number;
+  /** A person paused the rollout: it does not widen, hold or halt on its
+   *  own until it is resumed. */
+  paused?: boolean;
   impact?: RolloutImpact;
 }
 
@@ -2704,6 +2725,28 @@ export const api = {
 
   haltRollout: (id: string, reason: string) =>
     request<{ status: string; reason: string }>(`/api/v1/rollouts/${id}/halt`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+
+  /** Pause a rolling rollout: it stops widening and its soak clock stops,
+   *  until someone resumes it. The reason is required and audited. */
+  pauseRollout: (id: string, reason: string) =>
+    request<{ status: string; ring: number; ring_name: string; reason: string }>(
+      `/api/v1/rollouts/${id}/pause`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+
+  /** Resume a paused rollout from the ring it was paused at. A 202 (on the
+   *  pilot ring under the second-person gate) answers with approval_id. */
+  resumeRollout: (id: string, reason: string) =>
+    request<{
+      status?: string;
+      ring?: number;
+      ring_name?: string;
+      approval_id?: string;
+      message?: string;
+    }>(`/api/v1/rollouts/${id}/resume`, {
       method: "POST",
       body: JSON.stringify({ reason }),
     }),
