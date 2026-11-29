@@ -222,6 +222,9 @@ export const fleetApi = {
     category?: string;
     risk?: SoftwareRisk;
     note?: string;
+    /** Required to change an app already on the list; without it the
+     *  server answers 409 software_policy_exists with the entry. */
+    replace?: boolean;
   }) => request<SoftwarePolicy>("/api/v1/software/policy", { method: "PUT", ...json(p) }),
   deleteSoftwarePolicy: (id: string) =>
     request<void>(`/api/v1/software/policy/${encodeURIComponent(id)}`, { method: "DELETE" }),
