@@ -408,22 +408,56 @@ func (s *Service) RunDue(ctx context.Context) error {
 func (s *Service) runSchedule(ctx context.Context, sc store.ReportSchedule) error {
 	// The period is the one ending before the time the run was due, so a
 	// run picked up late still reports on the period it was scheduled for.
-	from, to := PeriodFor(sc.Cadence, sc.NextRunAt)
-	scheduleID := sc.ID
-	packs, err := s.Generate(ctx, Request{
-		TenantID: sc.TenantID, FrameworkIDs: sc.FrameworkIDs, From: from, To: to,
-		ByLabel: "Schedule: " + sc.Name, ScheduleID: &scheduleID, Format: sc.Format,
-	})
+	_, delivery, err := s.runScheduleFor(ctx, sc, sc.NextRunAt, nil, "Schedule: "+sc.Name)
 	if err != nil {
 		return err
 	}
+	return delivery
+}
+
+// RunNow runs a schedule at once, outside its cadence (RP-3): one pack per
+// framework for the period that ended yesterday, delivered the way the
+// schedule delivers them. Its next run is left as it was. A delivery that
+// fails (no mail relay, say) still leaves the packs saved for download; it
+// comes back as delivery, and is recorded on the schedule like a scheduled
+// run's. err is a failure to produce the packs at all.
+func (s *Service) RunNow(ctx context.Context, sc store.ReportSchedule, by uuid.UUID, byLabel string) (packs []store.ReportPack, delivery error, err error) {
+	packs, delivery, err = s.runScheduleFor(ctx, sc, s.now(), &by,
+		"Schedule: "+sc.Name+", run now by "+byLabel)
+	if err != nil {
+		return nil, nil, err
+	}
+	msg := ""
+	if delivery != nil {
+		msg = delivery.Error()
+	}
+	if serr := s.db.SetReportScheduleError(ctx, sc.TenantID, sc.ID, msg); serr != nil {
+		s.log.Warn("report schedule run-now result not recorded", "schedule", sc.ID, "err", serr)
+	}
+	return packs, delivery, nil
+}
+
+// runScheduleFor produces a schedule's packs for the period ending before
+// at, then delivers them. err is a generation failure; delivery a failed
+// delivery of packs that were produced and saved.
+func (s *Service) runScheduleFor(ctx context.Context, sc store.ReportSchedule, at time.Time,
+	by *uuid.UUID, byLabel string) (packs []store.ReportPack, delivery error, err error) {
+	from, to := PeriodFor(sc.Cadence, at)
+	scheduleID := sc.ID
+	packs, err = s.Generate(ctx, Request{
+		TenantID: sc.TenantID, FrameworkIDs: sc.FrameworkIDs, From: from, To: to,
+		By: by, ByLabel: byLabel, ScheduleID: &scheduleID, Format: sc.Format,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
 	switch sc.Delivery {
 	case DeliverEmail:
-		return s.email(ctx, sc, packs, from, to)
+		delivery = s.email(ctx, sc, packs, from, to)
 	case DeliverLink:
-		return s.emailLinks(ctx, sc, packs, from, to)
+		delivery = s.emailLinks(ctx, sc, packs, from, to)
 	}
-	return nil
+	return packs, delivery, nil
 }
 
 // email sends one message per recipient carrying every pack of the run, and
