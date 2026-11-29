@@ -297,7 +297,9 @@ describe("the incidents queue", () => {
     expect(within(band).getByText("open")).toBeTruthy();
     expect(within(band).getByText("past SLA")).toBeTruthy();
     expect(screen.getAllByText(/^Overdue \d+ h$/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/2 open · 1 overdue/)).toBeTruthy();
+    expect(screen.getByTestId("queue-footer-counts").textContent).toMatch(
+      /^2 in this view · 1 overdue/,
+    );
   });
 
   it("puts overdue first, then risk, by default", async () => {
@@ -564,6 +566,10 @@ describe("the queue's mockup functions", () => {
       await screen.findByText("No incidents match. Widen the status tab or clear a filter."),
     ).toBeTruthy();
     expect(screen.queryByText("No incidents with this status.")).toBeNull();
+    // The footer counts this empty view, not the workspace (I-6 low).
+    expect(screen.getByTestId("queue-footer-counts").textContent).toMatch(
+      /^0 in this view · 0 overdue/,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.getByTestId("where").textContent).not.toContain("user=");
   });
