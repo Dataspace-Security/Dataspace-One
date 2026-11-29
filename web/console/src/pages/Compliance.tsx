@@ -739,32 +739,7 @@ function ControlsCard({
       meta: { label: "Status" },
       header: "Status",
       enableSorting: false,
-      cell: ({ row }) => {
-        const c = row.original;
-        if (c.status === "satisfied")
-          return <StatusChip tone="success">Evidenced</StatusChip>;
-        if (c.status === "gap") return <StatusChip tone="danger">Gap</StatusChip>;
-        if (c.status === "manual")
-          return <StatusChip tone="neutral">Outside evidence</StatusChip>;
-        return (
-          <InfoTooltip
-            text={
-              c.findings[0]?.summary ??
-              c.note ??
-              "The check could not be run this time."
-            }
-          >
-            <span
-              tabIndex={0}
-              className="inline-flex rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <StatusChip tone="warning" dot={false}>
-                Can&rsquo;t check
-              </StatusChip>
-            </span>
-          </InfoTooltip>
-        );
-      },
+      cell: ({ row }) => <LiveControlStatus control={row.original} />,
     },
     {
       id: "control",
@@ -993,6 +968,28 @@ function ControlsCard({
   );
 }
 
+/** A live control's status badge, the same in the table's Status column
+ *  and on the phone card (COMP-1). */
+function LiveControlStatus({ control: c }: { control: ComplianceControl }) {
+  if (c.status === "satisfied") return <StatusChip tone="success">Evidenced</StatusChip>;
+  if (c.status === "gap") return <StatusChip tone="danger">Gap</StatusChip>;
+  if (c.status === "manual") return <StatusChip tone="neutral">Outside evidence</StatusChip>;
+  return (
+    <InfoTooltip
+      text={c.findings[0]?.summary ?? c.note ?? "The check could not be run this time."}
+    >
+      <span
+        tabIndex={0}
+        className="inline-flex rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        <StatusChip tone="warning" dot={false}>
+          Can&rsquo;t check
+        </StatusChip>
+      </span>
+    </InfoTooltip>
+  );
+}
+
 /** The control row's action cell: the one thing that moves this control.
  *  Gap → Fix (or the honest "no in-console fix"); evidenced → View;
  *  outside evidence → record it in Report packs; unchecked → nothing. */
@@ -1088,20 +1085,12 @@ function ControlRowCard({
 }) {
   return (
     <div className="flex flex-col gap-1.5 py-1">
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0 truncate text-sm font-medium text-foreground">
-          {c.title}
-        </div>
-        {c.status === "satisfied" ? (
-          <button
-            type="button"
-            className={buttonVariants({ variant: "ghost", size: "sm" })}
-            onClick={() => onView(c)}
-          >
-            View
-          </button>
-        ) : null}
+      {/* COMP-1: the status on its own line, as the table's Status column
+          says it; the one View (or Fix, or Upload) is the action below. */}
+      <div>
+        <LiveControlStatus control={c} />
       </div>
+      <div className="min-w-0 text-sm font-medium text-foreground">{c.title}</div>
       <div className="text-[12.5px] text-foreground-secondary">
         {c.ref} · {c.requirement}
       </div>
