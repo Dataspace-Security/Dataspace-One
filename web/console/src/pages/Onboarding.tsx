@@ -557,16 +557,20 @@ function stepFromParam(v: string | null): StepID | undefined {
 }
 
 /**
- * The open step's own heading and the one sentence that explains it, as
- * each step's page header said before the checklist folded the steps into
- * one card.
+ * The open step's own sentence that explains it, as each step's page header
+ * said before the checklist folded the steps into one card. A heading only
+ * when it says something the row's own title above does not ("What do you
+ * want to protect?", "Send a test event"): a step never shows its title
+ * twice.
  */
-function StepHead({ title, sub }: { title: string; sub: string }) {
+function StepHead({ title, sub }: { title?: string; sub: string }) {
   return (
     <div className="grid gap-1">
-      <h4 className="m-0 text-base font-semibold tracking-tight text-foreground">
-        {title}
-      </h4>
+      {title ? (
+        <h4 className="m-0 text-base font-semibold tracking-tight text-foreground">
+          {title}
+        </h4>
+      ) : null}
       <p className="m-0 max-w-[68ch] text-[13.5px] text-foreground-secondary">
         {sub}
       </p>
@@ -658,7 +662,7 @@ function InstallStep({
   return (
     <div className="ck-body onboarding-card">
       <StepHead
-        title="Enrol your first device"
+        title="Create an enrollment token"
         sub="A token is a bearer credential: it ends up in imaging scripts, so give it a label, a cap and a short life."
       />
       {done ? (
@@ -1052,7 +1056,6 @@ function TeamStep({ state }: { state: OnboardingState | undefined }) {
   return (
     <div className="ck-body onboarding-card">
       <StepHead
-        title="Invite your team"
         sub="Analysts work incidents, auditors read the audit log and compliance, admins change policy. Nobody needs to share a login."
       />
       {done ? (
@@ -1160,7 +1163,6 @@ function DomainStep({ isAdmin, reload }: { isAdmin: boolean; reload: () => void 
   return (
     <div className="ck-body onboarding-card" data-testid="domain-step">
       <StepHead
-        title="Verify your email domain"
         sub="Add the domain your people's email addresses use, publish the TXT record shown at your DNS provider, then press Verify. DNS changes can take up to an hour to appear."
       />
       {(domains.data ?? []).map((d) => (

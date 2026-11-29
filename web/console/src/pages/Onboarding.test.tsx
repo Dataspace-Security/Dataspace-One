@@ -100,7 +100,7 @@ describe("each step keeps its own heading and explanation", () => {
     vi.mocked(api.onboarding).mockResolvedValue(state({}));
     renderAt("devices");
     expect(
-      await screen.findByRole("heading", { name: "Enrol your first device" }),
+      await screen.findByRole("heading", { name: "Create an enrollment token" }),
     ).toBeTruthy();
     expect(screen.getByText(/A token is a bearer credential/)).toBeTruthy();
   });
@@ -136,10 +136,10 @@ describe("each step keeps its own heading and explanation", () => {
       state({ install_agent: true, publish_bundle: true, first_event: true }),
     );
     renderAt("invite");
-    expect(
-      await screen.findByRole("heading", { name: "Invite your team" }),
-    ).toBeTruthy();
-    expect(screen.getByText(/Nobody needs to share a login/)).toBeTruthy();
+    expect(await screen.findByText(/Nobody needs to share a login/)).toBeTruthy();
+    // The row names the step; the open panel does not say it again.
+    expect(screen.getAllByText("Invite your team")).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "Invite your team" })).toBeNull();
   });
 });
 
@@ -149,7 +149,7 @@ describe("the invite step's links", () => {
       state({ install_agent: true, publish_bundle: true, first_event: true }),
     );
     renderAt("invite");
-    await screen.findByRole("heading", { name: "Invite your team" });
+    await screen.findByText(/Nobody needs to share a login/);
     expect(
       screen
         .getByRole("link", { name: "Open sign-in settings" })
@@ -167,7 +167,7 @@ describe("when the progress cannot be read", () => {
     renderAt("devices");
     expect(await screen.findByText(/onboarding store unavailable/)).toBeTruthy();
     expect(
-      screen.getByRole("heading", { name: "Enrol your first device" }),
+      screen.getByRole("heading", { name: "Create an enrollment token" }),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Create token" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Try again|Retry/ })).toBeTruthy();
@@ -207,7 +207,9 @@ describe("the header and the device step say only what is true", () => {
   it("counts the six rows the checklist really has, and opens the domain row first", async () => {
     vi.mocked(api.onboarding).mockResolvedValue(state({ invite_team: true }));
     renderAt();
-    await screen.findByRole("heading", { name: "Verify your email domain" });
+    await screen.findByTestId("domain-step");
+    // The open step's title shows once: on its row, not again as a heading.
+    expect(screen.getAllByText("Verify your email domain")).toHaveLength(1);
     expect(screen.getByText(/^Six steps to protect/)).toBeTruthy();
     expect(document.querySelector(".ck-progress-n")?.textContent).toMatch(/^1\s*of\s*6 done$/);
     expect(document.querySelector('[aria-label="Setup progress"]')?.getAttribute("aria-valuemax")).toBe("6");
