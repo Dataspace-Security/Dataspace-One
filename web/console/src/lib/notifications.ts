@@ -4,6 +4,7 @@ import type {
   NotificationRouteKind,
   NotificationTiming,
 } from "./api";
+import { channelLabel } from "./format";
 
 /**
  * The Notifications page's rules, as plain functions: timing labels, the
@@ -109,7 +110,7 @@ export function canToggleChannel(
   available: Record<Channel, boolean>,
 ): { ok: boolean; reason?: string } {
   if (!available[channel]) {
-    return { ok: false, reason: "Not available yet" };
+    return { ok: false, reason: unavailableReason(channel) };
   }
   if (row.locked && row[channel]) {
     const on = [row.email, row.push, row.slack_dm].filter(Boolean).length;
@@ -121,6 +122,75 @@ export function canToggleChannel(
     }
   }
   return { ok: true };
+}
+
+/**
+ * Why a delivery channel's switches are greyed out, in one sentence (N2:
+ * every Email, Push and Slack DM switch was disabled with no reason).
+ */
+export function unavailableReason(channel: Channel): string {
+  switch (channel) {
+    case "email":
+      return "Email isn't set up on this server, so it can't be switched on; an admin configures outgoing mail for the deployment.";
+    case "push":
+      return "Phone push isn't offered on this deployment yet, so there is nothing to switch on.";
+    case "slack_dm":
+      return "Slack direct messages aren't offered on this deployment yet, so there is nothing to switch on.";
+  }
+}
+
+/**
+ * The note for an always-on row. When no delivery channel is set up, say
+ * where it reaches the person instead of "Always on" over a row of off
+ * switches (N2).
+ */
+export function lockedRowNote(
+  note: string,
+  available: Record<Channel, boolean>,
+): string {
+  if (available.email || available.push || available.slack_dm) return note;
+  return `${note} No delivery channel is set up on this server yet, so it reaches you here in the inbox.`;
+}
+
+/**
+ * A stored notice's text with a channel code put into words. The server
+ * now writes "on the AI prompt channel", but notices sent before kept
+ * "on the ai_prompt channel" (I-8 low).
+ */
+export function noticeText(text: string): string {
+  return text.replace(/\bon the ([a-z]+(?:_[a-z]+)+|[a-z]+) channel\b/g, (whole, code: string) => {
+    const name = channelLabel(code);
+    if (name === "—") return whole;
+    const mid = /^[A-Z][a-z]/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+    return `on the ${mid} channel`;
+  });
+}
+
+/** A notice and the identical earlier ones folded under it. */
+export type Folded<T> = T & { repeats: T[] };
+
+/**
+ * Folds identical notices -- the same kind, title and link -- into the
+ * newest one (N1: "rr-linux-02: coverage gap" on 27 and again on 28 Nov).
+ * `rows` is newest first, as the feed sends it; the order is kept.
+ */
+export function foldRepeats<
+  T extends { kind: string; title: string; link?: string },
+>(rows: readonly T[]): Folded<T>[] {
+  const out: Folded<T>[] = [];
+  const byKey = new Map<string, Folded<T>>();
+  for (const n of rows) {
+    const key = `${n.kind}\u0000${n.title}\u0000${n.link ?? ""}`;
+    const first = byKey.get(key);
+    if (first) {
+      first.repeats.push(n);
+      continue;
+    }
+    const row = { ...n, repeats: [] as T[] };
+    byKey.set(key, row);
+    out.push(row);
+  }
+  return out;
 }
 
 export type RouteTone = "good" | "critical" | "neutral";

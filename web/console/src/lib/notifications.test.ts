@@ -108,7 +108,7 @@ describe("locked-row rule", () => {
     const row = { locked: false, email: true, push: false, slack_dm: false };
     expect(canToggleChannel(row, "push", available)).toEqual({
       ok: false,
-      reason: "Not available yet",
+      reason: "Phone push isn't offered on this deployment yet, so there is nothing to switch on.",
     });
     expect(canToggleChannel(row, "slack_dm", available).ok).toBe(false);
   });
@@ -167,5 +167,38 @@ describe("the unread count changing", () => {
     stop();
     announceUnreadChanged();
     expect(heard).toBe(2);
+  });
+});
+
+describe("round-5 wording and folding (N1, N2, I-8)", () => {
+  it("folds identical notices into the newest, keeping the order", async () => {
+    const { foldRepeats } = await import("./notifications");
+    const rows = [
+      { id: "3", kind: "device.coverage_gap", title: "rr-linux-02: coverage gap", link: "/devices?device=a" },
+      { id: "2", kind: "incident.high", title: "INC-0004", link: "/incidents/4" },
+      { id: "1", kind: "device.coverage_gap", title: "rr-linux-02: coverage gap", link: "/devices?device=a" },
+      { id: "0", kind: "device.coverage_gap", title: "8 devices developed a coverage gap", link: "/devices?coverage=gaps" },
+    ];
+    const folded = foldRepeats(rows);
+    expect(folded.map((r) => r.id)).toEqual(["3", "2", "0"]);
+    expect(folded[0]!.repeats.map((r) => r.id)).toEqual(["1"]);
+    expect(folded[1]!.repeats).toEqual([]);
+  });
+
+  it("puts a stored channel code into words", async () => {
+    const { noticeText } = await import("./notifications");
+    expect(noticeText("INC-0007 is past its SLA on the ai_prompt channel")).toBe(
+      "INC-0007 is past its SLA on the AI prompt channel",
+    );
+    expect(noticeText("on the browser_upload channel")).toBe("on the browser upload channel");
+    expect(noticeText("on the usb channel")).toBe("on the USB channel");
+    expect(noticeText("on the AI prompt channel")).toBe("on the AI prompt channel");
+  });
+
+  it("explains an always-on row when nothing can deliver it", async () => {
+    const { lockedRowNote } = await import("./notifications");
+    const none = { email: false, push: false, slack_dm: false };
+    expect(lockedRowNote("Always on. You can only change where.", none)).toMatch(/reaches you here in the inbox/);
+    expect(lockedRowNote("Always on.", { ...none, email: true })).toBe("Always on.");
   });
 });
