@@ -23,7 +23,7 @@ vi.mock("../lib/api", async () => {
     ...actual,
     api: {
       members: vi.fn(),
-      invitations: vi.fn(),
+      invitationsAndPending: vi.fn(),
       oidcConfig: vi.fn(),
       apiKeys: vi.fn(),
       createInvitations: vi.fn(),
@@ -55,7 +55,7 @@ import { Members, membersCsv } from "./Members";
 type Mock = ReturnType<typeof vi.fn>;
 const m = api as unknown as {
   members: Mock;
-  invitations: Mock;
+  invitationsAndPending: Mock;
   oidcConfig: Mock;
   apiKeys: Mock;
   createInvitations: Mock;
@@ -145,7 +145,7 @@ const openMenu = (email: string) =>
 
 beforeEach(() => {
   m.members.mockResolvedValue(members);
-  m.invitations.mockResolvedValue(invitations);
+  m.invitationsAndPending.mockResolvedValue({ invitations, pending: [] });
   m.oidcConfig.mockResolvedValue({
     issuer: "",
     allowed_domains: [],
@@ -242,7 +242,7 @@ describe("the Members page", () => {
     expect(screen.getByText("Only an administrator can change this.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Invite people/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Actions for/ })).toBeNull();
-    expect(m.invitations).not.toHaveBeenCalled();
+    expect(m.invitationsAndPending).not.toHaveBeenCalled();
     expect(m.oidcConfig).not.toHaveBeenCalled();
     expect(m.apiKeys).not.toHaveBeenCalled();
     const band = screen.getByRole("group", { name: "Page summary" });
@@ -409,6 +409,20 @@ describe("the Members page", () => {
         "Suspended ana@acme.in; 2 sessions ended. Written to the audit log.",
       ),
     ).toBeTruthy();
+  });
+
+  it("lists an Admin invitation held for approval, so it is not filed again", async () => {
+    m.invitationsAndPending.mockResolvedValue({
+      invitations,
+      pending: [
+        { approval_id: "a-9", emails: ["cto@acme.in"], role: "admin", expires_at: "2026-12-06T10:00:00Z" },
+      ],
+    });
+    view();
+    const held = await screen.findByRole("region", { name: "Invitations waiting for approval" });
+    expect(held.textContent).toMatch(/1 invitation is waiting for approval/);
+    expect(held.textContent).toMatch(/cto@acme\.in as Admin\. Nothing is sent until another member/);
+    expect(within(held).getByRole("link", { name: "Change approvals" }).getAttribute("href")).toBe("/change-approvals");
   });
 
   it("asks before revoking an invitation, and Keep it sends nothing", async () => {

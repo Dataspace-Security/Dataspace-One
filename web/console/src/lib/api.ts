@@ -1590,6 +1590,15 @@ export interface Invitation {
   expired: boolean;
 }
 
+/** An Owner or Admin invitation held for a second person's approval. */
+export interface PendingInvitation {
+  approval_id: string;
+  /** Empty for a request filed before the addresses were recorded. */
+  emails: string[];
+  role?: string;
+  expires_at: string;
+}
+
 export interface InvitationsCreated {
   invitations: Invitation[];
   /** Addresses that already have an account and were not invited. */
@@ -3469,6 +3478,13 @@ export const api = {
     request<{ invitations: Invitation[] | null }>("/api/v1/invitations").then(
       (r) => r.invitations ?? [],
     ),
+
+  /** The same read with the Owner or Admin invitations still waiting for a
+   *  second person, which are not invitations yet. */
+  invitationsAndPending: () =>
+    request<{ invitations: Invitation[] | null; pending?: PendingInvitation[] | null }>(
+      "/api/v1/invitations",
+    ).then((r) => ({ invitations: r.invitations ?? [], pending: r.pending ?? [] })),
 
   // POST /api/v1/invitations
   createInvitations: (emails: string[], role: string) =>

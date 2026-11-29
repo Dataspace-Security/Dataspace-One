@@ -19,7 +19,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { ApiError, api, type Invitation, type SessionInfo } from "../lib/api";
+import { ApiError, api, type Invitation, type PendingInvitation, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { identityApi, type MfaCoverageRow } from "../lib/identity";
@@ -141,11 +141,21 @@ export function Members({
   const members = useAsync(() => api.members(), [], { onUnauthenticated });
   // Invitations and the SSO state are administrator-only reads; everyone
   // else sees the member list alone, the same as GET /api/v1/users allows.
-  const invitations = useAsync(
-    () => (isAdmin ? api.invitations() : Promise.resolve([])),
+  const invitationsRead = useAsync(
+    () =>
+      isAdmin
+        ? api.invitationsAndPending()
+        : Promise.resolve({ invitations: [], pending: [] as PendingInvitation[] }),
     [isAdmin],
     { onUnauthenticated },
   );
+  const invitations = {
+    data: invitationsRead.data?.invitations,
+    reload: invitationsRead.reload,
+  };
+  // Owner or Admin invitations held for a second person: not invitations
+  // yet, so not rows, but listed so nobody files them again.
+  const heldInvites = invitationsRead.data?.pending ?? [];
   const sso = useAsync(
     () => (isAdmin ? api.oidcConfig() : Promise.resolve(undefined)),
     [isAdmin],
@@ -651,6 +661,34 @@ export function Members({
       ) : null}
 
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
+
+      {heldInvites.length > 0 ? (
+        <section
+          aria-label="Invitations waiting for approval"
+          className="rounded-lg border border-tone-warning-dot/40 bg-tone-warning-bg px-4 py-3 text-[13px] text-tone-warning-fg"
+        >
+          <strong className="font-semibold">
+            {heldInvites.length === 1
+              ? "1 invitation is waiting for approval"
+              : `${heldInvites.length} invitations are waiting for approval`}
+          </strong>
+          <ul className="mt-1 flex list-disc flex-col gap-0.5 pl-5">
+            {heldInvites.map((h) => (
+              <li key={h.approval_id}>
+                {h.emails.length > 0 ? h.emails.join(", ") : "Addresses not recorded"}
+                {h.role ? ` as ${ROLE_LABEL[h.role] ?? h.role}` : ""}. Nothing is sent until another
+                member of this workspace approves it in{" "}
+                <InfoTooltip text="Opens the queue where another member approves or refuses it; the requester can cancel it there.">
+                  <Link to="/change-approvals" className="font-medium text-link hover:underline">
+                    Change approvals
+                  </Link>
+                </InfoTooltip>
+                ; the request ends <span title={absoluteTime(h.expires_at)}>{relativeTime(h.expires_at)}</span>.
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {members.error ? (
         <section className="rounded-lg border border-border bg-card shadow-sm">
