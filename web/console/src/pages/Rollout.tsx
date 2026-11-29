@@ -17,6 +17,8 @@ import {
   LockOpen,
   MoreHorizontal,
   OctagonX,
+  Pause,
+  Play,
   Settings,
   ShieldAlert,
   Sunrise,
@@ -51,6 +53,7 @@ import {
   ringShareLabel,
   rolloutState,
   cannotSelfPromote,
+  soakLeftWords,
   SPEED_INFO,
   WEEKDAYS,
   windowSummary,
@@ -121,6 +124,8 @@ const CARD = "rounded-lg border border-border bg-card shadow-sm";
 /** The dialog the page has open, for which rollout. */
 type OpenDialog =
   | { kind: "halt"; row: RolloutRow }
+  | { kind: "pause"; row: RolloutRow }
+  | { kind: "resume"; row: RolloutRow }
   | { kind: "rollback"; row: RolloutRow }
   | { kind: "promote"; row: RollingRollout; force: boolean }
   | { kind: "promote-all"; row: RollingRollout }
@@ -219,6 +224,17 @@ export function Rollout({
       await api.haltRollout(row.id, reason);
       return `Rollout halted. Rings that already have v${row.bundle_version} keep it until you roll back or publish again.`;
     });
+  const confirmPauseResume = (
+    open: { kind: "pause" | "resume"; row: RolloutRow },
+    reason: string,
+  ) => {
+    setDialog(undefined);
+    void act(open.kind, () =>
+      open.kind === "pause"
+        ? pauseRollout(open.row, reason)
+        : resumeRollout(open.row, reason),
+    );
+  };
 
   // A halted rollout is no longer "active", but it is the one most likely to
   // need rolling back: offer it while nothing newer has been published.
@@ -282,6 +298,8 @@ export function Rollout({
         nextRing={nextRingName(data, row)}
         busy={busy}
         onPromote={() => promote(row, false)}
+        onPause={() => setDialog({ kind: "pause", row })}
+        onResume={() => setDialog({ kind: "resume", row })}
         onHalt={() => setDialog({ kind: "halt", row })}
         onRollBack={() => setDialog({ kind: "rollback", row })}
         onWindow={openWindowEditor}
@@ -354,6 +372,7 @@ export function Rollout({
                     </span>
                   </InfoTooltip>
                 ) : null}
+                {row.status === "paused" ? <PausedChip row={row} /> : null}
               </>
             }
             actions={single ? undefined : actionsFor(row)}
@@ -447,6 +466,12 @@ export function Rollout({
           setDialog(undefined);
         }}
       />
+      <PauseResumeDialog
+        open={dialog?.kind === "pause" || dialog?.kind === "resume" ? dialog : undefined}
+        busy={busy}
+        onClose={() => setDialog(undefined)}
+        onConfirm={confirmPauseResume}
+      />
       <PromoteDialog
         open={dialog?.kind === "promote" || dialog?.kind === "promote-all" ? dialog : undefined}
         rings={data.rings}
@@ -499,6 +524,50 @@ export async function rollBackRollout(
 ): Promise<string> {
   const result = await api.rollbackRollout(row.id, note);
   return `Rolled back: v${result.version} carries v${result.restored_from}'s content and starts at the pilot ring. v${row.bundle_version} is no longer offered to devices that have not taken it.`;
+}
+
+/** Pause one rollout with the operator's reason, and the sentence that says
+ *  what that means. A pause is never held for a second person. */
+export async function pauseRollout(
+  row: RolloutRow,
+  reason: string,
+): Promise<string> {
+  await api.pauseRollout(row.id, reason);
+  return `Paused v${row.bundle_version} at the ${row.ring_name} ring. It will not widen, and its soak clock is stopped, until someone resumes it; the rings it reached keep it.`;
+}
+
+/** Resume a paused rollout, and the sentence that says where it continues
+ *  -- or, for a 202 held for a second person, the held sentence
+ *  (resultTone: amber). */
+export async function resumeRollout(
+  row: RolloutRow,
+  reason: string,
+): Promise<string> {
+  const result = await api.resumeRollout(row.id, reason);
+  const held = waitingForApproval(result);
+  if (held) return held;
+  return `Resumed v${row.bundle_version}: it continues from the ${result.ring_name ?? row.ring_name} ring, with the soak time it had left.`;
+}
+
+/** The tooltips of Pause, Resume and Halt, shared with the Policies card. */
+export const PAUSE_HINT = (row: RolloutRow) =>
+  `Stops v${row.bundle_version} widening past the ${row.ring_name} ring for now, without taking it back from any ring; the soak clock stops until someone resumes it. Asks for a reason first.`;
+export const RESUME_HINT = (row: RolloutRow) =>
+  `Continues v${row.bundle_version} from the ${row.ring_name} ring, where it was paused, with the soak time it had left. Asks for a reason first.`;
+export const HALT_HINT =
+  "Stops this rollout for good: a halt cannot be resumed. To stop it for a while, use Pause instead.";
+
+/** The "Paused" chip, with since when and why in its tooltip. */
+export function PausedChip({ row }: { row: RolloutRow }) {
+  return (
+    <InfoTooltip
+      text={`Paused${row.paused_at ? ` ${relativeTime(row.paused_at)}` : ""}${row.pause_reason ? `: ${row.pause_reason}` : ""}. It does not widen and its soak clock is stopped until someone resumes it; the rings it reached keep it.`}
+    >
+      <span tabIndex={0} className="ml-2 inline-flex">
+        <StatusChip tone="warning">Paused</StatusChip>
+      </span>
+    </InfoTooltip>
+  );
 }
 
 /** The ring after the one the rollout is in, by the server's own list;
@@ -555,6 +624,8 @@ function ScopeActions({
   nextRing,
   busy,
   onPromote,
+  onPause,
+  onResume,
   onHalt,
   onRollBack,
   onWindow,
@@ -565,12 +636,16 @@ function ScopeActions({
   nextRing?: string;
   busy: string | undefined;
   onPromote: () => void;
+  onPause: () => void;
+  onResume: () => void;
   onHalt: () => void;
   onRollBack: () => void;
   onWindow: () => void;
 }) {
   const a = row.assessment;
-  const showPromote = !((a?.awaiting_devices || cannotSelfPromote(row)) && canPromote);
+  const paused = row.status === "paused";
+  const showPromote =
+    !paused && !((a?.awaiting_devices || cannotSelfPromote(row)) && canPromote);
   const needsForce = needsForceOf(row);
   return (
     <>
@@ -592,6 +667,26 @@ function ScopeActions({
       {/* The promote button and the ⋯ menu stay on one line, so the menu
           never wraps onto a line of its own on a phone. */}
       <span className="inline-flex flex-nowrap items-center gap-2">
+      {paused ? (
+        <InfoTooltip text={RESUME_HINT(row)}>
+          <Button onClick={onResume} disabled={busy !== undefined}>
+            <Play aria-hidden="true" />
+            {busy === "resume" ? "Resuming…" : `Resume from ${row.ring_name}…`}
+          </Button>
+        </InfoTooltip>
+      ) : (
+        <InfoTooltip text={PAUSE_HINT(row)}>
+          <Button
+            variant="secondary"
+            intent="neutral"
+            onClick={onPause}
+            disabled={busy !== undefined}
+          >
+            <Pause aria-hidden="true" />
+            {busy === "pause" ? "Pausing…" : "Pause…"}
+          </Button>
+        </InfoTooltip>
+      )}
       {showPromote ? (
         <InfoTooltip
           text={`Moves bundle v${row.bundle_version} from the ${row.ring_name} ring to the ${nextRing ? `${nextRing} ring` : "next ring"} now.`}
@@ -621,9 +716,14 @@ function ScopeActions({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60">
-          <DropdownMenuItem onSelect={onHalt}>
+          <DropdownMenuItem onSelect={onHalt} title={HALT_HINT}>
             <Hand aria-hidden="true" className="text-intent-undo-foreground" />
-            Halt this rollout…
+            <span className="flex flex-col">
+              <span>Halt this rollout…</span>
+              <span className="text-[11.5px] text-muted-foreground">
+                One-way; Pause stops it for a while
+              </span>
+            </span>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={onWindow}>
             <Settings
@@ -642,6 +742,8 @@ function ScopeActions({
 /** Overriding a health failure is a separate, deliberate act. Overriding an
  *  unelapsed soak is not: the operator watching is the evidence. */
 export function needsForceOf(row: RollingRollout): boolean {
+  // Paused: nothing promotes it, forced or not, until it is resumed.
+  if (row.status === "paused") return false;
   const a = row.assessment;
   const canPromoteCleanly =
     a?.promote !== false ||
@@ -1080,6 +1182,59 @@ export function PromoteDialog({
   );
 }
 
+/**
+ * The Pause and Resume confirmations: what stops or continues, from which
+ * ring, what happens to the soak clock, and the reason the audit row and the
+ * rollout history keep (required). Shared with the Policies rollout card.
+ */
+export function PauseResumeDialog({
+  open,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  open: { kind: "pause" | "resume"; row: RolloutRow } | undefined;
+  busy: string | undefined;
+  onClose: () => void;
+  onConfirm: (
+    open: { kind: "pause" | "resume"; row: RolloutRow },
+    reason: string,
+  ) => void;
+}) {
+  const row = open?.row;
+  const left = row ? soakLeftWords(row) : undefined;
+  const title = !open
+    ? "Pause"
+    : open.kind === "pause"
+      ? `Pause bundle v${open.row.bundle_version}?`
+      : `Resume bundle v${open.row.bundle_version}?`;
+  const body =
+    !open || !row
+      ? null
+      : open.kind === "pause"
+        ? `v${row.bundle_version} stops widening at the ${row.ring_name} ring until someone resumes it. Nothing is taken back: the rings it already reached keep being served v${row.bundle_version}, and no ring after the ${row.ring_name} ring is offered it. The ${row.ring_name} ring's soak clock stops${left ? ` with ${left} left` : ""}, so the paused time does not count towards it. Resume continues from the ${row.ring_name} ring; while paused it can still be halted or rolled back.`
+        : `v${row.bundle_version} continues from the ${row.ring_name} ring, where it was paused${row.pause_reason ? ` (${row.pause_reason})` : ""}. Its soak carries on${left ? ` with ${left} left` : ""}, since paused time is not counted, and it widens again as its speed and gates allow.${row.ring === 0 ? " Where widening past the pilot ring needs a second person, resuming here waits for one too." : ""}`;
+  return (
+    <Dialog open={!!open} onOpenChange={(o) => (o ? null : onClose())}>
+      <DialogContent showCloseButton={false} className="p-0 sm:max-w-lg">
+        <DialogTitle className="sr-only">{title}</DialogTitle>
+        {open && row ? (
+          <ConfirmReason
+            title={title}
+            body={body}
+            confirmLabel={
+              open.kind === "pause" ? "Pause" : `Resume from ${row.ring_name}`
+            }
+            busy={busy === open.kind}
+            onConfirm={(reason) => onConfirm(open, reason)}
+            onCancel={onClose}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function RollBackDialog({
   row,
   busy,
@@ -1138,12 +1293,15 @@ function HaltDialog({
             {row ? `Halt bundle v${row.bundle_version}?` : "Halt"}
           </DialogTitle>
           <DialogDescription>
-            Halting stops the bundle spreading further; rings that already
-            received it keep it. A halt cannot be resumed:{" "}
+            Halting is a one-way emergency stop: the bundle spreads no
+            further, rings that already received it keep it, and a halt
+            cannot be resumed.{" "}
             {row?.rollback_to !== undefined
-              ? `to move on, roll back to v${row.rollback_to} or publish again, and either starts again at the pilot ring.`
-              : "to move on, publish again, which starts again at the pilot ring."}{" "}
-            The reason is recorded in the audit log.
+              ? `To move on, roll back to v${row.rollback_to} or publish again, and either starts again at the pilot ring.`
+              : "To move on, publish again, which starts again at the pilot ring."}{" "}
+            To stop it only for a while, cancel and use Pause instead, which
+            keeps its ring and can be resumed. The reason is recorded in the
+            audit log.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -1561,7 +1719,9 @@ function GateCard({
   const state = rolloutState(row);
   const speed = row.speed ?? "standard";
   const needsForce = needsForceOf(row);
-  const showPromoteAll = canPromote && canWalkRings(row.ring, ROLLOUT_RINGS);
+  const paused = row.status === "paused";
+  const showPromoteAll =
+    !paused && canPromote && canWalkRings(row.ring, ROLLOUT_RINGS);
   const frozen = assessment?.frozen ?? false;
   const held = assessment?.hold ?? false;
 
@@ -1569,17 +1729,24 @@ function GateCard({
   // FL-6: a ring that can never gather its reporting floor does not promote
   // by itself, so the card must not promise it will or count down a soak.
   const stuck = speed !== "emergency" && cannotSelfPromote(row);
-  const mode =
-    speed === "emergency"
+  const mode = paused
+    ? { icon: Pause, label: "Paused" }
+    : speed === "emergency"
       ? { icon: Zap, label: "No waiting" }
       : eff.automatic && !stuck
         ? { icon: LockOpen, label: "Automatic" }
         : { icon: Hand, label: "By hand" };
   const soak = speed === "emergency" ? (row.soak_seconds ?? 0) : eff.soak;
-  const elapsed = Math.max(
-    0,
-    (Date.now() - new Date(row.ring_entered_at).getTime()) / 1000,
-  );
+  // The server's own count when it sends one: it leaves paused time out,
+  // and stands still while the rollout is paused.
+  const remaining = assessment?.soak_remaining_seconds;
+  const elapsed =
+    remaining !== undefined
+      ? Math.max(0, soak - remaining)
+      : Math.max(
+          0,
+          (Date.now() - new Date(row.ring_entered_at).getTime()) / 1000,
+        );
   const soakPct = Math.min(100, (elapsed / soak) * 100);
 
   return (
@@ -1624,6 +1791,8 @@ function GateCard({
             {duration(soak)} soak in {eff.fromGate ? `the ${row.ring_name} ring` : "each ring"}
             {assessment?.soaked
               ? " · this ring's soak is over"
+              : paused
+                ? ` · stopped while paused${soakLeftWords(row) ? `, ${soakLeftWords(row)} left` : ""}`
               : assessment?.soak_ends_at
                 ? ` · ends ${relativeTime(assessment.soak_ends_at)}`
                 : ""}
@@ -1680,10 +1849,11 @@ function GateCard({
       <div className="mt-3 border-t border-border pt-3 text-[12.5px] leading-relaxed text-muted-foreground">
         {isAdmin ? (
           <>
-            Halting stops the bundle spreading further; rings that already
-            received it keep it, and a halt cannot be resumed. Rolling back
-            also stops it, and publishes the version before it again as a new
-            version.
+            Pause stops the bundle widening for a while and Resume continues
+            it from the same ring. Halt is a one-way emergency stop: rings
+            that already received the bundle keep it, and a halt cannot be
+            resumed. Rolling back also stops it, and publishes the version
+            before it again as a new version.
             {row.rollback_to === undefined ? (
               <span className="mt-1.5 block">
                 v{row.bundle_version} is the first bundle published for this
@@ -1693,7 +1863,7 @@ function GateCard({
             ) : null}
           </>
         ) : (
-          "Promoting, halting or rolling back a rollout requires an admin role."
+          "Promoting, pausing, halting or rolling back a rollout requires an admin role."
         )}
       </div>
     </section>
@@ -1813,12 +1983,15 @@ function statusWords(row: RolloutRow): string {
       : row.status;
 }
 
+
 function statusTone(row: RolloutRow): StatusTone {
   return row.status === "complete"
     ? "success"
-    : row.status === "rolling" || row.status === "superseded" || row.status === "stopped"
-      ? "neutral"
-      : "danger";
+    : row.status === "paused"
+      ? "warning"
+      : row.status === "rolling" || row.status === "superseded" || row.status === "stopped"
+        ? "neutral"
+        : "danger";
 }
 
 function RolloutHistory({ data }: { data: RolloutStatus }) {
