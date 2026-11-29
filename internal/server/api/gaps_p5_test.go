@@ -527,7 +527,9 @@ func TestRolloutHistoryRecordsEveryMoveWithItsActor(t *testing.T) {
 		t.Fatalf("rolling = %v", rolling)
 	}
 	id := rolling[0]["id"].(string)
-	if rec := f.postJSON(t, "/api/v1/rollouts/"+id+"/promote", "token-a", map[string]any{}); rec.Code != http.StatusOK {
+	// The reason given for a promote by hand is on its history row (0278),
+	// as on its audit row.
+	if rec := f.postJSON(t, "/api/v1/rollouts/"+id+"/promote", "token-a", map[string]any{"reason": "Pilot clean for a day"}); rec.Code != http.StatusOK {
 		t.Fatalf("promote = %d %s", rec.Code, rec.Body)
 	}
 
@@ -542,7 +544,8 @@ func TestRolloutHistoryRecordsEveryMoveWithItsActor(t *testing.T) {
 	}
 	promote, publish := moves[0].(map[string]any), moves[1].(map[string]any)
 	if promote["kind"] != "promote" || promote["to_ring_name"] != "canary" || promote["actor_email"] != "admin@alpha.example" ||
-		promote["automatic"] != false || promote["latest"] != true || promote["rollout_status"] != "rolling" {
+		promote["automatic"] != false || promote["latest"] != true || promote["rollout_status"] != "rolling" ||
+		promote["note"] != "Pilot clean for a day" {
 		t.Errorf("promote move = %v", promote)
 	}
 	if publish["kind"] != "publish" || publish["to_ring_name"] != "pilot" || publish["actor_email"] != "admin@alpha.example" ||
