@@ -262,7 +262,7 @@ func TestDestinationStatsMatchHostsWithTheEndpointMatcher(t *testing.T) {
 	f := newFixture(t)
 	put := func(token string, body map[string]any) {
 		t.Helper()
-		if rec := f.sendJSON(t, http.MethodPut, "/api/v1/destination-groups", token, body); rec.Code != http.StatusOK {
+		if rec := f.sendJSON(t, http.MethodPost, "/api/v1/destination-groups", token, body); rec.Code != http.StatusCreated {
 			t.Fatalf("put group = %d %s", rec.Code, rec.Body)
 		}
 	}
@@ -393,7 +393,8 @@ func TestRemovableMediaSeenPerDeviceAndSerial(t *testing.T) {
 			t.Fatalf("after Enforce, allowed_enforcing = %v", r["allowed_enforcing"])
 		}
 	}
-	if bare == nil || bare["serial"] != nil || bare["vid"] != "090c" || bare["allowed_rule_id"] != nil {
+	if bare == nil || bare["serial"] != nil || bare["vid"] != "090c" || bare["allowed_rule_id"] != nil ||
+		bare["restricted_rule_id"] != nil {
 		t.Fatalf("no-serial row = %v", bare)
 	}
 	if b := read("token-b"); len(b) != 1 || b[0]["serial"] != "SER-B" {

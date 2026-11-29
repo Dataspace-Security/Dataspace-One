@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { RemovableSeenRow } from "../lib/api-p6";
 import {
+  restrictedWord,
   seenModel,
   seenOutcome,
   seenStatus,
@@ -43,31 +44,70 @@ import {
  * New rule sheet prefilled for that device and computer.
  */
 
-const STATUS: Record<
-  SeenStatus,
-  { label: string; tone: "danger" | "success" | "warning"; hint?: string }
-> = {
-  not_allowed: { label: "Not allowed", tone: "danger" },
-  allowed: { label: "Allowed", tone: "success" },
-  allowed_pending: {
-    label: "Allowed, not enforcing",
-    tone: "warning",
-    hint: "Its allow rule is in Simulate or Notify, so the rules below it still apply to this device until the rule is moved to Enforce.",
-  },
-  no_serial: { label: "No serial", tone: "warning" },
-};
+/** Each status's chip, in words that say what devices do. */
+function statusChip(
+  d: RemovableSeenRow,
+  ruleName: (id: string) => string | undefined,
+): {
+  label: string;
+  tone: "danger" | "success" | "warning" | "neutral";
+  hint: string;
+} {
+  const st = seenStatus(d);
+  const rule = (id: string | undefined, fallback: string) =>
+    `"${(id && ruleName(id)) ?? fallback}"`;
+  switch (st) {
+    case "restricted": {
+      const word = restrictedWord(d.restricted_action);
+      return {
+        label: word,
+        tone: d.restricted_action === "block" ? "danger" : "warning",
+        hint: `${rule(d.restricted_rule_id, "A device rule")} applies to this device on this computer in Enforce, so it is ${word.toLowerCase()} here.`,
+      };
+    }
+    case "allowed":
+      return {
+        label: "Allowed",
+        tone: "success",
+        hint: `On the allow list by ${rule(d.allowed_rule_id, "an allow rule")}, in Enforce: no later device rule applies to it.`,
+      };
+    case "allowed_pending":
+      return {
+        label: "Allowed, not enforcing",
+        tone: "warning",
+        hint: "Its allow rule is in Simulate or Notify, so the rules below it still apply to this device until the rule is moved to Enforce.",
+      };
+    case "would_restrict": {
+      const word = restrictedWord(d.restricted_action).toLowerCase();
+      return {
+        label: `Allowed · would be ${word}`,
+        tone: "warning",
+        hint: `${rule(d.restricted_rule_id, "A device rule")} covers this device but is in Simulate or Notify, so it can still be used; its use is recorded as it would be ${word}.`,
+      };
+    }
+    default:
+      return {
+        label: "Allowed · recorded",
+        tone: "neutral",
+        hint: "No device rule restricts this device on this computer, so it can be used; every connection is recorded.",
+      };
+  }
+}
 
-function StatusBadge({ status }: { status: SeenStatus }) {
-  const st = STATUS[status];
-  const chip = <StatusChip tone={st.tone}>{st.label}</StatusChip>;
-  return st.hint ? (
+function StatusBadge({
+  row,
+  ruleName,
+}: {
+  row: RemovableSeenRow;
+  ruleName: (id: string) => string | undefined;
+}) {
+  const st = statusChip(row, ruleName);
+  return (
     <InfoTooltip text={st.hint}>
       <span tabIndex={0} className="inline-flex">
-        {chip}
+        <StatusChip tone={st.tone}>{st.label}</StatusChip>
       </span>
     </InfoTooltip>
-  ) : (
-    chip
   );
 }
 
@@ -153,7 +193,7 @@ export function SeenInFleet({
       );
     }
     if (!isAdmin) return null;
-    const bySerial = st === "not_allowed";
+    const bySerial = !!d.serial;
     if (!bySerial && !d.vid) return null;
     return (
       <InfoTooltip
@@ -229,9 +269,14 @@ export function SeenInFleet({
             options={[
               { value: "all", label: "All", count: all.length },
               {
-                value: "not_allowed",
-                label: "Not allowed",
-                count: count("not_allowed"),
+                value: "restricted",
+                label: "Restricted",
+                count: count("restricted"),
+              },
+              {
+                value: "would_restrict",
+                label: "Would be restricted",
+                count: count("would_restrict"),
               },
               { value: "allowed", label: "Allowed", count: count("allowed") },
               {
@@ -240,9 +285,9 @@ export function SeenInFleet({
                 count: count("allowed_pending"),
               },
               {
-                value: "no_serial",
-                label: "No serial",
-                count: count("no_serial"),
+                value: "recorded",
+                label: "Allowed · recorded",
+                count: count("recorded"),
               },
             ]}
           />
@@ -340,7 +385,7 @@ export function SeenInFleet({
                     <span className="min-w-0 flex-1 font-semibold text-foreground">
                       {seenModel(d)}
                     </span>
-                    <StatusBadge status={seenStatus(d)} />
+                    <StatusBadge row={d} ruleName={ruleName} />
                   </div>
                   <div className="flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-foreground-secondary">
                     {host(d)}
@@ -427,7 +472,7 @@ export function SeenInFleet({
                       </td>
                       <td className={TD}>{last7(d)}</td>
                       <td className={TD}>
-                        <StatusBadge status={seenStatus(d)} />
+                        <StatusBadge row={d} ruleName={ruleName} />
                       </td>
                       <td className={`${TD} text-right whitespace-nowrap`}>
                         {action(d)}

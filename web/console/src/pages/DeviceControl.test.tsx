@@ -498,4 +498,54 @@ describe("Seen in the fleet", () => {
     // The stage of the rule that restricts USB storage.
     expect(select("Stage").value).toBe("enforce");
   });
+
+  it("says Allowed · recorded, not Not allowed, while no rule restricts a device (D-1)", async () => {
+    m.request.mockImplementation((path: string) =>
+      path === "/api/v1/device-control/rules"
+        ? Promise.resolve({ rules: [] })
+        : path.startsWith("/api/v1/device-control/seen")
+          ? Promise.resolve({ days: 30, since: "", devices: [seenRow] })
+          : Promise.resolve({ policy_ids: [] }),
+    );
+    open("");
+    await screen.findAllByRole("link", { name: "ACME-BLR-008" });
+    expect(screen.getAllByText("Allowed · recorded").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Not allowed")).toBeNull();
+  });
+
+  it("names the restricting rule that decides for a device when rules exist (D-1)", async () => {
+    m.request.mockImplementation((path: string) =>
+      path === "/api/v1/device-control/rules"
+        ? Promise.resolve({ rules: [blockAll] })
+        : path.startsWith("/api/v1/device-control/seen")
+          ? Promise.resolve({
+              days: 30,
+              since: "",
+              devices: [
+                {
+                  ...seenRow,
+                  restricted_rule_id: blockAll.policy_id,
+                  restricted_action: "block",
+                  restricted_enforcing: true,
+                },
+                {
+                  ...seenRow,
+                  device_id: "dev-9",
+                  hostname: "ACME-BLR-009",
+                  restricted_rule_id: blockAll.policy_id,
+                  restricted_action: "read_only",
+                  restricted_enforcing: false,
+                },
+              ],
+            })
+          : Promise.resolve({ policy_ids: [] }),
+    );
+    open("");
+    await screen.findAllByRole("link", { name: "ACME-BLR-008" });
+    expect(screen.getAllByText("Blocked").length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText("Allowed · would be read-only").length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("Not allowed")).toBeNull();
+  });
 });

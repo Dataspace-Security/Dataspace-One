@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   SUGGESTED_GROUPS,
+  existingList,
+  hostPatternError,
   moveHost,
   parseDomains,
+  parseHostList,
   slugFor,
   type DestinationGroup,
   type DestinationGroupInput,
@@ -18,6 +21,63 @@ describe("parseDomains", () => {
   });
   it("is empty for blank input", () => {
     expect(parseDomains("  \n , ")).toEqual([]);
+  });
+});
+
+describe("parseHostList", () => {
+  it("keeps a phrase as one refused entry instead of three hosts", () => {
+    expect(parseHostList("not a host!!")).toEqual({
+      hosts: [],
+      invalid: [
+        {
+          entry: "not a host!!",
+          reason: '"not a host!!" has a space in it; enter one host per line.',
+        },
+      ],
+    });
+  });
+  it("accepts host names, wildcards and IP addresses, and names each bad entry", () => {
+    const r = parseHostList(
+      "files.example.com\n*.openai.com\n10.1.2.3\n[2001:db8::1]\na\n*.com\n10.0.0.0/8\nhost!!.example.com\n1.2.3",
+    );
+    expect(r.hosts).toEqual([
+      "files.example.com",
+      "*.openai.com",
+      "10.1.2.3",
+      "2001:db8::1",
+    ]);
+    expect(r.invalid.map((x) => x.entry)).toEqual([
+      "a",
+      "*.com",
+      "10.0.0.0/8",
+      "host!!.example.com",
+      "1.2.3",
+    ]);
+    expect(hostPatternError("10.0.0.0/8")).toMatch(/address range/);
+    expect(hostPatternError("intranet")).toMatch(/not a full host name/);
+  });
+});
+
+describe("existingList", () => {
+  const saved = [
+    {
+      slug: "personal-webmail",
+      name: "Personal webmail",
+      domains: [],
+      account_kind: "personal" as const,
+      created_at: "",
+      updated_at: "",
+    },
+  ];
+  it("finds a saved list by slug or by name, ignoring case", () => {
+    expect(existingList(saved, "Other", "personal-webmail")?.slug).toBe(
+      "personal-webmail",
+    );
+    expect(existingList(saved, " PERSONAL webmail ", "x")?.slug).toBe(
+      "personal-webmail",
+    );
+    expect(existingList(saved, "Other", "other")).toBeUndefined();
+    expect(existingList(saved, "", "")).toBeUndefined();
   });
 });
 
@@ -49,8 +109,8 @@ describe("moveHost", () => {
   const to = g("b", ["z.com"]);
 
   it("adds to the new list first, then takes the host out of the old one", async () => {
-    const put = vi.fn<(g: DestinationGroupInput) => Promise<unknown>>(
-      () => Promise.resolve({}),
+    const put = vi.fn<(g: DestinationGroupInput) => Promise<unknown>>(() =>
+      Promise.resolve({}),
     );
     await moveHost(from, to, "y.com", put);
     expect(put.mock.calls.map(([i]) => [i.slug, i.domains])).toEqual([
