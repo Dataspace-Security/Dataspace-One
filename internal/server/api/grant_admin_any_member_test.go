@@ -179,6 +179,27 @@ func TestASingleOwnerWorkspaceAddsItsFirstAdminApprovedByAnotherMember(t *testin
 	}
 	id := approvalID(t, rec, rec.Body.Bytes())
 
+	// The held invitation shows as waiting on the invitations list, so the
+	// Members page keeps a trace of it after the notice is gone.
+	list := f.sendJSON(t, http.MethodGet, "/api/v1/invitations", "token-solo-owner", nil)
+	if list.Code != http.StatusOK {
+		t.Fatalf("list invitations = %d %s", list.Code, list.Body)
+	}
+	var listed struct {
+		Pending []struct {
+			ApprovalID string   `json:"approval_id"`
+			Emails     []string `json:"emails"`
+			Role       string   `json:"role"`
+		} `json:"pending"`
+	}
+	if err := json.Unmarshal(list.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Pending) != 1 || listed.Pending[0].ApprovalID != id || listed.Pending[0].Role != "admin" ||
+		len(listed.Pending[0].Emails) != 1 || listed.Pending[0].Emails[0] != "cto@solo.example" {
+		t.Errorf("pending invitations = %+v, want the held cto@ admin invite", listed.Pending)
+	}
+
 	// The analyst is told it waits for them: nobody else could approve.
 	deadline := time.Now().Add(3 * time.Second)
 	var told int
