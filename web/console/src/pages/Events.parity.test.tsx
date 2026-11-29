@@ -377,6 +377,27 @@ describe("the events page", () => {
     expect(within(actions).getByText(/Evidence/)).toBeTruthy();
   });
 
+  it("puts the no-evidence answer under the Evidence button, inside Actions (I-7)", async () => {
+    known.eventEvidence = vi.fn(async () => {
+      throw new Error("no evidence was captured for that event");
+    });
+    render(
+      <MemoryRouter initialEntries={["/events"]}>
+        <Events session={{ ...session, may_view_evidence: true }} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Show this event's detail" }));
+    const actions = await screen.findByRole("region", { name: "Actions" });
+    fireEvent.click(within(actions).getByRole("button", { name: /Evidence/ }));
+    const note = await within(actions).findByText("No evidence was captured for that event");
+    // A block on its own line, allowed to wrap: never an inline run to the
+    // button's right that the table clips.
+    expect(note.className).toMatch(/\bblock\b/);
+    expect(note.className).toMatch(/whitespace-normal/);
+    expect(note.closest(".inline-flex")).toBeNull();
+    delete known.eventEvidence;
+  });
+
   it("names the reported detector after a reload, from the stored report (Detect N4)", async () => {
     vi.mocked(p2Api.eventGroups).mockResolvedValue(
       page([

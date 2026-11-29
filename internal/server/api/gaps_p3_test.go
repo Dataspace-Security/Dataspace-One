@@ -248,8 +248,19 @@ func TestDomainVerificationChecksTheTXTRecord(t *testing.T) {
 	if rec := f.sendJSON(t, http.MethodDelete, "/api/v1/domains/"+id, "token-b", nil); rec.Code != http.StatusNotFound {
 		t.Errorf("tenant B delete = %d, want 404", rec.Code)
 	}
-	if rec := f.sendJSON(t, http.MethodDelete, "/api/v1/domains/"+id, "token-a", nil); rec.Code != http.StatusNoContent {
+	if rec := f.sendJSON(t, http.MethodDelete, "/api/v1/domains/"+id, "token-a",
+		map[string]any{"reason": strings.Repeat("x", 501)}); rec.Code != http.StatusBadRequest {
+		t.Errorf("over-long reason = %d, want 400", rec.Code)
+	}
+	if rec := f.sendJSON(t, http.MethodDelete, "/api/v1/domains/"+id, "token-a",
+		map[string]any{"reason": "Divested business unit"}); rec.Code != http.StatusNoContent {
 		t.Errorf("delete = %d", rec.Code)
+	}
+	// The reason is in the audit entry, beside whether it was verified (I-1).
+	entries := f.auditActions(t, f.tenantA.ID, "domain.remove")
+	if len(entries) != 1 || !strings.Contains(string(entries[0].Detail), `"reason":"Divested business unit"`) ||
+		!strings.Contains(string(entries[0].Detail), `"was_verified":true`) {
+		t.Errorf("domain.remove audit = %+v", entries)
 	}
 }
 

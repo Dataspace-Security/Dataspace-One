@@ -22,6 +22,9 @@ import {
 } from "lucide-react";
 import {
   api,
+  INCIDENT_CHANGED,
+  INCIDENT_CHANGED_EVENT,
+  isIncidentChanged,
   type Device,
   type EventRow,
   type Incident,
@@ -124,7 +127,35 @@ export function IncidentDetail({
   onUnauthenticated: () => void;
 }) {
   const { id = "" } = useParams();
-  const detail = useAsync(() => p2Api.incident(id), [id], { onUnauthenticated });
+  // Refreshed every 30 s while the tab is visible, and again when the tab
+  // regains focus, so a case someone else changed does not sit stale here.
+  const detail = useAsync(() => p2Api.incident(id), [id], {
+    onUnauthenticated,
+    refreshMs: 30_000,
+  });
+  const { reload } = detail;
+  // Set when a write from this page was refused because the incident moved
+  // since it was read (409 incident_changed); the page reloads at once.
+  const [changedElsewhere, setChangedElsewhere] = useState(false);
+  useEffect(() => {
+    setChangedElsewhere(false);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") reload();
+    };
+    const onStale = (e: Event) => {
+      if ((e as CustomEvent<{ id?: string }>).detail?.id !== id) return;
+      setChangedElsewhere(true);
+      reload();
+    };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener(INCIDENT_CHANGED_EVENT, onStale);
+    return () => {
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(INCIDENT_CHANGED_EVENT, onStale);
+    };
+  }, [id, reload]);
   const ticketing = useAsync(
     () => api.ticketing().catch(() => ({ destinations: [] })),
     [],
@@ -182,6 +213,8 @@ export function IncidentDetail({
       data={detail.data}
       session={session}
       stale={detail.error}
+      changedElsewhere={changedElsewhere}
+      onDismissChanged={() => setChangedElsewhere(false)}
       ticketChoices={ticketDestinationChoices(ticketing.data?.destinations ?? [])}
       onChanged={detail.reload}
     />
@@ -211,12 +244,16 @@ function Detail({
   data,
   session,
   stale,
+  changedElsewhere,
+  onDismissChanged,
   ticketChoices,
   onChanged,
 }: {
   data: IncidentDetailResponse;
   session: SessionInfo;
   stale?: string;
+  changedElsewhere?: boolean;
+  onDismissChanged?: () => void;
   ticketChoices: ReturnType<typeof ticketDestinationChoices>;
   onChanged: () => void;
 }) {
@@ -228,7 +265,11 @@ function Detail({
   const isAdmin = session.role === "owner" || session.role === "admin";
   const band = bandOf(incident.risk_score);
   const [toast, setToast] = useState<string | undefined>();
-  const [error, setError] = useState<string | undefined>();
+  const [error, setRawError] = useState<string | undefined>();
+  // A stale-write refusal is told once, by the page's own notice above the
+  // header (changedElsewhere), not again by the control that hit it.
+  const setError = (msg?: string) =>
+    setRawError(msg?.startsWith(INCIDENT_CHANGED) ? undefined : msg);
   const [resolveOpen, setResolveOpen] = useState<false | "any" | "fp">(() =>
     canTriage && incident.status !== "resolved" &&
     (location.state as { resolve?: boolean } | null)?.resolve
@@ -334,11 +375,12 @@ function Detail({
   ) => {
     setError(undefined);
     try {
-      await inboxApi.resolve(incident.id, resolution, fp);
+      await inboxApi.resolve(incident.id, resolution, fp, { status: incident.status });
       if (note?.trim()) await api.addIncidentNote(incident.id, note.trim());
       setResolveOpen(false);
       changed(`${ref} resolved as ${RESOLUTIONS.find((r) => r.value === resolution)?.label.toLowerCase()}.`);
     } catch (err) {
+      if (isIncidentChanged(err)) setResolveOpen(false);
       setError(err instanceof Error ? err.message : "Could not resolve");
     }
   };
@@ -357,6 +399,17 @@ function Detail({
   return (
     <div className="flex flex-col gap-4 max-sm:pb-20">
       {stale ? <Notice>{stale}</Notice> : null}
+      {changedElsewhere ? (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-md border border-tone-warning-dot/40 bg-tone-warning-bg px-3 py-2 text-sm text-tone-warning-fg"
+          role="alert"
+        >
+          {INCIDENT_CHANGED}. Nothing was changed; the page now shows its latest state, so check it before acting again.
+          <button type="button" className="ml-auto text-xs underline" onClick={onDismissChanged}>
+            dismiss
+          </button>
+        </div>
+      ) : null}
       {error ? <Notice>{error}</Notice> : null}
       {toast ? (
         <div
@@ -742,7 +795,7 @@ function StatusMenu({
   const set = async (status: "new" | "investigating" | "waiting", msg: string) => {
     onError(undefined);
     try {
-      await api.setIncidentStatus(incident.id, status);
+      await api.setIncidentStatus(incident.id, status, { status: incident.status });
       onChanged(msg);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not change the status");
@@ -751,7 +804,9 @@ function StatusMenu({
   const take = async () => {
     onError(undefined);
     try {
-      await api.assignIncident(incident.id, session.user_id);
+      await api.assignIncident(incident.id, session.user_id, {
+        assigned_to: incident.assigned_to ?? null,
+      });
       onChanged("Assigned to you.");
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not assign");
@@ -945,7 +1000,9 @@ function ReassignDialog({
   const assign = async (userId: string | null, label: string) => {
     onError(undefined);
     try {
-      await api.assignIncident(incident.id, userId);
+      await api.assignIncident(incident.id, userId, {
+        assigned_to: incident.assigned_to ?? null,
+      });
       onDone(userId ? `Assigned to ${label}.` : "Unassigned.");
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not assign");

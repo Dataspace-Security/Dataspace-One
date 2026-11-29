@@ -3,6 +3,7 @@ import { groupRepeats, type RepeatGroup } from "../lib/eventGroups";
 import { FileText, Hourglass, ShieldCheck, Ticket, Undo2 } from "lucide-react";
 import {
   api,
+  isIncidentChanged,
   type EventRow,
   type Incident,
   type IncidentNote,
@@ -139,7 +140,14 @@ export function IncidentActions({
       setActionNote(ok);
       onChanged();
     } catch (err) {
-      setActionNote(err instanceof Error ? err.message : "Could not do that");
+      // A stale refusal is told by the incident page, which reloads.
+      setActionNote(
+        isIncidentChanged(err)
+          ? undefined
+          : err instanceof Error
+            ? err.message
+            : "Could not do that",
+      );
     } finally {
       setBusy(false);
     }
@@ -180,7 +188,7 @@ export function IncidentActions({
         title="Parked on someone outside the security team. Still open, still on the SLA clock."
         onClick={() =>
           act(
-            () => api.setIncidentStatus(incident.id, "waiting"),
+            () => api.setIncidentStatus(incident.id, "waiting", { status: incident.status }),
             "Marked as waiting on someone.",
           )
         }
@@ -201,7 +209,7 @@ export function IncidentActions({
         disabled={busy}
         onClick={() =>
           act(
-            () => api.setIncidentStatus(incident.id, "investigating"),
+            () => api.setIncidentStatus(incident.id, "investigating", { status: incident.status }),
             "Back to investigating.",
           )
         }

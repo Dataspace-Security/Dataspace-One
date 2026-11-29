@@ -1289,14 +1289,15 @@ function EventDetail({
               <AllowDeviceLink event={event} session={session} />
               {session ? (
                 <InfoTooltip text="Show the redacted matches for this event; each view is written to the audit log.">
-                  <span className="inline-flex">
+                  <div className="flex min-w-0 flex-col items-stretch gap-1">
                     <EvidencePanel
                       eventID={event.id}
                       session={session}
                       label="Evidence"
                       icon={<Eye aria-hidden="true" />}
+                      stacked
                     />
-                  </span>
+                  </div>
                 </InfoTooltip>
               ) : null}
               {session && session.role !== "auditor" && Object.keys(event.matches ?? {}).length > 0 ? (
