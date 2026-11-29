@@ -306,6 +306,11 @@ export interface Home {
     emergency_stop: number;
     /** Removed with the uninstall code; not part of `live`. */
     uninstalled: number;
+    /** Every device still in the fleet, online or offline (not
+     *  uninstalled), and how many of those are set to Monitor mode. Absent
+     *  from a server that predates them. */
+    enrolled?: number;
+    enrolled_monitor?: number;
   };
   emergency_stop: boolean;
   events_enforced_day: number;

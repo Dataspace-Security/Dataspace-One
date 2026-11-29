@@ -116,6 +116,13 @@ type Counts struct {
 	// Uninstalled devices are listed but are not part of Live, so they never
 	// count against (or towards) the protected share.
 	Uninstalled int `json:"uninstalled"`
+	// Enrolled is every device still in the fleet -- live or offline, not
+	// uninstalled -- and EnrolledMonitor how many of those are set to
+	// monitor. Unlike Monitoring they count offline devices by their
+	// setting, so "every device is in Monitor mode, nothing is blocked yet"
+	// stays true while the whole fleet is offline.
+	Enrolled        int `json:"enrolled"`
+	EnrolledMonitor int `json:"enrolled_monitor"`
 }
 
 // Home is one tenant's picture of how protected it is.
@@ -160,6 +167,12 @@ func Compute(in Input) Home {
 	for _, d := range in.Devices {
 		state, reason := StateOf(d, in.EmergencyStop, in.Now)
 		out.Devices = append(out.Devices, DeviceState{ID: d.ID, Hostname: d.Hostname, State: state, Reason: reason})
+		if !d.Uninstalled {
+			out.Counts.Enrolled++
+			if d.Mode != "enforce" {
+				out.Counts.EnrolledMonitor++
+			}
+		}
 		switch state {
 		case StateProtected:
 			out.Counts.Live++

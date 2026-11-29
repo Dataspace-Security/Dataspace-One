@@ -1636,9 +1636,21 @@ export function Policies({
   // The header's device sentence, from the same home read the Overview's
   // "protected" figure uses (policies.md §7). No number is invented while
   // the read is out.
+  // Every enrolled device set to Monitor -- online or not -- means nothing
+  // is blocked anywhere, whatever the rows' Block chips say (P-2). Counted
+  // by setting, not by who checked in today, so an offline fleet does not
+  // hide it; the banner says it once, so the header sentence stands down.
+  const allMonitor = (() => {
+    const counts = home.data?.counts;
+    const enrolled = counts?.enrolled ?? 0;
+    return enrolled > 0 && counts?.enrolled_monitor === enrolled
+      ? enrolled
+      : undefined;
+  })();
   const deviceSentence = (() => {
     const counts = home.data?.counts;
-    if (!counts || counts.live === 0) return undefined;
+    if (!counts || counts.live === 0 || allMonitor !== undefined)
+      return undefined;
     const tail = "where Block only logs what it would have stopped.";
     if (counts.monitoring === counts.live)
       return counts.live === 1
@@ -2341,6 +2353,25 @@ export function Policies({
       </motion.div>
 
       {error ? <Notice>{error}</Notice> : null}
+
+      {allMonitor !== undefined ? (
+        <div data-slot="all-monitor-notice">
+          <Notice tone="warning">
+            <strong>
+              Every device is in Monitor mode, so nothing is blocked yet.
+            </strong>{" "}
+            {allMonitor === 1
+              ? "The only enrolled device is"
+              : allMonitor === 2
+                ? "Both enrolled devices are"
+                : `All ${allMonitor} enrolled devices are`}{" "}
+            set to Monitor, online or not: a Block, Warn or Justify policy
+            only records what it would have done there until a device runs
+            in Enforce. <Link to="/devices">Devices</Link> shows each
+            device&apos;s mode.
+          </Notice>
+        </div>
+      ) : null}
 
       <motion.div variants={StaggerChildVariants}>
         <PoliciesRolloutCard

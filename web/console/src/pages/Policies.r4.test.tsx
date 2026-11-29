@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-// P-1: the Matches 7 d sort (the default) and the Mode sort read reads that
-// land after the list. The table must re-read its sort values when they do.
+// Round-4 Policies fixes, pinned. P-1: the Matches 7 d sort (the default)
+// and the Mode sort read reads that land after the list, and the table must
+// re-read its sort values when they do. P-2: an all-Monitor fleet is said
+// in a banner, online or not.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
@@ -232,5 +234,52 @@ describe("sorting by reads that land after the list (P-1)", () => {
     await settle();
     // A numeric column sorts strictest first on the first click.
     await waitFor(() => expect(order()).toEqual(["p-2", "p-3", "p-1"]));
+  });
+});
+
+describe("an all-Monitor fleet (P-2)", () => {
+  const counts = (over: Record<string, number>) => ({
+    devices: [],
+    counts: {
+      live: 0,
+      protected: 0,
+      enforcing: 0,
+      monitoring: 0,
+      offline: 14,
+      quarantined: 0,
+      no_policies: 0,
+      os_cannot_block: 0,
+      emergency_stop: 0,
+      uninstalled: 0,
+      enrolled: 14,
+      enrolled_monitor: 14,
+      ...over,
+    },
+    emergency_stop: false,
+  });
+
+  it("says nothing is blocked yet when every device is in Monitor, even offline", async () => {
+    vi.mocked(api.home).mockResolvedValue(counts({}) as never);
+    page();
+    const notice = await screen.findByText(
+      "Every device is in Monitor mode, so nothing is blocked yet.",
+    );
+    expect(
+      notice.closest("[data-slot='all-monitor-notice']")?.textContent,
+    ).toContain("All 14 enrolled devices are set to Monitor, online or not");
+  });
+
+  it("says nothing of the kind while one device enforces", async () => {
+    vi.mocked(api.home).mockResolvedValue(
+      counts({ enrolled_monitor: 13 }) as never,
+    );
+    page();
+    await screen.findByRole("table");
+    await settle();
+    expect(
+      screen.queryByText(
+        "Every device is in Monitor mode, so nothing is blocked yet.",
+      ),
+    ).toBeNull();
   });
 });
