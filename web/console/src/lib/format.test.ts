@@ -407,9 +407,9 @@ describe("installerFiles", () => {
 
 describe("estateSummary", () => {
   it("counts vendors", () => {
-    expect(estateSummary(2, false)).toBe("2 vendors");
-    expect(estateSummary(1, false)).toBe("1 vendor");
-    expect(estateSummary(0, false)).toBe("0 vendors");
+    expect(estateSummary(2, false)).toBe("2 vendor IDs");
+    expect(estateSummary(1, false)).toBe("1 vendor ID");
+    expect(estateSummary(0, false)).toBe("0 vendor IDs");
   });
 
   // The decision this function exists for. A fleet with two known vendors and a
@@ -417,12 +417,12 @@ describe("estateSummary", () => {
   // no vendor id are not a manufacturer, and rolling them into the count hides
   // the line most worth opening the panel for.
   it("does not count unidentified media as a vendor", () => {
-    expect(estateSummary(2, true)).toBe("2 vendors · unidentified media");
+    expect(estateSummary(2, true)).toBe("2 vendor IDs · some media without one");
   });
 
   // An estate where nothing identifies itself at all.
   it("reports unidentified media with no vendors at all", () => {
-    expect(estateSummary(0, true)).toBe("0 vendors · unidentified media");
+    expect(estateSummary(0, true)).toBe("no media reported a vendor ID");
   });
 });
 

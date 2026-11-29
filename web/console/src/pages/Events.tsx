@@ -69,6 +69,7 @@ import { BlockSkeleton } from "../components/BlockSkeleton";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { ChannelChip } from "../components/ChannelIcon";
 import { CHIP_TINT, STATUS_TONE_CLASS, type StatusTone } from "@/components/ui/status-chip";
+import { Hint } from "@/components/ui/hint";
 import { cn } from "@/lib/utils";
 import { StatBand } from "../components/StatBand";
 import { Facet } from "../components/Facet";
@@ -264,6 +265,29 @@ const VERDICT_SHORT: Record<string, string> = {
   approve: "Approval",
 };
 
+/**
+ * The Channel filter's choices. "usb" and "removable" are one place to a
+ * person -- agents report sticks as "usb", and "removable" comes from older
+ * or other sources -- so the filter offers one "USB / removable media"
+ * choice that asks for both (E3: the list showed USB and Removable media).
+ */
+export const CHANNEL_CHOICES = EVENT_CHANNELS.filter((c) => c !== "removable");
+
+export function channelChoiceLabel(c: string): string {
+  return c === "usb" ? "USB / removable media" : channelLabel(c);
+}
+
+/** The chosen channels as the filter shows them: "removable" reads as USB. */
+export function shownChannels(channel: readonly string[] | undefined): string[] {
+  return [...new Set((channel ?? []).map((c) => (c === "removable" ? "usb" : c)))];
+}
+
+/** The channels to ask for: choosing USB asks for removable media too. */
+export function askedChannels(shown: readonly string[]): string[] | undefined {
+  if (shown.length === 0) return undefined;
+  return shown.flatMap((c) => (c === "usb" ? ["usb", "removable"] : [c]));
+}
+
 export function Events({
   session,
   onUnauthenticated,
@@ -400,15 +424,56 @@ export function Events({
     if (page > last) setPage(last);
   }, [loadedTotal, page, pageSize]);
 
-  // The rows opened to show their detail. All closed on arrival.
-  const [opened, setOpened] = useState<Set<string>>(new Set());
-  const toggle = (id: string) =>
+  // The rows opened to show their detail: closed on arrival, except the one
+  // a link names with ?open=<event id>. The last row opened is kept in the
+  // address, so the address bar is a link to it (E2).
+  const linked = useRef(params.get("open") ?? undefined);
+  const [opened, setOpened] = useState<Set<string>>(
+    () => new Set(linked.current ? [linked.current] : []),
+  );
+  const toggle = (id: string) => {
+    const opening = !opened.has(id);
     setOpened((was) => {
       const next = new Set(was);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (opening) next.set("open", id);
+        else if (next.get("open") === id) next.delete("open");
+        return next;
+      },
+      { replace: true },
+    );
+  };
+  // "/" puts the cursor in the search box (E2).
+  const searchBox = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target instanceof Element ? e.target : null;
+      if (t?.closest("input,textarea,select,[contenteditable=true],[role=dialog]")) return;
+      e.preventDefault();
+      searchBox.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  /** Up and down arrows move between the rows' open buttons (E2). */
+  const moveBetweenRows = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const here = (e.target as HTMLElement).closest<HTMLElement>("[data-event-toggle]");
+    if (!here) return;
+    const all = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-event-toggle]")];
+    const at = all.indexOf(here);
+    const to = all[at + (e.key === "ArrowDown" ? 1 : -1)];
+    if (!to) return;
+    e.preventDefault();
+    to.focus();
+  };
   // "Not sensitive?" answered on this page, until the next load says so.
   const [reported, setReported] = useState<Record<string, boolean>>({});
 
@@ -488,6 +553,11 @@ export function Events({
   const from = totalGroups === 0 ? 0 : page * pageSize + 1;
   const to = Math.min(totalGroups, page * pageSize + groups.length);
   const windowBand = WINDOWS.find((w) => w.hours === windowHours)?.band ?? "7 days";
+  // A link's event that this list doesn't hold is said, not silently lost.
+  const linkedMissing =
+    !!linked.current &&
+    params.get("open") === linked.current &&
+    !groups.some((g) => g.event.id === linked.current);
 
   return (
     <div className="flex flex-col gap-4">
@@ -513,6 +583,7 @@ export function Events({
           onChange={setFilters}
           pathDraft={pathDraft}
           onPathChange={setPathDraft}
+          searchRef={searchBox}
           windowHours={windowHours}
           onWindowChange={setWindowHours}
           active={active}
@@ -526,6 +597,12 @@ export function Events({
         />
       )}
 
+      {linkedMissing ? (
+        <p className="m-0 text-[13px] text-foreground-secondary" data-testid="events-linked-missing">
+          The linked event isn&apos;t in this list: it may be on another page, outside{" "}
+          {windowBand === "all time" ? "the filters" : `the last ${windowBand}`}, or no longer kept.
+        </p>
+      ) : null}
       <div className={cn(CARD, "overflow-hidden")}>
         {groups.length === 0 ? (
           <EmptyState
@@ -564,7 +641,7 @@ export function Events({
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody onKeyDown={moveBetweenRows}>
               {groups.map((group) => {
                 const event = group.event;
                 return (
@@ -853,6 +930,7 @@ function EventLine({
         >
           <button
             type="button"
+            data-event-toggle
             aria-expanded={open}
             aria-label={open ? "Hide this event's detail" : "Show this event's detail"}
             className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-muted"
@@ -1177,9 +1255,14 @@ function EventDetail({
               <>
                 <div className="text-[13px] font-medium text-foreground">Not scored</div>
                 <p className="m-0 mt-0.5 text-[13px] text-foreground-secondary">
+                  {/* Scores are counted only for an event that opens or
+                      joins an incident (store.IngestEvent), so a labelled
+                      file with no policy match is not scored (E3). */}
                   {event.policy_id
-                    ? "No risk factor applied, so only the policy decided this event's outcome."
-                    : "No policy matched and no risk factor applied, so this event is recorded only."}
+                    ? "This event opened no incident, so it wasn't scored; the policy alone decided its outcome."
+                    : `No policy matched, so this event opened no incident and is recorded only. Risk points${
+                        event.label ? `, such as those for a ${event.label} label,` : ""
+                      } are counted only for events that open an incident.`}
                 </p>
               </>
             )}
@@ -1285,7 +1368,18 @@ function EventDetail({
                 </InfoTooltip>
               ) : null}
               <AllowDeviceLink event={event} session={session} />
-              {session ? (
+              {session && Object.keys(event.matches ?? {}).length === 0 ? (
+                // Nothing was detected, so there is nothing to show; the
+                // button used to always answer "no evidence" (E5).
+                <InfoTooltip text="Nothing was detected in this event, so it has no evidence to show.">
+                  <span className="flex">
+                    <Button type="button" variant="outline" size="sm" disabled>
+                      <Eye aria-hidden="true" />
+                      Evidence
+                    </Button>
+                  </span>
+                </InfoTooltip>
+              ) : session ? (
                 <InfoTooltip text="Show the redacted matches for this event; each view is written to the audit log.">
                   <div className="flex min-w-0 flex-col items-stretch gap-1">
                     <EvidencePanel
@@ -1611,7 +1705,7 @@ function RemovableEstate({
           <table className="estate-table w-full border-collapse border-t border-border text-[13px]">
             <thead>
               <tr className="bg-head">
-                <th className={th}>Vendor</th>
+                <th className={th}>Vendor ID</th>
                 <th className={cn(th, "text-right")}>Events</th>
                 <th className={cn(th, "text-right")}>Endpoints</th>
                 <th className={cn(th, "text-right")}>Models</th>
@@ -1665,9 +1759,11 @@ function RemovableEstate({
                 // bought through procurement.
                 <tr className="estate-anon text-foreground-secondary">
                   <td className={td}>
-                    <span title="These devices reported no vendor id at all.">
-                      unidentified
-                    </span>
+                    <Hint text="These devices reported no USB vendor ID, so they can't be grouped by maker; the name on each event is what the device calls itself.">
+                      <span tabIndex={0} className="cursor-help underline decoration-dotted underline-offset-2">
+                        No vendor ID
+                      </span>
+                    </Hint>
                   </td>
                   <td className={cn(td, "text-right tabular-nums")}>
                     {anon.events.toLocaleString()}
@@ -1709,6 +1805,7 @@ function Toolbar({
   filters,
   onChange,
   pathDraft,
+  searchRef,
   onPathChange,
   windowHours,
   onWindowChange,
@@ -1724,6 +1821,8 @@ function Toolbar({
   filters: EventFilters;
   onChange: (f: EventFilters) => void;
   pathDraft: string;
+  /** The search box, for the "/" shortcut. */
+  searchRef?: React.Ref<HTMLInputElement>;
   onPathChange: (v: string) => void;
   windowHours: number;
   onWindowChange: (h: number) => void;
@@ -1773,8 +1872,10 @@ function Toolbar({
           />
           <span className="sr-only">Path contains</span>
           <Input
+            ref={searchRef}
             type="search"
             value={pathDraft}
+            aria-keyshortcuts="/"
             placeholder="Filter by file path, or pick a person or device…"
             className="h-[34px] pl-8"
             onChange={(e) => onPathChange(e.target.value)}
@@ -1824,9 +1925,9 @@ function Toolbar({
 
       <MultiFacet
         label="Channel"
-        values={filters.channel ?? []}
-        onChange={(v) => onChange({ ...filters, channel: v.length ? v : undefined })}
-        options={EVENT_CHANNELS.map((c) => ({ value: c, label: channelLabel(c) }))}
+        values={shownChannels(filters.channel)}
+        onChange={(v) => onChange({ ...filters, channel: askedChannels(v) })}
+        options={CHANNEL_CHOICES.map((c) => ({ value: c, label: channelChoiceLabel(c) }))}
       />
       {/* "What left on removable media" is the first question an
           investigation asks, and until the server returned these columns the
@@ -2074,19 +2175,19 @@ function PhoneFilters({
         >
           Group repeats
         </Chip>
-        {EVENT_CHANNELS.map((c) => (
+        {CHANNEL_CHOICES.map((c) => (
           <Chip
             key={c}
-            on={(filters.channel ?? []).includes(c)}
+            on={shownChannels(filters.channel).includes(c)}
             onClick={() => {
-              const now = filters.channel ?? [];
+              const now = shownChannels(filters.channel);
               onChange({
                 ...filters,
-                channel: now.includes(c) ? now.filter((x) => x !== c) : [...now, c],
+                channel: askedChannels(now.includes(c) ? now.filter((x) => x !== c) : [...now, c]),
               });
             }}
           >
-            {channelLabel(c)}
+            {channelChoiceLabel(c)}
           </Chip>
         ))}
       </div>
