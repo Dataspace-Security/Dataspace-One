@@ -13,6 +13,8 @@ import {
   upsertSavedView,
   viewToUrlState,
   moveCursor,
+  matchesQueueSearch,
+  queueCsv,
 } from "./incidentQueue";
 import { filterQueue } from "./inbox";
 
@@ -260,5 +262,51 @@ describe("the queue's person filter in the URL", () => {
     expect(writeQueueUrl(new URLSearchParams(), s).get("user")).toBe("User 3F2A1C");
     expect(writeQueueUrl(new URLSearchParams("user=x"), { ...s, user: "" }).has("user")).toBe(false);
     expect("user" in readQueueUrl(new URLSearchParams())).toBe(false);
+  });
+});
+
+describe("queue search and export (I-4)", () => {
+  const row = incident({
+    number: 43,
+    hostname: "ACME-BLR-008",
+    user_ref: "ravi.k",
+    channel: "usb",
+    policy_name: "Aadhaar to removable media",
+    assigned_email: "arjun.analyst@acme.example",
+    tags: ["payroll"],
+    summary: { operation: "file_copy", object_path: "C:\\kyc-batch-07.xlsx", matches: {}, verdict: "block", enforced: false },
+  });
+
+  it("matches the INC number in any common spelling", () => {
+    for (const q of ["INC-0043", "inc43", "#43", "43"]) expect(matchesQueueSearch(row, q)).toBe(true);
+    expect(matchesQueueSearch(row, "INC-0044")).toBe(false);
+  });
+
+  it("needs every word to match something the row shows", () => {
+    expect(matchesQueueSearch(row, "ravi blr")).toBe(true);
+    expect(matchesQueueSearch(row, "kyc-batch")).toBe(true);
+    expect(matchesQueueSearch(row, "arjun payroll")).toBe(true);
+    expect(matchesQueueSearch(row, "ravi priya")).toBe(false);
+    expect(matchesQueueSearch(row, "  ")).toBe(true);
+  });
+
+  it("writes ISO UTC times and escapes formula-looking cells", () => {
+    const csv = queueCsv(
+      [{ ...row, hostname: "=HYPERLINK(1)", sla_due_at: NOW.toISOString() }],
+      NOW_MS,
+    );
+    const [head, line] = csv.split("\n");
+    expect(head).toContain("Owner");
+    expect(line).toContain("'=HYPERLINK(1)");
+    expect(line).toContain(NOW.toISOString());
+    expect(line).toContain("arjun.analyst@acme.example");
+  });
+
+  it("keeps the search in the URL and in a saved view", () => {
+    const s = readQueueUrl(new URLSearchParams("q=ravi"));
+    expect(s.q).toBe("ravi");
+    expect(writeQueueUrl(new URLSearchParams(), s).get("q")).toBe("ravi");
+    const [view] = upsertSavedView([], "Ravi", s, NOW);
+    expect(viewToUrlState(view!).q).toBe("ravi");
   });
 });

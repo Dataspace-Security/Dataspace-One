@@ -246,6 +246,7 @@ beforeEach(() => {
   vi.mocked(inboxApi.incidents).mockResolvedValue({
     incidents: [overdue, investigating],
     counts: { new: 1, investigating: 1, waiting: 0, resolved: 4 },
+    queue: { matching: 2, overdue: 1, unassigned: 2 },
   });
   vi.mocked(api.ticketing).mockResolvedValue({ destinations: [] } as never);
   vi.mocked(p2Api.incident).mockImplementation(async (id: string) => {
@@ -361,6 +362,89 @@ describe("the incidents queue", () => {
   });
 });
 
+describe("the queue as an enterprise tool (I-4, I-5)", () => {
+  it("shows dashes, not zeros, when incidents fail to load", async () => {
+    vi.mocked(inboxApi.incidents).mockRejectedValue(new Error("500 Internal Server Error"));
+    renderAt("/incidents");
+    await screen.findByText(/Couldn't load incidents/);
+    const band = screen.getByRole("group", { name: "Page summary" });
+    expect(within(band).queryByText("0")).toBeNull();
+    expect(within(band).getAllByText("—")).toHaveLength(4);
+  });
+
+  it("asks the server for the tab's status and shows the band's whole-workspace figures", async () => {
+    renderAt("/incidents");
+    await screen.findByText(/412 Aadhaar numbers/);
+    expect(inboxApi.incidents).toHaveBeenCalledWith({ status: "open" });
+    const cell = document.querySelector('a[href="/incidents?status=open&assignee=none"]');
+    await waitFor(() => expect(cell?.textContent).toMatch(/2\s*unassigned/));
+  });
+
+  it("searches by person, device and INC number, and keeps the search in the URL", async () => {
+    renderAt("/incidents");
+    await screen.findByText(/412 Aadhaar numbers/);
+    const box = screen.getByLabelText("Search incidents");
+    fireEvent.change(box, { target: { value: "ACME-DEL" } });
+    expect(screen.queryByText(/412 Aadhaar numbers/)).toBeNull();
+    expect(screen.getByText(/3 PAN numbers|PAN/)).toBeTruthy();
+    expect(screen.getByTestId("where").textContent).toContain("q=ACME-DEL");
+    fireEvent.change(box, { target: { value: "INC-0043" } });
+    expect(screen.getByText(/412 Aadhaar numbers/)).toBeTruthy();
+    fireEvent.change(box, { target: { value: "nobody-matches" } });
+    expect(
+      screen.getByText("No incidents match. Widen the status tab or clear a filter."),
+    ).toBeTruthy();
+  });
+
+  it("shows who owns each incident", async () => {
+    vi.mocked(inboxApi.incidents).mockResolvedValue({
+      incidents: [overdue, { ...investigating, assigned_to: "u-9", assigned_email: "arjun.analyst@acme.example" }],
+      counts: { new: 1, investigating: 1, waiting: 0, resolved: 0 },
+      queue: { matching: 2, overdue: 1, unassigned: 1 },
+    });
+    renderAt("/incidents");
+    await screen.findByText(/412 Aadhaar numbers/);
+    expect(screen.getByRole("columnheader", { name: "Owner" })).toBeTruthy();
+    expect(screen.getByText("arjun.analyst")).toBeTruthy();
+    expect(screen.getAllByText("Unassigned").some((el) => el.closest("td"))).toBe(true);
+  });
+
+  it("exports the rows shown as CSV", async () => {
+    const created: Blob[] = [];
+    const url = vi.spyOn(URL, "createObjectURL").mockImplementation((b) => {
+      created.push(b as Blob);
+      return "blob:x";
+    });
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    renderAt("/incidents?channel=usb");
+    await screen.findByText(/412 Aadhaar numbers/);
+    fireEvent.click(screen.getByRole("button", { name: /Export/ }));
+    expect(created).toHaveLength(1);
+    const text = await created[0]!.text();
+    const lines = text.split("\n");
+    expect(lines[0]).toMatch(/^Reference,Risk,What happened,Person,Device/);
+    expect(lines).toHaveLength(2); // the USB filter: one row
+    expect(lines[1]).toMatch(/^INC-0043,73,/);
+    url.mockRestore();
+  });
+
+  it("says when the queue is longer than what is loaded and loads more", async () => {
+    vi.mocked(inboxApi.incidents).mockImplementation((async (opts?: { offset?: number }) =>
+      opts?.offset
+        ? { incidents: [investigating], counts: { new: 1, investigating: 1, waiting: 0, resolved: 0 }, queue: { matching: 2, overdue: 1, unassigned: 2 } }
+        : { incidents: [overdue], counts: { new: 1, investigating: 1, waiting: 0, resolved: 0 }, queue: { matching: 2, overdue: 1, unassigned: 2 } }) as never);
+    renderAt("/incidents");
+    await screen.findByText(/412 Aadhaar numbers/);
+    expect(screen.getByRole("note").textContent).toMatch(/Showing the first 1 of 2 open incidents/);
+    fireEvent.click(screen.getByRole("button", { name: "Load 1 more" }));
+    await waitFor(() =>
+      expect(inboxApi.incidents).toHaveBeenCalledWith({ status: "open", offset: 1 }),
+    );
+    await screen.findByText(/PAN/);
+    expect(screen.queryByText(/Showing the first/)).toBeNull();
+  });
+});
+
 describe("the queue's mockup functions", () => {
   it("keeps the filters in the URL and reads them back", async () => {
     renderAt("/incidents?status=open&channel=ai_prompt");
@@ -407,7 +491,27 @@ describe("the queue's mockup functions", () => {
     await screen.findByText(/412 Aadhaar numbers/);
     fireEvent.keyDown(window, { key: "j" });
     fireEvent.keyDown(window, { key: "a" });
-    expect(known.assignIncident).toHaveBeenCalledWith(overdue.id, "u-1");
+    expect(known.assignIncident).toHaveBeenCalledWith(overdue.id, "u-1", { assigned_to: null });
+    delete (known as Record<string, unknown>).assignIncident;
+  });
+
+  it("asks before A takes an incident from a colleague, and names them (I-2)", async () => {
+    (known as Record<string, unknown>).assignIncident = vi.fn(async () => undefined);
+    vi.mocked(inboxApi.incidents).mockResolvedValue({
+      incidents: [{ ...overdue, assigned_to: "u-9", assigned_email: "arjun.analyst@acme.example" }],
+      counts: { new: 1, investigating: 0, waiting: 0, resolved: 0 },
+      queue: { matching: 1, overdue: 1, unassigned: 0 },
+    });
+    renderAt("/incidents");
+    await screen.findByText(/412 Aadhaar numbers/);
+    fireEvent.keyDown(window, { key: "j" });
+    fireEvent.keyDown(window, { key: "a" });
+    const dialog = await screen.findByRole("dialog", { name: /Take INC-0043 from arjun\.analyst\?/ });
+    expect(known.assignIncident).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Take over" }));
+    await waitFor(() =>
+      expect(known.assignIncident).toHaveBeenCalledWith(overdue.id, "u-1", { assigned_to: "u-9" }),
+    );
     delete (known as Record<string, unknown>).assignIncident;
   });
 
@@ -416,7 +520,9 @@ describe("the queue's mockup functions", () => {
     await screen.findByText(/412 Aadhaar numbers/);
     fireEvent.click(screen.getByRole("button", { name: /Shortcuts/ }));
     const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
-    expect(within(dialog).getByText("Assign the highlighted incident to you")).toBeTruthy();
+    expect(
+      within(dialog).getByText("Assign the highlighted incident to you (asks first if someone else owns it)"),
+    ).toBeTruthy();
   });
 
   it("counts the person filter alone as a filter: the empty state and Clear filters say so", async () => {
