@@ -450,6 +450,9 @@ function PendingCard({
   // older server falls back to the role rule.
   const mayApprove =
     a.may_approve ?? mayApproveAction(session.role, a.action);
+  // "Waiting on you" only when this caller may approve it (D2): not a grant
+  // that would elevate them, nor one filed with a token they minted.
+  const waitingOnYou = actionable && mayApprove;
   const whyNot = a.why_not_approve
     ? `You can't approve this: ${a.why_not_approve}. You can reject it.`
     : "Approving applies the change, so it needs the permission to make it. You can reject it.";
@@ -545,7 +548,7 @@ function PendingCard({
                 </Button>
               </InfoTooltip>
             </>
-          ) : actionable ? (
+          ) : waitingOnYou ? (
             <StatusChip tone="warning" dot>
               Waiting on you
             </StatusChip>

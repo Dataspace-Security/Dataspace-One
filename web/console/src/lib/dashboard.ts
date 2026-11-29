@@ -251,8 +251,8 @@ export function needsYou(input: {
   siem?: readonly SIEMDestination[];
   /** Employees' exception requests still waiting (the pending queue). */
   exceptions?: readonly ApprovalRequest[];
-  /** Change approvals still pending; the caller's own are left out, since
-   *  nobody may approve their own change. */
+  /** Change approvals still pending; the caller's own, and any the server
+   *  says they may not approve, are left out. */
   changes?: readonly ChangeApproval[];
   /** The signed-in person, to leave out their own change requests. */
   selfId?: string;
@@ -339,8 +339,14 @@ export function needsYou(input: {
     });
   }
 
+  // Only the ones this person may decide (D2): never their own, and not
+  // those the server says they may not approve (a grant that would elevate
+  // them, one filed with a token they minted).
   const changes = (input.changes ?? []).filter(
-    (c) => c.status === "pending" && c.requested_by !== input.selfId,
+    (c) =>
+      c.status === "pending" &&
+      c.requested_by !== input.selfId &&
+      c.may_approve !== false,
   );
   if (changes.length > 0) {
     rows.push({

@@ -210,6 +210,19 @@ describe("Change approvals: who is offered Approve (Govern N6)", () => {
   });
 });
 
+describe("Change approvals: Waiting on you (D2)", () => {
+  it("does not say Waiting on you on a request the viewer may not approve", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({ id: "ca-1", may_approve: false, why_not_approve: "it would make you an Owner or Admin; someone else has to approve it" }),
+      row({ id: "ca-2", may_approve: true }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    expect(await screen.findAllByText("Waiting on you")).toHaveLength(1);
+    expect(screen.getAllByText("Waiting on a second person")).toHaveLength(1);
+  });
+});
+
 describe("Change approvals", () => {
   it("gives an auditor no Approve or Reject, and says who can act", async () => {
     m.changeApprovals.mockResolvedValue([row()]);
