@@ -72,6 +72,11 @@ type Input struct {
 	// operating system's own mark on it (see internal/agent/origin). Empty
 	// when the file carries none, which is every file on Linux.
 	SourceDomains []string
+
+	// identityDomains is the bundle's IdentityDomains, set by Evaluate so a
+	// subject compares the reported user under the workspace's mapping
+	// (IdentityMatches). Unexported: the bundle decides it, not the caller.
+	identityDomains IdentityDomains
 }
 
 // DatasetHit is what an exact-match scan found for one dataset.
@@ -130,6 +135,14 @@ type Decision struct {
 	Matched bool
 	// ExceptionTicket is set when a policy matched but an exception suppressed it.
 	ExceptionTicket string
+	// GrantsUsed are the approved exceptions (Grant.ID) that actually
+	// loosened this decision: each waived a matching policy whose verdict is
+	// stricter than the one the decision ended with. Set whether or not
+	// another policy also matched, and one entry per grant when several
+	// waived policies. A grant whose waived policy was no stricter than the
+	// outcome (another policy blocked anyway) is not listed: it permitted
+	// nothing. This is what a single-use grant is spent for.
+	GrantsUsed []string
 
 	// PolicyName, Instead and ApprovedAITool are what the person at the
 	// keyboard is shown about the deciding policy: its name, the
@@ -137,6 +150,11 @@ type Decision struct {
 	PolicyName     string
 	Instead        string
 	ApprovedAITool string
+	// Translations and PolicyLink are the deciding policy's message in other
+	// languages and its data-handling policy link (Action.Translations,
+	// Action.PolicyLink).
+	Translations map[string]string
+	PolicyLink   string
 	// Detectors are the detector ids the deciding policy names anywhere in
 	// its condition, so a prompt can say which data type it was about
 	// rather than listing everything the scan happened to find.
@@ -161,6 +179,7 @@ type Decision struct {
 // the highest severity among the matches; the rest of the decision -- message,
 // evidence, redaction, sanitising -- is the deciding policy's.
 func Evaluate(b *Bundle, in Input) Decision {
+	in.identityDomains = b.IdentityDomains
 	ordered := make([]Policy, 0, len(b.Policies))
 	for _, p := range b.Policies {
 		if p.Enabled {
@@ -182,6 +201,10 @@ func Evaluate(b *Bundle, in Input) Decision {
 		severity   string
 		suppressed *Policy
 		ticket     string
+		// waivedBy is each grant that removed a policy from the running,
+		// with that policy's verdict, to decide GrantsUsed once the
+		// outcome is known.
+		waivedBy []grantWaiver
 	)
 	for i := range ordered {
 		p := &ordered[i]
@@ -204,6 +227,7 @@ func Evaluate(b *Bundle, in Input) Decision {
 			if suppressed == nil {
 				suppressed, ticket = p, g.ID
 			}
+			waivedBy = append(waivedBy, grantWaiver{id: g.ID, verdict: p.Action.Verdict})
 			continue
 		}
 		if p.Action.CreateIncident {
@@ -221,17 +245,20 @@ func Evaluate(b *Bundle, in Input) Decision {
 
 	if winner == nil {
 		if suppressed != nil {
+			v := defaultVerdict(b)
 			return Decision{
-				Verdict:         defaultVerdict(b),
+				Verdict:         v,
 				PolicyID:        suppressed.ID,
 				PolicyVersion:   suppressed.Version,
 				Matched:         false,
 				ExceptionTicket: ticket,
+				GrantsUsed:      grantsUsed(waivedBy, v),
 			}
 		}
 		return Decision{Verdict: defaultVerdict(b)}
 	}
 	return Decision{
+		GrantsUsed:         grantsUsed(waivedBy, winner.Action.Verdict),
 		Verdict:            winner.Action.Verdict,
 		PolicyID:           winner.ID,
 		PolicyVersion:      winner.Version,
@@ -247,8 +274,40 @@ func Evaluate(b *Bundle, in Input) Decision {
 		PolicyName:         winner.Name,
 		Instead:            winner.Action.Instead,
 		ApprovedAITool:     winner.Action.ApprovedAITool,
+		Translations:       winner.Action.Translations,
+		PolicyLink:         winner.Action.PolicyLink,
 		Detectors:          winner.Match.Detectors(),
 	}
+}
+
+// grantWaiver is one grant that removed one policy from the running.
+type grantWaiver struct {
+	id      string
+	verdict Verdict
+}
+
+// grantsUsed lists, once each, the grants whose waived policy was stricter
+// than the verdict the decision ended with: the ones that permitted
+// something. A grant waiving a policy no stricter than the outcome changed
+// nothing and is not spent.
+func grantsUsed(waived []grantWaiver, final Verdict) []string {
+	var out []string
+	for _, w := range waived {
+		if verdictRank(w.verdict) <= verdictRank(final) {
+			continue
+		}
+		dup := false
+		for _, id := range out {
+			if id == w.id {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, w.id)
+		}
+	}
+	return out
 }
 
 // verdictRank orders verdicts from least to most restrictive.
@@ -455,7 +514,10 @@ func (s *Subject) empty() bool {
 }
 
 func (s Subject) matches(in Input) bool {
-	if containsFold(s.Users, in.User) {
+	// The forms an endpoint reports (DOMAIN\name, a bare login,
+	// name@domain) against addresses, under the workspace's mapping, failing
+	// closed: see IdentityMatches.
+	if usersMatch(s.Users, in.User, in.identityDomains) {
 		return true
 	}
 	for _, g := range in.Groups {

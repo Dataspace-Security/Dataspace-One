@@ -360,6 +360,28 @@ a.topbar-crumb-link:focus-visible {
 .env-pill[data-env="trial"] .env-pill-dot {
   background: var(--status-warning);
 }
+/* Below 1024 (RESPONSIVE §1, tablet and phone) the bar keeps the current
+   page's crumb only, the search is an icon, and the environment pill's fact
+   moves into the avatar menu. */
+@media (max-width: 1023.98px) {
+  .topbar-crumbs .topbar-crumb:not([aria-current="page"]),
+  .topbar-crumb-sep,
+  .env-pill {
+    display: none;
+  }
+}
+.avatar-menu-env {
+  display: none;
+}
+.avatar-menu-env .env-pill-dot[data-env="licensed"] {
+  background: var(--tone-success-dot);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-success-dot) 20%, transparent);
+}
+@media (max-width: 1023.98px) {
+  .avatar-menu-env {
+    display: flex;
+  }
+}
 
 /* The avatar: a 34 px teal-tinted circle, a 2 px ring in the panel colour
    inside a 1 px strong-border ring, the online dot in the corner. */
@@ -512,6 +534,15 @@ a.ws-switcher {
   flex: none;
   color: var(--text-primary);
 }
+/* Near or over the licence's seat cap, the card turns amber on every page,
+   before the day the fleet stops enrolling (the old workspace chip's
+   warning, lib/workspace.ts sets the tone). */
+.ws-switcher[data-tone="warn"] {
+  border-color: var(--warn-border);
+}
+.ws-switcher[data-tone="warn"] .ws-switcher-meta {
+  color: var(--warn-text);
+}
 
 /* The nav: four labelled groups. A label is 11 px uppercase with a hairline
    underneath; the items under it are 44px rows, 20px icons. */
@@ -654,15 +685,17 @@ a.ws-switcher {
   width: 34px;
   height: 34px;
 }
+/* In the rail the card keeps its frame: a 44 px bordered square around the
+   small mark, as the mockup's collapsed sidebar draws it. */
 .sidebar.rail .ws-switcher {
-  padding: 4px;
-  margin: 0;
-  border: 0;
-  background: transparent;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  margin: 0 auto 6px;
   justify-content: center;
 }
 .sidebar.rail .ws-switcher:hover {
-  background: transparent;
+  background: var(--muted);
 }
 .sidebar.rail .ws-switcher-text,
 .sidebar.rail .ws-switcher-chevron {
@@ -671,10 +704,10 @@ a.ws-switcher {
 .sidebar.rail .ws-switcher .ws-avatar,
 .sidebar.rail .ws-switcher .ws-avatar[data-hue],
 .sidebar.rail .ws-switcher .ws-avatar[data-size] {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  font-size: 13px;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  font-size: 11px;
 }
 /* Group labels become plain separators; items drop their labels. */
 .sidebar.rail .nav-group-label {
@@ -747,6 +780,8 @@ a.ws-switcher {
    nothing. Its own class (not .posture-card: that is the Home page's
    per-channel cards). */
 .sidebar-posture {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -757,6 +792,21 @@ a.ws-switcher {
   background: var(--card);
   text-decoration: none;
   color: inherit;
+}
+/* The mockup's teal glow in the card's top-right corner. */
+.sidebar-posture::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    160px 60px at 100% 0,
+    color-mix(in srgb, var(--hero-a) 14%, transparent),
+    transparent
+  );
+  pointer-events: none;
+}
+.sidebar-posture > * {
+  position: relative;
 }
 .sidebar-posture:hover {
   background: var(--hover);
@@ -1145,6 +1195,16 @@ th {
 }
 thead th {
   background: var(--head);
+}
+/* Data tables (the mockup's .dt-wrap .t th): a 42 px head with 12 px
+   sides and no vertical padding, so a head holding a sort button or a
+   select-all checkbox stays 42 px instead of growing by the 11 px pads.
+   DataTable sets the same in its own classes; .table-cards marks the
+   pages' own data tables (the ones that become cards on a phone). */
+.table-cards th {
+  height: 42px;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 /* The mockup's table.t cells: 12 px sides on a 52 px row, a full hairline. */
 td {
@@ -4155,10 +4215,11 @@ tr[aria-selected="true"] td {
   flex-shrink: 0;
   color: var(--text-muted);
 }
+/* One fact per line, so a fact's links stay on its own line (WV2). */
 .ck-facts {
   margin: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px 16px;
   font-size: 12px;
   color: var(--text-muted);
@@ -4494,16 +4555,38 @@ tr[aria-selected="true"] td {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* Phone: the mockup's tighter row (14 px padding, 28 px disc, 12 px gap),
+   so the text column keeps its width (WV4). The checklist card itself
+   stays unpadded: its rows run edge to edge (the phone .card padding is
+   for ordinary cards). */
+@media (max-width: 639.98px) {
+  .card.ck {
+    padding: 0;
+  }
+  .ck-i {
+    padding: 14px;
+  }
+  .ck-step {
+    gap: 12px;
+  }
+  .ck-body {
+    padding-left: 0;
+  }
+}
 @media (max-width: 479.98px) {
+  /* The Done chip or the action sits under the step's text, not under the
+     disc, and before the open step's panel (WV3). */
   .ck-i {
     grid-template-areas:
       "step"
-      "body"
-      "action";
+      "action"
+      "body";
     grid-template-columns: minmax(0, 1fr);
   }
   .ck-right {
     justify-self: start;
+    margin-top: 8px;
+    padding-left: 40px;
   }
   .ck-progress {
     min-width: 0;
@@ -7487,6 +7570,122 @@ table[data-compact="true"] .col-opt {
     border-top: 1px solid var(--border);
   }
 
+  /* The three-line card (RESPONSIVE §4), opt-in with data-cards="lines":
+     line 1 is the primary text with a status badge on the right, line 2 the
+     secondary meta joined by middots, line 3 the chips. Each cell says
+     which line it belongs to with data-card="title | badge | meta | chips";
+     data-card="hide" leaves the cell to the detail the card opens, and
+     data-card="select" is the row checkbox, shown only while the table is
+     in Select mode (data-selecting). A cell that names no line reads as
+     meta, so nothing is dropped by accident. Captions are not drawn: each
+     line says what it is by its content. */
+  .table-cards[data-cards="lines"] tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 12px 16px;
+  }
+  .table-cards[data-cards="lines"] tr::before,
+  .table-cards[data-cards="lines"] tr::after {
+    content: "";
+    flex-basis: 100%;
+    height: 0;
+  }
+  .table-cards[data-cards="lines"] tr::before {
+    order: 3;
+  }
+  .table-cards[data-cards="lines"] tr::after {
+    order: 5;
+  }
+  .table-cards[data-cards="lines"] td {
+    order: 4;
+    flex: 0 1 auto;
+    /* The page's own cell padding, rule and height are table-row styling
+       (utilities, a later layer); a card line has none. */
+    height: auto !important;
+    padding: 0 !important;
+    border: 0 !important;
+    font-size: 12.5px;
+    color: var(--text-secondary, var(--muted-foreground));
+  }
+  .table-cards[data-cards="lines"] td[data-label]::before {
+    content: none;
+  }
+  /* A meta cell is one inline run: its own blocks (a kind over a detail)
+     sit side by side, after the middot. */
+  .table-cards[data-cards="lines"] td[data-card="meta"],
+  .table-cards[data-cards="lines"] td:not([data-card]):not([colspan]) {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 4px;
+  }
+  .table-cards[data-cards="lines"] td[data-card="select"] {
+    order: 0;
+    flex: 0 0 auto;
+    display: none;
+  }
+  .table-cards[data-cards="lines"][data-selecting] td[data-card="select"] {
+    display: block;
+  }
+  .table-cards[data-cards="lines"] td[data-card="title"] {
+    order: 1;
+    flex: 1 1 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--foreground);
+  }
+  .table-cards[data-cards="lines"] td[data-card="badge"] {
+    order: 2;
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+  .table-cards[data-cards="lines"] td[data-card="chips"] {
+    order: 6;
+    flex: 0 0 auto;
+  }
+  .table-cards[data-cards="lines"] td[data-card="hide"] {
+    display: none;
+  }
+  /* A cell of controls (a decision, a Revoke) closes the card at full
+     width, under the chips. */
+  .table-cards[data-cards="lines"] td[data-card="full"] {
+    order: 7;
+    flex-basis: 100%;
+    margin-top: 4px;
+    font-size: 14px;
+    color: inherit;
+  }
+  .table-cards[data-cards="lines"] td[data-card="meta"] ~ td[data-card="meta"]::before {
+    content: "·";
+    display: inline;
+    margin: 0 6px 0 0;
+    font-size: inherit;
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--text-muted);
+  }
+  /* A row that is one wide cell (an expanded detail, an empty state)
+     keeps the whole width. */
+  .table-cards[data-cards="lines"] td[colspan] {
+    order: 7;
+    flex-basis: 100%;
+    font-size: 14px;
+    color: inherit;
+  }
+  /* An opened row's detail keeps its own padding: the card line's
+     "padding: 0 !important" above is for the line cells, not for the
+     detail panel under them (RA3). */
+  .table-cards[data-cards="lines"] tr[data-card-row="detail"] td[colspan] {
+    padding: 12px 14px !important;
+  }
+  .table-cards[data-cards="lines"] tr[data-card-row="detail"]::before,
+  .table-cards[data-cards="lines"] tr[data-card-row="detail"]::after {
+    content: none;
+  }
+
   /* Approvals: the decision is the card's full-width last row. */
   .approval-actions {
     flex-wrap: wrap;
@@ -7630,14 +7829,11 @@ table[data-compact="true"] .col-opt {
    below its existing touch target, or what any page renders; it restyles the
    shared primitives so every page picks the system up at once. */
 
-body {
-  background:
-    radial-gradient(50% 36% at 12% -8%, var(--glow-1), transparent 70%),
-    radial-gradient(60% 40% at 88% -10%, var(--glow-2), transparent 70%),
-    var(--page);
-  background-attachment: fixed;
-  font-feature-settings: "ss01", "cv11";
-}
+/* The body keeps the inset shell's canvas from the base rule above
+   (--shell-canvas, the sidebar colour, DESIGN-SYSTEM §7): the content
+   panel paints its own --background and page glow, so the 8 px gutter
+   around it reads as air. No font-feature-settings: DESIGN-SYSTEM §3
+   names none beyond tabular figures, which the figures set themselves. */
 
 h1,
 h2,
@@ -8510,16 +8706,6 @@ td.cell-text {
 .section-tab.active svg {
   color: var(--tint);
 }
-.section-tab-row:not(.section-tab-row-sub) .section-tab.active::after {
-  content: "";
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: -9px;
-  height: 3px;
-  border-radius: 3px 3px 0 0;
-  background: var(--tint);
-}
 .section-tab-row-sub .section-tab {
   min-height: 28px;
   font-size: 12.5px;
@@ -8915,25 +9101,7 @@ li[data-done="true"] > .get-started-n {
    decision" strip, the bulk bar, tags, and the false-positive detail under
    the resolve buttons. */
 .inbox-bulk {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 8px 12px;
-  margin-bottom: 12px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface-1);
-  border-radius: var(--radius);
   font-size: 13px;
-}
-.inbox-bulk .select,
-.inbox-bulk .input {
-  width: auto;
-  height: 30px;
-  font-size: 12.5px;
 }
 .inbox-check {
   width: 32px;
@@ -9104,7 +9272,11 @@ li[data-done="true"] > .get-started-n {
   align-items: stretch;
 }
 .ovc-hero-acts > * { width: 100%; }
-.ovc-hero-acts [data-slot="button"] { justify-content: center; }
+/* Icon and words start at the left edge, as the mockup's hero buttons do
+   (OV2); !important because the button's own utility centres them. */
+.ovc-hero-acts > a,
+.ovc-hero-acts > button,
+.ovc-hero-acts [data-slot="button"] { justify-content: flex-start !important; }
 .ovc-headline {
   margin: 0 0 8px;
   font-size: 28px;
@@ -9734,7 +9906,7 @@ li[data-done="true"] > .get-started-n {
   padding-bottom: 6px;
 }
 .sidebar.rail .ws-switcher {
-  padding: 2px;
+  padding: 0;
 }
 .sidebar.rail .nav-group-label {
   margin-top: 6px;
@@ -9771,11 +9943,15 @@ li[data-done="true"] > .get-started-n {
 .section-tab-row {
   gap: 4px;
   padding: 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 0;
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+.section-tab-row-sub {
+  box-shadow: none;
 }
 .section-tab-row:not(.section-tab-row-sub) .section-tab {
   min-height: 39px;
-  margin-bottom: -1px;
+  margin-bottom: 0;
   padding: 8px 12px;
   border-radius: 8px 8px 0 0;
   font-size: 14px;
@@ -9792,14 +9968,10 @@ li[data-done="true"] > .get-started-n {
   color: var(--selection-foreground);
   font-weight: 650;
 }
-.section-tab-row:not(.section-tab-row-sub) .section-tab.active::after {
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--primary);
-}
+/* The active tab's 3 px ink is SectionTabs' TabInk (it glides between
+   tabs); it sits on the hairline, which is an inset shadow so the ink
+   covers it as in the mockup (bottom:-1px) and a scrolling row cannot
+   clip it. */
 .section-tab-row:not(.section-tab-row-sub) .section-tab-locked {
   color: var(--muted-foreground);
 }

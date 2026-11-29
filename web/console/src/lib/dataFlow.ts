@@ -1,4 +1,5 @@
 import type { DataFlowEdge } from "./api";
+import { toCsv } from "./csv";
 
 /**
  * The Data flow page, minus the rendering: the totals, the shared bar axis
@@ -238,4 +239,37 @@ export function linkPath(l: FlowLink): string {
   const x1 = l.to.x;
   const mid = (x0 + x1) / 2;
   return `M${x0},${l.y0} C${mid},${l.y0} ${mid},${l.y1} ${x1},${l.y1}`;
+}
+
+/**
+ * The paths on the page as a CSV file (the mockup's Export), one line per
+ * label → channel → destination path in the order the table lists them,
+ * built in the browser through lib/csv.ts, so a label or channel someone
+ * else named can never run as a spreadsheet formula.
+ */
+export function dataFlowCsv(edges: readonly DataFlowEdge[]): string {
+  return (
+    toCsv(
+      [
+        "label",
+        "channel",
+        "destination_kind",
+        "events",
+        "reached_destination",
+        "blocked",
+        "highest_risk",
+        "last_seen",
+      ],
+      edges.map((e) => [
+        e.label,
+        e.channel,
+        e.destination_kind,
+        e.events,
+        e.events - e.blocked,
+        e.blocked,
+        e.max_risk,
+        e.last_seen,
+      ]),
+    ) + "\n"
+  );
 }

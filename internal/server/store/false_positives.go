@@ -179,7 +179,7 @@ func (db *DB) PurgeEmployeeReportsBefore(ctx context.Context, tenantID uuid.UUID
 			with doomed as (
 				select f.id from false_positive_reports f
 				where f.tenant_id = $1 and f.reported_at < $2
-				  and `+tenantNotHeld+`
+				  and `+reportNotHeld+`
 				  and not exists (
 					-- The event may sit in the live table or in the archive
 					-- (0133's archiving drop moved a partition's protected rows

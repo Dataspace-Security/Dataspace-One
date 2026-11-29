@@ -139,6 +139,24 @@ func (s *Service) Document(ctx context.Context, tenantID, deviceID uuid.UUID) (p
 	if doc.Capabilities.FIM {
 		doc.FIM = protocol.FIMSettings{Enabled: true,
 			ExtraPaths: FIMOptionsOf(st.Capabilities[protocol.CapabilityFIM].Options).ExtraPaths}
+		// The watched paths for this device's group (gaps-p7): with their
+		// options in Watches, and in ExtraPaths too so an agent that only
+		// knows ExtraPaths still watches them.
+		watches, err := s.db.FIMWatchesForDevice(ctx, tenantID, deviceID)
+		if err != nil {
+			return protocol.SignedOpsSettings{}, err
+		}
+		doc.FIM.Watches = watches
+		have := map[string]bool{}
+		for _, p := range doc.FIM.ExtraPaths {
+			have[p] = true
+		}
+		for _, w := range watches {
+			if !have[w.Path] {
+				have[w.Path] = true
+				doc.FIM.ExtraPaths = append(doc.FIM.ExtraPaths, w.Path)
+			}
+		}
 	}
 	// An isolation is only sent while the capability is on: switching it off
 	// lets every isolated device back on at its next poll.

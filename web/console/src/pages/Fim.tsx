@@ -1,20 +1,30 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   CalendarDays,
+  Download,
+  FileDiff,
+  Fingerprint,
   FolderPlus,
-  FileSearch,
-  FileSymlink,
-  HardDrive,
-  ListTree,
-  ShieldOff,
+  FolderSearch,
+  PlusCircle,
+  Search,
+  TriangleAlert,
+  X,
 } from "lucide-react";
 import { motion } from "motion/react";
-import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
-import type { SessionInfo } from "../lib/api";
+import { api, type SessionInfo } from "../lib/api";
+import { dayWords, fleetApi, needsReview, type FimChange } from "../lib/api-p7";
+import {
+  AddWatchDialog,
+  FoundCell,
+  OwnerCell,
+  WatchedPathsCard,
+  changeKey,
+  hashWords,
+} from "./fim-p7";
 import {
   fimDaySentence,
-  fimKindLabel,
   fimOptions,
   fullySuppressed,
   itOpsApi,
@@ -22,13 +32,33 @@ import {
   type FimDay,
   type FimGroup,
 } from "../lib/itOps";
+import {
+  changeBadge,
+  dayRows,
+  fimCsv,
+  whenWords,
+  type FimFilter,
+} from "../lib/fimTable";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { StatusChip } from "@/components/ui/status-chip";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+import { cn } from "@/lib/utils";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { absoluteTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { LoadError, Segmented } from "../components/ui";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand, type StatCell } from "../components/StatBand";
-import { DataTable } from "../components/DataTable";
 import { ErrorState } from "../components/ErrorState";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
@@ -44,11 +74,13 @@ import { InfoTooltip } from "../components/InfoTooltip";
  * by a package manager's run or by the agent's own update are counted but
  * folded away. A day with nothing to look at says so.
  *
- * What is deliberately not here: per-group paths with op pills, a scan mode,
- * per-path switches, and the hash / process columns of a change. The server
- * carries one global extra-paths list and a grouped summary only; the mockup
- *'s richer cards would be inventing data, so the page shows the watched
- * paths the way the capability stores them and says where they are edited.
+ * Watched paths are per device group, with the change kinds each reports,
+ * an optional on-device scan for sensitive data and an on/off switch (GB7);
+ * the paths still set on Security controls show as "All devices". A change
+ * carries, from agents new enough to send it, its hashes or modes, the
+ * file's owner and the sensitive-data counts; security files and permission
+ * changes need review. The process behind a change is never shown: a
+ * polling monitor cannot know it.
  */
 
 export function Fim({
@@ -69,8 +101,88 @@ export function Fim({
   const caps = useAsync(() => itOpsApi.capabilities(), [], {
     onUnauthenticated,
   });
+  // GB7: the watched paths with their options, and the change detail.
+  const watches = useAsync(() => fleetApi.fimWatches(Number(days)), [days], {
+    refreshMs: 300_000,
+    onUnauthenticated,
+  });
+  const detail = useAsync(() => fleetApi.fimChanges(Number(days)), [days], {
+    refreshMs: 300_000,
+    onUnauthenticated,
+  });
+  const fleet = useAsync(() => api.devices(), [], { onUnauthenticated });
+  const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
+  const [adding, setAdding] = useState(false);
+  const [view, setView] = useState<"" | "review" | "sensitive">("");
+  const [note, setNote] = useState<{ text: string; ok: boolean } | undefined>();
+  const changes: FimChange[] =
+    detail.data && !("forbidden" in detail.data) ? detail.data.changes : [];
+  const detailByKey = useMemo(
+    () => new Map(changes.map((c) => [changeKey(c), c])),
+    [changes],
+  );
+  const reviewCount = changes.filter(needsReview).length;
+  const sensitiveCount = changes.filter((c) => (c.matches ?? []).length > 0).length;
+  const watchData = watches.data && !("forbidden" in watches.data) ? watches.data : undefined;
+  const canReview = session.role === "owner" || session.role === "admin";
+  const review = async (c: FimChange) => {
+    try {
+      await fleetApi.reviewFimChange(c);
+      setNote({ text: `${c.path} on ${c.hostname || "the device"} marked reviewed.`, ok: true });
+      detail.reload();
+    } catch (err) {
+      setNote({ text: err instanceof Error ? err.message : "Could not mark it reviewed", ok: false });
+    }
+  };
 
   const stagger = useStaggerContainer();
+  // The Recent changes toolbar (fim.html): search, Change type, Device, and
+  // whether update-only changes are shown.
+  const [filter, setFilter] = useState<FimFilter>({ q: "", kinds: [], devices: [] });
+  const [withUpdates, setWithUpdates] = useState(false);
+  const exportCsv = () => {
+    const d = res.data;
+    if (!d || d.forbidden) return;
+    const blob = new Blob([fimCsv(d.days, filter, withUpdates)], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `file-integrity-${days}d.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+  const canExport = !!res.data && !res.data.forbidden && res.data.days.length > 0;
+
+  // The off state still lets the owner add a path (the server keeps it), so
+  // the button is live there too and its dialog says when watching starts.
+  const fimOff = !!res.data && !res.data.forbidden && !res.data.capability_enabled;
+  const addDialog = adding ? (
+    <AddWatchDialog
+      groups={groups.data ?? []}
+      capabilityOff={fimOff}
+      onClose={() => setAdding(false)}
+      onDone={(text) => {
+        setAdding(false);
+        setNote({ text, ok: true });
+        watches.reload();
+      }}
+    />
+  ) : null;
+  const noteLine = note ? (
+    <p
+      role="status"
+      className={cn(
+        "m-0 rounded-[10px] px-4 py-2.5 text-[13px]",
+        note.ok ? "bg-tone-success-bg text-tone-success-fg" : "bg-tone-danger-bg text-tone-danger-fg",
+      )}
+    >
+      {note.text}
+    </p>
+  ) : null;
 
   const header = (
     <PageHeader
@@ -87,20 +199,31 @@ export function Fim({
             ]}
             label="Period"
           />
+          <InfoTooltip text="Downloads the changes listed below as a CSV file, with the filters applied; the download is made in your browser.">
+            <span className="inline-flex">
+              <Button intent="export" onClick={exportCsv} disabled={!canExport}>
+                <Download aria-hidden="true" />
+                Export
+              </Button>
+            </span>
+          </InfoTooltip>
           {/* fim.html's primary action. The watched paths are edited on
               Security controls, so this goes there (owners only). */}
           {session.role === "owner" ? (
-            <InfoTooltip text="Opens Security controls, where the owner edits the watched paths.">
-              <Link
-                to="/settings/security"
-                className={buttonVariants({ variant: "default" })}
-              >
+            <InfoTooltip
+              text={
+                fimOff
+                  ? "Adds a folder or file to watch for a device group; nothing is watched until File integrity is switched on in Security controls."
+                  : "Adds a folder or file to watch for a device group; devices start watching after their next policy check-in."
+              }
+            >
+              <Button onClick={() => setAdding(true)}>
                 <FolderPlus aria-hidden="true" />
                 Add watched path
-              </Link>
+              </Button>
             </InfoTooltip>
           ) : (
-            <InfoTooltip text="Only the owner can add watched paths, on Settings, Security controls.">
+            <InfoTooltip text="Only the owner can add watched paths.">
               <span className="inline-flex" tabIndex={0}>
                 <span
                   aria-disabled="true"
@@ -136,43 +259,54 @@ export function Fim({
     return { changes, suppressed, files: fileSet.size, devices: deviceSet.size };
   }, [res.data]);
 
+  const extraPathCount = fimOptions(
+    caps.data?.capabilities.find((c) => c.name === "fim")?.options ?? {},
+  ).extra_paths.length;
+  const watchCount = (watchData?.watches.length ?? 0) + extraPathCount;
+  const groupCount = new Set(
+    (watchData?.watches ?? []).map((w) => w.device_group_id ?? ""),
+  ).size + (extraPathCount > 0 && !(watchData?.watches ?? []).some((w) => !w.device_group_id) ? 1 : 0);
   const cells = useMemo<StatCell[]>(() => {
     const t = totals;
     return [
       {
+        key: "watched",
+        icon: <FolderSearch aria-hidden="true" />,
+        tileTone: "c1",
+        value: watchCount,
+        label: `watched path${watchCount === 1 ? "" : "s"} · ${groupCount} group${groupCount === 1 ? "" : "s"}`,
+        note: "plus built-in files",
+        hint: "Paths the owner added, per device group, and the ones still set on Security controls; hosts, sudoers, cron and services are always watched as well.",
+      },
+      {
         key: "changes",
-        icon: <ListTree aria-hidden="true" />,
-        tileTone: "indigo",
+        icon: <FileDiff aria-hidden="true" />,
+        tileTone: "c2",
         value: t?.changes ?? 0,
         label: `changes in ${days} days`,
-        hint: "Every change to a watched file, updates included.",
+        note: t
+          ? `${t.files} file${t.files === 1 ? "" : "s"} · ${t.devices} device${t.devices === 1 ? "" : "s"} · ${t.suppressed} by updates`
+          : undefined,
+        hint: "Changes to watched files, one per file per day, not counting the ones made only by package or agent updates (counted under it, folded away).",
       },
       {
-        key: "files",
-        icon: <FileSymlink aria-hidden="true" />,
-        tileTone: "sky",
-        value: t?.files ?? 0,
-        label: "files changed",
-        hint: "Distinct watched files with at least one change this period.",
+        key: "review",
+        icon: <TriangleAlert aria-hidden="true" />,
+        tileTone: "warn",
+        value: reviewCount,
+        label: "need review",
+        hint: "Changes to security files (hosts, sudoers, SSH, PAM, the loader) and permission changes, until an owner or admin marks them reviewed.",
       },
       {
-        key: "devices",
-        icon: <HardDrive aria-hidden="true" />,
-        tileTone: "emerald",
-        value: t?.devices ?? 0,
-        label: "devices affected",
-        hint: "Devices with a change that is not a package or agent update.",
-      },
-      {
-        key: "hidden",
-        icon: <ShieldOff aria-hidden="true" />,
-        tileTone: "orange",
-        value: t?.suppressed ?? 0,
-        label: "hidden update changes",
-        hint: "Changes made by package or agent updates, counted but folded away.",
+        key: "sensitive",
+        icon: <Fingerprint aria-hidden="true" />,
+        tileTone: "high",
+        value: sensitiveCount,
+        label: "sensitive files changed",
+        hint: "Changed files under a path scanned for sensitive data where the device found some; only the counts leave the device.",
       },
     ];
-  }, [totals, days]);
+  }, [totals, days, watchCount, groupCount, reviewCount, sensitiveCount]);
 
   if (loading)
     return (
@@ -207,14 +341,26 @@ export function Fim({
     return (
       <div className="flex flex-col gap-5">
         {header}
-        {/* The band keeps its place with dashes: nothing is watched. */}
+        {noteLine}
+        {/* The band keeps its place with dashes: nothing is watched. The
+            paths tile still counts the paths that are set, saying they
+            wait (Protect live test N2). */}
         <StatBand
-          cells={cells.map((c) => ({
-            ...c,
-            value: undefined,
-            valueLabel: "—",
-            hint: "File integrity is off, so nothing is being watched.",
-          }))}
+          cells={cells.map((c) =>
+            c.key === "watched"
+              ? {
+                  ...c,
+                  label: `path${watchCount === 1 ? "" : "s"} set · ${groupCount} group${groupCount === 1 ? "" : "s"}`,
+                  note: "not watched while off",
+                  hint: "Paths set for when file integrity is on; devices watch nothing while it is off.",
+                }
+              : {
+                  ...c,
+                  value: undefined,
+                  valueLabel: "—",
+                  hint: "File integrity is off, so nothing is being watched.",
+                },
+          )}
         />
         <div className="rounded-xl border border-border bg-card shadow-sm">
           <EmptyState
@@ -232,12 +378,26 @@ export function Fim({
             }
           />
         </div>
+        {/* Paths set while it is off stay visible and removable: they are
+            what the devices watch once it is switched on. */}
+        {watchCount > 0 ? (
+          <div className="min-w-0">
+            <WatchedPathsCard
+              data={watchData}
+              error={watches.error ?? caps.error}
+              devices={fleet.data ?? []}
+              groups={groups.data ?? []}
+              onChanged={() => {
+                watches.reload();
+                caps.reload();
+              }}
+              onNote={(text, ok) => setNote({ text, ok })}
+            />
+          </div>
+        ) : null}
+        {addDialog}
       </div>
     );
-
-  const extraPaths = fimOptions(
-    caps.data?.capabilities.find((c) => c.name === "fim")?.options ?? {},
-  ).extra_paths;
 
   return (
     <motion.div {...stagger} className="flex flex-col gap-5">
@@ -247,77 +407,20 @@ export function Fim({
         <StatBand cells={cells} loading={loading} />
       </motion.div>
 
-      {/* The watched paths: the global list exactly as the capability stores
-          it -- no per-group cards or switches, which the server does not
-          carry yet. Editing goes to Security controls, as it always has. */}
+      {noteLine}
+
       <motion.div variants={StaggerChildVariants} className="min-w-0">
-        <section
-          className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
-          aria-label="Watched paths"
-        >
-          <div className="px-5 pb-3 pt-4">
-            <h2 className="m-0 text-[15px] font-semibold text-foreground">
-              Watched paths
-            </h2>
-            <p className="mt-1 text-[12.5px] text-foreground-secondary">
-              Added by the owner on Security controls; the built-in system
-              files (hosts, sudoers, cron, services) are always watched.
-              Editing the list{" "}
-              <Link
-                to="/settings/security"
-                className="text-link hover:underline"
-              >
-                goes there
-              </Link>
-              .
-            </p>
-          </div>
-          <div className="flex items-center gap-2 border-y border-border bg-head px-5 py-2.5 text-[13px]">
-            <HardDrive
-              size={15}
-              aria-hidden="true"
-              className="text-link"
-            />
-            <span className="font-semibold text-foreground">All devices</span>
-            <span className="text-foreground-secondary">
-              the built-in system files, plus the paths below
-            </span>
-          </div>
-          {caps.error ? (
-            <div className="px-5 py-3 text-[13px] text-foreground-secondary">
-              Couldn't load the watched-path list: {caps.error}
-            </div>
-          ) : extraPaths.length === 0 ? (
-            <div className="px-5 py-3 text-[13px] text-foreground-secondary">
-              No extra paths yet. The built-in list is watched on every
-              device.
-            </div>
-          ) : (
-            <ul className="m-0 list-none divide-y divide-border/60 p-0">
-              {extraPaths.map((p) => (
-                <li
-                  key={p}
-                  className="flex min-h-[39px] items-center gap-3 px-5 py-2"
-                >
-                  <FileSearch
-                    size={14}
-                    aria-hidden="true"
-                    className="shrink-0 text-muted-foreground"
-                  />
-                  <span
-                    className="mono min-w-0 flex-1 truncate text-[13px]"
-                    title={p}
-                  >
-                    {p}
-                  </span>
-                  <span className="shrink-0 text-[12.5px] text-foreground-secondary">
-                    All devices
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        <WatchedPathsCard
+          data={watchData}
+          error={watches.error ?? caps.error}
+          devices={fleet.data ?? []}
+          groups={groups.data ?? []}
+          onChanged={() => {
+            watches.reload();
+            caps.reload();
+          }}
+          onNote={(text, ok) => setNote({ text, ok })}
+        />
       </motion.div>
 
       <motion.div
@@ -345,14 +448,21 @@ export function Fim({
             <EmptyState title="No watched file has changed in this period." />
           </div>
         ) : (d?.days ?? []).length > 0 ? (
-          // One card, a header strip per day (fim.md: one change table).
-          <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-            {(d?.days ?? []).map((day) => (
-              <DayBlock key={day.day} day={day} />
-            ))}
-          </div>
+          <ChangeTable
+            days={d?.days ?? []}
+            filter={filter}
+            onFilter={setFilter}
+            withUpdates={withUpdates}
+            onWithUpdates={setWithUpdates}
+            detail={detailByKey}
+            view={view}
+            onView={setView}
+            counts={{ all: totals?.changes ?? 0, review: reviewCount, sensitive: sensitiveCount }}
+            onReview={canReview ? (c) => void review(c) : undefined}
+          />
         ) : null}
       </motion.div>
+      {addDialog}
     </motion.div>
   );
 }
@@ -367,134 +477,386 @@ function ErrorBlock({ message, onRetry }: { message: string; onRetry: () => void
   );
 }
 
-function DayBlock({ day }: { day: FimDay }) {
-  const [showHidden, setShowHidden] = useState(false);
-  const visible = day.groups.filter((g) => !fullySuppressed(g));
-  const hidden = day.groups.filter(fullySuppressed);
+/**
+ * Recent changes as fim.html draws it: one continuous table (When · Device
+ * · Path · Change · Count), each day opened by a sub-header row with its
+ * sentence, so columns line up across days. A toolbar filters by path,
+ * device or kind; update-only changes stay folded behind one switch. Below
+ * 768 every row is a card.
+ */
+function ChangeTable({
+  days: allDays,
+  filter,
+  onFilter,
+  withUpdates,
+  onWithUpdates,
+  detail,
+  view,
+  onView,
+  counts,
+  onReview,
+}: {
+  days: FimDay[];
+  filter: FimFilter;
+  onFilter: (f: FimFilter) => void;
+  withUpdates: boolean;
+  onWithUpdates: (v: boolean) => void;
+  /** GB7 change detail per change key. */
+  detail: Map<string, FimChange>;
+  view: "" | "review" | "sensitive";
+  onView: (v: "" | "review" | "sensitive") => void;
+  counts: { all: number; review: number; sensitive: number };
+  /** "Mark reviewed", for owners and admins. */
+  onReview?: (c: FimChange) => void;
+}) {
+  const phone = useMediaQuery("(max-width: 767.98px)");
+  const detailOf = (day: string, g: FimGroup) => detail.get(changeKey({ ...g, day }));
+  // The review and sensitive views keep only the changes their detail marks.
+  const days = view
+    ? allDays.map((day) => ({
+        ...day,
+        groups: day.groups.filter((g) => {
+          const c = detailOf(day.day, g);
+          return view === "review" ? !!c && needsReview(c) : (c?.matches ?? []).length > 0;
+        }),
+      }))
+    : allDays;
+  const all = days.flatMap((d) => d.groups);
+  const hiddenCount = all.filter(fullySuppressed).length;
+  const kindCounts: Record<string, number> = {};
+  const deviceCounts: Record<string, number> = {};
+  const deviceNames: Record<string, string> = {};
+  for (const g of all) {
+    kindCounts[g.kind] = (kindCounts[g.kind] ?? 0) + 1;
+    deviceCounts[g.device_id] = (deviceCounts[g.device_id] ?? 0) + 1;
+    deviceNames[g.device_id] = g.hostname || g.device_id.slice(0, 12);
+  }
+  const kindNames = Object.fromEntries(
+    Object.keys(kindCounts).map((k) => [k, changeBadge(k).label]),
+  );
+  const any = !!filter.q || filter.kinds.length > 0 || filter.devices.length > 0;
+  const shownDays = days
+    .map((day) => ({ day, rows: dayRows(day, filter, withUpdates) }))
+    .filter((x) => x.rows.length > 0 || !any);
+  const toggle = (list: string[], v: string) =>
+    list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+  const th = "h-[42px] border-b border-border bg-head px-3 text-left text-xs font-medium whitespace-nowrap text-muted-foreground";
+  const td = "h-[52px] border-b border-border/60 px-3 py-2 align-middle text-[13px]";
+  const reviewEdge = (c?: FimChange) =>
+    c && needsReview(c) ? "shadow-[inset_3px_0_0_var(--tone-warning-dot,#f59e0b)]" : undefined;
   return (
-    <section
-      className="border-b border-border last:border-b-0"
-      aria-label={`Changes on ${day.day}`}
-    >
-      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-head px-4 py-2.5">
-        <CalendarDays size={15} aria-hidden="true" className="text-link" />
-        <h3 className="m-0 text-[13px] font-semibold text-foreground">
-          {day.day}
-        </h3>
-        <span className="text-[13px] text-foreground-secondary">
-          {fimDaySentence(day)}
-        </span>
-      </div>
-      {visible.length > 0 ? (
-        <DayTable groups={visible} />
-      ) : hidden.length === 0 ? (
-        <div className="px-4 py-3 text-[13px] text-foreground-secondary">
-          Nothing changed that needs a look.
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="max-w-full overflow-x-auto">
+          <Segmented
+            value={view}
+            onChange={onView}
+            options={[
+              { value: "", label: `All ${counts.all}` },
+              { value: "review", label: `Need review ${counts.review}` },
+              { value: "sensitive", label: `Sensitive data ${counts.sensitive}` },
+            ]}
+            label="Show changes"
+          />
         </div>
-      ) : null}
-      {hidden.length > 0 ? (
-        <div className="border-t border-border/60 px-4 py-2">
+        <div className="relative w-full sm:w-[300px]">
+          <Search
+            size={13}
+            aria-hidden="true"
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            value={filter.q}
+            onChange={(e) => onFilter({ ...filter, q: e.target.value })}
+            placeholder="Filter by path or device…"
+            aria-label="Filter changes by path or device"
+            className="h-[34px] rounded-[8px] bg-card pl-8 text-[13px] md:text-[13px]"
+          />
+        </div>
+        <FimFacet
+          label="Change type"
+          hint="Shows only files created, modified or deleted."
+          counts={kindCounts}
+          labels={kindNames}
+          applied={filter.kinds}
+          onToggle={(v) => onFilter({ ...filter, kinds: toggle(filter.kinds, v) })}
+          onClear={() => onFilter({ ...filter, kinds: [] })}
+        />
+        <FimFacet
+          label="Device"
+          hint="Shows only changes on the chosen devices."
+          counts={deviceCounts}
+          labels={deviceNames}
+          applied={filter.devices}
+          onToggle={(v) => onFilter({ ...filter, devices: toggle(filter.devices, v) })}
+          onClear={() => onFilter({ ...filter, devices: [] })}
+        />
+        {any ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onFilter({ q: "", kinds: [], devices: [] })}
+            className="h-[30px] bg-primary/10 px-2.5 text-[13px] font-medium text-link"
+          >
+            Reset
+            <X size={13} aria-hidden="true" />
+          </Button>
+        ) : null}
+        {hiddenCount > 0 ? (
           <button
             type="button"
-            aria-expanded={showHidden}
-            onClick={() => setShowHidden((v) => !v)}
-            className="rounded-md px-2 py-1 text-[13px] text-link hover:underline"
+            aria-pressed={withUpdates}
+            onClick={() => onWithUpdates(!withUpdates)}
+            className="ml-auto rounded-md px-2 py-1 text-[13px] text-link hover:underline"
           >
-            {showHidden
+            {withUpdates
               ? "Hide changes made by updates"
-              : `Show ${hidden.length} file${hidden.length === 1 ? "" : "s"} changed only by updates`}
+              : `Show ${hiddenCount} file${hiddenCount === 1 ? "" : "s"} changed only by updates`}
           </button>
-          {showHidden ? <DayTable groups={hidden} /> : null}
-        </div>
-      ) : null}
-    </section>
+        ) : null}
+      </div>
+
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+        {shownDays.length === 0 ? (
+          <EmptyState title="No change matches these filters." />
+        ) : phone ? (
+          <ul className="m-0 list-none p-0" aria-label="Changes">
+            {shownDays.map(({ day, rows }) => (
+              <Fragment key={day.day}>
+                <li className="flex flex-wrap items-center gap-2 border-b border-border bg-head px-4 py-2 text-[12.5px]">
+                  <CalendarDays size={14} aria-hidden="true" className="text-link" />
+                  <span className="font-semibold text-foreground" title={day.day}>{dayWords(day.day)}</span>
+                  <span className="text-foreground-secondary">{fimDaySentence(day)}</span>
+                </li>
+                {rows.map((g) => (
+                  <li
+                    key={`${g.device_id}|${g.path}|${g.kind}`}
+                    className="flex flex-col gap-1 border-b border-border/60 px-4 py-2.5 last:border-b-0"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="mono min-w-0 flex-1 truncate text-[13px]" title={g.path}>
+                        {g.path}
+                      </span>
+                      <ChangeChip kind={g.kind} />
+                    </div>
+                    <div className="text-[12.5px] text-foreground-secondary">
+                      <DeviceLink g={g} /> · {whenWords(g.last_at)} · ×{g.count}
+                      {g.suppressed_count > 0
+                        ? ` (${g.suppressed_count} by ${suppressedLabel(g.suppressed)})`
+                        : ""}
+                      {g.category ? ` · ${g.category}` : ""}
+                      {detailOf(day.day, g)?.owner ? ` · ${detailOf(day.day, g)!.owner}` : ""}
+                    </div>
+                    <ReviewLine c={detailOf(day.day, g)} onReview={onReview} />
+                  </li>
+                ))}
+              </Fragment>
+            ))}
+          </ul>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse">
+              <thead>
+                <tr>
+                  <th scope="col" className={th}>When</th>
+                  <th scope="col" className={th}>Device</th>
+                  <th scope="col" className={th}>Path</th>
+                  <th scope="col" className={th}>Change</th>
+                  <th scope="col" className={th}>
+                    <InfoTooltip text="The account that owns the file now, as the device's agent reported it. A polling monitor cannot tell which process made a change.">
+                      <span tabIndex={0}>Owner</span>
+                    </InfoTooltip>
+                  </th>
+                  <th scope="col" className={cn(th, "max-[1439.98px]:hidden")}>SHA-256 before → after</th>
+                  <th scope="col" className={th}>Found</th>
+                  <th scope="col" className={cn(th, "text-right")}>Count</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shownDays.map(({ day, rows }) => (
+                  <Fragment key={day.day}>
+                    <tr aria-label={`Changes on ${day.day}`}>
+                      <td colSpan={8} className="border-b border-border bg-head/60 px-3 py-2 text-[12.5px]">
+                        <span className="inline-flex items-center gap-2">
+                          <CalendarDays size={14} aria-hidden="true" className="text-link" />
+                          <span className="font-semibold text-foreground" title={day.day}>{dayWords(day.day)}</span>
+                          <span className="text-foreground-secondary">{fimDaySentence(day)}</span>
+                        </span>
+                      </td>
+                    </tr>
+                    {rows.map((g) => {
+                      const c = detailOf(day.day, g);
+                      return (
+                      <tr key={`${g.device_id}|${g.path}|${g.kind}`} className="hover:bg-muted/50">
+                        <td
+                          className={cn(td, "whitespace-nowrap text-foreground-secondary tabular-nums", reviewEdge(c))}
+                          title={absoluteTime(g.last_at)}
+                        >
+                          {whenWords(g.last_at)}
+                        </td>
+                        <td className={cn(td, "whitespace-nowrap")}>
+                          <DeviceLink g={g} />
+                        </td>
+                        <td className={cn(td, "max-w-[460px]")}>
+                          <div className="flex items-baseline gap-2">
+                            <span className="mono min-w-0 truncate text-foreground" title={g.path}>
+                              {g.path}
+                            </span>
+                            <span className="shrink-0 text-[12.5px] text-foreground-secondary">
+                              {g.category}
+                            </span>
+                          </div>
+                          <ReviewLine c={c} onReview={onReview} />
+                        </td>
+                        <td className={td}>
+                          <ChangeChip kind={g.kind} />
+                        </td>
+                        <td className={cn(td, "whitespace-nowrap")}>
+                          <OwnerCell c={c} />
+                        </td>
+                        <td className={cn(td, "font-mono text-[12px] whitespace-nowrap text-foreground-secondary max-[1439.98px]:hidden")}>
+                          {hashWords(c) ?? "—"}
+                        </td>
+                        <td className={td}>
+                          <FoundCell c={c} />
+                        </td>
+                        <td className={cn(td, "text-right whitespace-nowrap text-foreground-secondary tabular-nums")}>
+                          ×{g.count}
+                          {g.suppressed_count > 0 ? (
+                            <div className="text-[12px]">
+                              {g.suppressed_count} by {suppressedLabel(g.suppressed)}
+                            </div>
+                          ) : null}
+                        </td>
+                      </tr>
+                      );
+                    })}
+                    {rows.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="border-b border-border/60 px-3 py-2.5 text-[13px] text-foreground-secondary">
+                          Nothing changed that needs a look.
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
-function DayTable({ groups }: { groups: FimGroup[] }) {
-  const columns = useMemo<LegacyColumnDef<FimGroup>[]>(
-    () => [
-      {
-        id: "file",
-        meta: { label: "File" },
-        header: "File",
-        cell: ({ row }) => {
-          const g = row.original as FimGroup;
-          return (
-            <div className="flex items-baseline gap-2">
-              <span
-                className="mono min-w-0 truncate text-[13px] text-foreground"
-                title={g.path}
-              >
-                {g.path}
-              </span>
-              <span className="shrink-0 text-[12.5px] text-foreground-secondary">
-                {g.category}
-              </span>
-            </div>
-          );
-        },
-      },
-      {
-        id: "device",
-        meta: { label: "Device" },
-        header: "Device",
-        cell: ({ row }) => {
-          const g = row.original as FimGroup;
-          return g.hostname || g.device_id.slice(0, 12);
-        },
-      },
-      {
-        id: "what",
-        meta: { label: "What" },
-        header: "What",
-        cell: ({ row }) => fimKindLabel((row.original as FimGroup).kind),
-      },
-      {
-        id: "times",
-        meta: { label: "Times" },
-        header: "Times",
-        cell: ({ row }) => {
-          const g = row.original as FimGroup;
-          return (
-            <span className="tabular-nums text-foreground-secondary">
-              ×{g.count}
-              {g.suppressed_count > 0
-                ? ` (${g.suppressed_count} by ${suppressedLabel(g.suppressed)})`
-                : ""}
-            </span>
-          );
-        },
-      },
-      {
-        id: "last",
-        meta: { label: "Last" },
-        header: "Last",
-        cell: ({ row }) => {
-          const g = row.original as FimGroup;
-          return (
-            <span
-              className="tabular-nums text-foreground-secondary"
-              title={absoluteTime(g.last_at)}
-            >
-              {new Date(g.last_at).toLocaleTimeString()}
-            </span>
-          );
-        },
-      },
-    ],
-    [],
-  );
-
+/** "needs review" with Mark reviewed, or who reviewed it. */
+function ReviewLine({ c, onReview }: { c?: FimChange; onReview?: (c: FimChange) => void }) {
+  if (!c) return null;
+  if (c.review_state === "reviewed")
+    return (
+      <div className="text-[12px] text-muted-foreground">
+        reviewed{c.reviewed_by_email ? ` by ${c.reviewed_by_email}` : ""}
+      </div>
+    );
+  if (!needsReview(c)) return null;
   return (
-    <DataTable
-      columns={columns}
-      data={groups}
-      getRowId={(g) => `${g.device_id}|${g.path}|${g.kind}`}
-      viewMenu={false}
-      // Every change of the day on screen, as before the revamp.
-      paginate={false}
-      className="rounded-none border-0 shadow-none"
-    />
+    <div className="flex flex-wrap items-center gap-2 text-[12px]">
+      <span className="font-medium text-tone-warning-fg">needs review</span>
+      {onReview ? (
+        <InfoTooltip text="Records that you looked at this change; it leaves the Need review list. Recorded in the audit log.">
+          <button type="button" className="linklike" onClick={() => onReview(c)}>
+            Mark reviewed
+          </button>
+        </InfoTooltip>
+      ) : null}
+    </div>
+  );
+}
+
+/** The change as fim.html's outline badge with a dot. */
+function ChangeChip({ kind }: { kind: string }) {
+  const b = changeBadge(kind);
+  return <StatusChip tone={b.tone}>{b.label}</StatusChip>;
+}
+
+/** The device, a teal link to its Device 360 Files tab. */
+function DeviceLink({ g }: { g: FimGroup }) {
+  return (
+    <Link
+      to={`/devices/${encodeURIComponent(g.device_id)}?tab=files`}
+      className="font-medium text-link hover:underline"
+    >
+      {g.hostname || g.device_id.slice(0, 12)}
+    </Link>
+  );
+}
+
+/** A facet of the change toolbar: dashed until applied, then solid teal. */
+function FimFacet({
+  label,
+  hint,
+  counts,
+  labels,
+  applied,
+  onToggle,
+  onClear,
+}: {
+  label: string;
+  hint: string;
+  counts: Record<string, number>;
+  labels: Record<string, string>;
+  applied: string[];
+  onToggle: (v: string) => void;
+  onClear: () => void;
+}) {
+  const on = applied.length > 0;
+  return (
+    <DropdownMenu>
+      <InfoTooltip text={hint}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className={cn(
+              "inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-[8px] border px-2.5 text-[13px] font-medium whitespace-nowrap text-foreground [&_svg]:size-3.5",
+              on
+                ? "border-primary/55 bg-primary/[0.06] [&>svg]:text-primary"
+                : "border-dashed border-input bg-card hover:bg-muted",
+            )}
+          >
+            <PlusCircle aria-hidden="true" />
+            {label}
+            {on ? (
+              <span className="ml-1 border-l border-border pl-2">
+                <span className="rounded-[4px] bg-selection px-1.5 text-xs text-selection-foreground">
+                  {applied.length > 2
+                    ? `${applied.length} selected`
+                    : applied.map((v) => labels[v] ?? v).join(", ")}
+                </span>
+              </span>
+            ) : null}
+          </button>
+        </DropdownMenuTrigger>
+      </InfoTooltip>
+      <DropdownMenuContent align="start" collisionPadding={8} className="min-w-48">
+        <DropdownMenuLabel>{label}</DropdownMenuLabel>
+        {Object.entries(counts).map(([v, n]) => (
+          <DropdownMenuCheckboxItem
+            key={v}
+            checked={applied.includes(v)}
+            onSelect={(e) => e.preventDefault()}
+            onCheckedChange={() => onToggle(v)}
+          >
+            <span className="flex-1">{labels[v] ?? v}</span>
+            <span className="ml-3 text-xs text-muted-foreground tabular-nums">{n}</span>
+          </DropdownMenuCheckboxItem>
+        ))}
+        {on ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={onClear}>Clear filter</DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

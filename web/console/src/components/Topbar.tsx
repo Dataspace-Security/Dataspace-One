@@ -7,9 +7,14 @@ import {
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
+  Moon,
   ScrollText,
   Search,
+  Sun,
+  SunMoon,
 } from "lucide-react";
+import { useThemeStore } from "../store/theme";
+import { cn } from "@/lib/utils";
 import {
   api,
   type LicenseState,
@@ -17,7 +22,13 @@ import {
 } from "../lib/api";
 import { onUnreadChanged } from "../lib/notifications";
 import { shortcutHint } from "../lib/palette";
-import { crumbTrailFor, useDetailName, useShellBand } from "../lib/shellLayout";
+import {
+  crumbTrailFor,
+  useChildCrumb,
+  useDetailName,
+  useShellBand,
+  withChildCrumb,
+} from "../lib/shellLayout";
 import { useShellRail } from "../store/shellRail";
 import { useAsync } from "../lib/useAsync";
 import { unreadCount } from "../lib/status";
@@ -46,8 +57,13 @@ import { ReleaseNotes } from "./ReleaseNotes";
 const ICON_BUTTON =
   "size-[34px] max-lg:size-10 rounded-md border border-(--iconbtn-border) bg-(--iconbtn) text-(--iconbtn-foreground) hover:bg-[color-mix(in_srgb,var(--primary)_16%,transparent)] hover:text-(--iconbtn-foreground)";
 
-/** Below this the search box would shrink to "Sear…": it becomes an icon. */
-export const SEARCH_ICON_QUERY = "(max-width: 639.98px)";
+/** Below 1024 the search box becomes an icon button that opens ⌘K
+ *  (RESPONSIVE §1: tablet and phone). */
+export const SEARCH_ICON_QUERY = "(max-width: 1023.98px)";
+
+/** Below 768 the theme toggle leaves the bar for the avatar menu
+ *  (RESPONSIVE §1: the phone bar is menu, title, search, bell, avatar). */
+export const THEME_IN_MENU_QUERY = "(max-width: 767.98px)";
 
 /**
  * The strip above every page, sticky inside the content panel (S1).
@@ -91,6 +107,7 @@ export function Topbar({
   const band = useShellBand();
   const { rail: userRail, sheetOpen, setSheetOpen, toggle } = useShellRail();
   const searchIcon = useMediaQuery(SEARCH_ICON_QUERY);
+  const themeInMenu = useMediaQuery(THEME_IN_MENU_QUERY);
   const pathname = useLocation().pathname;
 
   // At ≥1280 the toggle flips the column between the expanded list and the
@@ -104,7 +121,14 @@ export function Topbar({
   // On a device or incident page the last crumb is the record's own name
   // (hostname, incident title) once the page has it.
   const detailName = useDetailName(pathname);
-  const crumbs = crumbTrailFor(pathname, tenantName, detailName);
+  // A record opened on the page's own address (the policy editor) adds
+  // itself as the last crumb.
+  const childCrumb = useChildCrumb(pathname);
+  const crumbs = withChildCrumb(
+    crumbTrailFor(pathname, tenantName, detailName),
+    pathname,
+    childCrumb,
+  );
 
   return (
     <div className="topbar">
@@ -157,8 +181,9 @@ export function Topbar({
               type="button"
               variant="ghost"
               size="icon-sm"
-              // A 40 px touch target below 1024, like the toggle and avatar.
-              className="topbar-search-icon max-[1023.98px]:size-10"
+              // Framed like the bell and the theme toggle beside it, a 40 px
+              // touch target below 1024 (RA5).
+              className={cn("topbar-search-icon", ICON_BUTTON)}
               aria-label="Search devices, users, incidents"
               onClick={() => onSearch("")}
             >
@@ -202,8 +227,13 @@ export function Topbar({
       ) : null}
 
       <NotificationBell />
-      <ThemeToggle className={ICON_BUTTON} />
-      <AvatarMenu session={session} onSignOut={onSignOut} />
+      {themeInMenu ? null : <ThemeToggle className={ICON_BUTTON} />}
+      <AvatarMenu
+        session={session}
+        onSignOut={onSignOut}
+        licensed={!!license?.licensed}
+        themeItem={themeInMenu}
+      />
     </div>
   );
 }
@@ -217,9 +247,16 @@ export function Topbar({
 function AvatarMenu({
   session,
   onSignOut,
+  licensed = false,
+  themeItem = false,
 }: {
   session: SessionInfo;
   onSignOut: () => void;
+  /** The theme switch as a menu item, where the bar has no room for it. */
+  themeItem?: boolean;
+  /** The environment pill's fact, shown here below 1024 where the bar
+   *  has no room for the pill (S3). */
+  licensed?: boolean;
 }) {
   const role =
     session.role.charAt(0).toUpperCase() + session.role.slice(1);
@@ -252,6 +289,15 @@ function AvatarMenu({
             <span>{role}</span>
           </span>
         </DropdownMenuLabel>
+        {licensed ? (
+          <DropdownMenuLabel
+            className="avatar-menu-env items-center gap-2 py-1 text-xs font-normal text-foreground-secondary"
+            title="The deployment's licence state"
+          >
+            <span className="env-pill-dot" data-env="licensed" aria-hidden="true" />
+            Licensed deployment
+          </DropdownMenuLabel>
+        ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link to="/my-activity" aria-label="My activity">
@@ -259,6 +305,7 @@ function AvatarMenu({
           </Link>
         </DropdownMenuItem>
         <ReleaseNotesItem notes={notes} />
+        {themeItem ? <ThemeMenuItem /> : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"
@@ -320,6 +367,29 @@ function useReleaseNotes() {
  * the same panel, the same data. Choosing it only opens the panel; the
  * panel itself renders outside the menu (AvatarMenu).
  */
+/** The theme switch inside the avatar menu (phone): the same cycle as the
+ *  bar's toggle, system → light → dark; the menu stays open so the change
+ *  can be seen. */
+function ThemeMenuItem() {
+  const theme = useThemeStore((s) => s.theme);
+  const cycle = useThemeStore((s) => s.cycle);
+  const label =
+    theme === "light" ? "Light" : theme === "dark" ? "Dark" : "Matching your device";
+  const Icon = theme === "light" ? Sun : theme === "dark" ? Moon : SunMoon;
+  return (
+    <DropdownMenuItem
+      onSelect={(e) => {
+        e.preventDefault();
+        cycle();
+      }}
+      aria-label={`Theme: ${label}. Change theme`}
+    >
+      <Icon aria-hidden="true" /> Theme
+      <span className="ml-auto text-xs text-muted-foreground">{label}</span>
+    </DropdownMenuItem>
+  );
+}
+
 function ReleaseNotesItem({
   notes,
 }: {

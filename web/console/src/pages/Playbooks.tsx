@@ -1,12 +1,13 @@
 import { useState } from "react";
+import { waitingForApproval } from "../lib/api-p8";
 import { Link } from "react-router-dom";
-import { Clock4, History, Plus, Search, TriangleAlert, Zap } from "lucide-react";
+import { Plus, Search, Zap } from "lucide-react";
 import { api, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import {
   STEP_LABELS,
   blankStep,
-  describeConditions,
+  describeConditionParts,
   describeStep,
   integrationsApi,
   stepProblem,
@@ -27,12 +28,12 @@ import { Button } from "@/components/ui/button";
 import { ConfirmButton, Notice } from "../components/ui";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { PageHeader } from "../components/PageHeader";
-import { StatBand } from "../components/StatBand";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { cn } from "@/lib/utils";
 import {
+  IntegrationsBand,
   CardHead,
   INTEGRATIONS_DESCRIPTION,
   INTEGRATIONS_TITLE,
@@ -96,6 +97,11 @@ export function Playbooks({
   const hooks = useAsync(() => api.webhooks(), [], { onUnauthenticated });
   const dests = useAsync(() => api.ticketing(), [], { onUnauthenticated });
   const members = useAsync(() => api.members(), [], { onUnauthenticated });
+  // Device groups, for the "on Finance laptops" condition (GC8).
+  const groups = useAsync(() => api.deviceGroups().catch(() => []), [], { onUnauthenticated });
+  const groupNames: Record<string, string> = Object.fromEntries(
+    (groups.data ?? []).map((g) => [g.ID, g.Name]),
+  );
 
   const [editing, setEditing] = useState<
     { id?: string; input: PlaybookInput } | undefined
@@ -137,7 +143,7 @@ export function Playbooks({
       const saved = editing.id
         ? await integrationsApi.updatePlaybook(editing.id, editing.input)
         : await integrationsApi.createPlaybook(editing.input);
-      setResult(`${saved.name} saved.`);
+      setResult(waitingForApproval(saved) ?? `${saved.name} saved.`);
       setEditing(undefined);
       playbooks.reload();
     } catch (err) {
@@ -174,8 +180,8 @@ export function Playbooks({
     // An earlier "… saved." must not outlive the playbook it named.
     setResult(undefined);
     try {
-      await integrationsApi.deletePlaybook(p.id);
-      setResult(`Deleted ${p.name}.`);
+      const r = await integrationsApi.deletePlaybook(p.id);
+      setResult(waitingForApproval(r) ?? `Deleted ${p.name}.`);
       playbooks.reload();
       runs.reload();
     } catch (err) {
@@ -188,45 +194,7 @@ export function Playbooks({
     ? list.filter((p) => p.name.toLowerCase().includes(filter.trim().toLowerCase()))
     : list;
   const history = runs.data ?? [];
-  const on = list.filter((p) => p.enabled).length;
 
-  const cells = [
-    {
-      key: "playbooks",
-      icon: <Zap aria-hidden="true" />,
-      tileTone: "orange" as const,
-      valueLabel: `${on} of ${list.length}`,
-      label: "playbooks on",
-      hint: "Playbooks that will run when an incident matches; the rest are off but kept.",
-      countUp: false,
-    },
-    {
-      key: "runs",
-      icon: <History aria-hidden="true" />,
-      tileTone: "indigo" as const,
-      value: history.length,
-      label: history.length >= 100 ? "recent runs (newest 100)" : "runs recorded",
-      hint: "Every run is recorded with each step's outcome; a playbook runs once per incident per trigger. This page reads the newest 100.",
-    },
-    {
-      key: "recent",
-      icon: <Clock4 aria-hidden="true" />,
-      tileTone: "sky" as const,
-      // The server lists runs newest first, so the first one is the last run.
-      valueLabel: history.length ? relativeTime(history[0]!.started_at) : "—",
-      label: "last run",
-      hint: "The newest recorded run across every playbook on this page.",
-      countUp: false,
-    },
-    {
-      key: "trouble",
-      icon: <TriangleAlert aria-hidden="true" />,
-      tileTone: "orange" as const,
-      value: history.filter((r) => r.status === "failed" || r.status === "partial").length,
-      label: "runs failed or partly",
-      hint: "Recorded runs where at least one step did not succeed; each step's outcome is under Recent runs.",
-    },
-  ];
 
   return (
     <>
@@ -236,7 +204,12 @@ export function Playbooks({
       />
 
       <div className="mt-4">
-        <StatBand cells={cells} loading={playbooks.loading && !playbooks.data} />
+        <IntegrationsBand
+          own="playbooks"
+          playbooks={playbooks.data}
+          loading={playbooks.loading && !playbooks.data}
+          onUnauthenticated={onUnauthenticated}
+        />
       </div>
 
       {/* The list's own toolbar, as the design draws it: a filter on the
@@ -302,6 +275,7 @@ export function Playbooks({
               members: (members.data ?? []).filter(
                 (m) => !m.disabled && m.role !== "auditor",
               ),
+              groups: (groups.data ?? []).map((g) => ({ id: g.ID, name: g.Name })),
             }}
           />
         </div>
@@ -345,6 +319,7 @@ export function Playbooks({
                 key={p.id}
                 p={p}
                 names={names}
+                groupNames={groupNames}
                 isAdmin={isAdmin}
                 busy={busy}
                 lastRun={history.find((r) => r.playbook_id === p.id)}
@@ -360,6 +335,8 @@ export function Playbooks({
                       policy_ids: p.policy_ids,
                       channels: p.channels,
                       steps: p.steps,
+                      device_group_ids: p.device_group_ids,
+                      sla_breached: p.sla_breached,
                     },
                   })
                 }
@@ -512,6 +489,7 @@ function runLabel(status: PlaybookRun["status"]) {
 function PlaybookRow({
   p,
   names,
+  groupNames,
   isAdmin,
   busy,
   lastRun,
@@ -521,6 +499,8 @@ function PlaybookRow({
 }: {
   p: Playbook;
   names: StepNames;
+  /** Device group id to name, for the device-group condition. */
+  groupNames?: Record<string, string>;
   isAdmin: boolean;
   /** A save is in flight: the switch waits for it (no second write). */
   busy: boolean;
@@ -548,7 +528,27 @@ function PlaybookRow({
             p.enabled ? "text-foreground" : "text-foreground-secondary",
           )}
         >
-          {describeConditions(p)}
+          {describeConditionParts(p, groupNames).map((part, i, all) => {
+            // A comma right after a key chip sits against it, not a chip's
+            // padding away (MOCK-AUDIT-E NEW 6).
+            const commaNext = all[i + 1]?.text.startsWith(",") ?? false;
+            const commaHere = !part.key && part.text.startsWith(",") && !!all[i - 1]?.key;
+            return part.key ? (
+              <span
+                key={i}
+                className={cn(
+                  "rounded-[5px] bg-muted py-px font-semibold whitespace-nowrap text-foreground",
+                  commaNext ? "pr-1 pl-1.5" : "px-1.5",
+                )}
+              >
+                {part.text}
+              </span>
+            ) : (
+              <span key={i} className={commaHere ? "-ml-0.5" : undefined}>
+                {part.text}
+              </span>
+            );
+          })}
           <span aria-hidden="true" className="mx-1.5 font-normal text-muted-foreground">
             →
           </span>
@@ -629,6 +629,7 @@ interface Options {
   endpoints: { id: string; url: string }[];
   destinations: { name: string; kind?: string }[];
   members: { id: string; email: string }[];
+  groups?: { id: string; name: string }[];
 }
 
 function PlaybookForm({
@@ -733,6 +734,48 @@ function PlaybookForm({
           />
         </div>
       </div>
+
+      <div className="mt-3 flex items-center gap-2">
+        <Switch
+          checked={!!value.sla_breached}
+          disabled={!value.triggers.includes("escalated")}
+          onCheckedChange={(sla_breached) => set({ sla_breached })}
+          aria-label="Only once it passes its SLA"
+        />
+        <InfoTooltip text="Runs only for an incident still open past its SLA; an escalation for the risk threshold alone doesn't count. Needs “When it escalates”.">
+          <span className="text-[13px]">Only once it passes its SLA</span>
+        </InfoTooltip>
+      </div>
+
+      {options.groups && options.groups.length > 0 ? (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <span className="text-[12.5px] text-muted-foreground">
+            Device groups (none chosen means any):
+          </span>
+          {options.groups.map((g) => {
+            const on = (value.device_group_ids ?? []).includes(g.id);
+            return (
+              <button
+                key={g.id}
+                type="button"
+                aria-pressed={on}
+                className={cn(
+                  "rounded-full border px-2.5 py-0.5 text-[12px]",
+                  on
+                    ? "border-ring bg-primary/10 font-semibold text-foreground"
+                    : "border-border text-foreground-secondary hover:bg-muted",
+                )}
+                onClick={() => {
+                  const cur = value.device_group_ids ?? [];
+                  set({ device_group_ids: on ? cur.filter((x) => x !== g.id) : [...cur, g.id] });
+                }}
+              >
+                {g.name}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <span className="text-[12.5px] text-muted-foreground">

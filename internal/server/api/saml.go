@@ -1,17 +1,20 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/billing"
-	"github.com/dataspace-security/dssone/internal/server/rbac"
 	samlsp "github.com/dataspace-security/dssone/internal/server/saml"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/google/uuid"
 )
 
 // SAML 2.0 sign-in, per workspace, beside OIDC (internal/server/saml).
@@ -116,6 +119,14 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 		s.failSignIn(w, r, "You do not have access to this console. Ask an administrator to add your account.")
 		return
 	case err == nil:
+		// L-5: a grant held at provisioning that expired unanswered is
+		// asked for again on the next sign-in, while the mapping still
+		// asks for it.
+		wanted := samlsp.GroupRole(identity.Groups, cfg.GroupRoles)
+		if wanted == "" {
+			wanted = cfg.DefaultRole
+		}
+		s.refileHeldElevation(r.Context(), user, wanted, "saml", "", "the workspace's SAML role mapping, at a later sign-in", nil)
 	case !cfg.ProvisionUsers:
 		s.log.Warn("no console account for a verified SAML identity", "email", identity.Email, "tenant", identity.TenantID)
 		s.failSignIn(w, r, "You do not have access to this console. Ask an administrator to add your account.")
@@ -124,9 +135,17 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 		// Created on first sign-in, as OIDC does when the workspace turned
 		// provisioning on; the role from the person's IdP groups through the
 		// mapping, else the default.
-		role := samlsp.GroupRole(identity.Groups, cfg.GroupRoles)
-		if role == "" {
-			role = cfg.DefaultRole
+		wanted := samlsp.GroupRole(identity.Groups, cfg.GroupRoles)
+		if wanted == "" {
+			wanted = cfg.DefaultRole
+		}
+		// M1: an Owner or Admin from the mapping waits for a second person
+		// when the workspace asks for one; until then they are an Analyst.
+		role, err := s.ssoProvisionRole(r.Context(), identity.TenantID, wanted)
+		if err != nil {
+			s.log.Error("could not read the workspace's approval setting", "err", err, "tenant", identity.TenantID)
+			s.failSignIn(w, r, "Sign-in could not be completed.")
+			return
 		}
 		user, err = s.db.CreateUser(r.Context(), store.User{
 			TenantID: identity.TenantID, Email: identity.Email,
@@ -138,8 +157,9 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.auditAsPlatform(r, identity.TenantID, "user.provision", map[string]any{
-			"email": user.Email, "role": role, "via": "saml", "groups": identity.Groups,
+			"email": user.Email, "role": role, "wanted_role": wanted, "via": "saml", "groups": identity.Groups,
 		})
+		s.afterSSOProvision(r.Context(), user, wanted, "saml", "the workspace's SAML role mapping")
 	}
 
 	if _, ok := s.issueSession(w, r, user, store.SessionOptions{
@@ -200,6 +220,9 @@ type samlConfigResponse struct {
 	// RecoveryCode is the owner recovery code a save mints, as the OIDC save
 	// does; present only in the response to that save, shown once.
 	RecoveryCode string `json:"recovery_code,omitempty"`
+	// PendingApproval is present when the save held back a role mapping that
+	// makes people Owners or Admins for a second person (M1).
+	PendingApproval map[string]any `json:"pending_approval,omitempty"`
 }
 
 func (s *Server) samlConfigView(slug string, cfg *store.SAMLConfig) samlConfigResponse {
@@ -261,7 +284,7 @@ func validateSAMLRoles(callerRole string, req samlConfigRequest) error {
 		if strings.TrimSpace(group) == "" {
 			return fmt.Errorf("a group mapping has no group name")
 		}
-		if !rbac.IsBuiltIn(role) {
+		if !validProvisionedRole(role) {
 			return fmt.Errorf("group %q maps to %q, which is not a built-in role", group, role)
 		}
 		if role == "owner" && callerRole != "owner" {
@@ -348,6 +371,19 @@ func (s *Server) handlePutSAMLConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// M1: a default role or group mapping that would make people Owners or
+	// Admins waits for a second person; the rest of the save applies now.
+	var existingCfg *store.SAMLConfig
+	if hasExisting {
+		existingCfg = &existing
+	}
+	keptDefault, keptGroups, heldRoles, err := s.heldSAMLRoles(r.Context(), p.TenantID, req, existingCfg)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	req.DefaultRole, req.GroupRoles = keptDefault, keptGroups
+
 	cfg := store.SAMLConfig{
 		TenantID: p.TenantID, Enabled: req.Enabled == nil || *req.Enabled,
 		IdPMetadata: metadata, MetadataURL: metadataURL, IdPEntityID: ed.EntityID,
@@ -383,10 +419,14 @@ func (s *Server) handlePutSAMLConfig(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "saml.configure", "tenant", p.TenantID.String(), map[string]any{
+	detail := map[string]any{
 		"idp_entity_id": ed.EntityID, "enabled": cfg.Enabled, "provision_users": cfg.ProvisionUsers,
 		"default_role": cfg.DefaultRole, "group_roles": cfg.GroupRoles, "recovery_code_rotated": true,
-	})
+	}
+	if heldRoles != nil {
+		detail["roles_held"] = heldRoles
+	}
+	s.auditOn(r, p, "saml.configure", "tenant", p.TenantID.String(), detail)
 	saved, err := s.db.SAMLConfigByTenant(r.Context(), p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -394,6 +434,9 @@ func (s *Server) handlePutSAMLConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	view := s.samlConfigView(slug, &saved)
 	view.RecoveryCode = recovery
+	if heldRoles != nil {
+		view.PendingApproval = s.holdSAMLRoles(r, p, *heldRoles)
+	}
 	writeJSON(w, r, http.StatusOK, view)
 }
 
@@ -424,4 +467,116 @@ func (s *Server) handleDeleteSAMLConfig(w http.ResponseWriter, r *http.Request) 
 		s.auditOn(r, p, "saml.remove", "tenant", p.TenantID.String(), nil)
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"removed": removed})
+}
+
+// handleDeleteOIDCConfig removes the workspace's OIDC identity provider,
+// exactly as handleDeleteSAMLConfig removes SAML: owner-only, as saving is;
+// behind the sign-in save's step-up, because it is the weakening direction of
+// the same act; audited. Never held by the Owner/Admin gate: it grants no
+// one anything, and an Owner or Admin default role waiting for approval
+// goes with it (the replay finds no configuration and fails as
+// approved_apply_failed).
+//
+// DELETE /api/v1/auth/oidc/config
+func (s *Server) handleDeleteOIDCConfig(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if p.Role != "owner" {
+		s.auditOn(r, p, "authz.denied", "oidc.remove", p.TenantID.String(), nil)
+		writeError(w, r, http.StatusForbidden, "only the workspace owner can do this")
+		return
+	}
+	if !s.signingSaveStepUp(w, r, p, "oidc.remove") {
+		return
+	}
+	removed, err := s.db.DeleteOIDCConfig(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if removed {
+		s.auditOn(r, p, "oidc.remove", "tenant", p.TenantID.String(), nil)
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"removed": removed})
+}
+
+// heldSAMLRoles splits a SAML save's role mapping into what applies now and
+// what waits for a second person: a default role or group mapping that
+// raises anyone to Owner or Admin, while the workspace wants a second
+// person for that. What waits keeps its current value in the save (a new
+// group is left out; a new default stays the current one, Analyst when
+// there is none). held is nil when nothing waits. Lowering is never held.
+func (s *Server) heldSAMLRoles(ctx context.Context, tenantID uuid.UUID, req samlConfigRequest, existing *store.SAMLConfig) (string, map[string]string, *samlRolesBody, error) {
+	curDefault := heldRole
+	curGroups := map[string]string{}
+	if existing != nil {
+		curDefault = existing.DefaultRole
+		for g, r := range existing.GroupRoles {
+			curGroups[g] = r
+		}
+	}
+	raises := func(asked, current string) bool { return adminRole(asked) && roleRank(asked) > roleRank(current) }
+	raising := raises(req.DefaultRole, curDefault)
+	for g, r := range req.GroupRoles {
+		raising = raising || raises(r, curGroups[g])
+	}
+	if !raising {
+		return req.DefaultRole, req.GroupRoles, nil, nil
+	}
+	on, err := s.adminGrantHeld(ctx, tenantID)
+	if err != nil || !on {
+		return req.DefaultRole, req.GroupRoles, nil, err
+	}
+	held := &samlRolesBody{}
+	keptDefault := req.DefaultRole
+	if raises(req.DefaultRole, curDefault) {
+		held.DefaultRole, keptDefault = req.DefaultRole, curDefault
+	}
+	var kept map[string]string
+	if req.GroupRoles != nil {
+		kept = map[string]string{}
+	}
+	for g, r := range req.GroupRoles {
+		if !raises(r, curGroups[g]) {
+			kept[g] = r
+			continue
+		}
+		if held.GroupRoles == nil {
+			held.GroupRoles = map[string]string{}
+		}
+		held.GroupRoles[g] = r
+		if cur, ok := curGroups[g]; ok {
+			kept[g] = cur
+		}
+	}
+	return keptDefault, kept, held, nil
+}
+
+// holdSAMLRoles files the held part of a SAML save and says so.
+func (s *Server) holdSAMLRoles(r *http.Request, p tenancy.Principal, held samlRolesBody) map[string]any {
+	body, _ := json.Marshal(held)
+	var parts []string
+	if held.DefaultRole != "" {
+		parts = append(parts, "the default role "+roleTitleBare(held.DefaultRole))
+	}
+	groups := make([]string, 0, len(held.GroupRoles))
+	for g := range held.GroupRoles {
+		groups = append(groups, g)
+	}
+	sort.Strings(groups)
+	for _, g := range groups {
+		parts = append(parts, fmt.Sprintf("group %q as %s", g, roleTitleBare(held.GroupRoles[g])))
+	}
+	summary := "set the SAML role mapping: " + strings.Join(parts, ", ")
+	id, _, err := s.requestPlainReplay(r.Context(), p, replayParams{
+		Route: "saml.roles", Plain: body, Summary: summary, Via: "saml",
+	}, changeReason(r, summary))
+	if err != nil {
+		s.log.Error("could not file the approval for the SAML role mapping", "tenant", p.TenantID, "err", err)
+		return map[string]any{"error": "Saved, but the Owner or Admin mappings could not be sent for approval and were not applied. Save again to retry."}
+	}
+	return pendingApproval(id, "Saved. The mappings that make people Owners or Admins ("+strings.Join(parts, ", ")+
+		") wait for a second Owner or Admin to approve them in Change approvals; until then they are not applied.")
 }

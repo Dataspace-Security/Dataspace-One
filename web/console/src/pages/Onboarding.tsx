@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
+  ArrowRight,
   Check,
   Eye,
   Home,
@@ -34,6 +35,7 @@ import {
   TEAM_PATH,
   doneCount,
   isLocked,
+  minutesLeft,
   modeNote,
   nextStep,
   pollIntervalMs,
@@ -45,6 +47,7 @@ import {
 import { sumsListMsi } from "../lib/agentInstall";
 import { useAsync } from "../lib/useAsync";
 import { absoluteTime } from "../lib/format";
+import { domainsApi, type TenantDomain } from "../lib/api-p3";
 import { Notice } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
 import { usePlanIncludes } from "../components/PlanNotice";
@@ -56,6 +59,7 @@ import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { StatusChip } from "@/components/ui/status-chip";
 import { cn } from "@/lib/utils";
+import { DOCS_URL } from "../lib/docs";
 
 /**
  * The first-run checklist, at /welcome.
@@ -138,9 +142,8 @@ export function Onboarding({
   // edits it is the same either way.
   const notice = useAsync(() => api.notice().catch(() => undefined), []);
 
-  // The one-line state of the server's steps: a row with no server source
-  // (the domain-verification and the alerts step are not built yet) simply
-  // isn't a row, and "N of M" counts only the rows shown.
+  // The six rows, each ticked by the server (gaps-p3 added the domain and
+  // alerts rows); "N of 6" counts the rows shown.
   const done = doneCount(state.data);
   const allDone = state.data ? done >= STEPS.length : false;
 
@@ -200,7 +203,9 @@ export function Onboarding({
                 {allDone ? "Your workspace is set up" : "Set up your workspace"}
               </h3>
               <span className="muted ck-sub">
-                About 10 minutes · you can stop and come back any time
+                {allDone
+                  ? "Every step is done"
+                  : `About ${minutesLeft(state.data)} minutes left · you can stop and come back any time`}
               </span>
             </div>
             <div className="ck-progress !min-w-0 !flex-none !flex-row items-center !gap-3">
@@ -272,8 +277,20 @@ export function Onboarding({
                     <span className="ck-step-text">
                       <span className="onboarding-step-title ck-title-2">
                         {s.title}
+                        {s.optional ? (
+                          <StatusChip tone="neutral" variant="tint" className="ml-2 align-[1px]">
+                            Optional
+                          </StatusChip>
+                        ) : null}
                       </span>
-                      <span className="onboarding-step-sub">{s.sub}</span>
+                      <span className="onboarding-step-sub">
+                        {isDone ? stepDetail(state.data, s.id) || s.sub : s.sub}
+                      </span>
+                      {s.id === "install_agent" && isDone ? (
+                        <span className="onboarding-step-sub">
+                          {stepDetail(state.data, "first_event")}
+                        </span>
+                      ) : null}
                     </span>
                   </button>
                   <div className="ck-right">
@@ -289,10 +306,28 @@ export function Onboarding({
                           Add a device
                         </Link>
                       </InfoTooltip>
+                    ) : s.id === "siem_or_ticketing" ? (
+                      <InfoTooltip text="Opens SIEM, where you send events and incidents to Splunk, Sentinel or syslog.">
+                        <Link to="/siem" className={buttonVariants({ variant: "secondary" })}>
+                          Connect
+                        </Link>
+                      </InfoTooltip>
+                    ) : s.id === "alerts_routed" ? (
+                      <InfoTooltip text="Opens Notification settings, where workspace routes to email, Slack, Teams or PagerDuty are set up.">
+                        <Link
+                          to="/notifications/settings"
+                          className={buttonVariants({ variant: "secondary" })}
+                        >
+                          Choose
+                        </Link>
+                      </InfoTooltip>
                     ) : null}
                   </div>
                   {isCurrent ? (
-                    s.id === "install_agent" ? (
+                    s.id === "verify_domain" ? (
+                      <DomainStep isAdmin={isAdmin} reload={state.reload} />
+                    ) : s.id === "siem_or_ticketing" || s.id === "alerts_routed" ? null : s.id === "install_agent" ? (
+                      <>
                       <InstallStep
                         state={state.data}
                         isAdmin={isAdmin}
@@ -302,18 +337,22 @@ export function Onboarding({
                         onMinted={() => setTokenMinted(true)}
                         next={() => setPicked("publish_bundle")}
                       />
+                      {/* Once a device checked in, the first event is what
+                          this row waits on (first_event, no longer a row). */}
+                      {stepDone(state.data, "install_agent") ? (
+                        <TestStep
+                          state={state.data}
+                          next={() => setPicked("publish_bundle")}
+                        />
+                      ) : null}
+                      </>
                     ) : s.id === "publish_bundle" ? (
                       <ProtectStep
                         state={state.data}
                         isAdmin={isAdmin}
                         reload={state.reload}
                         onUnauthenticated={onUnauthenticated}
-                        next={() => setPicked("first_event")}
-                      />
-                    ) : s.id === "first_event" ? (
-                      <TestStep
-                        state={state.data}
-                        next={() => setPicked("invite_team")}
+                        next={() => setPicked("siem_or_ticketing")}
                       />
                     ) : (
                       <TeamStep state={state.data} />
@@ -325,17 +364,31 @@ export function Onboarding({
           </ol>
 
           <div className="ck-foot">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span className="ck-lock">
               <Lock size={14} aria-hidden="true" />
               File contents stay on each device. DSS ONE receives only what
               was found and where it was going.
             </span>
+            {/* welcome.html's footer link: the product documentation on the
+                website (DOCS_URL, the one constant the sidebar's Help & docs
+                uses too). */}
+            <a
+              className="ck-guide ml-auto inline-flex items-center gap-1 text-[13px] font-medium whitespace-nowrap"
+              href={DOCS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="The set-up guide on the DSS ONE website (opens in a new tab)"
+            >
+              Setup guide <ArrowRight size={14} aria-hidden="true" />
+            </a>
+            </div>
             <dl className="onboarding-facts ck-facts">
               <div>
                 <dt>Enforcement</dt>
                 <dd>
                   {stepDetail(state.data, "enforcement_mode")}{" "}
-                  <Link to="/rollout">Rollout</Link>
+                  <Link to="/rollout" className="whitespace-nowrap">Rollout</Link>
                 </dd>
               </div>
               <div>
@@ -480,10 +533,13 @@ function wordNumber(n: number): string {
 }
 
 const STEP_PARAMS: Record<string, StepID> = {
+  domain: "verify_domain",
   devices: "install_agent",
   protect: "publish_bundle",
-  test: "first_event",
+  test: "install_agent",
   invite: "invite_team",
+  siem: "siem_or_ticketing",
+  alerts: "alerts_routed",
 };
 
 function stepFromParam(v: string | null): StepID | undefined {
@@ -598,7 +654,6 @@ function InstallStep({
       {done ? (
         <Notice tone="success">
           <div className="onboarding-row">
-            <span className="onboarding-dot" aria-hidden="true" />
             <span className="onboarding-grow">
               <strong>{stepDetail(state, "install_agent")}</strong> That
               counts every device that has ever checked in; Overview&rsquo;s
@@ -863,7 +918,6 @@ function ProtectStep({
       ) : published || done ? (
         <Notice tone="success">
           <div className="onboarding-row">
-            <span className="onboarding-dot" aria-hidden="true" />
             <span className="onboarding-grow">
               {published && !isPendingPublish(published)
                 ? `Switched on and published as v${published.version}. Devices pick it up within a minute.`
@@ -994,7 +1048,6 @@ function TeamStep({ state }: { state: OnboardingState | undefined }) {
       {done ? (
         <Notice tone="success">
           <div className="onboarding-row">
-            <span className="onboarding-dot" aria-hidden="true" />
             <span className="onboarding-grow">
               <strong>{stepDetail(state, "invite_team")}</strong>
             </span>
@@ -1024,6 +1077,127 @@ function TeamStep({ state }: { state: OnboardingState | undefined }) {
           <Link to={TEAM_PATH}>Members</Link>.
         </span>
       </div>
+    </div>
+  );
+}
+
+/* --- Row 1: verify the email domain (gaps-p3, GA1) ---------------------- */
+
+/**
+ * Add a domain, publish the TXT record it shows, then Verify: the server
+ * looks the record up in DNS. A verified domain counts as corporate and
+ * lets the sign-in page find this workspace from an address there.
+ */
+function DomainStep({ isAdmin, reload }: { isAdmin: boolean; reload: () => void }) {
+  const domains = useAsync(() => (isAdmin ? domainsApi.list() : Promise.resolve([])), [isAdmin]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState<string | undefined>();
+  const [err, setErr] = useState<string | undefined>();
+  const add = async () => {
+    setBusy("add");
+    setErr(undefined);
+    try {
+      await domainsApi.add(input);
+      setInput("");
+      domains.reload();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not add the domain");
+    } finally {
+      setBusy(undefined);
+    }
+  };
+  const verify = async (d: TenantDomain) => {
+    setBusy(d.id);
+    setErr(undefined);
+    try {
+      const out = await domainsApi.verify(d.id);
+      domains.reload();
+      if (out.verified_at) reload();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not check the domain");
+    } finally {
+      setBusy(undefined);
+    }
+  };
+  if (!isAdmin) {
+    return (
+      <div className="ck-body onboarding-card">
+        <p className="onboarding-text">Verifying a domain is done by an owner or admin.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="ck-body onboarding-card" data-testid="domain-step">
+      <StepHead
+        title="Verify your email domain"
+        sub="Add the domain your people's email addresses use, publish the TXT record shown at your DNS provider, then press Verify. DNS changes can take up to an hour to appear."
+      />
+      {(domains.data ?? []).map((d) => (
+        <div key={d.id} className="grid gap-2 rounded-lg border border-border p-3" data-testid="domain-row">
+          <div className="flex flex-wrap items-center gap-2">
+            <strong className="text-foreground">{d.domain}</strong>
+            {d.verified_at ? (
+              <StatusChip tone="success">Verified {absoluteTime(d.verified_at)}</StatusChip>
+            ) : (
+              <StatusChip tone="warning">Not verified yet</StatusChip>
+            )}
+          </div>
+          {!d.verified_at ? (
+            <>
+              <dl className="m-0 grid grid-cols-[90px_1fr] gap-x-3 gap-y-1 text-[13px]">
+                <dt className="text-muted-foreground">Type</dt>
+                <dd className="m-0 mono">TXT</dd>
+                <dt className="text-muted-foreground">Name</dt>
+                <dd className="m-0 mono break-all">{d.record_name}</dd>
+                <dt className="text-muted-foreground">Value</dt>
+                <dd className="m-0 mono break-all">{d.record_value}</dd>
+              </dl>
+              {d.last_error ? (
+                <p className="m-0 text-[12.5px] text-tone-danger-fg">{d.last_error}</p>
+              ) : null}
+              <div className="flex flex-wrap gap-2">
+                <InfoTooltip text="Looks up the TXT records at this domain now; it is verified only if one carries exactly the value above.">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void verify(d)}
+                    disabled={busy !== undefined}
+                  >
+                    {busy === d.id ? "Checking…" : "Verify"}
+                  </Button>
+                </InfoTooltip>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void navigator.clipboard?.writeText(d.record_value)}
+                >
+                  Copy value
+                </Button>
+              </div>
+            </>
+          ) : null}
+        </div>
+      ))}
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void add();
+        }}
+      >
+        <Input
+          className="h-9 max-w-[260px]"
+          aria-label="Email domain"
+          placeholder="company.com"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+        />
+        <Button type="submit" variant="outline" disabled={!input.trim() || busy !== undefined}>
+          {busy === "add" ? "Adding…" : "Add domain"}
+        </Button>
+      </form>
+      {err ? <Notice>{err}</Notice> : null}
     </div>
   );
 }

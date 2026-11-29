@@ -22,7 +22,7 @@ import {
   Laptop,
   MessageSquare,
   Minus,
-  Receipt,
+  ReceiptText,
 } from "lucide-react";
 import { motion } from "motion/react";
 import {
@@ -55,6 +55,7 @@ import {
 } from "../lib/billing";
 import { PLAN_FEATURE_NAMES } from "../lib/plan";
 import { useAsync } from "../lib/useAsync";
+import { p9Api, type ApiUsage } from "../lib/api-p9";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
@@ -86,10 +87,12 @@ const CONTACT_HREF =
  * collection, a real one where one is wired in -- and the page says who it
  * is and whether a card can be stored on file where that answer matters.
  *
- * The layout is the Billing & usage mockup's. Where the mockup shows a
- * figure the server does not send (the next invoice, a GST split, evidence
- * storage, API call counts, list prices), the slot stays and says so
- * instead of showing a number; there are no list prices by design, so every
+ * The layout is the Billing & usage mockup's. The next invoice is the
+ * server's forecast from the plan, invoice PDFs are drawn from the ledger
+ * rows and this month's API calls are the server's count (gaps-p9). Where
+ * the mockup shows a figure the server does not hold (a GST split -- the
+ * ledger records no tax -- evidence storage, list prices), the slot stays
+ * and says so instead of showing a number, or is left out; there are no list prices by design, so every
  * plan other than the current one is a "contact us" link. The card on file
  * is only ever its last four digits and expiry, as the API returns them.
  */
@@ -107,7 +110,10 @@ interface Loaded {
   ledger?: BillingLedgerPage;
 }
 
-const TITLE = "Billing & plan";
+// The mockup's title: the page shows the plan, the usage against it, the
+// payment method and the invoices. The Settings tile and the tab beside
+// Usage keep "Billing & plan".
+const TITLE = "Billing & usage";
 const DESCRIPTION =
   "What this workspace pays for, how much of it is in use, and every invoice so far. Owners change it; admins add seats; auditors can read.";
 
@@ -189,6 +195,14 @@ export function Billing({
       return { billing, invoices, retention, ledger };
     },
     [],
+    { onUnauthenticated },
+  );
+
+  // This month's API key calls (GC9), for the usage meter; owners and admins
+  // only, as the usage endpoint is.
+  const apiMonth = useAsync(
+    () => (isAdmin ? p9Api.apiUsage("24h").catch(() => undefined) : Promise.resolve(undefined)),
+    [isAdmin],
     { onUnauthenticated },
   );
 
@@ -282,32 +296,49 @@ export function Billing({
     {
       key: "plan",
       icon: <Crown aria-hidden="true" />,
-      tileTone: "indigo",
+      tileTone: "c6",
       valueLabel: currentPlanTitle(b.plan, b.trial_of, b.plans),
       label: planLine,
     },
     {
       key: "seats",
       icon: <Laptop aria-hidden="true" />,
-      tileTone: b.seats.near_cap ? "orange" : "sky",
+      tileTone: b.seats.near_cap ? "warn" : "c1",
       valueLabel: `${b.seats.used}/${b.seats.limit}`,
       label: "device seats in use",
     },
     {
       key: "period",
       icon: <CalendarDays aria-hidden="true" />,
-      tileTone: "emerald",
+      tileTone: "c3",
       valueLabel: hasPeriod ? shortDate(b.period_ends_at) : "—",
       label: periodLabelText,
     },
-    {
-      key: "invoice",
-      icon: <Receipt aria-hidden="true" />,
-      tileTone: "orange",
-      valueLabel: "—",
-      label: "next invoice · not available yet",
-      hint: "The server does not send the next invoice's amount or date yet; issued invoices are listed below.",
-    },
+    b.next_invoice
+      ? {
+          key: "invoice",
+          icon: <ReceiptText aria-hidden="true" />,
+          tileTone: "c4",
+          valueLabel: formatINR(b.next_invoice.amount_paise),
+          label: `next invoice · ${shortDate(b.next_invoice.at)}`,
+          hint: `The seat invoice for the next period: ${b.next_invoice.seats} seats on ${planName(b.next_invoice.plan, b.plans)}, from the plan's price. Metered add-ons, if used, are invoiced beside it.`,
+        }
+      : {
+          key: "invoice",
+          icon: <ReceiptText aria-hidden="true" />,
+          tileTone: "c4",
+          valueLabel: "—",
+          label: b.cancel_at_period_end
+            ? "next invoice · none, it ends"
+            : b.plan === "trial"
+              ? "next invoice · none during the trial"
+              : "next invoice · priced by contract",
+          hint: b.cancel_at_period_end
+            ? "The subscription ends at the period end, so no further invoice is issued."
+            : b.plan === "trial"
+              ? "A trial is not invoiced; the first invoice is issued when you choose a plan."
+              : "This plan has no list price, so its invoice comes from your contract rather than this ledger.",
+        },
   ];
 
   return (
@@ -441,13 +472,13 @@ export function Billing({
         className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
       >
         <div className="min-w-0">
-          <UsageCard billing={b} retention={retention} />
+          <UsageCard billing={b} retention={retention} apiMonth={apiMonth.data} />
         </div>
         <PaymentMethod billing={b} canEdit={isAdmin} busy={busy} run={run} />
       </motion.div>
 
       <motion.div variants={StaggerChildVariants}>
-        <Invoices invoices={invoices} ledger={ledger} />
+        <Invoices invoices={invoices} ledger={ledger} next={b.next_invoice ?? undefined} />
       </motion.div>
 
       {changing && isOwner ? (
@@ -533,9 +564,11 @@ function UsageMeter({
 function UsageCard({
   billing: b,
   retention,
+  apiMonth,
 }: {
   billing: BillingSummary;
   retention?: RetentionResponse;
+  apiMonth?: ApiUsage;
 }) {
   const current = b.plans.find((p) => p.key === b.plan);
   const pct = usedPercent(b.seats.used, b.seats.limit);
@@ -637,19 +670,35 @@ function UsageCard({
           pct={null}
           capLeft="The server does not report storage use yet"
         />
-        <UsageMeter
-          icon={<Braces aria-hidden="true" />}
-          label="API calls"
-          value="—"
-          of="not counted yet"
-          pct={null}
-          capLeft="Only the per-minute limit and peak are recorded"
-          capRight={
-            <Link className="text-link hover:underline" to="/usage">
-              Usage
-            </Link>
-          }
-        />
+        {apiMonth ? (
+          <UsageMeter
+            icon={<Braces aria-hidden="true" />}
+            label={`API calls · ${new Date(apiMonth.month_start).toLocaleDateString([], { month: "long" })}`}
+            value={apiMonth.month_calls.toLocaleString()}
+            of="no monthly limit"
+            pct={null}
+            capLeft="Calls made with API keys this month"
+            capRight={
+              <Link className="text-link hover:underline" to="/developers">
+                API usage
+              </Link>
+            }
+          />
+        ) : (
+          <UsageMeter
+            icon={<Braces aria-hidden="true" />}
+            label="API calls"
+            value="—"
+            of="owners and admins see this"
+            pct={null}
+            capLeft="Calls made with API keys are counted on API & developers"
+            capRight={
+              <Link className="text-link hover:underline" to="/usage">
+                Usage
+              </Link>
+            }
+          />
+        )}
       </div>
       <CardNote icon={<Info aria-hidden="true" />}>
         The events chart, quotas and metered features are on{" "}
@@ -897,7 +946,12 @@ function DetailsForm({
                   onChange={(e) => r.set(e.target.value)}
                   maxLength={r.max}
                   placeholder={r.placeholder}
-                  className={cn("h-8 text-[13px]", r.mono && "font-mono")}
+                  // Mono for the typed value only; the placeholder is a
+                  // sentence, so it is set in the sans face.
+                  className={cn(
+                    "h-8 text-[13px]",
+                    r.mono && "font-mono placeholder:font-sans",
+                  )}
                 />
               ) : (
                 <span className={cn(r.mono && "font-mono")}>
@@ -1015,9 +1069,12 @@ const TD = "h-[54px] border-b border-border px-3 align-middle";
 function Invoices({
   invoices,
   ledger,
+  next,
 }: {
   invoices: BillingInvoice[];
   ledger?: BillingLedgerPage;
+  /** The forecast next seat invoice, drawn as an "Upcoming" row. */
+  next?: NonNullable<BillingSummary["next_invoice"]>;
 }) {
   return (
     <section aria-labelledby="billing-invoices-h">
@@ -1028,8 +1085,11 @@ function Invoices({
         >
           Invoices
         </h3>
-        <span className="ml-auto text-xs text-muted-foreground">
-          Billed in INR · amounts exclude GST
+        <span
+          className="ml-auto text-xs text-muted-foreground"
+          title="Amounts are the billing ledger's own; DSS ONE adds no tax lines to them."
+        >
+          Billed in INR · ledger amounts
         </span>
         {invoices.length > 0 ? (
           <InfoTooltip text="Downloads every invoice as a CSV file; the export is written to the audit log.">
@@ -1055,16 +1115,6 @@ function Invoices({
                   <th scope="col" className={TH}>Period</th>
                   <th scope="col" className={TH}>Seats</th>
                   <th scope="col" className={cn(TH, "text-right")}>Amount</th>
-                  <th scope="col" className={cn(TH, "text-right")}>
-                    <span title="GST is not split out on invoices yet; amounts exclude it.">
-                      GST
-                    </span>
-                  </th>
-                  <th scope="col" className={cn(TH, "text-right")}>
-                    <span title="The total with GST is not available yet.">
-                      Total
-                    </span>
-                  </th>
                   <th scope="col" className={TH}>Status</th>
                   <th scope="col" className={cn(TH, "w-[1%]")}>
                     <span className="sr-only">PDF</span>
@@ -1072,6 +1122,31 @@ function Invoices({
                 </tr>
               </thead>
               <tbody>
+                {next ? (
+                  <tr className="hover:bg-muted/60">
+                    <td className={cn(TD, "whitespace-nowrap text-foreground-secondary")}>Next invoice</td>
+                    <td className={cn(TD, "whitespace-nowrap text-foreground-secondary")}>
+                      {periodLabel(next.period_start, next.cycle === "yearly" ? "yearly" : "monthly")}
+                    </td>
+                    <td className={cn(TD, "tabular-nums")}>{next.seats}</td>
+                    <td className={cn(TD, "text-right whitespace-nowrap text-foreground-secondary tabular-nums")}>
+                      {formatINR(next.amount_paise, { decimals: true })}
+                    </td>
+                    <td className={TD}>
+                      <StatusChip tone="neutral" dot>
+                        Upcoming · {shortDate(next.at)}
+                      </StatusChip>
+                    </td>
+                    <td className={cn(TD, "text-right")}>
+                      <span
+                        className="text-xs whitespace-nowrap text-muted-foreground"
+                        title={`Issued on ${shortDate(next.at)}, when the current period ends.`}
+                      >
+                        Not issued
+                      </span>
+                    </td>
+                  </tr>
+                ) : null}
                 {invoices.map((inv) => {
                   const lines = linesFor(ledger, inv.id);
                   return (
@@ -1105,12 +1180,6 @@ function Invoices({
                         <td className={cn(TD, "text-right whitespace-nowrap text-foreground-secondary tabular-nums")}>
                           {formatINR(inv.amount_paise, { decimals: true })}
                         </td>
-                        <td className={cn(TD, "text-right text-muted-foreground")}>
-                          —
-                        </td>
-                        <td className={cn(TD, "text-right text-muted-foreground")}>
-                          —
-                        </td>
                         <td className={TD}>
                           <StatusChip tone={invoiceTone(inv.status)}>
                             {inv.status.charAt(0).toUpperCase() +
@@ -1122,6 +1191,7 @@ function Invoices({
                             <a
                               className="inline-flex items-center gap-1.5 font-medium whitespace-nowrap text-link hover:underline"
                               href={inv.pdf_url}
+                              title="Downloads this invoice as a PDF, drawn from its ledger row and line items."
                             >
                               <Download className="size-3.5" aria-hidden="true" />
                               PDF
@@ -1138,7 +1208,7 @@ function Invoices({
                       </tr>
                       {lines.length > 0 ? (
                         <tr>
-                          <td colSpan={8} className="border-b border-border px-3 py-2.5">
+                          <td colSpan={6} className="border-b border-border px-3 py-2.5">
                             <details className="rounded-[10px] border border-border bg-head px-3 py-2 text-[13px]">
                               <summary className="cursor-pointer font-medium text-foreground">
                                 {lines.length} line

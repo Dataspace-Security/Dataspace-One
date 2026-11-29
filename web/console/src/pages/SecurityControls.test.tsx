@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
@@ -48,6 +49,7 @@ vi.mock("../lib/api", async () => {
     api: {
       ...actual.api,
       devices: vi.fn(async () => [{ ID: "d-1", Hostname: "fin-lt-07" }]),
+      auditLog: vi.fn(async () => ({ entries: [], nextBefore: undefined })),
     },
   };
 });
@@ -56,6 +58,7 @@ import { agentSecurityApi, type AgentSecurity } from "../lib/agentSecurity";
 import { agentUpdateApi } from "../lib/agentUpdate";
 import { api } from "../lib/api";
 import { holdsUninstallCode, SecurityControls } from "./SecurityControls";
+import { auditP8Api } from "../lib/api-p8";
 
 const m = vi.mocked(agentSecurityApi);
 
@@ -155,16 +158,16 @@ describe("Security controls", () => {
     const open = await screen.findByText("Rotate all agent secrets", {
       selector: "button",
     });
-    // On the page it is the danger outline; the filled red is the confirm's.
+    // On the page it is the danger outline; the red tint is the confirm's.
     expect(open.getAttribute("data-variant")).toBe("destructive-outline");
-    expect(open.className).not.toMatch(/(^|\s)bg-destructive(\s|$)/);
+    expect(open.className).not.toMatch(/(^|\s)bg-intent-danger(\s|$)/);
     fireEvent.click(open);
     expect(
       screen.getByText(/codes already handed out stop working/),
     ).toBeTruthy();
     expect(m.rotate).not.toHaveBeenCalled();
     expect(screen.getByText("Rotate now").className).toMatch(
-      /(^|\s)bg-destructive(\s|$)/,
+      /(^|\s)bg-intent-danger(\s|$)/,
     );
     fireEvent.click(screen.getByText("Rotate now"));
     await waitFor(() => expect(m.rotate).toHaveBeenCalledWith(""));
@@ -417,6 +420,96 @@ describe("Agent updates", () => {
     vi.mocked(agentUpdateApi.status).mockRejectedValue(new Error("update service unavailable"));
     page("admin");
     expect(await screen.findByText(/update service unavailable/)).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: /Try again/ }).length).toBeGreaterThan(0);
+    expect((await screen.findAllByRole("button", { name: /Try again/ })).length).toBeGreaterThan(0);
+  });
+});
+
+describe("Security controls: Recent changes after a change here", () => {
+  it("reads the Audit log again right after a rotation (Govern live test)", async () => {
+    m.get.mockResolvedValue(settings({ configured: true }));
+    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+    m.rotate.mockResolvedValue(settings());
+    const list = vi.spyOn(auditP8Api, "list").mockResolvedValue({ entries: [], nextBefore: undefined, nextAfter: undefined });
+    page("owner");
+    await screen.findByRole("region", { name: "Recent changes" });
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByText("Rotate all agent secrets", { selector: "button" }));
+    fireEvent.click(screen.getByText("Rotate now"));
+    await waitFor(() => expect(m.rotate).toHaveBeenCalled());
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("Security controls: Recent changes", () => {
+  it("reads every action this page can change in one request, and words a capability change", async () => {
+    m.get.mockResolvedValue(settings());
+    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+    const list = vi.spyOn(auditP8Api, "list").mockResolvedValue({
+      entries: [
+        {
+          seq: 9,
+          occurred_at: new Date().toISOString(),
+          actor: "samiran@acme.in",
+          action: "capability.enable",
+          target_type: "capability",
+          target_id: "remote_connect",
+          row_hash: "h",
+        },
+      ],
+      nextBefore: undefined,
+      nextAfter: undefined,
+    });
+    page("owner");
+    const card = await screen.findByRole("region", { name: "Recent changes" });
+    await waitFor(() => expect(card.textContent).toMatch(/turned on Remote connect/));
+    expect(list).toHaveBeenCalledTimes(1);
+    const asked = list.mock.calls[0]![0]!.actions!;
+    for (const a of [
+      "capability.enable",
+      "capability.disable",
+      "capability.options",
+      "remote.settings.update",
+      "agent_update.halt",
+      "identity.settings",
+      "signin.recovery_code_rotated",
+      "mfa.reset",
+      "agent.tamper_protection",
+      "agent.security_policy",
+    ])
+      expect(asked).toContain(a);
+    expect(list.mock.calls[0]![1]).toEqual({ limit: 6 });
+    expect(vi.mocked(api.auditLog)).not.toHaveBeenCalled();
+    list.mockRestore();
+  });
+
+  it("words a codes-only rotation as codes only, and keeps the actor's email as written", async () => {
+    m.get.mockResolvedValue(settings());
+    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+    const at = new Date().toISOString();
+    const list = vi.spyOn(auditP8Api, "list").mockResolvedValue({
+      entries: [
+        {
+          seq: 11, occurred_at: at, actor: "samiran@acme.in",
+          action: "agent.secrets.rotate", target_type: "tenant", target_id: "t",
+          detail: { scope: "codes", code_generation: 2 }, row_hash: "h",
+        },
+        {
+          seq: 10, occurred_at: at, actor: "samiran@acme.in",
+          action: "agent.secrets.rotate", target_type: "tenant", target_id: "t",
+          detail: { scope: "all" }, row_hash: "g",
+        },
+      ],
+      nextBefore: undefined,
+      nextAfter: undefined,
+    });
+    page("owner");
+    const card = await screen.findByRole("region", { name: "Recent changes" });
+    await waitFor(() => expect(card.textContent).toMatch(/rotated the uninstall codes \(certificates were not touched\)/));
+    const items = within(card).getAllByRole("listitem");
+    expect(items[0]!.textContent).not.toMatch(/every agent secret/);
+    expect(items[1]!.textContent).toMatch(/rotated every agent secret/);
+    expect(card.textContent).toMatch(/samiran@acme\.in rotated/);
+    expect(card.textContent).not.toMatch(/Samiran@acme/);
+    list.mockRestore();
   });
 });

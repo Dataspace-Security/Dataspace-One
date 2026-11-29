@@ -83,6 +83,9 @@ export interface PatchUpdate {
   package_id: string;
   title: string;
   vendor: string;
+  /** windows, macos or linux, from the signed manifest (gaps-p7); absent
+   *  from an older server or a manifest that names none. */
+  os?: string;
   kind: string;
   version: string;
   kb: string;
@@ -127,6 +130,8 @@ export interface PatchUpdates {
   updates: PatchUpdate[];
   groups: string[];
   classifications: string[];
+  /** OSes among the updates, for the OS filter (gaps-p7). */
+  oses?: string[];
   kev_import: KEVImport | null;
 }
 

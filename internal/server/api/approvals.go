@@ -23,6 +23,10 @@ func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
 	}
 
 	approvals, err := s.db.ListPendingApprovals(r.Context(), p.TenantID, 0)
+	if err == nil {
+		// The requester's own notes, read beside the reason (selfservice.go).
+		err = s.db.AttachRequestDetails(r.Context(), p.TenantID, approvals)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -50,9 +54,19 @@ func (s *Server) handleListDecidedApprovals(w http.ResponseWriter, r *http.Reque
 	}
 
 	approvals, err := s.db.ListDecidedApprovals(r.Context(), tenantID, 0)
+	if err == nil {
+		err = s.db.AttachRequestDetails(r.Context(), tenantID, approvals)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	for i := range approvals {
+		// A withdrawn request's "decider" is the person who asked: naming
+		// them here would undo the pseudonym approvalRows puts on actor_user.
+		if approvals[i].Status == store.ApprovalWithdrawn {
+			approvals[i].DecidedBy, approvals[i].DecidedByEmail = nil, ""
+		}
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": s.approvalRows(r, approvals)})
 }
@@ -66,6 +80,10 @@ type decideApprovalRequest struct {
 	// (default true).
 	Duration string `json:"duration,omitempty"`
 	Narrow   *bool  `json:"narrow,omitempty"`
+	// Once approves an exception request as a single-use grant: one
+	// matching operation within a day, or within the time box asked for
+	// when that is shorter (gaps-p3, GA11). Duration is then ignored.
+	Once bool `json:"once,omitempty"`
 }
 
 // handleDecideApproval records an operator's decision on one request.
@@ -94,6 +112,10 @@ func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 
 	if len(req.Note) > 1000 {
 		writeError(w, r, http.StatusBadRequest, "note is too long")
+		return
+	}
+	// The workspace's request settings may narrow which roles decide.
+	if s.deciderRefused(w, r, p) {
 		return
 	}
 

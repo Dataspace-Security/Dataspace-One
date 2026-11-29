@@ -28,6 +28,12 @@ func TestEveryInputFieldIsClassified(t *testing.T) {
 		}
 		classified[name] = true
 	}
+	for _, name := range bundleDerivedFields {
+		if classified[name] {
+			t.Errorf("%s is listed twice", name)
+		}
+		classified[name] = true
+	}
 
 	typ := reflect.TypeOf(Input{})
 	for i := 0; i < typ.NumField(); i++ {

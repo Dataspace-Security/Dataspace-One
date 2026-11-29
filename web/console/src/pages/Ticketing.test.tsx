@@ -142,3 +142,43 @@ describe("Ticketing", () => {
     );
   });
 });
+
+describe("Ticketing risk scale and stat band", () => {
+  it("puts each scale label under its own tick and pins the threshold above the knob", async () => {
+    m.ticketing.mockResolvedValue({ destinations: [dest({ auto_file_ticket: true })] });
+    m.riskTicketThreshold.mockResolvedValue({ threshold: 70 } as never);
+    m.escalationContacts.mockResolvedValue({ emails: [] } as never);
+    m.incidents.mockResolvedValue([
+      { id: "i-1", status: "open", risk_score: 55 },
+      { id: "i-2", status: "open", risk_score: 81 },
+    ] as never);
+    const { container } = page("auditor");
+    await waitFor(() =>
+      expect(container.querySelector('[data-slot="scale-labels"]')).not.toBeNull(),
+    );
+    const labels = Array.from(
+      container.querySelectorAll<HTMLElement>('[data-slot="scale-labels"] > span'),
+    ).map((s) => [s.textContent, s.style.left]);
+    expect(labels).toEqual([
+      ["0 · Low", "0%"],
+      ["40 · Medium", "40%"],
+      ["70 · High", "70%"],
+      ["90 · Critical", "90%"],
+      ["100", "100%"],
+    ]);
+    const pin = container.querySelector<HTMLElement>('[data-slot="scale-pin"]')!;
+    expect(pin.textContent).toBe("70");
+    expect(pin.style.left).toBe("70%");
+  });
+
+  it("names no tool when no destination is enabled", async () => {
+    m.ticketing.mockResolvedValue({
+      destinations: [dest({ kind: "jira_cloud", enabled: false })],
+    });
+    m.riskTicketThreshold.mockResolvedValue({ threshold: 70 } as never);
+    m.escalationContacts.mockResolvedValue({ emails: [] } as never);
+    page("auditor");
+    expect(await screen.findByText("None enabled")).toBeTruthy();
+    expect(screen.queryByText("Signed webhook")).toBeNull();
+  });
+});

@@ -213,3 +213,26 @@ describe("mayApproveAction", () => {
     expect(mayApproveAction("auditor", "something.new")).toBe(false);
   });
 });
+
+describe("decisionLabel and endedAt", () => {
+  it("capitalises the decision and calls a denial a rejection", async () => {
+    const { decisionLabel } = await import("./changeApprovals");
+    expect(decisionLabel("approved")).toBe("Approved");
+    expect(decisionLabel("denied")).toBe("Rejected");
+    expect(decisionLabel("expired")).toBe("Expired");
+    expect(decisionLabel("approved_apply_failed")).toBe("Approved, apply failed");
+  });
+
+  it("dates an expired request by its deadline when it has no decision", async () => {
+    const { endedAt } = await import("./changeApprovals");
+    const base = {
+      id: "a", action: "retention.change", params: {}, reason: "", requested_by: "u",
+      requested_by_email: "u@x", requested_at: "2026-01-01T00:00:00Z",
+      expires_at: "2026-01-02T00:00:00Z",
+    } as const;
+    expect(endedAt({ ...base, status: "expired" } as never)).toBe("2026-01-02T00:00:00Z");
+    expect(
+      endedAt({ ...base, status: "approved", decided_at: "2026-01-01T05:00:00Z" } as never),
+    ).toBe("2026-01-01T05:00:00Z");
+  });
+});

@@ -25,7 +25,7 @@ import {
 } from "../lib/api";
 import { gatedReasonProblem } from "../lib/changeApprovals";
 import { SPEED_INFO, SPEEDS, pilotEmptyWarning } from "../lib/stages";
-import { absoluteTime, relativeTime } from "../lib/format";
+import { absoluteTime, detectorShort, relativeTime } from "../lib/format";
 import {
   EMPTY_PUBLISH_WARNING,
   KIND_LABEL,
@@ -334,10 +334,13 @@ function ChangeRow({ change }: { change: BundleChange }) {
         <span className="text-foreground-secondary">
           {KIND_LABEL[change.kind]}
         </span>
-        <strong className="min-w-0 break-words font-semibold">
-          {change.name}
+        <strong
+          className="min-w-0 break-words font-semibold"
+          title={change.kind === "detector_off" ? change.name : undefined}
+        >
+          {change.kind === "detector_off" ? detectorShort(change.name) : change.name}
         </strong>
-        {change.summary ? (
+        {change.summary && change.kind !== "detector_off" ? (
           <span className="text-foreground-secondary">{change.summary}</span>
         ) : null}
         {hasRule ? (

@@ -28,8 +28,24 @@ vi.mock("../../lib/patchLive", async () => {
 });
 // The panels load their own data; here only which one a tab shows matters.
 vi.mock("./Deploy", () => ({
-  DeploymentsPanel: () => <p>deployments panel</p>,
+  DeploymentsPanel: ({ deployFor }: { deployFor?: string }) => (
+    <p>deployments panel{deployFor ? ` for ${deployFor}` : ""}</p>
+  ),
 }));
+// The needed list and the deployments stay pending: only the page matters.
+vi.mock("../../lib/api", async () => {
+  const actual =
+    await vi.importActual<typeof import("../../lib/api")>("../../lib/api");
+  return {
+    ...actual,
+    api: new Proxy(actual.api, {
+      get: (t, name: string) =>
+        name === "patchNeeded" || name === "patchDeployments"
+          ? () => new Promise(() => {})
+          : (t as Record<string, unknown>)[name],
+    }),
+  };
+});
 vi.mock("./Approve", () => ({ ApprovalsPanel: () => <p>approvals panel</p> }));
 vi.mock("./Controls", () => ({ ControlsPanel: () => <p>controls panel</p> }));
 vi.mock("./Automation", () => ({
@@ -94,7 +110,13 @@ function update(
 }
 
 function Where() {
-  return <output data-testid="where">{useLocation().pathname}</output>;
+  const l = useLocation();
+  return (
+    <output data-testid="where">
+      {l.pathname}
+      {l.search}
+    </output>
+  );
 }
 
 function renderAt(path: string, role = "owner") {
@@ -132,6 +154,14 @@ function renderAt(path: string, role = "owner") {
 }
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   vi.mocked(patchLiveApi.updates).mockResolvedValue({
     compliance,
     updates: [],
@@ -144,6 +174,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("Patches tabs", () => {
@@ -152,14 +183,15 @@ describe("Patches tabs", () => {
     const list = await screen.findByRole("tablist", { name: "Patches" });
     const tabs = within(list).getAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual([
-      "Needed",
+      // The Needed tab counts what is needed (patches.html "Needed 3").
+      "Needed0",
       "Deployments",
       "Approvals",
       "Automation",
       "Catalogue",
     ]);
     expect(
-      screen.getByRole("tab", { name: "Needed" }).getAttribute("data-state"),
+      screen.getByRole("tab", { name: /^Needed/ }).getAttribute("data-state"),
     ).toBe("active");
     expect(screen.getByText(/No patches in the catalogue yet/)).toBeTruthy();
     expect(screen.queryByText("deployments panel")).toBeNull();
@@ -192,18 +224,47 @@ describe("Patches tabs", () => {
     expect(screen.queryByText("automation panel")).toBeNull();
   });
 
-  it("draws all five KPI cards the same way: padded, each with an icon tile", async () => {
+  it("draws the band as patches.html does: fully patched, missing, KEV, then not confirmed and restart", async () => {
     renderAt("/patches/needed");
-    await screen.findByText("Patch compliance");
-    // The five figures now sit in one stat band (DESIGN-SYSTEM §8.1), a
-    // cell each, rather than five separate tiles.
+    await screen.findByText("fully patched");
+    // One shared stat band (DESIGN-SYSTEM §8.1), a cell each.
     const row = screen.getByRole("group", { name: "Patch compliance" });
-    const cards = row.querySelectorAll('[data-slot="stat-cell"]');
-    expect(cards).toHaveLength(5);
-    for (const card of cards) {
-      expect(card.className).toMatch(/(^|\s)px-4(\s|$)/);
-      expect(card.querySelector('[data-slot="icon-tile"]')).not.toBeNull();
-    }
+    const labels = [...row.querySelectorAll("[aria-label]")]
+      .map((n) => n.getAttribute("aria-label"))
+      .filter((l) => l !== "Page summary");
+    expect(labels).toEqual([
+      "fully patched",
+      "devices need updates",
+      "KEV still missing",
+      "not confirmed",
+      "restart pending",
+    ]);
+    expect(row.querySelectorAll('[data-slot="icon-tile"]')).toHaveLength(5);
+  });
+
+  it("hands a row's Deploy to the Deployments form through the address", async () => {
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance,
+      updates: [
+        { ...update("p9", "Chrome 131", "approved"), package_state: "approved" as const },
+      ],
+      groups: [],
+      classifications: [],
+      kev_import: null,
+    });
+    renderAt("/patches/needed?status=approved");
+    fireEvent.click(await screen.findByRole("button", { name: "Deploy" }));
+    expect(await screen.findByText("deployments panel for p9")).toBeTruthy();
+    expect(screen.getByTestId("where").textContent).toBe(
+      "/patches/deployments?status=approved&deploy=p9",
+    );
+    // It is a one-time hand-off: another tab does not carry it.
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Needed/ }));
+    await waitFor(() =>
+      expect(screen.getByTestId("where").textContent).toBe(
+        "/patches/needed?status=approved",
+      ),
+    );
   });
 
   it("filters by status with a select, so no second row of tabs starts with Needed", async () => {
@@ -306,14 +367,18 @@ describe("Patches tabs", () => {
     const cves = pkg.querySelector('[data-slot="package-cves"]')!;
     expect(cves.textContent).toBe("CVE-2026-1, CVE-2026-2, CVE-2026-3, CVE-2026-4 +1");
     expect(cves.className).toContain("min-[1440px]:hidden");
-    // From 1440 the CVEs column shows the same four.
+    // From 1440 the CVEs column shows the first and how many more, with
+    // every ID in its tooltip.
     const col = pkg.closest("tr")!.querySelector('td[data-label="CVEs"]')!;
-    expect(col.textContent).toBe("CVE-2026-1, CVE-2026-2, CVE-2026-3, CVE-2026-4 +1");
+    expect(col.textContent).toBe("CVE-2026-1 +4 more");
+    expect(col.querySelector("[title]")!.getAttribute("title")).toBe(
+      "CVE-2026-1, CVE-2026-2, CVE-2026-3, CVE-2026-4, CVE-2026-5",
+    );
   });
 
   it("says — and 'No catalogue yet' while nothing is approved", async () => {
     renderAt("/patches/needed");
-    const tile = await screen.findByText("Patch compliance");
+    const tile = await screen.findByText("fully patched");
     const card = tile.parentElement!;
     expect(card.textContent).toContain("—");
     expect(card.textContent).toContain("No catalogue yet");
@@ -341,16 +406,86 @@ describe("Patches tabs", () => {
     renderAt("/patches/needed?status=approved");
     const kevRow = (await screen.findByText("KB5051987 cumulative update")).closest("tr")!;
     expect(kevRow.getAttribute("data-kev")).toBe("true");
-    expect(within(kevRow).getByText("Known exploited").getAttribute("data-variant")).toBe("tint");
+    expect(
+      within(kevRow).getByText("Known exploited").closest('[data-slot="status-chip"]')!.getAttribute("data-variant"),
+    ).toBe("tint");
+    expect(within(kevRow).getByText("KEV")).toBeTruthy();
     // Deploy is the main action on a known-exploited row, a quiet one elsewhere.
     const deployKev = within(kevRow).getByRole("button", { name: "Deploy" });
     expect(deployKev.getAttribute("data-intent")).toBeNull();
-    expect(within(kevRow).getByRole("button", { name: "Expedite now" }).getAttribute("data-intent")).toBe("danger");
-    expect(within(kevRow).getByRole("button", { name: "Defer" }).getAttribute("data-intent")).toBe("undo");
+    // The rest sit behind the row's ⋯ (patches.html: one button per row).
+    fireEvent.pointerDown(
+      within(kevRow).getByRole("button", { name: /More actions for KB5051987/ }),
+      { button: 0, ctrlKey: false },
+    );
+    const items = (await screen.findAllByRole("menuitem")).map((m) => m.textContent);
+    expect(items).toEqual(["Defer", "Expedite now", "CVEs"]);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     const plainRow = screen.getByText("Chrome 131").closest("tr")!;
     expect(plainRow.getAttribute("data-kev")).toBeNull();
     expect(
       within(plainRow).getByRole("button", { name: "Deploy" }).getAttribute("data-intent"),
     ).toBe("neutral");
+  });
+});
+
+describe("Patches: gaps-p7 additions", () => {
+  it("does not go blank when a search empties the bulk Approve confirm (NEW-1), and states each patch's rule (NEW-2)", async () => {
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance,
+      updates: [
+        { ...update("p1", "Cumulative Update for Windows 11", "needed"), approvals_required: 2 },
+        update("p2", "Chrome 131", "needed"),
+      ],
+      groups: [],
+      classifications: [],
+      kev_import: null,
+    });
+    renderAt("/patches/needed");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select every patch shown" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve…" }));
+    expect(await screen.findByText(/needs 2 people at this severity/)).toBeTruthy();
+    expect(screen.getByText(/one approval publishes it/)).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Search patches" }), {
+      target: { value: "nothing matches this" },
+    });
+    // The page is still there (no TypeError), and the confirm is gone.
+    expect(screen.getByRole("textbox", { name: "Search patches" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(/one approval publishes it/)).toBeNull());
+  });
+
+  it("filters by the OS each package names", async () => {
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance,
+      updates: [
+        { ...update("p1", "Cumulative Update for Windows 11", "needed"), os: "windows" },
+        { ...update("p2", "Zoom Workplace", "needed"), os: "linux" },
+      ],
+      groups: [],
+      classifications: [],
+      oses: ["linux", "windows"],
+      kev_import: null,
+    });
+    renderAt("/patches/needed");
+    const os = (await screen.findByRole("combobox", { name: "OS" })) as HTMLSelectElement;
+    fireEvent.change(os, { target: { value: "linux" } });
+    expect(screen.getByText("Zoom Workplace")).toBeTruthy();
+    expect(screen.queryByText("Cumulative Update for Windows 11")).toBeNull();
+  });
+
+  it("puts Running now and Rings and windows under the table (NEW-5)", async () => {
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance,
+      updates: [update("p1", "Chrome 131", "needed")],
+      groups: [],
+      classifications: [],
+      kev_import: null,
+    });
+    renderAt("/patches/needed");
+    const table = (await screen.findByText("Chrome 131")).closest("table")!;
+    const running = screen.getByRole("region", { name: "Running now" });
+    const rings = screen.getByRole("region", { name: "Rings and windows" });
+    expect(table.compareDocumentPosition(running) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(running.compareDocumentPosition(rings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

@@ -83,6 +83,8 @@ func (a *Agent) answerCommand(ctx context.Context, cmd protocol.Command) {
 		result = a.answerUninstall(ctx, cmd.Payload)
 	case protocol.CommandKindPatchStatus:
 		result = a.answerPatchStatus(ctx)
+	case protocol.CommandKindPatchScan:
+		result = a.answerPatchScan()
 	case protocol.CommandKindScript:
 		// Runs off the loop and posts its own answer (scripts.go).
 		a.startScript(ctx, cmd)
@@ -309,6 +311,32 @@ func (a *Agent) answerPatchStatus(ctx context.Context) protocol.CommandResult {
 	body, err := json.Marshal(out)
 	if err != nil {
 		return protocol.CommandResult{Error: "could not encode patch status"}
+	}
+	return protocol.CommandResult{Result: body}
+}
+
+// answerPatchScan is the console's "Scan now": the patch manager sends a
+// fresh inventory on a sync it starts now, and the software lister sends a
+// fresh list. Nothing on the device changes; the answer says which of the
+// two will report, since a device without a patch manager (nothing ever
+// staged, no patch keys pinned) has only its software list to send.
+func (a *Agent) answerPatchScan() protocol.CommandResult {
+	var res protocol.PatchScanResult
+	if a.patchMgr != nil {
+		a.patchMgr.Rescan()
+		res.Patch = true
+	}
+	// A reporter exists even when inventory is switched off; it is not
+	// running then, so it will not report.
+	if a.software != nil && !a.cfg.SoftwareInventoryDisabled {
+		res.Software = a.software.RunNow()
+	}
+	if !res.Patch && !res.Software {
+		return protocol.CommandResult{Error: "no inventory engine runs on this device"}
+	}
+	body, err := json.Marshal(res)
+	if err != nil {
+		return protocol.CommandResult{Error: "could not encode patch scan"}
 	}
 	return protocol.CommandResult{Result: body}
 }

@@ -291,16 +291,47 @@ function endedLine(s: RemoteSession): string {
   }
 }
 
+/** The consent chip's words (remote-sessions.html: "Accepted", "Declined",
+ *  "No answer", "Not required by policy"). */
 export const CONSENT_LABEL: Record<RemoteConsent, string> = {
   pending: "Waiting",
-  accepted: "Allowed",
-  denied: "Refused",
+  accepted: "Accepted",
+  denied: "Declined",
   timed_out: "No answer",
   cancelled: "Cancelled",
-  unattended: "Unattended (approved)",
+  unattended: "Not required by policy",
   unavailable: "Not shown",
   approval_denied: "Not approved",
 };
+
+export type SessionStatusKey =
+  | "live"
+  | "waiting"
+  | "declined"
+  | "timed_out"
+  | "ended";
+
+/**
+ * Where a session stands, as the list's Status chip says it. A request the
+ * person refused, or one nobody answered, is closed by the server in the
+ * "denied" / "timed_out" state (with ended_at set), so those read
+ * "Declined" / "Timed out" rather than "Ended"; any other closed session
+ * is "Ended". Anything not yet closed is waiting on a step.
+ */
+export function sessionStatus(s: RemoteSession): {
+  key: SessionStatusKey;
+  label: string;
+  tone: "danger" | "warning" | "neutral" | "info";
+} {
+  if (s.state === "active") return { key: "live", label: "Live", tone: "danger" };
+  if (s.state === "denied")
+    return { key: "declined", label: "Declined", tone: "warning" };
+  if (s.state === "timed_out")
+    return { key: "timed_out", label: "Timed out", tone: "warning" };
+  if (s.state === "ended" || s.ended_at)
+    return { key: "ended", label: "Ended", tone: "neutral" };
+  return { key: "waiting", label: "Waiting", tone: "info" };
+}
 
 export function consentTone(
   c: RemoteConsent,
@@ -336,12 +367,37 @@ export function sessionLength(s: RemoteSession): string {
     0,
     Math.round((Date.parse(s.ended_at) - Date.parse(s.started_at)) / 1000),
   );
+  return lengthWords(secs);
+}
+
+/** "1 h 5 min", "9 min", "40 s": minutes once there is a whole one, as
+ *  the mock writes a session's length. */
+export function lengthWords(secs: number): string {
   const h = Math.floor(secs / 3600);
   const m = Math.floor((secs % 3600) / 60);
   const r = secs % 60;
   if (h) return `${h} h ${m} min`;
-  if (m) return `${m} min ${r} s`;
+  if (m) return `${m} min`;
   return `${r} s`;
+}
+
+/** How long a live session has been running ("12 min"), from its start. */
+export function liveLength(s: RemoteSession, now: number = Date.now()): string {
+  if (!s.started_at) return "";
+  return lengthWords(Math.max(0, Math.round((now - Date.parse(s.started_at)) / 1000)));
+}
+
+/** "Today 10:41", "Yesterday 18:02", "25 Nov 09:12": when a session was
+ *  asked for, in 24-hour form. */
+export function whenWords(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86_400_000);
+  if (diff === 0) return `Today ${time}`;
+  if (diff === 1) return `Yesterday ${time}`;
+  return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${time}`;
 }
 
 /* --- The screen channel ------------------------------------------------- */
@@ -409,6 +465,12 @@ export interface CtlMessage {
   sh?: number;
   granted?: boolean;
   reason?: string;
+  /** paste: the text to type (gaps-p8). */
+  text?: string;
+  /** done (paste): characters typed. */
+  chars?: number;
+  /** welcome: the actions the device can perform. */
+  features?: string[];
 }
 
 /** A pointer position over the picture, as 0..1 across it. */

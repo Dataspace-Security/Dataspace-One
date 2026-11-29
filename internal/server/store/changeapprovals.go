@@ -63,7 +63,9 @@ func ChangeAction(a string) bool {
 	case ChangeActionEnforcementDisable, ChangeActionRetention, ChangeActionBilling,
 		ChangeActionBundlePublish, ChangeActionAgentSecretsRotate,
 		ChangeActionScriptRunHigh, ChangeActionRemoteUnattended, ChangeActionPatchExpedite,
-		ChangeActionBreakGlassActivate:
+		ChangeActionBreakGlassActivate,
+		// gaps-p8 (GC6, 0217)
+		ChangeActionRoleGrantAdmin, ChangeActionIntegrationChange:
 		return true
 	}
 	return false
@@ -88,11 +90,17 @@ type ChangeApproval struct {
 	DecidedByEmail   string          `json:"decided_by_email,omitempty"`
 	DecidedAt        *time.Time      `json:"decided_at,omitempty"`
 	DecisionNote     string          `json:"decision_note,omitempty"`
+	// RequestedByHuman is the person behind the request: RequestedBy for a
+	// console session, the minter of the service-account token that filed
+	// it, nil where nobody is recorded (0240). The approver is never this
+	// person either. Not served: who minted which token is the API keys
+	// page's business, not every approver's.
+	RequestedByHuman *uuid.UUID `json:"-"`
 }
 
 const changeApprovalCols = `a.tenant_id, a.id, a.action, a.params::text, a.reason, a.requested_by,
 	coalesce(ru.email, ''), a.requested_at, a.expires_at, a.status, a.decided_by,
-	coalesce(du.email, ''), a.decided_at, coalesce(a.decision_note, '')`
+	coalesce(du.email, ''), a.decided_at, coalesce(a.decision_note, ''), a.requested_by_human`
 
 const changeApprovalFrom = `from change_approvals a
 	left join users ru on ru.tenant_id = a.tenant_id and ru.id = a.requested_by
@@ -105,7 +113,7 @@ func scanChangeApproval(row pgx.Row) (ChangeApproval, error) {
 	)
 	if err := row.Scan(&a.TenantID, &a.ID, &a.Action, &params, &a.Reason, &a.RequestedBy,
 		&a.RequestedByEmail, &a.RequestedAt, &a.ExpiresAt, &a.Status, &a.DecidedBy,
-		&a.DecidedByEmail, &a.DecidedAt, &a.DecisionNote); err != nil {
+		&a.DecidedByEmail, &a.DecidedAt, &a.DecisionNote, &a.RequestedByHuman); err != nil {
 		return ChangeApproval{}, err
 	}
 	a.Params = json.RawMessage(params)
@@ -148,6 +156,8 @@ func (db *DB) ChangeApprovalSettings(ctx context.Context, tenantID uuid.UUID) (m
 		ChangeActionBundlePublish:      ChangeModeDirect,
 		ChangeActionAgentSecretsRotate: ChangeModeDirect,
 		ChangeActionPatchExpedite:      ChangeModeDirect,
+		ChangeActionRoleGrantAdmin:     ChangeModeDirect,
+		ChangeActionIntegrationChange:  ChangeModeDirect,
 	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select action, mode from change_approval_settings`)
@@ -196,9 +206,11 @@ func (db *DB) SetChangeApprovalMode(ctx context.Context, tenantID uuid.UUID, act
 func InsertChangeApprovalTx(ctx context.Context, tx pgx.Tx, a ChangeApproval) error {
 	_, err := tx.Exec(ctx, `
 		insert into change_approvals
-			(tenant_id, id, action, params, reason, requested_by, requested_at, expires_at, status)
-		values ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, 'pending')`,
-		a.TenantID, a.ID, a.Action, string(a.Params), a.Reason, a.RequestedBy, a.RequestedAt, a.ExpiresAt)
+			(tenant_id, id, action, params, reason, requested_by, requested_at, expires_at, status,
+			 requested_by_human)
+		values ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, 'pending', $9)`,
+		a.TenantID, a.ID, a.Action, string(a.Params), a.Reason, a.RequestedBy, a.RequestedAt, a.ExpiresAt,
+		a.RequestedByHuman)
 	return err
 }
 

@@ -23,8 +23,11 @@ import {
   Segmented,
 } from "../components/ui";
 import { PlanNotice } from "../components/PlanNotice";
+import { heldAccountMessage, heldPartMessage } from "../lib/api-p8";
 import { TwoStepCard } from "../components/TwoStep";
 import { SamlCard } from "../components/SamlCard";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { GoogleSignInCard } from "../components/GoogleSignInCard";
 import { SupportAccessCard } from "../components/SupportAccess";
 import { identityApi, type WorkspaceSession } from "../lib/identity";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -107,6 +110,7 @@ export function Settings({
             <OwnerOnlySignIn data={config.data} />
           )}
           {isOwner ? <SamlCard onUnauthenticated={onUnauthenticated} /> : null}
+          {isAdmin ? <GoogleSignInCard onUnauthenticated={onUnauthenticated} /> : null}
         </div>
 
         <div className="split-aside">
@@ -513,10 +517,17 @@ function SSOCard({
           .filter(Boolean),
         provision_users: provision,
         default_role: role,
-      })) as { configured: true; recovery_code?: string };
+      })) as { configured: true; recovery_code?: string; pending_approval?: unknown };
       setClientSecret("");
       setRecoveryCode(saved.recovery_code);
-      setNote({ text: "Saved. Sign-in now uses this identity provider." });
+      // M1: an Owner or Admin default role waits for a second person; the
+      // rest of the save applied.
+      const held = heldPartMessage(saved);
+      setNote(
+        held
+          ? { text: held, tone: "warning" }
+          : { text: "Saved. Sign-in now uses this identity provider." },
+      );
       onSaved();
     } catch (err) {
       setNote({
@@ -528,6 +539,21 @@ function SSOCard({
     }
   };
 
+  const remove = async () => {
+    setNote(undefined);
+    try {
+      await api.deleteOIDCConfig();
+      setRecoveryCode(undefined);
+      setNote({ text: "Single sign-on was removed. People sign in with email codes, passkeys or SAML." });
+      onSaved();
+    } catch (err) {
+      setNote({
+        text: err instanceof Error ? err.message : "Could not remove",
+        tone: "warning",
+      });
+    }
+  };
+
   return (
     <div className="card">
       <h2 className="card-title">
@@ -535,8 +561,10 @@ function SSOCard({
         Single sign-on
       </h2>
       <p className="tile-note" style={{ marginTop: -6, marginBottom: 16 }}>
-        Each organisation on this platform brings its own identity provider —
-        there is no Dataspace-wide Google or Microsoft account. Register this
+        Your organisation brings its own identity provider here. The only
+        Dataspace-wide option is the shared Sign in with Google button (its
+        card is below), when this deployment offers it and the workspace turns
+        it on; there is no Dataspace-wide Microsoft account. Register this
         deployment as an OIDC application with your provider first (the redirect
         URI it needs is shown on the sign-in page once this is saved), then fill
         in what it gives you back.
@@ -685,6 +713,9 @@ function SSOCard({
               <SelectItem value="admin">
                 Admin
               </SelectItem>
+              <SelectItem value="employee">
+                Employee (My activity only)
+              </SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -692,14 +723,27 @@ function SSOCard({
 
       {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
 
-      <button
-        className={buttonVariants({ variant: "default" })}
-        onClick={save}
-        disabled={saving}
-        style={{ marginTop: 8 }}
-      >
-        {saving ? "Saving…" : "Save"}
-      </button>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+        <button
+          className={buttonVariants({ variant: "default" })}
+          onClick={save}
+          disabled={saving}
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
+        {data?.issuer ? (
+          <InfoTooltip text="Takes this identity provider off sign-in after you confirm it's you; it is recorded in the Audit log.">
+            <span>
+              <ConfirmButton
+                className={buttonVariants({ variant: "outline" })}
+                label="Remove single sign-on"
+                armedLabel="Confirm remove"
+                onConfirm={() => void remove()}
+              />
+            </span>
+          </InfoTooltip>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -744,6 +788,12 @@ function ServiceAccountsCard({
         role: String(form.get("role") ?? "analyst"),
       });
       element.reset();
+      // M1: an Owner or Admin service account waits for a second person.
+      const held = heldAccountMessage(sa);
+      if (held) {
+        setError(held);
+        return;
+      }
       accounts.reload();
       setExpanded(sa.id);
     } catch (err) {

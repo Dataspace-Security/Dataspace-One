@@ -504,3 +504,52 @@ func TestOnlyAnAllowCanExpire(t *testing.T) {
 		}
 	}
 }
+
+// An allow scoped to one person or one computer exempts the stick only there;
+// everyone else still meets the block below it.
+func TestAnAllowScopedToAPersonOrDeviceExemptsOnlyThem(t *testing.T) {
+	serial := DeviceMatch{Kind: DeviceMatchSerial, Serial: "S1"}
+	for _, tc := range []struct {
+		name  string
+		scope DeviceRule
+		hit   func(*Input)
+		miss  func(*Input)
+	}{
+		{"person", DeviceRule{User: "ACME\\sanjay.b"},
+			func(in *Input) { in.User = "acme\\Sanjay.B" }, func(in *Input) { in.User = "acme\\neha.s" }},
+		{"device", DeviceRule{Device: "0193a8b2-0000-7000-8000-000000000001"},
+			func(in *Input) { in.DeviceID = "0193a8b2-0000-7000-8000-000000000001" },
+			func(in *Input) { in.DeviceID = "0193a8b2-0000-7000-8000-000000000002" }},
+	} {
+		allow := tc.scope
+		allow.Match, allow.Action = serial, DeviceAllow
+		b := dcBundle(t, nil,
+			dcSpec{"allow", "", allow},
+			dcSpec{"blk", "", DeviceRule{Match: anyRemovable, Action: DeviceBlock}})
+		in := stick("S1", "0781", "5583", "file_copy", nil)
+		tc.hit(&in)
+		if d := Evaluate(b, in); d.Verdict == Block {
+			t.Errorf("%s: the scoped allow did not exempt the stick: %+v", tc.name, d)
+		}
+		in = stick("S1", "0781", "5583", "file_copy", nil)
+		tc.miss(&in)
+		if d := Evaluate(b, in); d.Verdict != Block {
+			t.Errorf("%s: outside the scope the block should apply, got %+v", tc.name, d)
+		}
+	}
+}
+
+func TestADeviceRuleTakesOneScopeOnly(t *testing.T) {
+	r := DeviceRule{Match: anyRemovable, Action: DeviceAllow, User: "a", Device: "0193a8b2-0000-7000-8000-000000000001"}
+	if err := r.Validate(); err == nil {
+		t.Fatal("a rule scoped to a person and a device was accepted")
+	}
+	r = DeviceRule{Match: anyRemovable, Action: DeviceAllow, Device: "laptop-7"}
+	if err := r.Validate(); err == nil {
+		t.Fatal("a device scope that is not a device id was accepted")
+	}
+	r = DeviceRule{Match: anyRemovable, Action: DeviceAllow, User: " a"}
+	if err := r.Validate(); err == nil {
+		t.Fatal("a person with leading spaces was accepted")
+	}
+}

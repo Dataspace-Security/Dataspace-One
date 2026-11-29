@@ -52,7 +52,7 @@ func serviceNowTest(ctx context.Context, dest Destination) (string, error) {
 	}
 	if _, err := call(ctx, c, http.MethodGet,
 		base+"/api/now/table/incident?sysparm_limit=1&sysparm_fields=sys_id", h, nil, &out); err != nil {
-		return "", fmt.Errorf("ticketing: ServiceNow refused a read of the incident table: %w", err)
+		return "", reachedOr(err, "ServiceNow", "ServiceNow refused a read of the incident table")
 	}
 	how := "user " + cfg.Username
 	if cfg.Auth == "oauth" {
@@ -82,7 +82,7 @@ func jiraTest(ctx context.Context, dest Destination) (string, error) {
 	}
 	if _, err := call(ctx, c, http.MethodGet,
 		base+jiraAPI(dest.Kind)+"/project/"+url.PathEscape(cfg.ProjectKey), h, nil, &out); err != nil {
-		return "", fmt.Errorf("ticketing: Jira refused a read of project %s: %w", cfg.ProjectKey, err)
+		return "", reachedOr(err, "Jira", "Jira refused a read of project "+cfg.ProjectKey)
 	}
 	name := strings.TrimSpace(out.Name)
 	if name == "" {

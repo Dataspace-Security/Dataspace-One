@@ -269,7 +269,7 @@ func assessPromotion(d Deployment, c ringCounts, now time.Time, w store.RolloutW
 		p.Reason = fmt.Sprintf("no machine in the %s ring needs the patch, so there is nothing to soak", p.RingName)
 	case !p.Soaked:
 		p.Reason = fmt.Sprintf("soaking for another %s (%d of %d installed so far)",
-			end.Sub(now).Round(time.Minute), p.Succeeded, p.Considered)
+			rollout.SoakWords(end.Sub(now)), p.Succeeded, p.Considered)
 		return p
 	case d.Speed != rollout.SpeedEmergency && p.Reporting < floor:
 		// The policy rollout's reporting floor: a ring widens on its own only

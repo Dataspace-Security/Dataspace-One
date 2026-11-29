@@ -73,8 +73,21 @@ type ExceptionGrant struct {
 	Users []string `json:"users,omitempty"`
 	// Domains narrows the grant to the destination asked about. Empty means
 	// any destination.
-	Domains []string  `json:"domains,omitempty"`
-	Expires time.Time `json:"expires"`
+	Domains []string `json:"domains,omitempty"`
+	// Channels narrows the grant to the channel the request was filed from
+	// (a single-use grant always carries it). Empty means any channel. An
+	// older agent ignores it, and then treats a single-use grant as the
+	// time box it already did.
+	Channels []string `json:"channels,omitempty"`
+	// Operations narrows a single-use grant to the operation the request was
+	// filed for (an upload, not a paste on the same channel). Empty means
+	// any operation; an older agent ignores it, as it does Channels.
+	Operations []string  `json:"operations,omitempty"`
+	Expires    time.Time `json:"expires"`
+	// Once is a single-use grant ("Approve once"): the device honours it for
+	// the first operation it waives and that goes ahead, and not again,
+	// within Expires.
+	Once bool `json:"once,omitempty"`
 }
 
 // ExceptionDecision is the outcome of one exception request, for the notice.

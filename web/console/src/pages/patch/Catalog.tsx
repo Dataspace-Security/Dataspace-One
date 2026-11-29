@@ -60,7 +60,7 @@ export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
       ) : null}
       {packages.length > 0 ? (
         <div className={TABLE_CARD}>
-          <table className="table-cards">
+          <table className="table-cards" data-cards="lines">
             <thead>
               <tr>
                 <th>Package</th>
@@ -75,23 +75,29 @@ export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
             <tbody>
               {packages.map((p) => (
                 <tr key={p.id}>
-                  <td data-label="Package">
+                  <td data-label="Package" data-card="title">
                     <span className="font-semibold">{p.title}</span>
                     <div className="text-xs text-muted-foreground">
                       {p.vendor}
                       {p.kb ? ` · ${p.kb}` : ""}
                     </div>
                   </td>
-                  <td data-label="Version">{p.version}</td>
-                  <td data-label="Severity">{p.severity}</td>
-                  <td data-label="Vendor signature">
+                  <td data-label="Version" data-card="meta">{p.version}</td>
+                  <td data-label="Severity" data-card="meta">{p.severity}</td>
+                  <td
+                    data-label="Vendor signature"
+                    data-card="chips"
+                    // NEW-4: a long signer name stays inside the phone card.
+                    className="max-w-full min-w-0 [&_[data-slot=status-chip]]:max-w-full [&_[data-slot=status-chip]]:overflow-hidden [&_[data-slot=status-chip]]:text-ellipsis [&_[data-slot=status-chip]]:whitespace-nowrap"
+                  >
                     <ToneBadge
                       tone={vendorSignatureTone(p.vendor_signature.status)}
+                      title={vendorSignatureLabel(p.vendor_signature)}
                     >
                       {vendorSignatureLabel(p.vendor_signature)}
                     </ToneBadge>
                   </td>
-                  <td data-label="State">
+                  <td data-label="State" data-card="badge">
                     <ToneBadge
                       tone={packageStateTone(p.state)}
                       title={p.state_reason}
@@ -99,11 +105,11 @@ export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
                       {p.state}
                     </ToneBadge>
                   </td>
-                  <td data-label="Size" className="num">
+                  <td data-label="Size" data-card="meta" className="num">
                     {formatBytes(p.size)}
                   </td>
                   <td
-                    data-label="Added"
+                    data-label="Added" data-card="meta"
                     className="text-xs whitespace-nowrap text-muted-foreground"
                     title={absoluteTime(p.created_at)}
                   >

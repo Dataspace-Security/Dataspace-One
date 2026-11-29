@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -8,18 +9,23 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 
-const { pending, known } = vi.hoisted(() => ({
+const { pending, known, p2Known } = vi.hoisted(() => ({
   pending: () => new Promise(() => {}),
   known: {
-    events: vi.fn(),
     removableEstate: vi.fn(),
+    devices: vi.fn(async () => [{ ID: "0d0e0f10-0000-4000-8000-000000000001", Hostname: "ACME-BLR-008" }]),
+    policies: vi.fn(async () => [{ ID: "p-1", Name: "Aadhaar to removable media", CurrentVersion: 2 }]),
+  } as Record<string, unknown>,
+  p2Known: {
+    eventGroups: vi.fn(),
+    reportNotSensitive: vi.fn(async () => ({ id: "f-1", detector: "aadhaar" })),
+    withdrawNotSensitive: vi.fn(async () => ({ withdrawn: true })),
   } as Record<string, unknown>,
 }));
 vi.mock("../lib/api", async () => {
-  const actual =
-    await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
     api: new Proxy(known, {
@@ -27,9 +33,21 @@ vi.mock("../lib/api", async () => {
     }),
   };
 });
+vi.mock("../lib/api-p2", async () => {
+  const actual = await vi.importActual<typeof import("../lib/api-p2")>("../lib/api-p2");
+  return {
+    ...actual,
+    p2Api: new Proxy(p2Known, {
+      get: (t, p: string) =>
+        p in t ? t[p] : (actual.p2Api as Record<string, unknown>)[p] ?? (() => pending()),
+    }),
+  };
+});
 
 import { api, type EventRow } from "../lib/api";
-import { Events } from "./Events";
+import { p2Api, type EventGroup, type EventGroupPage } from "../lib/api-p2";
+import { Events, eventsUrl, filtersFromUrl } from "./Events";
+import { PHONE_QUERY } from "../lib/responsive";
 
 globalThis.ResizeObserver ??= class {
   observe() {}
@@ -57,8 +75,49 @@ function row(over: Partial<EventRow>): EventRow {
       { name: "label", reason: "Data classified RESTRICTED", points: 35 },
       { name: "usb", reason: "moved over usb", points: 38 },
     ],
+    policy_id: "p-1",
+    policy_version: 1,
+    actor_user: "ravi.k@acme.example",
+    incident_id: "i-1",
     ...over,
   } as EventRow;
+}
+
+function group(event: EventRow, count = 1): EventGroup {
+  const t0 = new Date(event.occurred_at).getTime();
+  return {
+    event,
+    count,
+    first: new Date(t0 - (count - 1) * 60_000).toISOString(),
+    last: event.occurred_at,
+    occurrences: Array.from({ length: count }, (_, i) => ({
+      id: `${event.id}-o${i}`,
+      occurred_at: new Date(t0 - i * 60_000).toISOString(),
+      operation: "file_copy",
+      verdict: event.verdict,
+      enforced: event.enforced,
+    })),
+  };
+}
+
+function page(groups: EventGroup[], over: Partial<EventGroupPage> = {}): EventGroupPage {
+  return {
+    groups,
+    total_groups: groups.length,
+    total_events: groups.reduce((n, g) => n + g.count, 0),
+    offset: 0,
+    limit: 25,
+    grouped: true,
+    counts: {
+      events: groups.reduce((n, g) => n + g.count, 0),
+      blocked: 7,
+      blocked_enforced: 0,
+      warned: 2,
+      justified: 1,
+      by_channel: { usb: 6, ai_prompt: 3 },
+    },
+    ...over,
+  };
 }
 
 const session = {
@@ -70,27 +129,29 @@ const session = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 } as any;
 
-function renderEvents() {
+function Where() {
+  const loc = useLocation();
+  return <output data-testid="where">{loc.pathname + loc.search}</output>;
+}
+
+function renderEvents(path = "/events") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
+      <Where />
       <Events session={session} onUnauthenticated={() => {}} />
     </MemoryRouter>,
   );
 }
 
+const lastQuery = () => vi.mocked(p2Api.eventGroups).mock.calls.at(-1)![0]!;
+
 beforeEach(() => {
+  localStorage.clear();
   vi.mocked(api.removableEstate).mockResolvedValue({
-    vendors: [
-      {
-        vid: "0781",
-        events: 12,
-        endpoints: 2,
-        products: 1,
-        last_seen: at,
-      },
-    ],
+    vendors: [{ vid: "0781", events: 12, endpoints: 2, products: 1, last_seen: at }],
     unidentified: undefined,
   } as never);
+  vi.mocked(p2Api.eventGroups).mockResolvedValue(page([group(row({}), 6)]));
 });
 
 afterEach(() => {
@@ -100,241 +161,187 @@ afterEach(() => {
 
 describe("the events page", () => {
   it("says what a monitoring device only would have done, with the raw verdict kept", async () => {
-    vi.mocked(api.events).mockResolvedValue({
-      events: [
-        row({}),
-        row({ id: "e-2", verdict: "warn", enforced: true, risk_score: 0 }),
-      ],
-    } as never);
+    vi.mocked(p2Api.eventGroups).mockResolvedValue(
+      page([group(row({})), group(row({ id: "e-2", verdict: "warn", enforced: true, risk_score: 0 }))]),
+    );
     renderEvents();
     const would = await screen.findByText("Would block");
     expect(would.getAttribute("title")).toBe("block (monitored)");
     expect(screen.getByText("Warned").getAttribute("title")).toBe("warn");
-    // The derivation is in the row's detail, one click away (the mockup's
-    // expandable rows); every row starts closed.
     expect(screen.queryByText(/Why 73/)).toBeNull();
-    fireEvent.click(
-      screen.getAllByRole("button", { name: "Show this event's detail" })[0]!,
-    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Show this event's detail" })[0]!);
     expect(screen.getByText(/Why 73/)).toBeTruthy();
-    expect(screen.getByText(/Data classified RESTRICTED/)).toBeTruthy();
-    // The page opens on the last 7 days, sent as `since`, 100 a page.
-    const q = vi.mocked(api.events).mock.calls[0]![0]!;
-    expect(q.limit).toBe(100);
+    // The page opens on the last 7 days, folded, 25 a page.
+    const q = lastQuery();
+    expect(q.limit).toBe(25);
+    expect(q.group).toBe(true);
     expect(q.since).toBeTruthy();
   });
 
-  it("opens on the window a link names (?range=), and on 7 days without one", async () => {
-    vi.mocked(api.events).mockResolvedValue({ events: [] } as never);
-    const sinceHoursAgo = () => {
-      const q = vi.mocked(api.events).mock.calls[0]![0]!;
-      return Math.round((Date.now() - Date.parse(q.since!)) / 3_600_000);
-    };
-    for (const [range, hours] of [
-      ["24h", 24],
-      ["7d", 24 * 7],
-      ["30d", 24 * 30],
-      [undefined, 24 * 7],
-      ["bogus", 24 * 7],
-    ] as const) {
-      render(
-        <MemoryRouter
-          initialEntries={[range ? `/events?range=${range}` : "/events"]}
-        >
-          <Events session={session} onUnauthenticated={() => {}} />
-        </MemoryRouter>,
+  it("shows the server's totals in the band and the footer, with a pager", async () => {
+    vi.mocked(p2Api.eventGroups).mockResolvedValue(
+      page([group(row({}), 6)], { total_groups: 61, total_events: 218 }),
+    );
+    renderEvents();
+    expect(await screen.findByText("Showing 1–1 of 61 groups · 218 events")).toBeTruthy();
+    expect(screen.getByText("Page 1 of 3")).toBeTruthy();
+    const band = screen.getByRole("group", { name: "Page summary" });
+    expect(within(band).getByText("events · 7 days")).toBeTruthy();
+    expect(within(band).getByText("would have been blocked")).toBeTruthy();
+    expect(within(band).getByText("warned · 1 gave a reason")).toBeTruthy();
+    expect(within(band).getByText("by channel")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Previous page" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(lastQuery().offset).toBe(25));
+    expect(screen.getByTestId("where").textContent).toContain("page=2");
+    fireEvent.change(screen.getByRole("combobox", { name: /Rows per page/ }), { target: { value: "50" } });
+    await waitFor(() => expect(lastQuery()).toMatchObject({ limit: 50, offset: 0 }));
+  });
+
+  it("clamps a ?page= past the end to the last page", async () => {
+    vi.mocked(p2Api.eventGroups).mockImplementation(async (q) =>
+      (q.offset ?? 0) >= 25
+        ? page([], { total_groups: 25, total_events: 30 })
+        : page([group(row({}), 6)], { total_groups: 25, total_events: 30 }),
+    );
+    renderEvents("/events?page=10");
+    expect(await screen.findByText("Page 1 of 1")).toBeTruthy();
+    expect(lastQuery().offset).toBe(0);
+    expect(screen.getByText("Showing 1–1 of 25 groups · 30 events")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("where").textContent).not.toContain("page="));
+  });
+
+  it("keeps the first row in view when the layout flips the page size", async () => {
+    let phone = false;
+    const listeners = new Set<() => void>();
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === PHONE_QUERY ? phone : false,
+      media: query,
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+    })) as unknown as typeof window.matchMedia;
+    try {
+      vi.mocked(p2Api.eventGroups).mockResolvedValue(
+        page([group(row({}), 6)], { total_groups: 200, total_events: 400 }),
       );
-      await waitFor(() => expect(api.events).toHaveBeenCalled());
-      expect(sinceHoursAgo()).toBe(hours);
-      cleanup();
-      vi.mocked(api.events).mockClear();
+      renderEvents("/events?page=3");
+      await waitFor(() => expect(lastQuery()).toMatchObject({ offset: 50, limit: 25 }));
+      phone = true;
+      act(() => listeners.forEach((fn) => fn()));
+      // Row 51 was first on screen; on 5-row pages that is page 11.
+      await waitFor(() => expect(lastQuery()).toMatchObject({ offset: 50, limit: 5 }));
+    } finally {
+      window.matchMedia = real;
     }
   });
 
-  it("fits the card: long cells are cut on one line with the full value in a title", async () => {
-    vi.mocked(api.events).mockResolvedValue({
-      events: [
-        row({
-          matches: {
-            pan: { count: 210, confidence: 0.9 },
-            bank_account: { count: 210, confidence: 0.9 },
-          },
-          label: "RESTRICTED-FINANCE-TIER-ONE",
-        }),
-      ],
-    } as never);
-    const { container } = renderEvents();
-    await screen.findByText("Would block");
-    // What gives way on a desktop table: a share of the row, then truncation.
-    const what = container.querySelector('td[data-label="What"]')!;
-    expect(what.className).toContain("min-[900px]:max-w-0");
-    expect(what.querySelector("[title]")!.getAttribute("title")).toBe(
-      "C:\\Users\\ravi\\Desktop\\kyc-batch-07.xlsx",
-    );
-    // Found and Label keep every value, in the title when cut.
-    const found = container.querySelector('td[data-label="Found"] [title]')!;
-    expect(found.getAttribute("title")).toMatch(/pan ×210 · bank.account ×210|bank.account ×210 · pan ×210/i);
-    expect(found.querySelector(".truncate")).not.toBeNull();
-    const label = container.querySelector('td[data-label="Label"] [title]')!;
-    expect(label.getAttribute("title")).toBe("RESTRICTED-FINANCE-TIER-ONE");
-    expect(label.className).toContain("truncate");
-    // Where to no longer holds a 150 px floor.
-    const whereTo = screen.getByRole("columnheader", { name: "Where to" });
-    expect(whereTo.className).not.toContain("min-w-[150px]");
+  it("opens on the window a link names (?range=)", async () => {
+    renderEvents("/events?range=24h");
+    await screen.findByText("events · 24 hours");
+    const hoursAgo = (Date.now() - new Date(lastQuery().since!).getTime()) / 3_600_000;
+    expect(Math.round(hoursAgo)).toBe(24);
   });
 
-  it("filters by facet and resets back to the page's own window", async () => {
-    vi.mocked(api.events).mockResolvedValue({ events: [row({})] } as never);
+  it("filters by several outcomes at once and resets back to the page's own window", async () => {
     renderEvents();
     await screen.findByText("Would block");
-    fireEvent.change(screen.getByLabelText("Channel"), {
-      target: { value: "email" },
-    });
-    await waitFor(() =>
-      expect(
-        vi.mocked(api.events).mock.calls.some((c) => c[0]?.channel === "email"),
-      ).toBe(true),
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Outcome" }), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Block / would block" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Warned" }));
+    await waitFor(() => expect(lastQuery().verdict).toEqual(["block", "warn"]));
+    expect(screen.getByTestId("where").textContent).toContain("outcome=block%2Cwarn");
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(await screen.findByRole("button", { name: /Reset/ }));
+    await waitFor(() => expect(lastQuery().verdict).toBeUndefined());
+    expect(screen.getByTestId("where").textContent).toBe("/events");
+  });
+
+  it("folds repeats into one line with ×N and lists each when asked", async () => {
+    renderEvents();
+    expect(await screen.findByText("×6")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show this event's detail" }));
+    expect(screen.getByText(/6 occurrences between/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "show each" }));
+    expect(screen.getAllByText(/file_copy · Would block/)).toHaveLength(6);
+    // Unticking Group repeats asks the server for every event.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Group repeats" }));
+    await waitFor(() => expect(lastQuery().group).toBe(false));
+  });
+
+  it("opens a row with the policy and version, the person and the mockup's actions", async () => {
+    renderEvents();
+    fireEvent.click(await screen.findByRole("button", { name: "Show this event's detail" }));
+    expect(await screen.findByRole("link", { name: "Aadhaar to removable media · v1" })).toBeTruthy();
+    expect(screen.getByText("ravi.k@acme.example")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Open incident/ }).getAttribute("href")).toBe("/incidents/i-1");
+    fireEvent.click(screen.getByRole("button", { name: "Not sensitive?" }));
+    await waitFor(() => expect(p2Api.reportNotSensitive).toHaveBeenCalledWith("e-1", "aadhaar"));
+    expect(await screen.findByRole("button", { name: "Reported: Aadhaar not sensitive" })).toBeTruthy();
+  });
+
+  it("names the reported detector after a reload, from the stored report (Detect N4)", async () => {
+    vi.mocked(p2Api.eventGroups).mockResolvedValue(
+      page([
+        {
+          ...group(row({ matches: { aadhaar: { count: 412, confidence: 0.9 }, pan: { count: 3, confidence: 0.9 } } }), 1),
+          not_sensitive: { count: 1, mine: true, my_detector: "pan" },
+        },
+      ]),
     );
-    // "All time" is a wider window, not a filter: still one filter active.
-    fireEvent.change(screen.getByLabelText("When"), {
-      target: { value: "0" },
-    });
-    await waitFor(() =>
-      expect(
-        vi
-          .mocked(api.events)
-          .mock.calls.some((c) => c[0]?.channel === "email" && !c[0]?.since),
-      ).toBe(true),
-    );
-    expect(await screen.findByText(/1 filter active/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("When"), {
-      target: { value: "24" },
-    });
-    expect(await screen.findByText(/2 filters active/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Reset/ }));
-    await waitFor(() => {
-      const last = vi.mocked(api.events).mock.calls.at(-1)![0]!;
-      expect(last.channel).toBeUndefined();
-      expect(last.since).toBeTruthy();
-    });
+    renderEvents();
+    fireEvent.click(await screen.findByRole("button", { name: "Show this event's detail" }));
+    expect(await screen.findByRole("button", { name: "Reported: PAN not sensitive" })).toBeTruthy();
+  });
+
+  it("shows the eight mockup columns, Label in the View menu and hidden", async () => {
+    renderEvents();
+    await screen.findByText("Would block");
+    const heads = [...document.querySelectorAll("thead th")].map((t) => t.textContent).filter(Boolean);
+    expect(heads).toEqual(["Details", "When", "Channel", "What", "Where to", "Found", "Outcome", "Risk", "Device"]);
+    expect(screen.getByRole("link", { name: "ACME-BLR-008" })).toBeTruthy();
+  });
+
+  it("exports through the server with the same filters", async () => {
+    renderEvents("/events?channel=usb,email");
+    const link = await screen.findByRole("link", { name: /Export/ });
+    expect(link.getAttribute("href")).toMatch(/^\/api\/v1\/events\/export\.csv\?/);
+    expect(link.getAttribute("href")).toContain("channel=usb%2Cemail");
+    expect(link.getAttribute("href")).not.toContain("offset");
   });
 
   it("keeps the removable estate, collapsed, with the vendor filter", async () => {
-    vi.mocked(api.events).mockResolvedValue({ events: [row({})] } as never);
     renderEvents();
-    const toggle = await screen.findByRole("button", {
-      name: /Removable media in this fleet/,
-    });
+    const toggle = await screen.findByRole("button", { name: /Removable media in this fleet/ });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(toggle);
     fireEvent.click(await screen.findByRole("button", { name: "0781" }));
-    await waitFor(() =>
-      expect(
-        vi
-          .mocked(api.events)
-          .mock.calls.some((c) => c[0]?.destination_vid === "0781"),
-      ).toBe(true),
-    );
-    // The device filter has no control of its own, so it is named.
+    await waitFor(() => expect(lastQuery().destination_vid).toBe("0781"));
     expect(await screen.findByText("vendor 0781")).toBeTruthy();
   });
 
-  it("pages by timestamp with Load more", async () => {
-    const page = Array.from({ length: 100 }, (_, i) =>
-      row({ id: `e-${i}`, risk_score: 0 }),
-    );
-    vi.mocked(api.events)
-      .mockResolvedValueOnce({ events: page, nextBefore: at } as never)
-      .mockResolvedValue({ events: [] } as never);
-    renderEvents();
-    const more = await screen.findByRole("button", { name: "Load 100 more" });
-    expect(screen.getByText(/Showing 100 events so far/)).toBeTruthy();
-    fireEvent.click(more);
-    await waitFor(() =>
-      expect(
-        vi.mocked(api.events).mock.calls.some((c) => c[0]?.before === at),
-      ).toBe(true),
-    );
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: /Load 100 more/ })).toBeNull(),
-    );
-  });
-
-  it("keeps the loaded pages when the minute rolls over, until Refresh", async () => {
-    const t0 = Date.UTC(2026, 10, 28, 9, 0, 30);
-    const clock = vi.spyOn(Date, "now").mockReturnValue(t0);
-    const page = Array.from({ length: 100 }, (_, i) =>
-      row({ id: `e-${i}`, risk_score: 0 }),
-    );
-    const second = Array.from({ length: 100 }, (_, i) =>
-      row({ id: `f-${i}`, risk_score: 0 }),
-    );
-    vi.mocked(api.events).mockImplementation((async (q: { before?: string }) =>
-      q?.before
-        ? { events: second, nextBefore: at }
-        : { events: page, nextBefore: at }) as never);
-    renderEvents();
-    fireEvent.click(await screen.findByRole("button", { name: "Load 100 more" }));
-    await screen.findByText(/Showing 200 events so far/);
-    const sinceOf = (c: unknown[]) => (c[0] as { since?: string }).since;
-    const firstSince = sinceOf(vi.mocked(api.events).mock.calls[0]!);
-
-    // Two minutes later something re-renders the page (a row opens): the
-    // window keeps its anchor, so nothing refetches and both pages stay.
-    clock.mockReturnValue(t0 + 2 * 60_000);
-    const calls = vi.mocked(api.events).mock.calls.length;
-    fireEvent.click(
-      screen.getAllByRole("button", { name: "Show this event's detail" })[0]!,
-    );
-    await new Promise((r) => setTimeout(r, 20));
-    expect(vi.mocked(api.events).mock.calls.length).toBe(calls);
-    expect(screen.getByText(/Showing 200 events so far/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Load 100 more" })).toBeTruthy();
-
-    // Refresh re-anchors to now and starts again from the newest page.
-    fireEvent.click(screen.getByRole("button", { name: /^Refresh/ }));
-    await waitFor(() =>
-      expect(vi.mocked(api.events).mock.calls.length).toBeGreaterThan(calls),
-    );
-    const refreshed = sinceOf(vi.mocked(api.events).mock.calls.at(-1)!);
-    expect(new Date(refreshed!).getTime() - new Date(firstSince!).getTime()).toBe(
-      2 * 60_000,
-    );
-    await screen.findByText(/Showing 100 events so far/);
-    clock.mockRestore();
-  });
-
   it("shows the server's message when the first load fails", async () => {
-    vi.mocked(api.events).mockRejectedValue(new Error("database is down"));
+    vi.mocked(p2Api.eventGroups).mockRejectedValue(new Error("database is down"));
     renderEvents();
-    const alert = await screen.findByRole("alert", {
-      name: "Couldn't load events",
-    });
-    expect(within(alert).getByText("database is down")).toBeTruthy();
+    expect(await screen.findByText(/database is down/)).toBeTruthy();
   });
 
-  it("opens a row's detail with its policy, person and incident", async () => {
-    vi.mocked(api.events).mockResolvedValue({
-      events: [
-        row({
-          incident_id: "inc-9",
-          policy_id: "pol-1",
-          actor_user: "ravi@acme.example",
-        }),
-      ],
-    } as never);
-    renderEvents();
-    await screen.findByText("Would block");
-    // Clicking the row itself opens it; clicking again closes it.
-    fireEvent.click(screen.getByText("kyc-batch-07.xlsx"));
-    expect(
-      screen.getByRole("link", { name: /Open incident/ }).getAttribute("href"),
-    ).toBe("/incidents/inc-9");
-    expect(
-      screen.getByRole("link", { name: "Open the policy that decided this" }),
-    ).toBeTruthy();
-    expect(screen.getByText("ravi@acme.example")).toBeTruthy();
-    fireEvent.click(screen.getByText("kyc-batch-07.xlsx"));
-    expect(screen.queryByRole("link", { name: /Open incident/ })).toBeNull();
+  it("says so when the filters exclude everything", async () => {
+    vi.mocked(p2Api.eventGroups).mockResolvedValue(page([], { total_groups: 0, total_events: 0 }));
+    renderEvents("/events?channel=print");
+    expect(await screen.findByText("No events match these filters.")).toBeTruthy();
+  });
+});
+
+describe("events URL helpers", () => {
+  it("round-trips the filters, lists included, through the address", () => {
+    const f = { channel: ["usb", "email"], verdict: ["block"], min_risk: 60, actor: "ravi.k", device_id: "d-1" };
+    const url = eventsUrl(new URLSearchParams("x=1"), f, 24, false, 2, 50);
+    expect(url.get("x")).toBe("1");
+    expect(url.get("channel")).toBe("usb,email");
+    expect(url.get("page")).toBe("3");
+    expect(url.get("rows")).toBe("50");
+    expect(url.get("repeats")).toBe("each");
+    expect(filtersFromUrl(url)).toEqual(f);
   });
 });

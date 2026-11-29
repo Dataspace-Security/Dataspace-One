@@ -58,6 +58,34 @@ beforeEach(() => {
   m.request.mockImplementation((path: string, init?: RequestInit) => {
     if (path === "/api/v1/destination-groups" && !init?.method)
       return Promise.resolve({ groups: [webmail] });
+    if (path.startsWith("/api/v1/destination-groups/stats"))
+      return Promise.resolve({
+        range: "7d",
+        since: "",
+        risky_events: 13,
+        corporate_events: 0,
+        groups: [
+          {
+            slug: "personal-webmail",
+            account_kind: "personal",
+            events: 13,
+            hosts: [
+              {
+                pattern: "mail.google.com",
+                matched_by: "domain",
+                note: "",
+                events: 9,
+              },
+              {
+                pattern: "*.yahoo.com",
+                matched_by: "subdomains",
+                note: "",
+                events: 4,
+              },
+            ],
+          },
+        ],
+      });
     if (path.startsWith("/api/v1/destination-groups/test"))
       return Promise.resolve({
         url: "https://mail.google.com/",
@@ -127,6 +155,20 @@ describe("Destinations", () => {
     expect(await within(card).findByText("1 policy")).toBeTruthy();
   });
 
+  it("shows events per host and the risky total from the server", async () => {
+    open();
+    const card = await screen.findByRole("region", {
+      name: "Personal webmail",
+    });
+    const link = await within(card).findByRole("link", { name: "9" });
+    expect(link.getAttribute("href")).toBe(
+      "/events?to=mail.google.com&range=7d",
+    );
+    expect(within(card).getByText("4")).toBeTruthy();
+    expect(within(card).getByText(/13 events in 7 days/)).toBeTruthy();
+    expect(screen.getByText("risky events · 7 d")).toBeTruthy();
+  });
+
   it("adds a destination by saving the whole list with the new host appended", async () => {
     open();
     await screen.findByRole("region", { name: "Personal webmail" });
@@ -192,7 +234,9 @@ describe("Destinations", () => {
   it("refuses to remove a list's last website (delete the list instead)", async () => {
     m.request.mockImplementation((path: string, init?: RequestInit) => {
       if (path === "/api/v1/destination-groups" && !init?.method)
-        return Promise.resolve({ groups: [{ ...webmail, domains: ["mail.google.com"] }] });
+        return Promise.resolve({
+          groups: [{ ...webmail, domains: ["mail.google.com"] }],
+        });
       return Promise.resolve({});
     });
     open();
@@ -260,5 +304,60 @@ describe("Destinations", () => {
       screen.queryByRole("button", { name: "Actions for Personal webmail" }),
     ).toBeNull();
     expect(screen.queryByText("Suggested lists")).toBeNull();
+  });
+
+  it("moves a host to another list: added there first, then taken out here", async () => {
+    const genai = {
+      ...webmail,
+      slug: "genai",
+      name: "GenAI services",
+      domains: ["chatgpt.com"],
+      account_kind: "mixed",
+    };
+    m.request.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === "/api/v1/destination-groups" && !init?.method)
+        return Promise.resolve({ groups: [webmail, genai] });
+      return Promise.resolve({});
+    });
+    open();
+    await screen.findByRole("region", { name: "Personal webmail" });
+    await act(async () => {
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: "Actions for *.yahoo.com" }),
+        { button: 0 },
+      );
+    });
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /Move to another list/ }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Move to")).toBeTruthy();
+    expect(puts()).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: /Move host/ }));
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts().map((p) => [p.slug, p.domains])).toEqual([
+      ["genai", ["chatgpt.com", "*.yahoo.com"]],
+      ["personal-webmail", ["mail.google.com"]],
+    ]);
+    expect(
+      await screen.findByText(
+        /Moved \*\.yahoo\.com from "Personal webmail" to "GenAI services"/,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("offers no move while there is only one list", async () => {
+    open();
+    await screen.findByRole("region", { name: "Personal webmail" });
+    await act(async () => {
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: "Actions for *.yahoo.com" }),
+        { button: 0 },
+      );
+    });
+    await screen.findByRole("menuitem", { name: /Remove/ });
+    expect(
+      screen.queryByRole("menuitem", { name: /Move to another list/ }),
+    ).toBeNull();
   });
 });

@@ -159,6 +159,9 @@ type x11Input struct {
 	root   xproto.Window
 	mu     sync.Mutex
 	keymap map[uint32]xproto.Keycode
+	// shifted marks keysyms the keymap produces only with Shift (column 1
+	// of the core mapping), for TypeText.
+	shifted map[uint32]bool
 }
 
 // OpenX11Input connects to $DISPLAY for input.
@@ -189,6 +192,7 @@ func (in *x11Input) loadKeymap() error {
 	}
 	per := int(reply.KeysymsPerKeycode)
 	m := map[uint32]xproto.Keycode{}
+	shifted := map[uint32]bool{}
 	for col := 0; col < per; col++ {
 		for i := 0; i < count; i++ {
 			ks := uint32(reply.Keysyms[i*per+col])
@@ -197,11 +201,15 @@ func (in *x11Input) loadKeymap() error {
 			}
 			if _, taken := m[ks]; !taken {
 				m[ks] = xproto.Keycode(int(setup.MinKeycode) + i)
+				if col == 1 {
+					shifted[ks] = true
+				}
 			}
 		}
 	}
 	in.mu.Lock()
 	in.keymap = m
+	in.shifted = shifted
 	in.mu.Unlock()
 	return nil
 }
@@ -248,6 +256,67 @@ func (in *x11Input) Key(keysym uint32, down bool) error {
 		t = xproto.KeyPress
 	}
 	return in.fake(t, byte(code), 0, 0)
+}
+
+// SecureAttention sends Ctrl+Alt+Del as key presses (gaps-p8). What the
+// desktop does with the chord is its own choice.
+func (in *x11Input) SecureAttention() error {
+	chord := []uint32{0xffe3, 0xffe9, 0xffff} // Control_L, Alt_L, Delete
+	for i, ks := range chord {
+		if err := in.Key(ks, true); err != nil {
+			for j := i - 1; j >= 0; j-- {
+				_ = in.Key(chord[j], false)
+			}
+			return err
+		}
+	}
+	for i := len(chord) - 1; i >= 0; i-- {
+		_ = in.Key(chord[i], false)
+	}
+	return nil
+}
+
+// TypeText types text, holding Shift for the characters that need it.
+// Characters no key on this keyboard produces are skipped.
+func (in *x11Input) TypeText(text string) (int, error) {
+	typed := 0
+	var firstErr error
+	for _, r := range text {
+		ks := RuneKeysym(r)
+		if ks == 0 {
+			continue
+		}
+		in.mu.Lock()
+		_, ok := in.keymap[ks]
+		shift := in.shifted[ks]
+		in.mu.Unlock()
+		if !ok {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("no key on this keyboard produces keysym %#x", ks)
+			}
+			continue
+		}
+		if shift {
+			if err := in.Key(0xffe1, true); err != nil { // Shift_L
+				return typed, err
+			}
+		}
+		err := in.Key(ks, true)
+		if err == nil {
+			err = in.Key(ks, false)
+		}
+		if shift {
+			_ = in.Key(0xffe1, false)
+		}
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		typed++
+	}
+	return typed, firstErr
 }
 
 func (in *x11Input) Close() error { in.conn.Close(); return nil }

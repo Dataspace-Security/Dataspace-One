@@ -191,6 +191,15 @@ type Action struct {
 	// has sanctioned. When a rule on ai_prompt stops or redacts a prompt, the
 	// prompt offers "Use <tool> instead" linking here. Optional.
 	ApprovedAITool string `json:"approved_ai_tool,omitempty"`
+	// Translations are the Message in other languages, keyed by a language
+	// tag ("hi", "ta", "pt-BR"), entered by the administrator -- never
+	// machine-translated. The prompt shows the one matching the language the
+	// person's browser uses and falls back to Message. Empty keeps every
+	// earlier bundle byte-identical (gap GA24).
+	Translations map[string]string `json:"translations,omitempty"`
+	// PolicyLink is the https URL of the organisation's own data-handling
+	// policy, which the prompt links to. Optional (gap GA24).
+	PolicyLink string `json:"policy_link,omitempty"`
 }
 
 // Exception suppresses a policy for a subset of subjects or devices. Exceptions
@@ -468,6 +477,22 @@ type Bundle struct {
 	// control plane cannot use them to blind the fleet.
 	CustomDetectors []detection.PatternSpec `json:"custom_detectors,omitempty"`
 
+	// DisabledDetectors are the built-in detectors the tenant switched off
+	// (Data types in the console), by id. The endpoint leaves them out of
+	// its detector set (detection.Registry.Without), so they neither match
+	// nor corroborate; a custom detector's id here is ignored.
+	//
+	// Tenant-authored and signed with the bundle like the policies, not by
+	// the vendor. That is a weaker guarantee than the content pack's, and on
+	// purpose a visible one: each id is an entry in the bundle manifest (so
+	// a publish lists it as a change and a reviewer sees it), the switch is
+	// admin-only, step-up gated while a policy that is on uses the
+	// detector, and audited. A blinded detector is the thing the content
+	// pack's own signature exists to prevent being done silently; this list
+	// can only do it loudly. omitempty so a bundle with nothing switched off
+	// is byte-identical to one cut before this field existed.
+	DisabledDetectors []string `json:"disabled_detectors,omitempty"`
+
 	// Labels are the tenant's own custom classification levels, beyond the
 	// four built-in ones detection.Label ships with -- the hierarchy that
 	// struct's own doc comment has always promised a tenant could define
@@ -524,6 +549,16 @@ type Bundle struct {
 	// A tenant setting rather than a policy, carried in the bundle so the
 	// endpoint decides without asking anyone.
 	CorporateDomains []string `json:"corporate_domains,omitempty"`
+
+	// IdentityDomains maps a Windows NetBIOS domain to the verified email
+	// domain whose people sign in under it (CORP -> corp.example), so a
+	// subject naming jdoe@corp.example matches CORP\jdoe and nothing else
+	// that merely shares the login (IdentityMatches). Only domains the
+	// workspace verified and an administrator mapped (store.IdentityDomains).
+	// omitempty so a bundle with no mapping is byte-identical to one cut
+	// before this field existed. An older agent ignores it and keeps the
+	// matching it shipped with.
+	IdentityDomains IdentityDomains `json:"identity_domains,omitempty"`
 
 	// Grants are the exceptions approved for this one device, which the agent
 	// lays over the verified bundle it evaluates (grant.go). Never part of the

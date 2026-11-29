@@ -1,14 +1,13 @@
 import { useState } from "react";
+import { waitingForApproval } from "../lib/api-p8";
 import {
   Check,
   Clock4,
-  Cloud,
+  Pencil,
   DatabaseZap,
   Plus,
-  Radio,
   Send,
   Server,
-  TriangleAlert,
   Webhook,
   X,
 } from "lucide-react";
@@ -20,6 +19,13 @@ import {
 } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import {
+  bucketByLocalDay,
+  localDayKey,
+  p9Api,
+  shortLag,
+  type SiemDelivery,
+} from "../lib/api-p9";
 import { ConfirmButton, Notice } from "../components/ui";
 import { PlanNotice } from "../components/PlanNotice";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -27,12 +33,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "../components/PageHeader";
-import { StatBand } from "../components/StatBand";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { EmptyState } from "../components/EmptyState";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { cn } from "@/lib/utils";
 import {
+  IntegrationsBand,
   CardHead,
   INTEGRATIONS_DESCRIPTION,
   INTEGRATIONS_TITLE,
@@ -104,58 +110,27 @@ export function Siem({
   onUnauthenticated: () => void;
 }) {
   const feed = useAsync(() => api.siem(), [], { onUnauthenticated });
+  // Per-hour deliveries per destination (GC8), refetched with the list.
+  const delivery = useAsync(
+    () => p9Api.siemDelivery(7).catch(() => undefined),
+    [feed.data],
+    { onUnauthenticated },
+  );
   const [error, setError] = useState<string | undefined>();
   const [result, setResult] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState<string | undefined>();
   const [kind, setKind] = useState<SIEMKind>("syslog_tls");
+  // Edit: the form opens filled from this destination (a fresh key remounts
+  // its uncontrolled fields with the new defaults).
+  const [editing, setEditing] = useState<SIEMDestination | undefined>();
+  const [formKey, setFormKey] = useState(0);
+  const [testingAll, setTestingAll] = useState(false);
 
   const isAdmin = session.role === "owner" || session.role === "admin";
   const destinations = feed.data?.destinations ?? [];
   const lagSeconds = feed.data?.lagSeconds ?? 30;
 
-  // A switched-off destination sends nothing, so it is not "connected"
-  // however it last fared.
-  const connected = destinations.filter(
-    (d) => d.enabled && d.last_ok_at && !d.last_error,
-  ).length;
-
-  const cells = [
-    {
-      key: "connected",
-      icon: <Radio aria-hidden="true" />,
-      tileTone: "emerald" as const,
-      valueLabel: `${connected} of ${destinations.length}`,
-      label: "SIEM connected",
-      hint: "Switched-on destinations with a past success and no standing error, of every destination on this page.",
-      countUp: false,
-    },
-    {
-      key: "lag",
-      icon: <Clock4 aria-hidden="true" />,
-      tileTone: "sky" as const,
-      valueLabel: `${lagSeconds} s`,
-      label: "delivery lag",
-      hint: "Delivery is at-least-once and runs about this far behind live, a global figure for the whole feed.",
-      countUp: false,
-    },
-    {
-      key: "sent",
-      icon: <Send aria-hidden="true" />,
-      tileTone: "indigo" as const,
-      value: destinations.reduce((n, d) => n + d.sent_total, 0),
-      label: "events sent",
-      hint: "Every event delivered, added up across the destinations on this page.",
-    },
-    {
-      key: "failing",
-      icon: <TriangleAlert aria-hidden="true" />,
-      tileTone: "orange" as const,
-      value: destinations.filter((d) => d.last_error).length,
-      label: "failing",
-      hint: "Destinations whose last delivery failed; a standing error outranks any past success.",
-    },
-  ];
 
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -173,6 +148,9 @@ export function Siem({
         url: field("url"),
         secret: String(data.get("secret") ?? "") || undefined,
         min_risk: Number(data.get("min_risk") ?? 40),
+        // Editing keeps the destination's on/off state; the server would
+        // otherwise switch a saved destination on.
+        ...(editing && editing.name === field("name") ? { enabled: editing.enabled } : {}),
         config:
           kind === "sentinel"
             ? {
@@ -185,10 +163,13 @@ export function Siem({
             : undefined,
       });
       setResult(
-        `${saved.name} saved. Forwarding starts from now — events already in ` +
-          `the console are not replayed.`,
+        waitingForApproval(saved) ??
+          `${saved.name} saved. Forwarding starts from now — events already in ` +
+            `the console are not replayed.`,
       );
       form.reset();
+      setEditing(undefined);
+      setFormKey((k) => k + 1);
       feed.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save");
@@ -222,7 +203,8 @@ export function Siem({
   const remove = async (name: string) => {
     setError(undefined);
     try {
-      await api.deleteSIEMDestination(name);
+      const waiting = waitingForApproval(await api.deleteSIEMDestination(name));
+      if (waiting) setResult(waiting);
       feed.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete");
@@ -238,6 +220,53 @@ export function Siem({
     el?.focus({ preventScroll: true });
   };
 
+  const startEdit = (d: SIEMDestination) => {
+    setEditing(d);
+    setKind(d.kind);
+    setFormKey((k) => k + 1);
+    setError(undefined);
+    setResult(undefined);
+    // After the form has remounted with this destination's values.
+    requestAnimationFrame(() => {
+      const el = document.getElementById("siem-url");
+      el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      el?.focus({ preventScroll: true });
+    });
+  };
+
+  const cancelEdit = () => {
+    setEditing(undefined);
+    setFormKey((k) => k + 1);
+  };
+
+  // The header's "Send test event": one connectivity test to every
+  // switched-on destination, then one line on how each fared.
+  const enabledDestinations = destinations.filter((d) => d.enabled);
+  const testAll = async () => {
+    setTestingAll(true);
+    setError(undefined);
+    setResult(undefined);
+    const ok: string[] = [];
+    const refused: string[] = [];
+    try {
+      // One server call tests every switched-on destination (GC8 test-all).
+      const { results } = await p9Api.siemTestAll();
+      for (const r of results) {
+        if (r.ok) ok.push(r.name);
+        else refused.push(`${r.name} (${r.error ?? "could not send"})`);
+      }
+    } catch (err) {
+      refused.push(err instanceof Error ? err.message : "could not send");
+    }
+    if (ok.length)
+      setResult(
+        `A test event was delivered to ${ok.join(", ")}. It is marked as a connectivity test and carries no data.`,
+      );
+    if (refused.length) setError(`The test event was refused by ${refused.join(", ")}.`);
+    setTestingAll(false);
+    feed.reload();
+  };
+
   return (
     <>
       <PageHeader
@@ -245,19 +274,46 @@ export function Siem({
         description={INTEGRATIONS_DESCRIPTION}
         actions={
           isAdmin ? (
-            <InfoTooltip text="Goes to the destination form below; nothing is forwarded until you save it.">
-              <Button type="button" onClick={goToForm}>
-                <Plus aria-hidden="true" />
-                Add destination
-              </Button>
-            </InfoTooltip>
+            <>
+              {enabledDestinations.length > 0 ? (
+                <InfoTooltip text="Sends one connectivity test event, carrying no data, to every switched-on destination and says how each fared.">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    intent="share"
+                    onClick={() => void testAll()}
+                    disabled={testingAll}
+                  >
+                    <Send aria-hidden="true" />
+                    {testingAll ? "Sending…" : "Send test event"}
+                  </Button>
+                </InfoTooltip>
+              ) : null}
+              <InfoTooltip text="Goes to the destination form below; nothing is forwarded until you save it.">
+                <Button
+                  type="button"
+                  onClick={() => {
+                    if (editing) cancelEdit();
+                    goToForm();
+                  }}
+                >
+                  <Plus aria-hidden="true" />
+                  Add destination
+                </Button>
+              </InfoTooltip>
+            </>
           ) : undefined
         }
       />
       <PlanNotice feature="siem" />
 
       <div className="mt-4">
-        <StatBand cells={cells} loading={feed.loading && !feed.data} />
+        <IntegrationsBand
+          own="siem"
+          siem={feed.data}
+          loading={feed.loading && !feed.data}
+          onUnauthenticated={onUnauthenticated}
+        />
       </div>
 
       {error ? (
@@ -302,6 +358,7 @@ export function Siem({
                   provider={p}
                   isAdmin={isAdmin}
                   onSetUp={() => {
+                    if (editing) cancelEdit();
                     setKind(p.kinds[p.kinds.length - 1] ?? p.kinds[0]);
                     goToForm();
                   }}
@@ -314,7 +371,9 @@ export function Siem({
                 isAdmin={isAdmin}
                 testing={testing === d.name}
                 onTest={() => test(d.name)}
+                onEdit={() => startEdit(d)}
                 onDelete={() => remove(d.name)}
+                delivery={delivery.data}
               />
             ));
           })}
@@ -327,24 +386,32 @@ export function Siem({
                 isAdmin={isAdmin}
                 testing={testing === d.name}
                 onTest={() => test(d.name)}
+                onEdit={() => startEdit(d)}
                 onDelete={() => remove(d.name)}
+                delivery={delivery.data}
               />
             ))}
         </div>
       )}
 
+      {delivery.data && destinations.length > 0 ? (
+        <DeliveryHealth delivery={delivery.data} destinations={destinations} />
+      ) : null}
+
       <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-        <IntCard aria-label="Add a destination">
+        <IntCard aria-label={editing ? `Edit ${editing.name}` : "Add a destination"}>
           <CardHead
-            title="Add a destination"
+            title={editing ? `Edit ${editing.name}` : "Add a destination"}
             sub={
               isAdmin
-                ? "Saving under a destination's name changes that destination."
+                ? editing
+                  ? "Filled from the saved destination. The secret can't be read back: leave it blank to keep it."
+                  : "Saving under a destination's name changes that destination."
                 : undefined
             }
           />
           {isAdmin ? (
-            <form onSubmit={save} className="flex flex-col gap-4">
+            <form key={formKey} onSubmit={save} className="flex flex-col gap-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="siem-name">Name</Label>
@@ -353,7 +420,13 @@ export function Siem({
                     name="name"
                     placeholder="soc-primary"
                     pattern="[a-z0-9][a-z0-9_\-]{1,62}"
-                    title="Lowercase letters, digits, hyphen or underscore"
+                    title={
+                      editing
+                        ? "The name is the destination's key; to save under a new name, add a destination instead."
+                        : "Lowercase letters, digits, hyphen or underscore"
+                    }
+                    defaultValue={editing?.name}
+                    readOnly={!!editing}
                     required
                   />
                 </div>
@@ -388,6 +461,7 @@ export function Siem({
                             ? "https://dssone-dce.centralindia-1.ingest.monitor.azure.com"
                             : "collector.example.com:6514"
                     }
+                    defaultValue={editing?.url}
                     required
                   />
                 </div>
@@ -395,11 +469,11 @@ export function Siem({
 
               {kind === "sentinel" ? (
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <Field id="siem-tenant" name="tenant_id" label="Directory (tenant) ID" mono placeholder="00000000-…" required />
-                  <Field id="siem-client" name="client_id" label="Application (client) ID" mono placeholder="00000000-…" required />
-                  <Field id="siem-dcr" name="dcr_immutable_id" label="DCR immutable ID" mono placeholder="dcr-…" required />
-                  <Field id="siem-events-stream" name="events_stream" label="Events stream" mono placeholder="Custom-DSSOneEvents_CL" />
-                  <Field id="siem-incidents-stream" name="incidents_stream" label="Incidents stream" mono placeholder="Custom-DSSOneIncidents_CL" />
+                  <Field id="siem-tenant" name="tenant_id" defaultValue={editing?.config?.tenant_id} label="Directory (tenant) ID" mono placeholder="00000000-…" required />
+                  <Field id="siem-client" name="client_id" defaultValue={editing?.config?.client_id} label="Application (client) ID" mono placeholder="00000000-…" required />
+                  <Field id="siem-dcr" name="dcr_immutable_id" defaultValue={editing?.config?.dcr_immutable_id} label="DCR immutable ID" mono placeholder="dcr-…" required />
+                  <Field id="siem-events-stream" name="events_stream" defaultValue={editing?.config?.events_stream} label="Events stream" mono placeholder="Custom-DSSOneEvents_CL" />
+                  <Field id="siem-incidents-stream" name="incidents_stream" defaultValue={editing?.config?.incidents_stream} label="Incidents stream" mono placeholder="Custom-DSSOneIncidents_CL" />
                 </div>
               ) : null}
 
@@ -412,7 +486,7 @@ export function Siem({
                     type="number"
                     min={0}
                     max={100}
-                    defaultValue={40}
+                    defaultValue={editing?.min_risk ?? 40}
                     className="w-28"
                   />
                 </div>
@@ -428,9 +502,16 @@ export function Siem({
                     />
                   </div>
                 ) : null}
-                <Button type="submit" disabled={busy} className="ml-auto">
-                  {busy ? "Saving…" : "Save destination"}
-                </Button>
+                <span className="ml-auto flex items-center gap-2">
+                  {editing ? (
+                    <Button type="button" variant="outline" onClick={cancelEdit} disabled={busy}>
+                      Cancel
+                    </Button>
+                  ) : null}
+                  <Button type="submit" disabled={busy}>
+                    {busy ? "Saving…" : editing ? "Save changes" : "Save destination"}
+                  </Button>
+                </span>
               </div>
 
               <p className="text-[12.5px] text-muted-foreground">
@@ -544,13 +625,32 @@ function ProviderCard({
   );
 }
 
+/** The Azure mark (the mockup's Tabler brand-azure), drawn like a lucide
+ *  icon so the tile sizes it the same way. */
+function AzureMark() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6 7.5l-4 9.5h4l6 -15z" />
+      <path d="M22 20l-7 -15l-3 7l4 5l-8 3z" />
+    </svg>
+  );
+}
+
 /** The tone tile and icon for a destination kind. */
 function kindLook(kind: SIEMKind): { tone: IntegrationTone; icon: React.ReactNode } {
   switch (kind) {
     case "splunk_hec":
       return { tone: "primary", icon: <DatabaseZap /> };
     case "sentinel":
-      return { tone: "indigo", icon: <Cloud /> };
+      return { tone: "indigo", icon: <AzureMark /> };
     case "webhook":
       return { tone: "violet", icon: <Webhook /> };
     default:
@@ -564,14 +664,27 @@ function DestinationCard({
   isAdmin,
   testing,
   onTest,
+  onEdit,
   onDelete,
+  delivery,
 }: {
   d: SIEMDestination;
   isAdmin: boolean;
   testing: boolean;
   onTest: () => void;
+  onEdit: () => void;
   onDelete: () => void;
+  delivery?: SiemDelivery;
 }) {
+  // Today's deliveries to this destination (the reader's calendar day).
+  const today = localDayKey(new Date());
+  const mineToday = (delivery?.hours ?? []).filter(
+    (h) => h.destination_id === d.id && localDayKey(new Date(h.hour)) === today,
+  );
+  const sentToday = mineToday.reduce((n, h) => n + h.sent, 0);
+  const lagToday = sentToday
+    ? mineToday.reduce((n, h) => n + h.lag_sum_seconds, 0) / sentToday
+    : undefined;
   const look = kindLook(d.kind);
   const delivering = !d.last_error && !!d.last_ok_at;
   return (
@@ -599,21 +712,50 @@ function DestinationCard({
       <div className="truncate font-mono text-[12.5px] text-foreground-secondary" title={d.url}>
         {d.url}
       </div>
-      <KeyValues
-        items={[
-          { label: "Min risk", value: d.min_risk },
-          { label: "Sent", value: d.sent_total.toLocaleString() },
-          {
-            label: "Last delivered",
-            value: d.last_ok_at ? relativeTime(d.last_ok_at) : "never",
-            title: d.last_ok_at ? absoluteTime(d.last_ok_at) : undefined,
-          },
-        ]}
-      />
+      {delivery ? (
+        <>
+          <KeyValues
+            items={[
+              {
+                label: "Lag",
+                value: lagToday != null ? shortLag(lagToday) : "—",
+                title: "Average time today from the server receiving an event to this destination accepting it.",
+              },
+              {
+                label: "Sent today",
+                value: sentToday.toLocaleString(),
+                title: "Events this destination accepted today.",
+              },
+              {
+                label: "Last event",
+                value: d.last_ok_at ? relativeTime(d.last_ok_at) : "never",
+                title: d.last_ok_at ? absoluteTime(d.last_ok_at) : undefined,
+              },
+            ]}
+          />
+          <p className="-mt-1.5 text-[12px] text-muted-foreground tabular-nums">
+            Min risk {d.min_risk} · {d.sent_total.toLocaleString()} sent in all
+          </p>
+        </>
+      ) : (
+        <KeyValues
+          items={[
+            { label: "Min risk", value: d.min_risk },
+            { label: "Sent", value: d.sent_total.toLocaleString() },
+            {
+              label: "Last delivered",
+              value: d.last_ok_at ? relativeTime(d.last_ok_at) : "never",
+              title: d.last_ok_at ? absoluteTime(d.last_ok_at) : undefined,
+            },
+          ]}
+        />
+      )}
       <HealthDetail destination={d} />
-      <div className="mt-auto flex flex-wrap items-center gap-2">
+      {/* The buttons wrap among themselves; the health chip stays on the
+          first row at the right (MOCK-AUDIT-E NEW 4). */}
+      <div className="mt-auto flex items-start gap-2">
         {isAdmin ? (
-          <>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Button
               type="button"
               variant="outline"
@@ -625,10 +767,16 @@ function DestinationCard({
               <Send aria-hidden="true" />
               {testing ? "Sending…" : "Send test"}
             </Button>
+            <InfoTooltip text="Opens the form below filled with this destination's settings; nothing changes until you save.">
+              <Button type="button" variant="outline" intent="neutral" size="sm" onClick={onEdit}>
+                <Pencil aria-hidden="true" />
+                Edit
+              </Button>
+            </InfoTooltip>
             <ConfirmButton label="Delete" danger onConfirm={onDelete} />
-          </>
+          </div>
         ) : null}
-        <span className="ml-auto">
+        <span className="ml-auto shrink-0 pt-[3px]">
           <HealthChip destination={d} />
         </span>
       </div>
@@ -643,6 +791,7 @@ function Field({
   placeholder,
   mono,
   required,
+  defaultValue,
 }: {
   id: string;
   name: string;
@@ -650,6 +799,7 @@ function Field({
   placeholder: string;
   mono?: boolean;
   required?: boolean;
+  defaultValue?: string;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -660,6 +810,7 @@ function Field({
         className={mono ? "font-mono text-[13px]" : undefined}
         placeholder={placeholder}
         required={required}
+        defaultValue={defaultValue}
       />
     </div>
   );
@@ -708,4 +859,110 @@ function HealthDetail({ destination }: { destination: SIEMDestination }) {
   // A delivery's time is in the numbers above ("Last delivered").
   if (destination.last_ok_at) return null;
   return <p className="text-[12.5px] text-muted-foreground">nothing sent yet</p>;
+}
+
+/**
+ * Delivery health (GC8): events each destination accepted per day for the
+ * last 7 days, with the part delivered more than five minutes late in the
+ * warn colour. From the server's hourly delivery rows, grouped into the
+ * reader's own days; one destination at a time when there are several.
+ */
+function DeliveryHealth({
+  delivery,
+  destinations,
+}: {
+  delivery: SiemDelivery;
+  destinations: SIEMDestination[];
+}) {
+  const [chosen, setChosen] = useState<string>("all");
+  const rows = delivery.hours.filter((h) => chosen === "all" || h.destination_id === chosen);
+  const days = bucketByLocalDay(rows, 7, (h) => h.sent, (h) => ({
+    delayed: h.delayed,
+    lagSum: h.lag_sum_seconds,
+  }));
+  const sent = days.reduce((n, d) => n + d.value, 0);
+  const delayed = days.reduce((n, d) => n + d.delayed, 0);
+  const lagSum = days.reduce((n, d) => n + d.lagSum, 0);
+  const max = Math.max(1, ...days.map((d) => d.value));
+  const threshold = Math.round(delivery.delay_threshold_seconds / 60);
+  const name =
+    chosen === "all"
+      ? destinations.length === 1
+        ? destinations[0]!.name
+        : "all destinations"
+      : (destinations.find((d) => d.id === chosen)?.name ?? "");
+  return (
+    <IntCard className="mt-4" aria-label="Delivery health">
+      <CardHead
+        title={`Delivery health · ${name}`}
+        sub={
+          sent === 0
+            ? "Nothing was delivered in the last 7 days."
+            : `${sent.toLocaleString()} event${sent === 1 ? "" : "s"} sent in 7 days · ${
+                delayed === 0 ? "none" : delayed.toLocaleString()
+              } delayed more than ${threshold} min · average lag ${shortLag(lagSum / sent)}`
+        }
+        aside={
+          <div className="flex flex-wrap items-center gap-3 text-[12px] text-foreground-secondary">
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="size-2.5 rounded-[3px] bg-primary/75" /> On time
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="size-2.5 rounded-[3px] bg-tone-warning-dot" /> Delayed
+            </span>
+            {destinations.length > 1 ? (
+              <select
+                aria-label="Destination"
+                value={chosen}
+                onChange={(e) => setChosen(e.target.value)}
+                className="h-8 rounded-[9px] border border-input bg-card px-2 text-[12.5px]"
+              >
+                <option value="all">All destinations</option>
+                {destinations.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
+        }
+      />
+      <div className="grid h-[150px] grid-cols-7 items-end gap-3" role="list" aria-label="Events delivered per day">
+        {days.map((d) => {
+          const h = (d.value / max) * 118;
+          const late = d.value ? (d.delayed / d.value) * h : 0;
+          const tip = `${d.date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}: ${d.value} sent${
+            d.delayed ? `, ${d.delayed} delayed` : ""
+          }`;
+          return (
+            <div key={d.key} role="listitem" className="flex h-full flex-col items-center justify-end" title={tip} aria-label={tip}>
+              <span className="mb-1 text-[11.5px] font-semibold tabular-nums">{d.value}</span>
+              <div
+                className="flex w-full max-w-[40px] flex-col overflow-hidden rounded-[6px_6px_2px_2px] bg-primary/75"
+                style={{ height: `${Math.max(d.value ? 3 : 0, h)}px` }}
+              >
+                {late > 0 ? <div className="w-full bg-tone-warning-dot" style={{ height: `${late}px` }} /> : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-2 grid grid-cols-7 gap-3 text-center text-[11.5px] leading-tight text-muted-foreground">
+        {days.map((d, i) => (
+          <span key={d.key}>
+            {i === days.length - 1 ? (
+              <b className="font-semibold text-foreground">Today</b>
+            ) : (
+              <>
+                {d.date.toLocaleDateString([], { weekday: "short" })}
+                <br />
+                {d.date.toLocaleDateString([], { day: "numeric", month: "short" })}
+              </>
+            )}
+          </span>
+        ))}
+      </div>
+    </IntCard>
+  );
 }

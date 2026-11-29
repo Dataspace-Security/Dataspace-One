@@ -29,6 +29,13 @@ type policyRequest struct {
 	EvalOrder int                   `json:"eval_order"`
 	Enabled   bool                  `json:"enabled"`
 	Document  policy.PolicyDocument `json:"document"`
+	// Description is the plain line the Policies list shows under the name
+	// (0180). Nil leaves it as it is, so a client that predates it does not
+	// wipe it on save.
+	Description *string `json:"description,omitempty"`
+	// TemplateID is the catalogue template a new policy was created from;
+	// read on create only.
+	TemplateID string `json:"template_id,omitempty"`
 }
 
 // validate rejects a policy the evaluator could not act on.
@@ -86,6 +93,9 @@ func (r policyRequest) validate() error {
 		return errors.New("capture_evidence must be none or redacted")
 	}
 	if err := conditionIsFeedable(r.Document.Match); err != nil {
+		return err
+	}
+	if err := validateMessageExtras(r.Document.Action); err != nil {
 		return err
 	}
 	if err := conditionNamesKnownVocabulary(r.Document.Match); err != nil {
@@ -271,10 +281,14 @@ func conditionIsFeedable(c policy.Condition) error {
 	}
 
 	if c.Subject != nil {
-		if len(c.Subject.Groups) > 0 || len(c.Subject.Departments) > 0 {
-			return errors.New("subject.groups and subject.departments need a directory " +
-				"integration, which is not built; the endpoint reports no group or " +
-				"department, so the rule could never fire. Name the users instead")
+		// subject.groups names directory (SCIM) groups by id, which the
+		// server expands into their members' addresses at publish
+		// (policy.ExpandDirectoryGroups); referencesResolve checks they
+		// exist. Departments have no source the server can expand.
+		if len(c.Subject.Departments) > 0 {
+			return errors.New("subject.departments needs a department on each person, which " +
+				"the directory does not provide; the endpoint reports no department, so the " +
+				"rule could never fire. Scope by a directory group (subject.groups) or name the users instead")
 		}
 	}
 	if c.Device != nil && len(c.Device.Tags) > 0 {
@@ -782,6 +796,10 @@ func (s *Server) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := checkPolicyMeta(req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := s.referencesResolve(r.Context(), p.TenantID, req.Document.Match); err != nil {
 		s.refuseReference(w, r, err)
 		return
@@ -806,11 +824,19 @@ func (s *Server) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	created.CurrentVersion = version
+	if err := s.applyPolicyMeta(r.Context(), p.TenantID, created.ID, req, true); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 
-	s.audit(r, p, "policy.create", created.ID.String(), map[string]any{
+	createDetail := map[string]any{
 		"name": created.Name, "verdict": string(req.Document.Action.Verdict),
 		"enabled": created.Enabled, "fail_closed": req.Document.Action.FailClosed,
-	})
+	}
+	if req.TemplateID != "" {
+		createDetail["template_id"] = req.TemplateID
+	}
+	s.audit(r, p, "policy.create", created.ID.String(), createDetail)
 
 	writeJSON(w, r, http.StatusCreated, created)
 }
@@ -841,6 +867,10 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := req.validate(); err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := checkPolicyMeta(req); err != nil {
 		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -877,6 +907,10 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 
 	version, err := s.db.PublishVersion(r.Context(), p.TenantID, policyID, req.Document, &p.UserID)
 	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.applyPolicyMeta(r.Context(), p.TenantID, policyID, req, false); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -968,6 +1002,9 @@ type simulateRequest struct {
 	Document policy.PolicyDocument `json:"document"`
 	// WindowDays bounds the replay. Zero uses the default.
 	WindowDays int `json:"window_days"`
+	// PolicyID, when set, also replays the live version of that policy over
+	// the same window, so the console can say "+17 vs v1" (gap GA21).
+	PolicyID string `json:"policy_id,omitempty"`
 }
 
 // handleSimulatePolicy answers "what would this rule have done?"
@@ -1021,8 +1058,17 @@ func (s *Server) handleSimulatePolicy(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	out := simulateResponse{Result: result}
+	if req.PolicyID != "" {
+		live, err := s.simulateLive(r.Context(), p.TenantID, req.PolicyID, window)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		out.Live = live
+	}
 
-	writeJSON(w, r, http.StatusOK, result)
+	writeJSON(w, r, http.StatusOK, out)
 }
 
 // handleSimulateBundle replays the whole enabled policy set, which is what the
@@ -1051,9 +1097,12 @@ func (s *Server) handleSimulateBundle(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, result)
 }
 
-// audit records an administrative action. Best effort: a failure to write the
-// audit row must not fail the change it describes, and the hash chain surfaces
-// any gap.
+// audit records an administrative action, after the change it describes has
+// been made. The change cannot be undone from here, so a failed write is
+// logged at error level for the operator rather than turned into a failed
+// response. What makes that acceptable is that nothing a client sends can
+// fail the write: the store makes every text field storable (store.auditText,
+// gaps security C1), so the only failures left are the database's own.
 func (s *Server) audit(r *http.Request, p tenancy.Principal, action, target string, detail map[string]any) {
 	s.auditOn(r, p, action, "policy", target, detail)
 }
@@ -1103,7 +1152,8 @@ func (s *Server) auditOn(r *http.Request, p tenancy.Principal, action, targetTyp
 		TenantID: p.TenantID, ActorID: &p.UserID, ActorEmail: p.Email,
 		Action: action, TargetType: targetType, TargetID: target, Detail: body,
 	}); err != nil {
-		s.log.Warn("could not write audit entry", "action", action, "err", err)
+		s.log.Error("audit entry lost: the change was made but its audit row was not written",
+			"action", action, "tenant", p.TenantID, "request_id", RequestIDFrom(r.Context()), "err", err)
 	}
 }
 

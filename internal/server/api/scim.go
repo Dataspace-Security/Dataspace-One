@@ -344,6 +344,13 @@ func (s *Server) handleSCIMCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeSCIMError(w, http.StatusBadRequest, "invalidValue", err.Error())
 		return
 	}
+	// M1: an Admin pushed by the identity provider waits for a second person
+	// when the workspace asks for one; until then they are an Analyst.
+	wanted := role
+	if role, err = s.ssoProvisionRole(r.Context(), p.TenantID, wanted); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	u, err := s.db.ProvisionUser(r.Context(), p.TenantID, email, body.displayName(), role, time.Now())
 	if errors.Is(err, store.ErrUserExists) {
 		writeSCIMError(w, http.StatusConflict, "uniqueness", "a user with this userName already exists")
@@ -359,7 +366,14 @@ func (s *Server) handleSCIMCreateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.auditOn(r, p, "scim.user.create", "user", u.ID.String(), map[string]any{"email": email, "role": role})
+	s.auditOn(r, p, "scim.user.create", "user", u.ID.String(), map[string]any{"email": email, "role": role, "wanted_role": wanted})
+	if wanted != role && (body.Active == nil || *body.Active) {
+		if _, err := s.holdElevation(r.Context(), p.TenantID, elevationTarget{ID: u.ID, Email: email, Role: role},
+			wanted, "scim", "scim-user", "", &p); err != nil {
+			s.log.Error("could not file the approval for a SCIM user's role; they keep the lower role",
+				"tenant", p.TenantID, "user", u.ID, "err", err)
+		}
+	}
 	if managerSent {
 		if err := s.applySCIMManager(r, p, u.ID, email, managerRef); err != nil {
 			s.fail(w, r, err)
@@ -560,6 +574,20 @@ func (s *Server) applySCIMChange(w http.ResponseWriter, r *http.Request, p tenan
 			return
 		}
 	}
+	// M1: Admin for someone who is not one already waits for a second person
+	// when the workspace asks for one; until then they are an Analyst. An
+	// existing Owner or Admin, and any lowering, is applied as sent.
+	wanted := ""
+	if role != nil && *role != m.Role && adminRole(*role) && !adminRole(m.Role) {
+		held, err := s.ssoProvisionRole(ctx, p.TenantID, *role)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if held != *role {
+			wanted, role = *role, &held
+		}
+	}
 	if name != nil && *name != m.DisplayName {
 		if err := s.db.SetUserDisplayName(ctx, p.TenantID, m.ID, *name); err != nil {
 			s.fail(w, r, err)
@@ -599,6 +627,39 @@ func (s *Server) applySCIMChange(w http.ResponseWriter, r *http.Request, p tenan
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	// A re-activation is a change: what was held before is asked for again
+	// (L-5), even if it was refused or expired while the account was off.
+	reactivated := active != nil && *active && m.Disabled
+	basis := "scim-user"
+	if reactivated {
+		basis = "scim-reactivated:" + time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	if wanted != "" && !updated.Disabled {
+		if _, err := s.holdElevation(ctx, p.TenantID, elevationTarget{ID: m.ID, Email: m.Email, Role: updated.Role},
+			wanted, "scim", basis, "", &p); err != nil {
+			s.log.Error("could not file the approval for a SCIM user's role; they keep the lower role",
+				"tenant", p.TenantID, "user", m.ID, "err", err)
+		}
+	} else if reactivated && !updated.Disabled {
+		// What the identity provider last asked for: an Admin-mapped group
+		// the person is still in, else the role its last held push asked
+		// for (refileHeldElevation files only if that was never granted).
+		group, inAdminGroup, err := s.db.SCIMAdminGroupFor(ctx, p.TenantID, m.ID)
+		if err != nil {
+			s.log.Error("could not read a re-activated account's SCIM groups; they keep the lower role",
+				"tenant", p.TenantID, "user", m.ID, "err", err)
+		} else {
+			want, note := "admin", fmt.Sprintf("member of group %q, re-activated", group)
+			if !inAdminGroup {
+				_, want, _, err = s.db.LastElevationRequest(ctx, p.TenantID, m.ID, "scim")
+				note = "re-activated"
+			}
+			if err == nil {
+				s.refileHeldElevation(ctx, store.User{ID: updated.ID, TenantID: p.TenantID, Email: updated.Email, Role: updated.Role},
+					want, "scim", basis, note, &p)
+			}
+		}
 	}
 	writeSCIM(w, http.StatusOK, scimUserJSON(r, updated))
 }

@@ -47,7 +47,13 @@ type ExceptionGrant struct {
 	// ActorUser is who the grant covers on the device; empty for anyone.
 	ActorUser string `json:"actor_user,omitempty"`
 	// Destination is the host it is narrowed to; empty for any.
-	Destination    string     `json:"destination,omitempty"`
+	Destination string `json:"destination,omitempty"`
+	// Channel is the channel it is narrowed to; empty for any. Set on a
+	// single-use grant: the channel of the request it was approved for.
+	Channel string `json:"channel,omitempty"`
+	// Operation is the operation it is narrowed to; empty for any. Set on a
+	// single-use grant whose request named one (0242).
+	Operation      string     `json:"operation,omitempty"`
 	Duration       string     `json:"duration"`
 	StartsAt       time.Time  `json:"starts_at"`
 	ExpiresAt      time.Time  `json:"expires_at"`
@@ -58,12 +64,16 @@ type ExceptionGrant struct {
 	RevokedBy      *uuid.UUID `json:"revoked_by,omitempty"`
 	RevokedByEmail string     `json:"revoked_by_email,omitempty"`
 	RevokeNote     string     `json:"revoke_note,omitempty"`
+	// Once is a single-use grant: the device stops honouring it after the
+	// first operation it waives (0160).
+	Once bool `json:"once,omitempty"`
 }
 
 const grantColumns = `g.id, g.device_id, coalesce(d.hostname, ''), g.policy_id, g.policy_name, g.source,
 	g.approval_id, g.code_seq, coalesce(g.actor_user, ''), coalesce(g.destination, ''), g.duration,
 	g.starts_at, g.expires_at, g.created_by, coalesce(cu.email, ''), g.created_at,
-	g.revoked_at, g.revoked_by, coalesce(ru.email, ''), coalesce(g.revoke_note, '')`
+	g.revoked_at, g.revoked_by, coalesce(ru.email, ''), coalesce(g.revoke_note, ''), g.once,
+	coalesce(g.channel, ''), coalesce(g.operation, '')`
 
 const grantFrom = `from exception_grants g
 	left join devices d on d.tenant_id = g.tenant_id and d.id = g.device_id
@@ -75,7 +85,7 @@ func scanGrant(row pgx.Row) (ExceptionGrant, error) {
 	err := row.Scan(&g.ID, &g.DeviceID, &g.Hostname, &g.PolicyID, &g.PolicyName, &g.Source,
 		&g.ApprovalID, &g.CodeSeq, &g.ActorUser, &g.Destination, &g.Duration,
 		&g.StartsAt, &g.ExpiresAt, &g.CreatedBy, &g.CreatedByEmail, &g.CreatedAt,
-		&g.RevokedAt, &g.RevokedBy, &g.RevokedByEmail, &g.RevokeNote)
+		&g.RevokedAt, &g.RevokedBy, &g.RevokedByEmail, &g.RevokeNote, &g.Once, &g.Channel, &g.Operation)
 	return g, err
 }
 
@@ -111,6 +121,9 @@ type ApproveExceptionInput struct {
 	// Narrow limits the grant to the destination the request was about,
 	// when it named one.
 	Narrow bool
+	// Once grants a single use within a day, or within the time box asked
+	// for when that is shorter (0160). Duration is then ignored.
+	Once bool
 }
 
 // ApproveException decides an exception request in favour and creates the
@@ -145,6 +158,13 @@ func (db *DB) ApproveException(ctx context.Context, tenantID uuid.UUID, in Appro
 		if granted == "" {
 			granted = req.Duration
 		}
+		if in.Once {
+			// One use within a day, never a longer window than was asked.
+			granted = "1d"
+			if asked, ok := exceptionDurations[req.Duration]; ok && asked.rank < exceptionDurations["1d"].rank {
+				granted = req.Duration
+			}
+		}
 		want, ok := exceptionDurations[granted]
 		if !ok {
 			return fmt.Errorf("%w: %q is not a time box", ErrExceptionLonger, granted)
@@ -155,27 +175,37 @@ func (db *DB) ApproveException(ctx context.Context, tenantID uuid.UUID, in Appro
 
 		if _, err := tx.Exec(ctx, `
 			update approval_requests
-			set status = 'approved', decided_at = $3, decided_by = $4, note = $5, granted_duration = $6
+			set status = 'approved', decided_at = $3, decided_by = $4, note = $5, granted_duration = $6,
+			    granted_once = $7
 			where tenant_id = $1 and id = $2`,
-			tenantID, req.ID, now, in.DecidedBy, nullable(in.Note), granted); err != nil {
+			tenantID, req.ID, now, in.DecidedBy, nullable(in.Note), granted, in.Once); err != nil {
 			return err
 		}
-		req.Status, req.DecidedAt, req.DecidedBy, req.Note, req.GrantedDuration =
-			ApprovalApproved, &now, &in.DecidedBy, in.Note, granted
+		req.Status, req.DecidedAt, req.DecidedBy, req.Note, req.GrantedDuration, req.GrantedOnce =
+			ApprovalApproved, &now, &in.DecidedBy, in.Note, granted, in.Once
 
 		if req.PolicyID != nil {
-			destination := ""
+			destination, channel, operation := "", "", ""
 			if in.Narrow {
 				destination = req.Destination
+			}
+			if in.Once {
+				// One use of the operation the person asked about: on the
+				// channel, to the destination and of the kind (an upload,
+				// not a paste on the same channel) the request was filed
+				// for -- not the first other operation the policy matches.
+				destination, channel, operation = req.Destination, req.Channel, req.Operation
 			}
 			id := NewID()
 			if _, err := tx.Exec(ctx, `
 				insert into exception_grants
 					(id, tenant_id, device_id, policy_id, policy_name, source, approval_id,
-					 actor_user, destination, duration, starts_at, expires_at, created_by, created_at)
-				values ($1, $2, $3, $4, $5, 'request', $6, $7, $8, $9, $10, $11, $12, $10)`,
+					 actor_user, destination, duration, starts_at, expires_at, created_by, created_at, once,
+					 channel, operation)
+				values ($1, $2, $3, $4, $5, 'request', $6, $7, $8, $9, $10, $11, $12, $10, $13, $14, $15)`,
 				id, tenantID, req.DeviceID, *req.PolicyID, req.PolicyName, req.ID,
-				nullable(req.ActorUser), nullable(destination), granted, now, now.Add(want.d), in.DecidedBy); err != nil {
+				nullable(req.ActorUser), nullable(destination), granted, now, now.Add(exceptionDurations[granted].d), in.DecidedBy, in.Once,
+				nullable(channel), nullable(operation)); err != nil {
 				return err
 			}
 			g, err := getGrantTx(ctx, tx, tenantID, id)
@@ -413,13 +443,15 @@ func (db *DB) ExceptionDocumentFor(ctx context.Context, tenantID, deviceID uuid.
 			return err
 		}
 
+		// A request its own requester withdrew (0171) is not news to them,
+		// and the agent words anything but "approved" as a decline.
 		rows, err = tx.Query(ctx, `
 			select a.id, a.status, coalesce(g.policy_name, p.name, ''), coalesce(a.note, ''), a.decided_at, g.expires_at
 			from approval_requests a
 			left join exception_grants g on g.tenant_id = a.tenant_id and g.approval_id = a.id
 			left join policies p on p.tenant_id = a.tenant_id and p.id = a.policy_id
 			where a.tenant_id = $1 and a.device_id = $2 and a.kind = 'exception'
-			  and a.status <> 'pending' and a.decided_at > $3
+			  and a.status in ('approved', 'denied') and a.decided_at > $3
 			order by a.decided_at desc
 			limit 20`, tenantID, deviceID, now.Add(-decisionWindow))
 		if err != nil {

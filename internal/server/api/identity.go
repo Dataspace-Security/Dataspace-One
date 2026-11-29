@@ -523,6 +523,14 @@ func (s *Server) handleResetUserMFA(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// members.go's rule: nobody acts on their own account here. Your own
+	// factors are removed under Sign-in & SSO (DELETE /me/mfa/totp and the
+	// passkey delete), where removing the last one while the workspace
+	// requires a factor is refused; this endpoint has no such check.
+	if m.ID == p.UserID {
+		writeError(w, r, http.StatusBadRequest, "you cannot reset your own second factors here; change them under Sign-in & SSO")
+		return
+	}
 	if m.Role == "owner" && p.Role != "owner" {
 		writeError(w, r, http.StatusForbidden, "only an owner can reset an owner's second factors")
 		return

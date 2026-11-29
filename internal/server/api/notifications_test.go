@@ -203,7 +203,7 @@ func TestAssigningAnIncidentNotifiesTheAssignee(t *testing.T) {
 	}
 	bodyText := row["body"].(string)
 	// Who, channel, device, risk band: yes. The file: never.
-	if !strings.Contains(bodyText, "priya@alpha.example") || !strings.Contains(bodyText, "usb") || !strings.Contains(bodyText, "alpha-laptop") || !strings.Contains(bodyText, "High") {
+	if !strings.Contains(bodyText, "priya@alpha.example") || !strings.Contains(bodyText, "USB channel") || !strings.Contains(bodyText, "alpha-laptop") || !strings.Contains(bodyText, "High") {
 		t.Errorf("body lacks who/channel/device/risk: %q", bodyText)
 	}
 	if strings.Contains(bodyText, "customers.csv") || strings.Contains(bodyText, "RESTRICTED") {

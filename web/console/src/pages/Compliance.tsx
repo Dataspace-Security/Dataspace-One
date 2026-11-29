@@ -10,6 +10,7 @@ import {
   OctagonAlert,
   RefreshCw,
   TrendingUp,
+  UserSearch,
 } from "lucide-react";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import {
@@ -23,6 +24,7 @@ import {
   type SessionInfo,
   type SubjectErasure,
   type SubjectExport,
+  type User,
   type PrivilegedUsers as PrivilegedUsersSettings,
   type WorkingHours as WorkingHoursSettings,
 } from "../lib/api";
@@ -47,6 +49,7 @@ import { ErrorState } from "../components/ErrorState";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { IconTile } from "@/components/ui/icon-tile";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -65,6 +68,17 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { SeverityChip, StatusChip } from "@/components/ui/status-chip";
 import { Notice } from "../components/ui";
+import { complianceExtrasApi, controlKey } from "../lib/api-p8";
+import {
+  ControlExtrasContext,
+  OutsideDocsLine,
+  OutsideDocsList,
+  OwnerCell,
+  UploadButton,
+  manualWithDocs,
+  useControlExtras,
+  useControlExtrasState,
+} from "./complianceExtras";
 
 /**
  * The Compliance Center.
@@ -148,9 +162,27 @@ export function Compliance({
   const privilegedUsers = useAsync(() => api.privilegedUsers(), [], {
     onUnauthenticated,
   });
+  // gaps-p8 (GB9): control owners and outside evidence, and the members an
+  // owner can be chosen from (owners and admins only: the list is theirs).
+  const mayAssign = session.role === "owner" || session.role === "admin";
+  const extras = useAsync(() => complianceExtrasApi.get(), [], { onUnauthenticated });
+  const members = useAsync(
+    () => (mayAssign ? api.users() : Promise.resolve([] as User[])),
+    [mayAssign],
+    { onUnauthenticated },
+  );
+  const extrasState = useControlExtrasState(
+    extras.data,
+    members.data ?? EMPTY_MEMBERS,
+    mayAssign,
+    extras.reload,
+  );
   const [fwId, setFwId] = useState<string | undefined>();
   const [recording, setRecording] = useState(false);
   const [note, setNote] = useState<string | undefined>();
+  // A snapshot already taken today is not a success, and a failure is not
+  // either: the notice's tone follows what happened.
+  const [noteTone, setNoteTone] = useState<"success" | "info" | "error">("success");
   const stagger = useStaggerContainer();
 
   const reevaluate = () => {
@@ -164,9 +196,11 @@ export function Compliance({
     setNote(undefined);
     try {
       const result = await api.takeComplianceSnapshot();
-      setNote(result.note);
+      setNoteTone(result.taken ? "success" : "info");
+      setNote(sentence(result.note));
       history.reload();
     } catch (err) {
+      setNoteTone("error");
       setNote(err instanceof Error ? err.message : "Could not record today");
     } finally {
       setRecording(false);
@@ -291,7 +325,11 @@ export function Compliance({
       tileTone: "c6",
       value: totals?.manual ?? 0,
       label: "need outside evidence",
-      hint: "Controls this product cannot see; the evidence for them has to come from outside the product.",
+      hint:
+        "Controls this product cannot see; the evidence for them has to come from outside the product." +
+        (extras.data
+          ? ` ${manualWithDocs(frameworks, extrasState.docs)} of them have a document on file, which is listed but not checked.`
+          : ""),
     },
     ...(totals && totals.unknown > 0
       ? [
@@ -402,7 +440,7 @@ export function Compliance({
         />
       </motion.div>
 
-      {note ? <Notice tone="success">{note}</Notice> : null}
+      {note ? <Notice tone={noteTone}>{note}</Notice> : null}
 
       <motion.div variants={StaggerChildVariants}>
         <StatBand cells={cells} />
@@ -439,7 +477,9 @@ export function Compliance({
 
       {current ? (
         <motion.div variants={StaggerChildVariants} className="min-w-0">
-          <ControlsCard fw={current} canEdit={canEdit} />
+          <ControlExtrasContext.Provider value={extrasState}>
+            <ControlsCard fw={current} canEdit={canEdit} />
+          </ControlExtrasContext.Provider>
         </motion.div>
       ) : null}
 
@@ -604,6 +644,16 @@ const SEGMENT_ITEM =
 const CONTROLS_TABLE =
   "rounded-none border-0 shadow-none [&>div:last-child:empty]:hidden [&_table]:table-fixed [&_th]:h-[43px] [&_th]:px-1.5 [&_th]:font-medium [&_td]:px-1.5 [&_td]:py-3 [&_th:first-child]:pl-4 [&_td:first-child]:pl-4 [&_th:last-child]:pr-4 [&_td:last-child]:pr-4 [&_th:nth-child(1)]:w-[162px] [&_th:nth-child(3)]:w-[172px] [&_th:nth-child(4)]:w-[162px] [&_th:nth-child(5)]:w-[112px] max-xl:[&_th:nth-child(4)]:hidden max-xl:[&_td:nth-child(4)]:hidden";
 
+const EMPTY_MEMBERS: User[] = [];
+
+/** The owner on a phone card, where the Owner column is folded away. */
+function ControlOwnerLine({ frameworkId, control }: { frameworkId: string; control: ComplianceControl }) {
+  const { owners } = useControlExtras();
+  const owner = owners.get(controlKey(frameworkId, control.ref));
+  if (!owner) return null;
+  return <div className="text-[12.5px] text-foreground-secondary">Owner · {owner.owner_email}</div>;
+}
+
 /** The row's action button: the mockup's small 30 px button. */
 const ROW_BUTTON = "h-[30px] px-2.5 text-[13px] has-[>svg]:px-2.5";
 /** The quiet row button (View): a 9 % teal fill and link-coloured text. */
@@ -746,12 +796,15 @@ function ControlsCard({
       cell: ({ row }) => {
         const key = `${fw.id}:${row.original.ref}`;
         return (
-          <Evidence
-            control={row.original}
-            expanded={open === key}
-            onToggle={() => toggle(key)}
-            showNote={false}
-          />
+          <>
+            <Evidence
+              control={row.original}
+              expanded={open === key}
+              onToggle={() => toggle(key)}
+              showNote={false}
+            />
+            <OutsideDocsLine frameworkId={fw.id} control={row.original} onOpen={setView} />
+          </>
         );
       },
     },
@@ -759,18 +812,14 @@ function ControlsCard({
       id: "owner",
       meta: { label: "Owner" },
       header: () => (
-        <InfoTooltip text="Controls have no owner field yet, so no one is assigned here.">
+        <InfoTooltip text="The member who answers for this control; owners and admins assign it.">
           <span tabIndex={0} className="rounded-sm focus-visible:outline-2 focus-visible:outline-ring">
             Owner
           </span>
         </InfoTooltip>
       ),
       enableSorting: false,
-      cell: () => (
-        <span className="text-foreground-secondary" aria-label="No owner assigned">
-          —
-        </span>
-      ),
+      cell: ({ row }) => <OwnerCell frameworkId={fw.id} control={row.original} />,
     },
     {
       id: "action",
@@ -779,6 +828,7 @@ function ControlsCard({
       enableSorting: false,
       cell: ({ row }) => (
         <ControlAction
+          frameworkId={fw.id}
           control={row.original}
           canEdit={canEdit}
           onView={setView}
@@ -855,6 +905,7 @@ function ControlsCard({
           const key = `${fw.id}:${c.ref}`;
           return (
             <ControlRowCard
+              frameworkId={fw.id}
               control={c}
               canEdit={canEdit}
               onView={setView}
@@ -917,16 +968,19 @@ function ControlsCard({
                   </p>
                 ) : null}
                 {view.status === "manual" ? (
-                  <p className="text-sm text-foreground-secondary">
-                    Record this evidence outside the product. Report packs list
-                    the control as not covered.{" "}
-                    <Link
-                      to="/report-packs"
-                      className="font-medium text-link hover:underline"
-                    >
-                      Report packs →
-                    </Link>
-                  </p>
+                  <>
+                    <OutsideDocsList frameworkId={fw.id} control={view} />
+                    <p className="text-sm text-foreground-secondary">
+                      Report packs list this control as not covered by the
+                      product&rsquo;s own checks.{" "}
+                      <Link
+                        to="/report-packs"
+                        className="font-medium text-link hover:underline"
+                      >
+                        Report packs →
+                      </Link>
+                    </p>
+                  </>
                 ) : null}
               </div>
             </>
@@ -941,10 +995,12 @@ function ControlsCard({
  *  Gap → Fix (or the honest "no in-console fix"); evidenced → View;
  *  outside evidence → record it in Report packs; unchecked → nothing. */
 function ControlAction({
+  frameworkId,
   control,
   canEdit,
   onView,
 }: {
+  frameworkId: string;
   control: ComplianceControl;
   canEdit: boolean;
   onView: (c: ComplianceControl) => void;
@@ -985,12 +1041,14 @@ function ControlAction({
         View
       </button>
     );
-  // Outside evidence: the mockup's Upload slot. Nothing can be uploaded
-  // (GB9), so the button opens the control's sheet, which says the evidence
-  // is kept outside and links to Report packs.
+  // Outside evidence (gaps-p8, GB9): owners and admins upload; everyone
+  // else, and a control that already has documents, can open the sheet
+  // that lists them.
+  if (control.status === "manual" && canEdit)
+    return <UploadButton frameworkId={frameworkId} control={control} className={ROW_BUTTON} />;
   if (control.status === "manual")
     return (
-      <InfoTooltip text="Evidence for this control is recorded outside the product; opens what it needs, with a link to Report packs.">
+      <InfoTooltip text="Lists the outside evidence on file for this control; the product does not check it.">
         <button
           type="button"
           className={buttonVariants({
@@ -1012,12 +1070,14 @@ function ControlAction({
  *  evidence as the muted third line (the spec's build rule -- evidence is
  *  demoted, not dropped). */
 function ControlRowCard({
+  frameworkId,
   control: c,
   canEdit,
   onView,
   expanded,
   onToggle,
 }: {
+  frameworkId: string;
   control: ComplianceControl;
   canEdit: boolean;
   onView: (c: ComplianceControl) => void;
@@ -1044,7 +1104,9 @@ function ControlRowCard({
         {c.ref} · {c.requirement}
       </div>
       <Evidence control={c} expanded={expanded} onToggle={onToggle} />
-      <ControlAction control={c} canEdit={canEdit} onView={onView} />
+      <OutsideDocsLine frameworkId={frameworkId} control={c} onOpen={onView} />
+      <ControlOwnerLine frameworkId={frameworkId} control={c} />
+      <ControlAction frameworkId={frameworkId} control={c} canEdit={canEdit} onView={onView} />
     </div>
   );
 }
@@ -1828,7 +1890,18 @@ const clockToMinutes = (clock: string) => {
  * card only renders for someone who can edit in the first place rather than
  * showing a form that would just 403.
  */
-function DataSubjectRequests() {
+export function DataSubjectRequests({
+  layout = "section",
+  onLogged,
+}: {
+  /** "card": Data retention's right-column card (retention.html
+   *  "Requests about a person's data"), the same function. */
+  layout?: "section" | "card";
+  /** After a search or an erasure the server logged, so a request list
+   *  beside the card re-reads at once. */
+  onLogged?: () => void;
+} = {}) {
+  const card = layout === "card";
   const [identifier, setIdentifier] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -1866,6 +1939,7 @@ function DataSubjectRequests() {
     setEraseConfirmText("");
     try {
       setResult(await api.dsarExport(trimmed));
+      onLogged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not search");
     } finally {
@@ -1899,6 +1973,7 @@ function DataSubjectRequests() {
       // that directly, the same "prove it, don't just claim it" reasoning
       // the operation-selector's own live verification used.
       setResult(await api.dsarExport(result.identifier));
+      onLogged?.();
     } catch (err) {
       setEraseError(err instanceof Error ? err.message : "Could not erase");
     } finally {
@@ -1940,18 +2015,49 @@ function DataSubjectRequests() {
     : false;
 
   return (
-    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-      <div className="border-b border-border px-5 py-3.5">
-        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
-          Data subject requests
-        </h3>
-        <p className="text-[13px] text-foreground-secondary">
-          Find everything this tenant's database holds about one person, by
-          email — for an access, portability, or erasure request. Every
-          search and every erasure is itself recorded in the audit log.
-        </p>
-      </div>
+    <section
+      aria-labelledby={card ? "dsar-card-title" : undefined}
+      className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+    >
+      {card ? (
+        <div className="flex items-center gap-3 px-5 pt-5">
+          <IconTile tone="sky">
+            <UserSearch aria-hidden="true" />
+          </IconTile>
+          <div className="min-w-0">
+            <h3
+              id="dsar-card-title"
+              className="text-[15px] font-semibold tracking-tight text-foreground"
+            >
+              Requests about a person&rsquo;s data
+            </h3>
+            <p className="text-[13px] text-foreground-secondary">
+              Export or erase what DSS ONE holds about one person (DPDP Act).
+              Every search and erasure is recorded in the audit log.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="border-b border-border px-5 py-3.5">
+          <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
+            Data subject requests
+          </h3>
+          <p className="text-[13px] text-foreground-secondary">
+            Find everything this tenant's database holds about one person, by
+            email — for an access, portability, or erasure request. Every
+            search and every erasure is itself recorded in the audit log.
+          </p>
+        </div>
+      )}
       <div className="flex flex-col gap-4 p-5">
+        {card ? (
+          <label
+            htmlFor="dsar-person"
+            className="-mb-2.5 block text-[12.5px] text-foreground-secondary"
+          >
+            Person
+          </label>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2">
           <Input
             type="email"
@@ -1962,7 +2068,8 @@ function DataSubjectRequests() {
               setInvalid(false);
             }}
             onKeyDown={(e) => e.key === "Enter" && search()}
-            className="w-72"
+            id={card ? "dsar-person" : undefined}
+            className={card ? "min-w-0 flex-1 basis-56" : "w-72"}
             aria-label="Email address to search for"
             aria-invalid={invalid || undefined}
             aria-describedby={invalid ? "dsar-email-problem" : undefined}
@@ -2073,8 +2180,13 @@ function DataSubjectRequests() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" onClick={download}>
-                Download JSON
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={download}
+                title="Downloads everything found about this person as a JSON file; the person is not sent anything"
+              >
+                {card ? "Export their data (JSON)" : "Download JSON"}
               </Button>
               {result.summary ? (
                 <Button variant="outline" size="sm" onClick={downloadSummary}>
@@ -2093,7 +2205,7 @@ function DataSubjectRequests() {
                       : "Redact this person's identifier out of events, incidents, incident notes, and approval requests"
                   }
                 >
-                  Erase this person&rsquo;s data…
+                  {card ? "Erase their data…" : <>Erase this person&rsquo;s data…</>}
                 </Button>
               ) : null}
             </div>

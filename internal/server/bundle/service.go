@@ -77,6 +77,16 @@ func (s *Service) WithContent(token string) *Service {
 	return s
 }
 
+// ContentToken is the signed content pack this service puts in every
+// bundle, "" for the built-in detector set, for the server-side sample
+// tester to build the detector set the endpoints build from it.
+func (s *Service) ContentToken() string {
+	if s == nil {
+		return ""
+	}
+	return s.content
+}
+
 // WithDatasets attaches the exact-match index source.
 func (s *Service) WithDatasets(d DatasetSource) *Service {
 	s.datasets = d
@@ -200,6 +210,9 @@ func (s *Service) compiledPolicies(ctx context.Context, tenantID uuid.UUID) ([]p
 	if err := ExpandDeviceGroups(ctx, s.db, tenantID, compiled); err != nil {
 		return nil, err
 	}
+	if err := ExpandDirectoryGroups(ctx, s.db, tenantID, compiled); err != nil {
+		return nil, err
+	}
 	return compiled, nil
 }
 
@@ -222,6 +235,29 @@ func ExpandDeviceGroups(ctx context.Context, db *store.DB, tenantID uuid.UUID, c
 	}
 	for i := range compiled {
 		policy.ExpandDeviceGroups(&compiled[i], members)
+	}
+	return nil
+}
+
+// ExpandDirectoryGroups replaces every directory-group reference in the
+// compiled policies' subjects with the group's current members' email
+// addresses (policy.ExpandDirectoryGroups, gap GA23), so the endpoint matches
+// the user it reports. Membership is read at compile time. Shared with the
+// simulator, which must expand exactly as a publish does.
+func ExpandDirectoryGroups(ctx context.Context, db *store.DB, tenantID uuid.UUID, compiled []policy.Policy) error {
+	var refs []string
+	for _, p := range compiled {
+		refs = append(refs, policy.ReferencedDirectoryGroups(p)...)
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	members, err := db.DirectoryGroupMembers(ctx, tenantID, refs)
+	if err != nil {
+		return fmt.Errorf("bundle: directory groups: %w", err)
+	}
+	for i := range compiled {
+		policy.ExpandDirectoryGroups(&compiled[i], members)
 	}
 	return nil
 }
@@ -277,6 +313,12 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 	for _, c := range customs {
 		specs = append(specs, c.Spec())
 	}
+	// The built-ins the tenant switched off travel the same way, and each is
+	// a manifest entry, so the publish names it (manifest.go).
+	off, err := s.db.DisabledDetectorIDs(ctx, tenantID)
+	if err != nil {
+		return store.Bundle{}, fmt.Errorf("bundle: disabled detectors: %w", err)
+	}
 
 	return s.signAndRoll(ctx, tenantID, groupID, author, policy.Bundle{
 		Policies:       compiled,
@@ -289,6 +331,7 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 		Labels:            labels,
 		CustomDetectors:   specs,
 		DestinationGroups: groups,
+		DisabledDetectors: off,
 	}, store.BundleMeta{Note: note, HonoursCreateIncident: true}, roll)
 }
 
@@ -300,7 +343,8 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 // newer than the one it holds -- the anti-rollback check that stops a stale
 // bundle being replayed at a fleet -- so going back means going forward with
 // old content. The policies, their rules and versions, the custom detectors,
-// fingerprints, datasets and labels are exactly the old bundle's. Two things
+// fingerprints, datasets, labels and switched-off built-in detectors are
+// exactly the old bundle's. Two things
 // are not, on purpose: the vendor's detector content pack and the group's
 // feature entitlements are today's, because neither is something the tenant
 // authored or something a restore should be able to wind back.
@@ -332,6 +376,7 @@ func (s *Service) Restore(ctx context.Context, tenantID uuid.UUID, version int64
 		Labels:            old.Labels,
 		CustomDetectors:   old.CustomDetectors,
 		DestinationGroups: old.DestinationGroups,
+		DisabledDetectors: old.DisabledDetectors,
 	}, store.BundleMeta{Note: note, RestoredFrom: &from,
 		// The policies are the source's, compiled from whatever their
 		// create_incident said then; restoring a bundle published before
@@ -388,6 +433,13 @@ func (s *Service) signAndRoll(ctx context.Context, tenantID uuid.UUID, groupID, 
 	}
 	if b.CorporateDomains, err = s.corporateDomainsFor(ctx, tenantID); err != nil {
 		return store.Bundle{}, err
+	}
+	// The NetBIOS -> verified domain mapping that ties CORP\jdoe to
+	// jdoe@corp.example (policy.IdentityMatches): today's, like the
+	// corporate domains, so a restore cannot bring back a mapping an
+	// administrator removed.
+	if b.IdentityDomains, err = s.db.IdentityDomains(ctx, tenantID); err != nil {
+		return store.Bundle{}, fmt.Errorf("bundle: identity domains: %w", err)
 	}
 	if b.Coaching, err = s.coachingFor(ctx, tenantID); err != nil {
 		return store.Bundle{}, err

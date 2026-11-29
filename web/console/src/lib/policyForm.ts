@@ -131,6 +131,9 @@ const DETECTOR_LABELS: Record<string, string> = {
   ifsc: "IFSC code",
   payment_card: "Payment card number",
   in_bank_account: "Indian bank account number",
+  // The id older agents and seed data report for the same detector
+  // (format.ts DETECTOR_SHORT has the same alias).
+  bank_account: "Bank account number",
   upi_vpa: "UPI ID",
   in_mobile: "Indian mobile number",
   email: "Email address",
@@ -242,6 +245,10 @@ export interface Passthrough {
 /** The guided form's state. The document is derived from it on save. */
 export interface EditorState {
   name: string;
+  /** The plain line the Policies list shows under the name (GA20). */
+  description: string;
+  /** The catalogue template a new policy is created from (GA25). */
+  templateId: string;
   severity: string;
   evalOrder: number;
   enabled: boolean;
@@ -269,8 +276,15 @@ export interface EditorState {
   serials: string[];
 
   users: string[];
+  /** Directory (SCIM) groups by id: subject.groups (gaps-p5 GA23). */
+  directoryGroups: string[];
   deviceIds: string[];
   deviceOS: string[];
+  /** Device groups by id: device.groups, expanded by the server. */
+  deviceGroups: string[];
+  /** People and directory groups the policy never matches: a "not". */
+  excludedUsers: string[];
+  excludedGroups: string[];
   processes: string[];
 
   verdict: string;
@@ -301,6 +315,10 @@ export interface EditorState {
   destinationAccount: "" | "personal" | "corporate";
   /** Where a file came from (Mark-of-the-Web / macOS download source). */
   sourceDomains: string[];
+  /** The message in other languages, by language tag (gaps-p5 GA24). */
+  translations: Record<string, string>;
+  /** https link to the organisation's data-handling policy (GA24). */
+  policyLink: string;
 
   passthrough: Passthrough;
 }
@@ -361,6 +379,8 @@ export function withVerdict(state: EditorState, verdict: string): EditorState {
 export function emptyEditorState(): EditorState {
   return {
     name: "",
+    description: "",
+    templateId: "",
     severity: "medium",
     evalOrder: 100,
     enabled: false,
@@ -382,8 +402,12 @@ export function emptyEditorState(): EditorState {
     usbPids: [],
     serials: [],
     users: [],
+    directoryGroups: [],
     deviceIds: [],
     deviceOS: [],
+    deviceGroups: [],
+    excludedUsers: [],
+    excludedGroups: [],
     processes: [],
     verdict: "warn",
     notifyUser: true,
@@ -398,12 +422,16 @@ export function emptyEditorState(): EditorState {
     approvedAITool: "",
     destinationAccount: "",
     sourceDomains: [],
+    translations: {},
+    policyLink: "",
     passthrough: emptyPassthrough(),
   };
 }
 
 /** The detail shape the editor loads from. */
 export interface PolicyDetail {
+  description?: string;
+  template_id?: string;
   Name: string;
   Severity: string;
   EvalOrder: number;
@@ -544,13 +572,27 @@ function formClauses(state: EditorState): Array<[string, Raw]> {
     ]);
   }
 
-  if (state.users.length) {
-    out.push(["subject", { subject: { users: state.users } }]);
+  if (state.users.length || state.directoryGroups.length) {
+    const subject: Raw = {};
+    if (state.users.length) subject.users = state.users;
+    if (state.directoryGroups.length) subject.groups = state.directoryGroups;
+    out.push(["subject", { subject }]);
   }
-  if (state.deviceIds.length || state.deviceOS.length) {
+  if (state.excludedUsers.length || state.excludedGroups.length) {
+    const subject: Raw = {};
+    if (state.excludedUsers.length) subject.users = state.excludedUsers;
+    if (state.excludedGroups.length) subject.groups = state.excludedGroups;
+    out.push(["exclude", { not: { subject } }]);
+  }
+  if (
+    state.deviceIds.length ||
+    state.deviceOS.length ||
+    state.deviceGroups.length
+  ) {
     const device: Raw = {};
     if (state.deviceIds.length) device.ids = state.deviceIds;
     if (state.deviceOS.length) device.os = state.deviceOS;
+    if (state.deviceGroups.length) device.groups = state.deviceGroups;
     out.push(["device", { device }]);
   }
   if (state.processes.length) {
@@ -609,6 +651,14 @@ export function buildDocument(state: EditorState): PolicyDocument {
   if (state.approvedAITool.trim()) {
     action.approved_ai_tool = state.approvedAITool.trim();
   }
+  // Omitempty on the server too (gaps-p5 GA24).
+  const translations = Object.fromEntries(
+    Object.entries(state.translations)
+      .map(([tag, text]) => [tag.trim(), text.trim()] as const)
+      .filter(([tag, text]) => tag && text),
+  );
+  if (Object.keys(translations).length > 0) action.translations = translations;
+  if (state.policyLink.trim()) action.policy_link = state.policyLink.trim();
   const document: Raw = {
     match: buildMatch(state),
     action,
@@ -620,13 +670,16 @@ export function buildDocument(state: EditorState): PolicyDocument {
 }
 
 export function toInput(state: EditorState): PolicyInput {
-  return {
+  const input: PolicyInput = {
     name: state.name,
     severity: state.severity,
     eval_order: state.evalOrder,
     enabled: state.enabled,
     document: buildDocument(state),
+    description: state.description.trim(),
   };
+  if (state.templateId) input.template_id = state.templateId;
+  return input;
 }
 
 // --- Document -> form ------------------------------------------------------
@@ -810,6 +863,20 @@ function absorb(
     }
     case "destination":
     case "not": {
+      // An exclusion of people or directory groups (gaps-p5 GA23).
+      if (key === "not" && isObject(v) && setKeys(v).join() === "subject") {
+        const sub = v.subject;
+        if (!isObject(sub) || !keysWithin(sub, ["users", "groups"]) || used.has("exclude"))
+          return undefined;
+        const users = isSet(sub.users) ? strings(sub.users) : [];
+        const groups = isSet(sub.groups) ? strings(sub.groups) : [];
+        if (!users || !groups || (users.length === 0 && groups.length === 0))
+          return undefined;
+        used.add("exclude");
+        state.excludedUsers = users;
+        state.excludedGroups = groups;
+        return "exclude";
+      }
       let mode: DestinationMode = "deny";
       let sel: unknown = v;
       if (key === "not") {
@@ -827,24 +894,39 @@ function absorb(
       return "destination";
     }
     case "subject": {
-      const users =
-        isObject(v) && keysWithin(v, ["users"]) ? strings(v.users) : undefined;
-      if (!users || users.length === 0 || used.has("subject")) return undefined;
+      if (!isObject(v) || !keysWithin(v, ["users", "groups"]) || used.has("subject"))
+        return undefined;
+      const users = isSet(v.users) ? strings(v.users) : [];
+      const groups = isSet(v.groups) ? strings(v.groups) : [];
+      if (!users || !groups || (users.length === 0 && groups.length === 0))
+        return undefined;
       used.add("subject");
       state.users = users;
+      state.directoryGroups = groups;
       return "subject";
     }
     case "device": {
-      if (!isObject(v) || !keysWithin(v, ["ids", "os"]) || used.has("device")) {
+      if (
+        !isObject(v) ||
+        !keysWithin(v, ["ids", "os", "groups"]) ||
+        used.has("device")
+      ) {
         return undefined;
       }
       const ids = isSet(v.ids) ? strings(v.ids) : [];
       const os = isSet(v.os) ? strings(v.os) : [];
-      if (!ids || !os || (ids.length === 0 && os.length === 0))
+      const groups = isSet(v.groups) ? strings(v.groups) : [];
+      if (
+        !ids ||
+        !os ||
+        !groups ||
+        (ids.length === 0 && os.length === 0 && groups.length === 0)
+      )
         return undefined;
       used.add("device");
       state.deviceIds = ids;
       state.deviceOS = os;
+      state.deviceGroups = groups;
       return "device";
     }
     case "application": {
@@ -875,6 +957,8 @@ const ACTION_KEYS = [
   "reasons",
   "instead",
   "approved_ai_tool",
+  "translations",
+  "policy_link",
 ] as const;
 
 /**
@@ -895,6 +979,8 @@ const ENVELOPE_KEYS = new Set([
 export function stateFromDetail(detail: PolicyDetail): EditorState {
   const state = emptyEditorState();
   state.name = detail.Name;
+  state.description = detail.description ?? "";
+  state.templateId = detail.template_id ?? "";
   state.severity = detail.Severity || "medium";
   state.evalOrder = detail.EvalOrder;
   state.enabled = detail.Enabled;
@@ -948,6 +1034,13 @@ export function stateFromDetail(detail: PolicyDetail): EditorState {
   state.instead = typeof action.instead === "string" ? action.instead : "";
   state.approvedAITool =
     typeof action.approved_ai_tool === "string" ? action.approved_ai_tool : "";
+  state.translations = {};
+  if (isObject(action.translations)) {
+    for (const [tag, text] of Object.entries(action.translations))
+      if (typeof text === "string") state.translations[tag] = text;
+  }
+  state.policyLink =
+    typeof action.policy_link === "string" ? action.policy_link : "";
   for (const key of Object.keys(action)) {
     // A reasons value that is not a list of strings is not one the form can
     // show; it is kept as stored, like any other unknown action key.

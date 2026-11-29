@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -237,12 +238,50 @@ func (db *DB) AllTenantIDs(ctx context.Context) ([]uuid.UUID, error) {
 // eventIsProtected is the per-row form of the rule above, over an events row
 // aliased e. Correlated on e.tenant_id so it works across tenants (the
 // partition paths); the per-tenant purges use the cheaper $1 form.
-const eventIsProtected = `(exists (select 1 from legal_holds lh where lh.tenant_id = e.tenant_id)
+//
+// A hold protects the row when it covers the whole workspace, or when it is
+// scoped (0214) and names the person the event is recorded under or the
+// device it came from.
+const eventIsProtected = `(exists (select 1 from legal_holds lh where lh.tenant_id = e.tenant_id
+	           and ` + holdCoversEvent + `)
 	or exists (select 1 from incidents i
 	           where i.tenant_id = e.tenant_id and i.id = e.incident_id and i.status <> 'resolved'))`
 
-// tenantNotHeld is the hold guard for a purge scoped to the tenant bound as $1.
-const tenantNotHeld = `not exists (select 1 from legal_holds lh where lh.tenant_id = $1)`
+// holdCoversEvent says a legal_holds row lh covers an events row e: the whole
+// workspace, or a scoped hold naming the person (by actor_user or, for a
+// mail check whose sender was not verified, unverified_mailbox) or the device.
+const holdCoversEvent = `(lh.scope = 'workspace'
+	or lower(e.actor_user) = any(lh.people)
+	or lower(e.unverified_mailbox) = any(lh.people)
+	or e.device_id = any(lh.device_ids))`
+
+// eventNotHeld is the hold guard over an events (or events_archive) row
+// aliased e, for a purge scoped to the tenant bound as $1.
+const eventNotHeld = `not exists (select 1 from legal_holds lh where lh.tenant_id = $1
+	          and ` + holdCoversEvent + `)`
+
+// incidentNotHeld is the hold guard over an unaliased incidents row: the
+// whole workspace, or a scoped hold naming the person (user_ref) or device.
+const incidentNotHeld = `not exists (select 1 from legal_holds lh where lh.tenant_id = $1
+	          and (lh.scope = 'workspace'
+	               or lower(incidents.user_ref) = any(lh.people)
+	               or incidents.device_id = any(lh.device_ids)))`
+
+// reportNotHeld is the hold guard over a false_positive_reports row aliased
+// f: the whole workspace, a scoped hold naming its device, or one naming the
+// person the event it is about is recorded under (live table or archive).
+const reportNotHeld = `not exists (select 1 from legal_holds lh where lh.tenant_id = $1
+	          and (lh.scope = 'workspace'
+	               or f.device_id = any(lh.device_ids)
+	               or exists (select 1 from (
+	                       select e.tenant_id, e.event_id, e.device_id, e.actor_user, e.unverified_mailbox from events e
+	                       union all
+	                       select e.tenant_id, e.event_id, e.device_id, e.actor_user, e.unverified_mailbox from events_archive e
+	                   ) e
+	                   where e.tenant_id = f.tenant_id and e.event_id = f.event_id
+	                     and e.device_id = f.device_id
+	                     and (lower(e.actor_user) = any(lh.people)
+	                          or lower(e.unverified_mailbox) = any(lh.people)))))`
 
 // eventNotBehindOpenIncident is the open-investigation guard over an events
 // row aliased e.
@@ -259,7 +298,7 @@ func (db *DB) PurgeEventsBefore(ctx context.Context, tenantID uuid.UUID, cutoff 
 			with doomed as (
 				select e.id from events e
 				where e.tenant_id = $1 and e.occurred_at < $2
-				  and `+tenantNotHeld+`
+				  and `+eventNotHeld+`
 				  and `+eventNotBehindOpenIncident+`
 				order by e.occurred_at
 				limit $3
@@ -299,7 +338,7 @@ func (db *DB) PurgeProtectedEventsArchiveBefore(ctx context.Context, tenantID uu
 			with doomed as (
 				select e.id from events_archive e
 				where e.tenant_id = $1 and e.occurred_at < $2
-				  and `+tenantNotHeld+`
+				  and `+eventNotHeld+`
 				  and `+eventNotBehindOpenIncident+`
 				order by e.occurred_at
 				limit $3
@@ -338,7 +377,7 @@ func (db *DB) ExpireEvidenceBefore(ctx context.Context, tenantID uuid.UUID, cuto
 			with doomed as (
 				select e.id from events e
 				where e.tenant_id = $1 and e.occurred_at < $2 and e.evidence is not null
-				  and `+tenantNotHeld+`
+				  and `+eventNotHeld+`
 				  and `+eventNotBehindOpenIncident+`
 				order by e.occurred_at
 				limit $3
@@ -386,7 +425,7 @@ func (db *DB) PurgeIncidentsBefore(ctx context.Context, tenantID uuid.UUID, cuto
 				where tenant_id = $1
 				  and last_seen < $2
 				  and status = 'resolved'
-				  and `+tenantNotHeld+`
+				  and `+incidentNotHeld+`
 				order by last_seen
 				limit $3
 				for update skip locked
@@ -420,6 +459,41 @@ type LegalHold struct {
 	// since been deleted (held_by is then null by the foreign key).
 	HeldByEmail string `json:"held_by_email,omitempty"`
 	Reason      string `json:"reason"`
+
+	// Scope is "workspace" (everything, the default) or "scoped" (0214):
+	// only the named people -- by the lower-cased address their events and
+	// incidents are recorded under -- and devices. Either scope keeps the
+	// log lake whole, whose objects are not per person.
+	Scope     string      `json:"scope"`
+	People    []string    `json:"people"`
+	DeviceIDs []uuid.UUID `json:"device_ids"`
+}
+
+// Legal hold scopes.
+const (
+	LegalHoldWorkspace = "workspace"
+	LegalHoldScoped    = "scoped"
+)
+
+// LegalHoldScope is what a hold covers when it is set.
+type LegalHoldScope struct {
+	Scope     string
+	People    []string
+	DeviceIDs []uuid.UUID
+}
+
+// CoversPerson reports whether the hold covers a person, by address.
+func (h LegalHold) CoversPerson(identifier string) bool {
+	if h.Scope != LegalHoldScoped {
+		return true
+	}
+	identifier = strings.ToLower(strings.TrimSpace(identifier))
+	for _, p := range h.People {
+		if p == identifier {
+			return true
+		}
+	}
+	return false
 }
 
 // SetLegalHold freezes the tenant's retention deletion: while a hold is in
@@ -432,14 +506,45 @@ type LegalHold struct {
 // ReleaseLegalHold only removes the row: nothing an erasure request kept is
 // erased by the release. A new erasure request after it erases as usual.
 func (db *DB) SetLegalHold(ctx context.Context, tenantID, heldBy uuid.UUID, reason string) (LegalHold, error) {
+	return db.SetScopedLegalHold(ctx, tenantID, heldBy, reason, LegalHoldScope{Scope: LegalHoldWorkspace})
+}
+
+// SetScopedLegalHold is SetLegalHold with a scope (0214): the whole
+// workspace, or only the named people and devices. People are stored
+// lower-cased and de-duplicated; a scoped hold must name at least one person
+// or device (the table refuses one that names nobody).
+func (db *DB) SetScopedLegalHold(ctx context.Context, tenantID, heldBy uuid.UUID, reason string, scope LegalHoldScope) (LegalHold, error) {
+	if scope.Scope == "" {
+		scope.Scope = LegalHoldWorkspace
+	}
+	people := []string{}
+	devices := []uuid.UUID{}
+	if scope.Scope == LegalHoldScoped {
+		seen := map[string]bool{}
+		for _, p := range scope.People {
+			p = strings.ToLower(strings.TrimSpace(p))
+			if p != "" && !seen[p] {
+				seen[p] = true
+				people = append(people, p)
+			}
+		}
+		seenD := map[uuid.UUID]bool{}
+		for _, d := range scope.DeviceIDs {
+			if d != uuid.Nil && !seenD[d] {
+				seenD[d] = true
+				devices = append(devices, d)
+			}
+		}
+	}
 	var out LegalHold
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			insert into legal_holds (tenant_id, held_by, reason)
-			values ($1, $2, $3)
+			insert into legal_holds (tenant_id, held_by, reason, scope, people, device_ids)
+			values ($1, $2, $3, $4, $5, $6)
 			on conflict (tenant_id) do update
-				set held_by = excluded.held_by, reason = excluded.reason, held_at = now()`,
-			tenantID, nullUUIDPtr(heldBy), reason)
+				set held_by = excluded.held_by, reason = excluded.reason, held_at = now(),
+				    scope = excluded.scope, people = excluded.people, device_ids = excluded.device_ids`,
+			tenantID, nullUUIDPtr(heldBy), reason, scope.Scope, people, devices)
 		if err != nil {
 			return err
 		}
@@ -488,11 +593,13 @@ func (db *DB) GetLegalHold(ctx context.Context, tenantID uuid.UUID) (LegalHold, 
 func (db *DB) readLegalHold(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, out *LegalHold) error {
 	out.TenantID = tenantID
 	return tx.QueryRow(ctx, `
-		select lh.held_at, lh.held_by, coalesce(u.email, ''), lh.reason
+		select lh.held_at, lh.held_by, coalesce(u.email, ''), lh.reason,
+		       lh.scope, lh.people, lh.device_ids
 		from legal_holds lh
 		left join users u on u.tenant_id = lh.tenant_id and u.id = lh.held_by
 		where lh.tenant_id = $1`, tenantID,
-	).Scan(&out.HeldAt, &out.HeldBy, &out.HeldByEmail, &out.Reason)
+	).Scan(&out.HeldAt, &out.HeldBy, &out.HeldByEmail, &out.Reason,
+		&out.Scope, &out.People, &out.DeviceIDs)
 }
 
 // nullUUIDPtr is the inverse of the way the tenant id is passed: a zero

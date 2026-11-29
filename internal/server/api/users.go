@@ -30,6 +30,9 @@ type userRow struct {
 	RemovedAt  *time.Time `json:"removed_at,omitempty"`
 	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
 	Auth       string     `json:"auth,omitempty"`
+	// PendingRole is an Owner or Admin grant waiting for a second person
+	// (M1): from the Members page, or from SSO, SAML or SCIM.
+	PendingRole *pendingRole `json:"pending_role,omitempty"`
 }
 
 // handleGetTenant answers "which tenant, and what edition" -- the one fact
@@ -91,13 +94,21 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		auth = "sso"
 	}
 
+	// M1: an Owner or Admin grant waiting for a second person, shown on the
+	// person it is for, whichever path asked for it.
+	waiting := s.pendingGrantsByUser(r.Context(), tenantID)
+
 	rows := make([]userRow, 0, len(users))
 	for _, u := range users {
-		rows = append(rows, userRow{
+		row := userRow{
 			ID: u.ID.String(), Email: u.Email, DisplayName: u.DisplayName,
 			Role: u.Role, MayViewEvidence: u.MayViewEvidence, Disabled: u.Disabled,
 			RemovedAt: u.RemovedAt, LastSeenAt: u.LastSeenAt, Auth: auth,
-		})
+		}
+		if g, ok := waiting[u.ID]; ok && u.RemovedAt == nil {
+			row.PendingRole = &pendingRole{ApprovalID: g.ApprovalID.String(), Role: g.Role, Via: g.Via, ExpiresAt: g.ExpiresAt}
+		}
+		rows = append(rows, row)
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"users": rows})
 }

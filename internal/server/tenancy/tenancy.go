@@ -42,6 +42,11 @@ type Principal struct {
 	// (nil for an unscoped key). Middleware already refuses a request no
 	// scope covers; a handler that must insist on a scope (SCIM) reads it.
 	Scopes []string
+	// TokenMintedBy is the person who minted the service-account token, when
+	// ServiceAccountTokenID is set and the minter is recorded; zero
+	// otherwise. The two-person rule counts a request the token files as
+	// that person's (changeapproval).
+	TokenMintedBy uuid.UUID
 	// BreakGlass is set when the session was issued through the SSO
 	// recovery code rather than the identity provider. The one endpoint
 	// that may only be called from such a session (the email-code fallback)

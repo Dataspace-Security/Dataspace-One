@@ -1,0 +1,133 @@
+/*
+ * Sidebar and top-bar details from the global look audit (build package p1):
+ * the rail tooltip's count pill (M2), the nav focus ring (M7), the
+ * workspace / posture card and avatar hovers (L3, L4, L11), the rail's
+ * posture card and group separators (L5, L6), the dark active icon (L8) and
+ * the Help & docs row. Loaded after styles.css, so these win at equal
+ * specificity without touching the shared rules.
+ */
+
+/* M7: every sidebar row shows the design system's focus ring. */
+.nav-item:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* M2: the rail tooltip's count, as a red or amber pill beside the label. */
+.rail-tip-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.rail-tip-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: #fff;
+  background: #64748b;
+}
+.rail-tip-count[data-tone="danger"] {
+  background: #ef4444;
+}
+.rail-tip-count[data-tone="warn"] {
+  background: #f59e0b;
+}
+
+/* The Help & docs row is a button styled as a nav row. */
+button.nav-item.sidebar-help {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.nav-item.sidebar-help:hover,
+button.nav-item.sidebar-help[data-state="open"] {
+  background: var(--accent);
+}
+.sidebar.rail button.nav-item.sidebar-help {
+  width: 44px;
+  margin: 0 auto;
+}
+
+/* L2: the workspace card's second line (plan · region) and its chevron. */
+.ws-switcher-meta {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-switcher-chevron {
+  margin-left: auto;
+  color: var(--muted-foreground);
+}
+
+/* L3, L4: the cards keep their fill on hover and take the strong border. */
+.ws-switcher:hover,
+.sidebar.rail .ws-switcher:hover {
+  background: var(--card);
+  border-color: var(--input);
+}
+.sidebar-posture:hover {
+  background: var(--card);
+  border-color: var(--input);
+}
+
+/* L11: the avatar's ring turns teal on hover. */
+.topbar-avatar:hover {
+  box-shadow:
+    0 0 0 2px var(--background),
+    0 0 0 3px var(--primary);
+}
+
+/* L5: in the rail the posture card stays a card, 50 × 52 with a 40 px ring. */
+.sidebar.rail .sidebar-posture {
+  width: 50px;
+  height: 52px;
+  margin: 6px auto 4px;
+  padding: 0;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+.sidebar.rail .sidebar-posture:hover {
+  background: var(--card);
+  border-color: var(--input);
+}
+.sidebar.rail .posture-ring,
+.sidebar.rail .posture-ring svg {
+  width: 40px;
+  height: 40px;
+}
+.sidebar.rail .posture-ring b {
+  font-size: 12px;
+}
+
+/* L6: the rail's group separators, a 22 px hairline with 8 px above and below. */
+.sidebar.rail .nav-group-label {
+  display: block;
+  height: 17px;
+  margin: 0;
+  padding: 8px 0;
+  line-height: 0;
+  box-sizing: border-box;
+}
+.sidebar.rail .nav-group-label::before {
+  width: 22px;
+}
+
+/* L8: in dark the active row's icon is the mockup's light teal. */
+:root[data-theme="dark"] .nav-item[aria-current="page"] svg {
+  color: #5fdcf0;
+}

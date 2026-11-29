@@ -67,12 +67,13 @@ func (s *Server) approveException(w http.ResponseWriter, r *http.Request, p tena
 	if granting == "" {
 		granting = a.Duration
 	}
-	if granting == protocol.ExceptionDurationWeek && !s.requireStepUp(w, r, p, "exception.approve_long") {
+	if !req.Once && granting == protocol.ExceptionDurationWeek && !s.requireStepUp(w, r, p, "exception.approve_long") {
 		return nil, exceptionRefused
 	}
 	narrow := req.Narrow == nil || *req.Narrow
 	decided, g, err := s.db.ApproveException(r.Context(), p.TenantID, store.ApproveExceptionInput{
 		ApprovalID: id, DecidedBy: p.UserID, Note: req.Note, Duration: req.Duration, Narrow: narrow,
+		Once: req.Once,
 	}, time.Now().UTC())
 	switch {
 	case err == nil:
@@ -90,6 +91,9 @@ func (s *Server) approveException(w http.ResponseWriter, r *http.Request, p tena
 	detail["kind"] = store.ApprovalKindException
 	detail["requested_duration"] = decided.Duration
 	detail["granted_duration"] = decided.GrantedDuration
+	if decided.GrantedOnce {
+		detail["once"] = true
+	}
 	if g != nil {
 		detail["exception_id"] = g.ID.String()
 		detail["device_id"] = g.DeviceID.String()

@@ -108,6 +108,17 @@ func newFixture(t *testing.T) *fixture {
 // policy refuses by design.
 func newFixtureWithOptions(t *testing.T, customize func(*api.Options)) *fixture {
 	t.Helper()
+	return newFixtureWithEnvOptions(t, func(_ *storetest.Env, o *api.Options) {
+		if customize != nil {
+			customize(o)
+		}
+	})
+}
+
+// newFixtureWithEnvOptions is newFixtureWithOptions for a hook that needs
+// the database too -- an OIDC service built on it, say.
+func newFixtureWithEnvOptions(t *testing.T, customize func(*storetest.Env, *api.Options)) *fixture {
+	t.Helper()
 	env := storetest.Start(t)
 	ctx := context.Background()
 
@@ -214,7 +225,7 @@ func newFixtureWithOptions(t *testing.T, customize func(*api.Options)) *fixture 
 		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")},
 	}
 	if customize != nil {
-		customize(&opts)
+		customize(env, &opts)
 	}
 
 	return &fixture{

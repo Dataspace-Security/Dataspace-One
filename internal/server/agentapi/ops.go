@@ -395,7 +395,7 @@ func validFIMGroup(g protocol.FIMGroup) (store.FIMGroup, error) {
 		return store.FIMGroup{}, errors.New("a group's path is missing or too long")
 	}
 	switch g.Kind {
-	case protocol.FIMChanged, protocol.FIMCreated, protocol.FIMDeleted:
+	case protocol.FIMChanged, protocol.FIMCreated, protocol.FIMDeleted, protocol.FIMPermissions:
 	default:
 		return store.FIMGroup{}, errors.New("unknown change kind")
 	}
@@ -418,10 +418,55 @@ func validFIMGroup(g protocol.FIMGroup) (store.FIMGroup, error) {
 	if last.Before(first) {
 		last = first
 	}
-	return store.FIMGroup{
+	out := store.FIMGroup{
 		Day: g.Day, Path: g.Path, Kind: g.Kind, Category: category, Count: g.Count,
 		SuppressedCount: g.SuppressedCount, Suppressed: g.Suppressed, FirstAt: first, LastAt: last,
-	}, nil
+	}
+	fimDetail(&out, g)
+	return out, nil
+}
+
+var (
+	fimHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	fimMode = regexp.MustCompile(`^[0-7]{3,4}$`)
+)
+
+// fimDetail copies the change detail a newer agent sends, keeping only what
+// has the documented shape: a malformed hash or mode is dropped rather than
+// stored, and the sensitive-data counts are bounded.
+func fimDetail(out *store.FIMGroup, g protocol.FIMGroup) {
+	hash := func(s string) string {
+		s = strings.ToLower(s)
+		if fimHash.MatchString(s) {
+			return s
+		}
+		return ""
+	}
+	mode := func(s string) string {
+		if fimMode.MatchString(s) {
+			return s
+		}
+		return ""
+	}
+	out.SHA256Before, out.SHA256After = hash(g.SHA256Before), hash(g.SHA256After)
+	out.ModeBefore, out.ModeAfter = mode(g.ModeBefore), mode(g.ModeAfter)
+	out.Owner = clipString(strings.TrimSpace(g.Owner), 128)
+	var ms []protocol.MatchSummary
+	for _, m := range g.Matches {
+		if len(ms) == 20 {
+			break
+		}
+		d := clipString(strings.TrimSpace(m.Detector), 64)
+		if d == "" || m.Count <= 0 {
+			continue
+		}
+		ms = append(ms, protocol.MatchSummary{Detector: d, Count: m.Count, Confidence: m.Confidence})
+	}
+	if len(ms) > 0 {
+		if raw, err := json.Marshal(ms); err == nil {
+			out.Matches = raw
+		}
+	}
 }
 
 // clipString cuts s to at most n bytes on a rune boundary.

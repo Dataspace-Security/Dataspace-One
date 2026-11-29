@@ -79,6 +79,9 @@ type TokenVerifier interface {
 type Server struct {
 	db   *store.DB
 	auth TokenVerifier
+	// lookupTXT resolves DNS TXT records for email-domain verification
+	// (gaps_p3.go); net.DefaultResolver unless Options.LookupTXT is set.
+	lookupTXT func(ctx context.Context, name string) ([]string, error)
 	// enrollment and bundles may be nil, in which case the endpoints that need
 	// them report that the feature is not configured rather than panicking.
 	enrollment *enrollment.Service
@@ -107,6 +110,9 @@ type Server struct {
 	mailRateLimitMax    int
 	// oidc and sealer are nil when single sign-on is not configured.
 	oidc *oidc.Service
+	// google is the shared "Sign in with Google" (google_signin.go); nil
+	// when the platform client is not configured.
+	google *oidc.Google
 	// mailer is nil when no SMTP relay is configured, in which case the
 	// email-code endpoints report themselves unconfigured rather than
 	// panicking -- the same nil-safety every other optional service here
@@ -260,6 +266,9 @@ type Server struct {
 // missing dependency makes its endpoints report themselves unconfigured rather
 // than panicking.
 type Options struct {
+	// LookupTXT resolves DNS TXT records for email-domain verification. Nil
+	// uses the system resolver; tests pass a fake.
+	LookupTXT func(ctx context.Context, name string) ([]string, error)
 	// SingleTenant is the private edition: one organisation per deployment, so
 	// the sign-in page can resolve it instead of asking which one. Left false in
 	// the multi-tenant service even while only one organisation exists yet --
@@ -275,6 +284,8 @@ type Options struct {
 	Bundles    *bundle.Service
 	Commands   *commands.Service
 	OIDC       *oidc.Service
+	// GoogleSignIn is the shared "Sign in with Google"; nil leaves it off.
+	GoogleSignIn *oidc.Google
 	// Mailer is nil when no SMTP relay is configured, disabling the email-code
 	// sign-in endpoints.
 	Mailer   mailer.Sender
@@ -417,9 +428,10 @@ func New(db *store.DB, opt Options) *Server {
 		log = slog.Default()
 	}
 	s := &Server{
-		db: db, auth: opt.Auth, enrollment: opt.Enrollment, bundles: opt.Bundles,
+		lookupTXT: opt.LookupTXT,
+		db:        db, auth: opt.Auth, enrollment: opt.Enrollment, bundles: opt.Bundles,
 		commands: opt.Commands,
-		oidc:     opt.OIDC, mailer: opt.Mailer, simulate: opt.Simulate, rollouts: opt.Rollouts,
+		oidc:     opt.OIDC, google: opt.GoogleSignIn, mailer: opt.Mailer, simulate: opt.Simulate, rollouts: opt.Rollouts,
 		datasets:        opt.Datasets,
 		agentUpdates:    opt.AgentUpdates,
 		fingerprints:    opt.Fingerprints,
@@ -543,6 +555,7 @@ func (s *Server) routes() {
 	s.mailRoutes()
 	s.mux.HandleFunc("GET /api/v1/auth/oidc/start", s.handleOIDCStart)
 	s.mux.HandleFunc("GET /api/v1/auth/oidc/callback", s.handleOIDCCallback)
+	s.googleSignInRoutes()
 	s.mux.HandleFunc("POST /api/v1/auth/otp/request", s.handleRequestOTP)
 	s.mux.HandleFunc("POST /api/v1/auth/otp/verify", s.handleVerifyOTP)
 	// Self-serve workspace sign-up; each answers 404 unless Options.SelfServeSignup.
@@ -552,6 +565,7 @@ func (s *Server) routes() {
 
 	s.mux.Handle("GET /api/v1/auth/oidc/config", s.authenticated(s.handleGetOIDCConfig))
 	s.mux.Handle("PUT /api/v1/auth/oidc/config", s.authenticated(s.handlePutOIDCConfig))
+	s.mux.Handle("DELETE /api/v1/auth/oidc/config", s.authenticated(s.handleDeleteOIDCConfig))
 
 	s.mux.Handle("GET /api/v1/session", s.authenticated(s.handleGetSession))
 	s.mux.Handle("DELETE /api/v1/session", s.authenticated(s.handleDeleteSession))
@@ -1106,6 +1120,80 @@ func (s *Server) routes() {
 
 	// Remote connect: helping a user at a device, with consent (remote.go).
 	s.remoteRoutes()
+
+	// --- gaps-p2 ---
+	// Incidents and events: the single-incident read with its timeline,
+	// grouped and totalled events, the CSV export and "Not sensitive?"
+	// (gaps_p2.go).
+	s.registerGapsP2()
+
+	// --- gaps-p6 ---
+	// Data types (built-in identifier switch, stats, sample tester),
+	// destination stats, removable media seen, data flow CSV (gaps_p6.go).
+	s.gapsP6Routes()
+
+	// --- gaps-p3 ---
+	// Requests (expiry settings), verified email domains (gaps_p3.go).
+	s.mux.Handle("GET /api/v1/approvals/settings", s.authenticated(s.handleGetApprovalSettings))
+	s.mux.Handle("PUT /api/v1/approvals/settings", s.authenticated(s.handlePutApprovalSettings))
+	s.mux.Handle("GET /api/v1/domains", s.authenticated(s.handleListDomains))
+	s.mux.Handle("POST /api/v1/domains", s.authenticated(s.handleAddDomain))
+	s.mux.Handle("POST /api/v1/domains/{id}/verify", s.authenticated(s.handleVerifyDomain))
+	s.mux.Handle("DELETE /api/v1/domains/{id}", s.authenticated(s.handleDeleteDomain))
+	s.mux.Handle("PUT /api/v1/domains/{id}/netbios", s.authenticated(s.handleSetDomainNetBIOS))
+
+	// --- gaps-p4 ---
+	// Employee self-service: own devices and requests, the policies that
+	// apply to me, the notice in other languages (selfservice.go).
+	s.selfServiceRoutes()
+
+	// --- gaps-p9 ---
+	// Admin extras from the mockups (gaps_p9_*.go): break-glass review and
+	// change counts (GC7), API usage (GC9), billing next invoice and invoice
+	// PDFs (GC11), workspace extras (GC12) and integration detail (GC8).
+	s.mux.Handle("GET /api/v1/break-glass/activity", s.authenticated(s.handleBreakGlassActivity))
+	s.mux.Handle("POST /api/v1/break-glass/{id}/review", s.authenticated(s.handleReviewBreakGlass))
+	s.mux.Handle("GET /api/v1/api-keys/usage", s.authenticated(s.handleAPIKeyUsage))
+	s.mux.Handle("GET /api/v1/billing/invoices/{id}/pdf", s.authenticated(s.handleInvoicePDF))
+	s.mux.Handle("GET /api/v1/workspace/profile", s.authenticated(s.handleGetWorkspaceProfile))
+	s.mux.Handle("PUT /api/v1/workspace/profile", s.authenticated(s.handlePutWorkspaceProfile))
+	s.mux.Handle("POST /api/v1/workspaces", s.authenticated(s.handleCreateWorkspace))
+	s.mux.Handle("GET /api/v1/siem/delivery", s.authenticated(s.handleSIEMDelivery))
+	s.mux.Handle("POST /api/v1/siem/test-all", s.authenticated(s.handleTestAllSIEM))
+	s.mux.Handle("PUT /api/v1/ticketing/{name}/options", s.authenticated(s.handlePutTicketingOptions))
+
+	// --- gaps-p1 ---
+	// Overview and shell (overview_p1.go): the posture score with last
+	// week's, where data tried to go, and what each OS can block. Reads,
+	// every role, scoped inside the handlers.
+	s.mux.Handle("GET /api/v1/posture", s.authenticated(s.handlePosture))
+	s.mux.Handle("GET /api/v1/destinations/top", s.authenticated(s.handleTopDestinations))
+	s.mux.Handle("GET /api/v1/enforcement/by-os", s.authenticated(s.handleEnforcementByOS))
+	// G4, people with the most risk: the incident-reading roles only, under
+	// the caller's pseudonym view.
+	s.mux.Handle("GET /api/v1/people/risk", s.authenticated(s.handlePeopleRisk))
+
+	// --- gaps-p5 ---
+	// Policies, editor, templates and rollout (gaps_p5_*.go).
+	s.mux.Handle("GET /api/v1/policies/summary", s.authenticated(s.handlePolicySummary))
+	s.mux.Handle("POST /api/v1/policies/{id}/discard-draft", s.authenticated(s.handleDiscardPolicyDraft))
+	s.mux.Handle("GET /api/v1/policy-templates/in-use", s.authenticated(s.handlePolicyTemplateUses))
+	s.mux.Handle("GET /api/v1/directory-groups", s.authenticated(s.handleDirectoryGroups))
+	s.mux.Handle("GET /api/v1/rollouts/history", s.authenticated(s.handleRolloutHistory))
+	s.mux.Handle("GET /api/v1/rollouts/gates", s.authenticated(s.handleRingGates))
+	s.mux.Handle("PUT /api/v1/rollouts/gates/{ring}", s.authenticated(s.handleSetRingGate))
+	s.mux.Handle("GET /api/v1/rollouts/{id}/devices", s.authenticated(s.handleRolloutDevices))
+
+	// --- gaps-p7 ---
+	// Fleet: device facts, device group, install on one device, patch
+	// rescan, software catalogue, FIM watched paths and review (fleet.go).
+	s.fleetRoutes()
+
+	// --- gaps-p8 ---
+	// Remote & Govern extras: audit enrichment, remote notes and actions,
+	// compliance owners and evidence, report-pack formats, agent security
+	// detail, approval breadth, retention extras (p8_*.go).
+	s.p8Routes()
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.

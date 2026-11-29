@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/policy"
@@ -149,19 +150,20 @@ func (s *Server) emitIncidentResolved(r *http.Request, p tenancy.Principal, inci
 	s.webhooks.Emit(r.Context(), p.TenantID, webhooks.EventIncidentResolved, notice)
 }
 
-func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := tenancy.TenantID(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
-		return
-	}
-
+// parseEventFilter reads the event list's filters from the query string,
+// answering 400 itself and returning false for a value it refuses. Shared by
+// the list, the grouped page and the CSV export (gaps_p2.go), so the three
+// cannot disagree about what a filter means.
+//
+// channel and verdict take one value or a comma-separated list ("block,warn"),
+// each checked against the ingest allowlist.
+func (s *Server) parseEventFilter(w http.ResponseWriter, r *http.Request) (store.EventFilter, bool) {
 	filter := store.EventFilter{Limit: store.EventPageSize(queryLimit(r))}
 	if raw := r.URL.Query().Get("device_id"); raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil {
 			writeError(w, r, http.StatusBadRequest, "malformed device_id")
-			return
+			return filter, false
 		}
 		// Not a tenant escape: RLS scopes the query regardless, so an id from
 		// another tenant simply matches nothing.
@@ -171,7 +173,7 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(raw)
 		if err != nil {
 			writeError(w, r, http.StatusBadRequest, "malformed incident_id")
-			return
+			return filter, false
 		}
 		filter.IncidentID = &id
 	}
@@ -193,7 +195,7 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 		t, err := time.Parse(time.RFC3339Nano, raw)
 		if err != nil {
 			writeError(w, r, http.StatusBadRequest, tf.name+" must be RFC3339")
-			return
+			return filter, false
 		}
 		*tf.dst = &t
 	}
@@ -205,24 +207,38 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 	// would simply match nothing -- but because silently returning an empty list
 	// for a typo is how an analyst concludes there was no USB activity.
 	if raw := r.URL.Query().Get("channel"); raw != "" {
-		if !ingest.KnownChannel(raw) {
-			writeError(w, r, http.StatusBadRequest, "unknown channel "+raw)
-			return
+		values := splitFilterList(raw)
+		for _, v := range values {
+			if !ingest.KnownChannel(v) {
+				writeError(w, r, http.StatusBadRequest, "unknown channel "+v)
+				return filter, false
+			}
 		}
-		filter.Channel = raw
+		if len(values) == 1 {
+			filter.Channel = values[0]
+		} else {
+			filter.Channels = values
+		}
 	}
 	if raw := r.URL.Query().Get("verdict"); raw != "" {
-		if !ingest.KnownVerdict(raw) {
-			writeError(w, r, http.StatusBadRequest, "unknown verdict "+raw)
-			return
+		values := splitFilterList(raw)
+		for _, v := range values {
+			if !ingest.KnownVerdict(v) {
+				writeError(w, r, http.StatusBadRequest, "unknown verdict "+v)
+				return filter, false
+			}
 		}
-		filter.Verdict = raw
+		if len(values) == 1 {
+			filter.Verdict = values[0]
+		} else {
+			filter.Verdicts = values
+		}
 	}
 
 	if raw := r.URL.Query().Get("actor"); raw != "" {
 		if len(raw) > maxFilterText {
 			writeError(w, r, http.StatusBadRequest, "actor is too long")
-			return
+			return filter, false
 		}
 		// Filtering by a real name while names are shown as pseudonyms
 		// would answer "is this pseudonym that person": refused rather
@@ -230,7 +246,7 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 		if s.peopleView(r).Pseudonymous() {
 			writeError(w, r, http.StatusBadRequest,
 				"filtering by user is not available while names are shown as pseudonyms")
-			return
+			return filter, false
 		}
 		filter.Actor = raw
 	}
@@ -240,7 +256,7 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 		// for everybody on the same database.
 		if len(raw) > maxFilterText {
 			writeError(w, r, http.StatusBadRequest, "path search is too long")
-			return
+			return filter, false
 		}
 		filter.PathContains = raw
 	}
@@ -251,7 +267,7 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 	if raw := r.URL.Query().Get("destination_kind"); raw != "" {
 		if !knownDestinationKind(raw) {
 			writeError(w, r, http.StatusBadRequest, "unknown destination kind "+raw)
-			return
+			return filter, false
 		}
 		filter.DestinationKind = raw
 	}
@@ -265,14 +281,14 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 		if vid == "" {
 			writeError(w, r, http.StatusBadRequest,
 				"destination_vid must be four hexadecimal digits, for example 0781")
-			return
+			return filter, false
 		}
 		filter.DestinationVID = vid
 	}
 	if raw := r.URL.Query().Get("destination_detail"); raw != "" {
 		if len(raw) > maxFilterText {
 			writeError(w, r, http.StatusBadRequest, "destination_detail is too long")
-			return
+			return filter, false
 		}
 		filter.DestinationDetail = raw
 	}
@@ -280,9 +296,22 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 0 || n > 100 {
 			writeError(w, r, http.StatusBadRequest, "min_risk must be between 0 and 100")
-			return
+			return filter, false
 		}
 		filter.MinRisk = n
+	}
+	return filter, true
+}
+
+func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	filter, ok := s.parseEventFilter(w, r)
+	if !ok {
+		return
 	}
 
 	events, err := s.db.ListEvents(r.Context(), tenantID, filter)
@@ -385,14 +414,35 @@ func (s *Server) handleDraftBreachNotification(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	var hostname string
+	if incident.DeviceID != nil {
+		hostname = s.db.DeviceHostname(r.Context(), p.TenantID, *incident.DeviceID)
+	}
+
 	generatedAt := time.Now()
 	s.auditOn(r, p, "incident.breach_notification_draft", "incident", incidentID.String(), nil)
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(
 		`attachment; filename="breach-notification-draft-%s.txt"`, incidentID))
-	if err := compliance.DraftBreachNotification(w, tenant, incident, events, audit, generatedAt); err != nil {
+	if err := compliance.DraftBreachNotification(w, tenant, incident, hostname, events, audit, generatedAt); err != nil {
 		// The header is already written, so there is no status left to send.
 		s.log.Error("breach notification draft failed mid-write", "err", err)
 	}
+}
+
+// splitFilterList splits a comma-separated filter value, trimming blanks and
+// dropping empty and repeated entries.
+func splitFilterList(raw string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, v := range strings.Split(raw, ",") {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
 }

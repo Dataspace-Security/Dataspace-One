@@ -170,7 +170,7 @@ export function ControlsPanel({
                       {c.review_date}
                     </div>
                   </td>
-                  <td data-label="Actions">
+                  <td data-label="Actions" data-wide>
                     {isAdmin && c.status !== "retired" ? (
                       <Button
                         type="button"

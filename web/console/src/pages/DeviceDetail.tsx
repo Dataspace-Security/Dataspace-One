@@ -19,6 +19,7 @@ import {
   ShieldOff,
   SquareTerminal,
   Unplug,
+  Users,
 } from "lucide-react";
 import {
   ApiError,
@@ -47,7 +48,15 @@ import {
 } from "../lib/format";
 import { groupRepeats, outcomeLabel } from "../lib/eventGroups";
 import { incidentSentence } from "../lib/incidentQueue";
-import { isOverdue } from "../lib/inbox";
+import { INBOX_TABS, isOverdue } from "../lib/inbox";
+import { detectorLabel } from "../lib/policyForm";
+import { deviceChannels, type ChannelLevel } from "../lib/deviceChannels";
+import {
+  folderOf,
+  isolateGateOf,
+  overdueWords,
+  remoteSessionTitle,
+} from "../lib/device360";
 import { useAsync } from "../lib/useAsync";
 import {
   coverageApi,
@@ -55,18 +64,22 @@ import {
   protectionItems,
 } from "../lib/coverage";
 import { patchLiveApi } from "../lib/patchLive";
-import { itOpsApi } from "../lib/itOps";
-import { remoteApi, type RemoteSession } from "../lib/remote";
+import { controlPathScopeWords, itOpsApi } from "../lib/itOps";
+import {
+  CONSENT_LABEL,
+  consentTone,
+  remoteApi,
+  type RemoteSession,
+} from "../lib/remote";
 import { osDisplay } from "../lib/agentInstall";
 import { severityLabel, severityTone } from "../lib/patchNeeded";
 import {
-  ChannelTag,
   ConfirmReason,
   Notice,
   RiskBadge,
 } from "../components/ui";
 import { DeviceProtection } from "../components/DeviceProtection";
-import { ChannelIcon } from "../components/ChannelIcon";
+import { ChannelChip, ChannelIcon } from "../components/ChannelIcon";
 import { DeviceAgentSecurity } from "../components/DeviceAgentSecurity";
 import { DeviceScriptRuns } from "../components/ScriptRunOutput";
 import { DeviceIsolation } from "../components/DeviceIsolation";
@@ -83,6 +96,14 @@ import { ErrorState } from "../components/ErrorState";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { COLUMN_HINTS } from "./Devices";
+import { fleetApi } from "../lib/api-p7";
+import {
+  ChangeGroupDialog,
+  HealthCard,
+  InstallPatchDialog,
+  TamperChip,
+  headerFacts,
+} from "./device360-p7";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
@@ -107,7 +128,8 @@ import {
 } from "./pageTabs";
 
 /** Names only, as on the Devices page (the shares are on Rollout). */
-const RING_NAMES = ["internal", "canary", "early", "broad", "general"];
+// Ring 0 is "pilot", as the pin dialog, Rollout and the server (rollout.RingName) call it.
+const RING_NAMES = ["pilot", "canary", "early", "broad", "general"];
 
 /** The window the Events tab and the Events KPI read. */
 const EVENT_DAYS = 7;
@@ -229,6 +251,34 @@ export function DeviceDetail({
   const remote = useAsync(() => remoteApi.settings(), [], {
     onUnauthenticated,
   });
+  // The isolation state gates the hero's Isolate… exactly as the Agent
+  // tab's isolation section does (capability on, the role's can_isolate).
+  const isolation = useAsync(() => itOpsApi.isolation(id), [id], {
+    refreshMs: 30_000,
+    onUnauthenticated,
+  });
+  // Read once here so the Software tab can show its count.
+  const software = useAsync(
+    () => readable(api.software({ device_id: id, limit: SOFTWARE_LIMIT })),
+    [id],
+    { onUnauthenticated },
+  );
+
+  // The agent's machine facts (GB4): person, address, encryption, CPU, disk.
+  const facts = useAsync(() => fleetApi.deviceFacts(id), [id], {
+    refreshMs: 60_000,
+    onUnauthenticated,
+  });
+  const canAdmin = session.role === "owner" || session.role === "admin";
+  const groups = useAsync(
+    () => (canAdmin ? api.deviceGroups() : Promise.resolve([])),
+    [canAdmin],
+    { onUnauthenticated },
+  );
+  const [groupOpen, setGroupOpen] = useState(false);
+  const [installFor, setInstallFor] = useState<
+    { package_id: string; title: string; kev: boolean } | undefined
+  >();
 
   const [error, setError] = useState<string | undefined>();
   const [note, setNote] = useState<string | undefined>();
@@ -281,7 +331,14 @@ export function DeviceDetail({
           },
         ]
       : []),
-    { id: "software", label: "Software" },
+    {
+      id: "software",
+      label: "Software",
+      count:
+        software.data && !software.data.forbidden
+          ? software.data.value.length
+          : undefined,
+    },
     { id: "scripts", label: "Scripts" },
     { id: "files", label: "Files" },
     { id: "remote", label: "Remote" },
@@ -531,6 +588,7 @@ export function DeviceDetail({
   const s = remote.data;
   // The same gates RemoteConnectAction applies before it offers its button.
   const canRemote = !!s && s.enabled && !retired && s.can.includes("view");
+  const isolateGate = isolateGateOf(isolation.data, !!isolation.error);
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -547,6 +605,7 @@ export function DeviceDetail({
         device={device}
         quarantined={isQuarantined}
         protection={protection.data}
+        facts={facts.data}
         actions={
           <>
             {canRemote ? (
@@ -586,9 +645,9 @@ export function DeviceDetail({
               </InfoTooltip>
             ) : null}
             {!retired ? (
-              <InfoTooltip text="Scripts are run from the Scripts page.">
+              <InfoTooltip text="Opens the Scripts page's run sheet with this device chosen; you pick the script there.">
                 <Link
-                  to="/scripts"
+                  to={`/scripts?device=${encodeURIComponent(device.ID)}`}
                   className={buttonVariants({ intent: "remote" })}
                 >
                   <SquareTerminal aria-hidden="true" />
@@ -597,10 +656,12 @@ export function DeviceDetail({
               </InfoTooltip>
             ) : null}
             {!retired ? (
-              <InfoTooltip text="Opens this device's isolation controls on the Agent tab; isolating asks for a reason and a duration first.">
+              <InfoTooltip text={isolateGate.hint}>
+                <span className="inline-flex">
                 <Button
                   type="button"
                   intent="danger"
+                  disabled={isolateGate.disabled}
                   onClick={() => {
                     setTab("agent");
                     requestAnimationFrame(() =>
@@ -613,6 +674,7 @@ export function DeviceDetail({
                   <Unplug aria-hidden="true" />
                   Isolate…
                 </Button>
+                </span>
               </InfoTooltip>
             ) : null}
             <MoreMenu
@@ -620,6 +682,7 @@ export function DeviceDetail({
               busy={busy}
               hostname={device.Hostname}
               onAction={act}
+              onChangeGroup={canAdmin && !retired ? () => setGroupOpen(true) : undefined}
             />
           </>
         }
@@ -678,15 +741,19 @@ export function DeviceDetail({
                 onRetry={events.reload}
                 onAll={() => setTab("events")}
               />
-              <DetailsCard
-                device={device}
-                distributing={distributing}
-                liveCertificates={detail.data?.live_certificates}
-                onCopy={() => void copyId()}
-              />
             </div>
-            <div className={cn(CARD, "min-w-0 [&_.card-title]:text-[15px]")}>
-              <DeviceProtection deviceId={device.ID} />
+            <div className="flex min-w-0 flex-col gap-4">
+              <ChannelsCard
+                protection={protection.data}
+                error={protection.error}
+                onRetry={protection.reload}
+              />
+              <HealthCard
+                facts={facts.data}
+                error={facts.error}
+                onRetry={facts.reload}
+                patchLevel={patchLevelOf(holdsPatcher && !retired ? patches.data : undefined)}
+              />
             </div>
           </div>
         </PageTabsContent>
@@ -714,12 +781,13 @@ export function DeviceDetail({
               patches={patches.data}
               error={patches.error}
               onRetry={patches.reload}
+              onInstall={canAdmin ? setInstallFor : undefined}
             />
           </PageTabsContent>
         ) : null}
 
         <PageTabsContent value="software" className="mt-5 min-w-0">
-          <SoftwareTab deviceId={device.ID} onUnauthenticated={onUnauthenticated} />
+          <SoftwareTab list={software} />
         </PageTabsContent>
 
         <PageTabsContent value="scripts" className="mt-5 min-w-0">
@@ -733,18 +801,31 @@ export function DeviceDetail({
                   Script runs that included this device.
                 </p>
               </div>
-              <InfoTooltip text="Scripts are run from the Scripts page.">
+              <div className="flex flex-wrap items-center gap-2">
+              {!retired ? (
+                <InfoTooltip text="Opens the Scripts page's run sheet with this device chosen; you pick the script there.">
+                  <Link
+                    to={`/scripts?device=${encodeURIComponent(device.ID)}`}
+                    className={buttonVariants({ size: "sm" })}
+                  >
+                    <SquareTerminal aria-hidden="true" />
+                    Run a script…
+                  </Link>
+                </InfoTooltip>
+              ) : null}
+              <InfoTooltip text="Opens the Scripts page: the library and every run.">
                 <Link
                   to="/scripts"
-                  className={buttonVariants({ intent: "remote", size: "sm" })}
+                  className={buttonVariants({ intent: "neutral", size: "sm" })}
                 >
                   Open Scripts
                   <ArrowRight aria-hidden="true" />
                 </Link>
               </InfoTooltip>
+              </div>
             </div>
             <div className="[&>section]:!mt-3 [&_.card-title]:sr-only">
-              <DeviceScriptRuns deviceId={device.ID} />
+              <DeviceScriptRuns deviceId={device.ID} layout="rows" />
             </div>
           </div>
         </PageTabsContent>
@@ -756,6 +837,8 @@ export function DeviceDetail({
         <PageTabsContent value="remote" className="mt-5 min-w-0">
           <RemoteTab
             device={device}
+            settings={s}
+            onRequest={() => setRemoteOpen(true)}
             onUnauthenticated={onUnauthenticated}
           />
         </PageTabsContent>
@@ -763,7 +846,16 @@ export function DeviceDetail({
         <PageTabsContent value="agent" className="mt-5 min-w-0">
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-4">
-              <div className={cn(CARD, "[&>section]:!mt-0 [&_.card-title]:text-[15px]")}>
+              <AgentCard
+                device={device}
+                distributing={distributing}
+                liveCertificates={detail.data?.live_certificates}
+                isolation={isolation.data}
+                pilot={actions.find((a) => a.id === "pilot")}
+                busy={busy}
+                onPilot={() => act("pilot")}
+                onCopy={() => void copyId()}
+              >
                 <DeviceAgentSecurity
                   deviceId={device.ID}
                   os={device.OS}
@@ -772,7 +864,18 @@ export function DeviceDetail({
                     session.role,
                   )}
                 />
+              </AgentCard>
+              <div className={cn(CARD, "min-w-0 [&_.card-title]:text-[15px]")}>
+                <DeviceProtection deviceId={device.ID} />
               </div>
+            </div>
+            <div className="flex min-w-0 flex-col gap-4">
+              <DeviceActionsCard
+                items={actions}
+                busy={busy}
+                onAction={act}
+                onChangeGroup={canAdmin && !retired ? () => setGroupOpen(true) : undefined}
+              />
               {retired ? null : (
                 <div
                   className={cn(
@@ -783,13 +886,6 @@ export function DeviceDetail({
                   <DeviceIsolation deviceId={device.ID} />
                 </div>
               )}
-            </div>
-            <div className="flex min-w-0 flex-col gap-4">
-              <DeviceActionsCard
-                items={actions}
-                busy={busy}
-                onAction={act}
-              />
               {session.role !== "auditor" && !retired ? (
                 <div className={CARD}>
                   <h3 className="text-[15px] font-semibold tracking-tight">
@@ -805,6 +901,35 @@ export function DeviceDetail({
         </PageTabsContent>
       </PageTabs>
 
+      {groupOpen ? (
+        <ChangeGroupDialog
+          deviceId={device.ID}
+          hostname={device.Hostname}
+          currentGroupId={device.DeviceGroupID ?? null}
+          groups={groups.data ?? []}
+          onClose={() => setGroupOpen(false)}
+          onDone={(message) => {
+            setGroupOpen(false);
+            setError(undefined);
+            setNote(message);
+            reloadAll();
+          }}
+        />
+      ) : null}
+      {installFor ? (
+        <InstallPatchDialog
+          deviceId={device.ID}
+          hostname={device.Hostname}
+          patch={installFor}
+          onClose={() => setInstallFor(undefined)}
+          onDone={(message) => {
+            setInstallFor(undefined);
+            setError(undefined);
+            setNote(message);
+            patches.reload();
+          }}
+        />
+      ) : null}
       {remoteOpen && s ? (
         <RemoteDialog
           deviceId={device.ID}
@@ -818,27 +943,44 @@ export function DeviceDetail({
   );
 }
 
+/** The Health card's patch row, from the device's patch state. */
+function patchLevelOf(
+  p?: Readable<Awaited<ReturnType<typeof patchLiveApi.device>>>,
+): { label: string; tone: "success" | "warning" | "neutral" } | undefined {
+  if (!p || p.forbidden) return undefined;
+  const v = p.value;
+  if (v.missing_patches.length > 0)
+    return { label: `${v.missing_patches.length} missing`, tone: "warning" };
+  if (v.state === "compliant") return { label: "Fully patched", tone: "success" };
+  return { label: "Not confirmed", tone: "neutral" };
+}
+
 /* --- Header -------------------------------------------------------------- */
 
 function DeviceHero({
   device,
   quarantined,
   protection,
+  facts,
   actions,
 }: {
   device: Device;
   quarantined: boolean;
   protection?: Awaited<ReturnType<typeof coverageApi.deviceProtection>>;
+  facts?: Awaited<ReturnType<typeof fleetApi.deviceFacts>>;
   actions: ReactNode;
 }) {
   const os = osDisplay(device.OS, device.OSVersion);
   const retired = !!device.RetiredAt;
   const headline = protection ? protectionHeadline(protection) : undefined;
   const group = protection?.device.device_group_name;
+  const reported = headerFacts(facts);
   const meta = [
     `${device.OS}${device.OSVersion ? ` ${device.OSVersion}` : ""}`,
+    reported.person,
     group,
     device.AgentVersion ? `agent ${device.AgentVersion}` : undefined,
+    reported.ip,
   ].filter(Boolean);
   return (
     <section
@@ -908,6 +1050,7 @@ function DeviceHero({
               Ring: {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
               {device.RingPinned ? " · pinned" : ""}
             </StatusChip>
+            {!retired ? <TamperChip facts={facts} /> : null}
             {headline ? (
               <StatusChip tone={statusToneOf(headline.tone)} variant="tint">
                 {headline.tone === "good" ? (
@@ -992,11 +1135,14 @@ function MoreMenu({
   busy,
   hostname,
   onAction,
+  onChangeGroup,
 }: {
   items: DeviceActionItem[];
   busy: boolean;
   hostname: string;
   onAction: (id: DeviceActionId) => void;
+  /** "Change device group…", for the roles that may move a device. */
+  onChangeGroup?: () => void;
 }) {
   return (
     <DropdownMenu>
@@ -1017,6 +1163,15 @@ function MoreMenu({
         {items.map((item) => (
           <MenuItem key={item.id} item={item} onAction={onAction} />
         ))}
+        {onChangeGroup ? (
+          <DropdownMenuItem
+            title="Moves this device into another device group, which decides its bundle when the group has its own."
+            onSelect={onChangeGroup}
+          >
+            <Users aria-hidden="true" />
+            Change device group…
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -1067,24 +1222,46 @@ const ACTION_INTENT: Record<
   reinstate: "approve",
 };
 
-/** The Agent tab's "Device actions": the same items as full-width buttons. */
+/** device.html's order and wording for the Agent tab's action buttons. */
+const CARD_ORDER: DeviceActionId[] = ["query", "revoke", "retire", "reinstate"];
+const CARD_LABEL: Partial<Record<DeviceActionId, string>> = {
+  query: "Query device info now",
+  retire: "Retire device…",
+};
+
+/**
+ * The Agent tab's "Device actions": the row menu's items as full-width
+ * buttons, in the mock's order. Copy device id and the pilot pin are on the
+ * Agent card beside it (Device ID's copy, Update ring's "make pilot"), and
+ * all of them stay in the header's ⋯ menu.
+ */
 function DeviceActionsCard({
-  items,
+  items: all,
   busy,
   onAction,
+  onChangeGroup,
 }: {
   items: DeviceActionItem[];
   busy: boolean;
   onAction: (id: DeviceActionId) => void;
+  onChangeGroup?: () => void;
 }) {
+  const items = CARD_ORDER.map((id) => all.find((a) => a.id === id)).filter(
+    (a): a is DeviceActionItem => !!a,
+  );
   return (
     <div className={CARD}>
       <h3 className="text-[15px] font-semibold tracking-tight">Device actions</h3>
       <p className="mt-0.5 mb-3 text-[13px] text-foreground-secondary">
-        The same actions as this device's menu on the Devices page.
+        Each one is recorded in the audit log.
       </p>
-      <div className="flex flex-col gap-2">
-        {items.map((item) => (
+      {items.length === 0 && !onChangeGroup ? (
+        <p className="m-0 text-[13px] text-muted-foreground">
+          Your role has no actions on this device.
+        </p>
+      ) : null}
+      <div className="flex flex-col gap-2 empty:hidden">
+        {items.slice(0, 1).map((item) => (
           <InfoTooltip key={item.id} text={item.title ?? item.label}>
             <Button
               type="button"
@@ -1094,7 +1271,35 @@ function DeviceActionsCard({
               onClick={() => onAction(item.id)}
             >
               {ACTION_ICON[item.id]}
-              {item.label}
+              {CARD_LABEL[item.id] ?? item.label}
+            </Button>
+          </InfoTooltip>
+        ))}
+        {onChangeGroup ? (
+          <InfoTooltip text="Moves this device into another device group, which decides its bundle when the group has its own. Asks for a reason; recorded in the audit log.">
+            <Button
+              type="button"
+              intent="configure"
+              className="w-full justify-start"
+              disabled={busy}
+              onClick={onChangeGroup}
+            >
+              <Users aria-hidden="true" />
+              Change device group…
+            </Button>
+          </InfoTooltip>
+        ) : null}
+        {items.slice(1).map((item) => (
+          <InfoTooltip key={item.id} text={item.title ?? item.label}>
+            <Button
+              type="button"
+              intent={ACTION_INTENT[item.id]}
+              className="w-full justify-start"
+              disabled={busy}
+              onClick={() => onAction(item.id)}
+            >
+              {ACTION_ICON[item.id]}
+              {CARD_LABEL[item.id] ?? item.label}
             </Button>
           </InfoTooltip>
         ))}
@@ -1256,7 +1461,7 @@ function KpiCards({
               ? "Could not read this device's protection"
               : "Checking…"
         }
-        hint="The protection checks on the Overview tab that are in order on this device."
+        hint="The protection checks on the Agent tab that are in order on this device."
       />
       <Kpi
         icon={<Activity aria-hidden="true" />}
@@ -1342,6 +1547,17 @@ function fileName(path: string | undefined): string {
   return parts[parts.length - 1] || path;
 }
 
+/** "Aadhaar number ×31, PAN ×3": the detectors by their names. */
+function matchWords(
+  matches: Parameters<typeof describeMatches>[0],
+): string {
+  if (!matches) return "";
+  return Object.entries(matches)
+    .sort(([, a], [, b]) => b.count - a.count)
+    .map(([name, m]) => `${detectorLabel(name)} ×${m.count}`)
+    .join(", ");
+}
+
 function RecentActivity({
   events,
   error,
@@ -1354,7 +1570,7 @@ function RecentActivity({
   onAll: () => void;
 }) {
   const rows = events && !events.forbidden ? events.value.events : undefined;
-  const groups = rows ? groupRepeats(rows).slice(0, 5) : [];
+  const groups = rows ? groupRepeats(rows, { splitOutcome: true }).slice(0, 5) : [];
   return (
     <div className={CARD}>
       <h3 className="text-[15px] font-semibold tracking-tight">Recent activity</h3>
@@ -1414,12 +1630,17 @@ function RecentActivity({
                     {dest.device || dest.detail ? (
                       <>
                         {" → "}
-                        {[dest.device, dest.detail].filter(Boolean).join(" ")}
+                        {dest.detail || dest.device}
+                        {dest.detail && dest.device ? (
+                          <span className="text-muted-foreground">
+                            {" "}({dest.device})
+                          </span>
+                        ) : null}
                       </>
                     ) : null}
                   </div>
                   <div className="truncate text-xs text-muted-foreground">
-                    {describeMatches(e.matches)}
+                    {matchWords(e.matches)}
                   </div>
                 </div>
                 <StatusChip tone={out.tone} variant="tint">
@@ -1436,21 +1657,168 @@ function RecentActivity({
   );
 }
 
-/** Everything the drawer's field list shows. */
-function DetailsCard({
+const LEVEL_TONE: Record<ChannelLevel, StatusTone> = {
+  blocks: "success",
+  records: "neutral",
+  unwatched: "warning",
+  none: "neutral",
+};
+
+/**
+ * The Overview's "Channels on this PC" (device.html): what DSS ONE can do on
+ * this machine today, per channel (lib/deviceChannels.ts). Each chip's
+ * tooltip says how, or why not.
+ */
+function ChannelsCard({
+  protection,
+  error,
+  onRetry,
+}: {
+  protection?: Awaited<ReturnType<typeof coverageApi.deviceProtection>>;
+  error?: string;
+  onRetry: () => void;
+}) {
+  const rows = protection ? deviceChannels(protection) : undefined;
+  return (
+    <div className={CARD}>
+      <h3 className="text-[15px] font-semibold tracking-tight">
+        Channels on this PC
+      </h3>
+      <p className="mt-0.5 mb-2 text-[13px] text-foreground-secondary">
+        What DSS ONE can do here today
+      </p>
+      {error && !rows ? (
+        <ErrorState what="this device's channels" hint={error} onRetry={onRetry} />
+      ) : !rows ? (
+        <BlockSkeleton className="h-40" />
+      ) : (
+        <ul className="m-0 list-none p-0" aria-label="Channels on this PC">
+          {rows.map((r) => (
+            <li
+              key={r.key}
+              className="flex min-h-[44px] items-center gap-3 border-t border-border py-2 first:border-t-0"
+            >
+              <ChannelIcon
+                channel={r.channels[0]!}
+                className="size-4 shrink-0 text-muted-foreground"
+              />
+              <span className="min-w-0 flex-1 text-sm">{r.label}</span>
+              <InfoTooltip text={r.hint}>
+                <StatusChip
+                  tone={LEVEL_TONE[r.level]}
+                  variant={r.level === "blocks" || r.level === "unwatched" ? "outline" : "tint"}
+                  tabIndex={0}
+                >
+                  {r.chip}
+                </StatusChip>
+              </InfoTooltip>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The Agent tab's "Agent" card (device.html): Version, Update ring with
+ * "make pilot", Policy bundle, Isolation, Device ID with copy, then every
+ * other field the Devices drawer shows for the machine, then the agent
+ * update and tamper section (its own "Agent" heading hidden: this card
+ * names it).
+ */
+function AgentCard({
   device,
   distributing,
   liveCertificates,
+  isolation,
+  pilot,
+  busy,
+  onPilot,
   onCopy,
+  children,
 }: {
   device: Device;
   distributing: number;
   liveCertificates?: number;
+  isolation?: Awaited<ReturnType<typeof itOpsApi.isolation>>;
+  /** The row menu's pilot item, when this role may pin the device. */
+  pilot?: DeviceActionItem;
+  busy: boolean;
+  onPilot: () => void;
   onCopy: () => void;
+  children: ReactNode;
 }) {
+  const current = isolation?.current;
+  const isolated =
+    !!current && (current.status === "active" || current.status === "pending");
+  const path = current ? controlPathScopeWords(current) : undefined;
   const rows: { label: string; value: ReactNode; mono?: boolean; title?: string }[] = [
+    { label: "Version", mono: true, value: device.AgentVersion || "—" },
     {
-      label: "Device id",
+      label: "Update ring",
+      title: COLUMN_HINTS.ring,
+      value: (
+        <span>
+          {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
+          {device.RingPinned ? " · pinned" : ""}
+          {pilot ? (
+            <>
+              {" · "}
+              <InfoTooltip text={pilot.title ?? pilot.label}>
+                <button
+                  type="button"
+                  className="linklike"
+                  disabled={busy}
+                  onClick={onPilot}
+                >
+                  {device.RolloutRing === RING_INTERNAL
+                    ? "remove from pilot"
+                    : "make pilot"}
+                </button>
+              </InfoTooltip>
+            </>
+          ) : null}
+        </span>
+      ),
+    },
+    {
+      label: "Policy bundle",
+      mono: true,
+      title: COLUMN_HINTS.bundle,
+      value: device.BundleVersion > 0 ? `v${device.BundleVersion}` : "—",
+    },
+    {
+      label: "Isolation",
+      value: !isolation ? (
+        "—"
+      ) : isolated && current ? (
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          <StatusChip tone={current.status === "active" ? "danger" : "warning"}>
+            {current.status === "active"
+              ? `Isolated until ${absoluteTime(current.expires_at)}`
+              : "Isolation pending"}
+          </StatusChip>
+          {path ? (
+            <InfoTooltip text={path.hint}>
+              <StatusChip
+                tone={path.open ? "danger" : "success"}
+                variant="tint"
+                tabIndex={0}
+              >
+                {path.label}
+              </StatusChip>
+            </InfoTooltip>
+          ) : null}
+        </span>
+      ) : isolation.capability_enabled ? (
+        "Not isolated"
+      ) : (
+        "Off for this workspace"
+      ),
+    },
+    {
+      label: "Device ID",
       mono: true,
       value: (
         <span className="inline-flex min-w-0 items-center gap-1">
@@ -1474,7 +1842,6 @@ function DetailsCard({
       label: "OS",
       value: `${device.OS}${device.OSVersion ? ` ${device.OSVersion}` : ""}`,
     },
-    { label: "Agent", mono: true, value: device.AgentVersion || "—" },
     {
       label: "Web channel",
       value: device.ExtensionOK ? "watched" : "no extension",
@@ -1500,17 +1867,6 @@ function DetailsCard({
           : device.SpoolDepth > 0
             ? `${device.SpoolDepth.toLocaleString()} queued · ${formatBytes(device.SpoolBytes)}`
             : "delivered",
-    },
-    {
-      label: "Bundle",
-      mono: true,
-      title: COLUMN_HINTS.bundle,
-      value: device.BundleVersion > 0 ? `v${device.BundleVersion}` : "—",
-    },
-    {
-      label: "Rollout ring",
-      title: COLUMN_HINTS.ring,
-      value: `${RING_NAMES[device.RolloutRing] ?? device.RolloutRing}${device.RingPinned ? " · pinned" : ""}`,
     },
     {
       label: "Live certificates",
@@ -1541,22 +1897,22 @@ function DetailsCard({
   }
   return (
     <div className={CARD}>
-      <h3 className="text-[15px] font-semibold tracking-tight">Details</h3>
-      <p className="mt-0.5 mb-2 text-[13px] text-foreground-secondary">
-        The fields the Devices panel shows for this machine.
-      </p>
+      <h3 className="mb-1 text-[15px] font-semibold tracking-tight">Agent</h3>
       <dl className="m-0">
         {rows.map((r) => (
           <div
             key={r.label}
-            className="flex items-center gap-3 border-t border-border py-2 first:border-t-0"
+            className="flex min-h-[42px] items-center gap-3 border-t border-border py-2 first:border-t-0"
           >
-            <dt className="w-36 shrink-0 text-sm text-foreground-secondary" title={r.title}>
+            <dt
+              className="min-w-0 flex-1 text-sm text-foreground-secondary"
+              title={r.title}
+            >
               {r.label}
             </dt>
             <dd
               className={cn(
-                "m-0 min-w-0 flex-1 text-sm break-words text-foreground",
+                "m-0 min-w-0 max-w-[65%] text-right text-sm break-words text-foreground",
                 r.mono && "font-mono text-[13px]",
               )}
             >
@@ -1565,6 +1921,9 @@ function DetailsCard({
           </div>
         ))}
       </dl>
+      <div className="border-t border-border pt-2 [&>section]:!mt-0 [&>section>h3:first-child]:sr-only [&_.card-title]:text-[15px]">
+        {children}
+      </div>
     </div>
   );
 }
@@ -1581,7 +1940,7 @@ function EventsTab({
   onRetry: () => void;
 }) {
   const rows = events && !events.forbidden ? events.value.events : undefined;
-  const groups = rows ? groupRepeats(rows) : [];
+  const groups = rows ? groupRepeats(rows, { splitOutcome: true }) : [];
   return (
     <div className={CARD_FLUSH}>
       {events?.forbidden ? (
@@ -1617,7 +1976,7 @@ function EventsTab({
                         {relativeTime(e.occurred_at)}
                       </td>
                       <td className={TD}>
-                        <ChannelTag channel={e.channel} />
+                        <ChannelChip channel={e.channel} />
                       </td>
                       <td className={cn(TD, "max-w-[320px]")}>
                         <div className="flex items-center gap-1.5">
@@ -1631,12 +1990,12 @@ function EventsTab({
                           ) : null}
                         </div>
                         <div className="truncate text-xs text-muted-foreground" title={e.object_path}>
-                          {e.object_path || describeMatches(e.matches)}
+                          {folderOf(e.object_path) || matchWords(e.matches)}
                         </div>
                       </td>
                       <td className={cn(TD, "text-foreground-secondary")}>
                         {dest.device || dest.detail
-                          ? [dest.device, dest.detail].filter(Boolean).join(" · ")
+                          ? [dest.detail, dest.device].filter(Boolean).join(" · ")
                           : "—"}
                       </td>
                       <td className={TD}>
@@ -1726,7 +2085,7 @@ function IncidentsTab({
                   {incidentSentence(i)}
                 </Link>
                 <div className="text-xs text-muted-foreground">
-                  {i.status}
+                  {INBOX_TABS.find((t) => t.value === i.status)?.label ?? i.status}
                   {i.assigned_email ? ` · ${i.assigned_email}` : ""} · opened{" "}
                   <span title={absoluteTime(i.first_seen)}>
                     {relativeTime(i.first_seen)}
@@ -1735,7 +2094,7 @@ function IncidentsTab({
               </div>
               {isOverdue(i) ? (
                 <StatusChip tone="danger" title={absoluteTime(i.sla_due_at)}>
-                  Overdue
+                  {overdueWords(i.sla_due_at)}
                 </StatusChip>
               ) : null}
             </li>
@@ -1759,11 +2118,14 @@ function PatchesTab({
   patches,
   error,
   onRetry,
+  onInstall,
 }: {
   deviceId: string;
   patches?: Readable<Awaited<ReturnType<typeof patchLiveApi.device>>>;
   error?: string;
   onRetry: () => void;
+  /** "Install now" for the roles that may deploy (D3-4). */
+  onInstall?: (p: { package_id: string; title: string; kev: boolean }) => void;
 }) {
   const p = patches && !patches.forbidden ? patches.value : undefined;
   return (
@@ -1795,6 +2157,11 @@ function PatchesTab({
                   <th scope="col" className={TH}>Severity</th>
                   <th scope="col" className={TH}>Status</th>
                   <th scope="col" className={TH}>Released</th>
+                  {onInstall ? (
+                    <th scope="col" className={TH}>
+                      <span className="sr-only">Action</span>
+                    </th>
+                  ) : null}
                 </tr>
               </thead>
               <tbody>
@@ -1830,6 +2197,24 @@ function PatchesTab({
                     <td className={cn(TD, "text-xs whitespace-nowrap text-muted-foreground")} title={absoluteTime(x.release_date)}>
                       {x.release_date ? relativeTime(x.release_date) : "—"}
                     </td>
+                    {onInstall ? (
+                      <td className={cn(TD, "text-right")}>
+                        {excepted ? null : (
+                          <InfoTooltip text="Installs it on this device: now, if the device already holds it for an approved deployment; otherwise a deployment for this device alone that waits for approval.">
+                            <Button
+                              type="button"
+                              size="sm"
+                              intent={x.kev.length > 0 ? undefined : "neutral"}
+                              onClick={() =>
+                                onInstall({ package_id: x.package_id, title: x.title, kev: x.kev.length > 0 })
+                              }
+                            >
+                              {x.kev.length > 0 ? "Install now" : "Install"}
+                            </Button>
+                          </InfoTooltip>
+                        )}
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>
@@ -1851,34 +2236,91 @@ function PatchesTab({
 /* --- Software ------------------------------------------------------------ */
 
 function SoftwareTab({
-  deviceId,
-  onUnauthenticated,
+  list,
 }: {
-  deviceId: string;
-  onUnauthenticated: () => void;
+  list: {
+    data?: Readable<Awaited<ReturnType<typeof api.software>>>;
+    error?: string;
+    reload: () => void;
+  };
 }) {
-  const list = useAsync(
-    () => readable(api.software({ device_id: deviceId, limit: SOFTWARE_LIMIT })),
-    [deviceId],
-    { onUnauthenticated },
-  );
   const [q, setQ] = useState("");
+  const [publisher, setPublisher] = useState("");
   const rows = list.data && !list.data.forbidden ? list.data.value : undefined;
   const needle = q.trim().toLowerCase();
+  const publishers = useMemo(
+    () =>
+      [
+        ...new Set(
+          (rows ?? [])
+            .map((r) => r.publisher)
+            .filter((p): p is string => !!p),
+        ),
+      ].sort(
+        (a, b) => a.localeCompare(b),
+      ),
+    [rows],
+  );
   const shown = rows
-    ? rows.filter((r) => !needle || r.name.toLowerCase().includes(needle))
+    ? rows.filter(
+        (r) =>
+          (!needle ||
+            r.name.toLowerCase().includes(needle) ||
+            (r.publisher ?? "").toLowerCase().includes(needle)) &&
+          (!publisher || r.publisher === publisher),
+      )
     : [];
   return (
     <div className="flex flex-col gap-3">
       {rows && rows.length > 0 ? (
-        <Input
-          type="search"
-          className="max-w-xs"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder={`Search ${rows.length}${rows.length >= SOFTWARE_LIMIT ? "+" : ""} apps`}
-          aria-label="Search this device's applications by name"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="search"
+            className="h-9 max-w-xs sm:w-[260px]"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={`Search ${rows.length}${rows.length >= SOFTWARE_LIMIT ? "+" : ""} apps`}
+            aria-label="Search this device's applications by name or publisher"
+          />
+          <InfoTooltip text="Shows only the applications from one publisher, as the agent reported it.">
+            <label
+              className={cn(
+                "inline-flex h-9 items-center gap-1.5 rounded-[8px] border px-2.5 text-[13px]",
+                publisher
+                  ? "border-primary bg-primary/[0.07] text-foreground"
+                  : "border-dashed border-input text-foreground-secondary",
+              )}
+            >
+              Publisher
+              <select
+                className="bg-transparent font-semibold text-foreground outline-none"
+                value={publisher}
+                onChange={(e) => setPublisher(e.target.value)}
+                aria-label="Filter by publisher"
+              >
+                <option value="">Any</option>
+                {publishers.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </InfoTooltip>
+          {publisher || q ? (
+            <Button
+              type="button"
+              intent="neutral"
+              size="sm"
+              onClick={() => {
+                setQ("");
+                setPublisher("");
+              }}
+            >
+              Reset
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       <div className={CARD_FLUSH}>
         {list.data?.forbidden ? (
@@ -2036,11 +2478,28 @@ function labelTone(label: string): StatusTone {
 
 function RemoteTab({
   device,
+  settings: s,
+  onRequest,
   onUnauthenticated,
 }: {
   device: Device;
+  settings?: Awaited<ReturnType<typeof remoteApi.settings>>;
+  onRequest: () => void;
   onUnauthenticated: () => void;
 }) {
+  const retired = Boolean(device.RetiredAt);
+  // The header's gates, word for word: why "Request remote control" is off.
+  const off = !s
+    ? undefined
+    : retired
+      ? "A retired device can't be reached."
+      : !s.enabled
+        ? "Remote connect is switched off for this workspace. An owner can switch it on in Settings, Security controls."
+        : !s.can.includes("view")
+          ? "Your role can't start a remote session."
+          : !s.available
+            ? "This deployment cannot sign remote session grants."
+            : undefined;
   const sessions = useAsync(
     () => readable(remoteApi.list(device.ID)),
     [device.ID],
@@ -2050,11 +2509,36 @@ function RemoteTab({
     sessions.data && !sessions.data.forbidden ? sessions.data.value : undefined;
   return (
     <div className={CARD}>
-      <h3 className="text-[15px] font-semibold tracking-tight">Remote sessions</h3>
-      <p className="mt-0.5 text-[13px] text-foreground-secondary">
-        Remote connect for this device, and the sessions requested for it.
-      </p>
-      <div className="mt-2 [&_.approval-actions]:!mt-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[15px] font-semibold tracking-tight">Remote sessions</h3>
+          <p className="mt-0.5 text-[13px] text-foreground-secondary">
+            The person at the device sees who is asking and why, and must accept.
+          </p>
+        </div>
+        {s ? (
+          <InfoTooltip
+            text={
+              off ??
+              `Asks the person at ${device.Hostname} to accept a remote session; it runs on its own page.`
+            }
+          >
+            <span className="inline-flex">
+              <Button type="button" disabled={!!off} onClick={onRequest}>
+                <ScreenShare aria-hidden="true" />
+                Request remote control
+              </Button>
+            </span>
+          </InfoTooltip>
+        ) : null}
+      </div>
+      {off ? (
+        <p className="mt-2 mb-0 text-[13px] text-muted-foreground">{off}</p>
+      ) : null}
+      {/* The drawer's remote-connect block keeps the owner's unattended
+          tag and the Session history link; its own button is the header's
+          "Request remote control" here. */}
+      <div className="mt-2 empty:hidden [&_.approval-actions]:!mt-2 [&_.approval-actions>button]:hidden">
         <RemoteConnectAction
           deviceId={device.ID}
           hostname={device.Hostname}
@@ -2093,15 +2577,23 @@ function RemoteRow({ r }: { r: RemoteSession }) {
           : r.state === "timed_out"
             ? "warning"
             : "neutral";
+  // The person's answer, in the Remote sessions page's words, while the
+  // session is decided; a live one shows where it is.
+  const live = r.state === "active" || r.state === "requested" || r.state === "prompted";
   return (
     <li className="flex flex-wrap items-center gap-3 border-t border-border py-2.5 first:border-t-0">
-      <StatusChip tone={tone}>{r.state.replace(/_/g, " ")}</StatusChip>
+      <StatusChip
+        tone={live ? tone : statusToneOf(consentTone(r.consent))}
+        title={r.state.replace(/_/g, " ")}
+      >
+        {live
+          ? r.state === "active"
+            ? "Live"
+            : "Waiting"
+          : CONSENT_LABEL[r.consent] ?? r.consent}
+      </StatusChip>
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium">
-          {r.capabilities_granted.length
-            ? r.capabilities_granted.join(", ")
-            : r.capabilities_requested.join(", ")}
-        </div>
+        <div className="text-sm font-medium">{remoteSessionTitle(r)}</div>
         <div className="truncate text-xs text-muted-foreground">
           {r.technician_name || r.technician_email}
           {r.reason ? ` · “${r.reason}”` : ""} ·{" "}

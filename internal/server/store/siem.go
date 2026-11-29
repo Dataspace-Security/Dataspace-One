@@ -261,8 +261,12 @@ func (db *DB) EventsAfter(ctx context.Context, tenantID uuid.UUID, after time.Ti
 // The cursor moves to the last event actually handed to the sink -- not to
 // "now". Anything the query did not return is still ahead of the cursor and is
 // picked up on the next pass.
+//
+// stats, when given, is the delivered batch's timing; it is added to the
+// destination's hourly delivery row (0221, GC8) in the same transaction, so
+// a batch is counted exactly when its cursor move commits.
 func (db *DB) AdvanceSIEMCursor(ctx context.Context, tenantID, destID uuid.UUID,
-	at time.Time, id uuid.UUID, sent int) error {
+	at time.Time, id uuid.UUID, sent int, stats ...SIEMBatchStats) error {
 
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
@@ -274,8 +278,100 @@ func (db *DB) AdvanceSIEMCursor(ctx context.Context, tenantID, destID uuid.UUID,
 			    last_error    = null,
 			    last_error_at = null
 			where id = $1`, destID, at, id, sent)
-		return err
+		if err != nil {
+			return err
+		}
+		for _, st := range stats {
+			if st.Sent <= 0 {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `
+				insert into siem_delivery_hourly
+					(tenant_id, destination_id, hour, sent, delayed, lag_sum_seconds, lag_max_seconds)
+				values ($1, $2, date_trunc('hour', $3::timestamptz), $4, $5, $6, $7)
+				on conflict (tenant_id, destination_id, hour) do update set
+					sent            = siem_delivery_hourly.sent + excluded.sent,
+					delayed         = siem_delivery_hourly.delayed + excluded.delayed,
+					lag_sum_seconds = siem_delivery_hourly.lag_sum_seconds + excluded.lag_sum_seconds,
+					lag_max_seconds = greatest(siem_delivery_hourly.lag_max_seconds, excluded.lag_max_seconds)`,
+				tenantID, destID, st.At.UTC(), st.Sent, st.Delayed, st.LagSumSeconds, st.LagMaxSeconds); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
+}
+
+// SIEMDelayThreshold is how late an event may reach a SIEM and still count
+// as on time in the delivery series.
+const SIEMDelayThreshold = 5 * time.Minute
+
+// SIEMBatchStats is one delivered batch's timing.
+type SIEMBatchStats struct {
+	At            time.Time
+	Sent          int
+	Delayed       int
+	LagSumSeconds int64
+	LagMaxSeconds int
+}
+
+// SIEMBatchTiming measures a batch of events delivered at now: each event's
+// lag is the time from the server receiving it to now.
+func SIEMBatchTiming(now time.Time, received []time.Time) SIEMBatchStats {
+	st := SIEMBatchStats{At: now, Sent: len(received)}
+	for _, at := range received {
+		lag := now.Sub(at)
+		if lag < 0 {
+			lag = 0
+		}
+		secs := int(lag / time.Second)
+		st.LagSumSeconds += int64(secs)
+		if secs > st.LagMaxSeconds {
+			st.LagMaxSeconds = secs
+		}
+		if lag > SIEMDelayThreshold {
+			st.Delayed++
+		}
+	}
+	return st
+}
+
+// SIEMDeliveryHour is one destination's deliveries in one hour.
+type SIEMDeliveryHour struct {
+	DestinationID uuid.UUID `json:"destination_id"`
+	Hour          time.Time `json:"hour"`
+	Sent          int       `json:"sent"`
+	Delayed       int       `json:"delayed"`
+	LagSumSeconds int64     `json:"lag_sum_seconds"`
+	LagMaxSeconds int       `json:"lag_max_seconds"`
+}
+
+// SIEMDeliverySince reads every destination's hourly rows from since.
+func (db *DB) SIEMDeliverySince(ctx context.Context, tenantID uuid.UUID, since time.Time) ([]SIEMDeliveryHour, error) {
+	out := []SIEMDeliveryHour{}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select destination_id, hour, sent, delayed, lag_sum_seconds, lag_max_seconds
+			from siem_delivery_hourly
+			where hour >= date_trunc('hour', $1::timestamptz)
+			order by hour, destination_id`, since.UTC())
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var h SIEMDeliveryHour
+			if err := rows.Scan(&h.DestinationID, &h.Hour, &h.Sent, &h.Delayed, &h.LagSumSeconds, &h.LagMaxSeconds); err != nil {
+				return err
+			}
+			out = append(out, h)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: siem delivery: %w", err)
+	}
+	return out, nil
 }
 
 // RecordSIEMFailure stores why a delivery failed, for the console.

@@ -4,7 +4,8 @@ import {
   ArrowLeft,
   BarChart3,
   Bell,
-  Check,
+  CheckCheck,
+  AlarmClock,
   Clock,
   FileDiff,
   Hourglass,
@@ -22,7 +23,12 @@ import {
   ShieldX,
   Unplug,
   UserRound,
+  Package,
+  PackageCheck,
+  RadioTower,
+  UserCheck,
 } from "lucide-react";
+import { inboxApi3, type InboxCategory } from "../lib/api-p3";
 import {
   api,
   type NotificationPreference,
@@ -71,7 +77,6 @@ import {
   filterChipClass,
   Loading,
   Notice,
-  PageHead,
   Switch,
 } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
@@ -80,6 +85,8 @@ import { BlockSkeleton } from "../components/BlockSkeleton";
 import { ErrorState } from "../components/ErrorState";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { cn } from "@/lib/utils";
+import { BrandSlack, BrandTeams } from "../components/icons/BrandMarks";
+import { Hint } from "@/components/ui/hint";
 
 /**
  * Notifications.
@@ -138,6 +145,8 @@ const TAB_KINDS: Record<string, string[]> = {
     "rollout.halted",
     "fim.changes",
     "remote.unattended",
+    "patch.kev",
+    "rollout.waiting",
   ],
   system: [
     "enforcement.disabled",
@@ -145,6 +154,8 @@ const TAB_KINDS: Record<string, string[]> = {
     "breakglass.activated",
     "breakglass.ended",
     "adaptive.strict_repeat",
+    "siem.delivery",
+    "member.joined",
   ],
 };
 
@@ -158,7 +169,9 @@ function categoryOf(kind: string): string | undefined {
 /** The row's tone tile, from its kind: incidents are the danger, the
  *  things that wait on someone the amber, the rest quiet. */
 function rowTone(kind: string): "dan" | "warn" | "info" | "neu" | "ok" {
-  if (kind.startsWith("incident.")) return "dan";
+  if (kind.startsWith("incident.") || kind === "patch.kev") return "dan";
+  if (kind === "rollout.waiting") return "info";
+  if (kind === "member.joined") return "ok";
   if (
     kind.startsWith("approval.") ||
     kind.startsWith("breakglass.requested") ||
@@ -187,11 +200,43 @@ function actionLabel(kind: string): string {
   if (kind === "fim.changes") return "Review";
   if (kind === "remote.unattended") return "Open session";
   if (kind === "agent.tamper") return "Open device";
+  if (kind === "patch.kev") return "Patch";
+  if (kind === "rollout.waiting") return "Review";
+  if (kind === "siem.delivery") return "Details";
+  if (kind === "member.joined") return "View member";
   return "Open";
 }
 
-/** How many notices the inbox asks for: the newest, as before the redesign. */
-const FEED_LIMIT = 30;
+/** What a row's action does, for its tooltip (notifications.md §4.4). */
+function actionTitle(kind: string): string {
+  switch (kind) {
+    case "incident.overdue":
+      return "Opens the incident queue filtered to overdue cases.";
+    case "patch.kev":
+      return "Opens the patch with the device that still needs it; nothing installs until you confirm.";
+    case "rollout.waiting":
+      return "Shows what changed in the bundle before you promote it to the next ring.";
+    case "approval.requested":
+    case "breakglass.requested":
+      return "Opens the request so you can allow once, allow for a time, or deny.";
+    case "siem.delivery":
+      return "Shows the delivery log for the SIEM connection.";
+    case "device.coverage_gap":
+      return "Opens Devices filtered to the machines without full protection.";
+    case "member.joined":
+      return "Opens Members & roles.";
+    default:
+      return kind.startsWith("incident.")
+        ? "Opens the incident; nothing is changed until you act on it."
+        : "Opens the console page this notice points to, and marks the notice read.";
+  }
+}
+
+/** The inbox covers the last week; older notices stay in the feed. */
+const INBOX_DAYS = 7;
+
+/** How many notices the inbox asks for per view: the newest of the week. */
+const FEED_LIMIT = 100;
 
 /** "Thu 26 Nov" -- a day group's date, in the viewer's locale, with the
  *  year when it is not this year. The server's own "now" is not in the
@@ -233,6 +278,7 @@ export function dayGroups<T extends { created_at: string }>(
     } else if (at >= today) {
       key = "today";
       label = "Today";
+      date = dayLabel(today.getTime());
     } else if (at >= yesterday) {
       key = "yesterday";
       label = "Yesterday";
@@ -278,10 +324,19 @@ export function Notifications({
   // The feed the bell counts: re-asked each minute while the tab is
   // visible (useAsync's poll is visibility-guarded), so the list and the
   // badge beside it never sit more than a minute apart.
-  const feed = useAsync(() => api.notifications({ limit: FEED_LIMIT }), [], {
-    refreshMs: 60_000,
-    onUnauthenticated,
-  });
+  // GA4: the server filters by tab and window and counts unread per tab
+  // over everything, so the pills never depend on how many rows loaded.
+  const feed = useAsync(
+    () =>
+      inboxApi3.feed({
+        category: tab as InboxCategory,
+        unread: show === "unread",
+        since: new Date(Date.now() - INBOX_DAYS * 86_400_000).toISOString(),
+        limit: FEED_LIMIT,
+      }),
+    [tab, show],
+    { refreshMs: 60_000, onUnauthenticated },
+  );
 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Message | undefined>();
@@ -332,11 +387,10 @@ export function Notifications({
   const prefs = useAsync(() => api.notificationPreferences(), [], {
     onUnauthenticated,
   });
+  // A failed read is an error with Retry in the Delivery card, never
+  // "Not connected" (N1).
   const routes = useAsync(
-    () =>
-      isAdmin
-        ? api.notificationRoutes().catch(() => undefined)
-        : Promise.resolve(undefined),
+    () => (isAdmin ? api.notificationRoutes() : Promise.resolve(undefined)),
     [isAdmin],
   );
 
@@ -352,9 +406,11 @@ export function Notifications({
   // Tab counts are over the same fetched set, so the pills never claim a
   // notice the page does not also show.
   const unreadInTab = (id: string) =>
+    feed.data?.unread_by_category?.[id as InboxCategory] ??
     fetched.filter(
       (n) => !n.read_at && (id === "all" || categoryOf(n.kind) === id),
     ).length;
+  const matching = feed.data?.matching ?? visible.length;
 
   // Day groups, newest first within a day (the feed's own order).
   const groups = dayGroups(visible);
@@ -411,9 +467,10 @@ export function Notifications({
           key: "channels",
           icon: <Send size={16} />,
           tileTone: "ok" as const,
+          // Only when both sources answered: a failed read is not "off".
           valueLabel:
-            prefs.data || routes.data
-              ? `${channelsOn} of ${channelTotal}`
+            prefs.data && routes.data && !prefs.error && !routes.error
+              ? `${channelsOn}/${channelTotal}`
               : "—",
           label: "delivery channels on",
           hint: "Of the delivery rows beside the list, how many are on and delivering; one not connected, not offered on this deployment, or failing counts as off.",
@@ -424,7 +481,7 @@ export function Notifications({
           icon: <Send size={16} />,
           tileTone: "ok" as const,
           valueLabel:
-            prefs.data
+            prefs.data && !prefs.error
               ? !emailAvailable
                 ? "No email"
                 : emailOn
@@ -442,7 +499,7 @@ export function Notifications({
       ? "You're all caught up."
       : tab === "all"
         ? "Nothing yet. Incidents, approvals and fleet notices land here as they happen."
-        : `No ${TABS.find((t) => t.id === tab)?.noun ?? "matching"} notifications${atLimit ? ` among your ${FEED_LIMIT} most recent` : " yet"}.`;
+        : `No ${TABS.find((t) => t.id === tab)?.noun ?? "matching"} notifications in the last ${INBOX_DAYS} days.`;
 
   return (
     <>
@@ -484,12 +541,11 @@ export function Notifications({
             >
               <Button
                 variant="outline"
-                size="sm"
                 intent="approve"
                 disabled={busy || (feed.data?.unread ?? 0) === 0}
                 onClick={() => void markAll()}
               >
-                <Check aria-hidden="true" />
+                <CheckCheck aria-hidden="true" />
                 Mark all read
               </Button>
             </InfoTooltip>
@@ -569,13 +625,13 @@ export function Notifications({
                   <section key={g.label} aria-label={g.label}>
                     <div
                       className={cn(
-                        "notif-day-head !m-0 flex items-center justify-between border-b border-border bg-head !px-5 !py-2.5 text-[12.5px] font-semibold text-foreground",
+                        "notif-day-head !m-0 flex items-center justify-between border-b border-border bg-head !px-5 !py-2.5 text-xs font-semibold text-foreground-secondary",
                         gi > 0 && "border-t",
                       )}
                     >
                       <span>{g.label}</span>
                       {g.date ? (
-                        <span className="font-normal text-muted-foreground">
+                        <span className="font-medium text-muted-foreground">
                           {g.date}
                         </span>
                       ) : null}
@@ -589,14 +645,16 @@ export function Notifications({
                           <li
                             key={n.id}
                             className={cn(
-                              "notif-row !m-0 grid grid-cols-[36px_minmax(0,1fr)_auto_10px] items-center gap-3.5 border-b border-border !px-5 !py-3.5 last:border-b-0",
+                              // Below 640 the action drops under the text and the
+                              // dot stays at the title's end (NV1).
+                              "notif-row !m-0 grid grid-cols-[36px_minmax(0,1fr)_auto_10px] items-center gap-3.5 border-b border-border !px-5 !py-3.5 last:border-b-0 max-sm:grid-cols-[36px_minmax(0,1fr)_10px] max-sm:gap-x-3 max-sm:gap-y-2 max-sm:!px-4",
                               unread && "notif-row-unread",
                             )}
                             data-unread={unread ? "true" : undefined}
                           >
                             <span
                               className={cn(
-                                "notif-row-tile grid size-9 place-items-center rounded-[10px] border [&_svg]:size-4",
+                                "notif-row-tile grid size-9 place-items-center rounded-[10px] border [&_svg]:size-4 max-sm:row-span-2 max-sm:self-start",
                                 TILE_TONE[tone],
                               )}
                               data-tone={tone}
@@ -630,27 +688,28 @@ export function Notifications({
                               </span>
                             </span>
                             {n.link ? (
-                              <InfoTooltip
-                                text="Opens the console page this notice points to, and marks the notice read."
-                              >
+                              <InfoTooltip text={actionTitle(n.kind)}>
                                 <Link
                                   to={n.link}
-                                  className={buttonVariants({
-                                    variant: unread ? "secondary" : "ghost",
-                                    intent: "neutral",
-                                    size: "sm",
-                                  })}
+                                  className={cn(
+                                    buttonVariants({
+                                      variant: unread ? "secondary" : "ghost",
+                                      intent: "neutral",
+                                      size: "sm",
+                                    }),
+                                    "max-sm:col-start-2 max-sm:row-start-2 max-sm:justify-self-start",
+                                  )}
                                   onClick={() => markOne(n.id)}
                                 >
                                   {actionLabel(n.kind)}
                                 </Link>
                               </InfoTooltip>
                             ) : (
-                              <span />
+                              <span className="max-sm:hidden" />
                             )}
                             <span
                               className={cn(
-                                "notif-row-dot size-2 justify-self-center rounded-full",
+                                "notif-row-dot size-2 justify-self-center rounded-full max-sm:col-start-3 max-sm:row-start-1",
                                 unread
                                   ? "bg-primary shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_18%,transparent)]"
                                   : "bg-transparent",
@@ -669,13 +728,14 @@ export function Notifications({
                   <span>
                     {/* Both figures are over the rows this tab shows: the
                         workspace-wide unread count is the band's first cell. */}
-                    {visible.length} notification
-                    {visible.length === 1 ? "" : "s"} ·{" "}
+                    {matching} notification
+                    {matching === 1 ? "" : "s"} ·{" "}
                     {unreadLabel(visible.filter((n) => !n.read_at).length)}
                   </span>
-                  {atLimit ? (
-                    <span>Your {FEED_LIMIT} most recent notices</span>
-                  ) : null}
+                  <span>
+                    Showing the last {INBOX_DAYS} days
+                    {atLimit && matching > fetched.length ? ` · newest ${fetched.length}` : ""}
+                  </span>
                 </div>
               </>
             )}
@@ -694,11 +754,45 @@ export function Notifications({
   );
 }
 
-/** One Delivery row: icon tile, name and destination, the switch. */
+/** One Delivery row: icon tile, name and destination, the switch. The
+ *  rule between rows sits inside the card's padding (NV6). */
 const DELIVERY_ROW =
-  "notif-delivery-row !m-0 grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 border-t border-border !px-5 !py-3 first-of-type:border-t-0";
+  "notif-delivery-row !m-0 grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 !border-b-0 border-t border-border !px-0 !py-3";
 const DELIVERY_ICON =
-  "notif-delivery-icon grid size-8 place-items-center rounded-lg border border-border bg-muted text-foreground-secondary [&_svg]:size-[15px]";
+  "notif-delivery-icon grid size-8 place-items-center rounded-[9px] border border-border bg-muted text-foreground-secondary [&_svg]:size-[17px]";
+
+/** The Delivery rows' own names and marks (the mockup's), for the route
+ *  kinds the card lists. lib/notifications keeps the settings page's. */
+const DELIVERY_LABEL: Record<string, string> = {
+  slack: "Slack",
+  teams: "Microsoft Teams",
+  pagerduty: "PagerDuty",
+};
+const DELIVERY_MARK: Record<string, React.ReactNode> = {
+  slack: <BrandSlack />,
+  teams: <BrandTeams />,
+  pagerduty: <AlarmClock />,
+};
+
+/** What a delivery switch does, for its tooltip (N2). */
+function switchHint(
+  kind: string,
+  on: boolean,
+  destination?: string,
+): string {
+  if (kind === "email")
+    return on
+      ? "Turning this off stops notification emails to you; this page still shows everything."
+      : "Turning this on sends you notification emails again, for every kind not set separately.";
+  const where = destination ? ` to ${destination}` : "";
+  if (kind === "pagerduty")
+    return on
+      ? `Turning this off pauses paging${where} for everyone on call; nothing is deleted.`
+      : `Turning this on resumes paging${where}.`;
+  return on
+    ? `Turning this off pauses posts${where} for everyone in that channel; nothing is deleted.`
+    : `Turning this on resumes posts${where}.`;
+}
 
 /** The row tile's tint, by the row's tone (rowTone). */
 const TILE_TONE: Record<ReturnType<typeof rowTone>, string> = {
@@ -723,6 +817,10 @@ function rowIcon(kind: string): React.ReactNode {
   if (kind === "remote.unattended") return <MonitorSmartphone />;
   if (kind === "enforcement.disabled") return <OctagonX />;
   if (kind === "weekly.summary") return <BarChart3 />;
+  if (kind === "patch.kev") return <Package />;
+  if (kind === "rollout.waiting") return <PackageCheck />;
+  if (kind === "siem.delivery") return <RadioTower />;
+  if (kind === "member.joined") return <UserCheck />;
   if (kind.startsWith("breakglass.")) return <KeyRound />;
   return <Bell />;
 }
@@ -871,39 +969,83 @@ function DeliveryCard({
   );
 
   return (
-    <div className="card card-flush notif-delivery !m-0 overflow-hidden !p-0">
-      <div className="notif-delivery-head !m-0 flex flex-col gap-1 !px-5 !pt-5 !pb-2">
+    <div className="card card-flush notif-delivery !m-0 overflow-hidden !px-5 !pt-5 !pb-0">
+      <div className="notif-delivery-head !m-0 flex flex-col gap-0.5 !p-0 !pb-1.5">
         <h2 className="card-title !m-0 text-[15px] font-semibold">Delivery</h2>
         <span className="muted notif-small text-[13px] text-foreground-secondary">
           Where notifications go besides this page.
         </span>
       </div>
 
-      {msg ? <div className="px-5 pb-2"><Notice tone={msg.tone}>{msg.text}</Notice></div> : null}
+      {msg ? <div className="pb-2"><Notice tone={msg.tone}>{msg.text}</Notice></div> : null}
 
       {/* The personal email row: available from the server's own flag. */}
-      <div className={DELIVERY_ROW}>
+      <div className={cn(DELIVERY_ROW, "!border-t-0")}>
         <span className={DELIVERY_ICON} aria-hidden="true">
           <Mail size={15} />
         </span>
         <span className="notif-delivery-body min-w-0">
           <span className="notif-delivery-name block text-sm font-semibold">Email</span>
           <span className="muted notif-small block truncate text-xs text-muted-foreground">
-            {prefs.data && !emailAvailable
-              ? prefs.data.channels.email.detail ?? "Not available on this deployment"
-              : prefs.data?.email ?? "…"}
+            {prefs.error && !prefs.data ? (
+              <span className="text-tone-danger-fg">
+                Couldn&apos;t load your email setting.{" "}
+                <button
+                  type="button"
+                  className="linklike font-medium"
+                  onClick={() => prefs.reload()}
+                >
+                  Retry
+                </button>
+              </span>
+            ) : prefs.data && !emailAvailable ? (
+              prefs.data.channels.email.detail ?? "Not available on this deployment"
+            ) : (
+              prefs.data?.email ?? "…"
+            )}
           </span>
         </span>
-        <RouteSwitch
-          checked={emailOn}
-          disabled={!prefs.data || !emailAvailable || busy === "email"}
-          onCheckedChange={(on) => askEmail(on as boolean)}
-          aria-label="Email delivery"
-          aria-disabled={!prefs.data || !emailAvailable}
-        />
+        <Hint
+          text={
+            prefs.data && emailAvailable
+              ? switchHint("email", emailOn)
+              : prefs.error && !prefs.data
+                ? "Your email setting couldn't be read, so it can't be changed here until it loads."
+                : "Email isn't offered on this deployment, so there is nothing to switch."
+          }
+        >
+          <span className="inline-flex">
+            <RouteSwitch
+              checked={emailOn}
+              disabled={!prefs.data || !emailAvailable || busy === "email"}
+              onCheckedChange={(on) => askEmail(on as boolean)}
+              aria-label="Email delivery"
+              aria-disabled={!prefs.data || !emailAvailable}
+            />
+          </span>
+        </Hint>
       </div>
 
-      {isAdmin ? (
+      {isAdmin && routesState.error && !routesState.data ? (
+        <div className={DELIVERY_ROW}>
+          <span className={DELIVERY_ICON} aria-hidden="true">
+            <Send />
+          </span>
+          <span className="min-w-0 text-[13px] text-tone-danger-fg">
+            Couldn&apos;t load the workspace channels (Slack, Microsoft Teams,
+            PagerDuty).
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            intent="refresh"
+            onClick={() => routesState.reload()}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : isAdmin ? (
         DELIVERY_ROUTE_KINDS.map(
           (kind) => {
             const r = routes.find((x) => x.kind === kind);
@@ -919,11 +1061,11 @@ function DeliveryCard({
             return (
               <div key={kind} className={DELIVERY_ROW}>
                 <span className={DELIVERY_ICON} aria-hidden="true">
-                  {ROUTE_ICONS[kind]}
+                  {DELIVERY_MARK[kind] ?? ROUTE_ICONS[kind]}
                 </span>
                 <span className="notif-delivery-body min-w-0">
                   <span className="notif-delivery-name block text-sm font-semibold">
-                    {ROUTE_KIND_LABELS[kind]}
+                    {DELIVERY_LABEL[kind] ?? ROUTE_KIND_LABELS[kind]}
                   </span>
                   <span className="muted notif-small block truncate text-xs text-muted-foreground">
                     {r ? r.destination : "Not connected"}
@@ -931,33 +1073,37 @@ function DeliveryCard({
                     {r?.failing ? " · failing, not delivering" : ""}
                   </span>
                 </span>
-                <RouteSwitch
-                  checked={r?.enabled ?? false}
-                  disabled={!connected || busy === r?.id}
-                  onCheckedChange={(on) =>
-                    r && toggleRoute(r, on as boolean)
+                <Hint
+                  text={
+                    r
+                      ? switchHint(kind, r.enabled, r.destination)
+                      : `Connect ${DELIVERY_LABEL[kind] ?? ROUTE_KIND_LABELS[kind]} in Notification settings before it can be turned on.`
                   }
-                  aria-label={
-                    connected ? `${ROUTE_KIND_LABELS[kind]} delivery` : "Not connected"
-                  }
-                  title={
-                    !connected
-                      ? `Connect ${ROUTE_KIND_LABELS[kind]} in Notification settings before it can be turned on.`
-                      : undefined
-                  }
-                />
+                >
+                  <span className="inline-flex">
+                    <RouteSwitch
+                      checked={r?.enabled ?? false}
+                      disabled={!connected || busy === r?.id}
+                      onCheckedChange={(on) =>
+                        r && toggleRoute(r, on as boolean)
+                      }
+                      aria-label={
+                        connected ? `${ROUTE_KIND_LABELS[kind]} delivery` : "Not connected"
+                      }
+                    />
+                  </span>
+                </Hint>
               </div>
             );
           },
         )
       ) : null}
 
-      <div className="notif-delivery-foot !m-0 border-t border-border !px-5 !py-3.5">
+      <div className="notif-delivery-foot !-mx-5 !mt-1 !mb-0 flex items-center justify-between border-t border-border !px-5 !py-3">
         <Link
           to="/notifications/settings"
-          className="notif-settings-link inline-flex items-center gap-1.5 text-[13px] font-medium text-link no-underline hover:underline"
+          className="notif-settings-link inline-flex items-center gap-1 text-[13px] font-medium text-link no-underline hover:underline"
         >
-          <Settings size={13} aria-hidden="true" />
           Notification settings <span aria-hidden="true">→</span>
         </Link>
       </div>
@@ -1083,9 +1229,10 @@ export function NotificationSettings({
 
   return (
     <>
-      <PageHead
+      <PageHeader
+        className="mb-4"
         title="Notification settings"
-        subtitle="What reaches you, where, and how often. Personal preferences apply to your account only. Workspace routing is for owners and admins and reaches everyone on a channel."
+        description="What reaches you, where, and how often. Personal preferences apply to your account only. Workspace routing is for owners and admins and reaches everyone on a channel."
         actions={
           <>
             <Link

@@ -1,15 +1,18 @@
 import { useState } from "react";
+import { groupRepeats, type RepeatGroup } from "../lib/eventGroups";
 import { FileText, Hourglass, ShieldCheck, Ticket, Undo2 } from "lucide-react";
 import {
   api,
   type EventRow,
   type Incident,
+  type IncidentNote,
   type SessionInfo,
 } from "../lib/api";
 import {
   absoluteTime,
   describeDestination,
   describeMatches,
+  eventHeadline,
   relativeTime,
   shortPath,
 } from "../lib/format";
@@ -417,20 +420,137 @@ const RING: Record<ReturnType<typeof verdictTone>, string> = {
   neutral: "border-muted-foreground",
 };
 
+/** A path with a break opportunity after each separator, so a phone wraps
+ *  it at a folder and never mid-word. */
+function breakablePath(path: string): React.ReactNode {
+  const parts = path.split(/(?<=[\\/])/);
+  return parts.map((part, i) => (
+    <span key={i}>
+      {part}
+      {i < parts.length - 1 ? <wbr /> : null}
+    </span>
+  ));
+}
+
+/** "Mon 10:02", or "Mon 10:02–10:09" for a run inside one day. */
+function clockSpan(from: string, to?: string): string {
+  const day = (d: Date) => d.toLocaleDateString(undefined, { weekday: "short" });
+  const hm = (d: Date) =>
+    `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const a = new Date(from);
+  if (!to) return `${day(a)} ${hm(a)}`;
+  const b = new Date(to);
+  return a.toDateString() === b.toDateString()
+    ? `${day(a)} ${hm(a)}–${hm(b)}`
+    : `${day(a)} ${hm(a)} – ${day(b)} ${hm(b)}`;
+}
+
+type StoryItem =
+  | { kind: "events"; at: number; group: RepeatGroup }
+  | { kind: "opened"; at: number }
+  | { kind: "sla"; at: number }
+  | { kind: "note"; at: number; note: IncidentNote };
+
+/**
+ * The timeline's items. Story folds repeats of the same file to the same
+ * place within an hour ("×4") and adds the incident's own marks -- opened,
+ * each note, SLA passed -- from the incident's fields; Raw lists every event
+ * unfolded and nothing else. Newest first either way.
+ */
+export function storyItems(
+  incident: Pick<Incident, "first_seen" | "sla_due_at" | "status" | "resolved_at">,
+  events: readonly EventRow[],
+  notes: readonly IncidentNote[],
+  mode: "story" | "raw",
+  now = Date.now(),
+): StoryItem[] {
+  const groups =
+    mode === "story"
+      ? groupRepeats(events, { splitOutcome: true })
+      : events.map((e) => ({ rep: e, events: [e] }));
+  const items: StoryItem[] = groups.map((group) => ({
+    kind: "events",
+    at: new Date(group.rep.occurred_at).getTime(),
+    group,
+  }));
+  if (mode === "story") {
+    items.push({ kind: "opened", at: new Date(incident.first_seen).getTime() });
+    for (const note of notes)
+      items.push({ kind: "note", at: new Date(note.created_at).getTime(), note });
+    if (incident.sla_due_at) {
+      const due = new Date(incident.sla_due_at).getTime();
+      const closed = incident.resolved_at
+        ? new Date(incident.resolved_at).getTime()
+        : undefined;
+      // Passed: the deadline is behind us and the case was still open then.
+      if (due < now && (closed === undefined || closed > due))
+        items.push({ kind: "sla", at: due });
+    }
+  }
+  return items.sort((a, b) => b.at - a.at);
+}
+
+/** The ring colour of a mark that is not an event. */
+const MARK_RING = {
+  opened: "border-muted-foreground",
+  note: "border-(--tile-c2-fg)",
+  sla: "border-tone-warning-dot",
+} as const;
+
+function Mark({
+  ring,
+  title,
+  when,
+  children,
+}: {
+  ring: string;
+  title: React.ReactNode;
+  when: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <li className="relative grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5 pb-[18px] last:pb-0">
+      <span
+        className={cn("relative z-[1] mx-0.5 mt-1 size-3 rounded-full border-[3px] bg-card", ring)}
+        aria-hidden="true"
+      />
+      <div className="min-w-0 text-[13px]">
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 grow">
+            <strong className="text-sm font-semibold text-foreground">{title}</strong>
+            {children}
+          </div>
+          <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+            {when}
+          </span>
+        </div>
+      </div>
+    </li>
+  );
+}
+
 /**
  * The policy events behind an incident, newest first: a vertical rail, a
  * ring per event in its verdict's colour, the time on the right. Only the
- * events the incident's policy matched -- nothing else the person did.
+ * events the incident's policy matched -- nothing else the person did. The
+ * detail page passes mode "story" (repeats folded, with the incident's own
+ * marks); the queue's panel lists the events as they are.
  */
 export function IncidentTimeline({
   incident,
   session,
   events,
+  mode = "raw",
+  notes = [],
 }: {
   incident: Incident;
   session: SessionInfo;
   events: AsyncState<EventRow[]>;
+  mode?: "story" | "raw";
+  /** The incident's notes, drawn as marks in Story mode. */
+  notes?: readonly IncidentNote[];
 }) {
+  const [open, setOpen] = useState<Set<string>>(new Set());
   if (events.loading && !events.data)
     return (
       <p className="py-4 text-center text-[13px] text-foreground-secondary">
@@ -440,81 +560,173 @@ export function IncidentTimeline({
   if (events.error) return <Notice>{events.error}</Notice>;
 
   const rows = events.data ?? [];
-  if (rows.length === 0)
+  if (rows.length === 0 && mode === "raw")
     return (
       <p className="py-4 text-center text-[13px] text-foreground-secondary">
         No events recorded.
       </p>
     );
+  const items = storyItems(incident, rows, notes, mode);
 
   return (
     <>
       <ol className="relative m-0 list-none p-0 before:absolute before:top-2 before:bottom-2 before:left-[7px] before:w-0.5 before:bg-border">
-        {rows.map((event) => (
-          <li
-            key={event.id}
-            className="relative grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5 pb-[18px] last:pb-0"
-          >
-            <span
-              className={cn(
-                "relative z-[1] mx-0.5 mt-1 size-3 rounded-full border-[3px] bg-card",
-                RING[verdictTone(event.verdict)],
-              )}
-              data-tone={verdictTone(event.verdict)}
-              aria-hidden="true"
-            />
-            <div className="min-w-0 text-[13px]">
-              <div className="flex items-start gap-3">
-                <div className="min-w-0 grow">
-                  <strong className="text-sm font-semibold text-foreground">
-                    {event.operation}
-                  </strong>
-                  <div
-                    className="break-all text-[13px] text-foreground-secondary"
-                    title={event.object_path}
-                  >
-                    {fileName(event.object_path) || "—"}
-                    {folderOf(event.object_path) ? (
-                      <span className="text-muted-foreground">
-                        {" "}
-                        · {shortPath(folderOf(event.object_path), 40)}
+        {items.map((item) => {
+          if (item.kind === "opened")
+            return (
+              <Mark
+                key="opened"
+                ring={MARK_RING.opened}
+                title="Incident opened"
+                when={clockSpan(incident.first_seen)}
+              >
+                <div className="text-xs text-muted-foreground">
+                  {incident.policy_version ? `By policy v${incident.policy_version} · ` : ""}
+                  same person, channel and policy within an hour
+                </div>
+              </Mark>
+            );
+          if (item.kind === "sla")
+            return (
+              <Mark
+                key="sla"
+                ring={MARK_RING.sla}
+                title="SLA passed"
+                when={clockSpan(incident.sla_due_at!)}
+              >
+                <div className="text-xs text-muted-foreground" title={absoluteTime(incident.sla_due_at)}>
+                  Due {absoluteTime(incident.sla_due_at)}
+                </div>
+              </Mark>
+            );
+          if (item.kind === "note")
+            return (
+              <Mark
+                key={`note-${item.note.id}`}
+                ring={MARK_RING.note}
+                title={`Note from ${item.note.author_email.split("@")[0]}`}
+                when={clockSpan(item.note.created_at)}
+              >
+                <div className="mt-1 rounded-lg border border-border bg-background px-2.5 py-2 text-[13px] whitespace-pre-wrap text-foreground-secondary [overflow-wrap:anywhere]">
+                  {item.note.body}
+                </div>
+              </Mark>
+            );
+          const { group } = item;
+          const event = group.rep;
+          const n = group.events.length;
+          const expanded = open.has(event.id);
+          const oldest = group.events[n - 1]!;
+          return (
+            <li
+              key={event.id}
+              className="relative grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5 pb-[18px] last:pb-0"
+            >
+              <span
+                className={cn(
+                  "relative z-[1] mx-0.5 mt-1 size-3 rounded-full border-[3px] bg-card",
+                  RING[verdictTone(event.verdict)],
+                )}
+                data-tone={verdictTone(event.verdict)}
+                aria-hidden="true"
+              />
+              <div className="min-w-0 text-[13px]">
+                <div className="flex items-start gap-3">
+                  <div className="min-w-0 grow">
+                    <strong
+                      className="text-sm font-semibold text-foreground"
+                      title={event.operation}
+                    >
+                      {eventHeadline(event)}
+                    </strong>
+                    {n > 1 ? (
+                      <span
+                        className="ml-1.5 inline-flex h-[18px] items-center rounded-full bg-tone-info-bg px-1.5 align-[1px] text-[11px] font-semibold text-tone-info-fg tabular-nums"
+                        title={`${n} events of the same file to the same place within an hour`}
+                      >
+                        ×{n}
                       </span>
                     ) : null}
+                    <div
+                      className="text-[13px] text-foreground-secondary [overflow-wrap:break-word]"
+                      title={event.object_path}
+                    >
+                      {fileName(event.object_path) || "—"}
+                      {folderOf(event.object_path) ? (
+                        <span className="text-muted-foreground">
+                          {" "}
+                          · {breakablePath(shortPath(folderOf(event.object_path), 40))}
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
+                  <span
+                    className="shrink-0 whitespace-nowrap text-xs text-muted-foreground tabular-nums"
+                    title={absoluteTime(event.occurred_at)}
+                  >
+                    {n > 1
+                      ? clockSpan(oldest.occurred_at, event.occurred_at)
+                      : relativeTime(event.occurred_at)}
+                  </span>
                 </div>
-                <span
-                  className="shrink-0 whitespace-nowrap text-xs text-muted-foreground tabular-nums"
-                  title={absoluteTime(event.occurred_at)}
-                >
-                  {relativeTime(event.occurred_at)}
-                </span>
+                <UnverifiedMailbox mailbox={event.unverified_mailbox} />
+                <EmployeeReportNote report={event.employee_fp_report} />
+                <div className="text-xs text-muted-foreground">
+                  <span title={fullDestination(event) || undefined}>
+                    {destinationLine(event)}
+                  </span>{" "}
+                  ·{" "}
+                  {describeMatches(event.matches) || "nothing specific"}
+                  {n > 1 ? " each time" : ""} ·{" "}
+                  {event.verdict}
+                  {event.enforced ? "" : " (monitored)"}
+                  {event.redacted ? " · content redacted" : ""}
+                  {event.sanitized ? " · attachment sanitized" : ""}
+                  {event.justification
+                    ? ` · reason given: “${event.justification}”`
+                    : ""}
+                  {event.justification_declined
+                    ? " · declined to give a reason"
+                    : ""}
+                </div>
+                {n > 1 ? (
+                  <>
+                    <button
+                      type="button"
+                      className="mt-1 border-0 bg-transparent p-0 text-[13px] font-semibold text-link hover:underline"
+                      aria-expanded={expanded}
+                      onClick={() => {
+                        const next = new Set(open);
+                        if (expanded) next.delete(event.id);
+                        else next.add(event.id);
+                        setOpen(next);
+                      }}
+                    >
+                      {expanded ? "Hide" : "Show"} {n} occurrences
+                    </button>
+                    {expanded ? (
+                      <ul className="m-0 mt-2 list-none border-l-2 border-border py-0 pl-2.5">
+                        {group.events.map((o) => (
+                          <li key={o.id} className="text-xs text-muted-foreground tabular-nums">
+                            <span title={absoluteTime(o.occurred_at)}>
+                              {new Date(o.occurred_at).toLocaleTimeString()}
+                            </span>{" "}
+                            · {o.operation} · {o.verdict}
+                            {o.enforced ? "" : " (monitored)"}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </>
+                ) : null}
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 [&>button]:h-7 [&>button]:rounded-md [&>button]:border-0 [&>button]:bg-transparent [&>button]:px-0 [&>button]:text-[13px] [&>button]:font-semibold [&>button]:text-link [&>button]:shadow-none [&>button:hover]:underline">
+                  <EvidencePanel eventID={event.id} session={session} />
+                  <AllowDeviceLink event={event} session={session} />
+                </div>
               </div>
-              <UnverifiedMailbox mailbox={event.unverified_mailbox} />
-              <EmployeeReportNote report={event.employee_fp_report} />
-              <div className="text-xs text-muted-foreground">
-                <span title={fullDestination(event) || undefined}>
-                  {destinationLine(event)}
-                </span>{" "}
-                ·{" "}
-                {describeMatches(event.matches) || "nothing specific"} ·{" "}
-                {event.verdict}
-                {event.enforced ? "" : " (monitored)"}
-                {event.redacted ? " · content redacted" : ""}
-                {event.sanitized ? " · attachment sanitized" : ""}
-                {event.justification
-                  ? ` · reason given: “${event.justification}”`
-                  : ""}
-                {event.justification_declined
-                  ? " · declined to give a reason"
-                  : ""}
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 [&>button]:h-7 [&>button]:rounded-md [&>button]:border-0 [&>button]:bg-transparent [&>button]:px-0 [&>button]:text-[13px] [&>button]:font-semibold [&>button]:text-link [&>button]:shadow-none [&>button:hover]:underline [&_a]:mt-0">
-                <EvidencePanel eventID={event.id} session={session} />
-                <AllowDeviceLink event={event} session={session} />
-              </div>
-            </div>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ol>
       {incident.event_count > rows.length ? (
         <p className="mt-3 mb-0 text-[12.5px] text-foreground-secondary">

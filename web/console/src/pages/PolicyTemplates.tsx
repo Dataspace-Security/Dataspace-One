@@ -1,5 +1,12 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Archive,
   Bot,
@@ -13,6 +20,7 @@ import {
   FilePen,
   FilePlus,
   GitBranch,
+  Info,
   Globe,
   LayoutTemplate,
   Layers,
@@ -50,6 +58,11 @@ import {
   verdictBadge,
 } from "../lib/templates";
 import { useAsync } from "../lib/useAsync";
+import {
+  templateUses,
+  type TemplateFramework,
+  type TemplateUse,
+} from "../lib/api-p5";
 import { Notice } from "../components/ui";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/PageHeader";
@@ -311,6 +324,16 @@ export function PolicyTemplates({
     onUnauthenticated,
   });
 
+  // Which of this workspace's policies came from which template (GA25).
+  const uses = useAsync(() => templateUses(), [], { onUnauthenticated });
+  const usesOf = useMemo(() => {
+    const m = new Map<string, TemplateUse[]>();
+    for (const u of uses.data ?? []) {
+      m.set(u.template_id, [...(m.get(u.template_id) ?? []), u]);
+    }
+    return m;
+  }, [uses.data]);
+  const [fwSel, setFwSel] = useState<string[]>([]);
   const [opened, setOpened] = useState<EditorState | undefined>();
   const [previewId, setPreviewId] = useState<string | undefined>();
   // Narrowing only; every one starts empty.
@@ -319,9 +342,59 @@ export function PolicyTemplates({
   const [typeSel, setTypeSel] = useState<string[]>([]);
   const [channelSel, setChannelSel] = useState<string[]>([]);
 
-  const open = (tpl: PolicyTemplate) => {
+  // The editor is a page of its own here too (policy-editor.html): opening
+  // it pushes a history entry on this address, marked in its state, so
+  // Back -- the browser's, "← Policy templates", Cancel or a save -- returns
+  // to the gallery.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const onEditorEntry =
+    (location.state as { templateEditor?: boolean } | null)?.templateEditor ===
+    true;
+  const openEditor = (state: EditorState) => {
     setPreviewId(undefined);
-    setOpened(
+    setOpened(state);
+    if (!onEditorEntry)
+      navigate(
+        { pathname: location.pathname, search: location.search },
+        { state: { templateEditor: true } },
+      );
+  };
+  const closeEditor = () => {
+    if (onEditorEntry) navigate(-1);
+    else setOpened(undefined);
+  };
+  const wasEditorEntry = useRef(onEditorEntry);
+  useEffect(() => {
+    if (wasEditorEntry.current && !onEditorEntry) setOpened(undefined);
+    wasEditorEntry.current = onEditorEntry;
+  }, [onEditorEntry]);
+  // An editor entry with no editor behind it (Forward after leaving, or a
+  // reload while editing) steps back off itself rather than leave a history
+  // entry that does nothing (RV-B-N3).
+  useEffect(() => {
+    if (!onEditorEntry || opened !== undefined) return;
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (idx > 0) navigate(-1);
+    else
+      navigate(
+        { pathname: location.pathname, search: location.search },
+        { replace: true, state: null },
+      );
+    // Only when the entry or the editor changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onEditorEntry, opened === undefined]);
+  // The editor page starts at its top, whatever the gallery was scrolled to.
+  const editorOpen = opened !== undefined;
+  useEffect(() => {
+    if (!editorOpen) return;
+    document
+      .getElementById("template-editor-anchor")
+      ?.scrollIntoView?.({ block: "start" });
+  }, [editorOpen]);
+
+  const open = (tpl: PolicyTemplate) => {
+    openEditor(
       templateEditorState(
         tpl,
         // The gallery's order sits behind the tenant's own policies, so a
@@ -364,9 +437,17 @@ export function PolicyTemplates({
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [cards]);
 
+  const frameworks: TemplateFramework[] = templates.data?.frameworks ?? [];
+  const fwLabel = (id: string) =>
+    frameworks.find((f) => f.id === id)?.label ?? id;
+  const inUse = cards.filter((c) => usesOf.has(c.tpl.id)).length;
+  const packValues = packs.map((p) => ({ id: p.id, label: p.label, count: p.count }));
+
   const q = query.trim().toLowerCase();
   const visible = cards.filter(
     (c) =>
+      (fwSel.length === 0 ||
+        (c.tpl.frameworks ?? []).some((f) => fwSel.includes(f))) &&
       (packSel.length === 0 || packSel.includes(c.pack.id)) &&
       (typeSel.length === 0 || c.detectors.some((d) => typeSel.includes(d))) &&
       (channelSel.length === 0 ||
@@ -376,9 +457,11 @@ export function PolicyTemplates({
         c.tpl.sentence.toLowerCase().includes(q)),
   );
   const narrowed =
-    q !== "" || packSel.length + typeSel.length + channelSel.length > 0;
+    q !== "" ||
+    fwSel.length + packSel.length + typeSel.length + channelSel.length > 0;
   const reset = () => {
     setQuery("");
+    setFwSel([]);
     setPackSel([]);
     setTypeSel([]);
     setChannelSel([]);
@@ -387,26 +470,57 @@ export function PolicyTemplates({
   const preview = cards.find((c) => c.tpl.id === previewId);
   const loading = templates.loading && !templates.data;
 
+  // The editor page: only the editor, under its back link.
+  if (opened) {
+    return (
+      <div className="flex min-w-0 flex-col gap-2">
+        <div
+          id="template-editor-anchor"
+          className="scroll-mt-40"
+          aria-hidden="true"
+        />
+        <PolicyEditor
+          initial={opened}
+          onSaved={() => {
+            closeEditor();
+            policies.reload();
+          }}
+          onCancel={closeEditor}
+          back={{
+            label: "Policy templates",
+            to: "/policy-templates",
+            onBack: closeEditor,
+          }}
+        />
+        <p className="m-0 text-[13px] text-foreground-secondary">
+          The policy was created in Simulate. Watch it on the{" "}
+          <Link to="/policies" className="text-link hover:underline">
+            Policies
+          </Link>{" "}
+          page, then publish it when its evidence looks right.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         title="Policy templates"
-        description={`${count} ready-made policies, grouped by what they protect. Pick one: it opens in the editor, in Simulate, changed to fit your data. Nothing is published until you say so.`}
+        description="Start from a tested policy. Every template starts in Simulate, so nothing is blocked until you change it."
         actions={
           isAdmin ? (
             <Hint text="Opens an empty policy in the editor on this page, in Simulate; nothing is saved until you create it.">
-              <span className="inline-flex" tabIndex={opened ? 0 : undefined}>
+              <span className="inline-flex">
                 <Button
                   type="button"
                   intent="neutral"
-                  onClick={() => {
-                    setPreviewId(undefined);
-                    setOpened({
+                  onClick={() =>
+                    openEditor({
                       ...emptyEditorState(),
                       evalOrder: nextEvalOrder(policies.data ?? []),
-                    });
-                  }}
-                  disabled={opened !== undefined}
+                    })
+                  }
                 >
                   <FilePlus aria-hidden="true" />
                   Blank policy
@@ -429,21 +543,21 @@ export function PolicyTemplates({
             hint: "The catalogue's own count for the market shown, as the server reports it.",
           },
           {
-            key: "packs",
+            key: "frameworks",
             icon: <Layers aria-hidden="true" />,
             tileTone: "sky",
-            value: packs.length,
-            label: packs.length === 1 ? "pack" : "packs",
-            hint: "The use-case packs the catalogue groups its templates into.",
+            value: frameworks.length,
+            label: frameworks.length === 1 ? "framework covered" : "frameworks covered",
+            hint: "Regulations and standards the templates shown help with, from the data each template protects.",
           },
           {
             key: "in-use",
             icon: <Check aria-hidden="true" />,
             tileTone: "emerald",
-            valueLabel: "—",
-            countUp: false,
+            value: uses.data ? inUse : undefined,
+            valueLabel: uses.data ? undefined : "—",
             label: "in use here",
-            hint: "Not counted: a policy does not record which template it started from.",
+            hint: "Templates a policy in this workspace was created from; policies made before this was recorded are not counted.",
           },
           {
             key: "starts",
@@ -464,37 +578,37 @@ export function PolicyTemplates({
         </Notice>
       ) : null}
 
-      {/* The pack chip row (the mockup's framework row): multi-select, "All"
-          clears the others. */}
-      {packs.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-0.5 text-xs text-muted-foreground">Pack</span>
+      {/* The framework chip row (policy-templates.md §4.2, GA25):
+          multi-select, "All" clears the others. Packs are a facet below. */}
+      {frameworks.length > 0 ? (
+        <div className="flex items-start gap-2">
+          <span className="mr-0.5 inline-flex h-[30px] shrink-0 items-center text-[13px] text-muted-foreground">
+            Framework
+          </span>
           <div
             role="group"
-            aria-label="Pack"
-            className="flex flex-wrap items-center gap-1.5"
+            aria-label="Framework"
+            className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 max-[767.98px]:flex-nowrap max-[767.98px]:overflow-x-auto"
           >
             {[
-              { id: "", label: "All", n: count, blurb: undefined as string | undefined },
-              ...packs.map((p) => ({
-                id: p.id,
-                label: p.label,
-                n: p.count,
-                blurb: p.blurb as string | undefined,
+              { id: "", label: "All", n: count, title: undefined as string | undefined },
+              ...frameworks.map((f) => ({
+                id: f.id,
+                label: f.label,
+                n: f.count,
+                title: `Helps with ${f.citation}` as string | undefined,
               })),
             ].map((c) => {
-              const on = c.id === "" ? packSel.length === 0 : packSel.includes(c.id);
+              const on = c.id === "" ? fwSel.length === 0 : fwSel.includes(c.id);
               return (
                 <button
                   key={c.id || "all"}
                   type="button"
                   aria-pressed={on}
-                  title={c.blurb}
-                  onClick={() =>
-                    setPackSel(c.id === "" ? [] : toggleIn(packSel, c.id))
-                  }
+                  title={c.title}
+                  onClick={() => setFwSel(c.id === "" ? [] : toggleIn(fwSel, c.id))}
                   className={cn(
-                    "inline-flex h-[30px] items-center gap-1.5 rounded-full border px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                    "inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                     on
                       ? "border-primary bg-[color-mix(in_srgb,var(--primary)_12%,var(--card))] font-semibold text-link shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_12%,transparent)]"
                       : "border-input bg-card font-medium text-foreground-secondary hover:border-primary hover:text-foreground",
@@ -534,6 +648,15 @@ export function PolicyTemplates({
             className="h-[34px] w-[280px] max-w-full pl-8 text-[13px]"
           />
         </div>
+        {packValues.length ? (
+          <Facet
+            label="Pack"
+            values={packValues}
+            applied={packSel}
+            onToggle={(v) => setPackSel(toggleIn(packSel, v))}
+            onClear={() => setPackSel([])}
+          />
+        ) : null}
         {typeValues.length ? (
           <Facet
             label="Data type"
@@ -597,24 +720,6 @@ export function PolicyTemplates({
           onRetry={templates.reload}
           hint={templates.error}
         />
-      ) : opened ? (
-        <div className="flex flex-col gap-2">
-          <PolicyEditor
-            initial={opened}
-            onSaved={() => {
-              setOpened(undefined);
-              policies.reload();
-            }}
-            onCancel={() => setOpened(undefined)}
-          />
-          <p className="m-0 text-[13px] text-foreground-secondary">
-            The policy was created in Simulate. Watch it on the{" "}
-            <Link to="/policies" className="text-link hover:underline">
-              Policies
-            </Link>{" "}
-            page, then publish it when its evidence looks right.
-          </p>
-        </div>
       ) : loading ? (
         <div
           role="status"
@@ -647,55 +752,42 @@ export function PolicyTemplates({
           />
         </div>
       ) : (
-        packs.map((pack, pi) => {
-          const inPack = visible.filter((c) => c.pack.id === pack.id);
-          if (inPack.length === 0) return null;
-          return (
-            <section
-              key={pack.id}
-              aria-labelledby={`tpl-pack-${pack.id}`}
-              className="flex flex-col gap-3"
-            >
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <h2
-                  id={`tpl-pack-${pack.id}`}
-                  className="m-0 flex items-center gap-2 text-[15px] font-semibold"
-                >
-                  <LayoutTemplate
-                    aria-hidden="true"
-                    className="size-4 self-center text-primary"
-                  />
-                  {pack.label}
-                </h2>
-                {pack.country ? (
-                  <Tag title={`Written for ${pack.country}`}>{pack.country}</Tag>
-                ) : null}
-                <span className="text-[13px] text-foreground-secondary">
-                  {pack.blurb} · {pack.count}{" "}
-                  {pack.count === 1 ? "start" : "starts"}
-                </span>
-              </div>
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {inPack.map((c) => (
-                  <TemplateCard
-                    key={c.tpl.id}
-                    card={c}
-                    tile={TILES[pi % TILES.length]!}
-                    previewing={previewId === c.tpl.id}
-                    onOpen={() => open(c.tpl)}
-                    onPreview={() => setPreviewId(c.tpl.id)}
-                    disabled={opened !== undefined}
-                  />
-                ))}
-              </div>
-            </section>
-          );
-        })
+        // One flat grid, as in the mockup, in the catalogue's own order
+        // (pack by pack). Each card names its pack (and market) in its tags;
+        // the Pack chips above narrow by it, each with its blurb as the
+        // title and its count.
+        <div
+          className="grid gap-4 md:grid-cols-2 xl:grid-cols-3"
+          aria-label="Templates"
+          role="list"
+        >
+          {visible.map((c) => (
+            <div key={c.tpl.id} role="listitem" className="flex min-w-0">
+              <TemplateCard
+                card={c}
+                tile={
+                  TILES[
+                    Math.max(0, packs.findIndex((p) => p.id === c.pack.id)) %
+                      TILES.length
+                  ]!
+                }
+                previewing={previewId === c.tpl.id}
+                uses={usesOf.get(c.tpl.id) ?? []}
+                fwLabel={fwLabel}
+                onOpen={() => open(c.tpl)}
+                onPreview={() => setPreviewId(c.tpl.id)}
+                disabled={false}
+              />
+            </div>
+          ))}
+        </div>
       )}
 
       {preview ? (
         <PreviewSheet
           card={preview}
+          uses={usesOf.get(preview.tpl.id) ?? []}
+          frameworks={frameworks}
           onClose={() => setPreviewId(undefined)}
           onOpen={() => open(preview.tpl)}
         />
@@ -710,6 +802,8 @@ function TemplateCard({
   card,
   tile,
   previewing,
+  uses,
+  fwLabel,
   onOpen,
   onPreview,
   disabled,
@@ -717,6 +811,9 @@ function TemplateCard({
   card: Card;
   tile: string;
   previewing: boolean;
+  /** Policies in this workspace created from this template (GA25). */
+  uses: TemplateUse[];
+  fwLabel: (id: string) => string;
   onOpen: () => void;
   onPreview: () => void;
   disabled: boolean;
@@ -727,7 +824,7 @@ function TemplateCard({
       aria-current={previewing ? "true" : undefined}
       onClick={disabled ? undefined : onOpen}
       className={cn(
-        "flex min-w-0 flex-col gap-2.5 rounded-lg border p-[18px] shadow-sm transition-colors",
+        "flex w-full min-w-0 flex-col gap-2.5 rounded-lg border p-[18px] shadow-sm transition-colors",
         disabled ? "opacity-60" : "cursor-pointer hover:border-input",
         // Selected as DESIGN-SYSTEM §5: a teal border, a 1 px ring with a
         // 5 px halo, and a faint teal fill.
@@ -772,7 +869,14 @@ function TemplateCard({
         </StatusChip>
       </div>
       <div className="flex flex-wrap items-center gap-1">
-        <Tag>{pack.label}</Tag>
+        {(tpl.frameworks ?? []).map((f) => (
+          <Tag key={f} title={`Helps with ${fwLabel(f)}`}>
+            {fwLabel(f)}
+          </Tag>
+        ))}
+        <Tag title={pack.blurb ? `${pack.label}: ${pack.blurb}` : pack.label}>
+          {pack.label}
+        </Tag>
         {tpl.country ? (
           <Tag title={`Written for ${tpl.country}`}>{tpl.country}</Tag>
         ) : null}
@@ -785,9 +889,24 @@ function TemplateCard({
             : "border-border",
         )}
       >
-        <span className="min-w-0 flex-1 text-[12.5px] leading-normal text-muted-foreground">
-          Opens in the editor, in Simulate — then it is yours to change.
-        </span>
+        {uses.length > 0 ? (
+          <span className="min-w-0 flex-1">
+            <StatusChip
+              variant="outline"
+              tone="success"
+              title={`Created from this template: ${uses.map((u) => u.policy_name).join(", ")}`}
+            >
+              In use here
+            </StatusChip>
+          </span>
+        ) : (
+          <span
+            className="min-w-0 flex-1 text-[12.5px] leading-normal text-muted-foreground"
+            title="Opens in the editor, in Simulate — then it is yours to change."
+          >
+            Starts in Simulate
+          </span>
+        )}
         <Hint text="Shows the rules and message without creating anything.">
           <Button
             type="button"
@@ -828,13 +947,18 @@ function TemplateCard({
  *  anything, and an optional 7-day replay of the template. */
 function PreviewSheet({
   card,
+  uses,
+  frameworks,
   onClose,
   onOpen,
 }: {
   card: Card;
+  uses: TemplateUse[];
+  frameworks: TemplateFramework[];
   onClose: () => void;
   onOpen: () => void;
 }) {
+  const helps = frameworks.filter((f) => (card.tpl.frameworks ?? []).includes(f.id));
   const { tpl, pack, form } = card;
   const [sim, setSim] = useState<
     { id: string; busy: boolean; result?: SimulationResult; error?: string } | undefined
@@ -914,6 +1038,14 @@ function PreviewSheet({
               >
                 {verdictBadge(tpl.verdict)}
               </StatusChip>
+              {uses.length > 0 ? (
+                <StatusChip variant="outline" tone="success">
+                  In use here
+                </StatusChip>
+              ) : null}
+              {helps.map((f) => (
+                <Tag key={f.id}>{f.label}</Tag>
+              ))}
               <Tag>{pack.label}</Tag>
               {tpl.country ? <Tag>{tpl.country}</Tag> : null}
             </div>
@@ -994,6 +1126,44 @@ function PreviewSheet({
               </div>
             </section>
           ) : null}
+          {helps.length > 0 ? (
+            <section className="border-t border-border py-3.5">
+              <h4 className={h4}>Helps with</h4>
+              <dl className={cn("m-0", kv)}>
+                {helps.map((f) => (
+                  <Fragment key={f.id}>
+                    <dt>
+                      <Tag>{f.label}</Tag>
+                    </dt>
+                    <dd className="m-0 min-w-0 text-foreground-secondary">
+                      {f.citation}
+                    </dd>
+                  </Fragment>
+                ))}
+              </dl>
+            </section>
+          ) : null}
+          {uses.length > 0 ? (
+            <div className="flex items-start gap-2 rounded-[10px] border border-[color-mix(in_srgb,var(--primary)_22%,transparent)] bg-[color-mix(in_srgb,var(--primary)_7%,var(--card))] px-3 py-2.5 text-[13px] text-foreground-secondary">
+              <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-link" />
+              <p className="m-0">
+                {uses.map((u, i) => (
+                  <Fragment key={u.policy_id}>
+                    {i > 0 ? ", " : ""}
+                    <Link
+                      to={`/policies?edit=${u.policy_id}`}
+                      className="font-semibold text-foreground hover:text-link hover:underline"
+                    >
+                      {u.policy_name}
+                    </Link>
+                  </Fragment>
+                ))}{" "}
+                {uses.length === 1 ? "was" : "were"} created from this template.
+                A new copy starts as a separate draft and doesn&apos;t change{" "}
+                {uses.length === 1 ? "it" : "them"}.
+              </p>
+            </div>
+          ) : null}
           {mine ? (
             <section className="border-t border-border py-3.5" aria-live="polite">
               <h4 className={h4}>Last 7 days</h4>
@@ -1017,6 +1187,16 @@ function PreviewSheet({
                       {mine.result.affected_users === 1 ? "person" : "people"}
                     </span>
                   </div>
+                  {Object.keys(mine.result.by_channel ?? {}).length > 0 ? (
+                    <p className="m-0 text-[13px] text-foreground-secondary">
+                      Top channels:{" "}
+                      {Object.entries(mine.result.by_channel ?? {})
+                        .sort((a, b) => b[1] - a[1])
+                        .slice(0, 3)
+                        .map(([c, n]) => `${channelName(c)} ${n}`)
+                        .join(" · ")}
+                    </p>
+                  ) : null}
                   <p className="m-0 text-[12.5px] text-foreground-secondary">
                     {mine.result.newly_blocked > 0
                       ? `${mine.result.newly_blocked.toLocaleString()} of them are permitted today and would be newly blocked once enforced. `

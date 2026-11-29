@@ -32,6 +32,55 @@ export interface DestinationTest {
   }[];
 }
 
+/** A saved list as the PUT takes it back. */
+export function groupInput(g: DestinationGroup): DestinationGroupInput {
+  return {
+    slug: g.slug,
+    name: g.name,
+    domains: g.domains,
+    kind: g.kind ?? "",
+    account_kind: g.account_kind,
+  };
+}
+
+/**
+ * Moves one host from a list to another with the two whole-list PUTs the API
+ * has, in the order that can never lose the host: it is added to the new
+ * list first, and taken out of the old one only once that has saved. A
+ * failure says which half did not happen -- after a failed add nothing has
+ * changed; after a failed removal the host is in both lists until it is
+ * removed by hand -- so the page can say so.
+ */
+export async function moveHost(
+  from: DestinationGroup,
+  to: DestinationGroup,
+  host: string,
+  put: (g: DestinationGroupInput) => Promise<unknown> = (g) =>
+    destinationsApi.put(g),
+): Promise<void> {
+  const reason = (err: unknown) =>
+    err instanceof Error ? err.message : "the server refused";
+  if (!to.domains.includes(host)) {
+    try {
+      await put({ ...groupInput(to), domains: [...to.domains, host] });
+    } catch (err) {
+      throw new Error(
+        `Could not add ${host} to "${to.name}": ${reason(err)}. Nothing was changed; it is still in "${from.name}".`,
+      );
+    }
+  }
+  try {
+    await put({
+      ...groupInput(from),
+      domains: from.domains.filter((d) => d !== host),
+    });
+  } catch (err) {
+    throw new Error(
+      `${host} was added to "${to.name}" but could not be taken out of "${from.name}": ${reason(err)}. It is in both lists now; remove it from "${from.name}" to finish the move.`,
+    );
+  }
+}
+
 export const destinationsApi = {
   list: () =>
     request<{ groups: DestinationGroup[] | null }>(

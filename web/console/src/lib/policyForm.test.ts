@@ -233,9 +233,9 @@ describe("pass-through of what the form cannot show", () => {
     ],
     ["device tags", { device: { tags: ["kiosk"] } }, "match: device.tags"],
     [
-      "subject groups",
-      { subject: { groups: ["contractors"] } },
-      "match: subject.groups",
+      "subject departments",
+      { subject: { departments: ["Finance"] } },
+      "match: subject.departments",
     ],
     [
       "a signed-application selector",
@@ -582,7 +582,66 @@ describe("buildDocument", () => {
       eval_order: 5,
       enabled: true,
       document: buildDocument(state),
+      description: "",
     });
+  });
+
+  it("carries the description and the source template (gaps-p5)", () => {
+    const state = emptyEditorState();
+    state.name = "x";
+    state.channels = ["print"];
+    state.description = "  Prints of Aadhaar numbers.  ";
+    state.templateId = "print_block_pii";
+    const input = toInput(state);
+    expect(input.description).toBe("Prints of Aadhaar numbers.");
+    expect(input.template_id).toBe("print_block_pii");
+  });
+});
+
+describe("directory groups, device groups, exclusions and translations (gaps-p5)", () => {
+  const detail = (match: unknown, action: Record<string, unknown> = { verdict: "warn" }) =>
+    ({
+      Name: "p",
+      Severity: "high",
+      EvalOrder: 10,
+      Enabled: true,
+      document: { match, action },
+    }) as unknown as Parameters<typeof stateFromDetail>[0];
+
+  it("reads and writes them back unchanged, with nothing passed through", () => {
+    const match = {
+      all: [
+        { channel: ["browser_upload"] },
+        { subject: { users: ["a@x.in"], groups: ["g-fin"] } },
+        { not: { subject: { users: ["audit@x.in"], groups: ["g-audit"] } } },
+        { device: { os: ["windows"], groups: ["dg-1"] } },
+      ],
+    };
+    const action = {
+      verdict: "warn",
+      translations: { hi: "यह अपलोड रुका।" },
+      policy_link: "https://acme.example/dh",
+    };
+    const state = stateFromDetail(detail(match, action));
+    expect(state.passthrough.kept).toEqual([]);
+    expect(state.directoryGroups).toEqual(["g-fin"]);
+    expect(state.excludedUsers).toEqual(["audit@x.in"]);
+    expect(state.excludedGroups).toEqual(["g-audit"]);
+    expect(state.deviceGroups).toEqual(["dg-1"]);
+    expect(state.translations).toEqual({ hi: "यह अपलोड रुका।" });
+    expect(state.policyLink).toBe("https://acme.example/dh");
+    const doc = buildDocument(state) as unknown as Record<string, unknown>;
+    expect(doc.match).toEqual(match);
+    const out = doc.action as Record<string, unknown>;
+    expect(out.translations).toEqual(action.translations);
+    expect(out.policy_link).toBe(action.policy_link);
+  });
+
+  it("writes no translations or link when there are none", () => {
+    const state = stateFromDetail(detail({ channel: ["usb"] }));
+    const out = (buildDocument(state) as unknown as { action: Record<string, unknown> }).action;
+    expect(out.translations).toBeUndefined();
+    expect(out.policy_link).toBeUndefined();
   });
 });
 

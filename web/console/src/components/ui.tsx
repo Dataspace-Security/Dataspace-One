@@ -827,9 +827,13 @@ export function ConfirmButton({
   disabled?: boolean;
 }) {
   const [armed, setArmed] = useState(false);
+  // Unarmed, a danger button is the design's red tint (DESIGN-SYSTEM §4
+  // Danger: #fde6e3 / #f0bcb4 / #b2261b); only the armed "Confirm delete"
+  // is the filled red of a confirmation.
   return (
     <Button
-      variant={armed || danger ? "destructive" : "outline"}
+      variant={armed ? "destructive" : "outline"}
+      intent={danger && !armed ? "danger" : "primary"}
       size="sm"
       className={className}
       disabled={disabled}

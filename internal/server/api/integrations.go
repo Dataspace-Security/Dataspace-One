@@ -52,6 +52,10 @@ type playbookRequest struct {
 	PolicyIDs   []uuid.UUID     `json:"policy_ids,omitempty"`
 	Channels    []string        `json:"channels,omitempty"`
 	Steps       json.RawMessage `json:"steps"`
+	// GC8 conditions (gaps_p9_integrations.go). Left out on an update means
+	// "as stored", so a client that predates them does not clear them.
+	DeviceGroupIDs *[]uuid.UUID `json:"device_group_ids,omitempty"`
+	SLABreached    *bool        `json:"sla_breached,omitempty"`
 }
 
 var channelNameRe = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
@@ -165,6 +169,15 @@ func (s *Server) savePlaybook(w http.ResponseWriter, r *http.Request, id uuid.UU
 	if !ok {
 		return
 	}
+	// gaps-p8 (GC6): an integration change may need a second person.
+	if id == uuid.Nil {
+		if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "playbook.create", nil, nil, "add a playbook") {
+			return
+		}
+	} else if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "playbook.update",
+		map[string]string{"id": id.String()}, nil, "change a playbook") {
+		return
+	}
 	var req playbookRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed body")
@@ -176,6 +189,14 @@ func (s *Server) savePlaybook(w http.ResponseWriter, r *http.Request, id uuid.UU
 		return
 	}
 	pb.ID = id
+	if err := s.playbookConditions(r, p.TenantID, id, req, &pb); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "not found")
+			return
+		}
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
 	saved, err := s.db.SavePlaybook(r.Context(), pb, &p.UserID)
 	switch {
 	case errors.Is(err, store.ErrPlaybookNameTaken):
@@ -196,6 +217,7 @@ func (s *Server) savePlaybook(w http.ResponseWriter, r *http.Request, id uuid.UU
 		"name": saved.Name, "enabled": saved.Enabled, "triggers": saved.Triggers,
 		"min_severity": saved.MinSeverity, "min_risk": saved.MinRisk,
 		"policy_ids": saved.PolicyIDs, "channels": saved.Channels, "steps": json.RawMessage(saved.Steps),
+		"device_group_ids": saved.DeviceGroupIDs, "sla_breached": saved.SLABreached,
 	})
 	writeJSON(w, r, http.StatusOK, saved)
 }
@@ -223,6 +245,10 @@ func (s *Server) handleDeletePlaybook(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed playbook id")
+		return
+	}
+	if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "playbook.delete",
+		map[string]string{"id": id.String()}, []byte{}, "remove a playbook") {
 		return
 	}
 	name, err := s.db.DeletePlaybook(r.Context(), p.TenantID, id)

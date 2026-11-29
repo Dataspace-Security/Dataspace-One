@@ -391,7 +391,10 @@ func (s *Server) changeError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, changeapproval.ErrUnknownAction), errors.Is(err, changeapproval.ErrInvalidParams):
 		writeError(w, r, http.StatusBadRequest, err.Error())
 	case errors.Is(err, changeapproval.ErrSelfApproval):
-		writeError(w, r, http.StatusForbidden, "you cannot decide your own request")
+		writeError(w, r, http.StatusForbidden, "you cannot decide your own request, or one filed with an API token you minted")
+	case errors.Is(err, changeapproval.ErrMachineDecider):
+		writeErrorCode(w, r, http.StatusForbidden, "human_decision_required",
+			"A change request is approved or rejected by a person signed in to the console, never with an API token.", nil)
 	case errors.Is(err, changeapproval.ErrNotRequester):
 		writeError(w, r, http.StatusForbidden, "only the requester can cancel a request")
 	case errors.Is(err, changeapproval.ErrNotPending):
@@ -399,7 +402,9 @@ func (s *Server) changeError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, changeapproval.ErrExpired):
 		writeError(w, r, http.StatusConflict, "this request expired; ask again")
 	case errors.Is(err, changeapproval.ErrApplyFailed):
-		writeError(w, r, http.StatusBadGateway, "approved, but the change could not be applied: "+err.Error())
+		// err reads "<ErrApplyFailed>: <why>"; say it once.
+		why := strings.TrimPrefix(err.Error(), changeapproval.ErrApplyFailed.Error()+": ")
+		writeError(w, r, http.StatusBadGateway, "Approved, but the change could not be applied: "+why)
 	default:
 		s.fail(w, r, err)
 	}
@@ -444,7 +449,23 @@ func (s *Server) handleListChangeApprovals(w http.ResponseWriter, r *http.Reques
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": rows})
+	// Whether the caller may approve each pending one, and if not why, so
+	// the console offers Approve only to those who can (N6).
+	set, _, err := s.effectivePermissions(r.Context(), p)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	views := make([]changeApprovalView, 0, len(rows))
+	for _, a := range rows {
+		v := changeApprovalView{ChangeApproval: a}
+		if a.Status == store.ChangeStatusPending {
+			v.WhyNotApprove = s.approveBlocker(r.Context(), p, a, set)
+			v.MayApprove = v.WhyNotApprove == ""
+		}
+		views = append(views, v)
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"approvals": views})
 }
 
 type changeDecisionBody struct {
@@ -459,6 +480,20 @@ func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bo
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed request id")
+		return
+	}
+	// Approvals are a two-person control: the second person is a person. A
+	// service-account or API-key token is a credential whoever minted it
+	// holds -- an admin who files a request and approves it with a token
+	// they minted on an admin service account (the SCIM key's, say) is one
+	// person turning both keys. Refused for a deny as well: a veto is a
+	// decision too. changeapproval.Decide refuses it again.
+	if p.ServiceAccountTokenID != uuid.Nil {
+		s.auditOn(r, p, "authz.denied", "change_approval", id.String(), map[string]any{
+			"credential": "service_account_token", "token_id": p.ServiceAccountTokenID.String(),
+			"decision": map[bool]string{true: "approve", false: "deny"}[approve],
+		})
+		s.changeError(w, r, changeapproval.ErrMachineDecider)
 		return
 	}
 	var body changeDecisionBody
@@ -497,6 +532,20 @@ func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bo
 				return
 			}
 		}
+		// An Owner/Admin grant: never by the person it elevates, and only
+		// while its authority still holds (role_grant_authority.go).
+		if pending.Action == store.ChangeActionRoleGrantAdmin {
+			v, err := s.roleGrantViewOf(r.Context(), p.TenantID, pending)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if why := s.roleGrantBlocker(p, pending, v); why != "" {
+				s.auditOn(r, p, "authz.denied", "change_approval", id.String(), map[string]any{"reason": why})
+				writeErrorCode(w, r, http.StatusForbidden, "cannot_approve", "You can't approve this: "+why+".", nil)
+				return
+			}
+		}
 		// Approving applies the change, so it owes the same second factor the
 		// request did (approvalStepUp). An approval that skipped it would be
 		// the way round the step-up the requester had to give.
@@ -528,36 +577,30 @@ const (
 	stepUpProtection
 )
 
-// approvalStepUps mirrors the request side: each change action maps to the
-// step-up its request makes, so approving it (which is what applies it) is
-// held to the same bar. An action not listed asks for none at request time
-// either -- billing, retention, a patch expedite, a bundle publish.
+// approvalStepUps names the actions whose approval owes more than the
+// ordinary step-up. Approving any change is the act that applies it, and
+// the approval is the second key of a compliance control, so every approval
+// asks for a fresh second factor and a reason (requireStepUp) -- including
+// those whose request asks for none (billing, retention, a bundle publish, a
+// patch expedite, an Owner/Admin grant, an integration change): the
+// approver is the one who makes it happen, and a stolen session must not be
+// enough to be the second person. Listed here is only what asks for more:
 //
-//   - enforcement.disable: requireProtectionStepUp (rollout.go)
-//   - agent.secrets.rotate: requireStepUp (tamper.go)
-//   - script.run.high: requireStepUp (scripts.go) -- the approval runs it
-//   - remote.unattended: requireStepUp (remote.go) -- the approval opens it
-//   - breakglass.activate: requireStepUp (breakglass.go) -- the request does
-//     the ordinary breakglass.activate step-up; the approval is the one that
-//     elevates, so it is held to the same bar
+//   - enforcement.disable: requireProtectionStepUp (rollout.go), the same
+//     bar the direct switch-off sets
+//
+// Denying asks for none: a veto changes nothing.
 var approvalStepUps = map[string]stepUpKind{
 	store.ChangeActionEnforcementDisable: stepUpProtection,
-	store.ChangeActionAgentSecretsRotate: stepUpOrdinary,
-	store.ChangeActionScriptRunHigh:      stepUpOrdinary,
-	store.ChangeActionRemoteUnattended:   stepUpOrdinary,
-	store.ChangeActionBreakGlassActivate: stepUpOrdinary,
 }
 
 // approvalStepUp asks for the step-up approving action owes, writing the
 // refusal itself. It reports whether the approval may go ahead.
 func (s *Server) approvalStepUp(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action string) bool {
-	switch approvalStepUps[action] {
-	case stepUpProtection:
+	if approvalStepUps[action] == stepUpProtection {
 		return s.requireProtectionStepUp(w, r, p, action)
-	case stepUpOrdinary:
-		return s.requireStepUp(w, r, p, action)
 	}
-	return true
+	return s.requireStepUp(w, r, p, action)
 }
 
 func (s *Server) handleApproveChange(w http.ResponseWriter, r *http.Request) {
@@ -646,6 +689,19 @@ func (s *Server) handlePutChangeSettings(w http.ResponseWriter, r *http.Request)
 		s.fail(w, r, err)
 		return
 	}
+	// gaps-p8 (GC6): "always on" security approvals cannot be switched off
+	// action by action; unlocking them is the owner's, on the policy.
+	if body.Mode == store.ChangeModeDirect && store.SecurityLockedAction(body.Action) {
+		locked, err := s.securityLocked(r.Context(), p.TenantID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if locked {
+			writeError(w, r, http.StatusConflict, "security approvals are locked on for this workspace; an owner can unlock them under Rules first")
+			return
+		}
+	}
 	// Putting a gate up is any administrator's call. Taking it down is not: an
 	// administrator whose retention or kill-switch change was waiting could
 	// switch the gate to direct, apply the change alone, and switch it back,
@@ -706,6 +762,11 @@ func gatedPermission(action string) (rbac.Permission, bool) {
 		// leave a workspace with a single owner unable to approve anything. An
 		// administrator holds approval.configure, and that is the level the
 		// second person has to be at.
+		return rbac.ApprovalConfigure, true
+	case store.ChangeActionRoleGrantAdmin, store.ChangeActionIntegrationChange:
+		// gaps-p8 (GC6): an administrator's change, approved by another
+		// administrator; the replayed handler checks the rest (only an
+		// owner can make an owner).
 		return rbac.ApprovalConfigure, true
 	case store.ChangeActionBreakGlassActivate:
 		// The one who asks for the elevation is the analyst (breakglass.request);

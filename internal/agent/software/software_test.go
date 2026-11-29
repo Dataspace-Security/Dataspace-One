@@ -274,3 +274,35 @@ func TestDefaultListerIsNeverNil(t *testing.T) {
 		t.Fatal("DefaultLister() returned nil")
 	}
 }
+
+// RunNow (the console's "Scan now") makes a running reporter collect again
+// without waiting for its interval.
+func TestRunNowCollectsAgainBeforeTheInterval(t *testing.T) {
+	lister := &fakeLister{items: []software.Item{{Name: "Zoom", Version: "6.2.11"}}}
+	pub := &fakePublisher{}
+	r := software.New(software.Options{Lister: lister, Publisher: pub, Log: discardLog(), Interval: time.Hour})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { r.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	wait := func(n int) {
+		deadline := time.After(2 * time.Second)
+		for len(pub.received()) < n {
+			select {
+			case <-deadline:
+				t.Fatalf("got %d reports, want %d", len(pub.received()), n)
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}
+	wait(1)
+	if !r.RunNow() {
+		t.Fatal("RunNow refused on a configured reporter")
+	}
+	wait(2)
+	var nilReporter *software.Reporter
+	if nilReporter.RunNow() {
+		t.Fatal("RunNow on a nil reporter claimed to run")
+	}
+}

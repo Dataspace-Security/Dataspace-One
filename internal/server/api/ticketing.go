@@ -75,6 +75,10 @@ func (s *Server) handlePutTicketingDestination(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
+	// gaps-p8 (GC6): an integration change may need a second person.
+	if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "ticketing.put", nil, nil, "save a ticketing destination") {
+		return
+	}
 
 	var req ticketingRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
@@ -113,7 +117,7 @@ func (s *Server) handlePutTicketingDestination(w http.ResponseWriter, r *http.Re
 
 	dest, err := s.validateTicketing(req)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, integrationMessage(err))
 		return
 	}
 
@@ -170,6 +174,10 @@ func (s *Server) handleDeleteTicketingDestination(w http.ResponseWriter, r *http
 	}
 
 	name := r.PathValue("name")
+	if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "ticketing.delete",
+		map[string]string{"name": name}, []byte{}, "remove ticketing destination "+name) {
+		return
+	}
 	if err := s.db.DeleteTicketingDestination(r.Context(), p.TenantID, name); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "not found")
@@ -245,7 +253,7 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 
 	dest, err := pickTicketingDestination(enabled, req.Destination)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, integrationMessage(err))
 		return
 	}
 
@@ -297,7 +305,7 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 
 	if sendErr != nil {
 		_ = s.db.RecordTicketingFailure(r.Context(), p.TenantID, dest.ID, sendErr.Error())
-		writeJSON(w, r, http.StatusOK, map[string]any{"ok": false, "error": sendErr.Error()})
+		writeJSON(w, r, http.StatusOK, map[string]any{"ok": false, "error": integrationMessage(sendErr)})
 		return
 	}
 	_ = s.db.RecordTicketingSuccess(r.Context(), p.TenantID, dest.ID)
@@ -438,7 +446,7 @@ func (s *Server) createNativeTicket(w http.ResponseWriter, r *http.Request, p te
 		"external_key": row.ExternalKey, "existing": err == nil && !created,
 	})
 	if err != nil {
-		writeJSON(w, r, http.StatusOK, map[string]any{"ok": false, "destination": dest.Name, "error": err.Error()})
+		writeJSON(w, r, http.StatusOK, map[string]any{"ok": false, "destination": dest.Name, "error": integrationMessage(err)})
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{

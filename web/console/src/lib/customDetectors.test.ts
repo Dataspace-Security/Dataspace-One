@@ -55,6 +55,19 @@ describe("requestFor", () => {
 describe("tryResultText", () => {
   it("says what the sample would become", () => {
     expect(tryResultText(0, "INTERNAL")).toBe("No matches in the sample.");
+    // Says why when a test-data word sits near a value the detector would
+    // otherwise have matched (whole words only).
+    const falcon = { keywords: ["falcon"], pattern: "" };
+    expect(tryResultText(0, "INTERNAL", "codename falcon test", falcon)).toMatch(/contains “test”.*test data/);
+    expect(tryResultText(0, "INTERNAL", "the latest falcon", falcon)).toBe("No matches in the sample.");
+    // Protect live test N3: a test word with no keyword in the sample
+    // explains nothing, and is not blamed.
+    expect(tryResultText(0, "INTERNAL", "this is a test of nothing", falcon)).toBe("No matches in the sample.");
+    expect(tryResultText(0, "INTERNAL", "codename falcon test")).toBe("No matches in the sample.");
+    // Far from the value, it is not the reason either.
+    expect(tryResultText(0, "INTERNAL", "falcon " + "x".repeat(80) + " test", falcon)).toBe("No matches in the sample.");
+    // A pattern's value counts the same way.
+    expect(tryResultText(0, "INTERNAL", "sample CUST-12345678", { keywords: [], pattern: "CUST-\\d{8}" })).toMatch(/contains “sample”/);
     expect(tryResultText(1, "RESTRICTED")).toBe(
       "1 match · the sample would be labelled RESTRICTED.",
     );

@@ -100,4 +100,41 @@ describe("Settings home", () => {
     const tile = (await screen.findByText("Email, Slack, Teams and PagerDuty")).closest("a")!;
     expect(tile.getAttribute("href")).toBe("/notifications/settings");
   });
+
+  it("shows the Workspaces tile once, in Organisation, and keeps My activity and Sign out", async () => {
+    m.legalHold.mockResolvedValue(null);
+    page();
+    await screen.findByText("Legal hold");
+    const links = screen.getAllByRole("link").filter((a) => a.getAttribute("href") === "/workspaces");
+    expect(links.length).toBe(1);
+    expect(screen.getByText("My activity")).toBeTruthy();
+  });
+
+  it("gives the search the full row below 768", async () => {
+    m.legalHold.mockResolvedValue(null);
+    page();
+    const input = screen.getByLabelText("Find a setting");
+    expect(input.className.split(/\s+/)).toContain("w-full");
+    expect(input.className.split(/\s+/)).toContain("md:w-[260px]");
+  });
+});
+
+describe("Settings search finds the two-step tile by the words people type", () => {
+  it("matches mfa and 2fa to two-step", async () => {
+    m.legalHold.mockResolvedValue(null);
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    render(
+      <MemoryRouter>
+        <SettingsHome session={{ ...session, role: "owner", email: "owner@alpha.example" }} nav={{}} onSignOut={() => {}} />
+      </MemoryRouter>,
+    );
+    const box = (await screen.findByRole("searchbox")) as HTMLInputElement;
+    for (const word of ["mfa", "2FA", "authenticator"]) {
+      fireEvent.change(box, { target: { value: word } });
+      expect(await screen.findByText("Sign-in & SSO")).toBeTruthy();
+    }
+    fireEvent.change(box, { target: { value: "zzzz" } });
+    await waitFor(() => expect(screen.queryByText("Sign-in & SSO")).toBeNull());
+    vi.unstubAllGlobals();
+  });
 });

@@ -77,6 +77,20 @@ const (
 	// or kiosk: nobody at the device was asked, so the owners are told
 	// (0115).
 	RemoteUnattended Kind = "remote.unattended"
+	// PatchKEV is a patch that fixes a CISA known-exploited vulnerability and
+	// is still missing on at least one device: one notice per patch (0161).
+	PatchKEV Kind = "patch.kev"
+	// RolloutWaiting is a bundle that passed every gate at a ring of a
+	// rollout promoted by hand, and waits for a person (0161).
+	RolloutWaiting Kind = "rollout.waiting"
+	// SIEMDelivery is a SIEM destination that stopped delivering, or that
+	// resumed after a gap (0161).
+	SIEMDelivery Kind = "siem.delivery"
+	// MemberJoined is someone accepting an invitation (0161).
+	MemberJoined Kind = "member.joined"
+	// ChangeApprovalRequested is a change waiting for a second person's
+	// approval, sent to the workspace's approvers (gaps-p8, GC6).
+	ChangeApprovalRequested Kind = "change_approval.requested"
 )
 
 // Timing is how often a person wants email for a kind.
@@ -155,6 +169,24 @@ var Catalog = []Definition{
 	{Kind: RemoteUnattended, Label: "Unattended remote session started",
 		Note:         "A technician connected to a server or kiosk without anyone there to ask. Always on.",
 		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true},
+	// Daily: a known-exploited patch matters the same day, not the same
+	// minute, and the feed has it at once.
+	{Kind: PatchKEV, Label: "Known-exploited patch missing",
+		Note:         "A patch for a CISA known-exploited vulnerability is still missing on a device",
+		DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: RolloutWaiting, Label: "Rollout waiting to be promoted",
+		Note:         "A bundle passed every gate at a ring and waits for someone to promote it",
+		DefaultEmail: false, DefaultTiming: TimingHourly},
+	{Kind: SIEMDelivery, Label: "SIEM delivery stopped or resumed",
+		Note:         "Events stopped reaching a SIEM destination, or started again",
+		DefaultEmail: true, DefaultTiming: TimingInstant},
+	{Kind: MemberJoined, Label: "Member joined", Note: "Someone accepted an invitation to the workspace",
+		DefaultEmail: false, DefaultTiming: TimingDaily},
+	// Instant: a request expires on its own clock, and a second person who
+	// hears about it tomorrow may hear about it too late.
+	{Kind: ChangeApprovalRequested, Label: "Change waiting for approval",
+		Note:         "Someone proposed a change that needs a second Owner or Admin to approve it",
+		DefaultEmail: true, DefaultTiming: TimingInstant},
 }
 
 // Lookup finds a kind's definition.
@@ -181,6 +213,10 @@ type Payload struct {
 	// Recipient narrows the event to one person -- an incident assigned to
 	// them. Nil means everyone in the tenant whose preference is on.
 	Recipient *uuid.UUID
+	// SkipRoutes leaves the workspace's routes (Slack, Teams, webhooks)
+	// out: for the second and later of several per-person emits of one
+	// event, so a channel hears about it once.
+	SkipRoutes bool
 }
 
 // Options configure a Service. Every field is optional; a nil Mailer means
@@ -312,7 +348,9 @@ func (s *Service) Emit(ctx context.Context, tenantID uuid.UUID, kind Kind, p Pay
 		ctx, cancel := context.WithTimeout(base, emitTimeout)
 		defer cancel()
 		s.deliverInstant(ctx, tenantID, kind, rows, instant, recipients)
-		s.deliverToRoutes(ctx, tenantID, kind, p)
+		if !p.SkipRoutes {
+			s.deliverToRoutes(ctx, tenantID, kind, p)
+		}
 	}
 	if s.sync {
 		deliver()

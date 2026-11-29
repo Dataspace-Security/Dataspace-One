@@ -1,6 +1,7 @@
 import type { Incident } from "./api";
 import { channelLabel, type RiskBand } from "./format";
-import { isOverdue } from "./inbox";
+import { incidentSentence as plainSentence } from "./incidentSentence";
+import { isOverdue, type InboxTab } from "./inbox";
 
 /*
  * The triage queue's own words and orders, as plain functions: the
@@ -17,8 +18,12 @@ import { isOverdue } from "./inbox";
  * channel, under which policy.
  */
 export function incidentSentence(
-  incident: Pick<Incident, "channel" | "event_count" | "policy_name">,
+  incident: Pick<Incident, "channel" | "event_count" | "policy_name" | "summary">,
 ): string {
+  // With the incident's top event in brief (the server sends it on every
+  // incident row), the plain sentence the mockup shows: "Copied a file with
+  // 412 Aadhaar numbers to a USB drive, 6 times" (lib/incidentSentence.ts).
+  if (incident.summary) return plainSentence(incident);
   const n = incident.event_count;
   const where = channelLabel(incident.channel).toLowerCase();
   const policy = incident.policy_name
@@ -188,6 +193,8 @@ export interface SavedView {
   overdue?: boolean;
   tag?: string;
   sort?: string;
+  /** The person filter (?user=), as the list shows them. */
+  user?: string;
   savedAt: string;
 }
 
@@ -215,4 +222,170 @@ export function writeSavedViews(userId: string, views: SavedView[]): void {
     // Private window: views live for the session only. The feature still
     // works; persistence is the one thing that quietly goes away.
   }
+}
+
+/* --- The queue's filters in the URL (FUNCTIONAL: useSearchParams) -------- */
+
+export type QueueTab = InboxTab | "open";
+
+export const QUEUE_TABS: readonly QueueTab[] = [
+  "open",
+  "new",
+  "investigating",
+  "waiting",
+  "resolved",
+  "all",
+];
+
+/** The Risk select: a floor from RISK_MIN, or "" for any. */
+export type QueueRisk = "" | RiskBand;
+
+export interface QueueUrlState {
+  status: QueueTab;
+  /** A floor ("high" is risk 60+, as it always was) or "" for any. */
+  risk: QueueRisk;
+  /** "me", "none" or a user id; "" for anyone. */
+  assignee: string;
+  channel: string;
+  overdue: boolean;
+  tag: string;
+  /** The row order; "default" is overdue, then risk, then oldest. */
+  sort: QueueSort;
+  /** One person, as the list shows them (the Overview's people links);
+   *  "" for anyone. Optional so older callers keep compiling. */
+  user?: string;
+}
+
+const QUEUE_SORTS: readonly QueueSort[] = ["default", "risk", "sla", "time"];
+
+function readRisk(v: string | null | undefined): QueueRisk {
+  return (QUEUE_RISK_VALUES as readonly string[]).includes(v ?? "")
+    ? (v as RiskBand)
+    : "";
+}
+
+/** The tab a link with no ?status= opens on: Open, as the mockup does, or
+ *  All when it arrives for overdue incidents (the Overview's link). */
+function defaultStatus(overdue: boolean): QueueTab {
+  return overdue ? "all" : "open";
+}
+
+/** The queue's filters from the address bar. */
+export function readQueueUrl(params: URLSearchParams): QueueUrlState {
+  const overdue = params.get("overdue") === "1";
+  const raw = params.get("status") ?? "";
+  const status = (QUEUE_TABS as readonly string[]).includes(raw)
+    ? (raw as QueueTab)
+    : defaultStatus(overdue);
+  return {
+    status,
+    risk: readRisk(params.get("risk")),
+    assignee: params.get("assignee") ?? "",
+    channel: params.get("channel") ?? "",
+    overdue,
+    tag: params.get("tag") ?? "",
+    sort: (QUEUE_SORTS as readonly string[]).includes(params.get("sort") ?? "")
+      ? (params.get("sort") as QueueSort)
+      : "default",
+    // Only when present, so a plain queue's state (and a saved view made
+    // from it) has the same shape as before.
+    ...(params.get("user") ? { user: params.get("user")! } : {}),
+  };
+}
+
+/** The address for a set of filters, keeping every other parameter (?id=,
+ *  ?view=). Defaults are left out, so the plain queue stays /incidents. */
+export function writeQueueUrl(
+  params: URLSearchParams,
+  s: QueueUrlState,
+): URLSearchParams {
+  const next = new URLSearchParams(params);
+  const set = (k: string, v: string) => (v ? next.set(k, v) : next.delete(k));
+  set("status", s.status === defaultStatus(s.overdue) ? "" : s.status);
+  set("risk", s.risk);
+  set("assignee", s.assignee);
+  set("channel", s.channel);
+  set("overdue", s.overdue ? "1" : "");
+  set("tag", s.tag);
+  set("sort", s.sort === "default" ? "" : s.sort);
+  set("user", s.user ?? "");
+  return next;
+}
+
+/** A saved view's filters as URL state (fields an older entry lacks are
+ *  the defaults). */
+export function viewToUrlState(v: SavedView): QueueUrlState {
+  const overdue = !!v.overdue;
+  return {
+    status: (QUEUE_TABS as readonly string[]).includes(v.status ?? "")
+      ? (v.status as QueueTab)
+      : defaultStatus(overdue),
+    risk: readRisk(v.risk),
+    assignee: v.assignee ?? "",
+    channel: v.channel ?? "",
+    overdue,
+    tag: v.tag ?? "",
+    sort: (QUEUE_SORTS as readonly string[]).includes(v.sort ?? "")
+      ? (v.sort as QueueSort)
+      : "default",
+    ...(v.user ? { user: v.user } : {}),
+  };
+}
+
+/** Adds or replaces (by name, case-insensitive) a saved view. */
+export function upsertSavedView(
+  views: readonly SavedView[],
+  name: string,
+  s: QueueUrlState,
+  now = new Date(),
+): SavedView[] {
+  const clean = name.trim().slice(0, 60);
+  const entry: SavedView = {
+    name: clean,
+    status: s.status,
+    risk: s.risk || undefined,
+    assignee: s.assignee || undefined,
+    channel: s.channel || undefined,
+    overdue: s.overdue || undefined,
+    tag: s.tag || undefined,
+    sort: s.sort === "default" ? undefined : s.sort,
+    user: s.user || undefined,
+    savedAt: now.toISOString(),
+  };
+  return [
+    ...views.filter((v) => v.name.toLowerCase() !== clean.toLowerCase()),
+    entry,
+  ];
+}
+
+/** The keyboard cursor after J (down) or K (up), clamped to the list. */
+export function moveCursor(
+  cursor: number,
+  key: "j" | "k",
+  length: number,
+): number {
+  if (length === 0) return -1;
+  if (cursor < 0) return 0;
+  return key === "j"
+    ? Math.min(cursor + 1, length - 1)
+    : Math.max(cursor - 1, 0);
+}
+
+/* --- The way back from an incident to the queue ------------------------- */
+
+/** Where the incident page's "Incidents" crumb and Esc return to: the queue
+ *  with the filters it was opened from. Kept for this tab only. */
+export const QUEUE_BACK_KEY = "dlp-incidents-back";
+
+export function rememberQueue(search: string): void {
+  try {
+    sessionStorage.setItem(QUEUE_BACK_KEY, search);
+  } catch {
+    // No storage: the crumb opens the plain queue.
+  }
+}
+
+/** The address of one incident's page. */
+export function incidentPath(id: string): string {
+  return `/incidents/${encodeURIComponent(id)}`;
 }

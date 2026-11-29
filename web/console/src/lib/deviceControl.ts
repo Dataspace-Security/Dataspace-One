@@ -18,7 +18,6 @@ import {
   type PolicyInput,
   type PolicyStage,
 } from "./api";
-import { absoluteTime } from "./format";
 import {
   ENFORCEMENT,
   OSES,
@@ -42,6 +41,11 @@ export interface DeviceRule {
   };
   action: DeviceAction;
   device_group?: string;
+  /** One person: the signed-in user devices report, any case. At most one
+   *  of device_group, user and device (policy.DeviceRule). */
+  user?: string;
+  /** One computer, by device id. */
+  device?: string;
   message?: string;
   /** When the rule stops applying, RFC 3339; absent means never. Compiled
    *  into the rule's match, so each device stops applying it at that moment
@@ -193,7 +197,9 @@ export function isExpired(r: DeviceRule, now: Date): boolean {
 /** "Expires <time>", "Expired <time>: devices no longer apply it", or "". */
 export function describeExpiryAt(iso: string | undefined, now: Date): string {
   if (!iso) return "";
-  const when = absoluteTime(iso);
+  // The date the way the allow-list writes it ("8 Dec 2026"), not a
+  // locale timestamp.
+  const when = shortDate(iso);
   const t = new Date(iso).getTime();
   return !Number.isNaN(t) && t <= now.getTime()
     ? `Expired ${when}: devices no longer apply it`
@@ -230,6 +236,12 @@ export interface DeviceRuleForm {
   action: DeviceAction;
   /** "" for every device. */
   group: string;
+  /** Who or what the rule applies to; "all" and "group" read `group`. */
+  scope: RuleScope;
+  /** The person, when scope is "user". */
+  user: string;
+  /** The computer's device id, when scope is "device". */
+  device: string;
   message: string;
   expiry: ExpiryChoice;
   /** The rule's own end date when expiry is "keep". */
@@ -249,6 +261,9 @@ export function emptyForm(): DeviceRuleForm {
     serial: "",
     action: "read_only",
     group: "",
+    scope: "all",
+    user: "",
+    device: "",
     message: "",
     expiry: "none",
     expiresAt: "",
@@ -267,6 +282,15 @@ export function formFromRule(name: string, r: DeviceRule): DeviceRuleForm {
     serial: r.match.serial ?? "",
     action: r.action,
     group: r.device_group ?? "",
+    scope: r.user
+      ? "user"
+      : r.device
+        ? "device"
+        : r.device_group
+          ? "group"
+          : "all",
+    user: r.user ?? "",
+    device: r.device ?? "",
     message: r.message ?? "",
     expiry: r.expires_at ? "keep" : "none",
     expiresAt: r.expires_at ?? "",
@@ -282,7 +306,15 @@ export function normaliseUSBID(s: string): string {
 
 export type FormErrors = Partial<
   Record<
-    "name" | "vid" | "pid" | "serial" | "cls" | "action" | "message",
+    | "name"
+    | "vid"
+    | "pid"
+    | "serial"
+    | "cls"
+    | "action"
+    | "message"
+    | "user"
+    | "device",
     string
   >
 >;
@@ -316,6 +348,13 @@ export function validateForm(f: DeviceRuleForm): FormErrors {
         "That is a Windows port id, not a serial: the device reports none. Match it by vendor and product instead.";
   }
   if (f.message.length > 300) e.message = "At most 300 characters.";
+  if (f.scope === "user") {
+    if (!f.user.trim()) e.user = "Enter the person's user name.";
+    else if (f.user.trim() !== f.user)
+      e.user = "No leading or trailing spaces.";
+    else if (f.user.length > 256) e.user = "At most 256 characters.";
+  }
+  if (f.scope === "device" && !f.device) e.device = "Choose the computer.";
   return e;
 }
 
@@ -328,7 +367,10 @@ export function toRule(f: DeviceRuleForm, now: Date = new Date()): DeviceRule {
   }
   if (f.kind === "serial") match.serial = f.serial;
   const rule: DeviceRule = { match, action: f.action };
-  if (f.group) rule.device_group = f.group;
+  if (f.scope === "user" && f.user) rule.user = f.user;
+  else if (f.scope === "device" && f.device) rule.device = f.device;
+  else if (f.scope !== "user" && f.scope !== "device" && f.group)
+    rule.device_group = f.group;
   if (f.message.trim()) rule.message = f.message.trim();
   const until = expiresAt(f, now);
   if (until) rule.expires_at = until;
@@ -389,9 +431,21 @@ export function describeMatch(r: DeviceRule): string {
 export function describeScope(
   r: DeviceRule,
   groupName?: (id: string) => string | undefined,
+  deviceName?: (id: string) => string | undefined,
 ): string {
+  if (r.user) return r.user;
+  if (r.device) return deviceName?.(r.device) ?? "One computer";
   if (!r.device_group) return "All devices";
   return groupName?.(r.device_group) ?? "A device group";
+}
+
+/** Who or what a rule applies to. */
+export type RuleScope = "all" | "group" | "user" | "device";
+
+export function scopeKind(r: DeviceRule): RuleScope {
+  if (r.user) return "user";
+  if (r.device) return "device";
+  return r.device_group ? "group" : "all";
 }
 
 /** How specific a match is: lower is more specific. New rules go in front of
@@ -456,6 +510,9 @@ export function shadowedBy(
 
 function covers(a: DeviceRule, b: DeviceRule): boolean {
   if (a.device_group && a.device_group !== b.device_group) return false;
+  if (a.device && a.device !== b.device) return false;
+  if (a.user && (a.user ?? "").toLowerCase() !== (b.user ?? "").toLowerCase())
+    return false;
   const printerA = a.match.kind === "class" && a.match.class === "printer";
   const printerB = b.match.kind === "class" && b.match.class === "printer";
   if (printerA || printerB) return printerA && printerB;
@@ -618,4 +675,235 @@ export function prefillFromQuery(
     : undefined;
   if (stageFrom) form.stage = stageFrom.stage;
   return { form, groupFromDevice, stageFrom };
+}
+
+/* --- The mockup's one-line summaries ----------------------------------------- */
+
+function joinAnd(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/**
+ * Where a rule is carried out, in one line under Applies to (the mockup's
+ * "macOS records only", "All three OS", "Windows only"), read from the same
+ * per-system outcome as the chips it replaces.
+ */
+export function enforcedSummary(r: DeviceRule): string {
+  const on = enforcedOn(r);
+  const enforced = OSES.filter((os) => on[os].outcome === "enforced");
+  const recorded = OSES.filter((os) => on[os].outcome === "recorded");
+  const names = (list: OS[]) => joinAnd(list.map((os) => OS_NAMES[os]));
+  if (enforced.length === OSES.length) return "All three systems";
+  const parts: string[] = [];
+  if (enforced.length > 0)
+    parts.push(`${names(enforced)}${enforced.length === 1 ? " only" : ""}`);
+  if (recorded.length > 0) parts.push(`${names(recorded)} records only`);
+  return parts.length > 0 ? parts.join(" · ") : "Not on any system yet";
+}
+
+/** A device's OS family from the agent's own OS string; undefined for one
+ *  this console does not know. */
+export function osFamily(os: string): OS | undefined {
+  const v = os.trim().toLowerCase();
+  if (v.startsWith("win")) return "windows";
+  if (v === "darwin" || v.startsWith("mac") || v === "osx") return "macos";
+  if (v === "linux" || v.includes("linux")) return "linux";
+  return undefined;
+}
+
+/** A device still in the fleet: neither retired nor uninstalled. */
+function inFleet(d: {
+  RetiredAt?: string | null;
+  UninstalledAt?: string | null;
+}): boolean {
+  return !d.RetiredAt && !d.UninstalledAt;
+}
+
+/** How many devices of each system are in the fleet, and the newest agent
+ *  version among them (for the OS cards' sub-line). */
+export function fleetByOs(
+  devices: readonly {
+    OS: string;
+    AgentVersion: string;
+    RetiredAt?: string | null;
+    UninstalledAt?: string | null;
+  }[],
+): Record<OS, { devices: number; agent?: string }> {
+  const out = {
+    windows: { devices: 0 },
+    macos: { devices: 0 },
+    linux: { devices: 0 },
+  } as Record<OS, { devices: number; agent?: string }>;
+  for (const d of devices) {
+    if (!inFleet(d)) continue;
+    const os = osFamily(d.OS);
+    if (!os) continue;
+    const slot = out[os];
+    slot.devices += 1;
+    if (
+      d.AgentVersion &&
+      (!slot.agent ||
+        d.AgentVersion.localeCompare(slot.agent, undefined, {
+          numeric: true,
+        }) > 0)
+    )
+      slot.agent = d.AgentVersion;
+  }
+  return out;
+}
+
+/** How many fleet devices a rule's scope covers: every device, or its
+ *  group's. */
+export function devicesInScope(
+  r: DeviceRule,
+  devices: readonly {
+    ID?: string;
+    DeviceGroupID?: string | null;
+    RetiredAt?: string | null;
+    UninstalledAt?: string | null;
+  }[],
+): number | undefined {
+  // A person can sign in anywhere, so no device count is true for them.
+  if (r.user) return undefined;
+  if (r.device) return devices.filter((d) => d.ID === r.device).length;
+  return devices.filter(
+    (d) =>
+      inFleet(d) && (!r.device_group || d.DeviceGroupID === r.device_group),
+  ).length;
+}
+
+/** An allow-list end date as the mockup writes it ("31 Dec 2026"), or
+ *  "Expired 31 Dec 2026" once passed; "" for none. */
+export function expiryDate(iso: string | undefined, now: Date): string {
+  if (!iso) return "";
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return iso;
+  const day = shortDate(iso);
+  return t.getTime() <= now.getTime() ? `Expired ${day}` : day;
+}
+
+/** "31 Dec 2026", the date format the mockups use; the input as it is when
+ *  it is not a date. */
+export function shortDate(iso: string): string {
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return iso;
+  return t.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+/** The New-rule form filled from an existing rule (Duplicate): its match,
+ *  action, scope, message and stage, a name marked as a copy, and its end
+ *  date only while that is still ahead. */
+export function duplicateForm(
+  name: string,
+  r: DeviceRule,
+  stage: PolicyStage,
+  now: Date = new Date(),
+): DeviceRuleForm {
+  const form = formFromRule(`${name} (copy)`, r);
+  const t = r.expires_at ? new Date(r.expires_at).getTime() : NaN;
+  if (form.expiry === "keep" && !(t > now.getTime())) {
+    form.expiry = "none";
+    form.expiresAt = "";
+  }
+  return { ...form, stage };
+}
+
+/* --- Seen in the fleet (GET /api/v1/device-control/seen) ------------------ */
+
+/** The fields of a seen row these helpers read (lib/api-p6 RemovableSeenRow). */
+export interface SeenDevice {
+  vid?: string;
+  pid?: string;
+  serial?: string;
+  device_id: string;
+  hostname: string;
+  user_ref?: string;
+  user_pseudonym?: boolean;
+  events_7d: number;
+  blocked_7d: number;
+  would_block_7d: number;
+  copies_7d: number;
+  allowed_rule_id?: string;
+  allowed_enforcing?: boolean;
+}
+
+export type SeenStatus =
+  "allowed" | "allowed_pending" | "no_serial" | "not_allowed";
+
+/** Allowed only while the allow rule enforces: in Simulate or Notify it
+ *  lists the device without taking it away from the rules below it. */
+export function seenStatus(d: SeenDevice): SeenStatus {
+  if (d.allowed_rule_id)
+    return d.allowed_enforcing ? "allowed" : "allowed_pending";
+  return d.serial ? "not_allowed" : "no_serial";
+}
+
+/** "USB 0781:5583", or "USB device" when it reported no vendor. The ids, not
+ *  a name: the server keeps no sourced USB id table to name a model by. */
+export function seenModel(d: SeenDevice): string {
+  if (!d.vid) return "USB device";
+  return d.pid ? `USB ${d.vid}:${d.pid}` : `USB ${d.vid}`;
+}
+
+/** The Last 7 days chip: what happened on the device, in the mockup's words. */
+export function seenOutcome(d: SeenDevice): {
+  label: string;
+  tone: "danger" | "neutral";
+} {
+  if (d.blocked_7d > 0)
+    return { label: `Blocked ×${d.blocked_7d}`, tone: "danger" };
+  if (d.would_block_7d > 0)
+    return { label: `Would block ×${d.would_block_7d}`, tone: "danger" };
+  if (d.copies_7d > 0)
+    return { label: `Copied ×${d.copies_7d}`, tone: "neutral" };
+  if (d.events_7d > 0)
+    return { label: `Recorded ×${d.events_7d}`, tone: "neutral" };
+  return { label: "Nothing in 7 days", tone: "neutral" };
+}
+
+/**
+ * The New rule form an "Allow this device…" opens for a seen device: its
+ * serial (or, with none, its vendor and product), Allow, scoped to the
+ * computer it was seen on, in the stage of the first switched-on rule above
+ * it that restricts USB storage -- an Allow only takes devices away from
+ * the rules below it while it enforces, so one in Simulate beside an
+ * enforcing block would do nothing. Simulate when no rule restricts it.
+ */
+export function allowFormFromSeen(
+  d: SeenDevice,
+  rules: readonly DeviceControlRule[],
+): DeviceRuleForm {
+  const bySerial = !!d.serial;
+  const model = d.vid ? (d.pid ? ` (${d.vid}:${d.pid})` : ` (${d.vid})`) : "";
+  const restricting = rules.find(
+    (r) =>
+      r.enabled &&
+      r.rule.action !== "allow" &&
+      (r.rule.match.kind === "any_removable" ||
+        (r.rule.match.kind === "class" &&
+          r.rule.match.class === "mass_storage") ||
+        (r.rule.match.kind === "vid_pid" && r.rule.match.vid === d.vid)),
+  );
+  return {
+    ...emptyForm(),
+    name: (bySerial
+      ? `Allow USB device ${d.serial}${model}`
+      : `Allow USB model ${d.vid ?? ""}${d.pid ? `:${d.pid}` : ""}`
+    ).slice(0, 200),
+    kind: bySerial ? "serial" : "vid_pid",
+    serial: d.serial ?? "",
+    vid: d.vid ?? "",
+    pid: d.pid ?? "",
+    action: "allow",
+    scope: "device",
+    device: d.device_id,
+    // A pseudonym is not the name devices report, so it cannot scope a rule.
+    user: d.user_pseudonym ? "" : (d.user_ref ?? ""),
+    stage: restricting?.stage ?? "simulate",
+  };
 }

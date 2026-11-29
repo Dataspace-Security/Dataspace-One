@@ -95,6 +95,11 @@ type Destination struct {
 	Volume string `json:"volume,omitempty"`
 	Domain string `json:"domain,omitempty"`
 	Path   string `json:"path,omitempty"`
+	// Account is "personal" or "corporate" when the endpoint classified the
+	// account the destination was signed in with against the tenant's
+	// corporate domains (policy.ClassifyAccount), and empty when it could
+	// not tell. Context for the console; the server never re-decides it.
+	Account string `json:"account,omitempty"`
 }
 
 // NormaliseUSBID returns a four-digit hex id in lowercase, or empty.
@@ -208,6 +213,9 @@ type Heartbeat struct {
 	// Settings is the signed agent settings document this agent holds (see
 	// agentsettings.go). Nil from an agent too old to have any.
 	Settings *SettingsState `json:"settings,omitempty"`
+	// Facts are the machine facts the console's Device 360 shows (fleet.go).
+	// Nil from an agent that predates them.
+	Facts *DeviceFacts `json:"facts,omitempty"`
 }
 
 type Health struct {

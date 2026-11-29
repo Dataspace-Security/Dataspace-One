@@ -16,17 +16,37 @@ vi.mock("../lib/api", async () => {
     ...actual,
     api: {
       ...actual.api,
-      auditLog: vi.fn(),
       auditActions: vi.fn(async () => ["policy.enable", "device.retire"]),
-      verifyAudit: vi.fn(),
+    },
+  };
+});
+vi.mock("../lib/api-p8", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p8")>("../lib/api-p8");
+  return {
+    ...actual,
+    auditP8Api: {
+      ...actual.auditP8Api,
+      list: vi.fn(),
+      stats: vi.fn(),
+      verify: vi.fn(),
     },
   };
 });
 
 import { api, type AuditEntry } from "../lib/api";
-import { Audit, auditCsv } from "./Audit";
+import { auditP8Api, type AuditStats } from "../lib/api-p8";
 
-const m = vi.mocked(api);
+// Radix measures an open popover; jsdom has no ResizeObserver.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+import { Audit, auditCsv, clientName, diffLines } from "./Audit";
+
+const m = vi.mocked(auditP8Api);
+const ma = vi.mocked(api);
 
 const session = (role: string) => ({
   user_id: "u",
@@ -45,12 +65,42 @@ const entry = (seq: number, over: Partial<AuditEntry> = {}): AuditEntry => ({
   target_id: `p-${seq}`,
   detail: { enabled: true, version: seq },
   row_hash: `hash-${seq}`,
+  prev_hash: `hash-${seq - 1}`,
+  hash_version: 2,
+  actor_role: "owner",
+  ip: "203.0.113.9",
+  user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36",
+  result: "success",
+  sensitive: true,
   ...over,
 });
 
-const page = (role = "owner") =>
+const stats = (over: Partial<AuditStats> = {}): AuditStats => ({
+  since: "",
+  entries: 1284,
+  actors: 2,
+  sensitive: 9,
+  total: 1284,
+  head_seq: 200,
+  last_verification: {
+    verified_at: new Date().toISOString(),
+    verified: true,
+    rows_checked: 200,
+    head_seq: 200,
+    verified_by: "owner@acme.example",
+  },
+  ...over,
+});
+
+const listed = (entries: AuditEntry[], more: Partial<{ nextBefore: number; nextAfter: number }> = {}) =>
+  ({ entries, nextBefore: undefined, nextAfter: undefined, ...more });
+
+const lastFilter = () => m.list.mock.calls.at(-1)![0]!;
+const lastPage = () => m.list.mock.calls.at(-1)![1] ?? {};
+
+const page = (role = "owner", path = "/audit") =>
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <Audit session={session(role)} onUnauthenticated={() => {}} />
     </MemoryRouter>,
   );
@@ -67,115 +117,191 @@ describe("Audit log", () => {
       screen.getByText(/Reading the audit log requires an admin or auditor role/),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Verify chain/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Export CSV/ })).toBeNull();
+    expect(screen.queryByText(/Export CSV/)).toBeNull();
+    expect(m.list).not.toHaveBeenCalled();
   });
 
-  it("opens on the last 7 days, shows every entry with its detail and the chain statement", async () => {
-    m.auditLog.mockResolvedValue({
-      entries: [entry(2), entry(1, { actor: undefined, action: "retention.sweep", detail: undefined })],
-      nextBefore: undefined,
-    });
-    m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 2 });
+  it("opens on the last 7 days with the server's stats, role, IP, result and the sensitive marker", async () => {
+    m.list.mockResolvedValue(
+      listed([entry(2), entry(1, { actor: undefined, actor_role: undefined, ip: undefined, action: "retention.swept", detail: undefined, sensitive: false })]),
+    );
+    m.stats.mockResolvedValue(stats());
     page();
-    await screen.findByText("enabled=true, version=2");
-    expect(m.auditLog.mock.calls[0]![0]!.since).toBeTruthy();
-    expect(m.auditLog.mock.calls[0]![0]!.limit).toBe(100);
-    expect(screen.getByText("system")).toBeTruthy();
-    expect(screen.getByTitle("row hash hash-2")).toBeTruthy();
-    expect(
-      await screen.findByText(/Hash chain verified — 2 entries/),
-    ).toBeTruthy();
-    expect(
-      (screen.getByLabelText("When") as HTMLSelectElement).value,
-    ).toBe(String(24 * 7));
+    await screen.findByText("Enabled: yes · Version: 2");
+    expect(lastFilter().since).toBeTruthy();
+    expect(lastPage().limit).toBe(100);
+    expect(screen.getByText("1,284")).toBeTruthy();
+    expect(screen.getByText("people active")).toBeTruthy();
+    expect(screen.getByText("sensitive changes")).toBeTruthy();
+    expect(screen.getByText("Owner")).toBeTruthy();
+    expect(screen.getByText("DSS ONE")).toBeTruthy();
+    expect(screen.getAllByText("203.0.113.9").length).toBe(1);
+    expect(screen.getAllByText("Success").length).toBe(2);
+    expect(screen.getAllByText("Sensitive").length).toBe(1);
+    expect(await screen.findByText(/Hash chain verified at/)).toBeTruthy();
+    // A check from today is shown, not re-run.
+    expect(m.verify).not.toHaveBeenCalled();
+    expect((screen.getByLabelText("When") as HTMLSelectElement).value).toBe(String(24 * 7));
   });
 
-  it("filters by action and who, and Clear goes back to all time with no filters", async () => {
-    m.auditLog.mockResolvedValue({ entries: [entry(1)], nextBefore: undefined });
-    m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 1 });
+  it("runs and records a chain check when none is recent", async () => {
+    m.list.mockResolvedValue(listed([entry(1)]));
+    m.stats.mockResolvedValue(stats({ last_verification: undefined }));
+    m.verify.mockResolvedValue({ verified: true, rows_checked: 1, head_seq: 1, verified_at: new Date().toISOString() });
     page();
-    await screen.findByText("enabled=true, version=1");
-    await screen.findByRole("option", { name: "device.retire" });
-    fireEvent.change(screen.getByLabelText("Action"), {
-      target: { value: "device.retire" },
-    });
+    await waitFor(() => expect(m.verify).toHaveBeenCalledTimes(1));
+  });
+
+  it("sends every filter to the server: several action types, actor, result and search", async () => {
+    m.list.mockResolvedValue(listed([entry(1)]));
+    m.stats.mockResolvedValue(stats());
+    ma.auditActions.mockResolvedValue(["device.retire", "policy.enable", "retention.configure"]);
+    page();
+    await screen.findByText("Enabled: yes · Version: 1");
+    fireEvent.click(screen.getByRole("button", { name: /^Action type/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "device.retire" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "retention.configure" }));
     await waitFor(() =>
-      expect(m.auditLog.mock.calls.at(-1)![0]!.action).toBe("device.retire"),
+      expect(lastFilter().actions).toEqual(["device.retire", "retention.configure"]),
     );
-    fireEvent.change(screen.getByLabelText("Who"), {
-      target: { value: "a@b.c" },
-    });
-    await waitFor(() =>
-      expect(m.auditLog.mock.calls.at(-1)![0]!.actor).toBe("a@b.c"),
-    );
-    fireEvent.click(screen.getByRole("button", { name: /Clear/ }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("checkbox", { name: "device.retire" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: /^Actor/ }));
+    fireEvent.change(await screen.findByLabelText("Who"), { target: { value: "a@b.c" } });
+    await waitFor(() => expect(lastFilter().actor).toBe("a@b.c"));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search" }), { target: { value: "203.0.113" } });
+    await waitFor(() => expect(lastFilter().q).toBe("203.0.113"), { timeout: 2000 });
+    fireEvent.click(screen.getByRole("button", { name: /^Reset/ }));
     await waitFor(() => {
-      const q = m.auditLog.mock.calls.at(-1)![0]!;
-      expect(q.since).toBeUndefined();
-      expect(q.action).toBeUndefined();
-      expect(q.actor).toBeUndefined();
+      const f = lastFilter();
+      expect(f.actions).toEqual([]);
+      expect(f.actor).toBeUndefined();
+      expect(f.q).toBeUndefined();
+      expect(f.since).toBeTruthy();
     });
   });
 
-  it("loads older entries by seq cursor", async () => {
-    const full = Array.from({ length: 100 }, (_, i) => entry(200 - i));
-    m.auditLog
-      .mockResolvedValueOnce({ entries: full, nextBefore: 101 })
-      .mockResolvedValueOnce({ entries: [entry(100)], nextBefore: undefined });
-    m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 200 });
+  it("asks the server for oldest first, so the order covers the whole log", async () => {
+    m.list.mockResolvedValue(listed([entry(2), entry(1)]));
+    m.stats.mockResolvedValue(stats());
     page();
-    fireEvent.click(await screen.findByRole("button", { name: /Load older/ }));
-    await waitFor(() =>
-      expect(m.auditLog.mock.calls.at(-1)![0]!.before).toBe(101),
-    );
-    expect(await screen.findByText("enabled=true, version=100")).toBeTruthy();
+    await screen.findByText("Enabled: yes · Version: 2");
+    const cells = () =>
+      Array.from(document.querySelectorAll('tbody td[data-col="seq"]')).map((c) => c.textContent);
+    expect(cells()).toEqual(["#2", "#1"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Time/ }));
+    await waitFor(() => expect(lastPage().order).toBe("asc"));
+  });
+
+  it("opens on a target given in the address, over all time", async () => {
+    m.list.mockResolvedValue(listed([entry(1)]));
+    m.stats.mockResolvedValue(stats());
+    page("owner", "/audit?target_type=remote_session&target_id=rs-1");
+    await screen.findByText("Enabled: yes · Version: 1");
+    const f = m.list.mock.calls[0]![0]!;
+    expect(f.target_type).toBe("remote_session");
+    expect(f.target_id).toBe("rs-1");
+    expect(f.since).toBeUndefined();
+  });
+
+  it("pages 25 rows at a time and reads older entries by seq cursor on the last page", async () => {
+    const full = Array.from({ length: 100 }, (_, i) => entry(200 - i));
+    m.list
+      .mockResolvedValueOnce(listed(full, { nextBefore: 101 }))
+      .mockResolvedValueOnce(listed([entry(100)]));
+    m.stats.mockResolvedValue(stats());
+    page();
+    await screen.findByText(/Showing 1–25 of 100\+/);
+    fireEvent.click(screen.getByRole("button", { name: "Last loaded page" }));
+    expect(await screen.findByText(/Showing 76–100 of 100\+/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Load older entries" }));
+    await waitFor(() => expect(lastPage().before).toBe(101));
+    expect(await screen.findByText("Enabled: yes · Version: 100")).toBeTruthy();
   });
 
   it("says loudly when the chain is broken", async () => {
-    m.auditLog.mockResolvedValue({ entries: [entry(1)], nextBefore: undefined });
-    m.verifyAudit.mockResolvedValue({
-      verified: false,
-      rows_checked: 7,
-      detail: "row 8 hash mismatch",
-    });
+    m.list.mockResolvedValue(listed([entry(1)]));
+    m.stats.mockResolvedValue(
+      stats({
+        last_verification: {
+          verified_at: new Date().toISOString(),
+          verified: false,
+          rows_checked: 7,
+          head_seq: 7,
+          detail: "row 8 hash mismatch",
+        },
+      }),
+    );
     page();
     expect(
-      await screen.findByText(/The hash chain does not verify after 7 entries: row 8 hash mismatch/),
+      await screen.findByText(/The hash chain does not verify after #7: row 8 hash mismatch/),
     ).toBeTruthy();
+    expect(screen.getByText("Broken")).toBeTruthy();
   });
 
-  it("Verify chain re-reads both the list and the chain", async () => {
-    m.auditLog.mockResolvedValue({ entries: [entry(1)], nextBefore: undefined });
-    m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 1 });
+  it("Verify chain records a check and re-reads the list and the stats", async () => {
+    m.list.mockResolvedValue(listed([entry(1)]));
+    m.stats.mockResolvedValue(stats());
+    m.verify.mockResolvedValue({ verified: true, rows_checked: 200, head_seq: 200, verified_at: new Date().toISOString() });
     page();
-    await screen.findByText("enabled=true, version=1");
+    await screen.findByText("Enabled: yes · Version: 1");
     fireEvent.click(screen.getByRole("button", { name: /Verify chain/ }));
     await waitFor(() => {
-      expect(m.auditLog).toHaveBeenCalledTimes(2);
-      expect(m.verifyAudit).toHaveBeenCalledTimes(2);
+      expect(m.verify).toHaveBeenCalledTimes(1);
+      expect(m.list).toHaveBeenCalledTimes(2);
+      expect(m.stats).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("exports the current filters from the server", async () => {
+    m.list.mockResolvedValue(listed([entry(1)]));
+    m.stats.mockResolvedValue(stats());
+    page("auditor", "/audit?action=policy.enable&action=device.retire&result=denied");
+    await screen.findByText("Enabled: yes · Version: 1");
+    const link = screen.getByText("Export CSV").closest("a")!;
+    const href = link.getAttribute("href")!;
+    expect(href).toMatch(/^\/api\/v1\/audit\/export\.csv\?/);
+    expect(href).toContain("action=policy.enable&action=device.retire");
+    expect(href).toContain("result=denied");
   });
 
   it("shows the server's error", async () => {
-    m.auditLog.mockRejectedValue(new Error("audit store down"));
-    m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 0 });
+    m.list.mockRejectedValue(new Error("audit store down"));
+    m.stats.mockResolvedValue(stats());
     page();
     expect(await screen.findByText("audit store down")).toBeTruthy();
   });
 
-  it("opens a row to its entry, and All for this target filters by it", async () => {
-    m.auditLog.mockResolvedValue({ entries: [entry(2), entry(1)], nextBefore: undefined });
-    m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 2 });
+  it("opens a row to before → after, both hashes and the client, and All for this target filters by it", async () => {
+    m.list.mockResolvedValue(
+      listed([
+        entry(2, {
+          action: "retention.configure",
+          detail: { event_days: { from: 180, to: 400 } },
+          before: { event_days: 180, evidence_days: 90 },
+          after: { event_days: 400, evidence_days: 90 },
+          target_type: "tenant",
+          target_id: "t",
+        }),
+        entry(1),
+      ]),
+    );
+    m.stats.mockResolvedValue(stats());
     page();
-    await screen.findByText("enabled=true, version=2");
+    await screen.findByText("180 → 400 days");
     fireEvent.click(screen.getByRole("button", { name: "Show entry #2" }));
-    expect(screen.getByText("#2")).toBeTruthy();
+    expect(screen.getByText("Before → after")).toBeTruthy();
+    expect(screen.getByText("+1")).toBeTruthy();
+    expect(screen.getByText("−1")).toBeTruthy();
+    expect(document.querySelectorAll('[data-sign="+"]').length).toBe(1);
     expect(screen.getByText("Links to #1")).toBeTruthy();
+    expect(screen.getByText("Previous hash")).toBeTruthy();
+    expect(screen.getByText("Chrome 131 · Windows")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "All for this target" }));
     await waitFor(() => {
-      const q = m.auditLog.mock.calls.at(-1)![0]!;
-      expect(q.target_type).toBe("policy");
-      expect(q.target_id).toBe("p-2");
+      expect(lastFilter().target_type).toBe("tenant");
+      expect(lastFilter().target_id).toBe("t");
     });
   });
 });
@@ -195,8 +321,8 @@ describe("Audit log on a phone", () => {
           removeListener: () => {},
         }) as unknown as MediaQueryList,
     );
-    m.auditLog.mockResolvedValue({ entries: [entry(2), entry(1)], nextBefore: undefined });
-    m.verifyAudit.mockResolvedValue({ verified: true, rows_checked: 2 });
+    m.list.mockResolvedValue(listed([entry(2), entry(1, { result: "denied" })]));
+    m.stats.mockResolvedValue(stats());
     page();
     const list = await screen.findByRole("list", { name: "Audit entries" });
     expect(screen.queryByRole("table")).toBeNull();
@@ -205,6 +331,8 @@ describe("Audit log on a phone", () => {
       expect(ul.className).toMatch(/\blist-none\b/);
       expect(ul.className).toMatch(/\bp-0\b/);
     }
+    // A refusal shows its result on the card's first line.
+    expect(screen.getByText("Denied")).toBeTruthy();
     const show = screen.getByRole("button", { name: "Show entry #2" });
     expect(show.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByText("Links to #1")).toBeNull();
@@ -216,11 +344,24 @@ describe("Audit log on a phone", () => {
     expect(screen.getByRole("button", { name: /Copy JSON/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "All for this target" }));
     await waitFor(() => {
-      const q = m.auditLog.mock.calls.at(-1)![0]!;
-      expect(q.target_type).toBe("policy");
-      expect(q.target_id).toBe("p-2");
+      expect(lastFilter().target_type).toBe("policy");
+      expect(lastFilter().target_id).toBe("p-2");
     });
     vi.unstubAllGlobals();
+  });
+});
+
+describe("diffLines and clientName", () => {
+  it("marks removed and added values and keeps unchanged ones as context", () => {
+    const lines = diffLines({ a: 1, b: 2 }, { a: 1, b: 3, c: true });
+    expect(lines.filter((l) => l.sign === "-").map((l) => l.text)).toEqual(['  "b": 2,']);
+    expect(lines.filter((l) => l.sign === "+").map((l) => l.text)).toEqual(['  "b": 3,', '  "c": true']);
+    expect(lines.filter((l) => l.sign === " ").length).toBe(3);
+  });
+  it("names common clients and leaves the rest as recorded", () => {
+    expect(clientName("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_1) AppleWebKit/605 Version/17.1 Safari/605")).toBe("Safari 17 · macOS");
+    expect(clientName("curl/8.4")).toBe("curl/8.4");
+    expect(clientName(undefined)).toBe("");
   });
 });
 

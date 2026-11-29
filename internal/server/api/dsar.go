@@ -76,6 +76,28 @@ func (s *Server) handleDSARExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	body, summary := dsarExportBody(rec)
+
+	// Searching for a person is itself sensitive metadata worth recording
+	// even when nothing matches -- an admin building a dossier on a
+	// colleague is exactly the pattern this audit entry exists to surface.
+	detail := map[string]any{"account_found": rec.Account != nil, "truncated": rec.Truncated}
+	for _, c := range summary.Categories {
+		detail[c.Key] = c.Count
+	}
+	s.auditOn(r, p, "dsar.export", "subject", rec.Identifier, detail)
+	// gaps-p8 (GC10): the request log behind "data requests · 90 days".
+	s.recordDSARRequest(r, p, rec.Identifier, store.DSARKindExport, store.DSAROutcomeExported, dsarRowCount(summary))
+
+	if r.URL.Query().Get("download") == "1" {
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="dsar-%s.json"`,
+			rec.GeneratedAt.Format(time.DateOnly)))
+	}
+	writeJSON(w, r, http.StatusOK, body)
+}
+
+// dsarExportBody is the export as the console and the ZIP carry it.
+func dsarExportBody(rec store.SubjectRecord) (map[string]any, dsarSummary) {
 	var account *userRow
 	if rec.Account != nil {
 		account = &userRow{
@@ -99,21 +121,7 @@ func (s *Server) handleDSARExport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	summary := summariseSubject(rec, account != nil)
-
-	// Searching for a person is itself sensitive metadata worth recording
-	// even when nothing matches -- an admin building a dossier on a
-	// colleague is exactly the pattern this audit entry exists to surface.
-	detail := map[string]any{"account_found": account != nil, "truncated": rec.Truncated}
-	for _, c := range summary.Categories {
-		detail[c.Key] = c.Count
-	}
-	s.auditOn(r, p, "dsar.export", "subject", rec.Identifier, detail)
-
-	if r.URL.Query().Get("download") == "1" {
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="dsar-%s.json"`,
-			rec.GeneratedAt.Format(time.DateOnly)))
-	}
-	writeJSON(w, r, http.StatusOK, map[string]any{
+	return map[string]any{
 		"identifier": rec.Identifier, "generated_at": rec.GeneratedAt.Format(time.RFC3339Nano),
 		"coverage_note": rec.CoverageNote, "account": account,
 		"events": rec.Events, "incidents": rec.Incidents,
@@ -128,7 +136,7 @@ func (s *Server) handleDSARExport(w http.ResponseWriter, r *http.Request) {
 		"mail_check_events":      rec.MailCheckEvents,
 		"erasures":               rec.Erasures,
 		"summary":                summary,
-	})
+	}, summary
 }
 
 // handleDSARSummary returns the readable summary alone, as a text file: the
@@ -313,6 +321,20 @@ func (s *Server) handleDSARErase(w http.ResponseWriter, r *http.Request) {
 		detail["withheld"] = counts.Withheld
 	}
 	s.auditOn(r, p, "dsar.erase", "subject_hash", hex.EncodeToString(store.SubjectHash(p.TenantID, identifier)), detail)
+	// gaps-p8 (GC10): the request log. An erasure that ran leaves the
+	// person unnamed there; one a hold withheld names them, as the hold
+	// keeps everything else that does.
+	if counts.Withheld != nil {
+		kept := counts.Withheld
+		s.recordDSARRequest(r, p, identifier, store.DSARKindErase, store.DSAROutcomeWithheld,
+			int64(kept.Events+kept.Incidents+kept.IncidentNotes+kept.ApprovalRequests+kept.ExceptionGrants+
+				kept.FalsePositiveReports+kept.AdaptiveEscalations+kept.TamperReports+kept.CleanupTasks+kept.RemoteSessions))
+	} else {
+		s.recordDSARRequest(r, p, identifier, store.DSARKindErase, store.DSAROutcomeErased,
+			int64(counts.Events+counts.Incidents+counts.IncidentNotes+counts.ApprovalRequests+
+				counts.ExceptionGrants+counts.FalsePositiveReports+counts.AdaptiveEscalations+
+				counts.TamperReports+counts.CleanupTasks+counts.RemoteSessions))
+	}
 
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"identifier": identifier, "erased": counts,

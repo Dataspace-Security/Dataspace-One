@@ -1,4 +1,4 @@
-import type { Invitation, Member } from "./api";
+import type { Invitation, Member, PendingRole } from "./api";
 
 /**
  * The Members page's rules, as plain functions.
@@ -11,7 +11,9 @@ import type { Invitation, Member } from "./api";
  * refuse.
  */
 
-export const ROLES = ["owner", "admin", "analyst", "auditor"] as const;
+/** "employee" (0170) signs in to My activity only: their own events,
+ *  requests and the notice. It holds no console permission. */
+export const ROLES = ["owner", "admin", "analyst", "auditor", "employee"] as const;
 export type Role = (typeof ROLES)[number];
 
 export type MemberTab = "all" | "admins" | "invited" | "suspended";
@@ -41,6 +43,8 @@ export interface MemberRow {
   isYou: boolean;
   /** May read the masked evidence behind an event (members only). */
   mayViewEvidence: boolean;
+  /** An Owner or Admin grant waiting for a second person (members only). */
+  pendingRole?: PendingRole;
 }
 
 export function toRows(
@@ -62,6 +66,7 @@ export function toRows(
       expired: false,
       isYou: m.id === selfID,
       mayViewEvidence: m.may_view_evidence,
+      pendingRole: m.pending_role,
     }));
   for (const inv of invitations) {
     rows.push({
@@ -419,7 +424,9 @@ export type MemberActionId =
   | "evidence"
   | "reinstate"
   | "suspend"
-  | "remove";
+  | "remove"
+  /** Remove a member's second factors (gaps-p9, GC4; Members.tsx adds it). */
+  | "reset2fa";
 
 export interface MemberActionItem {
   id: MemberActionId;
@@ -509,4 +516,29 @@ export function memberActions(
       title: removable.reason,
     },
   ];
+}
+
+const VIA_LABEL: Record<string, string> = { oidc: "SSO", saml: "SAML", scim: "SCIM" };
+const GRANT_LABEL: Record<string, string> = { owner: "Owner", admin: "Admin" };
+
+/** The chip a waiting Owner or Admin grant shows beside the role: short,
+ *  because the table cell is narrow. */
+export function pendingRoleChip(p: PendingRole): string {
+  return `${GRANT_LABEL[p.role ?? ""] ?? "Role change"} pending`;
+}
+
+/**
+ * The chip's tooltip: what is waiting, where it came from, and what the
+ * person can do meanwhile. Only what the server sent.
+ */
+export function pendingRoleText(p: PendingRole, currentRole: string): string {
+  const grant = GRANT_LABEL[p.role ?? ""];
+  const what = grant ? `Making them ${grant === "Admin" ? "an Admin" : "an Owner"}` : "A role change";
+  const from = p.via
+    ? ` (from ${VIA_LABEL[p.via] ?? p.via})`
+    : "";
+  const now = currentRole
+    ? `the ${currentRole.charAt(0).toUpperCase()}${currentRole.slice(1)} role`
+    : "their current role";
+  return `${what}${from} is waiting for a second Owner or Admin in Change approvals. Until then they have ${now}.`;
 }

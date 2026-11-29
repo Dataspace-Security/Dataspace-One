@@ -135,6 +135,8 @@ type config struct {
 	// authentication, so exposing it is a deliberate act.
 	metricsAddr string
 	baseURL     string
+	// google is the shared "Sign in with Google" client (google.go).
+	google googleFlags
 	// healthCheck probes a URL and exits. The image has no shell and no curl, so
 	// a container healthcheck has nothing else to call.
 	healthCheck string
@@ -334,6 +336,7 @@ func main() {
 	flag.StringVar(&cfg.contentPath, "content", "",
 		"path to a signed detector content pack; adds to the built-in detectors "+
 			"(or set DLP_CONTENT_FILE)")
+	registerGoogleFlags(flag.CommandLine, &cfg.google)
 	flag.StringVar(&cfg.baseURL, "base-url", "",
 		"this deployment's public origin, e.g. https://dlp.example.com — required for single sign-on")
 	flag.StringVar(&cfg.smtpHost, "smtp-host", "",
@@ -729,6 +732,8 @@ func run(cfg config, log *slog.Logger) error {
 	var tamperSvc *tamper.Service
 	if sealer != nil && bundleSvc != nil {
 		tamperSvc = tamper.New(db, sealer, bundleSvc, notifySvc, log)
+		// gaps-p8 (GC5): the owner's rotation schedule, if one is set.
+		go tamperSvc.RunAutoRotate(ctx, log)
 	}
 
 	// Approved exceptions and offline codes: shared by the console (approve,
@@ -817,6 +822,8 @@ func run(cfg config, log *slog.Logger) error {
 		// Coverage gaps: a notice when a device newly stops being fully
 		// protected. Claims each notice atomically, so safe on every replica.
 		go maintenance.RunCoverageSweep(ctx, db, notifySvc, log, reg)
+		// --- gaps-p3 --- exception requests expire (GA10).
+		go maintenance.RunRequestExpirySweep(ctx, db, log, reg)
 		// Stricter-on-repeat: opens a 24-hour block when one user's justified
 		// overrides of one rule reach the tenant's threshold. Off for every
 		// tenant until an owner switches it on; each block is claimed by an
@@ -837,6 +844,9 @@ func run(cfg config, log *slog.Logger) error {
 		go scripts.RunSweeps(ctx, db, log)
 
 		go maintenance.RunFleetGauges(ctx, db, log, reg)
+		// gaps-p8 (GC2): the daily audit chain check behind the Audit log's
+		// "chain checked" stat. Read-only on the log.
+		go maintenance.RunAuditVerifySweep(ctx, db, log, reg)
 		// Account clocks: dunning steps, read-only marks, day-30 suspension.
 		// Independent of SMTP -- the sweep records state, it does not email --
 		// so it runs whether or not a relay is configured.
@@ -930,6 +940,11 @@ func run(cfg config, log *slog.Logger) error {
 	default:
 		oidcSvc = oidc.New(db, sealer, cfg.baseURL, time.Now)
 		log.Info("single sign-on available", "redirect_uri", cfg.baseURL+oidc.RedirectPath)
+	}
+
+	googleSvc, err := googleSignInFrom(cfg.google, sealer, cfg.baseURL, log)
+	if err != nil {
+		return err
 	}
 
 	simulateSvc := simulate.New(db, time.Now)
@@ -1074,6 +1089,8 @@ func run(cfg config, log *slog.Logger) error {
 		// number of replicas dispatch once. Fail-safe and separate from the DLP
 		// loops: a failed pass is logged and retried, and never stops them.
 		if r.ServesConsole() {
+			// --- gaps-p3 --- known-exploited patch notices (GA3).
+			go maintenance.RunNoticeSweep(ctx, db, patchSvc, notifySvc, log, reg)
 			go patchSvc.RunDispatcher(ctx, patchDispatchInterval)
 			// Auto-approve rules, ring promotion and the verification
 			// sweeps, under their own advisory lock. A deployment that halts
@@ -1091,6 +1108,11 @@ func run(cfg config, log *slog.Logger) error {
 		if enrollSvc != nil {
 			enrollSvc.SetPatchKeyProvider(patchKeyAdapter{svc: patchSvc})
 		}
+	}
+	// --- gaps-p3 --- SIEM delivery notices without a patch plane (with one,
+	// the sweep started above also sends the KEV notices) (GA3).
+	if patchSvc == nil && r.ServesConsole() {
+		go maintenance.RunNoticeSweep(ctx, db, nil, notifySvc, log, reg)
 	}
 
 	// SIEM forwarding. The address policy follows the deployment: in the
@@ -1165,6 +1187,7 @@ func run(cfg config, log *slog.Logger) error {
 			BreakGlass:      breakGlassSvc,
 			Commands:        commandsSvc,
 			OIDC:            oidcSvc,
+			GoogleSignIn:    googleSvc,
 			Mailer:          mailSvc,
 			Notify:          notifySvc,
 			Automation:      automationSvc,
@@ -1258,6 +1281,16 @@ func run(cfg config, log *slog.Logger) error {
 		}
 		consoleOpts.MailRecorder = mailIngest
 		consoleAPI := api.New(db, consoleOpts)
+		// The daily posture snapshot behind the Overview's "up N points this
+		// week" (G2). Console roles only, like the compliance snapshot; safe
+		// on every replica (unique tenant/day key).
+		go consoleAPI.RunPostureSnapshots(ctx)
+
+		// gaps-p8 (GC5): the agent listener's certificate, for Security
+		// controls' "Server certificate" row, when this process has it.
+		if cert, err := agentCertificate(cfg); err == nil && cert.Leaf != nil {
+			consoleAPI.SetAgentServerCertificate(cert.Leaf, cfg.agentURL)
+		}
 		if lakeReader != nil {
 			consoleAPI.WithLake(lakeReader, true)
 		}

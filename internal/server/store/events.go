@@ -43,6 +43,10 @@ type IncomingEvent struct {
 	// anything that is not four lowercase hex digits.
 	DestinationVID string
 	DestinationPID string
+	// DestinationAccount is "personal" or "corporate" when the endpoint
+	// classified the account the destination was signed in with, "" when it
+	// could not or did not say (older agents). See 0152.
+	DestinationAccount string
 
 	Label      string
 	Confidence float64
@@ -171,13 +175,13 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 				matches, verdict, policy_id, policy_version, enforced, agent_version, evidence,
 				datasets, justification, justification_declined,
 				destination_vid, destination_pid, approved, user_applied, fingerprints,
-				redacted, sanitized, bundle_version, unverified_mailbox)
+				redacted, sanitized, bundle_version, unverified_mailbox, destination_account)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
 			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
 			        $33, $34,
 			        coalesce(nullif($35::bigint, 0),
 			                 (select nullif(bundle_version, 0) from devices where id = $4)),
-			        $36)
+			        $36, $37)
 			on conflict (tenant_id, event_id, occurred_at) do nothing
 			returning id, coalesce(bundle_version, 0)`,
 			eventUUID, tenantID, ev.EventID, ev.DeviceID, ev.OccurredAt, ev.Channel, ev.Operation,
@@ -189,7 +193,7 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			datasets, nullable(ev.Justification), ev.Declined,
 			nullable(ev.DestinationVID), nullable(ev.DestinationPID), ev.Approved, ev.UserApplied,
 			fingerprints, ev.Redacted, ev.Sanitized, ev.BundleVersion,
-			nullable(ev.UnverifiedMailbox),
+			nullable(ev.UnverifiedMailbox), nullable(ev.DestinationAccount),
 		).Scan(&res.EventUUID, &ev.BundleVersion)
 
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -370,6 +374,14 @@ type Event struct {
 	DestinationDetail string `json:"destination_detail,omitempty"`
 	DestinationVID    string `json:"destination_vid,omitempty"`
 	DestinationPID    string `json:"destination_pid,omitempty"`
+	// DestinationAccount is "personal" or "corporate" when the endpoint
+	// reported which kind of account the destination was signed in with
+	// (0152); empty when it did not, which the console shows as nothing.
+	DestinationAccount string `json:"destination_account,omitempty"`
+	// ObjectSize is the file's size in bytes as the endpoint reported it,
+	// stored since 0005 and read back since GA15. Zero when unknown (a
+	// prompt, a clipboard paste), never a guess.
+	ObjectSize int64 `json:"object_size,omitempty"`
 
 	Matches json.RawMessage `json:"matches"`
 	// Datasets is exact-match results: "these are our customers", not "this
@@ -411,6 +423,9 @@ type Event struct {
 	// deciding rule's stage and scoped to the device's group.
 	PolicyID      *uuid.UUID `json:"policy_id,omitempty"`
 	DeviceGroupID *uuid.UUID `json:"device_group_id,omitempty"`
+	// PolicyVersion is the version of PolicyID that decided the event, as
+	// the endpoint reported it; nil when none matched or it was not said.
+	PolicyVersion *int `json:"policy_version,omitempty"`
 }
 
 // EventFilter narrows the event list.
@@ -430,6 +445,11 @@ type EventFilter struct {
 	// the caller. Empty means no filter.
 	Channel string
 	Verdict string
+	// Channels and Verdicts are the multi-value forms ("Would block" and
+	// "Warned" together): any of them matches. Empty means no filter; they
+	// combine with Channel and Verdict as an AND, like every other field.
+	Channels []string
+	Verdicts []string
 	// Actor matches the reported user exactly. Exact, not a substring: an
 	// analyst asking "what did this person do" wants that person, and a
 	// substring quietly answers a different question on a fleet with
@@ -495,69 +515,100 @@ func EventPageSize(requested int) int {
 	return requested
 }
 
+// eventColumns is the column list every console read of events selects, in
+// scanEvent's order. One list, so the event list, the grouped page and the
+// incident timeline cannot drift apart on what an event row carries.
+const eventColumns = `id, event_id, device_id, incident_id, occurred_at, received_at,
+	       channel, operation, coalesce(actor_user, ''), coalesce(object_path, ''),
+	       coalesce(label, ''), matches, datasets, verdict, enforced, risk_score,
+	       risk_factors, coalesce(justification, ''), justification_declined,
+	       coalesce(destination_kind, ''), coalesce(destination_detail, ''),
+	       coalesce(destination_vid, ''), coalesce(destination_pid, ''), approved,
+	       user_applied, fingerprints, redacted, sanitized, policy_id,
+	       (select d.device_group_id from devices d where d.id = events.device_id),
+	       coalesce(unverified_mailbox, ''), coalesce(destination_account, ''),
+	       coalesce(object_size, 0), policy_version`
+
+func scanEvent(rows pgx.Row) (Event, error) {
+	var e Event
+	err := rows.Scan(&e.ID, &e.EventID, &e.DeviceID, &e.IncidentID,
+		&e.OccurredAt, &e.ReceivedAt, &e.Channel, &e.Operation, &e.ActorUser,
+		&e.ObjectPath, &e.Label, &e.Matches, &e.Datasets, &e.Verdict, &e.Enforced,
+		&e.RiskScore, &e.RiskFactors, &e.Justification, &e.Declined,
+		&e.DestinationKind, &e.DestinationDetail,
+		&e.DestinationVID, &e.DestinationPID, &e.Approved, &e.UserApplied,
+		&e.Fingerprints, &e.Redacted, &e.Sanitized, &e.PolicyID,
+		&e.DeviceGroupID, &e.UnverifiedMailbox, &e.DestinationAccount, &e.ObjectSize, &e.PolicyVersion)
+	return e, err
+}
+
+// eventFilterSQL is EventFilter as one WHERE clause over events, with the
+// parameters eventFilterArgs supplies: $1..$13 and $15..$18, $14 being the
+// caller's limit. Shared by every read that filters events, so the list, the
+// grouped page, its totals and the CSV export answer the same question.
+//
+// One statement for every combination of filters. `position(... in ...)`
+// rather than ILIKE with a caller-built pattern, so no input reaches the
+// query as syntax -- a path containing % or _ searches for those characters,
+// which is what somebody typing a Windows path expects.
+//
+// The path search is a sequential scan filtered by the
+// (tenant_id, occurred_at desc) index. That is the right trade at a fleet's
+// worth of events and the wrong one at a hundred million: the fix then is a
+// trigram index on object_path, which is not worth its write cost today.
+// See docs/DATA_MODEL.md §3.
+const eventFilterSQL = `($1::uuid is null or device_id = $1)
+	  and ($2::uuid is null or incident_id = $2)
+	  and ($3::timestamptz is null or occurred_at >= $3)
+	  and ($4::timestamptz is null or occurred_at <= $4)
+	  and ($5::text = '' or channel = $5)
+	  and ($6::text = '' or verdict = $6)
+	  and ($7::text = '' or actor_user = $7)
+	  and ($8::text = '' or position(lower($8) in lower(coalesce(object_path, ''))) > 0)
+	  and ($9::int = 0 or risk_score >= $9)
+	  and ($10::timestamptz is null or occurred_at < $10)
+	  and ($11::text = '' or destination_kind = $11)
+	  and ($12::text = '' or destination_vid = $12)
+	  and ($13::text = '' or destination_detail = $13)
+	  and ($15::text = '' or unverified_mailbox = $15)
+	  and ($16::text = ''
+		or coalesce(actor_user, '') = $16 or coalesce(unverified_mailbox, '') = $16)
+	  and (coalesce(cardinality($17::text[]), 0) = 0 or channel = any($17::text[]))
+	  and (coalesce(cardinality($18::text[]), 0) = 0 or verdict = any($18::text[]))`
+
+func eventFilterArgs(f EventFilter, limit int) []any {
+	channels, verdicts := f.Channels, f.Verdicts
+	if channels == nil {
+		channels = []string{}
+	}
+	if verdicts == nil {
+		verdicts = []string{}
+	}
+	return []any{f.DeviceID, f.IncidentID, f.Since, f.Until,
+		f.Channel, f.Verdict, f.Actor, f.PathContains, f.MinRisk, f.Before,
+		f.DestinationKind, f.DestinationVID, f.DestinationDetail,
+		limit, f.UnverifiedMailbox, f.SelfActor, channels, verdicts}
+}
+
 func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter) ([]Event, error) {
 	limit := EventPageSize(f.Limit)
 
 	var out []Event
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		// One statement for every combination of filters. `position(... in ...)`
-		// rather than ILIKE with a caller-built pattern, so no input reaches the
-		// query as syntax -- a path containing % or _ searches for those
-		// characters, which is what somebody typing a Windows path expects.
-		//
-		// The path search is a sequential scan filtered by the
-		// (tenant_id, occurred_at desc) index. That is the right trade at a fleet's
-		// worth of events and the wrong one at a hundred million: the fix then is a
-		// trigram index on object_path, which is not worth its write cost today.
-		// See docs/DATA_MODEL.md §3.
 		rows, err := tx.Query(ctx, `
-			select id, event_id, device_id, incident_id, occurred_at, received_at,
-			       channel, operation, coalesce(actor_user, ''), coalesce(object_path, ''),
-			       coalesce(label, ''), matches, datasets, verdict, enforced, risk_score,
-			       risk_factors, coalesce(justification, ''), justification_declined,
-			       coalesce(destination_kind, ''), coalesce(destination_detail, ''),
-			       coalesce(destination_vid, ''), coalesce(destination_pid, ''), approved,
-			       user_applied, fingerprints, redacted, sanitized, policy_id,
-			       (select d.device_group_id from devices d where d.id = events.device_id),
-			       coalesce(unverified_mailbox, '')
+			select `+eventColumns+`
 			from events
-			where ($1::uuid is null or device_id = $1)
-			  and ($2::uuid is null or incident_id = $2)
-			  and ($3::timestamptz is null or occurred_at >= $3)
-			  and ($4::timestamptz is null or occurred_at <= $4)
-			  and ($5::text = '' or channel = $5)
-			  and ($6::text = '' or verdict = $6)
-			  and ($7::text = '' or actor_user = $7)
-			  and ($8::text = '' or position(lower($8) in lower(coalesce(object_path, ''))) > 0)
-			  and ($9::int = 0 or risk_score >= $9)
-			  and ($10::timestamptz is null or occurred_at < $10)
-			  and ($11::text = '' or destination_kind = $11)
-			  and ($12::text = '' or destination_vid = $12)
-			  and ($13::text = '' or destination_detail = $13)
-			  and ($15::text = '' or unverified_mailbox = $15)
-			  and ($16::text = ''
-				or coalesce(actor_user, '') = $16 or coalesce(unverified_mailbox, '') = $16)
+			where `+eventFilterSQL+`
 			order by occurred_at desc
-			limit $14`,
-			f.DeviceID, f.IncidentID, f.Since, f.Until,
-			f.Channel, f.Verdict, f.Actor, f.PathContains, f.MinRisk, f.Before,
-			f.DestinationKind, f.DestinationVID, f.DestinationDetail,
-			limit, f.UnverifiedMailbox, f.SelfActor)
+			limit $14`, eventFilterArgs(f, limit)...)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 
 		for rows.Next() {
-			var e Event
-			if err := rows.Scan(&e.ID, &e.EventID, &e.DeviceID, &e.IncidentID,
-				&e.OccurredAt, &e.ReceivedAt, &e.Channel, &e.Operation, &e.ActorUser,
-				&e.ObjectPath, &e.Label, &e.Matches, &e.Datasets, &e.Verdict, &e.Enforced,
-				&e.RiskScore, &e.RiskFactors, &e.Justification, &e.Declined,
-				&e.DestinationKind, &e.DestinationDetail,
-				&e.DestinationVID, &e.DestinationPID, &e.Approved, &e.UserApplied,
-				&e.Fingerprints, &e.Redacted, &e.Sanitized, &e.PolicyID,
-				&e.DeviceGroupID, &e.UnverifiedMailbox); err != nil {
+			e, err := scanEvent(rows)
+			if err != nil {
 				return err
 			}
 			out = append(out, e)
@@ -568,7 +619,10 @@ func (db *DB) ListEvents(ctx context.Context, tenantID uuid.UUID, f EventFilter)
 }
 
 type Incident struct {
-	ID         uuid.UUID  `json:"id"`
+	ID uuid.UUID `json:"id"`
+	// Number is the incident's per-tenant record number, shown as INC-1043
+	// (0150). Zero only for a row read before the trigger numbered it.
+	Number     int64      `json:"number,omitempty"`
 	Status     string     `json:"status"`
 	Resolution *string    `json:"resolution,omitempty"`
 	Severity   string     `json:"severity"`
@@ -663,7 +717,7 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 			       array(select t.tag from incident_tags t
 			             where t.tenant_id = i.tenant_id and t.incident_id = i.id order by t.tag),
 			       coalesce(i.fp_detector, ''), coalesce(i.fp_cause, ''), i.manager_escalated_at,
-			       i.attributed_unverified_mailbox
+			       i.attributed_unverified_mailbox, coalesce(i.number, 0)
 			from incidents i
 			left join users a on a.id = i.assigned_to
 			left join users rb on rb.id = i.resolved_by
@@ -686,7 +740,7 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 				&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
 				&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt,
 				&i.PolicyName, &i.Tags, &i.FPDetector, &i.FPCause, &i.ManagerEscalatedAt,
-				&i.AttributedUnverifiedMailbox); err != nil {
+				&i.AttributedUnverifiedMailbox, &i.Number); err != nil {
 				return err
 			}
 			out = append(out, i)
@@ -714,7 +768,7 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 			       array(select t.tag from incident_tags t
 			             where t.tenant_id = i.tenant_id and t.incident_id = i.id order by t.tag),
 			       coalesce(i.fp_detector, ''), coalesce(i.fp_cause, ''), i.manager_escalated_at,
-			       i.attributed_unverified_mailbox
+			       i.attributed_unverified_mailbox, coalesce(i.number, 0)
 			from incidents i
 			left join users a on a.id = i.assigned_to
 			left join users rb on rb.id = i.resolved_by
@@ -728,7 +782,7 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 			&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
 			&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt,
 			&i.PolicyName, &i.Tags, &i.FPDetector, &i.FPCause, &i.ManagerEscalatedAt,
-			&i.AttributedUnverifiedMailbox)
+			&i.AttributedUnverifiedMailbox, &i.Number)
 	})
 	if err != nil {
 		return Incident{}, err

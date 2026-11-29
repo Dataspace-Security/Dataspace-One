@@ -120,6 +120,8 @@ func explain(d policy.Decision, found detection.Result,
 		DataTypes:      types,
 		Instead:        d.Instead,
 		ApprovedAITool: d.ApprovedAITool,
+		Translations:   d.Translations,
+		PolicyLink:     d.PolicyLink,
 		detectors:      used,
 	}
 }

@@ -207,6 +207,8 @@ func (s *Server) scriptError(w http.ResponseWriter, r *http.Request, err error) 
 		writeError(w, r, http.StatusBadRequest, "choose at least one device or group with devices in it")
 	case errors.Is(err, scripts.ErrDigest):
 		writeError(w, r, http.StatusConflict, "the script changed since this run was asked for; ask again")
+	case errors.Is(err, scripts.ErrTargetsGrew):
+		writeError(w, r, http.StatusConflict, "this run "+strings.TrimPrefix(err.Error(), scripts.ErrTargetsGrew.Error()+": "))
 	case errors.Is(err, scripts.ErrNotConfigured):
 		writeError(w, r, http.StatusServiceUnavailable, "running scripts needs a key encryption key on this deployment")
 	case errors.Is(err, store.ErrScriptNotFound):
@@ -491,7 +493,10 @@ type runScriptRequest struct {
 	Version   int         `json:"version"`
 	DeviceIDs []uuid.UUID `json:"device_ids"`
 	GroupIDs  []uuid.UUID `json:"group_ids"`
-	Reason    string      `json:"reason"`
+	// Rings target the live devices in these rollout rings, resolved when
+	// the run starts (gaps-p7, GB6).
+	Rings  []int16 `json:"rings,omitempty"`
+	Reason string  `json:"reason"`
 }
 
 // scriptRunParams is what a high-tier run's change approval stores: the
@@ -504,6 +509,7 @@ type scriptRunParams struct {
 	Mode       string      `json:"mode"`
 	DeviceIDs  []uuid.UUID `json:"device_ids"`
 	GroupIDs   []uuid.UUID `json:"group_ids"`
+	Rings      []int16     `json:"rings,omitempty"`
 	Devices    int         `json:"devices"`
 	Reason     string      `json:"reason"`
 }
@@ -536,7 +542,7 @@ func (s *Server) handleRunScript(w http.ResponseWriter, r *http.Request) {
 	}
 	run := scripts.RunRequest{
 		ScriptID: id, Version: req.Version, Mode: req.Mode, DeviceIDs: req.DeviceIDs, GroupIDs: req.GroupIDs,
-		Reason: reason, Source: "console",
+		Rings: req.Rings, Reason: reason, Source: "console",
 	}
 	plan, err := s.scripts.svc.Plan(r.Context(), p.TenantID, run)
 	if err != nil {
@@ -553,7 +559,7 @@ func (s *Server) handleRunScript(w http.ResponseWriter, r *http.Request) {
 		a, err := s.changes.Request(r.Context(), p, store.ChangeActionScriptRunHigh, scriptRunParams{
 			ScriptID: plan.Script.ID, ScriptName: plan.Script.Name, Version: plan.Version.Version,
 			Digest: plan.Version.Digest, Mode: plan.Mode, DeviceIDs: req.DeviceIDs, GroupIDs: req.GroupIDs,
-			Devices: len(plan.Devices), Reason: reason,
+			Rings: req.Rings, Devices: len(plan.Devices), Reason: reason,
 		}, reason)
 		if err != nil {
 			s.changeError(w, r, err)
@@ -591,7 +597,7 @@ func (s *Server) registerScriptRunExecutor() {
 				return fmt.Errorf("%w: %v", changeapproval.ErrInvalidParams, err)
 			}
 			if rp.ScriptID == uuid.Nil || rp.Version < 1 || len(rp.Digest) != 64 ||
-				(len(rp.DeviceIDs) == 0 && len(rp.GroupIDs) == 0) {
+				(len(rp.DeviceIDs) == 0 && len(rp.GroupIDs) == 0 && len(rp.Rings) == 0) {
 				return fmt.Errorf("%w: a script version, its digest and targets are required", changeapproval.ErrInvalidParams)
 			}
 			if _, err := scripts.CheckReason(rp.Reason); err != nil {
@@ -611,9 +617,13 @@ func (s *Server) registerScriptRunExecutor() {
 			if !on {
 				return fmt.Errorf("%w: running scripts has been switched off for this workspace", changeapproval.ErrInvalidParams)
 			}
+			// Rings and groups are resolved again here and at the start: a
+			// run that now reaches more devices than the approver was shown
+			// is refused, and the approval stays pending until the
+			// requester asks again (gaps security L6).
 			if _, err := s.scripts.svc.Plan(ctx, a.TenantID, scripts.RunRequest{
 				ScriptID: rp.ScriptID, Version: rp.Version, Digest: rp.Digest, Mode: rp.Mode,
-				DeviceIDs: rp.DeviceIDs, GroupIDs: rp.GroupIDs,
+				DeviceIDs: rp.DeviceIDs, GroupIDs: rp.GroupIDs, Rings: rp.Rings, MaxDevices: rp.Devices,
 			}); err != nil {
 				return fmt.Errorf("%w: %v", changeapproval.ErrInvalidParams, err)
 			}
@@ -633,7 +643,8 @@ func (s *Server) registerScriptRunExecutor() {
 			}
 			_, err := s.scripts.svc.Start(ctx, a.TenantID, scripts.RunRequest{
 				ScriptID: rp.ScriptID, Version: rp.Version, Digest: rp.Digest, Mode: rp.Mode,
-				DeviceIDs: rp.DeviceIDs, GroupIDs: rp.GroupIDs, Reason: rp.Reason, Source: "console",
+				DeviceIDs: rp.DeviceIDs, GroupIDs: rp.GroupIDs, Rings: rp.Rings, Reason: rp.Reason, Source: "console",
+				MaxDevices:       rp.Devices,
 				Actor:            scripts.Actor{UserID: &requester, Email: a.RequestedByEmail, AuditExtra: extra},
 				ApprovedBy:       &scripts.Actor{UserID: &approverID, Email: approver.Email},
 				ChangeApprovalID: &id,

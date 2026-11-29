@@ -254,6 +254,10 @@ type Assessment struct {
 // Assess judges whether a rollout may widen: the soak, agent health, policy
 // impact, and then whether the tenant's promotion window is open.
 func (s *Service) Assess(ctx context.Context, r store.Rollout) (Assessment, error) {
+	r, err := s.WithRingGate(ctx, r)
+	if err != nil {
+		return Assessment{}, err
+	}
 	a, err := s.assess(ctx, r)
 	if err != nil || !a.Promote || r.Speed == SpeedEmergency {
 		return a, err
@@ -310,7 +314,7 @@ func (s *Service) assess(ctx context.Context, r store.Rollout) (Assessment, erro
 
 	if !a.Soaked {
 		remaining := soak - now.Sub(r.RingEnteredAt)
-		a.Reason = fmt.Sprintf("soaking for another %s", remaining.Round(time.Minute))
+		a.Reason = "soaking for another " + SoakWords(remaining)
 		return a, nil
 	}
 
@@ -526,6 +530,13 @@ func (s *Service) impact(ctx context.Context, r store.Rollout, health store.Ring
 
 // Promote advances a rollout if its current ring passes.
 func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, error) {
+	// The ring's gate setting (gates.go) decides whether this rollout widens
+	// on its own here; Assess applies it too, and applying it twice is the
+	// same as once.
+	r, err := s.WithRingGate(ctx, r)
+	if err != nil {
+		return Assessment{}, err
+	}
 	a, err := s.Assess(ctx, r)
 	if err != nil {
 		return Assessment{}, err
@@ -571,7 +582,20 @@ func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, err
 	}
 
 	if !r.AutoPromote {
-		// Cautious: every gate passed and a person widens it.
+		// Cautious: every gate passed and a person widens it. Say so once
+		// per ring (gaps-p3, GA3): the claim makes every later pass, and
+		// every other replica, stay quiet about the same wait.
+		key := fmt.Sprintf("%s:%d", r.ID, r.Ring)
+		if s.notifier == nil {
+			return a, nil
+		}
+		if claimed, err := s.db.ClaimNotification(ctx, r.TenantID, string(notify.RolloutWaiting), key); err == nil && claimed {
+			s.notifier.Emit(ctx, r.TenantID, notify.RolloutWaiting, notify.Payload{
+				Title: fmt.Sprintf("Bundle v%d is waiting at the %s ring", r.BundleVersion, RingName(r.Ring)),
+				Body:  "every gate passed · promote it when you are ready",
+				Link:  "/rollout",
+			})
+		}
 		return a, nil
 	}
 	// expectedRing is r.Ring: the ring the assessment above judged. A
@@ -659,6 +683,32 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 			}
 		}
 	}
+}
+
+// SoakWords is a remaining soak time as people write it: "30 min",
+// "1 h 5 min", "2 h", "1 d 3 h" -- not Go's "30m0s", which reached the
+// console as the reason a ring was waiting. Rounded to the minute; anything
+// under a minute reads "under a minute".
+func SoakWords(d time.Duration) string {
+	m := int(d.Round(time.Minute) / time.Minute)
+	if m < 1 {
+		return "under a minute"
+	}
+	days, hours, mins := m/(24*60), (m/60)%24, m%60
+	parts := []string{}
+	if days > 0 {
+		parts = append(parts, fmt.Sprintf("%d d", days))
+	}
+	if hours > 0 {
+		parts = append(parts, fmt.Sprintf("%d h", hours))
+	}
+	if mins > 0 && days == 0 {
+		parts = append(parts, fmt.Sprintf("%d min", mins))
+	}
+	if len(parts) == 0 {
+		return fmt.Sprintf("%d d", days)
+	}
+	return strings.Join(parts, " ")
 }
 
 // RingName is the operator-facing label for a ring.

@@ -170,7 +170,7 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 
 	// Both sides of the change. "Retention is 30 days" is a fact; "retention was
 	// cut from 400 days to 30" is the sentence an auditor is looking for.
-	s.auditOn(r, p, "retention.configure", "tenant", p.TenantID.String(), map[string]any{
+	s.auditChange(r, p, "retention.configure", "tenant", p.TenantID.String(), map[string]any{
 		"event_days":    map[string]int{"from": before.EventDays, "to": saved.EventDays},
 		"evidence_days": map[string]int{"from": before.EvidenceDays, "to": saved.EvidenceDays},
 		"incident_days": map[string]int{"from": before.IncidentDays, "to": saved.IncidentDays},
@@ -180,7 +180,7 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 		// thing they should be able to find later, when they wonder why evidence
 		// stopped being kept as long as they thought.
 		"evidence_clamped_to_event_window": clamped,
-	})
+	}, retentionState(before), retentionState(saved))
 
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"retention": saved,
@@ -223,12 +223,20 @@ func (s *Server) handleSetLegalHold(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Reason string `json:"reason"`
+		// gaps-p8 (GC10): scope "workspace" (default) or "scoped" with
+		// the people and devices the hold covers.
+		legalHoldScopeRequest
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed body")
 		return
 	}
 	req.Reason = strings.TrimSpace(req.Reason)
+	scope, msg := s.parseLegalHoldScope(r, p.TenantID, req.legalHoldScopeRequest)
+	if msg != "" {
+		writeError(w, r, http.StatusBadRequest, msg)
+		return
+	}
 	// The reason is the part of the hold a reviewer reads later ("why were
 	// these records kept?"), so a hold without one is refused rather than
 	// stored blank.
@@ -239,16 +247,30 @@ func (s *Server) handleSetLegalHold(w http.ResponseWriter, r *http.Request) {
 	if !s.requireStepUp(w, r, p, "retention.legal_hold") {
 		return
 	}
-	hold, err := s.db.SetLegalHold(r.Context(), p.TenantID, p.UserID, req.Reason)
+	var prior *store.LegalHold
+	if h, err := s.db.GetLegalHold(r.Context(), p.TenantID); err == nil {
+		prior = &h
+	} else if !errors.Is(err, store.ErrNoLegalHold) {
+		s.fail(w, r, err)
+		return
+	}
+	hold, err := s.db.SetScopedLegalHold(r.Context(), p.TenantID, p.UserID, req.Reason, scope)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "retention.legal_hold", "tenant", p.TenantID.String(), map[string]any{
+	covers := "deletion frozen for all incidents, open and resolved"
+	if hold.Scope == store.LegalHoldScoped {
+		covers = "deletion frozen for the named people and devices"
+	}
+	s.auditChange(r, p, "retention.legal_hold", "tenant", p.TenantID.String(), map[string]any{
 		"reason":    hold.Reason,
 		"held_at":   hold.HeldAt,
-		"incidents": "deletion frozen for all incidents, open and resolved",
-	})
+		"scope":     hold.Scope,
+		"people":    len(hold.People),
+		"devices":   len(hold.DeviceIDs),
+		"incidents": covers,
+	}, holdState(prior), holdState(&hold))
 	writeJSON(w, r, http.StatusOK, map[string]any{"legal_hold": hold})
 }
 
@@ -266,13 +288,29 @@ func (s *Server) handleReleaseLegalHold(w http.ResponseWriter, r *http.Request) 
 	if !s.requireStepUp(w, r, p, "retention.legal_hold_release") {
 		return
 	}
+	var prior *store.LegalHold
+	if h, err := s.db.GetLegalHold(r.Context(), p.TenantID); err == nil {
+		prior = &h
+	} else if !errors.Is(err, store.ErrNoLegalHold) {
+		s.fail(w, r, err)
+		return
+	}
 	removed, err := s.db.ReleaseLegalHold(r.Context(), p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "retention.legal_hold_release", "tenant", p.TenantID.String(), map[string]any{
+	s.auditChange(r, p, "retention.legal_hold_release", "tenant", p.TenantID.String(), map[string]any{
 		"removed": removed,
-	})
+	}, holdState(prior), holdState(nil))
 	writeJSON(w, r, http.StatusOK, map[string]any{"released": removed})
+}
+
+// retentionState is the windows as the Audit log's before → after panel
+// shows them (gaps-p8).
+func retentionState(r store.RetentionSettings) map[string]any {
+	return map[string]any{
+		"event_days": r.EventDays, "evidence_days": r.EvidenceDays,
+		"incident_days": r.IncidentDays, "lake_days": r.LakeDays,
+	}
 }
