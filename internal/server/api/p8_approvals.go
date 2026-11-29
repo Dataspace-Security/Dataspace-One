@@ -559,6 +559,50 @@ func (s *Server) gateWiden(w http.ResponseWriter, r *http.Request, p tenancy.Pri
 	return true
 }
 
+// resumeParams is a request to resume a policy rollout paused on the pilot
+// ring, when the workspace approves widening past the pilot ring: resuming
+// is gated where promoting is (gateResume).
+type resumeParams struct {
+	ResumeRolloutID string `json:"resume_rollout_id"`
+	BundleVersion   int64  `json:"bundle_version"`
+	Reason          string `json:"reason"`
+}
+
+// gateResume is called by the resume handler: a paused rollout is resumed
+// under the same second-person gate as a promote (gateWiden) -- on the
+// pilot ring, in a workspace that approves widening only, it is stored as a
+// bundle.publish request instead (202). A pause is never gated. It returns
+// true when it has answered.
+func (s *Server) gateResume(w http.ResponseWriter, r *http.Request, p tenancy.Principal, ro store.Rollout, reason string) bool {
+	if replaying(r.Context()) || ro.Ring != store.RingInternal {
+		return false
+	}
+	gated, err := s.publishBeyondPilot(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return true
+	}
+	if !gated {
+		return false
+	}
+	why := reason
+	if len(why) < changeapproval.MinReasonLen {
+		why = fmt.Sprintf("Resume policy bundle v%d's rollout at the pilot ring: %s", ro.BundleVersion, reason)
+	}
+	a, err := s.changes.Request(r.Context(), p, store.ChangeActionBundlePublish, resumeParams{
+		ResumeRolloutID: ro.ID.String(), BundleVersion: ro.BundleVersion, Reason: reason,
+	}, why)
+	if err != nil {
+		s.changeError(w, r, err)
+		return true
+	}
+	writeJSON(w, r, http.StatusAccepted, map[string]any{
+		"approval_id": a.ID, "status": a.Status, "action": a.Action, "expires_at": a.ExpiresAt,
+		"message": "Resuming this rollout needs a second person to approve it, as widening past the pilot ring does.",
+	})
+	return true
+}
+
 // registerWidenExecutor wraps the bundle.publish executor so a widen request
 // is told apart from a publish by its params and replayed through the
 // promote handler as the approver.
@@ -574,9 +618,19 @@ func (s *Server) registerWidenExecutor() {
 		}
 		return wp, true
 	}
+	isResume := func(raw json.RawMessage) (resumeParams, bool) {
+		var rp resumeParams
+		if json.Unmarshal(raw, &rp) != nil || rp.ResumeRolloutID == "" {
+			return rp, false
+		}
+		return rp, true
+	}
 	s.changes.Register(store.ChangeActionBundlePublish, changeapproval.Executor{
 		Validate: func(raw json.RawMessage) error {
 			if _, ok := isWiden(raw); ok {
+				return nil
+			}
+			if _, ok := isResume(raw); ok {
 				return nil
 			}
 			return inner.Validate(raw)
@@ -585,12 +639,39 @@ func (s *Server) registerWidenExecutor() {
 			if _, ok := isWiden(a.Params); ok {
 				return nil
 			}
+			if _, ok := isResume(a.Params); ok {
+				return nil
+			}
 			if inner.Apply == nil {
 				return nil
 			}
 			return inner.Apply(ctx, tx, approver, a)
 		},
 		AfterCommit: func(ctx context.Context, approver tenancy.Principal, a store.ChangeApproval) error {
+			if rp, ok := isResume(a.Params); ok {
+				// Replayed through the resume handler as the approver, with
+				// the requester's reason, so the history and audit rows say
+				// why it was resumed.
+				body, err := json.Marshal(map[string]string{"reason": rp.Reason})
+				if err != nil {
+					return err
+				}
+				ctx = context.WithValue(tenancy.WithPrincipal(ctx, approver), replayKey{}, true)
+				req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+					"/api/v1/rollouts/"+rp.ResumeRolloutID+"/resume", bytes.NewReader(body))
+				if err != nil {
+					return err
+				}
+				req.Header.Set("Content-Type", "application/json")
+				req.ContentLength = int64(len(body))
+				req.SetPathValue("id", rp.ResumeRolloutID)
+				rec := &captureWriter{header: http.Header{}, code: http.StatusOK}
+				s.handleResumeRollout(rec, req)
+				if rec.code >= 400 {
+					return errors.New(rec.message())
+				}
+				return nil
+			}
 			wp, ok := isWiden(a.Params)
 			if !ok {
 				if inner.AfterCommit == nil {

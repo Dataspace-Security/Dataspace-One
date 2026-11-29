@@ -64,6 +64,8 @@ export function paramsLine(a: ChangeApproval): string {
   if ("route" in p && "summary" in p) return String(p.summary);
   if ("rollout_id" in p)
     return `widen policy bundle v${String(p.bundle_version)} past the pilot ring`;
+  if ("resume_rollout_id" in p)
+    return `resume policy bundle v${String(p.bundle_version)}'s paused rollout at the pilot ring`;
   if ("scope" in p) {
     if (p.scope === "schedule")
       return `turn on automatic rotation${p.every_days ? ` every ${p.every_days} days` : ""}`;

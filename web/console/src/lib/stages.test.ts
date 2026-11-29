@@ -6,6 +6,7 @@ import {
   nextStage,
   perDeviceDay,
   ringStage,
+  cannotSelfPromote,
   rolloutState,
   speedSentence,
   stageBadge,
@@ -165,6 +166,33 @@ describe("rollout state", () => {
       "Ready for the next ring: 4 device(s) healthy on this bundle. This is a cautious rollout, so it waits for you.",
     );
   });
+
+  it("says a paused rollout does not widen, how much soak is left, and where Resume continues", () => {
+    const s = rolloutState({
+      ...row({
+        ring: 0,
+        health,
+        promote: false,
+        soaked: false,
+        paused: true,
+        soak_remaining_seconds: 1260,
+        reason: "paused at the pilot ring",
+      }),
+      status: "paused",
+      pause_reason: "finance laptops slow",
+    });
+    expect(s.tone).toBe("warning");
+    expect(s.text).toBe(
+      "Paused at the pilot ring (finance laptops slow). It does not widen, and its soak clock is stopped with 21 min left; the rings it reached keep being served it. Resume continues from the pilot ring.",
+    );
+    // Nothing promotes it, so the gate card offers no promote by hand.
+    expect(
+      cannotSelfPromote({
+        ...row({ ring: 0, health: { ...health, devices: 0 }, promote: false, soaked: true, reporting_needed: 2, reason: "" }),
+        status: "paused",
+      }),
+    ).toBe(false);
+  });
 });
 
 describe("impact numbers", () => {
@@ -221,7 +249,7 @@ describe("promotion windows", () => {
 });
 
 describe("ring stage (the rollout page's words, shared by the Policies strip)", () => {
-  const row = (ring: number, status: "rolling" | "complete") => ({
+  const row = (ring: number, status: "rolling" | "paused" | "complete") => ({
     id: "r",
     bundle_id: "b",
     bundle_version: 3,
@@ -240,6 +268,13 @@ describe("ring stage (the rollout page's words, shared by the Policies strip)", 
     expect(ringStage({ active: row(2, "rolling"), recent: [] }, 1)).toBe(
       "delivered",
     );
+  });
+
+  it("calls the ring a paused rollout stands in paused, not checking", () => {
+    const st = { active: row(1, "paused"), recent: [] };
+    expect(ringStage(st, 1)).toBe("paused");
+    expect(ringStage(st, 0)).toBe("delivered");
+    expect(ringStage(st, 2)).toBe("waiting");
   });
 
   it("has every ring delivered once the last rollout completed, and none before any", () => {

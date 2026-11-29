@@ -25,6 +25,8 @@ vi.mock("../lib/api", async () => {
       promoteRollout: vi.fn(),
       promoteRolloutThroughRings: vi.fn(),
       haltRollout: vi.fn(),
+      pauseRollout: vi.fn(),
+      resumeRollout: vi.fn(),
       rollbackRollout: vi.fn(),
     },
   };
@@ -60,6 +62,8 @@ const mocked = api as unknown as {
   promoteRollout: Mock;
   promoteRolloutThroughRings: Mock;
   haltRollout: Mock;
+  pauseRollout: Mock;
+  resumeRollout: Mock;
   rollbackRollout: Mock;
 };
 
@@ -236,7 +240,10 @@ describe("Rollout page", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: /Halt this rollout/ }));
     const field = await screen.findByLabelText(/What did you see\?/);
     const dialog = field.closest("[role=dialog]") as HTMLElement;
-    expect(within(dialog).getByText(/A halt cannot be resumed/)).toBeTruthy();
+    // One-way, and it points at Pause for a temporary stop (round 6).
+    expect(dialog.textContent).toMatch(/one-way emergency stop/);
+    expect(dialog.textContent).toMatch(/a halt cannot be resumed/);
+    expect(dialog.textContent).toMatch(/use Pause instead/);
     const haltBtn = within(dialog).getByRole("button", { name: "Halt" }) as HTMLButtonElement;
     expect(haltBtn.disabled).toBe(true);
     fireEvent.submit(field.closest("form")!);
@@ -383,7 +390,7 @@ describe("Rollout page", () => {
     renderPage({ ...owner, role: "analyst" });
     expect(
       await screen.findByText(
-        "Promoting, halting or rolling back a rollout requires an admin role.",
+        "Promoting, pausing, halting or rolling back a rollout requires an admin role.",
       ),
     ).toBeTruthy();
     expect(
@@ -392,6 +399,126 @@ describe("Rollout page", () => {
     expect(
       screen.queryByRole("button", { name: "More rollout actions" }),
     ).toBeNull();
+    expect(screen.queryByRole("button", { name: /Pause/ })).toBeNull();
+  });
+
+  it("pauses only after a confirm that says nothing moves and the soak stops, with a required reason", async () => {
+    mocked.pauseRollout.mockResolvedValue({ status: "paused", ring: 1, ring_name: "canary", reason: "x" });
+    mocked.rolloutStatus.mockResolvedValue(
+      status({
+        rolling: [
+          {
+            ...row,
+            assessment: {
+              ring: 1,
+              health,
+              promote: false,
+              reason: "soaking",
+              soaked: false,
+              soak_remaining_seconds: 1200,
+            },
+          },
+        ],
+      }),
+    );
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Pause…" }));
+    expect(mocked.pauseRollout).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Pause bundle v3?");
+    expect(dialog.textContent).toContain("Nothing is taken back");
+    expect(dialog.textContent).toContain("soak clock stops with 20 min left");
+    expect(dialog.textContent).toContain("Resume continues from the canary ring");
+    const confirm = within(dialog).getByRole("button", { name: "Pause" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "finance laptops slow" },
+    });
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(mocked.pauseRollout).toHaveBeenCalledWith("r-3", "finance laptops slow"),
+    );
+    expect(await screen.findByText(/Paused v3 at the canary ring/)).toBeTruthy();
+  });
+
+  it("shows a paused rollout as Paused, with Resume from its ring instead of Promote", async () => {
+    mocked.resumeRollout.mockResolvedValue({ status: "rolling", ring: 1, ring_name: "canary" });
+    const paused = {
+      ...row,
+      status: "paused" as const,
+      paused_at: "2026-11-26T09:10:00Z",
+      pause_reason: "finance laptops slow",
+    };
+    mocked.rolloutStatus.mockResolvedValue(
+      status({
+        active: paused,
+        rolling: [
+          {
+            ...paused,
+            assessment: {
+              ring: 1,
+              health,
+              promote: false,
+              reason: "paused at the canary ring",
+              soaked: false,
+              paused: true,
+              soak_remaining_seconds: 1200,
+            },
+          },
+        ],
+        recent: [paused],
+      }),
+    );
+    renderPage();
+    expect((await screen.findAllByText("Paused")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /Promote to early/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pause…" })).toBeNull();
+    expect(screen.getByText(/Paused at the canary ring \(finance laptops slow\)/)).toBeTruthy();
+    expect(screen.getByText(/stopped while paused, 20 min left/)).toBeTruthy();
+    // The history row says paused too.
+    expect(screen.getByText("paused")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Resume from canary…" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Resume bundle v3?");
+    expect(dialog.textContent).toContain("continues from the canary ring, where it was paused");
+    const confirm = within(dialog).getByRole("button", { name: "Resume from canary" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "vendor patch landed" },
+    });
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(mocked.resumeRollout).toHaveBeenCalledWith("r-3", "vendor patch landed"),
+    );
+    expect(await screen.findByText(/Resumed v3: it continues from the canary ring/)).toBeTruthy();
+  });
+
+  it("shows a resume held for a second person as a warning, not a success", async () => {
+    mocked.resumeRollout.mockResolvedValue({ approval_id: "a-2", status: "pending" });
+    const paused = { ...row, ring: 0, ring_name: "pilot", status: "paused" as const, paused_at: "2026-11-26T09:10:00Z" };
+    mocked.rolloutStatus.mockResolvedValue(
+      status({
+        active: paused,
+        rolling: [
+          {
+            ...paused,
+            assessment: { ring: 0, health, promote: false, reason: "paused", soaked: false, paused: true },
+          },
+        ],
+        recent: [paused],
+      }),
+    );
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Resume from pilot…" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("resuming here waits for one too");
+    fireEvent.change(within(dialog).getByLabelText("Reason"), { target: { value: "ready" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Resume from pilot" }));
+    const held = await screen.findByText(/waits for a second Owner or Admin/);
+    expect(held.closest(".bg-tone-warning-bg")).toBeTruthy();
+    expect(held.closest(".bg-tone-success-bg")).toBeNull();
+    expect(screen.queryByText(/Resumed v3/)).toBeNull();
   });
 
   it("shows the emergency stop when it is engaged", async () => {

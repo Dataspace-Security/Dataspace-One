@@ -227,6 +227,13 @@ type Assessment struct {
 	// AwaitingApproval is a cautious rollout whose ring passed every gate
 	// and is waiting for someone to widen it.
 	AwaitingApproval bool `json:"awaiting_approval"`
+	// Paused: a person paused the rollout (store.PauseRollout). It does not
+	// widen, its soak clock is stopped (SoakRemaining says how much is
+	// left), and it moves again only when someone resumes it.
+	Paused bool `json:"paused,omitempty"`
+	// SoakRemaining is the current ring's soak still to serve, in seconds;
+	// zero once it has soaked. Frozen while paused.
+	SoakRemaining int `json:"soak_remaining_seconds"`
 	// AwaitingDevices: the ring has soaked, but fewer than
 	// MinReportingForAutoPromote of its devices reported on the bundle (or
 	// none is in it at all), so it will not advance on its own. Not a
@@ -259,7 +266,7 @@ func (s *Service) Assess(ctx context.Context, r store.Rollout) (Assessment, erro
 		return Assessment{}, err
 	}
 	a, err := s.assess(ctx, r)
-	if err != nil || !a.Promote || r.Speed == SpeedEmergency {
+	if err != nil || a.Paused || !a.Promote || r.Speed == SpeedEmergency {
 		return a, err
 	}
 	w, err := s.db.GetRolloutWindow(ctx, r.TenantID)
@@ -283,10 +290,20 @@ func (s *Service) Assess(ctx context.Context, r store.Rollout) (Assessment, erro
 func (s *Service) assess(ctx context.Context, r store.Rollout) (Assessment, error) {
 	now := s.now()
 	soak := SoakFor(r)
+	// The soak does not count paused time (0279): SoakElapsed takes every
+	// paused stretch off, and stands still while the rollout is paused.
+	elapsed := r.SoakElapsed(now)
+	remaining := max(soak-elapsed, 0)
 	a := Assessment{
-		Ring:       r.Ring,
-		Soaked:     now.Sub(r.RingEnteredAt) >= soak,
-		SoakEndsAt: r.RingEnteredAt.Add(soak),
+		Ring:          r.Ring,
+		Soaked:        elapsed >= soak,
+		SoakEndsAt:    r.RingEnteredAt.Add(soak + time.Duration(r.PausedSeconds)*time.Second),
+		SoakRemaining: int(remaining.Round(time.Second) / time.Second),
+	}
+	if r.PausedAt != nil {
+		// While paused the end is not a fixed time: it is however much is
+		// left, counted from whenever the rollout is resumed.
+		a.SoakEndsAt = now.Add(remaining)
 	}
 
 	health, err := s.db.HealthForRing(ctx, r.TenantID, r.DeviceGroupID, r.Ring, r.BundleVersion,
@@ -295,6 +312,20 @@ func (s *Service) assess(ctx context.Context, r store.Rollout) (Assessment, erro
 		return Assessment{}, fmt.Errorf("rollout: read ring health: %w", err)
 	}
 	a.Health = health
+
+	// Paused by a person: nothing widens, holds or halts it until it is
+	// resumed. The health above is still read, so the console shows how the
+	// ring is doing while it waits.
+	if r.Status == store.RolloutStatusPaused {
+		a.Paused = true
+		if a.Soaked {
+			a.Reason = fmt.Sprintf("paused at the %s ring; its soak was already over", RingName(r.Ring))
+		} else {
+			a.Reason = fmt.Sprintf("paused at the %s ring with %s of its soak left; the soak clock is stopped until it is resumed",
+				RingName(r.Ring), SoakWords(remaining))
+		}
+		return a, nil
+	}
 
 	// A ring after the pilot with no devices in it has nothing to soak and
 	// nobody to report, so it is skipped rather than left waiting for a
@@ -313,7 +344,6 @@ func (s *Service) assess(ctx context.Context, r store.Rollout) (Assessment, erro
 	}
 
 	if !a.Soaked {
-		remaining := soak - now.Sub(r.RingEnteredAt)
 		a.Reason = "soaking for another " + SoakWords(remaining)
 		return a, nil
 	}
@@ -541,6 +571,12 @@ func (s *Service) Promote(ctx context.Context, r store.Rollout) (Assessment, err
 	if err != nil {
 		return Assessment{}, err
 	}
+	if a.Paused {
+		// A person paused it: nothing here widens, holds or halts it. The
+		// promoter does not read paused rollouts at all; this covers a
+		// caller holding a row read before the pause.
+		return a, nil
+	}
 	if a.OutsideWindow {
 		// Waiting for the window or the end of a freeze: not a failure.
 		return a, nil
@@ -657,6 +693,8 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 				continue
 			}
 			switch {
+			case assessment.Paused:
+				// Paused after it was read: left alone until resumed.
 			case assessment.AwaitingApproval:
 				// A cautious ring that passed: a person widens it.
 			case assessment.AwaitingDevices:

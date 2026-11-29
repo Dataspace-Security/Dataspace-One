@@ -31,6 +31,8 @@ vi.mock("../lib/api", async () => {
       home: vi.fn(),
       summaryRange: vi.fn(),
       exportPolicies: vi.fn(),
+      pauseRollout: vi.fn(),
+      resumeRollout: vi.fn(),
     },
     policyApi: {
       ...actual.policyApi,
@@ -404,6 +406,82 @@ describe("Policies rollout line", () => {
       within(items[0] as HTMLElement).getByRole("img").getAttribute("aria-label"),
     ).toBe("pilot: no devices in this ring");
     expect(items[1]!.textContent).toContain("Delivered");
+  });
+
+  it("pauses from the card with a confirm and a required reason (round 6)", async () => {
+    vi.mocked(api.pauseRollout).mockResolvedValue({
+      status: "paused",
+      ring: 0,
+      ring_name: "pilot",
+      reason: "x",
+    });
+    const atPilot = {
+      id: "r1",
+      bundle_id: "b",
+      bundle_version: 3,
+      ring: 0,
+      ring_name: "pilot",
+      status: "rolling" as const,
+      started_at: "2026-11-27T00:00:00Z",
+      ring_entered_at: "2026-11-27T00:00:00Z",
+      auto_promote: true,
+    };
+    vi.mocked(api.rolloutStatus).mockResolvedValue(
+      rollout({ active: atPilot, rolling: [atPilot], can_promote: true }),
+    );
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Pause…" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Pause bundle v3?");
+    expect(dialog.textContent).toContain("Resume continues from the pilot ring");
+    const confirm = within(dialog).getByRole("button", { name: "Pause" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "pilot laptops slow" },
+    });
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(api.pauseRollout).toHaveBeenCalledWith("r1", "pilot laptops slow"),
+    );
+  });
+
+  it("shows a paused rollout as Paused, offers Resume, and shows a held resume in amber", async () => {
+    vi.mocked(api.resumeRollout).mockResolvedValue({ approval_id: "a-1" });
+    const paused = {
+      id: "r1",
+      bundle_id: "b",
+      bundle_version: 3,
+      ring: 0,
+      ring_name: "pilot",
+      status: "paused" as const,
+      paused_at: "2026-11-27T01:00:00Z",
+      pause_reason: "pilot laptops slow",
+      started_at: "2026-11-27T00:00:00Z",
+      ring_entered_at: "2026-11-27T00:00:00Z",
+      auto_promote: true,
+    };
+    vi.mocked(api.rolloutStatus).mockResolvedValue(
+      rollout({ active: paused, rolling: [paused], can_promote: true }),
+    );
+    page();
+    const line = await screen.findByTestId("rollout-line");
+    expect(line.textContent).toMatch(/Paused/);
+    expect(line.textContent).toMatch(/v3 is paused at the pilot ring: pilot laptops slow/);
+    const rings = screen.getByRole("list", { name: "Rollout rings" });
+    expect(rings.textContent).toContain("Paused");
+    expect(screen.queryByRole("button", { name: /Promote to/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Resume from pilot…" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "vendor fixed it" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Resume from pilot" }));
+    await waitFor(() =>
+      expect(api.resumeRollout).toHaveBeenCalledWith("r1", "vendor fixed it"),
+    );
+    const held = await screen.findByText(/waits for a second Owner or Admin/);
+    expect(held.closest(".bg-tone-warning-bg")).toBeTruthy();
+    expect(held.closest(".bg-tone-success-bg")).toBeNull();
   });
 
   it("says when nothing has been published", async () => {

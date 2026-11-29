@@ -138,6 +138,9 @@ func WindowStop(w store.RolloutWindow, now time.Time) (why string, frozen bool) 
 // Only after the pilot ring has passed (ErrPilotNotPassed otherwise).
 func (s *Service) PromoteThroughRings(ctx context.Context, tenantID, id uuid.UUID) (Walk, store.Rollout, error) {
 	r, err := s.db.RolloutByID(ctx, tenantID, id)
+	if err == nil && r.Status == store.RolloutStatusPaused {
+		return Walk{}, r, store.ErrRolloutPaused
+	}
 	if err != nil || r.Status != "rolling" {
 		return Walk{}, store.Rollout{}, store.ErrNoRollout
 	}
@@ -178,10 +181,14 @@ func (s *Service) PromoteThroughRings(ctx context.Context, tenantID, id uuid.UUI
 				walk.Stop(RingName(r.Ring), "the rollout moved on while this was being done", false)
 				break
 			}
+			if len(walk.Steps) > 0 && errors.Is(err, store.ErrRolloutPaused) {
+				walk.Stop(RingName(r.Ring), "someone paused the rollout while this was being done", false)
+				break
+			}
 			return walk, r, err
 		}
 		walk.Step(int(r.Ring), int(ring), RingName(r.Ring), RingName(ring))
-		r.Ring, r.RingEnteredAt, r.HeldAt = ring, now, nil
+		r.Ring, r.RingEnteredAt, r.HeldAt, r.PausedSeconds = ring, now, nil, 0
 	}
 	if len(walk.Steps) > 0 && s.onAdvance != nil {
 		s.onAdvance(tenantID, r.BundleVersion)
