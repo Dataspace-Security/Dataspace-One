@@ -2312,7 +2312,7 @@ export function Policies({
         header: () => (
           <span
             className="block max-w-[64px] text-right leading-tight"
-            title="Events this policy matched in the last 7 days, on any device mode."
+            title="Events this policy matched in the last 7 days, on any device mode; an event counts once however many identifiers it held."
           >
             Matches 7 d
           </span>
