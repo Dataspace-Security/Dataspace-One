@@ -71,7 +71,7 @@ export const JOIN_POLL_MS = 3000;
 /** After this long with no device, the waiting line says what to check. */
 export const JOIN_PATIENCE_MS = 10 * 60_000;
 
-export const NON_ADMIN_REASON = "Ask an admin to create an enrolment code";
+export const NON_ADMIN_REASON = "Ask an admin to create an enrollment code";
 
 /**
  * Add devices › One device: choose the system, run one command, watch the
@@ -430,13 +430,13 @@ export function OneDeviceEnrol({
           <DownloadsOffNotice>
             <div className="mt-2 text-xs">
               Until then, put the agent on the device from your release bundle
-              and enrol it with this:
+              and enroll it with this:
             </div>
             {shown ? (
               <CodeBlock
                 className="mt-1.5"
                 code={shown}
-                label="Enrol command"
+                label="Enroll command"
                 onCopy={isAdmin ? commandText : undefined}
                 disabledReason={isAdmin ? undefined : NON_ADMIN_REASON}
               />
@@ -532,8 +532,8 @@ export function OneDeviceEnrol({
                 installer={pkg}
                 howToEnrol={
                   os === "windows"
-                    ? "enrols with msiexec /i … TOKEN=<code>"
-                    : "enrols from TOKEN=<code> in /etc/dssone/agent.env"
+                    ? "enrolls with msiexec /i … TOKEN=<code>"
+                    : "enrolls from TOKEN=<code> in /etc/dssone/agent.env"
                 }
               />
             ) : null}
@@ -604,7 +604,7 @@ export function OneDeviceEnrol({
             <DialogDescription>
               Scan it with a phone to carry the command to the machine, then
               run it there {choice.hint}. It holds the single-use code: whoever
-              scans it can enrol one device.
+              scans it can enroll one device.
             </DialogDescription>
           </DialogHeader>
           {qrText ? <QrImage text={qrText} /> : null}
@@ -660,7 +660,7 @@ function ChangePopover({
 }) {
   return (
     <Popover>
-      <Hint text="Choose the device group this code enrols into and how long it stays valid.">
+      <Hint text="Choose the device group this code enrolls into and how long it stays valid.">
         <PopoverTrigger asChild>
           <Button type="button" variant="link" size="sm" className="h-auto px-0 text-xs">
             Change
@@ -680,7 +680,7 @@ function ChangePopover({
             onError={onError}
           />
           <p className="m-0 text-xs text-muted-foreground">
-            A device's group is decided once, at enrolment, by the code it
+            A device's group is decided once, at enrollment, by the code it
             used; policies can then be published to just that group.
           </p>
         </div>

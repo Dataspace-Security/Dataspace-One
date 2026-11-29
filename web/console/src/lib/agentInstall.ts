@@ -200,7 +200,7 @@ export const NO_MSI_NOTE =
 /**
  * The commands for pushing the agent with a management tool, from a freshly
  * minted token. Empty when the server hosts no agent (the page then shows
- * the manual enrol command) or there is no code.
+ * the manual enroll command) or there is no code.
  */
 export function fleetRecipes(
   token: CreatedToken,
@@ -225,7 +225,7 @@ export function fleetRecipes(
           code: msi,
           howTo: [
             "Wrap DataspaceOneAgent-x64.msi (from this server's /downloads/agent/) as a Win32 app and use this as its install command, install behaviour System.",
-            "It installs the agent as a service on Windows 10 and 11 x64 and enrols the device.",
+            "It installs the agent as a service on Windows 10 and 11 x64 and enrolls the device.",
           ],
           extensionNote: extension,
         },
