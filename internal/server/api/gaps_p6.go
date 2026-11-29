@@ -419,6 +419,18 @@ type removableSeenRow struct {
 	// (policy.ApplyDeviceControlOrder), so one in Simulate or Notify lists
 	// the device without exempting it yet.
 	AllowedEnforcing bool `json:"allowed_enforcing,omitempty"`
+	// RestrictedRuleID is the restricting rule (block, read-only, encrypted
+	// only) that decides for this device on this computer, if any: the first
+	// one in evaluation order that covers it before an enforcing rule takes
+	// it away (policy.ApplyDeviceControlOrder). Empty means no device rule
+	// restricts it, so it can be used and is recorded.
+	RestrictedRuleID string `json:"restricted_rule_id,omitempty"`
+	// RestrictedAction is that rule's action.
+	RestrictedAction string `json:"restricted_action,omitempty"`
+	// RestrictedEnforcing is true when that rule is in Enforce. When false
+	// the rule is in Simulate or Notify: the device is still usable and its
+	// use is recorded as what the rule would do.
+	RestrictedEnforcing bool `json:"restricted_enforcing,omitempty"`
 }
 
 // handleDeviceControlSeen lists every removable device seen on each computer
@@ -473,6 +485,11 @@ func (s *Server) handleDeviceControlSeen(w http.ResponseWriter, r *http.Request)
 			row.AllowedRuleID = rule.PolicyID.String()
 			row.AllowedEnforcing = rule.Stage == "enforce"
 		}
+		if rule := restrictingRuleFor(rules, sn, now); rule != nil {
+			row.RestrictedRuleID = rule.PolicyID.String()
+			row.RestrictedAction = string(rule.Rule.Action)
+			row.RestrictedEnforcing = rule.Stage == "enforce"
+		}
 		row.UserRef, row.UserPseudonym = view.User(sn.UserRef, false)
 		out = append(out, row)
 	}
@@ -488,43 +505,86 @@ func (s *Server) handleDeviceControlSeen(w http.ResponseWriter, r *http.Request)
 func allowRuleFor(rules []store.DeviceControlRule, sn store.RemovableSeen, now time.Time) *store.DeviceControlRule {
 	for i := range rules {
 		r := rules[i]
-		rule := r.Rule
-		if !r.Enabled || rule.Action != policy.DeviceAllow {
+		if !r.Enabled || r.Rule.Action != policy.DeviceAllow || !deviceRuleLive(r.Rule, now) {
 			continue
 		}
-		if rule.ExpiresAt != nil && !rule.ExpiresAt.After(now) {
+		if k := r.Rule.Match.Kind; k != policy.DeviceMatchSerial && k != policy.DeviceMatchVIDPID {
 			continue
 		}
-		switch rule.Match.Kind {
-		case policy.DeviceMatchSerial:
-			if sn.Serial == "" || !strings.EqualFold(rule.Match.Serial, sn.Serial) {
-				continue
-			}
-		case policy.DeviceMatchVIDPID:
-			if sn.VID == "" || !strings.EqualFold(rule.Match.VID, sn.VID) ||
-				(rule.Match.PID != "" && !strings.EqualFold(rule.Match.PID, sn.PID)) {
-				continue
-			}
-		default:
-			continue
+		if deviceRuleCovers(r.Rule, sn) {
+			return &rules[i]
 		}
-		switch {
-		case rule.DeviceGroup != "":
-			if sn.DeviceGroupID == nil || !strings.EqualFold(rule.DeviceGroup, sn.DeviceGroupID.String()) {
-				continue
-			}
-		case rule.Device != "":
-			if !strings.EqualFold(rule.Device, sn.DeviceID.String()) {
-				continue
-			}
-		case rule.User != "":
-			if !strings.EqualFold(rule.User, sn.UserRef) {
-				continue
-			}
-		}
-		return &rules[i]
 	}
 	return nil
+}
+
+// restrictingRuleFor is the restricting rule that decides for a seen device,
+// walking the rules in evaluation order the way the compiled bundle does
+// (policy.ApplyDeviceControlOrder): the first enforcing rule that covers the
+// device decides and nothing after it applies; a rule in Simulate or Notify
+// decides nothing, so the walk goes on past it. It answers the enforcing
+// restricting rule when one decides, else the first non-enforcing one met
+// before an enforcing rule (what the device would be held to), else nil.
+func restrictingRuleFor(rules []store.DeviceControlRule, sn store.RemovableSeen, now time.Time) *store.DeviceControlRule {
+	var pending *store.DeviceControlRule
+	for i := range rules {
+		r := rules[i]
+		if !r.Enabled || !deviceRuleLive(r.Rule, now) || !deviceRuleCovers(r.Rule, sn) {
+			continue
+		}
+		enforcing := r.Stage == "enforce"
+		if r.Rule.Action == policy.DeviceAllow {
+			if enforcing {
+				break
+			}
+			continue
+		}
+		if enforcing {
+			return &rules[i]
+		}
+		if pending == nil {
+			pending = &rules[i]
+		}
+	}
+	return pending
+}
+
+// deviceRuleLive is false once an allow rule's end date has passed.
+func deviceRuleLive(rule policy.DeviceRule, now time.Time) bool {
+	return rule.ExpiresAt == nil || rule.ExpiresAt.After(now)
+}
+
+// deviceRuleCovers reports whether a rule's match fits a seen removable
+// storage device and its scope fits the computer, its group or the person
+// last signed in on it.
+func deviceRuleCovers(rule policy.DeviceRule, sn store.RemovableSeen) bool {
+	switch rule.Match.Kind {
+	case policy.DeviceMatchAnyRemovable:
+	case policy.DeviceMatchClass:
+		if rule.Match.Class != policy.DeviceClassMassStorage {
+			return false
+		}
+	case policy.DeviceMatchSerial:
+		if sn.Serial == "" || !strings.EqualFold(rule.Match.Serial, sn.Serial) {
+			return false
+		}
+	case policy.DeviceMatchVIDPID:
+		if sn.VID == "" || !strings.EqualFold(rule.Match.VID, sn.VID) ||
+			(rule.Match.PID != "" && !strings.EqualFold(rule.Match.PID, sn.PID)) {
+			return false
+		}
+	default:
+		return false
+	}
+	switch {
+	case rule.DeviceGroup != "":
+		return sn.DeviceGroupID != nil && strings.EqualFold(rule.DeviceGroup, sn.DeviceGroupID.String())
+	case rule.Device != "":
+		return strings.EqualFold(rule.Device, sn.DeviceID.String())
+	case rule.User != "":
+		return strings.EqualFold(rule.User, sn.UserRef)
+	}
+	return true
 }
 
 // --- Data flow by team and outcome -------------------------------------------

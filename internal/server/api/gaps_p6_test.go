@@ -393,7 +393,8 @@ func TestRemovableMediaSeenPerDeviceAndSerial(t *testing.T) {
 			t.Fatalf("after Enforce, allowed_enforcing = %v", r["allowed_enforcing"])
 		}
 	}
-	if bare == nil || bare["serial"] != nil || bare["vid"] != "090c" || bare["allowed_rule_id"] != nil {
+	if bare == nil || bare["serial"] != nil || bare["vid"] != "090c" || bare["allowed_rule_id"] != nil ||
+		bare["restricted_rule_id"] != nil {
 		t.Fatalf("no-serial row = %v", bare)
 	}
 	if b := read("token-b"); len(b) != 1 || b[0]["serial"] != "SER-B" {

@@ -830,17 +830,50 @@ export interface SeenDevice {
   copies_7d: number;
   allowed_rule_id?: string;
   allowed_enforcing?: boolean;
+  restricted_rule_id?: string;
+  restricted_action?: "block" | "read_only" | "encrypted_only";
+  restricted_enforcing?: boolean;
 }
 
+/**
+ * What the device rules do to a seen device on that computer:
+ * - restricted: an enforcing block, read-only or encrypted-only rule decides;
+ * - allowed: an enforcing allow-list entry covers it;
+ * - allowed_pending: an allow-list entry covers it but is not enforcing yet;
+ * - would_restrict: a restricting rule covers it in Simulate or Notify, so
+ *   it can still be used and its use is recorded as what the rule would do;
+ * - recorded: no device rule restricts it, so it can be used and every
+ *   connection is recorded.
+ */
 export type SeenStatus =
-  "allowed" | "allowed_pending" | "no_serial" | "not_allowed";
+  "restricted" | "allowed" | "allowed_pending" | "would_restrict" | "recorded";
 
-/** Allowed only while the allow rule enforces: in Simulate or Notify it
- *  lists the device without taking it away from the rules below it. */
+/** The status the server's evaluation-order walk answers
+ *  (gaps_p6.go restrictingRuleFor, allowRuleFor). An enforcing restricting
+ *  rule above any allow decides first; an allow-list entry exempts only
+ *  while it enforces. Never "not allowed" for want of an allow-list entry:
+ *  with no restricting rule a device is allowed and recorded. */
 export function seenStatus(d: SeenDevice): SeenStatus {
+  if (d.restricted_rule_id && d.restricted_enforcing) return "restricted";
   if (d.allowed_rule_id)
     return d.allowed_enforcing ? "allowed" : "allowed_pending";
-  return d.serial ? "not_allowed" : "no_serial";
+  if (d.restricted_rule_id) return "would_restrict";
+  return "recorded";
+}
+
+/** The word for what a restricting rule does to a device: "Blocked",
+ *  "Read-only", "Encrypted only". */
+export function restrictedWord(
+  action: SeenDevice["restricted_action"],
+): string {
+  switch (action) {
+    case "read_only":
+      return "Read-only";
+    case "encrypted_only":
+      return "Encrypted only";
+    default:
+      return "Blocked";
+  }
 }
 
 /** "USB 0781:5583", or "USB device" when it reported no vendor. The ids, not
