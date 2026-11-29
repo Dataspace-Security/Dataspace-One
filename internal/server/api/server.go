@@ -970,6 +970,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/me/notifications/test", s.authenticated(s.handleTestNotificationEmail))
 	s.mux.Handle("GET /api/v1/me/notifications", s.authenticated(s.handleListNotifications))
 	s.mux.Handle("POST /api/v1/me/notifications/read", s.authenticated(s.handleMarkNotificationsRead))
+	s.mux.Handle("POST /api/v1/me/notifications/unread", s.authenticated(s.handleMarkNotificationsUnread))
 	s.mux.Handle("GET /api/v1/notification-routes", s.authenticated(s.handleListNotificationRoutes))
 	s.mux.Handle("POST /api/v1/notification-routes", s.authenticated(s.handleCreateNotificationRoute))
 	s.mux.Handle("DELETE /api/v1/notification-routes/{id}", s.authenticated(s.handleDeleteNotificationRoute))
@@ -1053,6 +1054,7 @@ func (s *Server) routes() {
 	// see the handler.
 	s.mux.Handle("GET /api/v1/onboarding", s.authenticated(s.handleGetOnboarding))
 	s.mux.Handle("POST /api/v1/onboarding/dismiss", s.authenticated(s.handleDismissOnboarding))
+	s.mux.Handle("POST /api/v1/onboarding/restore", s.authenticated(s.handleRestoreOnboarding))
 	// Retention. The read is open for the same reason the Compliance Center is:
 	// how long this product keeps a tenant's data is the auditor's question.
 	// Changing it destroys evidence, so the write is admin-only and audited.

@@ -84,10 +84,10 @@ func normaliseCorporateDomains(in []string) ([]string, error) {
 			continue
 		}
 		if !ok {
-			return nil, fmt.Errorf("corporate_domains: %q is not a domain; write it as company.com or *.company.com", raw)
+			return nil, fmt.Errorf("%q is not a domain; write it as company.com or *.company.com", raw)
 		}
 		if policy.IsConsumerMailDomain(d) {
-			return nil, fmt.Errorf("corporate_domains: %q is a personal mail domain; listing it would treat "+
+			return nil, fmt.Errorf("%q is a personal mail domain; listing it would treat "+
 				"every account there as your organisation's", d)
 		}
 		if !seen[d] {
@@ -96,7 +96,7 @@ func normaliseCorporateDomains(in []string) ([]string, error) {
 		}
 	}
 	if len(out) > store.MaxCorporateDomains {
-		return nil, fmt.Errorf("corporate_domains: at most %d domains", store.MaxCorporateDomains)
+		return nil, fmt.Errorf("you can list at most %d corporate domains", store.MaxCorporateDomains)
 	}
 	sort.Strings(out)
 	return out, nil

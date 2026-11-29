@@ -13,6 +13,7 @@ import {
   Eye,
   FileText,
   Info,
+  MessageSquarePlus,
   Monitor,
   ScreenShare,
   ShieldBan,
@@ -45,9 +46,12 @@ import {
   describeDestination,
   describeMatches,
   formatBytes,
+  operationLabel,
   relativeTime,
+  riskReasonText,
   sentence,
   shortPath,
+  verdictOutcome,
 } from "../lib/format";
 import { useAsync, type AsyncState } from "../lib/useAsync";
 import {
@@ -588,6 +592,27 @@ function Detail({
                 { value: "raw", label: "Raw events", hint: "Every policy event as it came, unfolded." },
               ]}
             />
+            {/* The note box sits under the timeline (the mockup's note
+                bar); this takes you to it without scrolling past the whole
+                history (I-7 low). Owner changes are in the header. */}
+            {canTriage ? (
+              <InfoTooltip text="Jumps to the note box under the timeline and puts the cursor in it.">
+                <Button
+                  type="button"
+                  variant="outline"
+                  intent="neutral"
+                  size="sm"
+                  onClick={() => {
+                    const box = document.getElementById(`note-${incident.id}`);
+                    box?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+                    box?.focus({ preventScroll: true });
+                  }}
+                >
+                  <MessageSquarePlus aria-hidden="true" />
+                  Write a note
+                </Button>
+              </InfoTooltip>
+            ) : null}
           </div>
           {mode === "story" ? (
             <>
@@ -868,14 +893,16 @@ function ResolveDialog({
     note?: string,
   ) => Promise<void>;
 }) {
-  const [resolution, setResolution] = useState<ResolutionValue>(preset ?? "true_positive");
+  // No default verdict: the analyst picks one (I-7 low). "Mark false
+  // positive…" presets it.
+  const [resolution, setResolution] = useState<ResolutionValue | undefined>(preset);
   const [cause, setCause] = useState<FPCause>("detector");
   const [detector, setDetector] = useState(defaultDetector);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (open) {
-      setResolution(preset ?? "true_positive");
+      setResolution(preset);
       setDetector(defaultDetector);
       setNote("");
     }
@@ -954,8 +981,10 @@ function ResolveDialog({
           </Button>
           <Button
             type="button"
-            disabled={busy}
+            disabled={busy || !resolution}
+            title={resolution ? undefined : "Choose a resolution first."}
             onClick={async () => {
+              if (!resolution) return;
               setBusy(true);
               try {
                 await onResolve(
@@ -1164,7 +1193,7 @@ function RawEvents({ incidentId }: { incidentId: string }) {
             <th className={th}>Operation</th>
             <th className={th}>Path</th>
             <th className={th}>Found</th>
-            <th className={th}>Verdict</th>
+            <th className={th}>Outcome</th>
             <th className={th}>Risk</th>
           </tr>
         </thead>
@@ -1176,15 +1205,14 @@ function RawEvents({ incidentId }: { incidentId: string }) {
                     the Story uses, not the browser locale's. */}
                 {dayLabel(e.occurred_at, { time: true })}
               </td>
-              <td className={td}>{e.operation}</td>
+              <td className={td} title={e.operation}>{operationLabel(e.operation)}</td>
               <td className={cn(td, "max-w-[260px] [overflow-wrap:anywhere]")} title={e.object_path}>
                 {e.object_path ? shortPath(e.object_path, 60) : "—"}
                 {e.object_size ? <span className="text-muted-foreground"> · {formatBytes(e.object_size)}</span> : null}
               </td>
               <td className={td}>{describeMatches(e.matches) || "—"}</td>
               <td className={td}>
-                {e.verdict}
-                {e.enforced ? "" : " (monitored)"}
+                <span title={e.verdict}>{verdictOutcome(e)}</span>
               </td>
               <td className={td}>{e.risk_score > 0 ? <RiskBadge score={e.risk_score} /> : "—"}</td>
             </tr>
@@ -1421,7 +1449,7 @@ function WhyCard({ incident, why }: { incident: Incident; why?: { name: string; 
               key={f.name + f.reason}
               className="flex items-center gap-3 border-t border-border py-2.5 text-sm first:border-t-0"
             >
-              <span className="grow text-foreground">{sentence(f.reason).replace(/\.$/, "")}</span>
+              <span className="grow text-foreground">{sentence(riskReasonText(f.reason)).replace(/\.$/, "")}</span>
               <span className={cn(CHIP_TINT, "border border-border bg-tone-neutral-bg text-tone-neutral-fg tabular-nums")}>
                 +{f.points}
               </span>

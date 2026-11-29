@@ -263,7 +263,7 @@ describe("the events page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show this event's detail" }));
     expect(screen.getByText(/6 occurrences between/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "show each" }));
-    expect(screen.getAllByText(/file_copy · Would block/)).toHaveLength(6);
+    expect(screen.getAllByText(/Copied · Would block/)).toHaveLength(6);
     // Unticking Group repeats asks the server for every event.
     fireEvent.click(screen.getByRole("checkbox", { name: "Group repeats" }));
     await waitFor(() => expect(lastQuery().group).toBe(false));
@@ -299,7 +299,7 @@ describe("the events page", () => {
     const why = await screen.findByRole("region", { name: "Why" });
     expect(within(why).getByRole("heading", { name: "Why · 73" })).toBeTruthy();
     const factors = within(why).getAllByRole("listitem").map((li) => li.textContent);
-    expect(factors).toEqual(["Data classified RESTRICTED+35", "moved over usb+38"]);
+    expect(factors).toEqual(["Data classified RESTRICTED+35", "moved over USB+38"]);
 
     const details = screen.getByRole("region", { name: "Details" });
     const labels = [...details.querySelectorAll("dt")].map((d) => d.textContent);
@@ -351,7 +351,9 @@ describe("the events page", () => {
     expect(within(why).getByRole("heading", { name: "Why" })).toBeTruthy();
     expect(within(why).getByText("Not scored")).toBeTruthy();
     expect(
-      within(why).getByText("No policy matched and no risk factor applied, so this event is recorded only."),
+      within(why).getByText(
+        "No policy matched, so this event opened no incident and is recorded only. Risk points are counted only for events that open an incident.",
+      ),
     ).toBeTruthy();
 
     // Every row is still there, with "—" where there is nothing to say.
@@ -461,5 +463,71 @@ describe("events URL helpers", () => {
     expect(url.get("rows")).toBe("50");
     expect(url.get("repeats")).toBe("each");
     expect(filtersFromUrl(url)).toEqual(f);
+  });
+});
+
+describe("round 5: links, keys, labels and evidence (E2, E3, E5)", () => {
+  it("keeps the opened event in the address and opens it from a link", async () => {
+    renderEvents();
+    fireEvent.click(await screen.findByRole("button", { name: "Show this event's detail" }));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toContain("open=e-1"));
+    fireEvent.click(screen.getByRole("button", { name: "Hide this event's detail" }));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).not.toContain("open="));
+    cleanup();
+
+    renderEvents("/events?open=e-1");
+    expect(await screen.findByRole("region", { name: "Why" })).toBeTruthy();
+    expect(screen.queryByTestId("events-linked-missing")).toBeNull();
+  });
+
+  it("says when a linked event is not in the list", async () => {
+    renderEvents("/events?open=gone");
+    await screen.findByText("Would block");
+    expect(screen.getByTestId("events-linked-missing").textContent).toMatch(/linked event isn.t in this list/);
+  });
+
+  it("focuses search on / and moves between rows with the arrow keys", async () => {
+    vi.mocked(p2Api.eventGroups).mockResolvedValue(
+      page([group(row({})), group(row({ id: "e-2" }))]),
+    );
+    renderEvents();
+    const toggles = await screen.findAllByRole("button", { name: "Show this event's detail" });
+    fireEvent.keyDown(window, { key: "/" });
+    expect(document.activeElement?.getAttribute("type")).toBe("search");
+    toggles[0]!.focus();
+    fireEvent.keyDown(toggles[0]!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(toggles[1]);
+    fireEvent.keyDown(toggles[1]!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(toggles[0]);
+  });
+
+  it("explains why a labelled file with no policy match is not scored", async () => {
+    vi.mocked(p2Api.eventGroups).mockResolvedValue(
+      page([group(row({ risk_score: 0, risk_factors: [], policy_id: undefined, incident_id: undefined }))]),
+    );
+    renderEvents();
+    fireEvent.click(await screen.findByRole("button", { name: "Show this event's detail" }));
+    const why = await screen.findByRole("region", { name: "Why" });
+    expect(why.textContent).toMatch(/such as those for a RESTRICTED label, are counted only for events that open an incident/);
+  });
+
+  it("offers Evidence only when something was detected", async () => {
+    vi.mocked(p2Api.eventGroups).mockResolvedValue(page([group(row({ matches: {} }))]));
+    renderEvents();
+    fireEvent.click(await screen.findByRole("button", { name: "Show this event's detail" }));
+    const actions = await screen.findByRole("region", { name: "Actions" });
+    expect((within(actions).getByRole("button", { name: /Evidence/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("the channel filter's USB choice (E3)", () => {
+  it("offers one USB / removable media choice that asks for both", async () => {
+    const { CHANNEL_CHOICES, askedChannels, shownChannels, channelChoiceLabel } = await import("./Events");
+    expect(CHANNEL_CHOICES).not.toContain("removable");
+    expect(channelChoiceLabel("usb")).toBe("USB / removable media");
+    expect(askedChannels(["usb", "email"])).toEqual(["usb", "removable", "email"]);
+    expect(askedChannels([])).toBeUndefined();
+    expect(shownChannels(["usb", "removable", "email"])).toEqual(["usb", "email"]);
+    expect(shownChannels(["removable"])).toEqual(["usb"]);
   });
 });

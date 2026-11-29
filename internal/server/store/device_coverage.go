@@ -291,8 +291,12 @@ func joinKinds(kinds []string) string {
 
 // ClaimCoverageAlerts marks the named devices notified and returns the ones
 // this caller won: those still carrying a gap that began at or before
-// settledBefore and not notified since quietSince. Atomic, so of two sweeps
-// racing over the same device exactly one sends the notice.
+// settledBefore, and either never notified or notified before quietSince
+// about an earlier gap. A gap that has stood since its notice is not told
+// again each day (Notifications N1: "8 devices developed a coverage gap"
+// on 26 and again on 27 Nov); it stays listed under Devices' coverage gaps.
+// Atomic, so of two sweeps racing over the same device exactly one sends
+// the notice.
 func (db *DB) ClaimCoverageAlerts(ctx context.Context, tenantID uuid.UUID, deviceIDs []uuid.UUID,
 	settledBefore, quietSince, now time.Time) ([]uuid.UUID, error) {
 	if len(deviceIDs) == 0 {
@@ -306,7 +310,7 @@ func (db *DB) ClaimCoverageAlerts(ctx context.Context, tenantID uuid.UUID, devic
 			where device_id = any($1)
 			  and cardinality(gaps) > 0
 			  and gap_since <= $2
-			  and (notified_at is null or notified_at < $3)
+			  and (notified_at is null or (notified_at < $3 and gap_since > notified_at))
 			returning device_id`, deviceIDs, settledBefore, quietSince, now)
 		if err != nil {
 			return err

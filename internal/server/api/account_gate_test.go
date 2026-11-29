@@ -46,8 +46,10 @@ func TestWriteExempt(t *testing.T) {
 		{http.MethodDelete, "/api/v1/workspaces/acme/switch", false},
 
 		{http.MethodPost, "/api/v1/me/notifications/read", true},
+		{http.MethodPost, "/api/v1/me/notifications/unread", true},
 		{http.MethodPost, "/api/v1/me/releases/seen", true},
 		{http.MethodPost, "/api/v1/onboarding/dismiss", true},
+		{http.MethodPost, "/api/v1/onboarding/restore", true},
 		{http.MethodPost, "/api/v1/me/notifications", false},
 		{http.MethodPut, "/api/v1/me/notifications/read", false},
 

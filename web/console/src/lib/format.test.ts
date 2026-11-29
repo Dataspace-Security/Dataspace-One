@@ -407,9 +407,9 @@ describe("installerFiles", () => {
 
 describe("estateSummary", () => {
   it("counts vendors", () => {
-    expect(estateSummary(2, false)).toBe("2 vendors");
-    expect(estateSummary(1, false)).toBe("1 vendor");
-    expect(estateSummary(0, false)).toBe("0 vendors");
+    expect(estateSummary(2, false)).toBe("2 vendor IDs");
+    expect(estateSummary(1, false)).toBe("1 vendor ID");
+    expect(estateSummary(0, false)).toBe("0 vendor IDs");
   });
 
   // The decision this function exists for. A fleet with two known vendors and a
@@ -417,12 +417,12 @@ describe("estateSummary", () => {
   // no vendor id are not a manufacturer, and rolling them into the count hides
   // the line most worth opening the panel for.
   it("does not count unidentified media as a vendor", () => {
-    expect(estateSummary(2, true)).toBe("2 vendors · unidentified media");
+    expect(estateSummary(2, true)).toBe("2 vendor IDs · some media without one");
   });
 
   // An estate where nothing identifies itself at all.
   it("reports unidentified media with no vendors at all", () => {
-    expect(estateSummary(0, true)).toBe("0 vendors · unidentified media");
+    expect(estateSummary(0, true)).toBe("no media reported a vendor ID");
   });
 });
 
@@ -482,5 +482,26 @@ describe("withViewerTimeZone (export file names, Detect live test D6)", () => {
       "/x.csv?channel=usb&tz=Asia%2FKolkata",
     );
     expect(withViewerTimeZone("/x.csv", "")).toBe("/x.csv");
+  });
+});
+
+describe("words for stored codes (I-8 low)", () => {
+  it("puts a channel code in a stored risk reason into words", async () => {
+    const { riskReasonText } = await import("./format");
+    expect(riskReasonText("moved over browser_upload")).toBe("moved over browser upload");
+    expect(riskReasonText("moved over usb")).toBe("moved over USB");
+    expect(riskReasonText("Moved over ai_prompt")).toBe("Moved over AI prompt");
+    expect(riskReasonText("moved over some_new_thing")).toBe("moved over some new thing");
+    expect(riskReasonText("moved over browser upload")).toBe("moved over browser upload");
+    expect(riskReasonText("Data classified RESTRICTED")).toBe("Data classified RESTRICTED");
+  });
+
+  it("names operations and outcomes in words", async () => {
+    const { operationLabel, verdictOutcome } = await import("./format");
+    expect(operationLabel("file_copy")).toBe("Copied");
+    expect(operationLabel("brand_new_op")).toBe("Brand new op");
+    expect(verdictOutcome({ verdict: "block", enforced: false })).toBe("Would block");
+    expect(verdictOutcome({ verdict: "block", enforced: true })).toBe("Blocked");
+    expect(verdictOutcome({ verdict: "some_verdict", enforced: true })).toBe("Some verdict");
   });
 });
