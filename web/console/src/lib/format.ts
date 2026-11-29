@@ -306,8 +306,12 @@ export function estateSummary(
   vendorCount: number,
   hasUnidentified: boolean,
 ): string {
-  const parts = [`${vendorCount} ${pluralize(vendorCount, "vendor")}`];
-  if (hasUnidentified) parts.push("unidentified media");
+  // "Vendor ID", not "vendor": the count is of USB vendor IDs, while an
+  // event names a stick by what it calls itself ("SanDisk Ultra 64GB").
+  // "0 vendors" beside rows naming SanDisk read as a contradiction (E3).
+  if (vendorCount === 0 && hasUnidentified) return "no media reported a vendor ID";
+  const parts = [`${vendorCount} ${pluralize(vendorCount, "vendor ID")}`];
+  if (hasUnidentified) parts.push("some media without one");
   return parts.join(" · ");
 }
 
