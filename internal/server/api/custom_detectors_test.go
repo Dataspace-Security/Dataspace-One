@@ -49,6 +49,65 @@ func TestAnAdminDefinesAKeywordDetectorAndAnyoneCanSeeIt(t *testing.T) {
 	}
 }
 
+// A create never replaces a detector, and an edit made from a stale read is
+// refused: two admins in two tabs cannot overwrite each other (L8).
+func TestCustomDetectorCreateNeverOverwritesAndEditsCarryAPrecondition(t *testing.T) {
+	f := newFixture(t)
+	create := falconDetector()
+	create["create"] = true
+	rec := f.sendJSON(t, http.MethodPut, "/api/v1/detectors/custom", "token-a", create)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	}
+	var first struct {
+		UpdatedAt string `json:"updated_at"`
+	}
+	_ = json.NewDecoder(rec.Body).Decode(&first)
+
+	// A second create with the same slug is refused and writes nothing.
+	again := falconDetector()
+	again["create"] = true
+	again["keywords"] = []string{"Something else"}
+	rec = f.sendJSON(t, http.MethodPut, "/api/v1/detectors/custom", "token-a", again)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"custom_detector_exists"`) {
+		t.Fatalf("duplicate create = %d %s, want 409 custom_detector_exists", rec.Code, rec.Body)
+	}
+	if list := f.do(t, http.MethodGet, "/api/v1/detectors/custom", "token-a"); strings.Contains(list.Body.String(), "Something else") {
+		t.Fatalf("the refused create overwrote the detector: %s", list.Body)
+	}
+
+	edit := func(keyword, expected string) int {
+		t.Helper()
+		body := falconDetector()
+		body["keywords"] = []string{keyword}
+		body["expected_updated_at"] = expected
+		return f.sendJSON(t, http.MethodPut, "/api/v1/detectors/custom", "token-a", body).Code
+	}
+	// Admin 1 edits from the read; admin 2, from the same read, is refused.
+	if code := edit("FALCON-ONE", first.UpdatedAt); code != http.StatusOK {
+		t.Fatalf("first edit = %d", code)
+	}
+	if code := edit("FALCON-TWO", first.UpdatedAt); code != http.StatusConflict {
+		t.Fatalf("stale edit = %d, want 409", code)
+	}
+	list := f.do(t, http.MethodGet, "/api/v1/detectors/custom", "token-a")
+	if !strings.Contains(list.Body.String(), "FALCON-ONE") || strings.Contains(list.Body.String(), "FALCON-TWO") {
+		t.Fatalf("stale edit wrote: %s", list.Body)
+	}
+	// An edit of a detector that no longer exists is a 404, not a create.
+	gone := map[string]any{
+		"slug": "never_made", "name": "Never made", "keywords": []string{"x"},
+		"expected_updated_at": first.UpdatedAt,
+	}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/detectors/custom", "token-a", gone); rec.Code != http.StatusNotFound {
+		t.Fatalf("edit of a missing detector = %d, want 404: %s", rec.Code, rec.Body)
+	}
+	// Two saves were made (the create and one edit), and each was audited.
+	if n := f.countAudit(t, "detector.put"); n != 2 {
+		t.Fatalf("audit rows = %d, want 2", n)
+	}
+}
+
 func TestADetectorThatCannotWorkIsRefused(t *testing.T) {
 	f := newFixture(t)
 	for name, body := range map[string]map[string]any{

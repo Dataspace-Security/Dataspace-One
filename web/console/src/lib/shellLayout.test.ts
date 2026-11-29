@@ -143,11 +143,13 @@ describe("the policy editor's own address (E-1)", () => {
     ]);
   });
 
+  // Importing App transforms the whole console on a cold run, which can
+  // pass 5 s on a busy machine; the test itself waits on nothing.
   it("keeps the list and its editor one page for the page transition", async () => {
     const { transitionKey } = await import("../App");
     expect(transitionKey("/policies")).toBe("/policies");
     expect(transitionKey("/policies/new")).toBe("/policies");
     expect(transitionKey("/policies/abc")).toBe("/policies");
     expect(transitionKey("/policy-templates")).toBe("/policy-templates");
-  });
+  }, 30_000);
 });

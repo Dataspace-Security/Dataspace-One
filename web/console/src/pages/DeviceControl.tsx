@@ -82,6 +82,7 @@ import {
   type OS,
 } from "../lib/enforcement";
 import { absoluteTime, relativeTime } from "../lib/format";
+import { deleteConsequence, writeErrorText } from "../lib/protection";
 import { useAsync } from "../lib/useAsync";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { Hint } from "@/components/ui/hint";
@@ -305,6 +306,12 @@ export function DeviceControl({
   const seen = useAsync(() => p6Api.removableSeen(30), [], {
     onUnauthenticated,
   });
+  // Each rule's state against the live bundle, so the delete confirm says
+  // truthfully whether a device still runs it; a failed read only leaves the
+  // general sentence.
+  const pending = useAsync(() => api.bundlePending(), [], {
+    onUnauthenticated,
+  });
   const [editing, setEditing] = useState<Editing>({ mode: "closed" });
   const [deleting, setDeleting] = useState<DeviceControlRule | undefined>();
   const [busy, setBusy] = useState(false);
@@ -367,7 +374,7 @@ export function DeviceControl({
       rules.reload();
       seen.reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setError(writeErrorText(err, "Something went wrong"));
       rules.reload();
     } finally {
       setBusy(false);
@@ -509,20 +516,33 @@ export function DeviceControl({
           description="USB storage, printers and other removable devices: what may connect, and what happens when something else does."
           actions={
             <>
-              <InfoTooltip text="Downloads the rules on this page, in the order they are checked, as a CSV file.">
-                <Button
-                  intent="export"
-                  disabled={list.length === 0}
-                  onClick={() =>
-                    download(
-                      "device-control-rules.csv",
-                      rulesCsv(list, groupName),
-                    )
-                  }
+              <InfoTooltip
+                text={
+                  list.length === 0
+                    ? "There are no rules to export yet; Export turns on once the first rule is added."
+                    : "Downloads the rules on this page, in the order they are checked, as a CSV file."
+                }
+              >
+                {/* A disabled button takes no hover or focus, so the reason
+                    sits on a focusable wrapper (L9). */}
+                <span
+                  className="inline-flex"
+                  tabIndex={list.length === 0 ? 0 : undefined}
                 >
-                  <Download aria-hidden="true" />
-                  Export
-                </Button>
+                  <Button
+                    intent="export"
+                    disabled={list.length === 0}
+                    onClick={() =>
+                      download(
+                        "device-control-rules.csv",
+                        rulesCsv(list, groupName),
+                      )
+                    }
+                  >
+                    <Download aria-hidden="true" />
+                    Export
+                  </Button>
+                </span>
               </InfoTooltip>
               {isAdmin ? (
                 <InfoTooltip text="Opens the form for a new rule. Nothing changes on devices until the next publish.">
@@ -838,7 +858,12 @@ export function DeviceControl({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{deleting?.name}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              The rule is deleted now. Devices keep it until the next publish.
+              The rule is deleted now.{" "}
+              {deleteConsequence(
+                deleting ? pending.data?.policies[deleting.policy_id] : undefined,
+                pending.data?.own_bundle_groups?.length ?? 0,
+                "rule",
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -851,7 +876,11 @@ export function DeviceControl({
                 if (r)
                   void run(
                     () => policyApi.remove(r.policy_id),
-                    `Deleted "${r.name}". Devices keep it until the next publish.`,
+                    `Deleted "${r.name}". ${deleteConsequence(
+                      pending.data?.policies[r.policy_id],
+                      pending.data?.own_bundle_groups?.length ?? 0,
+                      "rule",
+                    )}`,
                   );
               }}
             >
@@ -1311,10 +1340,13 @@ function AllowedDevices({
                 <th scope="col" className={th}>
                   Allowed for
                 </th>
-                <th scope="col" className={th}>
+                {/* On a phone, Access and Stage move under the device's
+                    name, so the name keeps room and no column is clipped
+                    (L9). */}
+                <th scope="col" className={`${th} hidden md:table-cell`}>
                   Access
                 </th>
-                <th scope="col" className={th}>
+                <th scope="col" className={`${th} hidden md:table-cell`}>
                   Stage
                 </th>
                 <th scope="col" className={th}>
@@ -1333,7 +1365,7 @@ function AllowedDevices({
                 const expired = isExpired(r.rule, now);
                 return (
                   <tr key={r.policy_id} className={TR}>
-                    <td className={TD}>
+                    <td className={`${TD} min-w-[150px]`}>
                       <div className="flex min-w-0 items-center gap-2.5">
                         <IconTile tone="sky" size="sm">
                           <Usb aria-hidden="true" />
@@ -1345,6 +1377,12 @@ function AllowedDevices({
                           <span className="block text-xs text-muted-foreground">
                             {describeMatch(r.rule)}
                             {r.enabled ? "" : " · switched off"}
+                          </span>
+                          <span className="mt-1 flex flex-wrap gap-1 md:hidden">
+                            <StatusChip tone="info" variant="tint">
+                              {ACTION_LABELS[r.rule.action]}
+                            </StatusChip>
+                            <StageBadge stage={r.stage} />
                           </span>
                         </div>
                       </div>
@@ -1365,12 +1403,12 @@ function AllowedDevices({
                     <td className={TD}>
                       <AllowedFor rule={r.rule} label={scopeOf(r)} />
                     </td>
-                    <td className={TD}>
+                    <td className={`${TD} hidden md:table-cell`}>
                       <StatusChip tone="info" variant="tint">
                         {ACTION_LABELS[r.rule.action]}
                       </StatusChip>
                     </td>
-                    <td className={TD}>
+                    <td className={`${TD} hidden md:table-cell`}>
                       <StageBadge stage={r.stage} />
                     </td>
                     <td className={`${TD} whitespace-nowrap`}>
@@ -1598,6 +1636,31 @@ function ChannelNotes() {
   );
 }
 
+/** The rule form's fields that can fail validateForm, in the order they
+ *  appear, with their input ids: an invalid save focuses the first. */
+const FIELD_ORDER = [
+  "name",
+  "cls",
+  "vid",
+  "pid",
+  "serial",
+  "action",
+  "user",
+  "device",
+  "message",
+] as const;
+const FIELD_IDS: Record<(typeof FIELD_ORDER)[number], string> = {
+  name: "dc-name",
+  cls: "dc-class",
+  vid: "dc-vid",
+  pid: "dc-pid",
+  serial: "dc-serial",
+  action: "dc-action",
+  user: "dc-user",
+  device: "dc-device",
+  message: "dc-message",
+};
+
 function RuleForm({
   initial,
   isNew,
@@ -1635,10 +1698,19 @@ function RuleForm({
   return (
     <form
       className="flex flex-col gap-4 p-5"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
         setTouched(true);
-        if (valid) onSave(form);
+        if (valid) {
+          onSave(form);
+          return;
+        }
+        // Take the person to the first field that needs fixing, in form
+        // order, rather than leave a note they may have to scroll to find.
+        const first = FIELD_ORDER.find((k) => errors[k]);
+        if (first)
+          window.document.getElementById(FIELD_IDS[first])?.focus();
       }}
     >
       <SheetHeader className="p-0">
@@ -1962,6 +2034,13 @@ function RuleForm({
         Takes effect after the next publish.
         {isNew ? stageNote(form.stage) : ""}
       </p>
+      {touched && !valid ? (
+        <FieldNote attention role="status">
+          {Object.keys(errors).length === 1
+            ? "One field needs fixing before the rule can be saved; it is marked above."
+            : `${Object.keys(errors).length} fields need fixing before the rule can be saved; they are marked above.`}
+        </FieldNote>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy}>
           {busy ? "Saving…" : isNew ? "Add rule" : "Save rule"}
