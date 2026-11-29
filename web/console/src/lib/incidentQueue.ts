@@ -1,4 +1,6 @@
 import type { Incident } from "./api";
+import { incidentRef } from "./api-p2";
+import { toCsv } from "./csv";
 import { channelLabel, type RiskBand } from "./format";
 import { incidentSentence as plainSentence } from "./incidentSentence";
 import { isOverdue, type InboxTab } from "./inbox";
@@ -195,6 +197,8 @@ export interface SavedView {
   sort?: string;
   /** The person filter (?user=), as the list shows them. */
   user?: string;
+  /** The search box (?q=). */
+  q?: string;
   savedAt: string;
 }
 
@@ -254,6 +258,9 @@ export interface QueueUrlState {
   /** One person, as the list shows them (the Overview's people links);
    *  "" for anyone. Optional so older callers keep compiling. */
   user?: string;
+  /** The search box: words matched against what the row shows (see
+   *  matchesQueueSearch); "" for none. Optional, as user is. */
+  q?: string;
 }
 
 const QUEUE_SORTS: readonly QueueSort[] = ["default", "risk", "sla", "time"];
@@ -290,6 +297,7 @@ export function readQueueUrl(params: URLSearchParams): QueueUrlState {
     // Only when present, so a plain queue's state (and a saved view made
     // from it) has the same shape as before.
     ...(params.get("user") ? { user: params.get("user")! } : {}),
+    ...(params.get("q") ? { q: params.get("q")! } : {}),
   };
 }
 
@@ -309,6 +317,7 @@ export function writeQueueUrl(
   set("tag", s.tag);
   set("sort", s.sort === "default" ? "" : s.sort);
   set("user", s.user ?? "");
+  set("q", (s.q ?? "").trim() ? (s.q ?? "") : "");
   return next;
 }
 
@@ -329,6 +338,7 @@ export function viewToUrlState(v: SavedView): QueueUrlState {
       ? (v.sort as QueueSort)
       : "default",
     ...(v.user ? { user: v.user } : {}),
+    ...(v.q ? { q: v.q } : {}),
   };
 }
 
@@ -350,6 +360,7 @@ export function upsertSavedView(
     tag: s.tag || undefined,
     sort: s.sort === "default" ? undefined : s.sort,
     user: s.user || undefined,
+    q: s.q?.trim() || undefined,
     savedAt: now.toISOString(),
   };
   return [
@@ -388,4 +399,102 @@ export function rememberQueue(search: string): void {
 /** The address of one incident's page. */
 export function incidentPath(id: string): string {
   return `/incidents/${encodeURIComponent(id)}`;
+}
+
+/* --- Search and export (I-4) --------------------------------------------- */
+
+/** The INC number a query names: "INC-0043", "inc43", "#43" or "43". */
+function numberQuery(q: string): number | undefined {
+  const m = /^(?:inc[-\s]?|#)?0*(\d{1,9})$/i.exec(q.trim());
+  return m ? Number(m[1]) : undefined;
+}
+
+/**
+ * Whether a queue row matches the search box. Every word must match one of
+ * what the row shows or opens: the INC number or id, the "what happened"
+ * sentence, the person as shown (a pseudonym while pseudonyms are on, so a
+ * search never answers who a pseudonym is), the device, the file, the
+ * policy, the channel, the owner and the tags. Case-insensitive.
+ */
+export function matchesQueueSearch(incident: Incident, q: string): boolean {
+  const query = q.trim();
+  if (!query) return true;
+  const n = numberQuery(query);
+  if (n !== undefined && incident.number === n) return true;
+  const hay = [
+    incidentRef(incident),
+    incident.id,
+    incidentSentence(incident),
+    incident.user_ref ?? "",
+    incident.hostname ?? "",
+    incident.summary?.object_path ?? "",
+    incident.summary?.destination_detail ?? "",
+    incident.policy_name ?? "",
+    incident.channel ? channelLabel(incident.channel) : "",
+    incident.assigned_email ?? "",
+    ...(incident.tags ?? []),
+  ]
+    .join("\n")
+    .toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => hay.includes(word));
+}
+
+/** An ISO UTC time for a CSV cell, or "" when there is none. */
+function isoCell(t: string | undefined | null): string {
+  if (!t) return "";
+  const d = new Date(t);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString();
+}
+
+/**
+ * The CSV of the queue rows on screen, in their order. Times are ISO UTC,
+ * as the Events export writes them; every cell goes through lib/csv, so a
+ * hostname, tag or file name someone else chose can never run as a
+ * spreadsheet formula.
+ */
+export function queueCsv(rows: readonly Incident[], now = Date.now()): string {
+  const head = [
+    "Reference",
+    "Risk",
+    "What happened",
+    "Person",
+    "Device",
+    "Channel",
+    "Policy",
+    "Status",
+    "Resolution",
+    "Owner",
+    "SLA due (UTC)",
+    "Overdue",
+    "First seen (UTC)",
+    "Last seen (UTC)",
+    "Events",
+    "Tags",
+    "Incident ID",
+  ];
+  return toCsv(
+    head,
+    rows.map((i) => [
+      incidentRef(i),
+      i.risk_score,
+      incidentSentence(i),
+      i.user_ref ?? "",
+      i.hostname ?? "",
+      i.channel ? channelLabel(i.channel) : "",
+      i.policy_name ?? "",
+      i.status,
+      i.resolution ?? "",
+      i.assigned_email ?? "",
+      isoCell(i.sla_due_at),
+      isOverdue(i, now) ? "yes" : "no",
+      isoCell(i.first_seen),
+      isoCell(i.last_seen),
+      i.event_count,
+      (i.tags ?? []).join("; "),
+      i.id,
+    ]),
+  );
 }
