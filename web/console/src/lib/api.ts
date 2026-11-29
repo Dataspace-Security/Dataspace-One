@@ -3612,6 +3612,11 @@ export const api = {
       (r) => r.Resources ?? [],
     ),
 
+  /** M-7: the same list, read-only, with the console session (Owners and
+   *  Admins): reviewing the mappings needs no SCIM key. */
+  scimGroupsView: () =>
+    request<ScimGroupList>("/api/v1/scim-groups").then((r) => r.Resources ?? []),
+
   scimGroup: (id: string, bearer: string) =>
     request<ScimGroup>(`/scim/v2/Groups/${encodeURIComponent(id)}`, {}, bearer),
 
