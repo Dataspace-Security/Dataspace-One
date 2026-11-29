@@ -150,4 +150,71 @@ describe("Playbooks", () => {
     finish(pb);
     await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(false));
   });
+
+  // INT-2: a held (202) on/off change is a warning, never a success, and
+  // the switch stays on what is stored rather than the flipped value.
+  it("shows the amber held warning for a held on/off change and keeps the real state", async () => {
+    const pb: Playbook = {
+      id: "pb-1",
+      name: "Tag and ticket",
+      enabled: false,
+      triggers: ["opened"],
+      policy_ids: [],
+      channels: [],
+      steps: [],
+      device_group_ids: ["g-1"],
+      sla_breached: true,
+      created_at: "2026-11-01T00:00:00Z",
+      updated_at: "2026-11-01T00:00:00Z",
+    };
+    m.playbooks.mockResolvedValue([pb]);
+    m.playbookRuns.mockResolvedValue([]);
+    m.updatePlaybook.mockResolvedValue({ approval_id: "ap-1", status: "pending" } as never);
+    render(
+      <MemoryRouter>
+        <Playbooks session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const sw = await screen.findByRole("switch", { name: "Tag and ticket on or off" });
+    fireEvent.click(sw);
+    const notice = await screen.findByText(/waits for a second Owner or Admin/);
+    expect(notice.closest("[class*='bg-tone-warning-bg']")).toBeTruthy();
+    expect(screen.queryByText(/turned on/)).toBeNull();
+    expect(screen.getByText(/Your change waits for approval/)).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("switch", { name: "Tag and ticket on or off" }).getAttribute("aria-checked"),
+      ).toBe("false"),
+    );
+    // The toggle sends the whole playbook, so its conditions survive.
+    expect(m.updatePlaybook).toHaveBeenCalledWith(
+      "pb-1",
+      expect.objectContaining({ enabled: true, device_group_ids: ["g-1"], sla_breached: true }),
+    );
+  });
+
+  it("says what a direct on/off change did, in the success tone", async () => {
+    const pb: Playbook = {
+      id: "pb-1",
+      name: "Tag and ticket",
+      enabled: false,
+      triggers: ["opened"],
+      policy_ids: [],
+      channels: [],
+      steps: [],
+      created_at: "2026-11-01T00:00:00Z",
+      updated_at: "2026-11-01T00:00:00Z",
+    };
+    m.playbooks.mockResolvedValue([pb]);
+    m.playbookRuns.mockResolvedValue([]);
+    m.updatePlaybook.mockResolvedValue({ ...pb, enabled: true });
+    render(
+      <MemoryRouter>
+        <Playbooks session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("switch", { name: "Tag and ticket on or off" }));
+    const notice = await screen.findByText("Tag and ticket turned on.");
+    expect(notice.closest("[class*='bg-tone-success-bg']")).toBeTruthy();
+  });
 });

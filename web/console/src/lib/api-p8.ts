@@ -54,6 +54,9 @@ export interface AuditFilterP8 {
   until?: string;
   result?: "success" | "denied" | "failed";
   q?: string;
+  /** The actions whose console sentence contains `q` (actionsWorded),
+   *  so the server finds "Removed MFA" too (AUD-1). */
+  q_actions?: string[];
 }
 
 /** The filters as a query string; several actions repeat `action=`. */
@@ -67,6 +70,7 @@ export function auditQuery(
     const v = f[k];
     if (v) q.set(k, v);
   }
+  if (f.q && f.q_actions && f.q_actions.length > 0) q.set("q_actions", f.q_actions.join(","));
   if (page.before !== undefined) q.set("before", String(page.before));
   if (page.after !== undefined) q.set("after", String(page.after));
   if (page.order) q.set("order", page.order);
@@ -273,6 +277,26 @@ export interface ReportPackLink {
   last_download_at?: string;
   /** When an owner or admin revoked it; a revoked link no longer works. */
   revoked_at?: string;
+  /** "email": sent by a schedule; "shared": made on demand and copied by an
+   *  owner or admin (RP-2), `recipient` then being the label they gave it.
+   *  Absent from a server that predates shared links (all emailed). */
+  kind?: "email" | "shared";
+  /** Who made a shared link. */
+  created_by_email?: string;
+}
+
+/** A link just made (RP-2): the only time its address is ever shown. */
+export interface SharedPackLink {
+  link: ReportPackLink;
+  /** The redemption path, under the console's address. */
+  path: string;
+  /** The full address when the server knows its public URL. */
+  url?: string;
+}
+
+/** Whether a link still works: not revoked and not expired. */
+export function linkLive(l: ReportPackLink, now = Date.now()): boolean {
+  return !l.revoked_at && new Date(l.expires_at).getTime() > now;
 }
 
 export const reportPackExtrasApi = {
@@ -290,6 +314,13 @@ export const reportPackExtrasApi = {
     }),
   links: () =>
     request<{ links: ReportPackLink[] }>("/api/v1/report-packs/links").then((r) => r.links ?? []),
+  /** Makes an expiring link to one pack, to copy and pass on (owner or
+   *  admin; audited). No email is sent. */
+  shareLink: (packId: string, body: { days: number; label?: string }) =>
+    request<SharedPackLink>(`/api/v1/report-packs/${encodeURIComponent(packId)}/links`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   /** Stops one link working at once (owner or admin; audited). */
   revokeLink: (id: string) =>
     request<ReportPackLink>(`/api/v1/report-packs/links/${encodeURIComponent(id)}/revoke`, {

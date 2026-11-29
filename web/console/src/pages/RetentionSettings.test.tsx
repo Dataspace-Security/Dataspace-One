@@ -25,6 +25,7 @@ vi.mock("../lib/api", async () => {
     api: {
       retention: vi.fn(),
       setRetention: vi.fn(),
+      retentionImpact: vi.fn(),
       legalHold: vi.fn(),
       changeSettings: vi.fn(),
       notice: vi.fn(),
@@ -45,6 +46,7 @@ globalThis.ResizeObserver ??= class {
 const m = api as unknown as {
   retention: ReturnType<typeof vi.fn>;
   setRetention: ReturnType<typeof vi.fn>;
+  retentionImpact: ReturnType<typeof vi.fn>;
   legalHold: ReturnType<typeof vi.fn>;
   changeSettings: ReturnType<typeof vi.fn>;
   notice: ReturnType<typeof vi.fn>;
@@ -328,6 +330,95 @@ describe("retention settings", () => {
       reason: "auditor asked for a year",
     });
     expect(await screen.findByText(/Sent for approval\. Nothing has changed yet/)).toBeTruthy();
+  });
+
+  // RET-1: shortening deletes data at the next sweep, so it is confirmed
+  // first, with the old and new window, the server's count, "can't be
+  // undone" and a required reason that goes to the server.
+  it("confirms a shortening with its impact and a reason before sending it", async () => {
+    m.retentionImpact.mockResolvedValue({
+      classes: [
+        { key: "events", field: "event_days", from_days: 180, to_days: 60, shortened: true, rows: 12345 },
+        { key: "evidence", field: "evidence_days", from_days: 30, to_days: 30, shortened: false, rows: null },
+        { key: "lake", field: "lake_days", from_days: 365, to_days: 365, shortened: false, rows: null },
+        { key: "incidents", field: "incident_days", from_days: 365, to_days: 365, shortened: false, rows: null },
+      ],
+      clamped: false,
+      plan_cap_days: 0,
+    });
+    m.setRetention.mockResolvedValue({
+      retention: { ...retention().retention, event_days: 60 },
+      clamped: false,
+    });
+    renderPage("owner");
+    fireEvent.change(await typed("Policy events"), { target: { value: "60" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    });
+    // Nothing is sent until it is confirmed.
+    expect(m.setRetention).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(m.retentionImpact).toHaveBeenCalledWith({ event_days: 60 });
+    expect(within(dialog).getByText("Shorten data retention?")).toBeTruthy();
+    expect(within(dialog).getByText(/can.t be undone/)).toBeTruthy();
+    expect(await within(dialog).findByText(/180 days → 60 days/)).toBeTruthy();
+    expect(within(dialog).getByText("About 12,345 events deleted at the next sweep.")).toBeTruthy();
+    // Only the windows that get shorter are listed.
+    expect(within(dialog).queryByText("Match evidence")).toBeNull();
+
+    const go = within(dialog).getByRole("button", { name: "Shorten and delete" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "  Board cut retention to 60 days  " },
+    });
+    expect(go.disabled).toBe(false);
+    await act(async () => {
+      fireEvent.click(go);
+    });
+    expect(m.setRetention).toHaveBeenCalledWith({
+      event_days: 60,
+      reason: "Board cut retention to 60 days",
+    });
+    expect(await screen.findByText("Saved. The next sweep applies it.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("sends nothing when the shortening is cancelled, and lengthening needs no confirm", async () => {
+    m.retentionImpact.mockResolvedValue({ classes: [], clamped: false, plan_cap_days: 0 });
+    renderPage("owner");
+    fireEvent.change(await typed("Policy events"), { target: { value: "60" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    });
+    const dialog = await screen.findByRole("alertdialog");
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(m.setRetention).not.toHaveBeenCalled();
+  });
+
+  it("keeps the dialog open with the server's refusal in view", async () => {
+    m.retentionImpact.mockResolvedValue({
+      classes: [{ key: "events", field: "event_days", from_days: 180, to_days: 60, shortened: true, rows: 0 }],
+      clamped: false,
+      plan_cap_days: 0,
+      legal_hold: "workspace",
+    });
+    m.setRetention.mockRejectedValue(new Error("Insufficient permissions"));
+    renderPage("owner");
+    fireEvent.change(await typed("Policy events"), { target: { value: "60" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    });
+    const dialog = await screen.findByRole("alertdialog");
+    expect(await within(dialog).findByText("Nothing is old enough to be deleted yet.")).toBeTruthy();
+    expect(within(dialog).getByText(/A legal hold is in force/)).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("Reason"), { target: { value: "why" } });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Shorten and delete" }));
+    });
+    expect(await within(dialog).findByText("Insufficient permissions")).toBeTruthy();
   });
 
   for (const role of ["analyst", "auditor"]) {

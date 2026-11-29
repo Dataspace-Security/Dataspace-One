@@ -117,6 +117,9 @@ export function Ticketing({
   const [onResolve, setOnResolve] = useState<"annotate" | "resolve">("annotate");
   const native = kind !== "webhook";
   const [flippingID, setFlippingID] = useState<string | undefined>();
+  // Destinations whose "File on escalation" change waits for a second
+  // person (INT-1), so the card can say so beside the switch.
+  const [heldAutoFile, setHeldAutoFile] = useState<ReadonlySet<string>>(new Set());
 
   const threshold = useAsync(() => api.riskTicketThreshold(), [], {
     onUnauthenticated,
@@ -226,12 +229,27 @@ export function Ticketing({
     try {
       // Kind, settings and filters are left out on purpose: the server keeps
       // what is stored for anything a save does not name.
-      await api.putTicketingDestination({
+      const saved = await api.putTicketingDestination({
         name: d.name,
         url: d.url,
         enabled: d.enabled,
         auto_file_ticket: next,
       });
+      // INT-1: with two-person approval on, the server holds the change
+      // (202) and nothing moves. Say so in the amber tone, and leave the
+      // switch on the stored value (the reload) with a note beside it,
+      // rather than let it look like the click did nothing.
+      const waiting = waitingForApproval(saved);
+      setHeldAutoFile((s) => {
+        const n = new Set(s);
+        if (waiting) n.add(d.id);
+        else n.delete(d.id);
+        return n;
+      });
+      setResult(
+        waiting ??
+          `${d.name}: filing a ticket on escalation is ${next ? "on" : "off"}.`,
+      );
       feed.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save");
@@ -344,6 +362,7 @@ export function Ticketing({
                 d={d}
                 isAdmin={isAdmin}
                 flipping={flippingID === d.id}
+                autoFileHeld={heldAutoFile.has(d.id)}
                 testing={testingName === d.name}
                 testBusy={testingName !== undefined}
                 onToggle={(next) => toggleAutoFile(d, next)}
@@ -681,6 +700,7 @@ function TicketDestinationCard({
   d,
   isAdmin,
   flipping,
+  autoFileHeld,
   testing,
   testBusy,
   onToggle,
@@ -692,6 +712,8 @@ function TicketDestinationCard({
   d: TicketingDestination;
   isAdmin: boolean;
   flipping: boolean;
+  /** The last "File on escalation" change is waiting for approval. */
+  autoFileHeld?: boolean;
   testing: boolean;
   testBusy: boolean;
   onToggle: (next: boolean) => void;
@@ -774,6 +796,12 @@ function TicketDestinationCard({
           <span className="font-medium">{d.auto_file_ticket ? "On" : "Off"}</span>
         )}
       </div>
+      {autoFileHeld ? (
+        <p className="-mt-2 text-[12.5px] text-tone-warning-fg">
+          Your change waits for approval in Change approvals; the switch shows
+          what applies until then.
+        </p>
+      ) : null}
       {nativeKind && d.close_on_resolve !== undefined ? (
         <div className="flex items-center justify-between gap-3 text-[13px]">
           <InfoTooltip text="When on, resolving an incident here closes its ticket there and copies the resolution as a comment; when off, the ticket stays open.">

@@ -48,7 +48,7 @@ import { EmptyState } from "../components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { csvCell } from "../lib/csv";
-import { actionParts, detailLine } from "../lib/auditWords";
+import { actionParts, actionsWorded, detailLine } from "../lib/auditWords";
 import { PartsText } from "./remoteActivity";
 import { SearchBox, WindowChip } from "./govParts";
 import {
@@ -155,11 +155,15 @@ export function Audit({
       : undefined;
   const since30 = new Date(minute - 30 * 24 * 3600_000).toISOString();
 
+  const actions = useAsync(() => (mayRead ? api.auditActions() : Promise.resolve([])), [], {});
   const filter: AuditFilterP8 = {
     ...filters,
     actions: actionSel,
     result: resultSel,
     q: urlQ || undefined,
+    // AUD-1: the actions this console words the way the search reads
+    // ("Removed MFA"); the server matches names, reasons and the rest.
+    q_actions: urlQ ? actionsWorded(urlQ, actions.data ?? []) : undefined,
     since,
   };
   const key = JSON.stringify([filter, oldestFirst]);
@@ -172,7 +176,6 @@ export function Audit({
     [key],
     { onUnauthenticated },
   );
-  const actions = useAsync(() => (mayRead ? api.auditActions() : Promise.resolve([])), [], {});
   const stats = useAsync(
     () => (mayRead ? auditP8Api.stats(since30) : Promise.resolve(undefined)),
     [mayRead],
@@ -371,12 +374,12 @@ export function Audit({
       ) : (
         <motion.div variants={StaggerChildVariants} className="flex min-w-0 flex-col gap-3">
           <div data-slot="dt-bar" className="flex flex-wrap items-center gap-2">
-            <InfoTooltip text="Finds entries whose action name, actor, target or IP address contain these words, across the whole log.">
+            <InfoTooltip text="Finds entries, across the whole log, whose sentence, names, reason, actor, target (including a device's hostname or a person) or IP address contain these words.">
               <span className="inline-flex">
                 <SearchBox
                   value={q}
                   onChange={setQ}
-                  placeholder="Filter by action, target or IP…"
+                  placeholder="Search what the log shows…"
                 />
               </span>
             </InfoTooltip>

@@ -649,3 +649,62 @@ func (db *DB) OldestEvidenceAge(ctx context.Context, tenantID uuid.UUID) (time.D
 	}
 	return time.Since(*oldest), nil
 }
+
+// RetentionImpactCap bounds each count RetentionImpact takes. The preview is
+// "roughly how much goes", read before a save; counting every row of a bank's
+// year of events to say "at least a million" would make the confirm dialog
+// wait on a full scan.
+const RetentionImpactCap = 1_000_000
+
+// RetentionImpactQuery names the cutoffs to count at. A zero time skips that
+// class (its window is not getting shorter).
+type RetentionImpactQuery struct {
+	EventsBefore    time.Time
+	EvidenceBefore  time.Time
+	IncidentsBefore time.Time
+}
+
+// RetentionImpactCounts is how many rows the next sweep would delete
+// (events, incidents) or clear (evidence) at the cutoffs asked about, each
+// stopping at RetentionImpactCap.
+type RetentionImpactCounts struct {
+	Events    int64
+	Evidence  int64
+	Incidents int64
+}
+
+// RetentionImpact counts what the purges above would take at the given
+// cutoffs, with the same guards: nothing a legal hold covers, and nothing
+// behind an open incident. It deletes nothing. RET-1: the console's confirm
+// before a retention window is shortened.
+func (db *DB) RetentionImpact(ctx context.Context, tenantID uuid.UUID, q RetentionImpactQuery) (RetentionImpactCounts, error) {
+	var out RetentionImpactCounts
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		count := func(sql string, cutoff time.Time, dst *int64) error {
+			if cutoff.IsZero() {
+				return nil
+			}
+			return tx.QueryRow(ctx, `select count(*) from (`+sql+` limit $3) x`,
+				tenantID, cutoff, RetentionImpactCap).Scan(dst)
+		}
+		if err := count(`select 1 from events e
+				where e.tenant_id = $1 and e.occurred_at < $2
+				  and `+eventNotHeld+`
+				  and `+eventNotBehindOpenIncident, q.EventsBefore, &out.Events); err != nil {
+			return err
+		}
+		if err := count(`select 1 from events e
+				where e.tenant_id = $1 and e.occurred_at < $2 and e.evidence is not null
+				  and `+eventNotHeld+`
+				  and `+eventNotBehindOpenIncident, q.EvidenceBefore, &out.Evidence); err != nil {
+			return err
+		}
+		return count(`select 1 from incidents
+				where tenant_id = $1 and last_seen < $2 and status = 'resolved'
+				  and `+incidentNotHeld, q.IncidentsBefore, &out.Incidents)
+	})
+	if err != nil {
+		return RetentionImpactCounts{}, fmt.Errorf("store: retention impact: %w", err)
+	}
+	return out, nil
+}

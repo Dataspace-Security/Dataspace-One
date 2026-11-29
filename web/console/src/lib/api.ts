@@ -3163,6 +3163,14 @@ export const api = {
       | { approval_id: string; status: string; message?: string }
     >("/api/v1/retention", { method: "PUT", body: JSON.stringify(change) }),
 
+  /** RET-1: what a proposed change would shorten, and roughly how much the
+   *  next sweep would delete at the new windows. Stores nothing. */
+  retentionImpact: (change: Partial<RetentionWindows>) =>
+    request<RetentionImpact>("/api/v1/retention/impact", {
+      method: "POST",
+      body: JSON.stringify(change),
+    }),
+
   /** The workspace's legal hold, or null when none is in force. Readable by
    *  every role. */
   legalHold: () =>
@@ -3806,6 +3814,14 @@ export const api = {
       (r) => r.grants ?? [],
     ),
 
+  /** The same list, with whether the caller could start emergency access
+   *  at all (BG-1): the analyst's built-in permission or a custom role's,
+   *  never an auditor. Absent from a server that predates it. */
+  breakGlassList: () =>
+    request<{ grants: BreakGlassGrant[] | null; may_request?: boolean }>(
+      "/api/v1/break-glass",
+    ).then((r) => ({ grants: r.grants ?? [], mayRequest: r.may_request })),
+
   /**
    * Requests a break-glass elevation. With the owner's two-person rule on
    * the answer is the queued approval, not a grant: `queued: true` and a
@@ -4159,6 +4175,29 @@ export interface ComplianceSnapshotDetail extends ComplianceSnapshotRow {
 }
 
 /* --- Retention ------------------------------------------------------------ */
+
+/** One window in a proposed retention change (POST /api/v1/retention/impact). */
+export interface RetentionImpactClass {
+  key: "events" | "evidence" | "lake" | "incidents";
+  field: keyof RetentionWindows;
+  from_days: number;
+  to_days: number;
+  shortened: boolean;
+  /** Rows the next sweep deletes (or, for evidence, clears) at the new
+   *  window; null when the server cannot count it (the log lake) or the
+   *  window is not getting shorter. */
+  rows: number | null;
+  /** The count stopped at the server's cap: at least that many. */
+  rows_capped?: boolean;
+}
+
+export interface RetentionImpact {
+  classes: RetentionImpactClass[];
+  clamped: boolean;
+  plan_cap_days: number;
+  /** The scope of a legal hold in force, when there is one. */
+  legal_hold?: string;
+}
 
 export interface RetentionWindows {
   event_days: number;

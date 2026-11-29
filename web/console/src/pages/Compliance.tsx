@@ -21,6 +21,7 @@ import {
   type ComplianceSnapshotRow,
   type ControlStatus,
   type RetentionResponse,
+  type RetentionWindows,
   type SessionInfo,
   type SubjectErasure,
   type SubjectExport,
@@ -68,6 +69,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { SeverityChip, StatusChip } from "@/components/ui/status-chip";
 import { Notice } from "../components/ui";
+import { isShortening, RetentionShrinkConfirm } from "../components/RetentionShrinkConfirm";
 import { complianceExtrasApi, controlKey } from "../lib/api-p8";
 import {
   ControlExtrasContext,
@@ -737,32 +739,7 @@ function ControlsCard({
       meta: { label: "Status" },
       header: "Status",
       enableSorting: false,
-      cell: ({ row }) => {
-        const c = row.original;
-        if (c.status === "satisfied")
-          return <StatusChip tone="success">Evidenced</StatusChip>;
-        if (c.status === "gap") return <StatusChip tone="danger">Gap</StatusChip>;
-        if (c.status === "manual")
-          return <StatusChip tone="neutral">Outside evidence</StatusChip>;
-        return (
-          <InfoTooltip
-            text={
-              c.findings[0]?.summary ??
-              c.note ??
-              "The check could not be run this time."
-            }
-          >
-            <span
-              tabIndex={0}
-              className="inline-flex rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <StatusChip tone="warning" dot={false}>
-                Can&rsquo;t check
-              </StatusChip>
-            </span>
-          </InfoTooltip>
-        );
-      },
+      cell: ({ row }) => <LiveControlStatus control={row.original} />,
     },
     {
       id: "control",
@@ -991,6 +968,28 @@ function ControlsCard({
   );
 }
 
+/** A live control's status badge, the same in the table's Status column
+ *  and on the phone card (COMP-1). */
+function LiveControlStatus({ control: c }: { control: ComplianceControl }) {
+  if (c.status === "satisfied") return <StatusChip tone="success">Evidenced</StatusChip>;
+  if (c.status === "gap") return <StatusChip tone="danger">Gap</StatusChip>;
+  if (c.status === "manual") return <StatusChip tone="neutral">Outside evidence</StatusChip>;
+  return (
+    <InfoTooltip
+      text={c.findings[0]?.summary ?? c.note ?? "The check could not be run this time."}
+    >
+      <span
+        tabIndex={0}
+        className="inline-flex rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        <StatusChip tone="warning" dot={false}>
+          Can&rsquo;t check
+        </StatusChip>
+      </span>
+    </InfoTooltip>
+  );
+}
+
 /** The control row's action cell: the one thing that moves this control.
  *  Gap → Fix (or the honest "no in-console fix"); evidenced → View;
  *  outside evidence → record it in Report packs; unchecked → nothing. */
@@ -1086,20 +1085,12 @@ function ControlRowCard({
 }) {
   return (
     <div className="flex flex-col gap-1.5 py-1">
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0 truncate text-sm font-medium text-foreground">
-          {c.title}
-        </div>
-        {c.status === "satisfied" ? (
-          <button
-            type="button"
-            className={buttonVariants({ variant: "ghost", size: "sm" })}
-            onClick={() => onView(c)}
-          >
-            View
-          </button>
-        ) : null}
+      {/* COMP-1: the status on its own line, as the table's Status column
+          says it; the one View (or Fix, or Upload) is the action below. */}
+      <div>
+        <LiveControlStatus control={c} />
       </div>
+      <div className="min-w-0 text-sm font-medium text-foreground">{c.title}</div>
       <div className="text-[12.5px] text-foreground-secondary">
         {c.ref} · {c.requirement}
       </div>
@@ -1630,6 +1621,8 @@ function Retention({
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<string | undefined>();
+  // RET-1: the shortening confirm is open.
+  const [confirming, setConfirming] = useState(false);
   // Whether this tenant makes a retention change wait for a second person
   // (Governance > Change approvals). When it does the server wants a reason
   // with the change and queues it instead of applying it, so the form asks
@@ -1682,32 +1675,48 @@ function Retention({
     (f) => draft[f.key] !== String(data.retention[f.key]),
   );
 
-  const save = async () => {
-    setSaving(true);
-    setNote(undefined);
-    try {
-      // Only what changed. Sending all three would overwrite a window
-      // somebody else altered between this page loading and this click.
-      const body: Record<string, number> & { reason?: string } = {};
-      for (const f of changed) body[f.key] = Number(draft[f.key]);
-      if (gated) body.reason = reason.trim();
-      const result = await api.setRetention(body);
-      if (isPendingChange(result)) {
-        // Nothing was applied: the windows on screen go back to what is
-        // stored, and the request waits on the Change approvals page.
-        setNote(
-          "Sent for approval. Nothing has changed yet: a second person has to approve it under Governance › Change approvals within 24 hours.",
-        );
-        setReason("");
-        onSaved();
-        return;
-      }
+  // Only what changed. Sending all three would overwrite a window
+  // somebody else altered between this page loading and this click.
+  const changeBody: Partial<RetentionWindows> = {};
+  for (const f of changed) changeBody[f.key] = Number(draft[f.key]);
+  const labels: Partial<Record<keyof RetentionWindows, string>> = {};
+  for (const f of fields) labels[f.key] = f.label;
+
+  // Sends the change; throws the server's message so the shortening
+  // confirm (RET-1) can show it in view.
+  const persist = async (why: string) => {
+    const body: Partial<RetentionWindows> & { reason?: string } = { ...changeBody };
+    if (why) body.reason = why;
+    const result = await api.setRetention(body);
+    if (isPendingChange(result)) {
+      // Nothing was applied: the windows on screen go back to what is
+      // stored, and the request waits on the Change approvals page.
       setNote(
-        result.clamped
-          ? `Saved. Match evidence was shortened to ${result.retention.evidence_days} days: it is stored on the event row, so it cannot outlive it.`
-          : "Saved. The next sweep applies it.",
+        "Sent for approval. Nothing has changed yet: a second person has to approve it under Governance › Change approvals within 24 hours.",
       );
+      setReason("");
       onSaved();
+      return;
+    }
+    setNote(
+      result.clamped
+        ? `Saved. Match evidence was shortened to ${result.retention.evidence_days} days: it is stored on the event row, so it cannot outlive it.`
+        : "Saved. The next sweep applies it.",
+    );
+    onSaved();
+  };
+
+  const save = async () => {
+    setNote(undefined);
+    // RET-1: a shorter window (a typo like 400 → 40 included) deletes data
+    // at the next sweep, so it is confirmed first. Lengthening is not.
+    if (isShortening(data.retention, changeBody)) {
+      setConfirming(true);
+      return;
+    }
+    setSaving(true);
+    try {
+      await persist(gated ? reason.trim() : "");
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Could not save");
     } finally {
@@ -1847,18 +1856,38 @@ function Retention({
             </Button>
             <span className="text-[13px] text-foreground-secondary">
               Shortening a window deletes data on the next sweep and cannot be
-              undone.
+              undone, so you confirm it first, with a reason.
             </span>
           </div>
         ) : null}
 
         {note ? (
           <Notice
-            tone={/^(Saved|Sent for approval)/.test(note) ? "success" : undefined}
+            tone={
+              // A held change is a warning, never a success check (D5).
+              /^Sent for approval/.test(note)
+                ? "warning"
+                : /^Saved/.test(note)
+                  ? "success"
+                  : undefined
+            }
           >
             {note}
           </Notice>
         ) : null}
+
+        <RetentionShrinkConfirm
+          open={confirming}
+          change={changeBody}
+          labels={labels}
+          gated={gated}
+          initialReason={reason}
+          onCancel={() => setConfirming(false)}
+          onConfirm={async (why) => {
+            await persist(why);
+            setConfirming(false);
+          }}
+        />
 
         <p className="text-[13px] text-foreground-secondary">
           <strong className="font-medium text-foreground">

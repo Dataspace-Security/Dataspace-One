@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
@@ -18,6 +18,7 @@ vi.mock("../lib/api", async () => {
     api: {
       ...actual.api,
       breakGlass: vi.fn(),
+      breakGlassList: vi.fn(),
       breakGlassRequest: vi.fn(),
       breakGlassRevoke: vi.fn(),
       members: vi.fn(async () => []),
@@ -57,6 +58,17 @@ const page = (role: string) =>
     </MemoryRouter>,
   );
 
+// The page reads the list with may_request (BG-1); the tests set the grants
+// on breakGlass and, where it matters, the answer on mayRequest.
+let mayRequest: boolean | undefined;
+beforeEach(() => {
+  mayRequest = undefined;
+  m.breakGlassList.mockImplementation(async () => ({
+    grants: await m.breakGlass(),
+    mayRequest,
+  }));
+});
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -95,6 +107,8 @@ describe("Break-glass", () => {
       requested_at: new Date().toISOString(),
       expires_at: new Date(Date.now() + 3600_000).toISOString(),
     });
+    // An owner whose custom role adds breakglass.request.
+    mayRequest = true;
     page("owner");
     const start = await screen.findByRole("button", {
       name: /Start emergency access/,
@@ -227,5 +241,59 @@ describe("Break-glass History and the live banner", () => {
     const button = await screen.findByRole("button", { name: /emergency access/ });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(button.parentElement?.getAttribute("tabindex")).toBe("0");
+  });
+
+  // BG-1: an owner or admin holds the set already; Start is not offered as
+  // enabled, the reason and who can are said in people's words, and there
+  // is still no way to skip the approvals.
+  for (const role of ["owner", "admin"]) {
+    it(`does not offer Start to an ${role} the server would refuse, and says who can`, async () => {
+      m.breakGlass.mockResolvedValue([]);
+      idm.securityIdentity.mockResolvedValue({ breakglass_two_person: false } as never);
+      mayRequest = false;
+      page(role);
+      const start = await screen.findByRole("button", { name: /Start emergency access/ });
+      expect((start as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByLabelText("Reason (required)") as HTMLTextAreaElement).disabled).toBe(true);
+      const note = screen.getByTestId("bg-not-yours");
+      expect(note.textContent).toMatch(/You already hold these permissions/);
+      expect(note.textContent).toMatch(/for analysts/);
+      expect(note.textContent).toMatch(/Settings › Roles/);
+      expect(document.body.textContent).not.toMatch(/403/);
+      expect(document.body.textContent).not.toMatch(/skip|bypass|without approval/i);
+    });
+  }
+
+  it("offers Start to whoever the server says may ask, even without the built-in role", async () => {
+    m.breakGlass.mockResolvedValue([]);
+    idm.securityIdentity.mockResolvedValue({ breakglass_two_person: false } as never);
+    mayRequest = true;
+    page("admin");
+    await screen.findByRole("button", { name: /Start emergency access/ });
+    expect(screen.queryByTestId("bg-not-yours")).toBeNull();
+  });
+
+  it("shows a refusal and a queued request beside the button, in people's words and the right tone", async () => {
+    m.breakGlass.mockResolvedValue([]);
+    mayRequest = true;
+    m.breakGlassRequest.mockRejectedValueOnce(new Error("Insufficient permissions"));
+    page("analyst");
+    const button = await screen.findByRole("button", { name: /emergency access/ });
+    fireEvent.change(screen.getByLabelText("Reason (required)"), {
+      target: { value: "The policy engine is down and needs a restart" },
+    });
+    fireEvent.click(button);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Your role can.t start emergency access/);
+    // In the form, next to the button, not at the top of the page.
+    expect(within(screen.getByRole("region", { name: "Start emergency access" })).getByRole("alert")).toBe(alert);
+
+    m.breakGlassRequest.mockResolvedValueOnce({
+      queued: true,
+      change_approval: { id: "ap-1", expires_at: new Date(Date.now() + 86_400_000).toISOString() },
+    } as never);
+    fireEvent.click(button);
+    const queued = await screen.findByText(/^Queued: your elevation takes effect only/);
+    expect(queued.closest("[class*='bg-tone-warning-bg']")).toBeTruthy();
   });
 });

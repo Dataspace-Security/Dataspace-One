@@ -23,6 +23,7 @@ func (s *Server) p8ReportPackRoutes() {
 	s.mux.Handle("PUT /api/v1/report-packs/settings", s.authenticated(s.handlePutReportPackSettings))
 	s.mux.Handle("GET /api/v1/report-packs/links", s.authenticated(s.handleListReportPackLinks))
 	s.mux.Handle("POST /api/v1/report-packs/links/{id}/revoke", s.authenticated(s.handleRevokeReportPackLink))
+	s.mux.Handle("POST /api/v1/report-packs/{id}/links", s.authenticated(s.handleShareReportPack))
 	s.mux.Handle("GET /api/v1/report-packs/{id}/file", s.authenticated(s.handleReportPackPDF))
 	// Redeemed by an auditor outside the product: the token is the only
 	// credential, and every use is audited in the sending workspace.
@@ -175,6 +176,93 @@ func (s *Server) handleRevokeReportPackLink(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, r, http.StatusOK, link)
+}
+
+// Shared links (RP-2) last a day, a week or a month, the same ceiling as an
+// emailed link (report_pack_settings.link_days).
+const (
+	maxShareLinkDays  = 30
+	maxShareLabelLen  = 120
+	defaultShareLabel = "Shared link"
+)
+
+// handleShareReportPack makes an expiring link to one pack in History, on
+// demand, for an owner or admin to copy and hand to an auditor (RP-2). No
+// mail relay is involved: the link is returned once, in this answer, and
+// only its hash is stored. It is scoped to this pack, redeemed like an
+// emailed link (every download audited), listed under the pack's links and
+// revoked the same way, which takes effect at once. Creating it is audited
+// in the same transaction.
+//
+// POST /api/v1/report-packs/{id}/links  {"days": 7, "label": "Statutory auditor"}
+func (s *Server) handleShareReportPack(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "no such report pack")
+		return
+	}
+	var req struct {
+		Days  int    `json:"days"`
+		Label string `json:"label"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
+	if req.Days == 0 {
+		st, err := s.db.GetReportPackSettings(r.Context(), p.TenantID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		req.Days = st.LinkDays
+	}
+	if req.Days < 1 || req.Days > maxShareLinkDays {
+		writeError(w, r, http.StatusBadRequest, "days must be between 1 and 30")
+		return
+	}
+	label := strings.Join(strings.Fields(req.Label), " ")
+	if label == "" {
+		label = defaultShareLabel
+	}
+	if n := len([]rune(label)); n < 3 || n > maxShareLabelLen {
+		writeError(w, r, http.StatusBadRequest, "say who the link is for in 3 to 120 characters, or leave it empty")
+		return
+	}
+	token, hash, err := reportpack.NewLinkToken()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	now := time.Now().UTC()
+	expires := now.Add(time.Duration(req.Days) * 24 * time.Hour)
+	link, err := s.db.ShareReportPackLink(r.Context(), p.TenantID, id, p.UserID, label, hash, now, expires,
+		func(l store.ReportPackLink) store.AuditEntry {
+			return s.p8AuditEntry(r, p, "report_pack.link_create", "report_pack", id.String(), map[string]any{
+				"link": l.ID.String(), "label": label, "days": req.Days,
+				"expires_at": expires.Format(time.RFC3339),
+			}, nil, nil)
+		})
+	if errors.Is(err, store.ErrReportPackNotFound) {
+		writeError(w, r, http.StatusNotFound, "no such report pack")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	path := reportpack.LinkPath + token
+	body := map[string]any{"link": link, "path": path}
+	if s.consoleBase != "" {
+		body["url"] = strings.TrimRight(s.consoleBase, "/") + path
+	}
+	// The token is in this answer and nowhere else: never cached.
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, r, http.StatusCreated, body)
 }
 
 // handleRedeemReportPackLink serves the pack a link points at, while the
