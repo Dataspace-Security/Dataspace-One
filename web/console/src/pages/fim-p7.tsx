@@ -92,6 +92,7 @@ export function WatchedPathsCard({
   groups,
   onChanged,
   onNote,
+  capabilityOff = false,
 }: {
   data?: FimWatches;
   error?: string;
@@ -99,6 +100,10 @@ export function WatchedPathsCard({
   groups: DeviceGroup[];
   onChanged: () => void;
   onNote: (text: string, ok: boolean) => void;
+  /** File integrity is off in Security controls: the paths are kept, but
+   *  nothing (built-in files included) is watched until it is switched on,
+   *  so the card's copy must not say devices are watching. */
+  capabilityOff?: boolean;
 }) {
   const [view, setView] = useState<"group" | "device">("group");
   const [removing, setRemoving] = useState<FimWatch | undefined>();
@@ -118,7 +123,12 @@ export function WatchedPathsCard({
   const update = async (w: FimWatch, u: { ops?: FimOp[]; scan_sensitive?: boolean; enabled?: boolean }) => {
     try {
       await fleetApi.updateFimWatch(w.id, u);
-      onNote("Saved. Devices pick this up at their next check-in.", true);
+      onNote(
+        capabilityOff
+          ? "Saved. It takes effect once File integrity is switched on in Security controls."
+          : "Saved. Devices pick this up at their next check-in.",
+        true,
+      );
       onChanged();
     } catch (err) {
       onNote(err instanceof Error ? err.message : "Could not save", false);
@@ -127,7 +137,12 @@ export function WatchedPathsCard({
   const remove = async (w: FimWatch) => {
     try {
       await fleetApi.removeFimWatch(w.id);
-      onNote(`Devices stop watching ${w.path} at their next check-in. Past changes are kept.`, true);
+      onNote(
+        capabilityOff
+          ? `${w.path} removed. Devices will not watch it when File integrity is switched on. Past changes are kept.`
+          : `Devices stop watching ${w.path} at their next check-in. Past changes are kept.`,
+        true,
+      );
       setRemoving(undefined);
       onChanged();
     } catch (err) {
@@ -197,7 +212,9 @@ export function WatchedPathsCard({
         text={
           w.enabled
             ? "Turning this off stops new change events for this path; past events are kept."
-            : "Turning this on starts watching this path after the device's next check-in."
+            : capabilityOff
+              ? "Turning this on watches this path once File integrity is switched on in Security controls."
+              : "Turning this on starts watching this path after the device's next check-in."
         }
       >
         <span className="inline-flex">
@@ -259,8 +276,18 @@ export function WatchedPathsCard({
         <div>
           <h2 className="m-0 text-[15px] font-semibold text-foreground">Watched paths</h2>
           <p className="mt-1 mb-0 text-[12.5px] text-foreground-secondary">
-            By device group. Turning a path off stops new change events; past events are kept.
-            The built-in system files (hosts, sudoers, cron, services) are always watched.
+            {capabilityOff ? (
+              <>
+                By device group. File integrity is off, so nothing is watched now, not even the
+                built-in system files (hosts, sudoers, cron, services). These paths are watched once
+                it is switched on in Security controls.
+              </>
+            ) : (
+              <>
+                By device group. Turning a path off stops new change events; past events are kept.
+                The built-in system files (hosts, sudoers, cron, services) are always watched.
+              </>
+            )}
           </p>
         </div>
         <Segmented
@@ -333,7 +360,8 @@ export function WatchedPathsCard({
                     <span className="text-[12.5px] text-muted-foreground">{group ?? "No group"}</span>
                   </div>
                   <div className="mt-0.5 font-mono text-[12px] text-foreground-secondary">
-                    {[...paths.map((w) => w.path), ...legacy].join(" · ") || "Built-in files only"}
+                    {[...paths.map((w) => w.path), ...legacy].join(" · ") ||
+                      (capabilityOff ? "Built-in files, once switched on" : "Built-in files only")}
                   </div>
                 </li>
               );
@@ -344,10 +372,22 @@ export function WatchedPathsCard({
         <AlertDialog open onOpenChange={(o) => !o && setRemoving(undefined)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Stop watching {removing.path}?</AlertDialogTitle>
+              <AlertDialogTitle>
+                {capabilityOff ? `Remove ${removing.path}?` : `Stop watching ${removing.path}?`}
+              </AlertDialogTitle>
               <AlertDialogDescription>
-                Devices in {removing.group_name || "every group"} stop watching {removing.path} at their
-                next check-in. Past changes are kept.
+                {capabilityOff ? (
+                  <>
+                    File integrity is off, so nothing is being watched now. Devices in{" "}
+                    {removing.group_name || "every group"} will not watch {removing.path} when it is
+                    switched on. Past changes are kept.
+                  </>
+                ) : (
+                  <>
+                    Devices in {removing.group_name || "every group"} stop watching {removing.path} at
+                    their next check-in. Past changes are kept.
+                  </>
+                )}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

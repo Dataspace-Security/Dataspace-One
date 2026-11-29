@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { InfoTooltip } from "./InfoTooltip";
+import { sentence } from "../lib/format";
 
 /**
  * Which Windows (NetBIOS) domain each verified email domain's people sign in
@@ -66,7 +67,9 @@ function WindowsDomainRow({ domain, onSaved }: { domain: TenantDomain; onSaved: 
       onSaved();
       setMessage(next ? `Saved. ${next}\\name now matches name@${domain.domain} from the next publish.` : "Unmapped from the next publish.");
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Could not save");
+      // The server's text is Go error style ("verify the domain before
+      // mapping a Windows domain to it"); shown as a sentence.
+      setMessage(err instanceof Error ? sentence(err.message) : "Could not save.");
     } finally {
       setBusy(false);
     }

@@ -188,7 +188,7 @@ func (s *Server) handleExportEvents(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	now := time.Now().UTC()
+	now := viewerNow(r)
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(
 		`attachment; filename="events-%s.csv"`, now.Format("2006-01-02-1504")))
@@ -698,4 +698,20 @@ func truthfulFactors(raw json.RawMessage, enforced bool) json.RawMessage {
 		return raw
 	}
 	return out
+}
+
+// viewerNow is the time an export's file is named by: now in the viewer's
+// own time zone when the console sends it (?tz=Asia/Kolkata, the browser's
+// IANA zone), else UTC. A browser saves a download under the
+// Content-Disposition name even when the link carries its own, so the
+// server has to name the file by the day and hour the person exported it
+// on, not the server's UTC ones.
+func viewerNow(r *http.Request) time.Time {
+	now := time.Now().UTC()
+	if tz := strings.TrimSpace(r.URL.Query().Get("tz")); tz != "" && len(tz) <= 64 {
+		if loc, err := time.LoadLocation(tz); err == nil {
+			return now.In(loc)
+		}
+	}
+	return now
 }
