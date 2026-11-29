@@ -154,7 +154,7 @@ describe("Data types (all)", () => {
       </MemoryRouter>,
     );
     await screen.findAllByText("Aadhaar to USB");
-    fireEvent.click(screen.getByRole("button", { name: /Used by/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Policy use/ }));
     const table = screen.getAllByRole("table")[0]!;
     expect(within(table).queryByText("Aadhaar to USB")).toBeNull();
     expect(within(table).getByText("Falcon")).toBeTruthy();
