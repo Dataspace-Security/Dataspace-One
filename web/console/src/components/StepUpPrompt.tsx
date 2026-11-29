@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Fingerprint, ShieldAlert, X } from "lucide-react";
 import { ApiError } from "../lib/api";
 import { identityApi, type MyMfa } from "../lib/identity";
@@ -59,6 +59,7 @@ function StepUpDialog({
   onFinish: (reason: string | null) => void;
 }) {
   const fresh = factorFresh(challenge);
+  const navigate = useNavigate();
   const [reason, setReason] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -173,12 +174,23 @@ function StepUpDialog({
           <Notice tone="warning">
             This action needs a second factor, and your account has none. Add an
             authenticator app or a passkey under{" "}
-            <Link to="/settings/sign-in" onClick={() => onFinish(null)}>
+            <Link to="/settings/sign-in#two-step" onClick={() => onFinish(null)}>
               Settings → Sign-in &amp; SSO
             </Link>
             , then try again.
           </Notice>
           <div className="identity-actions">
+            <Button
+              variant="default"
+              type="button"
+              title="Opens your two-step verification settings; this action is not carried out."
+              onClick={() => {
+                onFinish(null);
+                navigate("/settings/sign-in#two-step");
+              }}
+            >
+              Set up now
+            </Button>
             <Button variant="outline" type="button" onClick={cancel}>
               Close
             </Button>

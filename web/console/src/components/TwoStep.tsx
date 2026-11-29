@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { useLocation } from "react-router-dom";
 import { Check, Copy, Fingerprint, Smartphone } from "lucide-react";
 import {
   cleanCode,
@@ -318,8 +319,17 @@ export function TwoStepCard({
   const data: MyMfa | undefined = mfa.data;
   const passkeysOffered = !!data?.webauthn && webauthnSupported();
 
+  // The step-up dialog's "Set up now" links here as #two-step; the router
+  // does not scroll to a hash by itself, so the card does once it loads.
+  const { hash } = useLocation();
+  const loaded = !!data;
+  useEffect(() => {
+    if (loaded && hash === "#two-step")
+      document.getElementById("two-step")?.scrollIntoView?.({ block: "start" });
+  }, [loaded, hash]);
+
   return (
-    <Card className="card" style={{ marginTop: 20 }}>
+    <Card id="two-step" className="card scroll-mt-20" style={{ marginTop: 20 }}>
       <h2 className="card-title">
         <Fingerprint size={16} strokeWidth={2} />
         Two-step verification
