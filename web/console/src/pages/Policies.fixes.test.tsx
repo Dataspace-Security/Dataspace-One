@@ -221,22 +221,46 @@ afterEach(() => {
 describe("the table's row menu", () => {
   it("opens the policy's actions on one click, and Delete still confirms", async () => {
     page();
-    await screen.findByRole("table");
-    const triggers = screen.getAllByRole("button", { name: "Row actions" });
-    fireEvent.pointerDown(triggers[0]!, { button: 0, ctrlKey: false });
+    // Deterministic under load: wait until every read the list makes has
+    // landed and the table has redrawn for the last time. The summary,
+    // evidence and pending reads each give the table fresh rows (P-1), and
+    // a trigger taken before the last redraw can be a node React has since
+    // replaced, so a press on it opens nothing. The generous timeouts only
+    // cover a slow, busy test machine; nothing here waits on a clock.
+    const slow = { timeout: 10_000 };
+    await screen.findByRole("table", {}, slow);
+    // The summary's description is drawn under the name (after the scope
+    // on a narrower table), so the summary read has landed.
+    await screen.findByText(
+      /Copies of files with Aadhaar numbers to USB drives/,
+      {},
+      slow,
+    );
+    await waitFor(() => {
+      expect(api.bundlePending).toHaveBeenCalled();
+      expect(api.policyEvidence).toHaveBeenCalled();
+      expect(api.rolloutStatus).toHaveBeenCalled();
+    }, slow);
+    await settle();
+    // The trigger is read only now, from the row by name, not by position.
+    const row = screen.getByText("Aadhaar to removable media").closest("tr")!;
+    const trigger = within(row).getByRole("button", { name: "Row actions" });
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
     expect(
-      await screen.findByRole("menuitem", { name: "Open in editor" }),
+      await screen.findByRole("menuitem", { name: "Open in editor" }, slow),
     ).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Version history" })).toBeTruthy();
     // No second trigger inside the menu.
     expect(screen.queryByRole("button", { name: /More actions for/ })).toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
-    expect(
-      await screen.findByRole("alertdialog", {
-        name: "Delete “Aadhaar to removable media”?",
-      }),
-    ).toBeTruthy();
-  });
+    const dialog = await screen.findByRole(
+      "alertdialog",
+      { name: "Delete “Aadhaar to removable media”?" },
+      slow,
+    );
+    // p-1 is in the live bundle (changed since v9), so devices still run it.
+    expect(dialog.textContent).toMatch(/Devices keep enforcing this policy/);
+  }, 30_000);
 });
 
 describe("after a publish", () => {

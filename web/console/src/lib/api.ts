@@ -1418,6 +1418,12 @@ export interface CustomDetectorInput {
   context: string[];
   require_context: boolean;
   label: string;
+  /** A new detector only: a slug in use is refused (409
+   *  custom_detector_exists), never replaced. */
+  create?: boolean;
+  /** The updated_at of the detector opened with Edit: a save after someone
+   *  else's is refused (409 custom_detector_stale). */
+  expected_updated_at?: string;
 }
 
 export interface TenantLabel {

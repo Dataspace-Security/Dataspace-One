@@ -404,7 +404,10 @@ export function Destinations({
                       : "Adds websites to a list. Policies that name the list pick them up at the next publish."
                   }
                 >
-                  <span tabIndex={list.length === 0 ? 0 : undefined}>
+                  <span
+                    className="inline-flex"
+                    tabIndex={list.length === 0 ? 0 : undefined}
+                  >
                     <Button
                       disabled={list.length === 0}
                       onClick={() => setAdding({ slug: list[0]?.slug ?? "" })}
@@ -477,7 +480,8 @@ export function Destinations({
                   >
                     Policies
                   </Link>{" "}
-                  page.
+                  page. Add destination turns on once a list exists, since
+                  every website belongs to a list.
                 </>
               }
               action={

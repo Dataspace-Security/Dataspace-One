@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { BundleChange, BundleScope, BundleSummary } from "./api";
+import { ApiError, type BundleChange, type BundleScope, type BundleSummary } from "./api";
 import {
   canPublish,
   changeBreakdown,
   changeLabel,
   compactDiff,
+  deleteConsequence,
   emergencyStop,
+  writeErrorText,
   lineDiff,
   nextVersion,
   pendingHeadline,
@@ -52,7 +54,7 @@ describe("policy status", () => {
       policyStatus({ state: "changed", live_version: 2, in_bundle: 1 }),
     ).toMatchObject({ label: "Changed since v2", tone: "warning" });
     expect(policyStatus({ state: "unpublished" }).label).toBe(
-      "Not yet published",
+      "Not in the live bundle",
     );
     const off = policyStatus({ state: "disabled_pending", live_version: 3 });
     expect(off.label).toBe("Disabled since v3");
@@ -208,5 +210,49 @@ describe("rule diff", () => {
       1,
     );
     expect(compact.map((l) => l.text)).toEqual(["…", "7", "8", "eight", "9"]);
+  });
+});
+
+describe("writeErrorText", () => {
+  it("turns the rate limit into a sentence with the wait, and keeps other messages", () => {
+    expect(
+      writeErrorText(
+        new ApiError(429, "too many requests; try again later", undefined, undefined, 12),
+        "Could not save",
+      ),
+    ).toBe(
+      "The server is handling too many requests right now. Wait about 12 seconds and try again; what you entered is still here.",
+    );
+    expect(
+      writeErrorText(new ApiError(429, "too many requests"), "Could not save"),
+    ).toMatch(/Wait a moment/);
+    expect(writeErrorText(new Error("name taken"), "Could not save")).toBe(
+      "name taken",
+    );
+    expect(writeErrorText("x", "Could not save")).toBe("Could not save");
+  });
+});
+
+describe("deleteConsequence", () => {
+  it("says devices keep enforcing only a policy the live bundle carries", () => {
+    expect(deleteConsequence({ state: "live", live_version: 3 })).toMatch(
+      /keep enforcing this policy until the next publish/,
+    );
+    expect(deleteConsequence({ state: "disabled_pending" })).toMatch(
+      /keep enforcing/,
+    );
+    expect(deleteConsequence({ state: "unpublished" })).toMatch(
+      /does not carry this policy, so no device is enforcing it/,
+    );
+    expect(deleteConsequence({ state: "disabled" }, 0, "rule")).toMatch(
+      /does not carry this rule/,
+    );
+  });
+
+  it("stays general when the state is unknown or groups have their own bundle", () => {
+    expect(deleteConsequence(undefined)).toMatch(/running a bundle that carries/);
+    expect(deleteConsequence({ state: "unpublished" }, 2)).toMatch(
+      /running a bundle that carries/,
+    );
   });
 });
