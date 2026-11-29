@@ -296,6 +296,36 @@ export function actionSentence(e: AuditEntry): string {
     .join("");
 }
 
+/** The detail shapes a sentence varies on, beyond "nothing recorded":
+ *  tamper protection says which way it went. */
+const PROBE_DETAILS: Detail[] = [undefined, { to: true }, { to: false }];
+
+/**
+ * AUD-1: the actions whose sentence, as this file words it, contains the
+ * search, from the candidates (the workspace's own actions) and every
+ * action with a hand-written sentence. The server matches the names,
+ * reasons and other recorded detail itself; it cannot know that the
+ * console words mfa.totp_remove "Removed MFA TOTP", so the Audit log
+ * sends these alongside the search (q_actions). Only the fixed words of a
+ * sentence are compared: the names in it come from the detail, which the
+ * server searches. Empty for a search under 3 characters, which would
+ * match almost every action.
+ */
+export function actionsWorded(q: string, candidates: Iterable<string> = []): string[] {
+  const needle = q.trim().toLowerCase();
+  if (needle.length < 3) return [];
+  const all = new Set<string>([...Object.keys(SENTENCES), ...candidates]);
+  const out: string[] = [];
+  for (const action of all) {
+    const hit = PROBE_DETAILS.some((detail) =>
+      actionSentence({ action, detail } as AuditEntry).toLowerCase().includes(needle),
+    );
+    if (hit) out.push(action);
+    if (out.length >= 300) break;
+  }
+  return out.sort();
+}
+
 /** The sentence with its first letter lowered, to follow a name
  *  ("Samiran turned on Remote connect"). A sentence that starts with a
  *  bold name is left as it is. */

@@ -54,6 +54,9 @@ export interface AuditFilterP8 {
   until?: string;
   result?: "success" | "denied" | "failed";
   q?: string;
+  /** The actions whose console sentence contains `q` (actionsWorded),
+   *  so the server finds "Removed MFA" too (AUD-1). */
+  q_actions?: string[];
 }
 
 /** The filters as a query string; several actions repeat `action=`. */
@@ -67,6 +70,7 @@ export function auditQuery(
     const v = f[k];
     if (v) q.set(k, v);
   }
+  if (f.q && f.q_actions && f.q_actions.length > 0) q.set("q_actions", f.q_actions.join(","));
   if (page.before !== undefined) q.set("before", String(page.before));
   if (page.after !== undefined) q.set("after", String(page.after));
   if (page.order) q.set("order", page.order);

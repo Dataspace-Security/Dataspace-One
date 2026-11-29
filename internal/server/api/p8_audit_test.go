@@ -2,10 +2,16 @@ package api_test
 
 import (
 	"encoding/csv"
+	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
 // gaps-p8, GC2: enrichment on new entries, stats, export and the recorded
@@ -159,5 +165,71 @@ func TestAuditExportIsNamedByTheViewersDate(t *testing.T) {
 		if cd := r.Header().Get("Content-Disposition"); cd != want {
 			t.Errorf("tz %s: Content-Disposition = %q, want %q", tz, cd, want)
 		}
+	}
+}
+
+// AUD-1: the search finds what the Audit log shows -- the names in the
+// detail and before/after state, the target's own name (a device's
+// hostname, a person), the reason -- and the actions whose console
+// sentence the console says matches (q_actions), not only the raw codes.
+func TestAuditSearchFindsWhatTheLogShows(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	devices, err := f.env.DB.ListDevices(ctx, f.tenantA.ID)
+	if err != nil || len(devices) == 0 {
+		t.Fatalf("list devices: %v (%d)", err, len(devices))
+	}
+	dev := devices[0]
+	add := func(e store.AuditEntry) {
+		t.Helper()
+		e.TenantID = f.tenantA.ID
+		if _, err := f.env.DB.AppendAudit(ctx, e); err != nil {
+			t.Fatalf("append audit: %v", err)
+		}
+	}
+	add(store.AuditEntry{Action: "compliance.evidence_upload", TargetType: "compliance_control",
+		TargetID: "rbi-csf/Annex II.2", Detail: json.RawMessage(`{"ref":"Annex II.2"}`),
+		After: json.RawMessage(`{"name":"QA test board policy ✓ Ω.txt"}`)})
+	add(store.AuditEntry{Action: "mfa.totp_remove", TargetType: "user",
+		TargetID: uuid.NewString(), Detail: json.RawMessage(`{}`)})
+	add(store.AuditEntry{Action: "device.query", TargetType: "device",
+		TargetID: dev.ID.String(), Detail: json.RawMessage(`{}`)})
+	add(store.AuditEntry{Action: "enforcement.disable", TargetType: "tenant",
+		TargetID: f.tenantA.ID.String(), Detail: json.RawMessage(`{"reason":"Excel add-in crashes"}`)})
+
+	search := func(qs string) []string {
+		t.Helper()
+		return auditActions(t, f.auditLog(t, qs, "token-a"))
+	}
+	if got := search("q=" + url.QueryEscape("qa TEST board")); len(got) != 1 || got[0] != "compliance.evidence_upload" {
+		t.Errorf("a file name in the after state: got %v", got)
+	}
+	if got := search("q=" + url.QueryEscape(strings.ToLower(dev.Hostname))); len(got) != 1 || got[0] != "device.query" {
+		t.Errorf("the device's hostname (%s): got %v", dev.Hostname, got)
+	}
+	if got := search("q=" + url.QueryEscape("add-in crashes")); len(got) != 1 || got[0] != "enforcement.disable" {
+		t.Errorf("the reason: got %v", got)
+	}
+	// "Removed MFA" is the console's sentence, not in the row: the console
+	// sends the actions it words that way.
+	if got := search("q=" + url.QueryEscape("Removed MFA")); len(got) != 0 {
+		t.Errorf("without q_actions the sentence is not in the row, got %v", got)
+	}
+	if got := search("q=" + url.QueryEscape("Removed MFA") + "&q_actions=mfa.totp_remove"); len(got) != 1 || got[0] != "mfa.totp_remove" {
+		t.Errorf("q_actions: got %v", got)
+	}
+	// q_actions alone is not a filter.
+	if got := search("q_actions=mfa.totp_remove"); len(got) < 4 {
+		t.Errorf("q_actions without q narrowed the log to %v", got)
+	}
+	// The export honours the same search.
+	rec := f.do(t, http.MethodGet, "/api/v1/audit/export.csv?q="+url.QueryEscape("QA test"), "token-a")
+	rows, _ := csv.NewReader(rec.Body).ReadAll()
+	if len(rows) != 2 {
+		t.Errorf("export of q=QA test has %d rows, want 1", len(rows)-1)
+	}
+	// Beta finds none of alpha's.
+	if got := auditActions(t, f.auditLog(t, "q="+url.QueryEscape("QA test"), "token-b")); len(got) != 0 {
+		t.Errorf("beta's search found alpha's rows: %v", got)
 	}
 }
