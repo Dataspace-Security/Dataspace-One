@@ -3740,6 +3740,14 @@ export const api = {
       (r) => r.grants ?? [],
     ),
 
+  /** The same list, with whether the caller could start emergency access
+   *  at all (BG-1): the analyst's built-in permission or a custom role's,
+   *  never an auditor. Absent from a server that predates it. */
+  breakGlassList: () =>
+    request<{ grants: BreakGlassGrant[] | null; may_request?: boolean }>(
+      "/api/v1/break-glass",
+    ).then((r) => ({ grants: r.grants ?? [], mayRequest: r.may_request })),
+
   /**
    * Requests a break-glass elevation. With the owner's two-person rule on
    * the answer is the queued approval, not a grant: `queued: true` and a
