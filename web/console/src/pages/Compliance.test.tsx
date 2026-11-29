@@ -247,4 +247,63 @@ describe("Compliance recorded history", () => {
       screen.queryByRole("alert", { name: "Couldn't load the recorded history" }),
     ).toBeNull();
   });
+
+  // COMP-1: on a phone each control card keeps the status the table's
+  // Status column shows, and an evidenced control has one View, not two.
+  it("keeps each phone card's status badge and one View", async () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("max-width: 767.98px"),
+      media: query,
+      onchange: null,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const fw: ComplianceFramework = {
+        ...iso,
+        summary: { total: 3, satisfied: 1, gaps: 1, manual: 1, unknown: 0 },
+        controls: [
+          iso.controls[0]!,
+          {
+            ref: "A.5.2",
+            title: "Roles",
+            requirement: "Roles are defined",
+            severity: "low",
+            status: "satisfied",
+            findings: [
+              { probe_id: "rbac", status: "satisfied", summary: "Roles exist", measured_at: measured },
+            ],
+          },
+          {
+            ref: "A.5.3",
+            title: "Board approval",
+            requirement: "The board approves the policy",
+            severity: "low",
+            status: "manual",
+            findings: [],
+          },
+        ],
+      };
+      m.compliance.mockResolvedValue({ frameworks: [fw], totals: fw.summary } as never);
+      page();
+      expect(await screen.findByText("Roles")).toBeTruthy();
+      expect(screen.getAllByText("Gap").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Evidenced").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Outside evidence").length).toBeGreaterThan(0);
+      // The auditor's one View on the evidenced card, one on the outside-evidence card.
+      // (A stored snapshot row elsewhere on the page has its own View.)
+      const cardViews = (ref: string) =>
+        screen
+          .getAllByRole("button", { name: "View" })
+          .filter((b) => b.closest("div.py-1.flex-col")?.textContent?.includes(ref));
+      expect(cardViews("A.5.2")).toHaveLength(1);
+      expect(cardViews("A.5.3")).toHaveLength(1);
+    } finally {
+      window.matchMedia = real;
+    }
+  });
 });
