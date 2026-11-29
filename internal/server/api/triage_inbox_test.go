@@ -638,3 +638,54 @@ func TestEscalationStateFollowsThePseudonymRule(t *testing.T) {
 		}
 	}
 }
+
+// The queue pages on the server and says how many match, so the console can
+// show "the first N of M" and load more rather than stopping silently at 500
+// (I-4).
+func TestIncidentListPagesAndCountsTheQueue(t *testing.T) {
+	f := newFixture(t)
+	ids := make([]uuid.UUID, 3)
+	for i := range ids {
+		ids[i], _ = seedIncident(t, f, f.tenantA, nil)
+	}
+	if rec := f.postJSON(t, "/api/v1/incidents/"+ids[2].String()+"/resolve", "token-a-analyst",
+		map[string]any{"resolution": "true_positive"}); rec.Code != http.StatusOK {
+		t.Fatalf("resolve = %d %s", rec.Code, rec.Body)
+	}
+
+	seen := map[string]bool{}
+	for offset := range 2 {
+		rec := f.do(t, http.MethodGet, "/api/v1/incidents?status=open&limit=1&offset="+strconv.Itoa(offset), "token-a")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("page %d = %d %s", offset, rec.Code, rec.Body)
+		}
+		body := decode(t, rec.Body)
+		rows := body["incidents"].([]any)
+		if len(rows) != 1 {
+			t.Fatalf("page %d has %d rows, want 1", offset, len(rows))
+		}
+		row := rows[0].(map[string]any)
+		if row["status"] == "resolved" {
+			t.Fatalf("status=open listed a resolved incident")
+		}
+		seen[row["id"].(string)] = true
+		queue := body["queue"].(map[string]any)
+		if queue["matching"] != float64(2) || queue["unassigned"] != float64(2) {
+			t.Fatalf("queue = %v, want 2 matching and 2 unassigned", queue)
+		}
+	}
+	if len(seen) != 2 {
+		t.Fatalf("two pages repeated a row: %v", seen)
+	}
+	rec := f.do(t, http.MethodGet, "/api/v1/incidents?status=open&offset=2", "token-a")
+	if rows := decode(t, rec.Body)["incidents"].([]any); len(rows) != 0 {
+		t.Fatalf("past the end = %d rows, want 0", len(rows))
+	}
+	if rec := f.do(t, http.MethodGet, "/api/v1/incidents?offset=-1", "token-a"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("negative offset = %d, want 400", rec.Code)
+	}
+	all := decode(t, f.do(t, http.MethodGet, "/api/v1/incidents", "token-a").Body)
+	if all["queue"].(map[string]any)["matching"] != float64(3) {
+		t.Fatalf("all matching = %v, want 3", all["queue"])
+	}
+}

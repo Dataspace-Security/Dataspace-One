@@ -700,9 +700,28 @@ func slaDuration(severity string) time.Duration {
 }
 
 func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status string, limit int) ([]Incident, error) {
+	return db.ListIncidentsPage(ctx, tenantID, IncidentListQuery{Status: status, Limit: limit})
+}
+
+// IncidentListQuery is one page of the incident list.
+type IncidentListQuery struct {
+	// Status is a status, "open" (every status but resolved), or empty for all.
+	Status string
+	// Limit is the page size, 1-500 (100 when out of range); Offset is how
+	// many rows of the same order to skip, for "load more".
+	Limit  int
+	Offset int
+}
+
+// ListIncidentsPage is ListIncidents with "open" and an offset. The order is
+// highest risk first, then the most recent, with the id as the tie-break so
+// consecutive pages neither repeat nor skip a row.
+func (db *DB) ListIncidentsPage(ctx context.Context, tenantID uuid.UUID, q IncidentListQuery) ([]Incident, error) {
+	limit, status := q.Limit, q.Status
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
+	offset := max(q.Offset, 0)
 
 	var out []Incident
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -723,9 +742,9 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 			left join users rb on rb.id = i.resolved_by
 			left join devices d on d.id = i.device_id
 			left join policies pol on pol.id = i.policy_id
-			where ($1 = '' or i.status = $1)
-			order by i.risk_score desc, i.last_seen desc
-			limit $2`, status, limit)
+			where ($1 = '' or i.status = $1 or ($1 = 'open' and i.status <> 'resolved'))
+			order by i.risk_score desc, i.last_seen desc, i.id
+			limit $2 offset $3`, status, limit, offset)
 		if err != nil {
 			return err
 		}

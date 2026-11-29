@@ -36,13 +36,24 @@ func (s *Server) handleListIncidents(w http.ResponseWriter, r *http.Request) {
 
 	status := r.URL.Query().Get("status")
 	switch status {
-	case "", "new", "investigating", "waiting", "resolved":
+	case "", "open", "new", "investigating", "waiting", "resolved":
 	default:
 		writeError(w, r, http.StatusBadRequest, "unknown status filter")
 		return
 	}
+	offset := 0
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 || n > 1_000_000 {
+			writeError(w, r, http.StatusBadRequest, "offset must be a whole number")
+			return
+		}
+		offset = n
+	}
 
-	incidents, err := s.db.ListIncidents(r.Context(), tenantID, status, queryLimit(r))
+	incidents, err := s.db.ListIncidentsPage(r.Context(), tenantID, store.IncidentListQuery{
+		Status: status, Limit: queryLimit(r), Offset: offset,
+	})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -54,12 +65,20 @@ func (s *Server) handleListIncidents(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// queue is the rest of the whole-tenant picture: how many match this
+	// status (so the console can say "showing the first 500 of 1,240" and
+	// offer more), and the open incidents past SLA or with no owner.
+	queue, err := s.db.CountIncidentQueue(r.Context(), tenantID, status)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	rows, err := s.incidentRows(r, incidents)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"incidents": rows, "counts": counts})
+	writeJSON(w, r, http.StatusOK, map[string]any{"incidents": rows, "counts": counts, "queue": queue})
 }
 
 type resolveRequest struct {
