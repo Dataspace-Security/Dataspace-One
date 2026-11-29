@@ -44,6 +44,10 @@ import { cn } from "@/lib/utils";
 
 export const REQUEST_ELEVATION_HINT =
   "Gives you the elevated permissions at once, with no approver, until the time you pick runs out, and every owner is notified. If the owner has turned on the two-person rule, the request is queued instead: a different, step-up-proven owner or admin approves it, and they are told the moment you ask.";
+/** Who can start emergency access, in people's words (BG-1). */
+export const WHO_CAN =
+  "Emergency access is for analysts; an owner can also give someone a custom role with “Request time-boxed elevated access” under Settings › Roles. Auditors never can.";
+export const NOT_YOURS_TO_REQUEST = `Your role can't start emergency access. ${WHO_CAN}`;
 export const END_GRANT_HINT =
   "Asks why, then takes the elevated permissions away from this holder at once, and every owner is notified that it ended.";
 
@@ -82,6 +86,12 @@ export function BreakGlass({
   const [message, setMessage] = useState<
     { tone: "success" | "error" | "warning"; text: string } | undefined
   >();
+  // The answer to Start emergency access, shown under the button so it is
+  // in view of whoever pressed it (BG-1); the page-level message above is
+  // for ending and reviewing grants.
+  const [requestMsg, setRequestMsg] = useState<
+    { tone: "success" | "error" | "warning"; text: string } | undefined
+  >();
   const [revoking, setRevoking] = useState<BreakGlassGrant | undefined>();
   const [revokeWhy, setRevokeWhy] = useState("");
 
@@ -90,10 +100,11 @@ export function BreakGlass({
   // get wrong. The identity read adds the workspace's two-person rule and
   // its shorter ceiling when the caller may read it; owners and admins
   // always can, and for everyone else the cell is hidden rather than guessed.
-  const grants = useAsync(() => api.breakGlass(), [], {
+  const listed = useAsync(() => api.breakGlassList(), [], {
     refreshMs: 10_000,
     onUnauthenticated,
   });
+  const grants = { ...listed, data: listed.data?.grants };
   const identity = useAsync(
     () =>
       session.role === "owner" || session.role === "admin"
@@ -126,21 +137,25 @@ export function BreakGlass({
   const isOwner = session.role === "owner";
   // The built-in matrix gives breakglass.request to the analyst alone:
   // owners and admins already hold the set an elevation would add, and an
-  // auditor is refused by the server. The form therefore stays open to every
-  // role except the auditor, and the note below says so for the built-in
-  // roles that cannot hold the permission; a custom role could grant it to
-  // anyone, and the server's 403 is the answer until one does.
+  // auditor is refused by the server. A custom role can add the permission
+  // to anyone but an auditor; the server says whether this caller holds it
+  // (may_request), and the form is offered only when it does (BG-1). A
+  // server that predates the answer falls back to the built-in matrix.
+  const mayRequest = listed.data
+    ? (listed.data.mayRequest ?? session.role === "analyst")
+    : undefined;
 
   const request = async () => {
     setBusy(true);
-    setMessage(undefined);
+    setRequestMsg(undefined);
     try {
       // The minutes the selected chip shows, never a value the workspace's
       // ceiling has filtered out of the choices.
       const r = await api.breakGlassRequest(reason.trim(), chosenMinutes);
       if (isQueuedBreakGlass(r)) {
-        setMessage({
-          tone: "success",
+        // Held for a second person: the amber warning, never a success.
+        setRequestMsg({
+          tone: "warning",
           text:
             `Queued: your elevation takes effect only when a different, ` +
             `step-up-proven owner or admin approves it in Change approvals; ` +
@@ -148,7 +163,7 @@ export function BreakGlass({
             `${fullTime(r.change_approval.expires_at)}.`,
         });
       } else {
-        setMessage({
+        setRequestMsg({
           tone: "success",
           text: `Elevated until ${fullTime(r.expires_at)}. The owners were told, and the audit log says so; the grant ends on its own.`,
         });
@@ -159,11 +174,11 @@ export function BreakGlass({
     } catch (err) {
       // 409: already holds a live grant, and it cannot be extended -- the
       // second window needs a second request. 403: the role does not hold
-      // the permission (an auditor never will).
-      setMessage({
+      // the permission (an auditor never will), said in people's words.
+      const raw = err instanceof Error ? err.message : "Could not request elevation";
+      setRequestMsg({
         tone: "error",
-        text:
-          err instanceof Error ? err.message : "Could not request elevation",
+        text: /insufficient permissions/i.test(raw) ? NOT_YOURS_TO_REQUEST : raw,
       });
     } finally {
       setBusy(false);
@@ -518,14 +533,19 @@ export function BreakGlass({
             </div>
           ) : (
             <div className="mt-4 flex flex-col gap-4">
-              {isOwner || session.role === "admin" ? (
-                <div className="flex items-start gap-2.5 rounded-lg bg-[color-mix(in_srgb,var(--primary)_9%,transparent)] px-3.5 py-3 text-[13px] text-link">
+              {mayRequest === false ? (
+                <div
+                  className="flex items-start gap-2.5 rounded-lg bg-[color-mix(in_srgb,var(--primary)_9%,transparent)] px-3.5 py-3 text-[13px] text-link"
+                  data-testid="bg-not-yours"
+                >
                   <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-link" />
                   <span>
-                  You already hold these permissions; break-glass is for analysts.
-                  The form stays open because a custom role can grant{" "}
-                  <span className="font-mono text-xs">breakglass.request</span>; the
-                  server's 403 is the answer until one does.
+                    {isOwner || session.role === "admin"
+                      ? "You already hold these permissions as an " +
+                        (isOwner ? "owner" : "admin") +
+                        ", so there is nothing for emergency access to add. "
+                      : "Your role can't start emergency access. "}
+                    {WHO_CAN}
                   </span>
                 </div>
               ) : null}
@@ -539,6 +559,7 @@ export function BreakGlass({
                   rows={4}
                   placeholder="What's the emergency, and why can't it wait for a second approver?"
                   value={reason}
+                  disabled={mayRequest !== true}
                   onChange={(e) => setReason(e.target.value)}
                   onBlur={() => setReasonTouched(true)}
                   aria-invalid={reasonTouched && problem !== undefined}
@@ -566,6 +587,7 @@ export function BreakGlass({
                       role="tab"
                       aria-selected={chosenMinutes === c.minutes}
                       aria-label={c.label}
+                      disabled={mayRequest !== true}
                       onClick={() => setMinutes(c.minutes)}
                       className={cn(
                         "rounded-md px-[18px] py-1.5 text-[13px] font-semibold whitespace-nowrap",
@@ -620,21 +642,25 @@ export function BreakGlass({
                       the hint says both rather than guess. */}
                   <InfoTooltip
                     text={
-                      twoPerson === false
-                        ? "Elevates you at once; every owner is told and the audit log records it. The time you pick is the ceiling, not a promise to use it all."
-                        : REQUEST_ELEVATION_HINT
+                      mayRequest === false
+                        ? `Not available to you. ${WHO_CAN}`
+                        : twoPerson === false
+                          ? "Elevates you at once; every owner is told and the audit log records it. The time you pick is the ceiling, not a promise to use it all."
+                          : REQUEST_ELEVATION_HINT
                     }
                   >
                     {/* A disabled button takes no hover or focus, so the
                         wrapper carries the tooltip then (as at 934ea2b). */}
                     <span
                       className="inline-flex"
-                      tabIndex={busy || !!problem || !!myLive ? 0 : undefined}
+                      tabIndex={
+                        busy || !!problem || !!myLive || mayRequest !== true ? 0 : undefined
+                      }
                     >
                       <Button
                         type="button"
                         intent="primary"
-                        disabled={busy || !!problem || !!myLive}
+                        disabled={busy || !!problem || !!myLive || mayRequest !== true}
                         onClick={() => void request()}
                       >
                         <LifeBuoy aria-hidden="true" />
@@ -655,6 +681,11 @@ export function BreakGlass({
                     </span>
                   ) : null}
                 </div>
+                {requestMsg ? (
+                  <div className="mt-3" role={requestMsg.tone === "error" ? "alert" : "status"}>
+                    <Notice tone={requestMsg.tone}>{requestMsg.text}</Notice>
+                  </div>
+                ) : null}
               </div>
             </div>
           )}

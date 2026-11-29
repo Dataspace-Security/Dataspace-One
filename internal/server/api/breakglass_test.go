@@ -389,3 +389,24 @@ func TestAuditChainStillVerifiesAfterBreakGlassOperations(t *testing.T) {
 		t.Fatalf("audit chain does not verify: %v", err)
 	}
 }
+
+// BG-1: the list says whether the caller could start emergency access at
+// all, so the console offers the form only to those the server would let
+// through: the analyst (built in), never the owner or admin (who already
+// hold the set) or the auditor.
+func TestTheBreakGlassListSaysWhetherTheCallerMayRequest(t *testing.T) {
+	az := newAuthzFixture(t)
+	for token, want := range map[string]bool{
+		"token-a-analyst": true,
+		"token-a":         false, // the admin
+		"token-a-auditor": false,
+	} {
+		rec := az.do(t, http.MethodGet, "/api/v1/break-glass", token)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", token, rec.Code, rec.Body)
+		}
+		if got := decode(t, rec.Body)["may_request"]; got != want {
+			t.Errorf("%s: may_request = %v, want %v", token, got, want)
+		}
+	}
+}
