@@ -29,7 +29,7 @@ vi.mock("../lib/api", async () => {
 });
 
 import { api, type ComplianceFramework } from "../lib/api";
-import { Compliance } from "./Compliance";
+import { Compliance, DataSubjectRequests } from "./Compliance";
 
 const m = vi.mocked(api);
 
@@ -227,16 +227,39 @@ describe("Compliance", () => {
     expect(screen.queryByLabelText("Rows per page")).toBeNull();
   });
 
-  it("refuses a data subject search that is not an email, without asking the server", async () => {
+  it("keeps no retention editor or data subject search of its own, and links to the one on Data retention (SEG-1)", async () => {
     m.compliance.mockResolvedValue({
       frameworks: [iso],
       totals: { total: 2, satisfied: 0, gaps: 1, manual: 0, unknown: 1 },
+    } as never);
+    m.retention.mockResolvedValue({
+      retention: { event_days: 400, evidence_days: 90, incident_days: 730, is_default: false },
+      limits: { min_event_days: 30, min_evidence_days: 7, min_incident_days: 90, max_days: 3650 },
+      not_swept: [],
     } as never);
     render(
       <MemoryRouter>
         <Compliance session={{ ...session, role: "owner" }} onUnauthenticated={() => {}} />
       </MemoryRouter>,
     );
+    const card = within(
+      (await screen.findByRole("heading", { name: "Set elsewhere" })).closest("section")!,
+    );
+    expect(
+      await card.findByText(/Raw events 400 days · match evidence 90 days · incidents 730 days \(2 years\)/),
+    ).toBeTruthy();
+    expect(card.getByRole("link", { name: "Settings › Data retention" }).getAttribute("href")).toBe(
+      "/settings/retention",
+    );
+    expect(card.getByRole("link", { name: "Open the request tool" }).getAttribute("href")).toBe(
+      "/settings/retention#data-requests",
+    );
+    expect(screen.queryByLabelText("Raw events retention in days")).toBeNull();
+    expect(screen.queryByLabelText("Email address to search for")).toBeNull();
+  });
+
+  it("refuses a data subject search that is not an email, without asking the server", async () => {
+    render(<DataSubjectRequests />);
     const box = await screen.findByLabelText("Email address to search for");
     fireEvent.change(box, { target: { value: "not-an-email" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
@@ -253,10 +276,6 @@ describe("Compliance", () => {
   });
 
   it("words a data subject search for the admin reading it, with the coverage note as a sentence (COMP-5)", async () => {
-    m.compliance.mockResolvedValue({
-      frameworks: [iso],
-      totals: { total: 2, satisfied: 0, gaps: 1, manual: 0, unknown: 1 },
-    } as never);
     m.dsarExport.mockResolvedValue({
       identifier: "anita@bank.example",
       generated_at: new Date().toISOString(),
@@ -275,11 +294,7 @@ describe("Compliance", () => {
         ],
       },
     } as never);
-    render(
-      <MemoryRouter>
-        <Compliance session={{ ...session, role: "owner" }} onUnauthenticated={() => {}} />
-      </MemoryRouter>,
-    );
+    render(<DataSubjectRequests />);
     fireEvent.change(await screen.findByLabelText("Email address to search for"), {
       target: { value: "anita@bank.example" },
     });

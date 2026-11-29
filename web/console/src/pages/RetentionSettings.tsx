@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { motion } from "motion/react";
 import {
   Activity,
@@ -102,8 +102,8 @@ const LINK = "text-link underline-offset-4 hover:underline";
  *
  * Readable by every role, as the API is: how long a vendor keeps your data is
  * the auditor's question. The windows the plan allows to change are edited
- * here by owners and administrators, through the same PUT the Compliance
- * page's card uses -- and where the workspace requires a second person for
+ * here by owners and administrators -- the one place they are edited
+ * (SEG-1: Compliance links here) -- and where the workspace requires a second person for
  * "retention.change", the change is sent for approval rather than applied.
  */
 export function RetentionSettings({
@@ -158,6 +158,16 @@ export function RetentionSettings({
     }
     setDraft(next);
   }, [data.data]);
+
+  // Compliance and Settings link here as #data-requests and #legal-hold;
+  // the router does not scroll to a hash by itself, so the page does once
+  // the cards below have rendered.
+  const { hash } = useLocation();
+  const loaded = !!data.data;
+  useEffect(() => {
+    if (!loaded || (hash !== "#data-requests" && hash !== "#legal-hold")) return;
+    document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: "start" });
+  }, [loaded, hash]);
 
   if (data.loading && !data.data)
     return (
@@ -295,12 +305,8 @@ export function RetentionSettings({
         {classes.length === 0 ? (
           <div className="px-5 pb-5">
             <Notice tone="info">
-              This server does not list its data types yet. The windows can
-              still be changed from{" "}
-              <Link to="/compliance" className={LINK}>
-                Compliance
-              </Link>
-              .
+              This server does not list its data types yet, so the windows
+              cannot be changed here. Update the server to edit them.
             </Notice>
           </div>
         ) : (
@@ -538,17 +544,17 @@ export function RetentionSettings({
         className="grid gap-4 lg:grid-cols-2"
       >
         {/* Settings and others point at #legal-hold: it wraps the card. */}
-        <div id="legal-hold" className="min-w-0 [&>section]:h-full">
+        <div id="legal-hold" className="min-w-0 scroll-mt-20 [&>section]:h-full">
           <RetentionLegalHoldCard isOwner={isOwner} hold={hold} />
         </div>
 
-        {/* retention.html's "Requests about a person's data": the same
-            search, export and erasure as Compliance › Data subject
-            requests (admin-only on the server). */}
-        <div id="data-requests" className="flex min-w-0 flex-col gap-4">
+        {/* retention.html's "Requests about a person's data": the one
+            search, export and erasure tool (admin-only on the server);
+            Compliance links here (SEG-1). */}
+        <div id="data-requests" className="flex min-w-0 scroll-mt-20 flex-col gap-4">
           {canEdit ? (
             <>
-              <DataSubjectRequests layout="card" onLogged={() => setDsarLogKey((k) => k + 1)} />
+              <DataSubjectRequests onLogged={() => setDsarLogKey((k) => k + 1)} />
               <DsarRequestLog reloadKey={dsarLogKey} />
             </>
           ) : (
@@ -698,7 +704,7 @@ function statCells(
       tileTone: "violet",
       value: extras.data_requests_90d,
       label: "data requests · 90 days",
-      hint: "Exports and erasures of one person's data run from this page or Compliance in the last 90 days.",
+      hint: "Searches, exports and erasures of one person's data recorded in the last 90 days.",
     });
   } else {
     const evidence = kept("evidence_days");
