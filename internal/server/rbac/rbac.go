@@ -246,6 +246,36 @@ func adminSet() Set {
 	)
 }
 
+// AdminLevel reports whether a permission makes its holder Owner- or
+// Admin-equivalent: every permission of the built-in Admin set and the
+// Owner's governance acts (rbac.manage, billing.change, breakglass.revoke),
+// except what an Analyst or Auditor holds anyway (incident.triage,
+// approval.decide, export.read, breakglass.view). Granting one through a
+// custom role is an Owner/Admin grant, and waits for a second person when
+// role.grant_admin is two-person (Govern/Admin live test N7). The IT
+// operations rights and people.identify are not: they are the owner's to
+// delegate by design, each behind its own capability switch.
+func AdminLevel(p Permission) bool {
+	switch p {
+	case IncidentTriage, ApprovalDecide, ExportRead, BreakglassView:
+		return false
+	case RBACManage, BillingChange, BreakglassRevoke:
+		return true
+	}
+	return adminSet().Has(p)
+}
+
+// AdminLevelIn lists the admin-level permissions among perms, in order.
+func AdminLevelIn(perms []string) []string {
+	var out []string
+	for _, p := range perms {
+		if AdminLevel(Permission(p)) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // Effective is the full permission set of a caller: the built-in role, plus
 // the permissions of any custom roles assigned (strings the catalogue does not
 // know are dropped, so they resolve to deny), plus, when elevated, the admin

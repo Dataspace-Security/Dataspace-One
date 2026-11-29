@@ -7,26 +7,39 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 
-// The page reads from two fetchers -- myEvents (agent telemetry) and myAudit
-// (the caller's own console actions, a new self-scoped endpoint). Stub the
-// client so the page renders from both without a network, and each section
-// can be asserted on its own.
+// The page reads six self-scoped fetchers: myEvents (agent telemetry),
+// myAudit (the caller's own console actions; console roles only), and the
+// gaps-p4 endpoints -- own devices and requests, the policies that apply,
+// the notice. Stub them so each block can be asserted without a network.
 vi.mock("../lib/api", async () => {
   const actual =
     await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
-    api: {
-      myEvents: vi.fn(),
-      myAudit: vi.fn(),
-      notice: vi.fn(),
+    api: { myEvents: vi.fn(), myAudit: vi.fn() },
+  };
+});
+vi.mock("../lib/api-p4", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p4")>("../lib/api-p4");
+  return {
+    ...actual,
+    selfServiceApi: {
+      mySummary: vi.fn(),
+      myPolicies: vi.fn(),
+      myNotice: vi.fn(),
+      withdrawMyRequest: vi.fn(),
+      addMyRequestDetails: vi.fn(),
     },
   };
 });
 
-import { api } from "../lib/api";
+import { api, type ApprovalRequest, type EventRow } from "../lib/api";
+import { selfServiceApi, type MyNotice } from "../lib/api-p4";
 import { UNVERIFIED_MAILBOX_HINT } from "../components/UnverifiedMailbox";
 import { MyActivity } from "./MyActivity";
 
@@ -40,41 +53,58 @@ globalThis.ResizeObserver ??= class {
 const session = {
   user_id: "u-1",
   tenant_id: "t-1",
-  email: "meera@alpha.example",
+  email: "vikram.p@alpha.example",
   role: "analyst",
   may_view_evidence: false,
 };
+const employeeSession = { ...session, role: "employee" };
 
-const eventRow: import("../lib/api").EventRow = {
+const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+
+const uploadRow: EventRow = {
   id: "1",
   event_id: "e-1",
-  device_id: "alpha-1",
-  occurred_at: "2026-05-01T09:30:00Z",
-  received_at: "2026-05-01T09:30:05Z",
-  channel: "usb",
-  operation: "file_copy",
-  matches: {},
-  verdict: "block",
+  device_id: "dev-3",
+  occurred_at: hoursAgo(5),
+  received_at: hoursAgo(5),
+  channel: "browser_upload",
+  operation: "upload",
+  object_path: "C:\\Users\\vikram\\customer-master.csv",
+  destination_kind: "personal",
+  destination_detail: "drive.google.com",
+  matches: { pan: { count: 88, confidence: 0.95 }, aadhaar: { count: 88, confidence: 0.97 } },
+  verdict: "justify",
   enforced: true,
-  risk_score: 8,
+  risk_score: 68,
 };
 
-// An Outlook add-in event the server found because the caller's own address
-// was the claimed (unverified) mailbox: no actor_user, the claim labelled.
-const claimedMailboxRow: import("../lib/api").EventRow = {
-  ...eventRow,
-  id: "2",
-  event_id: "e-2",
-  channel: "email",
-  operation: "mail_send",
-  actor_user: undefined,
-  unverified_mailbox: "meera@alpha.example",
+const pendingRequest: ApprovalRequest = {
+  id: "r-1",
+  device_id: "dev-3",
+  dedupe_key: "k",
+  channel: "browser_upload",
+  message: "Uploading customer-master.csv to drive.google.com -- needs approval",
+  kind: "approval",
+  requested_at: hoursAgo(4.9),
+  status: "pending",
+  details: [],
+};
+
+const notice: MyNotice = {
+  published: true,
+  organisation: "Alpha Bank",
+  contact_email: "security@alpha.example",
+  updated_at: "2026-10-01T09:00:00Z",
+  url: "https://console.example/notice/alpha",
+  translations: [
+    { lang: "hi", label: "हिन्दी", body: "पहला अनुच्छेद।\n\nदूसरा अनुच्छेद।" },
+  ],
 };
 
 const auditRow = {
   seq: 42,
   occurred_at: "2026-05-02T10:00:00Z",
-  actor: "meera@alpha.example",
+  actor: "vikram.p@alpha.example",
   action: "policy.disable",
   target_type: "policy",
   target_id: "p-1",
@@ -82,48 +112,280 @@ const auditRow = {
   row_hash: "ab".repeat(32),
 };
 
-function stubFetchers() {
-  vi.mocked(api.notice).mockRejectedValue(new Error("not readable"));
-  vi.mocked(api.myEvents).mockResolvedValue({
-    events: [eventRow],
-    nextBefore: undefined,
+function stub({
+  events = [uploadRow],
+  requests = [pendingRequest],
+}: { events?: EventRow[]; requests?: ApprovalRequest[] } = {}) {
+  vi.mocked(api.myEvents).mockResolvedValue({ events, nextBefore: undefined });
+  vi.mocked(api.myAudit).mockResolvedValue({ entries: [auditRow], nextBefore: undefined });
+  vi.mocked(selfServiceApi.mySummary).mockResolvedValue({
+    organisation: "Alpha Bank",
+    window_days: 30,
+    devices: [{ id: "dev-3", hostname: "ALPHA-DEL-003", last_activity_at: hoursAgo(5) }],
+    requests,
   });
-  vi.mocked(api.myAudit).mockResolvedValue({
-    entries: [auditRow],
-    nextBefore: undefined,
+  vi.mocked(selfServiceApi.myPolicies).mockResolvedValue({
+    window_days: 30,
+    policies: [
+      {
+        id: "p-1",
+        name: "Customer records to personal cloud",
+        mode: "justify",
+        explanation: "Personal accounts are outside the company's control.",
+        matched_you: 1,
+        applies_to: "you",
+      },
+      {
+        id: "p-2",
+        name: "Record regulated identifiers",
+        mode: "log",
+        matched_you: 0,
+        applies_to: "everyone",
+      },
+    ],
   });
+  vi.mocked(selfServiceApi.myNotice).mockResolvedValue(notice);
 }
 
+const renderPage = (s = session, employee = false, path = "/my-activity") =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <MyActivity session={s} onUnauthenticated={() => {}} employee={employee} />
+    </MemoryRouter>,
+  );
+
 describe("MyActivity", () => {
-  beforeEach(stubFetchers);
+  beforeEach(() => stub());
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
   });
 
-  it("renders the DLP engine section from myEvents", async () => {
-    render(<MyActivity session={session} onUnauthenticated={() => {}} />);
-
-    await waitFor(() =>
-      expect(screen.getByText("What the DLP engine recorded")).toBeTruthy(),
-    );
-    // The row's operation text comes from the events fetcher only.
-    await waitFor(() => expect(screen.getByText(/file_copy/)).toBeTruthy());
-    expect(api.myEvents).toHaveBeenCalledTimes(1);
+  it("writes each event as a plain sentence, linked to the person's own request", async () => {
+    renderPage(employeeSession, true);
+    expect(
+      await screen.findByText(
+        "You started uploading customer-master.csv to a personal account on drive.google.com",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("PAN ×88")).toBeTruthy();
+    expect(screen.getByText("Aadhaar ×88")).toBeTruthy();
+    expect(await screen.findByText("Waiting for approval")).toBeTruthy();
+    expect(screen.getByText("Nothing to do right now.")).toBeTruthy();
   });
 
-  it("shows an event claimed under the caller's mailbox, labelled unverified", async () => {
-    vi.mocked(api.myEvents).mockResolvedValue({
-      events: [claimedMailboxRow],
-      nextBefore: undefined,
+  it("counts the strip from the 30-day events and the person's own requests", async () => {
+    stub({
+      events: [
+        uploadRow,
+        { ...uploadRow, id: "2", verdict: "log", matches: {} },
+        { ...uploadRow, id: "3", verdict: "warn", occurred_at: hoursAgo(24 * 40) },
+      ],
+      requests: [
+        pendingRequest,
+        { ...pendingRequest, id: "r-2", status: "approved", decided_at: hoursAgo(30) },
+      ],
     });
+    renderPage(employeeSession, true);
+    const strip = await screen.findByTestId("ma-strip");
+    await waitFor(() =>
+      expect(strip.textContent).toMatch(/Warnings1.*Waiting1.*Approved1.*Logged only1/),
+    );
+  });
 
-    render(<MyActivity session={session} onUnauthenticated={() => {}} />);
+  it("lets the person open their other waiting requests (Detect live test L6)", async () => {
+    stub({
+      requests: [
+        pendingRequest,
+        {
+          ...pendingRequest,
+          id: "r-2",
+          message: "Pasting into chat.example -- needs approval",
+          requested_at: hoursAgo(2),
+        },
+      ],
+    });
+    renderPage(employeeSession, true);
+    expect(await screen.findByText(/You have 1 other request waiting/)).toBeTruthy();
+    const asButton = (title: string) =>
+      screen.queryAllByTitle(title).find((el) => el.tagName === "BUTTON");
+    const other = asButton("Pasting into chat.example -- needs approval");
+    expect(other).toBeTruthy();
+    fireEvent.click(other!);
+    // The card now shows that request, and offers the first one instead.
+    await waitFor(() =>
+      expect(asButton("Uploading customer-master.csv to drive.google.com -- needs approval")).toBeTruthy(),
+    );
+    expect(asButton("Pasting into chat.example -- needs approval")).toBeUndefined();
+  });
 
-    // The row appears (the API matched the claimed mailbox to the caller),
-    // labelled as a claim -- not rendered as if it were the confirmed user.
+  it("keeps the logged-only rows behind Show them", async () => {
+    stub({
+      events: [uploadRow, { ...uploadRow, id: "2", verdict: "log", policy_id: "p-2" }],
+    });
+    renderPage(employeeSession, true);
+    expect(
+      await screen.findByText(/1 more event was logged without a warning, by “Record regulated identifiers”/),
+    ).toBeTruthy();
+    const list = screen.getByRole("list", { name: "Your events" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Show them" }));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Hide them" })).toBeTruthy();
+  });
+
+  it("shows the request's steps and withdraws it only after confirming", async () => {
+    vi.mocked(selfServiceApi.withdrawMyRequest).mockResolvedValue({ id: "r-1", status: "withdrawn" });
+    renderPage(employeeSession, true);
+    const card = await screen.findByTestId("ma-request");
+    expect(within(card).getByText("You asked")).toBeTruthy();
+    expect(within(card).getByText("With the security team")).toBeTruthy();
+    // No expiry from this server: no "Decision due by" step.
+    expect(within(card).queryByText(/Decision due by/)).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "Withdraw request" }));
+    expect(await screen.findByText("Withdraw this request?")).toBeTruthy();
+    expect(selfServiceApi.withdrawMyRequest).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole("button", { name: "Withdraw request" }).at(-1)!);
+    await waitFor(() => expect(selfServiceApi.withdrawMyRequest).toHaveBeenCalledWith("r-1"));
+    await waitFor(() => expect(selfServiceApi.mySummary).toHaveBeenCalledTimes(2));
+  });
+
+  it("adds details to the request and refetches it", async () => {
+    vi.mocked(selfServiceApi.addMyRequestDetails).mockResolvedValue({
+      id: "d-1",
+      body: "Auditor is Deloitte",
+      created_at: hoursAgo(0),
+    });
+    renderPage(employeeSession, true);
+    const card = await screen.findByTestId("ma-request");
+    fireEvent.click(within(card).getByRole("button", { name: "Add details" }));
+    fireEvent.change(await screen.findByLabelText("Details"), {
+      target: { value: "Auditor is Deloitte" },
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Add details" }).at(-1)!);
+    await waitFor(() =>
+      expect(selfServiceApi.addMyRequestDetails).toHaveBeenCalledWith("r-1", "Auditor is Deloitte"),
+    );
+  });
+
+  it("shows a decided request with its decider and no actions", async () => {
+    stub({
+      requests: [
+        {
+          ...pendingRequest,
+          status: "approved",
+          decided_at: hoursAgo(2),
+          decided_by_email: "anita.m@alpha.example",
+          note: "Partner is under NDA.",
+        },
+      ],
+    });
+    renderPage(employeeSession, true);
+    const card = await screen.findByTestId("ma-request");
+    expect(within(card).getByText("Approved once by anita.m")).toBeTruthy();
+    expect(within(card).queryByRole("button", { name: "Withdraw request" })).toBeNull();
+    expect(await screen.findByText(/anita.m approved it once: "Partner is under NDA."/)).toBeTruthy();
+  });
+
+  it("lists the policies that apply, with the administrator's explanation", async () => {
+    renderPage(employeeSession, true);
+    expect(await screen.findByText("Customer records to personal cloud")).toBeTruthy();
+    expect(screen.getByText("Warn & ask a reason")).toBeTruthy();
+    expect(screen.getByText("Logs only")).toBeTruthy();
+    expect(screen.getByText("Personal accounts are outside the company's control.")).toBeTruthy();
+    expect(
+      screen.getByText(/hasn.t written an explanation for this policy yet/),
+    ).toBeTruthy();
+  });
+
+  it("switches the notice to the translation an administrator wrote", async () => {
+    renderPage(employeeSession, true);
+    const tab = await screen.findByRole("tab", { name: "हिन्दी" });
+    expect(screen.getByRole("tab", { name: "English" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(tab);
+    const body = await screen.findByTestId("notice-translation");
+    expect(body.getAttribute("lang")).toBe("hi");
+    expect(within(body).getByText("पहला अनुच्छेद।")).toBeTruthy();
+    expect(within(body).getByText("दूसरा अनुच्छेद।")).toBeTruthy();
+  });
+
+  it("hides the notice card when the notice is not published, keeps the contact", async () => {
+    vi.mocked(selfServiceApi.myNotice).mockResolvedValue({
+      ...notice,
+      published: false,
+      translations: [],
+    });
+    renderPage(employeeSession, true);
+    expect(await screen.findByText("Something looks wrong?")).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getAllByRole("link", { name: "Contact security" }).length).toBe(2),
+    );
+    for (const l of screen.getAllByRole("link", { name: "Contact security" })) {
+      expect(l.getAttribute("href")).toBe("mailto:security@alpha.example");
+    }
+    expect(screen.queryByText("Employee notice")).toBeNull();
+  });
+
+  it("names the device the activity was recorded on in the employee head", async () => {
+    renderPage(employeeSession, true);
+    expect(
+      await screen.findByText(
+        "Last 30 days on ALPHA-DEL-003. This page shows only your own activity.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Your console actions")).toBeNull();
+    expect(api.myAudit).not.toHaveBeenCalled();
+  });
+
+  it("keeps Your console actions for console roles", async () => {
+    renderPage();
+    expect(await screen.findByText("Your console actions")).toBeTruthy();
+    // The Audit log's words, not the raw key or key=value JSON (live L10).
+    const cell = await screen.findByTitle("policy.disable");
+    expect(cell.textContent).not.toBe("policy.disable");
+    expect(cell.textContent!.length).toBeGreaterThan(0);
+    expect(await screen.findByText("Enabled: false, Version: 3")).toBeTruthy();
+    expect(screen.queryByText(/enabled=false/)).toBeNull();
+    expect(api.myAudit).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the empty state when nothing was noticed in 30 days", async () => {
+    stub({ events: [], requests: [] });
+    renderPage(employeeSession, true);
+    expect(
+      await screen.findByText("Nothing was noticed on your devices in the last 30 days."),
+    ).toBeTruthy();
+    expect(screen.queryByTestId("ma-request")).toBeNull();
+  });
+
+  it("keeps the monitor-mode honesty on an unenforced block", async () => {
+    stub({
+      events: [{ ...uploadRow, channel: "usb", verdict: "block", enforced: false }],
+      requests: [],
+    });
+    renderPage();
+    expect(
+      await screen.findByText("Blocked (monitor mode -- not actually stopped)"),
+    ).toBeTruthy();
+  });
+
+  it("labels an event claimed under the caller's mailbox as unverified", async () => {
+    stub({
+      events: [
+        {
+          ...uploadRow,
+          channel: "email",
+          verdict: "log",
+          actor_user: undefined,
+          unverified_mailbox: "vikram.p@alpha.example",
+        },
+      ],
+      requests: [],
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Show them" }));
     const note = await screen.findByText(
-      "unverified mailbox: meera@alpha.example",
+      "unverified mailbox: vikram.p@alpha.example",
     );
     await act(async () => {
       fireEvent.focus(note);
@@ -133,119 +395,32 @@ describe("MyActivity", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("renders the console-actions section from myAudit", async () => {
-    render(<MyActivity session={session} onUnauthenticated={() => {}} />);
-
+  it("loads older events behind Show older", async () => {
+    vi.mocked(api.myEvents)
+      .mockResolvedValueOnce({ events: [uploadRow], nextBefore: uploadRow.occurred_at })
+      .mockResolvedValueOnce({
+        events: [{ ...uploadRow, id: "9", channel: "print", occurred_at: hoursAgo(24 * 50) }],
+        nextBefore: undefined,
+      });
+    renderPage(employeeSession, true);
+    fireEvent.click(await screen.findByRole("button", { name: "Show older" }));
+    expect(await screen.findByText("Older than 30 days")).toBeTruthy();
+    expect(api.myEvents).toHaveBeenLastCalledWith(uploadRow.occurred_at);
     await waitFor(() =>
-      expect(screen.getByText("Your console actions")).toBeTruthy(),
+      expect(screen.queryByRole("button", { name: "Show older" })).toBeNull(),
     );
-    // The action name and the detail phrase both come from the audit fetcher.
-    await waitFor(() =>
-      expect(screen.getByText("policy.disable")).toBeTruthy(),
-    );
-    expect(await screen.findByText("enabled=false, version=3")).toBeTruthy();
-    expect(api.myAudit).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows an empty state for both sections when the fetchers return nothing", async () => {
-    vi.mocked(api.myEvents).mockResolvedValue({
-      events: [],
-      nextBefore: undefined,
-    });
-    vi.mocked(api.myAudit).mockResolvedValue({
-      entries: [],
-      nextBefore: undefined,
-    });
-
-    render(<MyActivity session={session} onUnauthenticated={() => {}} />);
-
-    await waitFor(() =>
-      expect(
-        screen.getByText(/Nothing recorded for your own account yet/),
-      ).toBeTruthy(),
-    );
-    expect(
-      await screen.findByText(
-        /No console actions recorded for your account yet/,
-      ),
-    ).toBeTruthy();
   });
 });
 
-describe("MyActivity strip, follow-up and aside", () => {
-  beforeEach(stubFetchers);
-  afterEach(() => {
-    cleanup();
-    vi.restoreAllMocks();
-  });
-
-  // The strip counts the same rows the list shows, and the figure the
-  // server cannot give yet (the person's own requests) is a dash, not 0.
-  it("counts warnings, approvals and log-only rows from the listed events", async () => {
-    vi.mocked(api.myEvents).mockResolvedValue({
-      events: [
-        { ...eventRow, id: "a", verdict: "warn", justification: "Quarterly close" },
-        { ...eventRow, id: "b", verdict: "justify", justification_declined: true },
-        { ...eventRow, id: "c", verdict: "allow", approved: true },
-        { ...eventRow, id: "d", verdict: "log" },
-      ],
-      nextBefore: undefined,
+describe("readableDetail (Detect live test N2)", () => {
+  it("words a settings change instead of saying it is in the Audit log", async () => {
+    const { readableDetail } = await import("./MyActivity");
+    const out = readableDetail({
+      from: { expiry_hours: 48, decider_roles: ["owner", "admin", "analyst"] },
+      to: { expiry_hours: 24, decider_roles: ["owner", "admin"] },
     });
-    render(<MyActivity session={session} onUnauthenticated={() => {}} />);
-
-    const strip = await screen.findByRole("group", {
-      name: "Your activity, counted",
-    });
-    await waitFor(() =>
-      expect(strip.textContent).toMatch(/Warnings2.*Waiting—.*Approved1.*Logged only1/),
-    );
-    // The person's own words and the decision show under the event.
-    expect(screen.getByText(/Quarterly close/)).toBeTruthy();
-    expect(screen.getByText("No reason given.")).toBeTruthy();
-    expect(screen.getByText("Approved.")).toBeTruthy();
-  });
-
-  it("keeps the monitor-mode honesty on an unenforced block", async () => {
-    vi.mocked(api.myEvents).mockResolvedValue({
-      events: [{ ...eventRow, enforced: false }],
-      nextBefore: undefined,
-    });
-    render(<MyActivity session={session} onUnauthenticated={() => {}} />);
-    expect(
-      await screen.findByText("Blocked (monitor mode -- not actually stopped)"),
-    ).toBeTruthy();
-  });
-
-  it("offers Contact security and the notice only when the workspace published one", async () => {
-    vi.mocked(api.notice).mockResolvedValue({
-      published: true,
-      contact_email: "security@alpha.example",
-      extra_text: "",
-      url: "/notice/alpha",
-      slug: "alpha",
-    });
-    render(<MyActivity session={session} onUnauthenticated={() => {}} />);
-    expect(await screen.findByText("Employee notice")).toBeTruthy();
-    const links = screen.getAllByRole("link", { name: /Contact security/ });
-    expect(links.length).toBe(2);
-    for (const l of links)
-      expect(l.getAttribute("href")).toBe("mailto:security@alpha.example");
-  });
-
-  it("loads older events behind Load more and appends them", async () => {
-    vi.mocked(api.myEvents)
-      .mockResolvedValueOnce({ events: [eventRow], nextBefore: "2026-05-01T09:30:00Z" })
-      .mockResolvedValueOnce({
-        events: [{ ...eventRow, id: "9", operation: "print_job" }],
-        nextBefore: undefined,
-      });
-    render(<MyActivity session={session} onUnauthenticated={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
-    expect(await screen.findByText(/print_job/)).toBeTruthy();
-    expect(api.myEvents).toHaveBeenLastCalledWith("2026-05-01T09:30:00Z");
-    expect(screen.getByText(/file_copy/)).toBeTruthy();
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Load more" })).toBeNull(),
-    );
+    expect(out).not.toMatch(/in the Audit log/);
+    expect(out).toMatch(/From: Expiry hours 48, Decider roles owner, admin, analyst/);
+    expect(out).toMatch(/To: Expiry hours 24, Decider roles owner, admin/);
   });
 });

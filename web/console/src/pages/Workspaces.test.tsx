@@ -18,7 +18,30 @@ vi.mock("../lib/api", async () => {
   };
 });
 
+vi.mock("../lib/api-p9", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p9")>("../lib/api-p9");
+  return {
+    ...actual,
+    p9Api: {
+      ...actual.p9Api,
+      workspaceProfile: vi.fn(async () => ({
+        name: "Acme India", slug: "acme-india", region: "ap-south-1", test_data: false, created_at: "2026-01-01T00:00:00Z",
+      })),
+      createWorkspace: vi.fn(),
+    },
+  };
+});
+
+// Radix's checkbox measures itself; jsdom has no ResizeObserver.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
+
 import { api, type WorkspaceRow } from "../lib/api";
+import { p9Api } from "../lib/api-p9";
 import { Workspaces } from "./Workspaces";
 
 const m = vi.mocked(api);
@@ -78,11 +101,16 @@ describe("All workspaces", () => {
     expect(other.textContent).toContain("Emergency stop");
     expect(other.textContent).toContain("Auditor");
     expect(other.textContent).toContain("14 of 20");
+    // The region by name, as sign-up offers it; the code stays in the tooltip.
+    expect(current.textContent).toContain("India · Mumbai");
+    expect(current.querySelector('[title="ap-south-1"]')).not.toBeNull();
     expect(screen.getAllByRole("img", { name: "14/20 seats used" }).length).toBe(2);
     expect(screen.getByRole("link", { name: "Current" }).getAttribute("href")).toBe("/");
-    expect(
-      screen.getAllByRole("link", { name: /Create a workspace/ })[0]!.getAttribute("href"),
-    ).toBe("/signup");
+    // Created here (GC12): the inline form, with the policy copy offered to
+    // an owner of the current workspace.
+    expect(document.getElementById("cw-name")).toBeTruthy();
+    expect(screen.getByText(/Start with Acme India's policies/)).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Workspace profile" })).toBeTruthy();
     expect(screen.getByText(/Counts refresh every 60 s/)).toBeTruthy();
   });
 
@@ -106,5 +134,33 @@ describe("All workspaces", () => {
     fireEvent.click(screen.getByRole("button", { name: "Switch" }));
     await waitFor(() => expect(m.switchWorkspace).toHaveBeenCalledWith("acme-sg"));
     expect(await screen.findByText("not verified")).toBeTruthy();
+  });
+});
+
+describe("Workspace extras (GC12)", () => {
+  it("labels a test workspace, says when it was last opened, and starts a create with the copy", async () => {
+    m.workspaces.mockResolvedValue({
+      workspaces: [
+        rows[0]!,
+        { ...rows[1]!, test_data: true, last_opened_at: new Date(Date.now() - 3 * 86_400_000).toISOString() },
+      ],
+    } as never);
+    vi.mocked(p9Api.createWorkspace).mockResolvedValue({
+      signup_id: "s1", slug: "acme-uk", expires_at: new Date(Date.now() + 900_000).toISOString(),
+    });
+    page();
+    const sg = await screen.findByRole("article", { name: "Acme Singapore" });
+    expect(sg.textContent).toContain("Test data only");
+    expect(sg.textContent).toMatch(/Last opened 3 days? ago|Last opened 3d ago|Last opened/);
+
+    fireEvent.change(document.getElementById("cw-name")!, { target: { value: "Acme UK" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Start with Acme India's policies/ }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Create workspace" })[0]!);
+    await waitFor(() =>
+      expect(p9Api.createWorkspace).toHaveBeenCalledWith({
+        org_name: "Acme UK", region: "ap-south-1", copy_policies: true, test_data: false,
+      }),
+    );
+    expect(await screen.findByLabelText("Code from the email")).toBeTruthy();
   });
 });

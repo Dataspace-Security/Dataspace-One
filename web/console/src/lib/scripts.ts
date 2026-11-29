@@ -132,6 +132,9 @@ export interface ScriptRun {
   reason: string;
   target_device_ids: string[] | null;
   target_group_ids: string[] | null;
+  /** The rollout rings the run was asked for (gaps-p7); absent from older
+   *  servers. */
+  target_rings?: number[] | null;
   requested_by_email: string;
   approved_by_email?: string;
   change_approval_id?: string;
@@ -192,6 +195,9 @@ export interface RunRequest {
   version?: number;
   device_ids: string[];
   group_ids: string[];
+  /** Rollout rings, resolved to their live devices when the run starts
+   *  (gaps-p7, GB6). */
+  rings?: number[];
   reason: string;
 }
 

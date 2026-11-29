@@ -60,6 +60,14 @@ type Signup struct {
 	BillingCycle string
 	ExpiresAt    time.Time
 	CreatedAt    time.Time
+
+	// The in-console "Create workspace" extras (0223, GC12). CopyPoliciesFrom
+	// is the workspace whose policy definitions are copied in, switched off
+	// and unpublished, once the new workspace exists; CopyRequestedBy is the
+	// member there who asked. TestData labels the new workspace.
+	CopyPoliciesFrom *uuid.UUID
+	CopyRequestedBy  *uuid.UUID
+	TestData         bool
 }
 
 // SignupResult is what CompleteSignup made: the tenant (with its starting
@@ -99,10 +107,11 @@ func (db *DB) CreateSignup(ctx context.Context, s Signup, codeHash []byte, now t
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			insert into signups (id, email, name, org_name, slug, region, plan, billing_cycle,
-			                     code_hash, expires_at, created_at)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+			                     code_hash, expires_at, created_at,
+			                     copy_policies_from, copy_requested_by, test_data)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
 			s.ID, s.Email, s.Name, s.OrgName, s.Slug, s.Region, s.Plan, s.BillingCycle,
-			codeHash, s.ExpiresAt, s.CreatedAt)
+			codeHash, s.ExpiresAt, s.CreatedAt, s.CopyPoliciesFrom, s.CopyRequestedBy, s.TestData)
 		return err
 	})
 	if err != nil {
@@ -136,11 +145,13 @@ func (db *DB) CompleteSignup(ctx context.Context, id uuid.UUID, codeHash []byte,
 		)
 		err := tx.QueryRow(ctx, `
 			select id, email, name, org_name, slug, region, plan, billing_cycle,
-			       code_hash, expires_at, consumed_at, attempts
+			       code_hash, expires_at, consumed_at, attempts,
+			       copy_policies_from, copy_requested_by, test_data
 			from signups where id = $1
 			for update`, id,
 		).Scan(&s.ID, &s.Email, &s.Name, &s.OrgName, &s.Slug, &s.Region, &s.Plan, &s.BillingCycle,
-			&storedHash, &s.ExpiresAt, &consumedAt, &attempts)
+			&storedHash, &s.ExpiresAt, &consumedAt, &attempts,
+			&s.CopyPoliciesFrom, &s.CopyRequestedBy, &s.TestData)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // no such sign-up; valid stays false
 		}
@@ -177,11 +188,11 @@ func (db *DB) CompleteSignup(ctx context.Context, id uuid.UUID, codeHash []byte,
 		// confirms.
 		tenant := Tenant{ID: NewID(), Slug: s.Slug, Name: s.OrgName, Edition: "saas"}
 		err = tx.QueryRow(ctx, `
-			insert into tenants (id, slug, name, edition, region, plan, pending_plan, trial_ends_at, seat_limit, billing_cycle)
-			values ($1, $2, $3, $4, $5, 'trial', $6, $7, $8, $9)
+			insert into tenants (id, slug, name, edition, region, plan, pending_plan, trial_ends_at, seat_limit, billing_cycle, test_data)
+			values ($1, $2, $3, $4, $5, 'trial', $6, $7, $8, $9, $10)
 			returning created_at`,
 			tenant.ID, tenant.Slug, tenant.Name, tenant.Edition,
-			s.Region, s.Plan, now.Add(TrialLength), TrialSeatLimit, s.BillingCycle,
+			s.Region, s.Plan, now.Add(TrialLength), TrialSeatLimit, s.BillingCycle, s.TestData,
 		).Scan(&tenant.CreatedAt)
 		if err != nil {
 			var pgErr *pgconn.PgError

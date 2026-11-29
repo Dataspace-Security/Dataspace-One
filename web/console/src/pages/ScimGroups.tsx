@@ -10,6 +10,7 @@ import {
   type ScimPatchOp,
   type ScimRole,
   type User,
+  scimGroupHeldNote,
 } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { Chip, Notice } from "../components/ui";
@@ -131,15 +132,18 @@ export function ScimGroups({
         rbacRole: newRbacRole,
       };
       if (newMembers.length) input.memberIds = newMembers;
-      await api.scimCreateGroup(input, token);
+      const created = await api.scimCreateGroup(input, token);
       setCreating(false);
       setNewName("");
       setNewRole("");
       setNewRbacRole("");
       setNewMembers([]);
+      const held = scimGroupHeldNote(created);
       setMessage({
-        tone: "success",
-        text: "Group created. The members' roles recompute at their next request.",
+        tone: held ? "warning" : "success",
+        text: held
+          ? `Group created. ${held}`
+          : "Group created. The members' roles recompute at their next request.",
       });
       reload();
     } catch (err) {
@@ -436,11 +440,14 @@ function GroupCard({
     setBusy(true);
     setError(undefined);
     try {
-      await api.scimPatchGroup(group.id, ops, token);
+      const updated = await api.scimPatchGroup(group.id, ops, token);
       setEditing(false);
+      const held = scimGroupHeldNote(updated);
       onSaved(
-        `Group ${group.displayName} updated. Affected members’ roles recompute at their next request.`,
-        "success",
+        held
+          ? `Group ${group.displayName} updated. ${held}`
+          : `Group ${group.displayName} updated. Affected members’ roles recompute at their next request.`,
+        held ? "warning" : "success",
       );
     } catch (err) {
       // The refusal the extension can return is a 403 that says which
@@ -502,6 +509,15 @@ function GroupCard({
           >
             custom: {ext?.rbacRole || "—"}
           </StatusChip>
+          {ext?.pendingRole ? (
+            <StatusChip
+              variant="tint"
+              tone="warning"
+              title="A second Owner or Admin approves this in Change approvals; until then the group keeps its current mapping."
+            >
+              {ext.pendingRole.charAt(0).toUpperCase() + ext.pendingRole.slice(1)} mapping waiting for approval
+            </StatusChip>
+          ) : null}
           <StatusChip variant="tint" tone="info" title="The group's members.">
             {(group.members ?? []).length} member
             {(group.members ?? []).length === 1 ? "" : "s"}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dataspace-security/dssone/internal/objstore"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -284,5 +285,13 @@ func TestNoObjectStoreIsAClearError(t *testing.T) {
 	}
 	if err := s.PublishFunc(uuid.New())(Package{}); !errors.Is(err, ErrObjectsNotConfigured) {
 		t.Fatalf("publish got %v, want ErrObjectsNotConfigured", err)
+	}
+}
+
+// Low 13: a long name is cut without splitting a character.
+func TestDeviceDeploymentNameCutsOnACharacter(t *testing.T) {
+	name := DeviceDeploymentName(strings.Repeat("é", 150), "host")
+	if len(name) > 200 || !utf8.ValidString(name) {
+		t.Errorf("name is %d bytes, valid UTF-8 %v", len(name), utf8.ValidString(name))
 	}
 }

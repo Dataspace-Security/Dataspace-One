@@ -254,8 +254,17 @@ func (db *DB) AdvanceAgentUpdate(ctx context.Context, tenantID, id uuid.UUID, ex
 				where id = $1`, id, now)
 			return err
 		}
+		// gaps-p8 (GC5): a standing hold keeps every update where it is, by
+		// hand or by the promoter, until the workspace resumes.
+		held, err := agentUpdateHeldTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if held {
+			return ErrAgentUpdateHeld
+		}
 		ring++
-		_, err := tx.Exec(ctx, `
+		_, err = tx.Exec(ctx, `
 			update agent_update_rollouts set ring = $2, ring_entered_at = $3
 			where id = $1`, id, ring, now)
 		return err

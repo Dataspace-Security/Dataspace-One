@@ -66,6 +66,9 @@ type incidentRow struct {
 	// Tickets are the ServiceNow and Jira records made for this incident,
 	// with their keys and links (0111).
 	Tickets []store.IncidentTicket `json:"tickets,omitempty"`
+	// Summary is the incident's top event in brief -- file, matches,
+	// destination -- for the queue's plain "What happened" sentence.
+	Summary *store.IncidentSummary `json:"summary,omitempty"`
 }
 
 // incidentRows shows incidents under the caller's view, with the employee
@@ -91,6 +94,10 @@ func (s *Server) incidentRows(r *http.Request, incidents []store.Incident) ([]in
 	if err != nil {
 		return nil, err
 	}
+	summaries, err := s.db.IncidentSummaries(r.Context(), tenantID, ids)
+	if err != nil {
+		return nil, err
+	}
 	view := s.peopleView(r)
 	out := make([]incidentRow, len(incidents))
 	for i, inc := range incidents {
@@ -98,6 +105,13 @@ func (s *Server) incidentRows(r *http.Request, incidents []store.Incident) ([]in
 			Tickets: tickets[inc.ID]}
 
 		row.UserRef, row.UserPseudonymous = view.User(inc.UserRef, row.IdentityRevealed)
+		if sum, ok := summaries[inc.ID]; ok {
+			// A path or a destination can name the person (a home folder),
+			// so both are shown under the same view as the user.
+			sum.ObjectPath = view.Path(sum.ObjectPath, row.IdentityRevealed)
+			sum.DestinationDetail = view.Path(sum.DestinationDetail, row.IdentityRevealed)
+			row.Summary = &sum
+		}
 		out[i] = row
 	}
 	return out, nil
@@ -151,6 +165,7 @@ func (s *Server) eventRows(r *http.Request, events []store.Event) ([]eventRow, e
 		// it is hidden the same way.
 		row.UnverifiedMailbox, _ = view.User(e.UnverifiedMailbox, open)
 		row.ObjectPath = view.Path(e.ObjectPath, open)
+		row.RiskFactors = truthfulFactors(e.RiskFactors, e.Enforced)
 		row.DestinationDetail = view.Path(e.DestinationDetail, open)
 		out[i] = row
 	}
@@ -178,6 +193,7 @@ func (s *Server) approvalRows(r *http.Request, approvals []store.ApprovalRequest
 	for i, a := range approvals {
 		row := approvalRow{ApprovalRequest: a}
 		row.ActorUser, row.UserPseudonymous = view.User(a.ActorUser, false)
+		row.ObjectPath = view.Path(a.ObjectPath, false)
 		out[i] = row
 	}
 	return out

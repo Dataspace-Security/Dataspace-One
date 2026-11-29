@@ -54,3 +54,16 @@ func TestSearchMatchesLiteralUnderscore(t *testing.T) {
 		t.Fatalf("got %+v, want only hr_desk", res.Devices)
 	}
 }
+
+func TestIncidentNumberQuery(t *testing.T) {
+	for q, want := range map[string]int64{"INC-0006": 6, "inc-6": 6, "INC 12": 12, "inc6": 6, " INC-1043 ": 1043} {
+		if n, ok := store.IncidentNumberQuery(q); !ok || n != want {
+			t.Errorf("%q = %d, %v; want %d", q, n, ok, want)
+		}
+	}
+	for _, q := range []string{"INC-", "INC-0", "incident", "6", "INC-6a", "xINC-6"} {
+		if _, ok := store.IncidentNumberQuery(q); ok {
+			t.Errorf("%q read as an incident number", q)
+		}
+	}
+}

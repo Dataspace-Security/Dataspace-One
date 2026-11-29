@@ -156,6 +156,32 @@ func (s *Service) RotateTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, b
 	return store.RotateAgentSecretsTx(ctx, tx, tenantID, sealed, by, s.now())
 }
 
+// RotateScopeTx rotates one kind of agent secret (gaps-p8, GC5): every one
+// (store.RotateAll, or ""), only the uninstall codes, or only the device
+// certificates. A certificate-only rotation needs the workspace's agent
+// security row to exist already (store.ErrAgentSecurityUnset otherwise).
+func (s *Service) RotateScopeTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, scope string, by *uuid.UUID) (store.AgentSecurity, error) {
+	switch scope {
+	case "", store.RotateAll:
+		return s.RotateTx(ctx, tx, tenantID, by)
+	case store.RotateCertificates:
+		if !s.Ready() {
+			return store.AgentSecurity{}, errors.New("tamper: no key encryption key is configured")
+		}
+		return store.RotateAgentCertificatesTx(ctx, tx, s.now(), by)
+	case store.RotateCodes:
+		if !s.Ready() {
+			return store.AgentSecurity{}, errors.New("tamper: no key encryption key is configured")
+		}
+		sealed, err := s.NewSealedKey(ctx)
+		if err != nil {
+			return store.AgentSecurity{}, err
+		}
+		return store.RotateAgentCodesTx(ctx, tx, sealed, s.now(), by)
+	}
+	return store.AgentSecurity{}, fmt.Errorf("tamper: unknown rotation scope %q", scope)
+}
+
 // Revealed is a device's uninstall code and what it is good for.
 type Revealed struct {
 	Code string `json:"code"`
@@ -262,7 +288,7 @@ func (s *Service) Heartbeat(ctx context.Context, device tenancy.Device, hb proto
 	if !sec.Configured {
 		return ans, nil
 	}
-	if sec.SecretsRotatedAt != nil && sec.CertIssuedAt != nil && sec.CertIssuedAt.Before(*sec.SecretsRotatedAt) {
+	if cut := sec.CertCutoff(); cut != nil && sec.CertIssuedAt != nil && sec.CertIssuedAt.Before(*cut) {
 		ans.RenewCertificate = true
 	}
 	// An agent that does not send its settings state predates signed settings

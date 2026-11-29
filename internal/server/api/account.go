@@ -126,6 +126,18 @@ func (s *Server) accountStateFor(ctx context.Context, p tenancy.Principal) (tena
 // still work for reads, and the handler's own query will report the outage
 // honestly if it is a real one.
 func (s *Server) serveAuthenticated(w http.ResponseWriter, r *http.Request, p tenancy.Principal, next http.HandlerFunc) {
+	// The employee role reaches its own self-service surface and nothing
+	// else, whatever a handler's own gate would say (selfservice.go).
+	if p.Role == roleEmployee && !employeeAllowed(r.Method, r.URL.Path) {
+		writeError(w, r, http.StatusForbidden, "This account can only see its own activity.")
+		return
+	}
+
+	// gaps-p8 (GC2): every audit row this request writes carries the role,
+	// address and client of the person acting.
+	r = r.WithContext(store.WithAuditContext(r.Context(), store.AuditContext{
+		ActorRole: p.Role, IP: clientIP(r), UserAgent: r.UserAgent(),
+	}))
 	state, err := s.accountStateFor(r.Context(), p)
 	if err != nil {
 		s.log.Warn("account state unavailable; allowing the request",
@@ -537,7 +549,8 @@ func (s *Server) auditAsPlatform(r *http.Request, tenantID uuid.UUID, action str
 		TenantID: tenantID, ActorEmail: "platform", Action: action,
 		TargetType: "tenant", TargetID: tenantID.String(), Detail: body,
 	}); err != nil {
-		s.log.Warn("could not write audit entry", "action", action, "err", err)
+		s.log.Error("audit entry lost: the change was made but its audit row was not written",
+			"action", action, "tenant", tenantID, "err", err)
 	}
 }
 

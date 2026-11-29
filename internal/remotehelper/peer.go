@@ -12,9 +12,11 @@ import (
 	"image"
 	"image/jpeg"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/pion/logging"
@@ -83,8 +85,32 @@ type CtlMessage struct {
 	SH int `json:"sh,omitempty"`
 	// control
 	Granted *bool `json:"granted,omitempty"`
-	// bye, error
+	// bye, error, done, refused
 	Reason string `json:"reason,omitempty"`
+	// paste: the text to type on the device (gaps-p8).
+	Text string `json:"text,omitempty"`
+	// done (paste): how many characters were typed.
+	Chars int `json:"chars,omitempty"`
+	// welcome: the one-off actions this device can perform ("sas",
+	// "paste"). A console shows those buttons only when they are listed.
+	Features []string `json:"features,omitempty"`
+}
+
+// Control-channel features a helper may advertise in its welcome.
+const (
+	FeatureSecureAttention = "sas"
+	FeaturePaste           = "paste"
+)
+
+// SecureAttention is an Input that can send Ctrl+Alt+Del.
+type SecureAttention interface {
+	SecureAttention() error
+}
+
+// TextInput is an Input that can type text, choosing the modifiers each
+// character needs. It returns how many characters were typed.
+type TextInput interface {
+	TypeText(text string) (int, error)
 }
 
 // PeerEvents are what the peer tells the session.
@@ -96,6 +122,8 @@ type PeerEvents struct {
 	ControlRequested func()
 	// Used: a capability was exercised for the first time.
 	Used func(capability string)
+	// Action: a one-off control action was applied (protocol.RemoteAction*).
+	Action func(kind string, chars int)
 	// Closed: the peer is gone, and why.
 	Closed func(reason string)
 }
@@ -216,7 +244,9 @@ func (p *Peer) onDataChannel(dc *webrtc.DataChannel) {
 			})
 		})
 		dc.OnMessage(func(m webrtc.DataChannelMessage) {
-			if !m.IsString || len(m.Data) > 4096 {
+			// A paste carries up to RemotePasteMax characters, so a
+			// control message may be larger than an input event.
+			if !m.IsString || len(m.Data) > 16384 {
 				return
 			}
 			var msg CtlMessage
@@ -262,7 +292,7 @@ func (p *Peer) onControl(msg CtlMessage) {
 		w, h := p.cfg.Screen.Size()
 		sw, sh := scaledSize(w, h, p.cfg.MaxWidth)
 		f := false
-		p.send(CtlMessage{T: "welcome", Granted: &f})
+		p.send(CtlMessage{T: "welcome", Granted: &f, Features: p.features()})
 		p.send(CtlMessage{T: "screen", W: sw, H: sh, SW: w, SH: h})
 		if p.cfg.Events.Authenticated != nil {
 			p.cfg.Events.Authenticated()
@@ -280,7 +310,138 @@ func (p *Peer) onControl(msg CtlMessage) {
 		}
 	case "mm", "md", "mu", "wh", "kd", "ku":
 		p.input(msg)
+	case "sas":
+		p.secureAttention()
+	case "paste":
+		p.paste(msg.Text)
 	}
+}
+
+// features are the one-off actions this desktop's input can perform.
+func (p *Peer) features() []string {
+	if p.cfg.Input == nil {
+		return nil
+	}
+	out := []string{FeaturePaste}
+	if _, ok := p.cfg.Input.(SecureAttention); ok {
+		out = append(out, FeatureSecureAttention)
+	}
+	return out
+}
+
+// secureAttention sends Ctrl+Alt+Del, only while the person has granted
+// control -- the same gate as every other key.
+func (p *Peer) secureAttention() {
+	sa, ok := p.cfg.Input.(SecureAttention)
+	switch {
+	case !p.control.Load():
+		p.send(CtlMessage{T: "refused", Reason: "no_control"})
+		return
+	case !ok:
+		p.send(CtlMessage{T: "refused", Reason: "unsupported"})
+		return
+	}
+	if err := sa.SecureAttention(); err != nil {
+		p.cfg.Log.Debug("remote secure attention failed", "err", err)
+		p.send(CtlMessage{T: "refused", Reason: "failed"})
+		return
+	}
+	p.send(CtlMessage{T: "done", Reason: "sas"})
+	if p.cfg.Events.Action != nil {
+		p.cfg.Events.Action(protocol.RemoteActionSecureAttention, 0)
+	}
+}
+
+// paste types text on the device, only while the person has granted
+// control. Text only, at most protocol.RemotePasteMax characters.
+func (p *Peer) paste(text string) {
+	if !p.control.Load() || p.cfg.Input == nil {
+		p.send(CtlMessage{T: "refused", Reason: "no_control"})
+		return
+	}
+	text = PasteText(text)
+	if text == "" {
+		p.send(CtlMessage{T: "refused", Reason: "empty"})
+		return
+	}
+	var typed int
+	var err error
+	if ti, ok := p.cfg.Input.(TextInput); ok {
+		typed, err = ti.TypeText(text)
+	} else {
+		typed, err = typeByKeysym(p.cfg.Input, text)
+	}
+	if err != nil {
+		p.cfg.Log.Debug("remote paste failed", "err", err, "typed", typed)
+	}
+	if typed == 0 {
+		p.send(CtlMessage{T: "refused", Reason: "failed"})
+		return
+	}
+	p.send(CtlMessage{T: "done", Reason: "paste", Chars: typed})
+	if p.cfg.Events.Action != nil {
+		p.cfg.Events.Action(protocol.RemoteActionPaste, typed)
+	}
+	if p.usedCtl.CompareAndSwap(false, true) && p.cfg.Events.Used != nil {
+		p.cfg.Events.Used(protocol.RemoteCapControl)
+	}
+}
+
+// PasteText cleans text for typing: control characters other than tab and
+// newline are dropped, CRLF becomes LF, and it is cut at RemotePasteMax
+// characters.
+func PasteText(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	var b strings.Builder
+	n := 0
+	for _, r := range text {
+		if n >= protocol.RemotePasteMax {
+			break
+		}
+		if r == utf8.RuneError || (r < 0x20 && r != '\n' && r != '\t') || r == 0x7f {
+			continue
+		}
+		b.WriteRune(r)
+		n++
+	}
+	return b.String()
+}
+
+// RuneKeysym is the X11 keysym that types r.
+func RuneKeysym(r rune) uint32 {
+	switch {
+	case r == '\n':
+		return 0xff0d // Return
+	case r == '\t':
+		return 0xff09 // Tab
+	case r >= 0x20 && r <= 0x7e, r >= 0xa0 && r <= 0xff:
+		return uint32(r)
+	case r > 0xff:
+		return 0x01000000 + uint32(r)
+	}
+	return 0
+}
+
+// typeByKeysym is the fallback for an Input with no TextInput: one key per
+// character, with no modifiers chosen.
+func typeByKeysym(in Input, text string) (int, error) {
+	typed := 0
+	var firstErr error
+	for _, r := range text {
+		ks := RuneKeysym(r)
+		if ks == 0 {
+			continue
+		}
+		if err := in.Key(ks, true); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		_ = in.Key(ks, false)
+		typed++
+	}
+	return typed, firstErr
 }
 
 // input applies one event, and only while the person has granted control.

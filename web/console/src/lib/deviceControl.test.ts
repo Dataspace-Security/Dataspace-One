@@ -485,3 +485,140 @@ describe("Allow this USB device: scope and stage", () => {
     expect(stageNote("notify")).toContain("warns the person");
   });
 });
+
+describe("the mockup's summaries", () => {
+  it("drops a passed end date from a duplicate, and keeps one still ahead", async () => {
+    const { duplicateForm } = await import("./deviceControl");
+    const now = new Date("2026-11-28T00:00:00Z");
+    const rule = {
+      match: { kind: "serial" as const, serial: "S1" },
+      action: "allow" as const,
+    };
+    const past = duplicateForm(
+      "Stick",
+      { ...rule, expires_at: "2026-11-01T00:00:00Z" },
+      "simulate",
+      now,
+    );
+    expect(past).toMatchObject({
+      name: "Stick (copy)",
+      expiry: "none",
+      expiresAt: "",
+      stage: "simulate",
+    });
+    const ahead = duplicateForm(
+      "Stick",
+      { ...rule, expires_at: "2026-12-31T00:00:00Z" },
+      "enforce",
+      now,
+    );
+    expect(ahead).toMatchObject({
+      expiry: "keep",
+      expiresAt: "2026-12-31T00:00:00Z",
+      stage: "enforce",
+    });
+  });
+
+  it("reads OS families and writes an end date the mockup's way", async () => {
+    const { osFamily, expiryDate } = await import("./deviceControl");
+    expect(osFamily("Windows")).toBe("windows");
+    expect(osFamily("darwin")).toBe("macos");
+    expect(osFamily("linux")).toBe("linux");
+    expect(osFamily("plan9")).toBeUndefined();
+    const now = new Date("2026-11-28T00:00:00Z");
+    expect(expiryDate("2026-12-31T12:00:00Z", now)).toBe("31 Dec 2026");
+    expect(expiryDate("2026-11-01T12:00:00Z", now)).toBe("Expired 1 Nov 2026");
+    expect(expiryDate(undefined, now)).toBe("");
+  });
+});
+
+describe("seen in the fleet", () => {
+  it("reads status, model and outcome from a seen row", async () => {
+    const { seenStatus, seenModel, seenOutcome } =
+      await import("./deviceControl");
+    const row = {
+      vid: "0781",
+      pid: "5583",
+      serial: "S1",
+      device_id: "d1",
+      hostname: "ACME-BLR-008",
+      events_7d: 8,
+      blocked_7d: 0,
+      would_block_7d: 6,
+      copies_7d: 6,
+    };
+    expect(seenStatus(row)).toBe("not_allowed");
+    expect(seenStatus({ ...row, serial: "" })).toBe("no_serial");
+    expect(seenStatus({ ...row, allowed_rule_id: "p" })).toBe(
+      "allowed_pending",
+    );
+    expect(
+      seenStatus({ ...row, allowed_rule_id: "p", allowed_enforcing: true }),
+    ).toBe("allowed");
+    expect(seenModel(row)).toBe("USB 0781:5583");
+    expect(seenModel({ ...row, vid: undefined })).toBe("USB device");
+    expect(seenOutcome(row)).toEqual({
+      label: "Would block ×6",
+      tone: "danger",
+    });
+    expect(
+      seenOutcome({ ...row, would_block_7d: 0, copies_7d: 0, events_7d: 2 }),
+    ).toEqual({ label: "Recorded ×2", tone: "neutral" });
+  });
+
+  it("allows a seen device on its computer, in the stage of the rule that restricts it", async () => {
+    const { allowFormFromSeen, toRule } = await import("./deviceControl");
+    const row = {
+      vid: "0781",
+      pid: "5583",
+      serial: "S1",
+      device_id: "d1",
+      hostname: "h",
+      user_ref: "ravi.k",
+      events_7d: 1,
+      blocked_7d: 0,
+      would_block_7d: 1,
+      copies_7d: 1,
+    };
+    const rules = [
+      {
+        policy_id: "b",
+        name: "Block USB",
+        enabled: true,
+        stage: "enforce" as const,
+        eval_order: 1000,
+        version: 1,
+        rule: {
+          match: { kind: "any_removable" as const },
+          action: "block" as const,
+        },
+        updated_at: "",
+      },
+    ];
+    const f = allowFormFromSeen(row, rules);
+    expect(f.stage).toBe("enforce");
+    expect(toRule(f)).toEqual({
+      match: { kind: "serial", serial: "S1" },
+      action: "allow",
+      device: "d1",
+    });
+    expect(toRule({ ...f, scope: "user" }).user).toBe("ravi.k");
+    const bare = allowFormFromSeen(
+      { ...row, serial: "", user_pseudonym: true },
+      [],
+    );
+    expect(bare.kind).toBe("vid_pid");
+    expect(bare.user).toBe("");
+    expect(bare.stage).toBe("simulate");
+  });
+
+  it("writes an expiry as a date, not a timestamp", async () => {
+    const { describeExpiryAt } = await import("./deviceControl");
+    expect(
+      describeExpiryAt(
+        "2026-12-08T07:44:03Z",
+        new Date("2026-11-27T00:00:00Z"),
+      ),
+    ).toBe("Expires 8 Dec 2026");
+  });
+});

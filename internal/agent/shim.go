@@ -53,6 +53,9 @@ func (a *Agent) decideAndRecord(obs collector.Observation, what string) (decisio
 	if err != nil {
 		return decision.Result{}, err
 	}
+	// The shim applies this verdict as it is: a single-use grant that waived
+	// it is spent exactly when the operation is let through.
+	a.loop.Settle(result, !result.Applied)
 	a.record(result, what)
 	return result, nil
 }
@@ -100,6 +103,10 @@ func (d browserDecider) Evaluate(obs collector.Observation) (browser.Result, err
 	pending := (result.Verdict.RequiresJustification() && !justifyAnswered) ||
 		(result.Verdict.RequiresApproval() && !approveAnswered)
 	wrapped := d.wrap(result)
+	// The browser server knows whether the operation went ahead -- an
+	// allowed answer it sent back in time -- and settles the single-use
+	// grants this decision holds then (browser.Result.Settle).
+	wrapped.Settle = d.a.loop.Settler(result)
 	if !pending {
 		d.a.record(result, "browser")
 		// Only a recorded event can be reported as a false positive.
@@ -123,6 +130,8 @@ func (d browserDecider) wrap(result decision.Result) browser.Result {
 		DataTypes:        result.Explain.DataTypes,
 		Instead:          result.Explain.Instead,
 		ApprovedAITool:   result.Explain.ApprovedAITool,
+		Translations:     result.Explain.Translations,
+		PolicyLink:       result.Explain.PolicyLink,
 		Coaching:         result.Explain.Coaching,
 		NoticeURL:        result.Explain.NoticeURL,
 	}

@@ -22,7 +22,22 @@ vi.mock("../lib/api", async () => {
   };
 });
 
+// The inbox asks the gaps-p3 feed (server-side tab and week); the mock hands
+// the call to api.notifications so each test's rows stay where they were.
+vi.mock("../lib/api-p3", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p3")>("../lib/api-p3");
+  const { api } = await import("../lib/api");
+  return {
+    ...actual,
+    inboxApi3: {
+      feed: vi.fn((opts: unknown) => (api.notifications as (o: unknown) => Promise<unknown>)(opts)),
+    },
+  };
+});
+
 import { api, type NotificationRow } from "../lib/api";
+import { inboxApi3 } from "../lib/api-p3";
 import { absoluteTime } from "../lib/format";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { dayGroups, deliveryChannels, Notifications } from "./Notifications";
@@ -80,10 +95,10 @@ describe("dayGroups", () => {
 });
 
 describe("Notifications inbox", () => {
-  it("lists notices older than seven days, with a relative time and the exact time as its title", async () => {
-    const old = new Date(Date.now() - 20 * 86_400_000).toISOString();
+  it("asks the server for the last seven days and says so, with a relative time and the exact time as its title", async () => {
+    const recent = new Date(Date.now() - 3 * 86_400_000).toISOString();
     vi.mocked(api.notifications).mockResolvedValue({
-      notifications: [row("old", old)],
+      notifications: [row("recent", recent)],
       unread: 1,
     });
     render(
@@ -93,10 +108,14 @@ describe("Notifications inbox", () => {
         </MemoryRouter>
       </TooltipProvider>,
     );
-    const item = (await screen.findByText("Notice old")).closest("li")!;
-    const time = within(item).getByText("20d ago");
+    const item = (await screen.findByText("Notice recent")).closest("li")!;
+    const time = within(item).getByText("3d ago");
     expect(time.tagName).toBe("TIME");
-    expect(time.getAttribute("title")).toBe(absoluteTime(old));
+    expect(time.getAttribute("title")).toBe(absoluteTime(recent));
+    const asked = vi.mocked(inboxApi3.feed).mock.calls[0]![0] as { since: string };
+    const days = (Date.now() - new Date(asked.since).getTime()) / 86_400_000;
+    expect(Math.round(days)).toBe(7);
+    expect(document.querySelector(".notif-foot")!.textContent).toContain("Showing the last 7 days");
   });
 
   it("passes the server's message on when the feed fails", async () => {
@@ -202,7 +221,9 @@ describe("the inbox's counts and words", () => {
   it("names a tab's empty state in good English", async () => {
     vi.mocked(api.notifications).mockResolvedValue({ notifications: [], unread: 0 });
     renderAt("/notifications?tab=requests");
-    expect(await screen.findByText("No request notifications yet.")).toBeTruthy();
+    expect(
+      await screen.findByText("No request notifications in the last 7 days."),
+    ).toBeTruthy();
   });
 });
 
@@ -287,5 +308,64 @@ describe("the Email switch's confirm with several locked kinds", () => {
     expect(dialog.textContent).toContain(
       "Incident assigned to me, Break-glass access requested and Unattended remote session started keep their own setting.",
     );
+  });
+});
+
+describe("the Delivery card when a read fails (N1)", () => {
+  it("says so with Retry, and the band does not count the channels as off", async () => {
+    vi.mocked(api.notifications).mockResolvedValue({ notifications: [], unread: 0 });
+    vi.mocked(api.notificationPreferences).mockRejectedValue(new Error("offline"));
+    vi.mocked(api.notificationRoutes).mockRejectedValue(new Error("offline"));
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <Notifications session={session} onUnauthenticated={() => {}} />
+        </MemoryRouter>
+      </TooltipProvider>,
+    );
+    expect(
+      await screen.findByText(/Couldn.t load the workspace channels/),
+    ).toBeTruthy();
+    expect(await screen.findByText(/Couldn.t load your email setting/)).toBeTruthy();
+    expect(screen.queryByText("Not connected")).toBeNull();
+    const band = screen.getByRole("group", { name: "Page summary" });
+    expect(within(band).queryByText(/of 4|\/4/)).toBeNull();
+    // Retry asks again.
+    const calls = vi.mocked(api.notificationRoutes).mock.calls.length;
+    fireEvent.click(screen.getAllByRole("button", { name: "Retry" }).at(-1)!);
+    await waitFor(() =>
+      expect(vi.mocked(api.notificationRoutes).mock.calls.length).toBeGreaterThan(calls),
+    );
+  });
+
+  it("names the delivery channels as the mockup does, and counts them as n/4", async () => {
+    vi.mocked(api.notifications).mockResolvedValue({ notifications: [], unread: 0 });
+    vi.mocked(api.notificationPreferences).mockResolvedValue({
+      email: "o@example.com",
+      channels: { email: { available: true }, push: { available: false }, slack_dm: { available: false } },
+      preferences: [
+        { kind: "incident.new", label: "New incident", note: "", email: true, push: false, slack_dm: false, timing: "instant" },
+      ],
+    } as never);
+    vi.mocked(api.notificationRoutes).mockResolvedValue({ routes: [] } as never);
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <Notifications session={session} onUnauthenticated={() => {}} />
+        </MemoryRouter>
+      </TooltipProvider>,
+    );
+    expect(await screen.findByText("Microsoft Teams")).toBeTruthy();
+    expect(screen.getByText("Slack")).toBeTruthy();
+    expect(await screen.findByText("1/4")).toBeTruthy();
+  });
+});
+
+describe("Today's date", () => {
+  it("dates the Today group too", () => {
+    const now = new Date(2026, 10, 26, 12, 0);
+    const [today] = dayGroups([row("a", new Date(2026, 10, 26, 9).toISOString())], now);
+    expect(today!.label).toBe("Today");
+    expect(today!.date).toBeTruthy();
   });
 });

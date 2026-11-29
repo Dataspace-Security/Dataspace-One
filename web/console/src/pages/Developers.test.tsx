@@ -32,6 +32,7 @@ vi.mock("../lib/api", async () => {
       createWebhook: vi.fn(),
       testWebhook: vi.fn(),
       deleteWebhook: vi.fn(),
+      members: vi.fn(async () => []),
     },
   };
 });
@@ -109,7 +110,7 @@ describe("the API & developers page", () => {
 
   it("creates a key on Enter and shows the full token once, until Done", async () => {
     m.createAPIKey.mockResolvedValue({
-      token: "dsdlp_sat_SECRETVALUE",
+      token: "dsdlp_sat_SECRETVALUE_0123456789",
       key: key({ id: "k2", name: "splunk-pull" }),
     } as never);
     show();
@@ -127,10 +128,46 @@ describe("the API & developers page", () => {
       }),
     );
     expect(await screen.findByText("Key created: splunk-pull")).toBeTruthy();
-    expect(screen.getByText("dsdlp_sat_SECRETVALUE")).toBeTruthy();
+    // Partly hidden until Reveal (the mockup); Copy copies the whole key.
+    expect(screen.queryByText("dsdlp_sat_SECRETVALUE_0123456789")).toBeNull();
+    expect(screen.getByLabelText("New API key, partly hidden").textContent).toMatch(
+      /^dsdlp_sat_SE•+6789$/,
+    );
     expect(screen.getByRole("button", { name: /Copy/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.queryByText("dsdlp_sat_SECRETVALUE")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
+    expect(screen.getByText("dsdlp_sat_SECRETVALUE_0123456789")).toBeTruthy();
+    // Done waits for "I've stored this key somewhere safe".
+    const done = screen.getByRole("button", { name: "Done" }) as HTMLButtonElement;
+    expect(done.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "I've stored this key somewhere safe" }));
+    expect(done.disabled).toBe(false);
+    fireEvent.click(done);
+    expect(screen.queryByText("dsdlp_sat_SECRETVALUE_0123456789")).toBeNull();
+  });
+
+  it("says an Admin-level key waits for a second person, and shows no token", async () => {
+    const msg =
+      "A key with these scopes acts as an Admin, and creating that Admin-level account needs a second Owner or Admin. Nothing was created. Once they approve it in Change approvals, create the key again to get its token.";
+    m.createAPIKey.mockResolvedValue({ approval_id: "a-1", status: "pending", message: msg } as never);
+    show();
+    await screen.findByText("siem-export");
+    fireEvent.click(screen.getByRole("button", { name: /Create key/ }));
+    const name = screen.getByLabelText("Name");
+    fireEvent.change(name, { target: { value: "okta-scim" } });
+    fireEvent.submit(name.closest("form")!);
+    expect(await screen.findByText(msg)).toBeTruthy();
+    expect(screen.queryByText(/Key created/)).toBeNull();
+  });
+
+  it("names who created a key, and lays keys out as cards on a phone", async () => {
+    m.apiKeys.mockResolvedValue({ keys: [key({ created_by: "u-9" })], scopes: [] } as never);
+    m.members.mockResolvedValue([{ id: "u-9", email: "anita.m@acme.in", role: "admin" }] as never);
+    const { container } = show();
+    expect(await screen.findByText("anita.m")).toBeTruthy();
+    const th = Array.from(container.querySelectorAll("th")).map((t) => t.textContent);
+    expect(th).toContain("Created by");
+    expect(container.querySelector("table")!.className).toContain("table-cards");
+    expect(container.querySelector('td[data-label="Expires"]')).not.toBeNull();
   });
 
   it("offers a key that never expires to an owner only", async () => {
@@ -231,6 +268,23 @@ describe("the API & developers page", () => {
       await screen.findByText("Endpoint added. Test delivery returned 200."),
     ).toBeTruthy();
     expect(m.testWebhook).toHaveBeenCalledWith("w1");
+  });
+
+  it("says when a failing delivery is next retried, on the endpoint and in Recent deliveries", async () => {
+    const next = new Date(Date.now() + 4 * 60_000).toISOString();
+    m.webhooks.mockResolvedValue({
+      endpoints: [{ id: "w1", url: "https://hooks.acme.in/dss", events: ["incident.created"], enabled: true, failing: true, created_at: "" }],
+      events: null,
+    } as never);
+    m.webhookDeliveries.mockResolvedValue([
+      { id: "d1", endpoint_id: "w1", host: "hooks.acme.in", event: "incident.created", state: "retrying", attempt: 3, max_attempts: 5, status: 502, next_attempt_at: next, created_at: new Date().toISOString() },
+    ] as never);
+    const { container } = show();
+    expect(await screen.findByText(/Retrying, attempt 3 of 5 · next in 4m/)).toBeTruthy();
+    expect(screen.getByText("next try in 4m")).toBeTruthy();
+    const deliveries = container.querySelector('section[aria-labelledby="deliveries-title"] table')!;
+    expect(deliveries.className).toContain("table-cards");
+    expect(screen.getByRole("button", { name: "Deliveries" })).toBeTruthy();
   });
 
   it("shows the request limit, and no invented call count", async () => {

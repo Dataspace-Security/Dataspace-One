@@ -105,3 +105,25 @@ describe("crumbTrailFor: ancestor crumbs open their pages", () => {
     expect(crumbTrailFor("/settings")).toEqual([{ label: "Settings" }]);
   });
 });
+
+describe("pages the mockup files under Settings (V-W1)", () => {
+  it("puts Workspaces under Settings in the crumbs", () => {
+    expect(crumbTrailFor("/workspaces", "Acme India")).toEqual([
+      // The tenant crumb opens /workspaces, so here it is not a link.
+      { label: "Acme India" },
+      { label: "Settings", to: "/settings" },
+      { label: "Workspaces" },
+    ]);
+  });
+});
+
+describe("a remote session's crumbs (R6)", () => {
+  it("reads Remote sessions, then the session's device", () => {
+    expect(isDetailPath("/remote/abc")).toBe(true);
+    expect(crumbTrailFor("/remote/abc", "Acme India", "ACME-BLR-005")).toEqual([
+      { label: "Acme India", to: "/workspaces" },
+      { label: "Remote sessions", to: "/remote" },
+      { label: "ACME-BLR-005" },
+    ]);
+  });
+});

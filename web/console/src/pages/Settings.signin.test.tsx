@@ -25,6 +25,7 @@ vi.mock("../lib/api", async () => {
       users: vi.fn(async () => []),
       sessions: vi.fn(async () => []),
       serviceAccounts: vi.fn(async () => []),
+      deleteOIDCConfig: vi.fn(async () => ({ removed: true })),
     },
   };
 });
@@ -40,6 +41,7 @@ vi.mock("../components/PlanNotice", () => ({ PlanNotice: () => null }));
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Settings } from "./Settings";
+import { api } from "../lib/api";
 
 function renderAs(role: string) {
   const session = {
@@ -69,6 +71,16 @@ describe("sign-in settings are the owner's", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     expect(screen.queryByLabelText("Issuer URL")).toBeNull();
     expect(screen.queryByText("SAML card")).toBeNull();
+  });
+
+  it("lets the owner remove single sign-on, after a confirm (Govern N2)", async () => {
+    renderAs("owner");
+    const remove = await screen.findByRole("button", { name: "Remove single sign-on" });
+    fireEvent.click(remove);
+    expect(vi.mocked(api.deleteOIDCConfig)).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm remove" }));
+    await waitFor(() => expect(vi.mocked(api.deleteOIDCConfig)).toHaveBeenCalled());
+    expect(await screen.findByText(/Single sign-on was removed/)).toBeTruthy();
   });
 
   it("gives the owner the forms and the Save button", async () => {

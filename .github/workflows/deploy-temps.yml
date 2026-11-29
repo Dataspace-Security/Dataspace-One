@@ -14,6 +14,10 @@
 # Repository settings this needs:
 #   secrets.TEMPS_DEPLOY_SSH_KEY   private half of the forced-command deploy key
 #   secrets.TEMPS_HOST             control plane address (user deploy)
+#   Optional, for signed agent installers (docs/deploy/installer-signing.md);
+#   without them the installers are built and served unsigned, and say so:
+#   secrets.WINDOWS_SIGNING_CERT, secrets.WINDOWS_SIGNING_PASSWORD,
+#   secrets.LINUX_GPG_KEY, secrets.LINUX_GPG_PASSPHRASE, vars.WINDOWS_TIMESTAMP_URL
 #   vars.ENABLE_TEMPS_DEPLOY       "true" to deploy; otherwise only build+push
 #   vars.DSSONE_BASE_URL           public origin, default https://one.dataspacesecurity.com
 #   vars.DSSONE_CONSOLE_PATH       where the console lives, default /app (website at /)
@@ -145,10 +149,92 @@ jobs:
           cp stage/extension/dssone.crx stage/agent/dssone.crx
           rm -rf stage/extension
 
+      # Authenticode, only when the certificate secret exists; without it the
+      # MSI is served unsigned and installers.json says so (docs/deploy/
+      # installer-signing.md). sign-msi.sh verifies what it signed before
+      # recording it.
+      #
+      # Optional packaging never blocks the server deploy: a failure here
+      # (osslsigncode install, timestamp server down, a wrong certificate or
+      # password) leaves the original unsigned MSI in place, records nothing
+      # in SIGNATURES, and installers.json then truthfully lists it unsigned.
+      # The run still shows the step failed, with a warning annotation.
+      - name: Sign the agent MSI
+        id: sign_msi
+        continue-on-error: true
+        env:
+          WINDOWS_SIGNING_CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          set -euo pipefail
+          if [ -n "$WINDOWS_SIGNING_CERT" ]; then
+            sudo apt-get install -y -qq osslsigncode >/dev/null
+          fi
+          bash scripts/sign-msi.sh stage/agent/DataspaceOneAgent-x64.msi
+
+      # The .deb and .rpm, with apt and yum metadata rooted at /downloads/agent/
+      # so a machine can install from this server as a repository. The rpm
+      # packages and the metadata are GPG-signed only when LINUX_GPG_KEY exists.
+      #
+      # Optional, like MSI signing: it builds into its own folder (stage/linux)
+      # and the next step copies that into stage/agent only when every part
+      # succeeded, so an apt, Docker Hub, nfpm or GPG failure never blocks the
+      # server deploy and never leaves half-built or half-signed packages to be
+      # served. The server then simply serves no Linux packages.
+      - name: Build the agent's Linux packages
+        id: linux_packages
+        continue-on-error: true
+        env:
+          VERSION: 0.1.${{ github.run_number }}
+          LINUX_GPG_KEY: ${{ secrets.LINUX_GPG_KEY }}
+          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+          CGO_ENABLED: "0"
+          GOFLAGS: -mod=readonly
+        run: |
+          set -euo pipefail
+          rm -rf dist stage/linux
+          mkdir -p dist stage/linux
+          ldflags="-s -w -buildid= -X main.version=0.0.0-${GITHUB_SHA::7} -X main.commit=${GITHUB_SHA}"
+          for arch in amd64 arm64; do
+            cp "stage/agent/dssone-agent-linux-$arch" "stage/agent/dssone-browser-host-linux-$arch" dist/
+            GOOS=linux GOARCH=$arch go build -trimpath -ldflags "$ldflags" \
+              -o "dist/dssone-remote-helper-linux-$arch" ./cmd/dssone-remote-helper
+          done
+          OUT=stage/linux bash scripts/build-linux-packages.sh
+          sudo apt-get install -y -qq rpm createrepo-c >/dev/null
+          bash scripts/sign-linux-packages.sh stage/linux
+          bash scripts/build-linux-repo.sh stage/linux
+          rm -rf dist
+
+      - name: Add the Linux packages to the agent downloads
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.linux_packages.outcome }}" != "success" ]; then
+            echo "::warning::Linux packaging failed; this deploy serves no .deb/.rpm (the server deploy continues)"
+            rm -rf stage/linux dist
+            exit 0
+          fi
+          if [ -f stage/linux/SIGNATURES ]; then
+            cat stage/linux/SIGNATURES >>stage/agent/SIGNATURES
+            rm stage/linux/SIGNATURES
+          fi
+          cp -r stage/linux/. stage/agent/
+          rm -rf stage/linux
+
+      - name: Note an unsigned MSI
+        if: steps.sign_msi.outcome == 'failure'
+        run: echo "::warning::MSI signing failed; the MSI is served unsigned and installers.json says so (the server deploy continues)"
+
+      # installers.json (each installer's size, version, SHA-256 and verified
+      # signed state, which the console's Add devices page shows), then
+      # SHA256SUMS over every file. The server refuses to start if the two
+      # disagree with the files.
       - name: Checksums for the agent downloads
         run: |
           set -euo pipefail
-          (cd stage/agent && sha256sum $(ls | sort) > SHA256SUMS && cat SHA256SUMS)
+          bash scripts/finish-agent-dist.sh stage/agent "0.1.${{ github.run_number }}"
+          cat stage/agent/SHA256SUMS
 
       - name: Build console
         env:

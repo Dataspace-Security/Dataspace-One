@@ -79,6 +79,46 @@ export function relativeTime(iso: string | null | undefined): string {
   return new Date(iso).toLocaleDateString();
 }
 
+/**
+ * A day the way the mockups write it in history tables: "Wed 25 Nov", with
+ * the year added when it is not this year; "—" for no date. With `time`, the
+ * clock time follows ("Fri 2 Oct 09:40"), and today reads "Today 12:24".
+ */
+export function dayLabel(
+  iso: string | null | undefined,
+  opts: { time?: boolean; now?: Date } = {},
+): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const now = opts.now ?? new Date();
+  const clock = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  if (opts.time && d.toDateString() === now.toDateString()) return `Today ${clock}`;
+  const day = d
+    .toLocaleDateString("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+    })
+    .replace(",", "");
+  return opts.time ? `${day} ${clock}` : day;
+}
+
+/** A full timestamp in the console's own day format, to the second:
+ *  "Sat 28 Nov 2026, 19:22:28" -- not the browser locale's
+ *  "11/28/2026, 7:22:28 PM". "" for no date. */
+export function fullTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const day = d
+    .toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" })
+    .replace(",", "");
+  const clock = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  return `${day}, ${clock}`;
+}
+
 export function absoluteTime(iso: string | null | undefined): string {
   if (!iso) return "";
   const date = new Date(iso);
@@ -178,14 +218,57 @@ export function describeDestination(e: DestinationFields): DestinationSummary {
   };
 }
 
-/** Detector summary as a readable list: "aadhaar ×412, pan ×3". */
+/** The short names a match list uses ("Aadhaar ×412"); a detector this
+ *  console does not know is humanized ("vendor_pack" → "Vendor pack"). */
+const DETECTOR_SHORT: Record<string, string> = {
+  aadhaar: "Aadhaar",
+  pan: "PAN",
+  gstin: "GSTIN",
+  ifsc: "IFSC",
+  payment_card: "Card number",
+  in_bank_account: "Bank account",
+  bank_account: "Bank account",
+  upi_vpa: "UPI ID",
+  in_mobile: "Mobile number",
+  email: "Email address",
+  aws_access_key: "AWS key",
+  private_key: "Private key",
+  jwt: "JWT",
+  in_passport: "Passport",
+  in_voter_id: "Voter ID",
+  in_driving_licence: "Driving licence",
+  iban: "IBAN",
+  swift_bic: "SWIFT/BIC",
+  micr: "MICR",
+  abha_number: "ABHA ID",
+  medical_record_number: "MRN",
+  icd10_code: "ICD-10 code",
+  us_ssn: "US SSN",
+  us_npi: "US NPI",
+  us_dea: "US DEA",
+  github_token: "GitHub token",
+  google_api_key: "Google API key",
+  slack_token: "Slack token",
+  stripe_live_key: "Stripe key",
+  azure_storage_key: "Azure key",
+  db_connection_string: "DB password",
+  macros_present: "Macros",
+  encrypted_file: "Encrypted file",
+};
+
+/** A detector id as the short name a match list shows. */
+export function detectorShort(id: string): string {
+  return DETECTOR_SHORT[id] ?? humanize(id);
+}
+
+/** Detector summary as a readable list: "Aadhaar ×412, PAN ×3". */
 export function describeMatches(
   matches: Record<string, { count: number; confidence: number }> | undefined,
 ): string {
   if (!matches) return "";
   const parts = Object.entries(matches)
     .sort(([, a], [, b]) => b.count - a.count)
-    .map(([name, m]) => `${name} ×${m.count}`);
+    .map(([name, m]) => `${detectorShort(name)} ×${m.count}`);
   return parts.join(", ");
 }
 
@@ -596,4 +679,65 @@ export const PALETTE_CHANNELS: readonly string[] = [
 export function channelColor(channel: string | null | undefined): string {
   const c = channel === "removable" ? "usb" : (channel ?? "");
   return PALETTE_CHANNELS.includes(c) ? `var(--ch-${c})` : "var(--ch-other)";
+}
+
+/* --- An event as a sentence ------------------------------------------------ */
+
+/** What the person did, by the agent's operation token. */
+const OPERATION_VERBS: Record<string, string> = {
+  create: "Saved",
+  modify: "Changed",
+  file_copy: "Copied",
+  rename: "Renamed",
+  delete: "Deleted",
+  read: "Opened",
+  upload: "Uploaded",
+  clipboard_copy: "Copied to the clipboard",
+  print_job: "Sent to a printer",
+  volume_mount: "Mounted a drive",
+  prompt: "Entered in an AI prompt",
+  paste_out: "Pasted out",
+  response: "Received in an AI response",
+  integrity_changed: "Watched file changed",
+  integrity_deleted: "Watched file deleted",
+};
+
+/** Where it went, by channel, for the verbs that move a file. */
+const CHANNEL_PLACES: Record<string, string> = {
+  usb: "to a USB drive",
+  removable: "to removable media",
+  cloud_sync: "into a cloud-sync folder",
+  network_share: "to a network share",
+  browser_upload: "in the browser",
+  email: "in an email",
+  code_push: "in a code push",
+  archive: "into an archive",
+};
+
+/** Operations whose verb already says where (no place is added). */
+const SELF_PLACED = new Set([
+  "clipboard_copy",
+  "print_job",
+  "volume_mount",
+  "prompt",
+  "paste_out",
+  "response",
+  "integrity_changed",
+  "integrity_deleted",
+]);
+
+/**
+ * A timeline title in words, from the event's own operation and channel:
+ * "Copied to a USB drive", "Uploaded in the browser". An operation without
+ * a hand-written verb is humanized, never dropped; the raw token stays the
+ * caller's to show as a title.
+ */
+export function eventHeadline(e: {
+  operation: string;
+  channel?: string | null;
+}): string {
+  const verb = OPERATION_VERBS[e.operation] ?? humanize(e.operation || "event");
+  if (SELF_PLACED.has(e.operation)) return verb;
+  const place = CHANNEL_PLACES[e.channel ?? ""];
+  return place ? `${verb} ${place}` : verb;
 }

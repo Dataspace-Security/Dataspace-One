@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -85,6 +86,26 @@ func (db *DB) GetMember(ctx context.Context, tenantID, userID uuid.UUID) (Member
 		return err
 	})
 	return m, err
+}
+
+// UserAuthority is what an account may still do, for an approved change that
+// applies with its requester's authority: its address, its role, and whether
+// it is still active (not removed, not disabled). A service account counts:
+// a request a token filed is its account's. ok is false when there is no
+// such account.
+func (db *DB) UserAuthority(ctx context.Context, tenantID, userID uuid.UUID) (email, role string, active, ok bool, err error) {
+	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select email, role, removed_at is null and not disabled from users where id = $1`, userID).
+			Scan(&email, &role, &active)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", false, false, nil
+	}
+	if err != nil {
+		return "", "", false, false, fmt.Errorf("store: user authority: %w", err)
+	}
+	return email, role, active, true, nil
 }
 
 // MemberByEmail reads the account holding an address, whatever its state --

@@ -176,6 +176,27 @@ func (db *DB) ListUserRBACRoles(ctx context.Context, tenantID, userID uuid.UUID)
 // SetUserRBACRoles replaces the custom roles assigned to a user, in one
 // transaction. ErrRBACRoleUnknown when a name is not a defined role;
 // pgx.ErrNoRows when the user does not exist in the tenant.
+// RBACRoleHoldersBelowAdmin counts the active members below Owner/Admin who
+// hold a custom role, directly or through a SCIM group: whom adding a
+// permission to the role reaches.
+func (db *DB) RBACRoleHoldersBelowAdmin(ctx context.Context, tenantID uuid.UUID, name string) (int, error) {
+	var n int
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select count(distinct u.id) from users u
+			where u.role not in ('owner', 'admin') and u.removed_at is null and not u.disabled
+			  and (exists (select 1 from rbac_role_assignments a where a.user_id = u.id and a.role_name = $1)
+			       or exists (select 1 from scim_group_members m
+			                  join scim_groups g on g.tenant_id = m.tenant_id and g.id = m.group_id
+			                  where m.user_id = u.id and g.removed_at is null and g.rbac_role = $1))`,
+			name).Scan(&n)
+	})
+	if err != nil {
+		return 0, fmt.Errorf("store: rbac role holders: %w", err)
+	}
+	return n, nil
+}
+
 func (db *DB) SetUserRBACRoles(ctx context.Context, tenantID, userID uuid.UUID, names []string, assignedBy *uuid.UUID) error {
 	names = slices.Clone(names)
 	slices.Sort(names)

@@ -9,7 +9,7 @@
  * other/ai — these are --chart-1…5, with --chart-6 reserved for "other".
  */
 
-export type ChannelKey = "browser" | "email" | "usb" | "cloud" | "ai";
+export type ChannelKey = "browser" | "email" | "usb" | "cloud" | "ai" | "other";
 
 /** A drawable series: a channel, or `total` in single-series fallback mode. */
 export type SeriesKey = ChannelKey | "total";
@@ -21,6 +21,7 @@ export const CHANNELS: readonly ChannelKey[] = [
   "usb",
   "cloud",
   "ai",
+  "other",
 ];
 
 export type Range = "24h" | "7d" | "30d";
@@ -39,6 +40,9 @@ export interface ActivityBucket {
   usb: number;
   cloud: number;
   ai: number;
+  /** Every channel the five do not name (clipboard, print, file writes…),
+   *  so the channels always add up to the server's total (--chart-6). */
+  other: number;
   /** Sum of the channels that exist for this bucket; `total` again in
    *  fallback mode, where it is the only series. */
   total: number;
@@ -131,6 +135,7 @@ export const SERIES_LABELS: Readonly<Record<SeriesKey, string>> = {
   usb: "USB",
   cloud: "Cloud sync",
   ai: "AI prompts",
+  other: "Other",
   total: "Events",
 };
 
@@ -196,7 +201,8 @@ export function makeBuckets(args: {
     const usb = read(channels, "usb", i);
     const cloud = read(channels, "cloud", i);
     const ai = read(channels, "ai", i);
-    const total = browser + email + usb + cloud + ai;
+    const other = read(channels, "other", i);
+    const total = browser + email + usb + cloud + ai + other;
 
     let prevTotal = 0;
     for (const c of CHANNELS) prevTotal += read(prevChannels, c, i);
@@ -209,6 +215,7 @@ export function makeBuckets(args: {
       usb,
       cloud,
       ai,
+      other,
       total,
       prevTotal,
     });
@@ -233,7 +240,9 @@ export function makeBucketsFromTotals(args: {
   buckets.forEach((b, i) => {
     const t = totals[i];
     b.total = typeof t === "number" && Number.isFinite(t) ? t : 0;
-    b.prevTotal = prevTotals?.[i] ?? 0;
+    // No previous series from the server (G1): NaN, so nothing downstream
+    // can print a change against a period it never had.
+    b.prevTotal = prevTotals ? (prevTotals[i] ?? 0) : Number.NaN;
   });
   return { buckets, hasChannelSplit: false };
 }
@@ -267,7 +276,12 @@ export function visibleSeries(
 ): VisibleSeries {
   let series: SeriesKey[];
   if (hasChannelSplit) {
-    series = CHANNELS.filter((c) => !hidden.has(c));
+    // "Other" is drawn only when it carries events: otherwise the mockup's
+    // five channels, exactly as before the server split them out.
+    const hasOther = buckets.some((b) => b.other > 0);
+    series = CHANNELS.filter(
+      (c) => !hidden.has(c) && (c !== "other" || hasOther),
+    );
     if (series.length === 0) series = ["browser"]; // at least one, always
   } else {
     series = ["total"];
@@ -418,7 +432,8 @@ export function summarize(buckets: ActivityBucket[], range: Range): ActivitySumm
   const avgPerDay = Math.round(total / count);
 
   let delta: ActivityDelta | null = null;
-  if (total > 0 || prevTotal > 0) {
+  // Only against a previous period the data actually has.
+  if (Number.isFinite(prevTotal) && (total > 0 || prevTotal > 0)) {
     const percent =
       prevTotal > 0 ? Math.round(((total - prevTotal) / prevTotal) * 100) : total > 0 ? 100 : 0;
     delta = {
@@ -429,7 +444,13 @@ export function summarize(buckets: ActivityBucket[], range: Range): ActivitySumm
     };
   }
 
-  return { total, prevTotal, peak, avgPerDay, delta };
+  return {
+    total,
+    prevTotal: Number.isFinite(prevTotal) ? prevTotal : 0,
+    peak,
+    avgPerDay,
+    delta,
+  };
 }
 
 /* --- Accessibility summary -------------------------------------------- */
@@ -440,9 +461,13 @@ export function ariaLabel(summary: ActivitySummary, range: Range): string {
   let s = `${summary.total} event${summary.total === 1 ? "" : "s"} over ${span}`;
   if (summary.peak && summary.peak.value > 0) {
     const d = new Date(summary.peak.t);
-    const peakLabel = `${WEEKDAYS_FULL[d.getDay()] ?? ""} ${d.getDate()} ${
-      MONTHS_FULL[d.getMonth()] ?? ""
-    }`;
+    // Over 24 hours the peak is an hour, not a day.
+    const peakLabel =
+      range === "24h"
+        ? `${String(d.getHours()).padStart(2, "0")}:00`
+        : `${WEEKDAYS_FULL[d.getDay()] ?? ""} ${d.getDate()} ${
+            MONTHS_FULL[d.getMonth()] ?? ""
+          }`;
     s += `, peak ${peakLabel} with ${summary.peak.value}`;
     if (summary.delta) {
       if (summary.delta.percent > 0) s += `, up ${Math.abs(summary.delta.percent)} percent`;

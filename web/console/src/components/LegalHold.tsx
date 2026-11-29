@@ -1,5 +1,5 @@
 import { api, type LegalHold } from "../lib/api";
-import { LEGAL_HOLD_BANNER } from "../lib/legalHold";
+import { legalHoldBanner } from "../lib/legalHold";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "./ui";
 
@@ -7,7 +7,7 @@ import { Notice } from "./ui";
  *  none, or while it is still loading. */
 export function LegalHoldNotice({ hold }: { hold: LegalHold | null | undefined }) {
   if (!hold) return null;
-  return <Notice tone="info">{LEGAL_HOLD_BANNER}</Notice>;
+  return <Notice tone="info">{legalHoldBanner(hold)}</Notice>;
 }
 
 /** The banner for a page that does not read the hold itself (Incidents). A

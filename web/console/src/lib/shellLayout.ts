@@ -129,10 +129,19 @@ export function crumbTrailFor(
   );
 }
 
+/** The last crumb of a record page until the record's name is known
+ *  (loading, or not found): the kind of record, so the trail never reads
+ *  "Remote sessions › Remote sessions". */
+function detailPlaceholder(pathname: string, fallback: string): string {
+  if (/^\/remote\//.test(pathname)) return "Session";
+  return fallback;
+}
+
 /** The record pages whose last crumb names the record: one device
- *  (/devices/:id, not the static /devices/add) and one incident. */
+ *  (/devices/:id, not the static /devices/add), one incident and one
+ *  remote session (its device). */
 export function isDetailPath(pathname: string): boolean {
-  const m = /^\/(devices|incidents)\/([^/]+)\/?$/.exec(pathname);
+  const m = /^\/(devices|incidents|remote)\/([^/]+)\/?$/.exec(pathname);
   if (!m) return false;
   return !(m[1] === "devices" && m[2] === "add");
 }
@@ -145,6 +154,15 @@ export function isDetailPath(pathname: string): boolean {
  * then -- loading, not found, or a different page -- it is undefined and
  * the crumb keeps its usual label.
  */
+/** An element's text as a sighted reader sees it: words kept for screen
+ *  readers only (.sr-only, "Remote session · " before a hostname) are left
+ *  out, so they never reach a crumb. */
+export function visibleText(el: Element): string {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll(".sr-only").forEach((n) => n.remove());
+  return copy.textContent?.replace(/\s+/g, " ").trim() ?? "";
+}
+
 export function useDetailName(pathname: string): string | undefined {
   const [name, setName] = useState<string | undefined>();
   const detail = isDetailPath(pathname);
@@ -154,7 +172,11 @@ export function useDetailName(pathname: string): string | undefined {
     const root = document.getElementById("main") ?? document.body;
     const read = () => {
       const h1 = root.querySelector("h1");
-      const text = h1?.textContent?.trim() || undefined;
+      // A page may name its record for the crumb separately from its
+      // heading (an incident's crumb is INC-1043, its heading a sentence).
+      const text =
+        (h1?.getAttribute("data-crumb") || (h1 ? visibleText(h1) : "")) ||
+        undefined;
       setName((prev) => (prev === text ? prev : text));
     };
     read();
@@ -168,6 +190,53 @@ export function useDetailName(pathname: string): string | undefined {
     return () => observer.disconnect();
   }, [pathname, detail]);
   return detail ? name : undefined;
+}
+
+/**
+ * A page that opens a record on its own address (the policy editor on
+ * /policies) names it with a `data-crumb-child` attribute; this reads it,
+ * the same way useDetailName reads a detail page's h1, so the top bar can
+ * append it as the last crumb ("Acme India › Policies › Customer records").
+ * Undefined while no such element is on the page.
+ */
+export function useChildCrumb(pathname: string): string | undefined {
+  const [name, setName] = useState<string | undefined>();
+  useEffect(() => {
+    setName(undefined);
+    if (typeof document === "undefined") return;
+    const root = document.getElementById("main") ?? document.body;
+    const read = () => {
+      const el = root.querySelector("[data-crumb-child]");
+      const text = el?.getAttribute("data-crumb-child")?.trim() || undefined;
+      setName((prev) => (prev === text ? prev : text));
+    };
+    read();
+    if (typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(read);
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-crumb-child"],
+    });
+    return () => observer.disconnect();
+  }, [pathname]);
+  return name;
+}
+
+/** The trail with a child crumb appended: the page's own crumb becomes a
+ *  link back to it. */
+export function withChildCrumb(
+  trail: Crumb[],
+  pathname: string,
+  child: string | undefined,
+): Crumb[] {
+  if (!child || trail.length === 0) return trail;
+  const out = trail.map((c, i) =>
+    i === trail.length - 1 ? { label: c.label, to: pathname } : c,
+  );
+  out.push({ label: child });
+  return out;
 }
 
 /**
@@ -210,6 +279,19 @@ export function isBellPage(pathname: string): boolean {
   return pathname === "/notifications" || pathname.startsWith("/notifications/");
 }
 
+/**
+ * Pages outside the nav model's sections that the mockup files under
+ * Settings: the crumb reads "Acme India › Settings › Workspaces" and the
+ * sidebar's Settings row lights for them (MOCK-AUDIT-E V-W1).
+ */
+const UNDER_SETTINGS: Readonly<Record<string, string>> = {
+  "/workspaces": "Workspaces",
+};
+
+export function isUnderSettings(pathname: string): boolean {
+  return pathname in UNDER_SETTINGS;
+}
+
 /** Pages under a listed page that the nav model does not name itself. */
 const CHILD_TITLES: Readonly<Record<string, string>> = {
   "/notifications/settings": "Notification settings",
@@ -247,6 +329,11 @@ function baseCrumbs(pathname: string, tenantName?: string): Crumb[] {
   if (tenantName) out.push({ label: tenantName, to: "/workspaces" });
   if (pathname === "/") {
     out.push({ label: "Overview" });
+    return out;
+  }
+  const settingsChild = UNDER_SETTINGS[pathname];
+  if (settingsChild) {
+    out.push({ label: "Settings", to: "/settings" }, { label: settingsChild });
     return out;
   }
   const section = sectionOf(pathname);
@@ -289,7 +376,7 @@ function baseCrumbs(pathname: string, tenantName?: string): Crumb[] {
       CHILD_TITLES[pathname] ??
       (exact !== pageTitleName(item.to) ? exact : undefined);
     if (ownName) out.push(...head, { label: ownName });
-    else if (isDetailPath(pathname)) out.push(...head, { label: itemName(item) });
+    else if (isDetailPath(pathname)) out.push(...head, { label: detailPlaceholder(pathname, itemName(item)) });
     else out.push(...head);
   }
   return out;

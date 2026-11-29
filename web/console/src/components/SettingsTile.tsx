@@ -17,13 +17,13 @@ export type ToneTileTone =
   | "neutral";
 
 const TONE_TEXT: Record<ToneTileTone, string> = {
-  ok: "text-[#16a34a] dark:text-[#22c55e]",
-  warn: "text-[#d97706] dark:text-[#f59e0b]",
-  danger: "text-[#dc2626] dark:text-[#ef4444]",
-  primary: "text-[#0a7e93] dark:text-[#22c3dc]",
-  indigo: "text-[#3e4ccb] dark:text-[#a9b4ff]",
-  violet: "text-[#7c6cf0] dark:text-[#c4a7ff]",
-  neutral: "text-[#5f6f86] dark:text-[#8797b2]",
+  ok: "text-[var(--tile-ok-fg)]",
+  warn: "text-[var(--tile-warn-fg)]",
+  danger: "text-[var(--tile-danger-fg)]",
+  primary: "text-[var(--tile-primary-fg)]",
+  indigo: "text-[var(--tile-c2-fg)]",
+  violet: "text-[var(--tile-c6-fg)]",
+  neutral: "text-[var(--tile-slate-fg)]",
 };
 
 const TONE_SIZE = {

@@ -7,9 +7,15 @@ import {
 import {
   Activity,
   ArrowLeft,
+  ClipboardType,
   Expand,
+  Keyboard,
+  NotebookPen,
   Eye,
+  FileX,
   Info,
+  ListTree,
+  Lock,
   Monitor,
   Unplug,
   Mouse,
@@ -20,7 +26,8 @@ import {
 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { motion } from "motion/react";
-import { ApiError, type SessionInfo } from "../lib/api";
+import { toast } from "sonner";
+import { ApiError, api, type SessionInfo } from "../lib/api";
 import {
   CONSENT_LABEL,
   consentTone,
@@ -36,7 +43,14 @@ import {
   type RemoteSession as Session,
 } from "../lib/remote";
 import { RemoteViewer } from "../lib/remoteViewer";
+import {
+  REMOTE_NOTE_MAX,
+  REMOTE_PASTE_MAX,
+  remoteNotesApi,
+} from "../lib/api-p8";
 import { absoluteTime, relativeTime } from "../lib/format";
+import { osDisplay } from "../lib/agentInstall";
+import { useAsync } from "../lib/useAsync";
 import { LoadError, Notice } from "../components/ui";
 import { EmptyState } from "../components/EmptyState";
 import { InfoTooltip } from "../components/InfoTooltip";
@@ -45,6 +59,15 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { IconTile } from "@/components/ui/icon-tile";
 import { cn } from "@/lib/utils";
+import { OsMark } from "../components/OsMark";
+import { consentChipLabel } from "./RemoteSessions";
+import {
+  ActivityList,
+  mayReadAudit,
+  sessionAuditHref,
+  timesNote,
+  useSessionActivity,
+} from "./remoteActivity";
 
 /**
  * One remote session, from the technician's side: the wait while the person
@@ -57,10 +80,11 @@ import { cn } from "@/lib/utils";
  * carries the live timer, the view/control switch and the session's own
  * End button; below it, the aria-live status card is where the state
  * machine's words land (the 1 s / 3 s state-keyed poll writes it). The
- * record card keeps the same facts as before. The spec's secure-attention,
- * clipboard and notes buttons are not in the agent's control protocol yet,
- * so they are not offered; ending, asking for control and watching the
- * screen are.
+ * record card keeps the same facts as before. Ctrl+Alt+Del and clipboard
+ * paste (gaps-p8, GB8) are offered when the device's helper says it can
+ * perform them, and work only while the person has granted control; the
+ * device reports each one to the audit log. Notes are saved to the session
+ * and the audit log.
  */
 export function RemoteSessionPage({
   session: me,
@@ -78,6 +102,16 @@ export function RemoteSessionPage({
   const [closedWhy, setClosedWhy] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  // What the device's helper can do beyond input (its welcome), and the
+  // action waiting for the device's answer.
+  const [features, setFeatures] = useState<string[]>([]);
+  const lastAction = useRef<"sas" | "paste" | undefined>(undefined);
+  // The stage footer's figures, from this browser's own view of the
+  // connection: the picture size, frames drawn per second, the round trip.
+  const [screenSize, setScreenSize] = useState<{ w: number; h: number }>();
+  const [fps, setFps] = useState<number>();
+  const [rtt, setRtt] = useState<number>();
+  const framesSeen = useRef(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -185,8 +219,10 @@ export function RemoteSessionPage({
           canvas.current.width = w;
           canvas.current.height = h;
         }
+        setScreenSize({ w, h });
       },
       frame: (bitmap) => {
+        framesSeen.current += 1;
         const c = canvas.current;
         const ctx = c?.getContext("2d");
         if (c && ctx) ctx.drawImage(bitmap, 0, 0, c.width, c.height);
@@ -196,6 +232,28 @@ export function RemoteSessionPage({
         if (video.current) video.current.srcObject = stream;
       },
       control: (granted) => setControl(granted ? "on" : "off"),
+      features: setFeatures,
+      action: (a) => {
+        const kind = a.ok ? a.kind : lastAction.current;
+        lastAction.current = undefined;
+        if (a.ok) {
+          toast.success(
+            kind === "sas"
+              ? "Sent Ctrl+Alt+Del to the device"
+              : `Pasted ${a.chars ?? 0} ${a.chars === 1 ? "character" : "characters"} on the device`,
+          );
+          return;
+        }
+        const why =
+          a.reason === "no_control"
+            ? "the person hasn't allowed control"
+            : a.reason === "unsupported"
+              ? "this device can't receive it"
+              : a.reason === "empty"
+                ? "there was no text to paste"
+                : "the device couldn't apply it";
+        toast.error(`${kind === "sas" ? "Ctrl+Alt+Del" : "The paste"} wasn't sent: ${why}.`);
+      },
       closed: (why) => {
         setClosedWhy(why);
         setControl("off");
@@ -221,6 +279,34 @@ export function RemoteSessionPage({
     [id],
   );
 
+  // Once a second while the screen is up: frames drawn since the last
+  // sample, and the connection's round trip from WebRTC's own stats.
+  const screenUp = (state === "accepted" || state === "active") && hasToken;
+  useEffect(() => {
+    if (!screenUp) return;
+    framesSeen.current = 0;
+    const t = setInterval(() => {
+      setFps(framesSeen.current);
+      framesSeen.current = 0;
+      void viewer.current?.rttMs?.().then(setRtt);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [screenUp]);
+
+  // The device, for its system in the header and the Session card; left
+  // out when it cannot be read.
+  const deviceId = sess?.device_id;
+  const deviceInfo = useAsync(
+    () =>
+      deviceId
+        ? api.getDevice(deviceId).then((r) => r.device).catch(() => undefined)
+        : Promise.resolve(undefined),
+    [deviceId],
+  );
+  // The Activity card: the audit log's entries about this session.
+  const canReadLog = mayReadAudit(me.role);
+  const activity = useSessionActivity(sess, canReadLog, sess ? isLive(sess.state) : false);
+
   // Input, only while the person has allowed it.
   const pending = useRef<{ x: number; y: number } | undefined>(undefined);
   const send = (m: Parameters<RemoteViewer["send"]>[0]) =>
@@ -232,6 +318,31 @@ export function RemoteSessionPage({
       canvas.current!.getBoundingClientRect(),
     );
   const controlling = control === "on";
+
+  const sendSecureAttention = () => {
+    lastAction.current = "sas";
+    viewer.current?.secureAttention();
+  };
+  const sendClipboard = async () => {
+    let text = "";
+    try {
+      text = (await navigator.clipboard?.readText?.()) ?? "";
+    } catch {
+      toast.error("The browser didn't allow reading your clipboard.");
+      return;
+    }
+    if (!text.trim()) {
+      toast.error("Your clipboard has no text to paste.");
+      return;
+    }
+    const chars = [...text];
+    if (chars.length > REMOTE_PASTE_MAX) {
+      text = chars.slice(0, REMOTE_PASTE_MAX).join("");
+      toast.warning(`Only the first ${REMOTE_PASTE_MAX.toLocaleString()} characters are pasted.`);
+    }
+    lastAction.current = "paste";
+    viewer.current?.paste(text);
+  };
 
   const end = async () => {
     setBusy(true);
@@ -291,6 +402,10 @@ export function RemoteSessionPage({
     );
 
   const mine = sess.technician_id === me.user_id;
+  const os = deviceInfo.data
+    ? osDisplay(deviceInfo.data.OS, deviceInfo.data.OSVersion)
+    : undefined;
+
   const live = isLive(sess.state);
   const left =
     sess.state === "prompted" ? secondsLeft(sess.consent_deadline) : undefined;
@@ -326,19 +441,30 @@ export function RemoteSessionPage({
       <motion.div variants={StaggerChildVariants}>
         <header className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <div className="flex min-w-0 items-start gap-3.5">
-            <span
-              aria-hidden="true"
-              className="hidden size-11 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground shadow-sm sm:inline-flex"
-            >
-              <Monitor className="size-5" />
-            </span>
+            {os?.tone ? (
+              <IconTile
+                tone={os.tone}
+                className="hidden size-11 shrink-0 rounded-[12px] sm:inline-flex [&_svg]:size-6"
+              >
+                <OsMark os={os.tone} />
+              </IconTile>
+            ) : (
+              <span
+                aria-hidden="true"
+                className="hidden size-11 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground shadow-sm sm:inline-flex"
+              >
+                <Monitor className="size-5" />
+              </span>
+            )}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="m-0 text-[20px] font-semibold tracking-tight text-foreground sm:text-2xl">
                   <span className="sr-only">Remote session · </span>
                   {sess.hostname}
                 </h1>
-                {live ? <StatusChip tone="danger">Live</StatusChip> : null}
+                {/* "Live" is a session in progress (remote-session.html);
+                    one still waiting for consent is not live yet. */}
+                {sess.state === "active" ? <StatusChip tone="danger">Live</StatusChip> : null}
                 <InfoTooltip
                   text={
                     sess.consent === "accepted"
@@ -351,7 +477,9 @@ export function RemoteSessionPage({
                       tone={statusToneOf(consentTone(sess.consent))}
                       tabIndex={0}
                     >
-                      {CONSENT_LABEL[sess.consent]}
+                      {sess.consent === "accepted"
+                        ? "Consent accepted"
+                        : CONSENT_LABEL[sess.consent]}
                     </StatusChip>
                   </span>
                 </InfoTooltip>
@@ -388,14 +516,25 @@ export function RemoteSessionPage({
               </div>
               <p className="mt-1 text-sm text-foreground-secondary">
                 {sess.local_user ? `${sess.local_user} · ` : ""}
-                started by {mine ? "you" : sess.technician_name || sess.technician_email}{" "}
+                {os ? `${os.name} · ` : ""}
+                started by{" "}
+                {mine
+                  ? `you${sess.technician_email ? ` (${sess.technician_email})` : ""}`
+                  : sess.technician_name || sess.technician_email}{" "}
                 <span className="tabular-nums" title={absoluteTime(sess.requested_at)}>
-                  {relativeTime(sess.requested_at)} ·{" "}
+                  at {clock(sess.requested_at)} ({relativeTime(sess.requested_at)}) ·{" "}
                 </span>
                 <span>
                   {sess.reason || sess.ticket || "No reason given"}
                   {sess.reason && sess.ticket ? ` · ${sess.ticket}` : ""}
                 </span>
+                {live && sess.dispatched_at && sess.expires_at ? (
+                  <InfoTooltip text="A session can run for a fixed time at most; the server ends it then if nobody has.">
+                    <span tabIndex={0} className="cursor-help tabular-nums" title={absoluteTime(sess.expires_at)}>
+                      {" "}· ends by {clock(sess.expires_at)} at the latest
+                    </span>
+                  </InfoTooltip>
+                ) : null}
               </p>
             </div>
           </div>
@@ -517,6 +656,68 @@ export function RemoteSessionPage({
                   ) : null}
                 </div>
                 <span aria-hidden="true" className="h-4 w-px bg-border" />
+                {/* The design's File transfer button, off: the console has
+                    no way to move files in a session, so it says so. */}
+                <InfoTooltip text="File transfer isn't available in a console session, so no file can be moved to or from this device here.">
+                  <span tabIndex={0} className="inline-flex" data-slot="files-disabled">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      intent="neutral"
+                      disabled
+                      aria-label="File transfer, not available"
+                    >
+                      <FileX aria-hidden="true" />
+                      <span className="hidden sm:inline">File transfer</span>
+                    </Button>
+                  </span>
+                </InfoTooltip>
+                {features.includes("sas") ? (
+                  <InfoTooltip
+                    text={
+                      controlling
+                        ? "Sends Ctrl+Alt+Del to the device as a key press; what opens depends on its desktop. Recorded in the audit log."
+                        : "Needs control: ask the person to allow control first."
+                    }
+                  >
+                    <span tabIndex={controlling ? -1 : 0} className="inline-flex">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        intent="help"
+                        disabled={!controlling}
+                        onClick={sendSecureAttention}
+                      >
+                        <Keyboard aria-hidden="true" />
+                        <span className="hidden sm:inline">Ctrl+Alt+Del</span>
+                        <span className="sr-only sm:hidden">Ctrl+Alt+Del</span>
+                      </Button>
+                    </span>
+                  </InfoTooltip>
+                ) : null}
+                {features.includes("paste") ? (
+                  <InfoTooltip
+                    text={
+                      controlling
+                        ? `Pastes text from your clipboard on the device; text only, up to ${REMOTE_PASTE_MAX.toLocaleString()} characters, and each paste is logged.`
+                        : "Needs control: ask the person to allow control first."
+                    }
+                  >
+                    <span tabIndex={controlling ? -1 : 0} className="inline-flex">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        intent="export"
+                        disabled={!controlling}
+                        onClick={() => void sendClipboard()}
+                      >
+                        <ClipboardType aria-hidden="true" />
+                        <span className="hidden sm:inline">Clipboard</span>
+                        <span className="sr-only sm:hidden">Clipboard</span>
+                      </Button>
+                    </span>
+                  </InfoTooltip>
+                ) : null}
                 {control === "asked" ? (
                   <span className="text-[12.5px] text-foreground-secondary">
                     Waiting for the person to allow control…
@@ -621,6 +822,42 @@ export function RemoteSessionPage({
                   </div>
                 ) : null}
               </div>
+              {/* The stage footer: this browser's own figures for the
+                  connection (WebRTC is always encrypted), and who sees the
+                  banner. */}
+              <div
+                data-slot="stage-footer"
+                className="-mt-1 flex min-w-0 items-center gap-3.5 overflow-hidden px-1 font-mono text-[12px] whitespace-nowrap text-muted-foreground"
+              >
+                <InfoTooltip text="The screen and input travel over WebRTC, which is always encrypted end to end between this browser and the device.">
+                  <span tabIndex={0} className="inline-flex cursor-help items-center gap-1">
+                    <Lock aria-hidden="true" className="size-3.5" />
+                    Encrypted
+                  </span>
+                </InfoTooltip>
+                {screenSize ? (
+                  <span className="tabular-nums" title="The device's screen size as sent">
+                    {screenSize.w} × {screenSize.h}
+                  </span>
+                ) : null}
+                {rtt !== undefined ? (
+                  <span className="tabular-nums" title="Round trip between this browser and the device, from WebRTC's own statistics">
+                    {rtt} ms
+                  </span>
+                ) : null}
+                {fps !== undefined ? (
+                  <span className="tabular-nums" title="Screen frames drawn in the last second">
+                    {fps} fps
+                  </span>
+                ) : null}
+                <span
+                  className="ml-auto inline-flex min-w-0 items-center gap-1 truncate"
+                  title={`The banner on the device's screen is what ${sess.local_user || "the person"} sees for the whole session.`}
+                >
+                  <Eye aria-hidden="true" className="size-3.5 shrink-0" />
+                  Banner shown to {sess.local_user || "the person at the device"}
+                </span>
+              </div>
               <video
                 ref={video}
                 autoPlay
@@ -703,24 +940,49 @@ export function RemoteSessionPage({
             <Info size={16} aria-hidden="true" className="text-link" />
             Session
           </h2>
-          <dl className="m-0 grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-[13.5px] [&_dd]:m-0 [&_dd]:min-w-0 [&_dd]:break-words [&_dd]:text-foreground [&_dt]:text-foreground-secondary [&>div]:contents">
+          <dl className="m-0 grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-[13.5px] [&_dd]:m-0 [&_dd]:min-w-0 [&_dd]:break-words [&_dd]:text-foreground [&_dt]:text-foreground-secondary [&>div]:contents [&_.sub]:block [&_.sub]:text-[12.5px] [&_.sub]:text-foreground-secondary">
             <div>
               <dt>Device</dt>
-              <dd>{sess.hostname}</dd>
-            </div>
-            <div>
-              <dt>Technician</dt>
-              <dd>{sess.technician_name || sess.technician_email}</dd>
-            </div>
-            <div>
-              <dt>Asked</dt>
-              <dd>{absoluteTime(sess.requested_at)}</dd>
-            </div>
-            <div>
-              <dt>Answer</dt>
               <dd>
-                {CONSENT_LABEL[sess.consent]}
-                {sess.local_user ? ` · ${sess.local_user}` : ""}
+                <Link to={`/devices/${sess.device_id}`} className="text-link hover:underline">
+                  {sess.hostname}
+                </Link>
+                {os ? (
+                  <span className="sub">
+                    {os.name}
+                    {os.detail ? ` · ${os.detail}` : ""}
+                  </span>
+                ) : null}
+              </dd>
+            </div>
+            <div>
+              <dt>Person</dt>
+              <dd>{sess.local_user || "No one signed in"}</dd>
+            </div>
+            <div>
+              <dt>Started by</dt>
+              <dd>
+                {sess.technician_name || sess.technician_email}
+                {sess.technician_name && sess.technician_email ? (
+                  <span className="sub">{sess.technician_email}</span>
+                ) : null}
+                <span className="sub tabular-nums" title={absoluteTime(sess.requested_at)}>
+                  {mine ? `${roleLabel(me.role)} · ` : "Asked "}
+                  {askedAt(sess.requested_at)}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>Consent</dt>
+              <dd>
+                <StatusChip tone={statusToneOf(consentTone(sess.consent))}>
+                  {consentChipLabel(sess)}
+                </StatusChip>
+                {sess.capabilities_granted.length ? (
+                  <span className="sub mt-1">
+                    Allowed {sess.capabilities_granted.join(", ")}
+                  </span>
+                ) : null}
               </dd>
             </div>
             <div>
@@ -729,7 +991,7 @@ export function RemoteSessionPage({
             </div>
             {sess.reason || sess.ticket ? (
               <div>
-                <dt>Why</dt>
+                <dt>Reason</dt>
                 <dd>
                   {sess.reason || sess.ticket}
                   {sess.ticket ? (
@@ -756,11 +1018,73 @@ export function RemoteSessionPage({
               <dd>{sess.capabilities_used.join(", ") || "—"}</dd>
             </div>
             <div>
+              <dt>Recording</dt>
+              <dd>
+                {sess.recorded
+                  ? sess.recording_expires_at
+                    ? `On · kept until ${absoluteTime(sess.recording_expires_at)}`
+                    : "On"
+                  : "Off · only the activity log is kept"}
+              </dd>
+            </div>
+            <div>
               <dt>Session ID</dt>
               <dd className="mono text-[12.5px]">{sess.id}</dd>
             </div>
           </dl>
         </section>
+      </motion.div>
+
+      {/* remote-session.html's Activity card: the session's audit trail. */}
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <section
+          className="rounded-xl border border-border bg-card px-5 py-4 shadow-sm"
+          aria-label="Activity"
+        >
+          <div className="flex items-center gap-2">
+            <h2 className="m-0 flex items-center gap-2 text-[15px] font-semibold text-foreground">
+              <ListTree size={16} aria-hidden="true" className="text-link" />
+              Activity
+            </h2>
+            {activity.source === "audit" ? (
+              <InfoTooltip text="Every line is also an entry in the tamper-evident audit log.">
+                <span tabIndex={0} className="ml-auto cursor-help text-[12.5px] text-muted-foreground">
+                  Also in the audit log
+                </span>
+              </InfoTooltip>
+            ) : null}
+          </div>
+          {activity.loading ? (
+            <p className="mt-2 text-[13px] text-foreground-secondary">Loading the activity…</p>
+          ) : (
+            <>
+              <ActivityList items={activity.items} />
+              {activity.source === "times" ? (
+                <p className="mt-2 text-[12.5px] text-muted-foreground">
+                  {timesNote(canReadLog, activity.error)}
+                </p>
+              ) : null}
+            </>
+          )}
+          {canReadLog ? (
+            <Link
+              to={sessionAuditHref(sess.id)}
+              className="mt-2 inline-block text-[13px] font-medium text-link underline-offset-2 hover:underline"
+            >
+              Open in the Audit log →
+            </Link>
+          ) : null}
+        </section>
+      </motion.div>
+
+      {/* remote-session.html's Notes card (GB8): what was found and changed,
+          saved to the session and the audit log. */}
+      <motion.div variants={StaggerChildVariants} className="min-w-0">
+        <SessionNotes
+          sessionId={sess.id}
+          person={sess.local_user || "the person"}
+          mayWrite={mine || me.role === "owner" || me.role === "admin"}
+        />
       </motion.div>
 
       {/* The status card, below the mockup's Session card: where the state
@@ -808,5 +1132,121 @@ export function RemoteSessionPage({
       </div>
       </div>
     </motion.div>
+  );
+}
+
+/** HH:MM in the browser's time zone. */
+function clock(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
+/** "owner" → "Owner". */
+function roleLabel(role: string): string {
+  const w = role.replace(/[_-]+/g, " ");
+  return w ? w[0]!.toUpperCase() + w.slice(1) : role;
+}
+
+/** HH:MM today, or "27 Nov, HH:MM" on another day, in 24-hour form. */
+export function askedAt(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return time;
+  return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${time}`;
+}
+
+/**
+ * The Notes card: saved notes, oldest first, and (for the technician and
+ * admins) a box to add one. Each save is a new entry in the session's log
+ * and in the audit log; the person at the device never sees it.
+ */
+function SessionNotes({
+  sessionId,
+  person,
+  mayWrite,
+}: {
+  sessionId: string;
+  person: string;
+  mayWrite: boolean;
+}) {
+  const notes = useAsync(() => remoteNotesApi.list(sessionId), [sessionId]);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  const len = [...draft].length;
+  const save = async () => {
+    setSaving(true);
+    setError(undefined);
+    try {
+      await remoteNotesApi.add(sessionId, draft.trim());
+      setDraft("");
+      notes.reload();
+      toast.success("Note saved to the session log");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the note");
+    } finally {
+      setSaving(false);
+    }
+  };
+  const list = notes.data ?? [];
+  return (
+    <section
+      className="rounded-xl border border-border bg-card px-5 py-4 shadow-sm"
+      aria-label="Notes"
+    >
+      <h2 className="m-0 mb-2 flex items-center gap-2 text-[15px] font-semibold text-foreground">
+        <NotebookPen size={16} aria-hidden="true" className="text-link" />
+        Notes
+      </h2>
+      {notes.error ? (
+        <p className="m-0 text-[13px] text-foreground-secondary">Couldn&apos;t load the notes: {notes.error}</p>
+      ) : list.length ? (
+        <ul className="m-0 mb-3 flex list-none flex-col gap-2.5 p-0">
+          {list.map((n) => (
+            <li key={n.id} className="text-[13px]">
+              <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">{n.body}</p>
+              <span className="text-[12px] text-muted-foreground" title={absoluteTime(n.created_at)}>
+                {n.author_email} · {askedAt(n.created_at)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : !mayWrite && !notes.loading ? (
+        <p className="m-0 text-[13px] text-foreground-secondary">No notes were saved for this session.</p>
+      ) : null}
+      {mayWrite ? (
+        <>
+          <textarea
+            aria-label="Note"
+            value={draft}
+            maxLength={REMOTE_NOTE_MAX}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="What you found and what you changed…"
+            className="min-h-[84px] w-full resize-y rounded-md border border-input bg-card px-3 py-2 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          {error ? <p className="m-0 mt-1 text-[12.5px] text-tone-danger-fg">{error}</p> : null}
+          <div className="mt-2 flex items-center gap-2">
+            <span className="text-[12px] text-muted-foreground">
+              {len > REMOTE_NOTE_MAX - 200
+                ? `${len.toLocaleString()} / ${REMOTE_NOTE_MAX.toLocaleString()}`
+                : "Saved to the session log"}
+            </span>
+            <InfoTooltip text={`Saves the note to this session's log and the audit log; ${person} does not see it.`}>
+              <Button
+                size="sm"
+                intent="neutral"
+                className="ml-auto"
+                disabled={saving || !draft.trim()}
+                onClick={() => void save()}
+              >
+                {saving ? "Saving…" : "Save note"}
+              </Button>
+            </InfoTooltip>
+          </div>
+        </>
+      ) : null}
+    </section>
   );
 }

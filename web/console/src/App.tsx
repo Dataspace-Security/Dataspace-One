@@ -13,8 +13,10 @@ import {
   type OnboardingState,
   type SessionInfo,
 } from "./lib/api";
+import { TENANT_RENAMED_EVENT } from "./lib/workspace";
 import { shouldOfferWelcome, welcomeOfferedKey } from "./lib/onboarding";
 import { PlanContext } from "./components/PlanNotice";
+import { RouteTransition } from "./components/RouteTransition";
 import { LicenseBanner } from "./components/LicenseBanner";
 import { EmergencyBanner } from "./components/EmergencyStop";
 import {
@@ -34,6 +36,7 @@ import { Events } from "./pages/Events";
 import { Incidents } from "./pages/Incidents";
 import { IncidentDetail } from "./pages/IncidentDetail";
 import { MyActivity } from "./pages/MyActivity";
+import { EmployeeShell } from "./components/EmployeeShell";
 import { Approvals } from "./pages/Approvals";
 import { Login } from "./pages/Login";
 import { Policies } from "./pages/Policies";
@@ -197,7 +200,13 @@ export function App() {
       onSession={signedIn}
       onSignedOut={signedOut}
     >
-      <Shell session={session.info} onSignedOut={signedOut} />
+      {session.info.role === "employee" ? (
+        // The one role with no admin page: its own header and My activity
+        // only (docs/screens/my-activity.md, "Shell decision").
+        <EmployeeShell session={session.info} onSignedOut={signedOut} />
+      ) : (
+        <Shell session={session.info} onSignedOut={signedOut} />
+      )}
     </IdentityGuard>
   );
 }
@@ -280,14 +289,32 @@ function Shell({
   const [tenantName, setTenantName] = useState<string | undefined>();
   useEffect(() => {
     let cancelled = false;
-    api
-      .tenant()
-      .then((t) => {
-        if (!cancelled && t.name) setTenantName(t.name);
-      })
-      .catch(() => {});
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A rate-limited read (429) is asked again after the server's
+    // Retry-After, a few times, so a busy minute does not leave the raw
+    // tenant id in the workspace chip for the whole session.
+    const read = (tries: number) =>
+      api
+        .tenant()
+        .then((t) => {
+          if (!cancelled && t.name) setTenantName(t.name);
+        })
+        .catch((err) => {
+          if (cancelled || tries <= 0) return;
+          if (err instanceof ApiError && err.status === 429)
+            timer = setTimeout(() => void read(tries - 1), Math.max(1, err.retryAfterSeconds ?? 5) * 1000);
+        });
+    void read(3);
+    // A rename on the Workspaces page shows here at once (Workspaces.tsx).
+    const renamed = (e: Event) => {
+      const name = (e as CustomEvent<string>).detail;
+      if (name) setTenantName(name);
+    };
+    window.addEventListener(TENANT_RENAMED_EVENT, renamed);
     return () => {
       cancelled = true;
+      if (timer) clearTimeout(timer);
+      window.removeEventListener(TENANT_RENAMED_EVENT, renamed);
     };
   }, []);
 
@@ -391,8 +418,8 @@ function Shell({
               isOwner={session.role === "owner"}
             />
           )}
-          <div
-            key={location.pathname}
+          <RouteTransition
+            routeKey={location.pathname}
             hidden={showGate(account, location.pathname)}
           >
             <PlanContext.Provider
@@ -401,7 +428,7 @@ function Shell({
                 isOwner: session.role === "owner",
               }}
             >
-              <Routes>
+              <Routes location={location}>
                 <Route
                   path="/"
                   element={
@@ -541,7 +568,12 @@ function Shell({
                     addresses land on their tab. */}
                 <Route
                   path="/data-types"
-                  element={<Classifiers onUnauthenticated={onSignedOut} />}
+                  element={
+                    <Classifiers
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
                 />
                 <Route
                   path="/data-types/fingerprints"
@@ -643,7 +675,7 @@ function Shell({
                 />
                 <Route
                   path="/software"
-                  element={<Software onUnauthenticated={onSignedOut} />}
+                  element={<Software onUnauthenticated={onSignedOut} canEdit={session.role === "owner" || session.role === "admin"} />}
                 />
                 <Route
                   path="/scripts"
@@ -900,7 +932,7 @@ function Shell({
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </PlanContext.Provider>
-          </div>
+          </RouteTransition>
         </main>
       </div>
 

@@ -58,6 +58,13 @@ type ApprovalFiling struct {
 	// Destination is the host an exception would be to, so the approver can
 	// narrow it there.
 	Destination string
+	// EventID is the event recorded when the person was stopped, so the
+	// approver sees that event's file, detections and risk. Empty when the
+	// prompt recorded nothing.
+	EventID string
+	// Operation is the stopped operation (collector.Op*), so a single-use
+	// grant is spent only on the same kind of operation.
+	Operation string
 }
 
 // filingOutcome is what fileApproval did with a filing.

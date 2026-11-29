@@ -34,7 +34,20 @@ vi.mock("../lib/api", async () => {
   };
 });
 
+vi.mock("../lib/identity", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/identity")>("../lib/identity");
+  return {
+    ...actual,
+    identityApi: {
+      ...actual.identityApi,
+      securityIdentity: vi.fn(async () => ({ sso_required: false })),
+    },
+  };
+});
+
 import { api } from "../lib/api";
+import { identityApi } from "../lib/identity";
 import { Members, membersCsv } from "./Members";
 
 type Mock = ReturnType<typeof vi.fn>;
@@ -166,6 +179,20 @@ describe("the Members page", () => {
     expect(within(analyst).getByRole("option", { name: "Owner" })).toBeTruthy();
   });
 
+  it("says SSO isn't required yet in the invite sheet, and On when it is", async () => {
+    view();
+    fireEvent.click(await screen.findByRole("button", { name: /Invite people/ }));
+    expect(await screen.findByText("SSO isn't required yet.")).toBeTruthy();
+    cleanup();
+    vi.mocked(identityApi.securityIdentity).mockResolvedValueOnce({ sso_required: true } as never);
+    view();
+    await screen.findByText("Owner One");
+    const band = screen.getByRole("group", { name: "Page summary" });
+    await waitFor(() =>
+      expect(within(band).getByLabelText("SSO required").textContent).toBe("On"),
+    );
+  });
+
   it("counts the band from the rows it loaded, and says SSO is off", async () => {
     view();
     await screen.findByText("Owner One");
@@ -175,7 +202,7 @@ describe("the Members page", () => {
       expect(within(band).getByLabelText("members · 3 active").textContent).toBe("4");
       expect(within(band).getByLabelText("admins incl. owners").textContent).toBe("2");
       expect(within(band).getByLabelText("pending invite").textContent).toBe("1");
-      expect(within(band).getByLabelText("SSO sign-in").textContent).toBe("Off");
+      expect(within(band).getByLabelText("SSO required").textContent).toBe("Off");
     });
   });
 
@@ -242,6 +269,57 @@ describe("the Members page", () => {
     expect(
       await screen.findByText(/Sent 2 invites as Analyst\. They expire in 7 days\./),
     ).toBeTruthy();
+  });
+
+  it("without a mail relay, says nobody was emailed and the invite can't be accepted yet", async () => {
+    m.createInvitations.mockResolvedValue({
+      invitations: [{ id: "x" }],
+      skipped: [],
+      mail: "not configured",
+    });
+    view();
+    await screen.findByText("Owner One");
+    fireEvent.click(screen.getByRole("button", { name: /Invite people/ }));
+    const box = await screen.findByLabelText(/Email addresses/);
+    fireEvent.change(box, { target: { value: "a@acme.in" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send 1 invite" }));
+    const note = await screen.findByText(/Created 1 invite as Analyst/);
+    expect(note.textContent).toMatch(/no invite was emailed/);
+    expect(note.textContent).toMatch(/can't accept it yet/);
+    expect(note.textContent).not.toMatch(/Sent 1 invite|sign in with the code it sends/);
+  });
+
+  it("asks before a demotion, says what it takes away, and reports the change", async () => {
+    m.changeRole.mockResolvedValue({});
+    view();
+    await screen.findByText("Owner One");
+    const row = screen.getAllByText("ana@acme.in")[0]!.closest("tr")!;
+    fireEvent.change(within(row).getByLabelText("Role"), { target: { value: "employee" } });
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/Change ana@acme\.in to Employee\?/);
+    expect(dialog.textContent).toMatch(/lose every console page/);
+    expect(m.changeRole).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep Analyst" }));
+    expect(m.changeRole).not.toHaveBeenCalled();
+
+    fireEvent.change(within(row).getByLabelText("Role"), { target: { value: "employee" } });
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Change to Employee" }),
+    );
+    await waitFor(() => expect(m.changeRole).toHaveBeenCalledWith("u-ana", "employee"));
+    expect((await screen.findAllByText(/ana@acme\.in is now Employee/)).length).toBeGreaterThan(0);
+  });
+
+  it("changes a promotion at once, and the role panel names Employee", async () => {
+    m.changeRole.mockResolvedValue({});
+    view();
+    await screen.findByText("Owner One");
+    const row = screen.getAllByText("ana@acme.in")[0]!.closest("tr")!;
+    fireEvent.change(within(row).getByLabelText("Role"), { target: { value: "admin" } });
+    await waitFor(() => expect(m.changeRole).toHaveBeenCalledWith("u-ana", "admin"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByText(/Five built-in roles/)).toBeTruthy();
+    expect(screen.queryByText(/Four built-in roles/)).toBeNull();
   });
 
   it("names the entries that are not addresses instead of dropping them", async () => {
@@ -324,6 +402,39 @@ describe("the Members page", () => {
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     });
+  });
+
+  it("says on the row when an Owner or Admin grant from SAML is waiting", async () => {
+    m.members.mockResolvedValue([
+      ...members,
+      {
+        id: "u-new",
+        email: "neha@acme.in",
+        role: "analyst",
+        may_view_evidence: false,
+        disabled: false,
+        auth: "sso",
+        pending_role: { approval_id: "a-9", role: "admin", via: "saml", expires_at: "2026-11-29T09:00:00Z" },
+      },
+    ]);
+    view();
+    await screen.findByText("Owner One");
+    const chips = await screen.findAllByText("Admin pending");
+    expect(chips.length).toBeGreaterThan(0);
+    const links = screen.getAllByRole("link", { name: /Making them an Admin \(from SAML\) is waiting for a second Owner or Admin/ });
+    expect(links[0]?.getAttribute("href")).toBe("/change-approvals");
+    // Nobody else's row says anything is waiting.
+    expect(screen.getAllByText("Admin pending")).toHaveLength(chips.length);
+  });
+
+  it("says a role change waits for a second person instead of claiming it applied", async () => {
+    m.changeRole.mockResolvedValue({ approval_id: "a-1", status: "pending" });
+    view();
+    await screen.findByText("Owner One");
+    const select = (screen.getAllByLabelText("Role") as HTMLSelectElement[]).find((s) => s.value === "analyst")!;
+    fireEvent.change(select, { target: { value: "admin" } });
+    expect(await screen.findByText(/waits for a second Owner or Admin/)).toBeTruthy();
+    expect(screen.queryByText(/is now Admin/)).toBeNull();
   });
 
   it("shows the server's message when the list fails to load", async () => {

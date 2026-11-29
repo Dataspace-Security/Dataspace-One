@@ -164,15 +164,15 @@ describe("Agent version", () => {
     await waitFor(() => expect(m.promote).toHaveBeenCalledWith("u-1", false));
 
     // The on-page trigger is the outlined danger button; only the confirm's
-    // own action is filled red.
+    // own action carries the red Danger tint.
     const trigger = await screen.findByText("Roll back to 1.1.0");
     expect(trigger.className).toContain("border-destructive-border");
-    expect(trigger.className).not.toContain("bg-destructive ");
+    expect(trigger.className).not.toContain("bg-intent-danger ");
     fireEvent.click(trigger);
     expect(m.rollback).not.toHaveBeenCalled();
     expect(screen.getByText(/1.2.0 is withdrawn/)).toBeTruthy();
     const confirm = screen.getAllByText("Roll back to 1.1.0").at(-1)!;
-    expect(confirm.className).toContain("bg-destructive ");
+    expect(confirm.className).toContain("bg-intent-danger ");
     fireEvent.click(confirm);
     await waitFor(() => expect(m.rollback).toHaveBeenCalledWith("u-1"));
   });

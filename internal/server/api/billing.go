@@ -111,6 +111,10 @@ type billingResponse struct {
 	Details           billingDetailsJSON       `json:"details"`
 	PaymentMethod     billingPaymentMethodJSON `json:"payment_method"`
 	Plans             []billingPlanJSON        `json:"plans"`
+	// NextInvoice is the seat invoice the period-end sweep will issue next
+	// (billing.ForecastNextInvoice), or null when none will be: a trial, a
+	// cancellation at period end, or a contract-priced plan (GC11).
+	NextInvoice *billing.NextInvoice `json:"next_invoice"`
 }
 
 type invoiceJSON struct {
@@ -132,11 +136,17 @@ type invoiceJSON struct {
 }
 
 func invoiceToJSON(inv store.Invoice) invoiceJSON {
-	return invoiceJSON{
+	out := invoiceJSON{
 		ID: inv.ID.String(), Number: inv.Number, PeriodStart: inv.PeriodStart, PeriodEnd: inv.PeriodEnd,
 		Seats: inv.Seats, AmountPaise: inv.AmountPaise, Currency: inv.Currency, Status: inv.Status,
 		Reference: inv.Reference, PDFURL: inv.PDFURL, CreatedAt: inv.CreatedAt,
 	}
+	if out.PDFURL == nil {
+		// Drawn on request from this row (gaps_p9_billing.go, GC11).
+		u := invoicePDFPath(inv.ID)
+		out.PDFURL = &u
+	}
+	return out
 }
 
 func planCatalogueJSON() []billingPlanJSON {
@@ -194,8 +204,17 @@ func (s *Server) billingSummary(r *http.Request, p tenancy.Principal) (billingRe
 		pending, trialOf = nil, state.PendingPlan
 	}
 
+	next, err := billing.ForecastNextInvoice(billing.State{
+		Plan: state.Plan, Cycle: state.Cycle, PendingPlan: state.PendingPlan,
+		PeriodEndsAt: state.PeriodEndsAt, CancelAtPeriodEnd: state.CancelAtPeriodEnd,
+	}, state.SeatLimit, custom)
+	if err != nil {
+		return billingResponse{}, err
+	}
+
 	return billingResponse{
-		Plan: state.Plan, Cycle: state.Cycle, Region: state.Region,
+		NextInvoice: next,
+		Plan:        state.Plan, Cycle: state.Cycle, Region: state.Region,
 		Seats: billingSeatsJSON{
 			Used: used, Limit: state.SeatLimit,
 			Left: billing.SeatsLeft(state.SeatLimit, used), NearCap: billing.NearCap(state.SeatLimit, used),

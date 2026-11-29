@@ -9,6 +9,7 @@ import {
   Lock,
   Mail,
   ShieldCheck,
+  ArrowRight,
 } from "lucide-react";
 import { api, type AuthMethods, type SessionInfo } from "../lib/api";
 import { activeLoginTab, type LoginTab } from "../lib/login";
@@ -18,9 +19,20 @@ import { passkeyErrorMessage, webauthnSupported } from "../lib/webauthn";
 import { Notice, ProviderIcon, ThemeToggle } from "../components/ui";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { GoogleSignInButton } from "../components/GoogleSignInButton";
+import { GoogleWorkspaceChooser } from "../components/GoogleWorkspaceChooser";
+import { googleSignInApi } from "../lib/googleSignIn";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import {
+  PRIVACY_URL,
+  TERMS_URL,
+  discoverMethods,
+  idpButton,
+  ssoHint,
+  type AuthMethodsP3,
+} from "../lib/api-p3";
 
 type Tab = LoginTab;
 
@@ -67,6 +79,19 @@ export function Login({
   const [error, setError] = useState<string | undefined>();
   // Why the console signed itself out (lib/idle.ts), read once.
   const [signedOutNotice] = useState(takeSignOutNotice);
+  // The shared "Continue with Google" (lib/googleSignIn.ts): shown only when
+  // this deployment has it configured.
+  const [sharedGoogle, setSharedGoogle] = useState(false);
+  // Back from Google with more than one workspace to pick from.
+  const [googleChoosing, setGoogleChoosing] = useState(
+    () => new URLSearchParams(window.location.search).get("google_choose") === "1",
+  );
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("google_choose")) {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
 
   // The identity provider redirects failures back here with a message rather
   // than leaving the user staring at JSON with no way back.
@@ -88,15 +113,17 @@ export function Login({
     const invitedOrg =
       new URLSearchParams(window.location.search).get("org")?.trim() ||
       undefined;
-    api
-      .authMethods(invitedOrg)
-      .then((m) => {
+    // Asked together, so the shared Google button (which never fails: it
+    // answers false) decides the first tab along with the rest.
+    Promise.all([api.authMethods(invitedOrg), googleSignInApi.available()])
+      .then(([m, google]) => {
         if (cancelled) return;
+        setSharedGoogle(google);
         setMethods(m);
         if (m.tenant) setOrganisation(m.tenant);
         if (m.otp_fallback_until && m.email_otp) setTab("otp");
         else if (!m.oidc && !m.saml && m.email_otp) setTab("otp");
-        else if (!m.oidc && !m.saml && !m.email_otp && m.dev_token)
+        else if (!m.oidc && !m.saml && !m.email_otp && !google && m.dev_token)
           setTab("token");
       })
       .catch(() => {
@@ -125,7 +152,7 @@ export function Login({
 
   const knownTenant = Boolean(methods.tenant);
   const tabs: { id: Tab; label: string; icon: typeof KeyRound }[] = [
-    ...(methods.oidc || methods.saml || !knownTenant
+    ...(methods.oidc || methods.saml || !knownTenant || sharedGoogle
       ? [{ id: "sso" as const, label: "Single sign-on", icon: ShieldCheck }]
       : []),
     ...(methods.email_otp
@@ -165,53 +192,46 @@ export function Login({
             </Notice>
           ) : null}
 
-          {tabs.length > 1 && activeTab !== "recovery" ? (
-            <div
-              className="login-tabs rounded-[10px] border-border bg-muted p-1"
-              role="tablist"
-              aria-label="How to sign in"
-            >
-              {tabs.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === t.id}
-                  className={cn(
-                    "login-tab rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                    activeTab === t.id
-                      ? "login-tab-active bg-gradient-to-b from-primary to-primary-hover text-primary-foreground shadow-sm dark:from-primary-hover dark:to-primary"
-                      : "text-foreground-secondary hover:bg-primary/10 hover:text-foreground",
-                  )}
-                  onClick={() => setTab(t.id)}
-                >
-                  <t.icon size={14} strokeWidth={2} />
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-
-          {activeTab === "sso" ? (
-            <SSOTab
+          {/* Email first (gaps-p3, GA8): the workspace's own provider
+              button when the workspace is known, then the work email, which
+              finds the workspace by its verified domain. */}
+          {googleChoosing ? (
+            <GoogleWorkspaceChooser onBack={() => setGoogleChoosing(false)} />
+          ) : activeTab === "sso" || activeTab === "otp" ? (
+            <EmailFirst
+              sharedGoogle={sharedGoogle}
               methods={methods}
-              knownTenant={knownTenant}
               organisation={organisation}
               setOrganisation={setOrganisation}
+              onSignedIn={onSignedIn}
               setError={setError}
             />
           ) : null}
 
-          {activeTab === "otp" ? (
-            <OTPTab
-              knownTenant={knownTenant}
-              organisation={organisation}
-              setOrganisation={setOrganisation}
-              onSignedIn={onSignedIn}
-            />
+          {activeTab === "token" ? (
+            <>
+              <TokenTab onSignedIn={onSignedIn} />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="mt-2 w-full"
+                onClick={() => setTab("sso")}
+              >
+                Use your work email instead
+              </Button>
+            </>
           ) : null}
-
-          {activeTab === "token" ? <TokenTab onSignedIn={onSignedIn} /> : null}
+          {methods.dev_token && activeTab !== "token" && activeTab !== "recovery" ? (
+            <button
+              type="button"
+              className="mt-3 flex w-full justify-center text-[13px] font-medium text-link hover:underline"
+              onClick={() => setTab("token")}
+              title="Development builds only: sign in with an access token."
+            >
+              Use an access token
+            </button>
+          ) : null}
 
           {methods.passkey &&
           activeTab !== "recovery" &&
@@ -233,7 +253,7 @@ export function Login({
               onSignedIn={onSignedIn}
               onBack={() => setTab("sso")}
             />
-          ) : activeTab === "sso" ? (
+          ) : activeTab === "sso" || activeTab === "otp" ? (
             <InfoTooltip text="Opens the owners' break-glass sign-in, which uses the recovery code instead of the identity provider.">
               <button
                 type="button"
@@ -244,6 +264,13 @@ export function Login({
                 Can&rsquo;t sign in with SSO? Owner recovery
               </button>
             </InfoTooltip>
+          ) : null}
+
+          {activeTab !== "recovery" ? (
+            <TroubleSigningIn
+              sso={tabs.some((t) => t.id === "sso")}
+              emailCode={!!methods.email_otp}
+            />
           ) : null}
         </div>
 
@@ -262,7 +289,23 @@ export function Login({
               </Link>
             </p>
           ) : null}
-          <p className="login-links">
+          <p className="login-links flex justify-center gap-4">
+            <a
+              href={PRIVACY_URL}
+              className="text-muted-foreground hover:text-foreground"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Privacy
+            </a>
+            <a
+              href={TERMS_URL}
+              className="text-muted-foreground hover:text-foreground"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Terms
+            </a>
             <Link
               to="/status"
               className="text-muted-foreground hover:text-foreground"
@@ -272,6 +315,58 @@ export function Login({
           </p>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * "Trouble signing in?" (the mockup's help link): what to try, and who can
+ * help, in a few true lines -- the workspace name, the code email, the
+ * owner's recovery path when single sign-on is in use, an owner or admin
+ * who can resend an invitation, and the Status page.
+ */
+function TroubleSigningIn({ sso, emailCode }: { sso: boolean; emailCode: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-[18px] text-[13px]">
+      <div className="flex justify-center">
+        <InfoTooltip text="Shows what to try if you can't sign in and how to reach your workspace owner.">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls="login-trouble"
+            onClick={() => setOpen((o) => !o)}
+            className="rounded-md font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            Trouble signing in?
+          </button>
+        </InfoTooltip>
+      </div>
+      {open ? (
+        <ul
+          id="login-trouble"
+          className="mt-2.5 flex list-disc flex-col gap-1.5 rounded-[10px] border border-border bg-muted/50 py-3 pr-3.5 pl-7 text-left text-foreground-secondary"
+        >
+          <li>Check the workspace name; your owner or admin can tell you what it is.</li>
+          {emailCode ? (
+            <li>Codes are sent by email: look in spam, and ask for a new code if it stopped working.</li>
+          ) : null}
+          {sso ? (
+            <li>
+              If the identity provider is down, a workspace owner can still get in with
+              Owner recovery and the recovery code.
+            </li>
+          ) : null}
+          <li>
+            A new member signs in from their invitation; an owner or admin can resend it
+            from Members.
+          </li>
+          <li>
+            The <Link to="/status" className="text-link hover:underline">Status</Link> page
+            says whether the service is having trouble.
+          </li>
+        </ul>
+      ) : null}
     </div>
   );
 }
@@ -402,111 +497,6 @@ const HERO_FACTS = [
   },
 ] as const;
 
-function SSOTab({
-  methods,
-  knownTenant,
-  organisation,
-  setOrganisation,
-  setError,
-}: {
-  methods: AuthMethods;
-  knownTenant: boolean;
-  organisation: string;
-  setOrganisation: (v: string) => void;
-  setError: (v: string | undefined) => void;
-}) {
-  const continueWithSSO = (event: FormEvent) => {
-    event.preventDefault();
-    const slug = organisation.trim();
-    if (!slug) {
-      setError("Enter your workspace name or identifier.");
-      return;
-    }
-    // A full navigation, not fetch: the whole point is handing the browser to
-    // the identity provider.
-    window.location.href =
-      `/api/v1/auth/oidc/start?tenant=${encodeURIComponent(slug)}` +
-      `&redirect_to=${encodeURIComponent(window.location.pathname)}`;
-  };
-
-  // SAML is the same hand-over to the identity provider, through its own
-  // start endpoint; failures come back as ?sso_error like OIDC's.
-  const continueWithSAML = () => {
-    const slug = organisation.trim();
-    if (!slug) {
-      setError("Enter your workspace name or identifier.");
-      return;
-    }
-    window.location.href =
-      `/api/v1/auth/saml/start?tenant=${encodeURIComponent(slug)}` +
-      `&redirect_to=${encodeURIComponent(window.location.pathname)}`;
-  };
-
-  if (knownTenant && !methods.oidc && !methods.saml) {
-    return (
-      <Notice tone="warning">
-        Single sign-on is not configured for this organisation.
-      </Notice>
-    );
-  }
-
-  const providerLabel = methods.oidc_provider
-    ? PROVIDER_LABEL[methods.oidc_provider]
-    : undefined;
-  const showOIDC = methods.oidc || !knownTenant;
-
-  return (
-    <form onSubmit={showOIDC ? continueWithSSO : (e) => e.preventDefault()}>
-      {!knownTenant ? (
-        <div className="field">
-          <label htmlFor="organisation">Organisation</label>
-          <Input
-            className="h-[42px] rounded-[9px]"
-            id="organisation"
-            autoFocus
-            autoComplete="organization"
-            value={organisation}
-            onChange={(e) => setOrganisation(e.target.value)}
-            placeholder="Workspace name, e.g. Acme Bank"
-          />
-        </div>
-      ) : null}
-
-      {showOIDC ? (
-        <InfoTooltip text={providerTooltip(methods)}>
-          <Button
-            className={cn("button-sso idp-btn", "w-full")}
-            type="submit"
-            variant="outline"
-          >
-            {methods.oidc_provider ? (
-              <ProviderIcon provider={methods.oidc_provider} size={17} />
-            ) : (
-              <ShieldCheck size={16} strokeWidth={2} />
-            )}
-            {providerLabel && providerLabel !== "single sign-on"
-              ? `Continue with ${providerLabel}`
-              : "Continue with single sign-on"}
-          </Button>
-        </InfoTooltip>
-      ) : null}
-      {methods.saml ? (
-        <InfoTooltip text="Signs you in through your organisation's SAML identity provider.">
-          <Button
-            className={cn("button-sso idp-btn", "w-full")}
-            variant="outline"
-            type="button"
-            onClick={continueWithSAML}
-          >
-            <ShieldCheck size={16} strokeWidth={2} />
-            Continue with SAML SSO
-          </Button>
-        </InfoTooltip>
-      ) : null}
-    </form>
-  );
-}
-
 /**
  * A discoverable passkey: the browser offers the accounts it holds for this
  * site, so nothing but the workspace is asked for. The passkey is the whole
@@ -573,17 +563,25 @@ function OTPTab({
   organisation,
   setOrganisation,
   onSignedIn,
+  startEmail,
+  startNote,
+  onBack,
 }: {
   knownTenant: boolean;
   organisation: string;
   setOrganisation: (v: string) => void;
   onSignedIn: (info: SessionInfo) => void;
+  /** Opened at the code step for this address (a code was just sent). */
+  startEmail?: string;
+  startNote?: string;
+  /** "Use a different email" from the code step goes back here. */
+  onBack?: () => void;
 }) {
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(startEmail ?? "");
   const [code, setCode] = useState("");
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState(Boolean(startEmail));
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | undefined>();
+  const [note, setNote] = useState<string | undefined>(startNote);
 
   const requestCode = async (event: FormEvent) => {
     event.preventDefault();
@@ -671,12 +669,16 @@ function OTPTab({
           size="sm"
           className={cn("login-link-button", "w-full")}
           onClick={() => {
+            if (onBack) {
+              onBack();
+              return;
+            }
             setSent(false);
             setCode("");
             setNote(undefined);
           }}
         >
-          Use a different address
+          Use a different email
         </Button>
       </form>
     );
@@ -962,5 +964,290 @@ function RecoveryTab({
         Back to sign-in
       </Button>
     </form>
+  );
+}
+
+/**
+ * Email-first sign-in (signin.md §4.2, gaps-p3 GA8).
+ *
+ * The provider button shows only for a workspace already known (an
+ * invitation's ?org=, a single-workspace deployment, or an address whose
+ * domain the workspace verified) and only for the provider it really has.
+ * Continue finds the workspace from the address's domain -- the server
+ * answers by domain only, never by person -- and goes to its single sign-on,
+ * or sends an email code. A domain no workspace verified asks for the
+ * workspace name, as the page always has.
+ */
+function EmailFirst({
+  sharedGoogle,
+  methods,
+  organisation,
+  setOrganisation,
+  onSignedIn,
+  setError,
+}: {
+  /** The shared Google button is configured on this deployment. */
+  sharedGoogle?: boolean;
+  methods: AuthMethods;
+  organisation: string;
+  setOrganisation: (v: string) => void;
+  onSignedIn: (info: SessionInfo) => void;
+  setError: (v: string | undefined) => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [found, setFound] = useState<AuthMethodsP3 | undefined>(
+    methods.tenant ? methods : undefined,
+  );
+  const [unmatched, setUnmatched] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [codeStep, setCodeStep] = useState<{ email: string; note: string } | undefined>();
+  const [lastAsked, setLastAsked] = useState("");
+
+  const tenant = found?.tenant || organisation.trim();
+  const known = Boolean(found?.tenant);
+  // Known before any address was typed (?org=, or a single workspace): an
+  // address never changes the workspace then. Otherwise each new address is
+  // asked about afresh.
+  const knownFromStart = Boolean(methods.tenant);
+  const domain = (found as AuthMethodsP3 | undefined)?.domain;
+  const hint =
+    found && (found as AuthMethodsP3).discovered && domain && (found.oidc || found.saml)
+      ? ssoHint(domain, found.oidc ? found.oidc_provider : undefined, found.email_otp, false)
+      : undefined;
+
+  const looksLikeEmail = (v: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.trim());
+
+  /** Ask which workspace the address's domain belongs to. */
+  const discover = async (address: string): Promise<AuthMethodsP3 | undefined> => {
+    const a = address.trim().toLowerCase();
+    if (!looksLikeEmail(a)) return undefined;
+    setLastAsked(a);
+    try {
+      const m = await discoverMethods(a);
+      if (m.discovered && m.tenant) {
+        setFound(m);
+        setOrganisation(m.tenant);
+        setUnmatched(undefined);
+        return m;
+      }
+      if (!knownFromStart) {
+        setFound(undefined);
+        setUnmatched(m.domain ?? a.split("@")[1]);
+      }
+      return knownFromStart ? methods : undefined;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not check that address");
+      return undefined;
+    }
+  };
+
+  const go = (path: "oidc" | "saml", slug: string) => {
+    window.location.href =
+      `/api/v1/auth/${path}/start?tenant=${encodeURIComponent(slug)}` +
+      `&redirect_to=${encodeURIComponent(window.location.pathname)}`;
+  };
+
+  const sendCode = async (slug: string, address: string) => {
+    await api.requestOTP(slug, address);
+    // The server answers the same whether or not the address has an account
+    // there, so this cannot say "sent".
+    setCodeStep({
+      email: address,
+      note:
+        `If ${address} has an account in ${slug}, a sign-in code is on its way. It expires in 10 minutes. ` +
+        (known
+          ? "Nothing after a minute? Check your spam folder."
+          : "Nothing after a minute? Check that the organisation is your workspace's name or identifier " +
+            "(it is in your invitation email), then your spam folder."),
+    });
+  };
+
+  const onContinue = async (event: FormEvent) => {
+    event.preventDefault();
+    setError(undefined);
+    const address = email.trim().toLowerCase();
+    if (!looksLikeEmail(address)) {
+      setError("Enter your work email, like you@company.com.");
+      return;
+    }
+    setBusy(true);
+    try {
+      let m: AuthMethods | undefined = found;
+      if (!knownFromStart && address !== lastAsked) m = await discover(address);
+      if (!m?.tenant && organisation.trim()) m = await api.authMethods(organisation.trim());
+      const slug = m?.tenant || organisation.trim();
+      if (!m || !slug) {
+        if (!unmatched) setUnmatched(address.split("@")[1]);
+        setBusy(false);
+        return;
+      }
+      if (m.oidc) return go("oidc", slug);
+      if (m.saml) return go("saml", slug);
+      if (m.email_otp) {
+        await sendCode(slug, address);
+        setBusy(false);
+        return;
+      }
+      setError("This workspace has no sign-in method this page can offer. Ask your workspace owner.");
+      setBusy(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not continue");
+      setBusy(false);
+    }
+  };
+
+  if (codeStep) {
+    return (
+      <OTPTab
+        knownTenant
+        organisation={tenant}
+        setOrganisation={setOrganisation}
+        onSignedIn={onSignedIn}
+        startEmail={codeStep.email}
+        startNote={codeStep.note}
+        onBack={() => setCodeStep(undefined)}
+      />
+    );
+  }
+
+  const idp = found?.oidc ? idpButton(found.oidc_provider) : undefined;
+  const ownProviderRow = known && (found?.oidc || found?.saml);
+  // The shared Google button, unless the workspace's own provider button
+  // already says "Continue with Google".
+  const showSharedGoogle =
+    !!sharedGoogle && !(ownProviderRow && found?.oidc && found.oidc_provider === "google");
+  const showProviderRow = ownProviderRow || showSharedGoogle;
+
+  return (
+    <div data-testid="email-first">
+      {showProviderRow ? (
+        <div className="flex flex-col gap-2.5">
+          {ownProviderRow && found?.oidc ? (
+            <InfoTooltip
+              text={idp ? idp.title : providerTooltip(found)}
+            >
+              <Button
+                className={cn("button-sso idp-btn", "w-full")}
+                type="button"
+                variant="outline"
+                onClick={() => go("oidc", tenant)}
+                data-testid="idp-button"
+              >
+                {found.oidc_provider ? (
+                  <ProviderIcon provider={found.oidc_provider} size={17} />
+                ) : (
+                  <ShieldCheck size={16} strokeWidth={2} />
+                )}
+                {idp ? idp.label : "Continue with single sign-on"}
+              </Button>
+            </InfoTooltip>
+          ) : null}
+          {ownProviderRow && found?.saml ? (
+            <InfoTooltip text="Signs you in through your organisation's SAML identity provider.">
+              <Button
+                className={cn("button-sso idp-btn", "w-full")}
+                variant="outline"
+                type="button"
+                onClick={() => go("saml", tenant)}
+              >
+                <ShieldCheck size={16} strokeWidth={2} />
+                Continue with SAML SSO
+              </Button>
+            </InfoTooltip>
+          ) : null}
+          {showSharedGoogle ? <GoogleSignInButton /> : null}
+          <div
+            className="my-[22px] flex items-center gap-3 text-xs text-muted-foreground"
+            aria-hidden="true"
+          >
+            <span className="h-px flex-1 bg-border" />
+            or
+            <span className="h-px flex-1 bg-border" />
+          </div>
+        </div>
+      ) : null}
+
+      <form onSubmit={onContinue}>
+        {unmatched && !methods.tenant ? (
+          <>
+            <p className="tile-note" role="status" style={{ marginBottom: 12 }}>
+              We couldn&rsquo;t match {unmatched} to a workspace. Enter your workspace name.
+            </p>
+            <div className="field">
+              <label htmlFor="organisation">Organisation</label>
+              <Input
+                className="h-[42px] rounded-[9px]"
+                id="organisation"
+                autoComplete="organization"
+                value={organisation}
+                onChange={(e) => setOrganisation(e.target.value)}
+                placeholder="Workspace name, e.g. Acme Bank"
+              />
+            </div>
+          </>
+        ) : null}
+        <div className="field">
+          <label htmlFor="work-email">Work email</label>
+          <div className="relative">
+            <Mail
+              size={16}
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              className="h-[42px] rounded-[9px] pl-[38px]"
+              id="work-email"
+              type="email"
+              autoFocus
+              autoComplete="username"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              onBlur={() => {
+                const a = email.trim().toLowerCase();
+                if (!knownFromStart && looksLikeEmail(a) && a !== lastAsked) void discover(a);
+              }}
+              placeholder="you@company.com"
+            />
+          </div>
+        </div>
+        {hint ? (
+          <p
+            className="mb-3 flex items-start gap-2 rounded-[9px] bg-tone-info-bg px-3 py-2 text-[12.5px] text-tone-info-fg"
+            role="status"
+            data-testid="sso-hint"
+          >
+            <ShieldCheck size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
+            <span>
+              <strong>{hint.split(".")[0]}.</strong>
+              {hint.slice(hint.indexOf(".") + 1)}
+            </span>
+          </p>
+        ) : null}
+        <InfoTooltip text="Checks how your email domain signs in, then takes you to that sign-in step.">
+          <Button variant="default" type="submit" className="h-[42px] w-full" disabled={busy}>
+            {busy ? "Checking…" : "Continue"}
+            <ArrowRight size={16} aria-hidden="true" />
+          </Button>
+        </InfoTooltip>
+        {found?.email_otp && (found.oidc || found.saml) && looksLikeEmail(email) ? (
+          <button
+            type="button"
+            className="mt-2 flex w-full justify-center text-[13px] font-medium text-link hover:underline"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setError(undefined);
+              sendCode(tenant, email.trim().toLowerCase())
+                .catch((err) =>
+                  setError(err instanceof Error ? err.message : "Could not send a code"),
+                )
+                .finally(() => setBusy(false));
+            }}
+          >
+            Email me a code instead
+          </button>
+        ) : null}
+      </form>
+    </div>
   );
 }

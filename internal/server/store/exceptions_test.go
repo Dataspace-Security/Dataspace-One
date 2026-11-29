@@ -143,3 +143,43 @@ func TestOfflineCodesDrawSuccessiveNumbersPerDevice(t *testing.T) {
 		t.Errorf("sequences = %d %d %d, want 1 2 1", a, b, c)
 	}
 }
+
+// L-4: an approve-once grant carries the operation its request was filed for.
+func TestApproveOnceCarriesTheRequestsOperation(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "ONCE-OP")
+	approver := testApprover(t, tenant)
+	pid := uuid.New()
+	file := func(op string) store.ApprovalRequest {
+		req, err := testDB.CreateExceptionRequest(ctx, tenant.ID, device.ID, store.ExceptionRequest{
+			DedupeKey: "exception:" + uuid.NewString(), Channel: "browser_upload", ActorUser: "asha",
+			Message: "m", Reason: "a good enough reason", Duration: "1h", PolicyID: &pid,
+			Destination: "drive.google.com", Operation: op,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+	_, g, err := testDB.ApproveException(ctx, tenant.ID, store.ApproveExceptionInput{
+		ApprovalID: file("upload").ID, DecidedBy: approver, Once: true,
+	}, time.Now())
+	if err != nil || g == nil || g.Operation != "upload" || g.Channel != "browser_upload" {
+		t.Fatalf("once grant = %+v, %v; want operation upload on browser_upload", g, err)
+	}
+	// A time box is not narrowed to an operation; an older agent's request
+	// names none.
+	_, box, err := testDB.ApproveException(ctx, tenant.ID, store.ApproveExceptionInput{
+		ApprovalID: file("upload").ID, DecidedBy: approver,
+	}, time.Now())
+	if err != nil || box == nil || box.Operation != "" {
+		t.Fatalf("time box = %+v, %v", box, err)
+	}
+	_, old, err := testDB.ApproveException(ctx, tenant.ID, store.ApproveExceptionInput{
+		ApprovalID: file("").ID, DecidedBy: approver, Once: true,
+	}, time.Now())
+	if err != nil || old == nil || old.Operation != "" {
+		t.Fatalf("once grant from an older agent = %+v, %v", old, err)
+	}
+}

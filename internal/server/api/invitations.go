@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -76,7 +77,7 @@ func (s *Server) handleCreateInvitations(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusBadRequest, "malformed request")
 		return
 	}
-	if !validRole(req.Role) {
+	if !validMemberRole(req.Role) {
 		writeError(w, r, http.StatusBadRequest, "unknown role")
 		return
 	}
@@ -92,6 +93,15 @@ func (s *Server) handleCreateInvitations(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusBadRequest,
 			fmt.Sprintf("at most %d invitations per request", maxInvitationsPerRequest))
 		return
+	}
+	// gaps-p8 (GC6): inviting an Owner or Admin may need a second person,
+	// the same as making someone one.
+	if req.Role == "owner" || req.Role == "admin" {
+		body, _ := json.Marshal(req)
+		if s.p8GateReplay(w, r, p, store.ChangeActionRoleGrantAdmin, "invitation.create", nil, body,
+			fmt.Sprintf("invite %s as %s", plural(len(req.Emails), "person", "people"), roleTitle(req.Role))) {
+			return
+		}
 	}
 
 	emails := make([]string, 0, len(req.Emails))
@@ -342,5 +352,6 @@ func (s *Server) acceptInvitation(r *http.Request, inv store.Invitation, now tim
 	}, "invitation.accept", "invitation", inv.ID.String(), map[string]any{
 		"email": user.Email, "role": user.Role, "invited_by": inv.InvitedBy.String(),
 	})
+	s.notifyMemberJoined(r.Context(), user)
 	return user, nil
 }

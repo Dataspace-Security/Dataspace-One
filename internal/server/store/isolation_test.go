@@ -36,6 +36,11 @@ var tenantScopedTables = []string{
 	// Tenant legal holds (0120): the switch that keeps an open investigation
 	// (or a regulator's records) out of the retention sweep and DSAR erasure.
 	"legal_holds",
+	// Record numbers (0150) and analysts' "Not sensitive?" reports (0151).
+	"record_numbers", "event_feedback",
+	// gaps-p9 (0220-0222): break-glass reviews, SIEM delivery per hour and
+	// API key usage per hour.
+	"break_glass_reviews", "siem_delivery_hourly", "api_key_usage_hourly",
 	"device_software", "device_commands", "approval_requests", "login_otps",
 	"service_account_tokens", "ticketing_destinations", "fingerprints",
 	"tenant_labels", "invitations", "custom_detectors",
@@ -50,6 +55,10 @@ var tenantScopedTables = []string{
 	// behind an invoice, tenant-scoped with forced RLS exactly like invoices;
 	// the dunning_state columns ride on tenants, which is already here.
 	"invoice_lines",
+	// gaps-p8 (0210): the record of audit chain checks.
+	"audit_verifications",
+	// gaps-p8 (0211): technician notes on a remote session.
+	"remote_session_notes",
 	// Superadmin plane (0073-0074). platform_audit (0073) and
 	// feature_kill_switches (0074) are deployment-wide: they have no tenant_id
 	// and no RLS, so they are deliberately absent here, like deployment_key,
@@ -77,6 +86,8 @@ var tenantScopedTables = []string{
 	"agent_security_settings", "device_agent_state", "device_tamper_reports",
 	// Named destination groups (0099).
 	"destination_groups",
+	// Built-in detectors a tenant switched off (0190).
+	"disabled_detectors",
 	// Risk-adaptive DLP: watchlist and stricter-on-repeat (0100).
 	"adaptive_settings", "adaptive_watchlist", "adaptive_escalations",
 	// Corporate email domains for destination.account (0101).
@@ -119,6 +130,30 @@ var tenantScopedTables = []string{
 	"tenant_support_access",
 	// The per-workspace counts and audit mark of the mail add-in backfill (0131).
 	"mail_addin_backfill_audit",
+	// gaps-p3 (0160-0162): request settings, once-only notice claims and
+	// verified email domains. All tenant-scoped with forced RLS.
+	"approval_request_settings", "notification_claims", "tenant_domains",
+	// gaps-p4: a requester's notes on their own request (0171), policy
+	// explanations for employees and notice translations (0172).
+	"approval_request_details", "policy_employee_explanations", "tenant_notice_translations",
+	// The Overview's daily posture score (0140, build package p1).
+	"posture_snapshots",
+	// gaps-p5: discarded drafts (0180), rollout moves (0181), ring gates (0182).
+	"policy_version_discards", "rollout_moves", "rollout_ring_gates",
+	// gaps-p7 fleet: device facts, the software catalogue policy and FIM
+	// watched paths (0200-0202).
+	"device_facts", "software_policy", "fim_watch_paths",
+	// gaps-p8 (GB9, GC3): compliance control owners and outside evidence
+	// (0212); report-pack links and settings (0213).
+	"compliance_control_owners", "compliance_evidence", "report_pack_links", "report_pack_settings",
+	// gaps-p8 (GC10): the deletion log, the data-request log (0214) and
+	// employee notice versions (0215).
+	"retention_runs", "dsar_requests", "notice_versions",
+	// gaps-p8 (GC5, GC6): the agent security policy (0216) and the
+	// change-approval policy (0217).
+	"agent_security_policy", "change_approval_policy",
+	// The shared "Sign in with Google" opt-in (0250).
+	"tenant_google_signin",
 }
 
 func pgCode(err error) string {

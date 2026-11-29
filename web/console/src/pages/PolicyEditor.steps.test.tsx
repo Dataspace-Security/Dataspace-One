@@ -366,3 +366,43 @@ describe("Warn and Justify outside the browser and email channels", () => {
     expect(note()).toBeNull();
   });
 });
+
+describe("the editor as a page of its own", () => {
+  it("leads with a back link and the title as the page's h1", () => {
+    const onBack = vi.fn();
+    render(
+      <MemoryRouter>
+        <PolicyEditor
+          initial={templateState()}
+          onSaved={() => {}}
+          onCancel={() => {}}
+          back={{ label: "Policies", to: "/policies", onBack }}
+        />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByRole("heading", { level: 1, name: /Aadhaar to USB/ }),
+    ).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Policies" });
+    expect(link.getAttribute("href")).toBe("/policies");
+    fireEvent.click(link);
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("ticks the steps behind the current one that have nothing to fix", () => {
+    render(
+      <PolicyEditor
+        initial={templateState()}
+        onSaved={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    expect(screen.queryByRole("tab", { name: /, done$/ })).toBeNull();
+    goTo(/What happens/);
+    expect(screen.getByRole("tab", { name: "1. What data, done" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "2. Where it goes, done" })).toBeTruthy();
+    // The current step and those after it keep their numbers.
+    expect(screen.getByRole("tab", { name: /^3\. What happens$/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /^4\. Who it applies to$/ })).toBeTruthy();
+  });
+});

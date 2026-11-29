@@ -34,9 +34,10 @@ describe("copy that matches the product", () => {
     const src = read("./pages/RemoteSessions.tsx");
     expect(src).toContain("unless the device is tagged server or kiosk");
     expect(src).not.toContain("unattended devices, recording and who may connect");
-    expect(src).toContain('s.consent === "pending"');
-    expect(src).toContain('s.consent === "unavailable"');
-    expect(src).toContain('s.consent === "approval_denied"');
+    // One sentence per consent (the CONSENT_HINT map).
+    expect(src).toMatch(/\n  pending: \(\) =>/);
+    expect(src).toMatch(/\n  unavailable: \(\) =>/);
+    expect(src).toMatch(/\n  approval_denied: \(\) =>/);
   });
 
   it("U12: agent versions are fixed on Rollout, a gap is never 'Record outside', Report packs take no uploads", () => {
@@ -46,10 +47,14 @@ describe("copy that matches the product", () => {
     expect(src).not.toContain("filed in Report packs");
   });
 
-  it("U13: Test a sample does not promise a paste box it does not have", () => {
-    expect(read("./pages/Classifiers.tsx")).not.toContain(
-      "Paste text to see what would match and why.",
-    );
+  it("U13: Test a sample promises a paste box only where it has one", () => {
+    // The built-in tester exists since gaps-p6 (POST /api/v1/classifiers/test):
+    // the copy is true while the page has the sample box that runs it.
+    const src = read("./pages/Classifiers.tsx");
+    if (src.includes("Paste text to see what would match and why.")) {
+      expect(src).toContain('id="sample-text"');
+      expect(src).toContain("p6Api.testClassifiers");
+    }
   });
 
   it("U14: the SLA figure has no seven-day window", () => {
@@ -62,12 +67,18 @@ describe("copy that matches the product", () => {
     const src = read("./pages/Software.tsx");
     expect(src).not.toContain('"Downloads every app, version and device as CSV."');
     expect(src).toContain("apps in the first ${SOFTWARE_LIMIT} installs");
+    // The limit is the server's own (GET /software/summary max_rows), read
+    // from its answer, never a number the page assumes.
+    expect(src).toContain("summary.data?.max_rows");
   });
 
   it("U17: Ticketing's figure depends on auto-file and never reads a failed fetch as 0", () => {
     const src = read("./pages/Ticketing.tsx");
     expect(src).toContain("Auto-file is off on every destination");
-    expect(src).toContain('valueLabel: "—"');
+    // A failed incidents read reaches the threshold card as "unknown", and
+    // the shared Integrations band shows a dash for a failed read.
+    expect(src).toContain("openIncidents={incidentsFailed ? undefined : openIncidents}");
+    expect(read("./pages/integrationsUi.tsx")).toContain('"—"');
   });
 });
 
@@ -103,11 +114,12 @@ describe("review nits", () => {
     const src = read("./pages/Audit.tsx");
     expect(src).not.toContain('"Shows every entry about this target."');
     expect(src).toContain("within the time window and filters already set");
-    expect(src).toContain("Clears the action, who and target filters");
+    expect(src).toContain("Clears the search, actor, action type, result and target filters");
   });
 
   it("N12: a switched-off SIEM destination is not counted as connected", () => {
-    expect(read("./pages/Siem.tsx")).toMatch(/d\.enabled && d\.last_ok_at && !d\.last_error/);
+    // The count moved to the Integrations band every tab shares.
+    expect(read("./pages/integrationsUi.tsx")).toMatch(/d\.enabled && d\.last_ok_at && !d\.last_error/);
   });
 
   it("N13: the Templates tooltip does not name only three of the templates", () => {

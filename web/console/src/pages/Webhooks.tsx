@@ -435,6 +435,7 @@ export function WebhooksSection({
             <EndpointRow
               key={e.id}
               endpoint={e}
+              retry={rows.find((d) => d.endpoint_id === e.id && d.state === "retrying")}
               busy={busy}
               confirming={removing === e.id}
               onTest={() => void test(e)}
@@ -480,7 +481,9 @@ export function WebhooksSection({
           </div>
         ) : (
           <div className="overflow-x-auto border-t border-border">
-            <table className="w-full min-w-[640px] border-collapse text-sm">
+            {/* table-cards: below 900 each delivery is a card (RESPONSIVE
+                §4), so Response and Retry now stay on screen at 390. */}
+            <table className="table-cards w-full border-collapse text-sm min-[900px]:min-w-[640px]">
               <thead>
                 <tr className="bg-head">
                   <th scope="col" className={TH}>Event</th>
@@ -495,22 +498,31 @@ export function WebhooksSection({
               <tbody>
                 {rows.map((d) => (
                   <tr key={d.id} className="border-t border-border">
-                    <td className="h-[52px] px-3 align-middle font-mono text-[12.5px]">
+                    <td data-wide className="h-[52px] px-3 align-middle font-mono text-[12.5px]">
                       {d.event}
                     </td>
-                    <td className="px-3 align-middle font-mono text-[12.5px] text-foreground-secondary">
+                    <td data-label="Endpoint" className="px-3 align-middle font-mono text-[12.5px] text-foreground-secondary">
                       {d.host}
                     </td>
-                    <td className="px-3 align-middle">
+                    <td data-label="Response" className="px-3 align-middle">
                       <Pill status={deliveryStatus(d)} title={d.error} />
+                      {d.state === "retrying" && d.next_attempt_at ? (
+                        <div
+                          className="mt-0.5 text-xs text-muted-foreground"
+                          title={absoluteTime(d.next_attempt_at)}
+                        >
+                          next try {relativeTime(d.next_attempt_at)}
+                        </div>
+                      ) : null}
                     </td>
                     <td
+                      data-label="When"
                       className="px-3 align-middle whitespace-nowrap text-foreground-secondary"
                       title={absoluteTime(d.created_at)}
                     >
                       {relativeTime(d.created_at)}
                     </td>
-                    <td className="px-3 text-right align-middle">
+                    <td data-wide className="px-3 text-right align-middle">
                       {canRetry(d) ? (
                         <InfoTooltip text="Delivers this notice again now and reports the response.">
                           <Button
@@ -577,7 +589,10 @@ function EndpointRow({
   onAskRemove,
   onCancelRemove,
   onRemove,
+  retry,
 }: {
+  /** The endpoint's newest delivery still being retried, if any. */
+  retry?: WebhookDelivery;
   endpoint: WebhookEndpoint;
   busy: string | undefined;
   confirming: boolean;
@@ -597,7 +612,9 @@ function EndpointRow({
     if (e.last_status != null) last += ` · ${e.last_status}`;
   }
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 border-t border-border px-5 py-3.5 md:grid-cols-[minmax(0,1fr)_170px_210px]">
+    // The secret column fits its four buttons on one row (MOCK-AUDIT-E
+    // NEW 5: Deliveries wrapped under Send test / Rotate at 1440).
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 border-t border-border px-5 py-3.5 md:grid-cols-[minmax(0,1fr)_170px_max-content]">
       <div className="min-w-0">
         <div
           className="font-mono text-[12.5px] font-medium break-all text-foreground"
@@ -618,6 +635,12 @@ function EndpointRow({
         <div className="mt-1 text-xs text-muted-foreground">
           Last delivery {last}
         </div>
+        {retry ? (
+          <div className="mt-0.5 text-xs text-muted-foreground">
+            Retrying, attempt {retry.attempt} of {retry.max_attempts}
+            {retry.next_attempt_at ? ` · next ${relativeTime(retry.next_attempt_at)}` : ""}
+          </div>
+        ) : null}
       </div>
       <div>
         <div className="text-xs text-muted-foreground">Signing secret</div>
@@ -633,7 +656,7 @@ function EndpointRow({
             Old secret valid until {absoluteTime(e.previous_valid_until)}
           </StatusChip>
         ) : null}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 md:flex-nowrap">
           <InfoTooltip text="Sends a test delivery to this address now and reports the response code.">
             <Button
               variant="outline"
@@ -647,13 +670,26 @@ function EndpointRow({
           </InfoTooltip>
           <InfoTooltip text="Creates a new signing secret and shows it once; the old one keeps verifying for 24 hours.">
             <Button
-              variant="ghost"
+              variant="secondary"
               size="sm"
               className="text-foreground-secondary"
               onClick={onRotate}
               disabled={busy !== undefined}
             >
               {working("rotate") ? "Rotating…" : "Rotate"}
+            </Button>
+          </InfoTooltip>
+          <InfoTooltip text="Goes to Recent deliveries below, which lists every endpoint's attempts with the response code and when.">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-foreground-secondary"
+              onClick={() => {
+                const el = document.getElementById("deliveries-title");
+                el?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+              }}
+            >
+              Deliveries
             </Button>
           </InfoTooltip>
           <DropdownMenu>

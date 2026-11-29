@@ -34,6 +34,30 @@ vi.mock("../lib/api", async () => {
   return { ...actual, api, request: () => new Promise(() => {}) };
 });
 
+// The protection and isolation reads go through their own modules.
+function answer(name: string) {
+  calls.push({ name, args: [] });
+  if (!(name in answers)) return new Promise(() => {});
+  const a = answers[name];
+  return a instanceof Error ? Promise.reject(a) : Promise.resolve(a);
+}
+vi.mock("../lib/coverage", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/coverage")>("../lib/coverage");
+  return {
+    ...actual,
+    coverageApi: { ...actual.coverageApi, deviceProtection: () => answer("deviceProtection") },
+  };
+});
+vi.mock("../lib/itOps", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/itOps")>("../lib/itOps");
+  return {
+    ...actual,
+    itOpsApi: { ...actual.itOpsApi, isolation: () => answer("isolation") },
+  };
+});
+
 import { ApiError } from "../lib/api";
 import { DeviceDetail } from "./DeviceDetail";
 
@@ -113,23 +137,24 @@ afterEach(() => {
 });
 
 describe("Device 360", () => {
-  it("shows the device in the detail header and every drawer field on Overview", async () => {
-    renderAt("/devices/d1");
+  it("shows the device in the detail header and every drawer field on the Agent tab", async () => {
+    renderAt("/devices/d1?tab=agent");
     expect(
       await screen.findByRole("heading", { level: 1, name: "ACME-BLR-005" }),
     ).toBeTruthy();
     expect(screen.getByText("Monitor mode")).toBeTruthy();
     expect(screen.getByText(/Ring: broad/)).toBeTruthy();
     for (const label of [
-      "Device id",
+      "Device ID",
       "Machine id",
       "OS",
-      "Agent",
+      "Version",
       "Web channel",
       "Detection",
       "Delivery",
-      "Bundle",
-      "Rollout ring",
+      "Policy bundle",
+      "Update ring",
+      "Isolation",
       "Live certificates",
       "Last seen",
       "Enrolled",
@@ -138,6 +163,53 @@ describe("Device 360", () => {
     }
     expect(screen.getByText("machine-1")).toBeTruthy();
     expect(screen.getByRole("tablist", { name: "Device" })).toBeTruthy();
+  });
+
+  it("shows the channels on this PC on Overview, from its protection", async () => {
+    answers.deviceProtection = {
+      device: { id: "d1", hostname: "ACME-BLR-005", os: "windows", retired: false, quarantined: false },
+      policy: { running: 3, due: 3, latest: 3, scope: "", ring: 3, ring_name: "broad", waiting_on_ring: false },
+      enforcement: { mode: "enforce", hook_attached: false, can_block: false, emergency_stop: false },
+      extension: { reporting: true, browsers: ["chrome"], inventory_reported: true },
+      content: { running: 0, distributing: 0, rejected: false },
+      health: { reported: true, last_seen_at: null, enrolled_at: "", spool_depth: 0, spool_bytes: 0, events_dropped: 0, crashes: 0, verdict_timeouts: 0, user_mode: false, insecure_transport: false },
+      gaps: [],
+      silent_hours: 0,
+      applies: { bundle_version: 3, source: "running", contents_recorded: true, policies: [] },
+    };
+    renderAt("/devices/d1");
+    const list = await screen.findByRole("list", { name: "Channels on this PC" });
+    const rows = within(list).getAllByRole("listitem").map((li) => li.textContent);
+    expect(rows).toEqual([
+      "Browser uploads, pastes, AICan block",
+      "Email: webmail and OutlookCan block",
+      "Cloud sync foldersRecords only",
+      "USB storageRecords only",
+      "PrintRecords only",
+    ]);
+    // The Details card moved to the Agent tab.
+    expect(screen.queryByText("Machine id", { selector: "dt" })).toBeNull();
+  });
+
+  it("gates the hero's Isolate… as the isolation section does", async () => {
+    answers.isolation = {
+      capability_enabled: false,
+      can_isolate: true,
+      can_release: true,
+      max_hours: 24,
+      current: null,
+      history: [],
+    };
+    renderAt("/devices/d1");
+    const btn = await screen.findByRole("button", { name: /Isolate/ });
+    await act(async () => {});
+    expect((btn as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    answers.isolation = { ...(answers.isolation as object), capability_enabled: true };
+    renderAt("/devices/d1");
+    const on = await screen.findByRole("button", { name: /Isolate/ });
+    await act(async () => {});
+    expect((on as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("says when the device does not exist", async () => {
@@ -155,22 +227,26 @@ describe("Device 360", () => {
     const labels = within(card)
       .getAllByRole("button")
       .map((b) => b.textContent);
+    // device.html's order, with Change device group… (D3-5) second.
     expect(labels).toEqual([
-      "Copy device id",
-      "Query device info",
-      "Make a pilot machine",
+      "Query device info now",
+      "Change device group…",
       "Revoke certificates…",
-      "Retire…",
+      "Retire device…",
     ]);
+    // Copy and the pilot pin sit on the Agent card beside it.
+    expect(screen.getByRole("button", { name: "Copy device id" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "make pilot" })).toBeTruthy();
     cleanup();
     renderAt("/devices/d1?tab=agent", "auditor");
     const auditorCard = (await screen.findByText("Device actions"))
       .parentElement!;
+    expect(within(auditorCard).queryAllByRole("button")).toEqual([]);
     expect(
-      within(auditorCard)
-        .getAllByRole("button")
-        .map((b) => b.textContent),
-    ).toEqual(["Copy device id"]);
+      within(auditorCard).getByText("Your role has no actions on this device."),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy device id" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "make pilot" })).toBeNull();
   });
 
   it("retires with a reason after reading the live certificate count fresh", async () => {
@@ -178,7 +254,7 @@ describe("Device 360", () => {
     renderAt("/devices/d1?tab=agent");
     await screen.findByText("Device actions");
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Retire…" }));
+      fireEvent.click(screen.getByRole("button", { name: "Retire device…" }));
     });
     expect(
       await screen.findByText(/It currently holds 2 live certificates\./),
@@ -207,7 +283,7 @@ describe("Device 360", () => {
       within(card)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["Copy device id", "Reinstate"]);
+    ).toEqual(["Reinstate"]);
     expect(screen.getByText("retired")).toBeTruthy();
   });
 
@@ -241,5 +317,31 @@ describe("Device 360", () => {
     const all = screen.getByRole("link", { name: /All events/ });
     expect(all.getAttribute("href")).toBe("/events");
     expect(screen.queryByText(/Open Events/)).toBeNull();
+  });
+
+  it("keeps a warn and a block of the same file on separate lines, as Events does", async () => {
+    const base = {
+      device_id: "d1",
+      channel: "usb",
+      operation: "copy",
+      object_path: "C:\\Users\\s\\kyc-batch-07.xlsx",
+      destination_kind: "removable",
+      matches: {},
+      enforced: true,
+      risk_score: 40,
+    };
+    const t = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    answers.events = {
+      events: [
+        { ...base, id: "e1", event_id: "e1", occurred_at: t(1), received_at: t(1), verdict: "block" },
+        { ...base, id: "e2", event_id: "e2", occurred_at: t(2), received_at: t(2), verdict: "warn" },
+        { ...base, id: "e3", event_id: "e3", occurred_at: t(3), received_at: t(3), verdict: "warn" },
+      ],
+    };
+    renderAt("/devices/d1?tab=events");
+    await screen.findAllByText("kyc-batch-07.xlsx");
+    const table = screen.getByRole("table");
+    expect(within(table).getAllByText("kyc-batch-07.xlsx")).toHaveLength(2);
+    expect(within(table).getByText("×2")).toBeTruthy();
   });
 });

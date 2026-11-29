@@ -1,4 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import { waitingForApproval } from "../lib/api-p8";
 import { Link, useSearchParams } from "react-router-dom";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import {
@@ -7,12 +9,11 @@ import {
   ChevronsUpDown,
   Crown,
   Download,
-  Info,
   KeyRound,
   Mail,
   MoreHorizontal,
   Send,
-  UserCog,
+  ShieldUser,
   UserPlus,
   UserRoundCheck,
   Users,
@@ -21,6 +22,8 @@ import {
 import { ApiError, api, type Invitation, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { identityApi, type MfaCoverageRow } from "../lib/identity";
+import { twoStepLabel } from "../lib/api-p9";
 import { directorySync } from "../lib/apiKeys";
 import { ConfirmReason, Notice } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
@@ -39,6 +42,16 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -55,6 +68,8 @@ import {
   memberActions,
   outsideDomain,
   parseEmails,
+  pendingRoleChip,
+  pendingRoleText,
   sendLabel,
   statusOf,
   tabCounts,
@@ -73,6 +88,7 @@ const ROLE_LABEL: Record<string, string> = {
   admin: "Admin",
   analyst: "Analyst",
   auditor: "Auditor",
+  employee: "Employee",
 };
 
 const STATUS_LABEL: Record<MemberStatus, string> = {
@@ -135,6 +151,15 @@ export function Members({
     [isAdmin],
     { onUnauthenticated },
   );
+  // Whether SSO is required (not just set up), as Settings home reads it;
+  // a failed read leaves the cell and the sheet note unsaid, never guessed.
+  const identity = useAsync(
+    () =>
+      isAdmin ? identityApi.securityIdentity().catch(() => undefined) : Promise.resolve(undefined),
+    [isAdmin],
+    { onUnauthenticated },
+  );
+  const ssoRequired = identity.data?.sso_required;
 
   // A key scoped "scim" means an identity provider creates and suspends
   // accounts; the sign-in panel says so rather than claiming nothing syncs.
@@ -144,6 +169,16 @@ export function Members({
     { onUnauthenticated },
   );
   const syncedBy = directorySync(keys.data?.keys ?? []);
+  // Who has a second factor (GC4): the coverage read owners and admins
+  // already have; a failed read leaves the column as it was.
+  const coverage = useAsync(
+    () => (isAdmin ? identityApi.mfaCoverage().catch(() => undefined) : Promise.resolve(undefined)),
+    [isAdmin],
+    { onUnauthenticated },
+  );
+  const twoStep = new Map<string, MfaCoverageRow>(
+    (coverage.data ?? []).map((c) => [c.user_id, c]),
+  );
 
   const [query, setQuery] = useState("");
   // The table's own order (its sort), so the export matches the screen.
@@ -164,9 +199,28 @@ export function Members({
   const [inviting, setInviting] = useState(false);
   const [message, setMessage] = useState<Message | undefined>();
   const [pending, setPending] = useState<
-    { kind: "remove" | "suspend" | "evidence"; row: MemberRow } | undefined
+    { kind: "remove" | "suspend" | "evidence" | "reset2fa"; row: MemberRow } | undefined
   >();
   const [busy, setBusy] = useState<string | undefined>();
+  // A demotion waits for a confirm; a role change's outcome is also a toast,
+  // because the notice sits above the table, often scrolled out of view.
+  const [roleConfirm, setRoleConfirm] = useState<{ row: MemberRow; role: string } | undefined>();
+  const roleToast = useRef(false);
+  useEffect(() => {
+    if (!roleToast.current || !message) return;
+    roleToast.current = false;
+    if (message.tone === "error") toast.error(message.text);
+    else if (message.tone === "warning") toast.warning(message.text);
+    else toast.success(message.text);
+  }, [message]);
+  const requestRoleChange = (row: MemberRow, role: string) => {
+    if (isDemotion(row.role, role)) {
+      setRoleConfirm({ row, role });
+      return;
+    }
+    roleToast.current = true;
+    void changeRole(row, role);
+  };
 
   const rows = toRows(
     members.data ?? [],
@@ -268,8 +322,11 @@ export function Members({
 
   const changeRole = (row: MemberRow, role: string) =>
     run(row, "success", async () => {
-      await api.changeRole(row.id, role);
-      return `${row.email} is now ${ROLE_LABEL[role] ?? role}. Takes effect at their next request.`;
+      const r = await api.changeRole(row.id, role);
+      return (
+        waitingForApproval(r) ??
+        `${row.email} is now ${ROLE_LABEL[role] ?? role}. Takes effect at their next request.`
+      );
     });
 
   const resend = (row: MemberRow) =>
@@ -277,7 +334,7 @@ export function Members({
       const r = await api.resendInvitation(row.id);
       return r.mail === "sent"
         ? `Invite re-sent to ${row.email}. It now expires in 7 days.`
-        : `Invitation for ${row.email} extended by 7 days. Email is not configured on this deployment, so tell them yourself: sign in with their email address and the code it receives.`;
+        : `Invitation for ${row.email} extended by 7 days. Email is not configured on this deployment, so nothing was sent, and they can't accept it yet: accepting needs a sign-in code sent by email.`;
     });
 
   const revokeInvite = (row: MemberRow) =>
@@ -313,6 +370,15 @@ export function Members({
         : `${row.email} can no longer read evidence. Written to the audit log.`;
     });
 
+  // Step-up (a fresh second factor and a typed reason) is asked by the
+  // global prompt when the server answers step_up_required.
+  const resetTwoStep = (row: MemberRow) =>
+    run(row, "warning", async () => {
+      const r = await identityApi.resetUserMfa(row.id);
+      coverage.reload();
+      return `Reset ${row.email}'s 2-step; ${r.sessions_ended} session${r.sessions_ended === 1 ? "" : "s"} ended. Their next sign-in asks them to set up a second factor again. Written to the audit log.`;
+    });
+
   const remove = (row: MemberRow, reason: string) =>
     run(row, "warning", async () => {
       await api.removeUser(row.id, reason);
@@ -337,6 +403,8 @@ export function Members({
         return setPending({ kind: "suspend", row });
       case "remove":
         return setPending({ kind: "remove", row });
+      case "reset2fa":
+        return setPending({ kind: "reset2fa", row });
     }
   };
 
@@ -355,15 +423,15 @@ export function Members({
     {
       key: "members",
       icon: <Users aria-hidden="true" />,
-      tileTone: "sky",
+      tileTone: "c1",
       value: memberCount,
       label: `members · ${activeMembers} active`,
       hint: "Every account in this workspace, suspended ones included; active ones can sign in now.",
     },
     {
       key: "admins",
-      icon: <UserCog aria-hidden="true" />,
-      tileTone: "indigo",
+      icon: <ShieldUser aria-hidden="true" />,
+      tileTone: "c2",
       value: counts.admins,
       label: "admins incl. owners",
       hint: "Everyone with the Owner or Admin role, invitations and suspended accounts included.",
@@ -371,8 +439,8 @@ export function Members({
     isAdmin
       ? {
           key: "invited",
-          icon: <Mail aria-hidden="true" />,
-          tileTone: "indigo",
+          icon: <MailForward />,
+          tileTone: "c6",
           value: counts.invited,
           label:
             expiredInvites > 0
@@ -382,30 +450,34 @@ export function Members({
         }
       : {
           key: "invited",
-          icon: <Mail aria-hidden="true" />,
-          tileTone: "indigo",
+          icon: <MailForward />,
+          tileTone: "c6",
           valueLabel: "—",
           label: "pending invites",
           hint: "Only owners and admins can see invitations.",
         },
-    isAdmin && sso.data
+    // The mockup's "Off · SSO required": whether members must use the
+    // identity provider, with whether one is set up in the hint.
+    isAdmin && ssoRequired !== undefined
       ? {
           key: "sso",
           icon: <KeyRound aria-hidden="true" />,
-          tileTone: "orange",
-          valueLabel: ssoOn ? "On" : "Off",
-          label: "SSO sign-in",
-          hint: ssoOn
-            ? "An identity provider is set up; members sign in through it. Change it in Sign-in settings."
-            : "No identity provider is set up, so every member signs in with an emailed code.",
+          tileTone: ssoRequired ? "ok" : "warn",
+          valueLabel: ssoRequired ? "On" : "Off",
+          label: "SSO required",
+          hint: ssoRequired
+            ? "Members must sign in through the identity provider; the emailed code is refused for them. Change it in Sign-in settings."
+            : ssoOn
+              ? "An identity provider is set up but not required, so members can still sign in with an emailed code; turn on Require SSO in Sign-in settings to stop that."
+              : "No identity provider is set up, so every member signs in with an emailed code.",
           to: "/settings/sign-in",
         }
       : {
           key: "sso",
           icon: <KeyRound aria-hidden="true" />,
-          tileTone: "orange",
+          tileTone: "warn",
           valueLabel: "—",
-          label: "SSO sign-in",
+          label: "SSO required",
           hint: isAdmin
             ? "The sign-in settings have not loaded."
             : "Only owners and admins can see the sign-in settings.",
@@ -435,7 +507,7 @@ export function Members({
           row={row.original}
           actor={actor}
           busy={busy === row.original.id}
-          onChange={(role) => changeRole(row.original, role)}
+          onChange={(role) => requestRoleChange(row.original, role)}
         />
       ),
     },
@@ -444,7 +516,9 @@ export function Members({
       header: "Sign-in method",
       meta: { label: "Sign-in method" },
       enableSorting: false,
-      cell: ({ row }) => <AuthCell row={row.original} />,
+      cell: ({ row }) => (
+        <AuthCell row={row.original} twoStep={twoStepOf(row.original)} />
+      ),
     },
     {
       id: "last",
@@ -473,10 +547,29 @@ export function Members({
     },
   ];
 
+  function twoStepOf(row: MemberRow) {
+    return row.kind === "member" && coverage.data ? twoStepLabel(twoStep.get(row.id)) : undefined;
+  }
+  // "Reset 2-step…" (GC4): never on yourself (your own factors are under
+  // Sign-in & SSO), an owner's only by an owner, and only when there is a
+  // factor to reset. The server enforces the same and asks for step-up.
+  const resetItem = (row: MemberRow): MemberActionItem[] => {
+    if (row.kind !== "member" || !coverage.data) return [];
+    const has = twoStep.get(row.id);
+    const why =
+      row.id === session.user_id
+        ? "Change your own second factors under Sign-in & SSO."
+        : row.role === "owner" && session.role !== "owner"
+          ? "Only an owner can do this to an owner."
+          : !has || (!has.totp && has.passkeys === 0)
+            ? "No second factor is enrolled."
+            : undefined;
+    return [{ id: "reset2fa", label: "Reset 2-step…", danger: true, disabled: !!why, title: why }];
+  };
   const menuFor = (row: MemberRow) => (
     <MemberMenu
       row={row}
-      items={memberActions(actor, row)}
+      items={[...memberActions(actor, row), ...resetItem(row)]}
       busy={busy === row.id}
       onAction={(id) => act(row, id)}
     />
@@ -503,12 +596,12 @@ export function Members({
         description="Who can sign in to this workspace's console and what each person may do."
         actions={
           <>
-          <InfoTooltip text="Downloads the people listed below as CSV: name, email, role, sign-in method, last activity and status.">
+          <InfoTooltip text="Downloads the people listed below as CSV: name, email, role, sign-in method, 2-step, last activity and status.">
             <Button
               type="button"
               intent="export"
               disabled={visible.length === 0}
-              onClick={() => downloadMembersCsv(sortedRows ?? visible)}
+              onClick={() => downloadMembersCsv(sortedRows ?? visible, coverage.data ? twoStep : undefined)}
             >
               <Download aria-hidden="true" />
               Export
@@ -583,17 +676,78 @@ export function Members({
                 invitation={invitationById.get(row.id)}
                 actor={actor}
                 busy={busy === row.id}
-                onChange={(role) => changeRole(row, role)}
+                onChange={(role) => requestRoleChange(row, role)}
                 menu={isAdmin ? menuFor(row) : null}
+                twoStep={twoStepOf(row)}
               />
             )}
             loading={members.loading && !members.data}
             emptyTitle="No members match."
+            allPageSize
           />
         </div>
       )}
 
-      {pending ? (
+      {roleConfirm ? (
+        <AlertDialog open onOpenChange={(o) => !o && setRoleConfirm(undefined)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                Change {roleConfirm.row.email} to {ROLE_LABEL[roleConfirm.role] ?? roleConfirm.role}?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {demotionText(roleConfirm.row.role, roleConfirm.role)} It takes effect at their
+                next request and is written to the audit log; you can change it back here.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep {ROLE_LABEL[roleConfirm.row.role] ?? roleConfirm.row.role}</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  const { row, role } = roleConfirm;
+                  setRoleConfirm(undefined);
+                  roleToast.current = true;
+                  void changeRole(row, role);
+                }}
+              >
+                Change to {ROLE_LABEL[roleConfirm.role] ?? roleConfirm.role}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
+
+      {pending?.kind === "reset2fa" ? (
+        <section
+          className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 shadow-sm"
+          aria-label="Confirm resetting 2-step"
+        >
+          <strong className="text-sm">Reset {pending.row.email}'s 2-step?</strong>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Removes their authenticator app and passkeys and ends their sessions now; their next
+            sign-in asks them to set up a second factor again. You'll confirm it's you and say why
+            first, and it goes in the audit log.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={busy === pending.row.id}
+              onClick={() => {
+                const row = pending.row;
+                setPending(undefined);
+                void resetTwoStep(row);
+              }}
+            >
+              {busy === pending.row.id ? "Working…" : "Reset 2-step"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => setPending(undefined)}>
+              Cancel
+            </Button>
+          </div>
+        </section>
+      ) : pending ? (
         <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
           <ConfirmReason
             title={
@@ -642,8 +796,9 @@ export function Members({
             What each role can do
           </h2>
           <p className="mt-1 text-[13px] text-foreground-secondary">
-            Four built-in roles cover most teams; custom roles under
-            Organization › Roles add permissions to them.
+            Five built-in roles: the four below run the console, and Employee
+            signs in to My activity only. Custom roles under Organization ›
+            Roles add permissions to them.
           </p>
           <div className={cn("mt-3 overflow-x-auto", SENTENCE_TH)}>
             <table className="w-full border-collapse text-[13px]">
@@ -676,7 +831,9 @@ export function Members({
           </div>
           <p className="mt-3 text-[12.5px] text-foreground-secondary">
             Auditors see everything and can change nothing. Owners are the only
-            role that can grant or remove the owner role.
+            role that can grant or remove the owner role. Employees can do none
+            of these: they see only their own events, their own requests and the
+            employee notice.
           </p>
         </section>
 
@@ -745,6 +902,8 @@ export function Members({
         <InviteSheet
           open={inviting}
           session={session}
+          ssoRequired={ssoRequired}
+          ssoSetUp={ssoOn}
           onClose={() => setInviting(false)}
           onSent={(text, tone) => {
             setInviting(false);
@@ -838,7 +997,46 @@ function MemberCell({
   );
 }
 
-function RoleCell({
+/** Built-in roles from most to least access; a move down needs a confirm. */
+const ROLE_RANK = ["owner", "admin", "analyst", "auditor", "employee"];
+
+function isDemotion(from: string, to: string): boolean {
+  const a = ROLE_RANK.indexOf(from);
+  const b = ROLE_RANK.indexOf(to);
+  return a >= 0 && b > a;
+}
+
+/** What a demotion takes away, in a sentence. */
+function demotionText(from: string, to: string): string {
+  const was = ROLE_LABEL[from] ?? from;
+  if (to === "employee")
+    return `They lose every console page and keep only My activity: their own events, their own requests and the employee notice.`;
+  return `They lose what ${was} can do and ${ROLE_LABEL[to] ?? to} can't (see What each role can do).`;
+}
+
+/** The role control, and beside it any Owner or Admin grant waiting for a
+ *  second person (from this page, SSO, SAML or SCIM), said as it is. */
+function RoleCell(props: {
+  row: MemberRow;
+  actor: { id: string; role: string };
+  busy: boolean;
+  onChange: (role: string) => void;
+}) {
+  const pending = props.row.pendingRole;
+  if (!pending) return <RoleControl {...props} />;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <RoleControl {...props} />
+      <InfoTooltip text={pendingRoleText(pending, props.row.role)}>
+        <Link to="/change-approvals" className="no-underline" aria-label={pendingRoleText(pending, props.row.role)}>
+          <StatusChip tone="warning">{pendingRoleChip(pending)}</StatusChip>
+        </Link>
+      </InfoTooltip>
+    </span>
+  );
+}
+
+function RoleControl({
   row,
   actor,
   busy,
@@ -857,7 +1055,7 @@ function RoleCell({
       <span
         tabIndex={roleEdit.reason ? 0 : undefined}
         aria-label={`Role: ${ROLE_LABEL[row.role] ?? row.role}`}
-        className="inline-flex h-[30px] items-center gap-1.5 rounded-lg bg-muted px-2.5 text-[13px] font-medium whitespace-nowrap text-foreground"
+        className="inline-flex h-[30px] items-center gap-1.5 rounded-md bg-muted px-2.5 text-[13px] font-medium whitespace-nowrap text-foreground"
       >
         {row.role === "owner" ? (
           <Crown
@@ -877,7 +1075,7 @@ function RoleCell({
   return (
     <span className="relative inline-flex">
       <select
-        className="h-[30px] appearance-none rounded-lg border border-input bg-card py-0 pr-7 pl-2.5 text-[13px] font-medium text-foreground hover:bg-muted disabled:opacity-60"
+        className="h-[30px] appearance-none rounded-md border border-input bg-card py-0 pr-7 pl-2.5 text-[13px] font-medium text-foreground hover:bg-muted disabled:opacity-60"
         aria-label="Role"
         value={row.role}
         disabled={busy}
@@ -901,7 +1099,13 @@ function RoleCell({
   );
 }
 
-function AuthCell({ row }: { row: MemberRow }) {
+function AuthCell({
+  row,
+  twoStep,
+}: {
+  row: MemberRow;
+  twoStep?: ReturnType<typeof twoStepLabel>;
+}) {
   if (row.kind === "invited") {
     return (
       <span
@@ -920,6 +1124,14 @@ function AuthCell({ row }: { row: MemberRow }) {
         <Mail className="size-4" aria-hidden="true" />
       )}
       {row.auth === "sso" ? "SSO" : "Email code"}
+      {twoStep ? (
+        <span
+          title={twoStep.detail}
+          className={cn(twoStep.enrolled ? "text-foreground-secondary" : "text-muted-foreground")}
+        >
+          · {twoStep.label}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -1002,6 +1214,7 @@ function MemberCard({
   busy,
   onChange,
   menu,
+  twoStep,
 }: {
   row: MemberRow;
   invitation?: Invitation;
@@ -1009,6 +1222,7 @@ function MemberCard({
   busy: boolean;
   onChange: (role: string) => void;
   menu: ReactNode;
+  twoStep?: ReturnType<typeof twoStepLabel>;
 }) {
   return (
     <div className="flex flex-col gap-2 py-1">
@@ -1021,7 +1235,7 @@ function MemberCard({
       </div>
       <div className="flex flex-wrap items-center gap-3 pl-[42px]">
         <RoleCell row={row} actor={actor} busy={busy} onChange={onChange} />
-        <AuthCell row={row} />
+        <AuthCell row={row} twoStep={twoStep} />
         <span className="text-[13px] text-foreground-secondary">
           {row.last_seen_at ? relativeTime(row.last_seen_at) : "never"}
         </span>
@@ -1093,19 +1307,55 @@ function StatusPill({ status }: { status: MemberStatus }) {
  * is sent: the server has no notion of an organisation domain unless SSO
  * restricts one, so the inviter's is the best proxy.
  */
+/** The mockup's Tabler mail-forward glyph, drawn like a lucide icon. */
+function MailForward() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 18h-7a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v7.5" />
+      <path d="M3 6l9 6l9 -6" />
+      <path d="M15 18h6" />
+      <path d="M18 15l3 3l-3 3" />
+    </svg>
+  );
+}
+
+/** How an invited person can sign in, as far as this deployment can tell:
+ *  an emailed code only where it can send email, the identity provider
+ *  where one is set up. */
+export function inviteSignInWords(emailOTP: boolean | undefined, ssoSetUp: boolean): string {
+  if (emailOTP === true)
+    return `They can sign in with a code emailed to them${ssoSetUp ? ", or through your identity provider" : ""}.`;
+  if (ssoSetUp) return "They can sign in through your identity provider.";
+  if (emailOTP === false)
+    return "This deployment does not send email, so set up single sign-on or a passkey for them to sign in.";
+  return "They sign in with the methods this workspace allows.";
+}
+
 function InviteSheet({
   open,
   session,
+  ssoRequired,
+  ssoSetUp,
   onClose,
   onSent,
   onUnauthenticated,
 }: {
   open: boolean;
   session: SessionInfo;
+  /** Whether SSO is required; undefined when it could not be read. */
+  ssoRequired?: boolean;
+  ssoSetUp: boolean;
   onClose: () => void;
   onSent: (text: string, tone: Message["tone"]) => void;
   onUnauthenticated: () => void;
 }) {
+  // Whether this deployment can email a sign-in code at all: the invite
+  // must not promise one it cannot send (Govern/Admin live test).
+  const mail = useAsync(
+    () => (open ? api.authMethods().catch(() => undefined) : Promise.resolve(undefined)),
+    [open],
+    { onUnauthenticated },
+  );
   const [text, setText] = useState("");
   const [role, setRole] = useState("analyst");
   const [sending, setSending] = useState(false);
@@ -1128,10 +1378,15 @@ function InviteSheet({
     setError(undefined);
     try {
       const r = await api.createInvitations(emails, role);
+      const waiting = waitingForApproval(r);
+      if (waiting) {
+        onSent(waiting, "warning");
+        return;
+      }
       const n = r.invitations.length;
       const parts = [
         n > 0
-          ? `Sent ${n} invite${n === 1 ? "" : "s"} as ${ROLE_LABEL[role] ?? role}. They expire in 7 days.`
+          ? `${r.mail === "sent" ? "Sent" : "Created"} ${n} invite${n === 1 ? "" : "s"} as ${ROLE_LABEL[role] ?? role}. They expire in 7 days.`
           : "Nothing to send.",
       ];
       if (r.skipped.length) {
@@ -1139,7 +1394,7 @@ function InviteSheet({
       }
       if (n > 0 && r.mail === "not configured") {
         parts.push(
-          "Email is not configured on this deployment, so tell them yourself: open this console, enter their address, and sign in with the code it sends.",
+          "Email is not configured on this deployment, so no invite was emailed, and they can't accept it yet: accepting needs a sign-in code sent by email. Ask whoever runs this deployment to set up email.",
         );
       }
       onSent(
@@ -1170,7 +1425,7 @@ function InviteSheet({
         }}
         className="inset-y-2 right-2 h-auto w-[440px] max-w-[calc(100vw-16px)] gap-0 overflow-hidden rounded-[14px] border border-border bg-card p-0 sm:max-w-[440px]"
       >
-        <div className="flex items-start gap-3 border-t-[3px] border-b border-t-primary border-b-border bg-head px-[22px] pt-5 pb-[18px]">
+        <div className="flex items-start gap-3 border-t-[3px] border-b border-t-primary border-b-border bg-[color-mix(in_srgb,var(--primary)_7%,var(--card))] px-[22px] pt-5 pb-[18px]">
           <div className="min-w-0">
             <SheetTitle className="text-lg font-semibold tracking-tight">
               Invite people
@@ -1182,9 +1437,9 @@ function InviteSheet({
           <InfoTooltip text="Closes the form without sending anything.">
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="icon-sm"
-              className="ml-auto"
+              className="ml-auto text-foreground-secondary"
               aria-label="Close"
               onClick={onClose}
             >
@@ -1292,6 +1547,14 @@ function InviteSheet({
             </ul>
           </div>
 
+          {role === "employee" ? (
+            <p className="m-0 rounded-[10px] bg-tone-info-bg px-3 py-2.5 text-[13px] text-tone-info-fg">
+              Employees sign in to My activity only: what DSS ONE noticed on
+              their own devices, their own requests and the employee notice.
+              They see nothing about anyone else and no console page.
+            </p>
+          ) : null}
+
           {outside.length ? (
             <Notice tone="warning">
               {outside.length === 1
@@ -1302,8 +1565,18 @@ function InviteSheet({
             </Notice>
           ) : null}
 
+          {ssoRequired === false ? (
+            <div className="flex items-start gap-2.5 rounded-[10px] bg-tone-warning-bg px-3 py-2.5 text-[13px] text-tone-warning-fg">
+              <KeyRound className="mt-px size-4 shrink-0" aria-hidden="true" />
+              <span>
+                <b>SSO isn&apos;t required yet.</b>{" "}
+                {inviteSignInWords(mail.data?.email_otp, ssoSetUp)}
+              </span>
+            </div>
+          ) : null}
+
           <div className="flex items-start gap-2.5 rounded-[10px] bg-tone-info-bg px-3 py-2.5 text-[13px] text-tone-info-fg">
-            <Info className="mt-px size-4 shrink-0" aria-hidden="true" />
+            <Mail className="mt-px size-4 shrink-0" aria-hidden="true" />
             <span>
               Until they sign in, they show here as <b>Invited</b>; resend or
               revoke an invitation from its row menu.
@@ -1336,14 +1609,20 @@ function InviteSheet({
 
 /** The rows on screen as CSV, built in the browser from data already
  *  loaded; nothing new is fetched. */
-export function membersCsv(rows: readonly MemberRow[]): string {
-  const head = ["Name", "Email", "Role", "Sign-in method", "Last active", "Status"];
+export function membersCsv(
+  rows: readonly MemberRow[],
+  twoStep?: ReadonlyMap<string, { totp: boolean; passkeys: number }>,
+): string {
+  const head = ["Name", "Email", "Role", "Sign-in method", ...(twoStep ? ["2-step"] : []), "Last active", "Status"];
   const lines = rows.map((r) =>
     [
       r.display_name ?? "",
       r.email,
       r.role,
       r.kind === "invited" ? "Not signed in yet" : r.auth === "sso" ? "SSO" : "Email code",
+      ...(twoStep
+        ? [r.kind === "invited" ? "" : (twoStepLabel(twoStep.get(r.id))?.detail ?? "Unknown (suspended)")]
+        : []),
       r.last_seen_at ?? "",
       r.kind === "invited"
         ? r.expired
@@ -1359,8 +1638,11 @@ export function membersCsv(rows: readonly MemberRow[]): string {
   return [head.join(","), ...lines].join("\r\n") + "\r\n";
 }
 
-function downloadMembersCsv(rows: readonly MemberRow[]) {
-  const blob = new Blob([membersCsv(rows)], { type: "text/csv;charset=utf-8" });
+function downloadMembersCsv(
+  rows: readonly MemberRow[],
+  twoStep?: ReadonlyMap<string, { totp: boolean; passkeys: number }>,
+) {
+  const blob = new Blob([membersCsv(rows, twoStep)], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

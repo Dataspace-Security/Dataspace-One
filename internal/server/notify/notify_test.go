@@ -134,8 +134,15 @@ func TestRiskBandAndDescribeSubject(t *testing.T) {
 			t.Errorf("RiskBand(%d) = %s, want %s", score, got, want)
 		}
 	}
-	if got := DescribeSubject("priya@acme.in", "usb", "LT-0142"); got != "priya@acme.in on the usb channel from LT-0142" {
+	if got := DescribeSubject("priya@acme.in", "usb", "LT-0142"); got != "priya@acme.in on the USB channel from LT-0142" {
 		t.Errorf("DescribeSubject = %q", got)
+	}
+	// The console's channel names, never the stored code.
+	if got := DescribeSubject("qa@acme.in", "browser_upload", ""); got != "qa@acme.in on the browser upload channel" {
+		t.Errorf("DescribeSubject(browser_upload) = %q", got)
+	}
+	if got := DescribeSubject("qa@acme.in", "ai_prompt", ""); got != "qa@acme.in on the AI prompt channel" {
+		t.Errorf("DescribeSubject(ai_prompt) = %q", got)
 	}
 	if got := DescribeSubject("", "", ""); got != "An unnamed user" {
 		t.Errorf("DescribeSubject(empty) = %q", got)

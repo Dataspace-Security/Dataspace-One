@@ -5,8 +5,9 @@ import { Slot } from "radix-ui"
 
 /**
  * `intent` (DESIGN-SYSTEM §4): the button's purpose, coloured by what it does,
- * not by its icon. Medium tints, 1 px border, 600-weight text, hover darkens
- * via opacity. When intent is anything but "primary" its fill/border/text
+ * not by its icon. Medium tints, 1 px border, 600-weight text; on hover each
+ * intent deepens its own tint (index.css --color-intent-*-hover), so the
+ * purpose colour holds instead of turning to the outline's teal accent. When intent is anything but "primary" its fill/border/text
  * override the variant's (the intent classes are appended last, so twMerge
  * keeps them). "ghost" and "link" variants are unaffected by intent. A
  * purpose-less secondary button is `intent="neutral"` (the default teal
@@ -35,9 +36,11 @@ const buttonVariantClasses = cva(
       variant: {
         default:
           "border border-transparent bg-gradient-to-b from-primary to-primary-hover dark:from-primary-hover dark:to-primary text-primary-foreground",
-        // Filled red: only inside a confirm dialog (theme §1).
+        // The final "do it" button inside a confirm dialog: the DESIGN-SYSTEM
+        // §4 Danger tint (red fill, red border, dark red 600 text), as the
+        // mockups' dialog footers draw it, with its own deeper red on hover.
         destructive:
-          "bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-destructive/40",
+          "border border-intent-danger-border bg-intent-danger text-intent-danger-foreground font-semibold hover:bg-intent-danger-hover focus-visible:ring-destructive/40",
         // Danger outline: the button that opens that confirm.
         "destructive-outline":
           "border border-destructive-border bg-card text-destructive-text hover:bg-tone-danger-bg focus-visible:ring-destructive/40",
@@ -65,25 +68,25 @@ const buttonVariantClasses = cva(
         // default teal family = "neutral").
         primary: "",
         neutral:
-          "bg-intent-neutral bg-none border border-intent-neutral-border text-intent-neutral-foreground font-semibold hover:opacity-90",
+          "bg-intent-neutral bg-none border border-intent-neutral-border text-intent-neutral-foreground font-semibold hover:bg-intent-neutral-hover hover:text-intent-neutral-foreground",
         approve:
-          "bg-intent-approve bg-none border border-intent-approve-border text-intent-approve-foreground font-semibold hover:opacity-90",
+          "bg-intent-approve bg-none border border-intent-approve-border text-intent-approve-foreground font-semibold hover:bg-intent-approve-hover hover:text-intent-approve-foreground",
         export:
-          "bg-intent-export bg-none border border-intent-export-border text-intent-export-foreground font-semibold hover:opacity-90",
+          "bg-intent-export bg-none border border-intent-export-border text-intent-export-foreground font-semibold hover:bg-intent-export-hover hover:text-intent-export-foreground",
         refresh:
-          "bg-intent-refresh bg-none border border-intent-refresh-border text-intent-refresh-foreground font-semibold hover:opacity-90",
+          "bg-intent-refresh bg-none border border-intent-refresh-border text-intent-refresh-foreground font-semibold hover:bg-intent-refresh-hover hover:text-intent-refresh-foreground",
         share:
-          "bg-intent-share bg-none border border-intent-share-border text-intent-share-foreground font-semibold hover:opacity-90",
+          "bg-intent-share bg-none border border-intent-share-border text-intent-share-foreground font-semibold hover:bg-intent-share-hover hover:text-intent-share-foreground",
         configure:
-          "bg-intent-configure bg-none border border-intent-configure-border text-intent-configure-foreground font-semibold hover:opacity-90",
+          "bg-intent-configure bg-none border border-intent-configure-border text-intent-configure-foreground font-semibold hover:bg-intent-configure-hover hover:text-intent-configure-foreground",
         help:
-          "bg-intent-help bg-none border border-intent-help-border text-intent-help-foreground font-semibold hover:opacity-90",
+          "bg-intent-help bg-none border border-intent-help-border text-intent-help-foreground font-semibold hover:bg-intent-help-hover hover:text-intent-help-foreground",
         remote:
-          "bg-intent-remote bg-none border border-intent-remote-border text-intent-remote-foreground font-semibold hover:opacity-90",
+          "bg-intent-remote bg-none border border-intent-remote-border text-intent-remote-foreground font-semibold hover:bg-intent-remote-hover hover:text-intent-remote-foreground",
         undo:
-          "bg-intent-undo bg-none border border-intent-undo-border text-intent-undo-foreground font-semibold hover:opacity-90",
+          "bg-intent-undo bg-none border border-intent-undo-border text-intent-undo-foreground font-semibold hover:bg-intent-undo-hover hover:text-intent-undo-foreground",
         danger:
-          "bg-intent-danger bg-none border border-intent-danger-border text-intent-danger-foreground font-semibold hover:opacity-90",
+          "bg-intent-danger bg-none border border-intent-danger-border text-intent-danger-foreground font-semibold hover:bg-intent-danger-hover hover:text-intent-danger-foreground",
       },
     },
     defaultVariants: {

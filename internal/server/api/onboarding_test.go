@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"github.com/google/uuid"
 	"net/http"
 	"testing"
 	"time"
@@ -122,8 +123,10 @@ func TestOnboardingStepsAreOrdered(t *testing.T) {
 	f := newFixture(t)
 	raw := f.onboarding(t, "token-a")["steps"].([]any)
 
-	want := []string{"install_agent", "publish_bundle", "first_event",
-		"enforcement_mode", "invite_team", "siem_or_ticketing"}
+	// The welcome page's six rows, then the two facts shown inside them
+	// (gaps-p3, GA2).
+	want := []string{"verify_domain", "invite_team", "install_agent", "publish_bundle",
+		"siem_or_ticketing", "alerts_routed", "first_event", "enforcement_mode"}
 	if len(raw) != len(want) {
 		t.Fatalf("%d steps, want %d", len(raw), len(want))
 	}
@@ -176,9 +179,30 @@ func TestOnboardingDerivesEveryStepFromRealState(t *testing.T) {
 		t.Fatalf("put siem destination: %v", err)
 	}
 
+	// The two rows the welcome page added (gaps-p3): a verified domain and
+	// a workspace route. Neither done yet, so the checklist is not complete.
+	if body := f.onboarding(t, "token-a"); body["complete"] != false {
+		t.Errorf("complete = %v without a verified domain or a route", body["complete"])
+	}
+	by := uuid.New()
+	dom, err := f.env.DB.AddTenantDomain(ctx, f.tenantA.ID, "onb-"+uuid.NewString()[:8]+".example", "0123456789abcdef0123", by)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.env.DB.RecordDomainCheck(ctx, f.tenantA.ID, dom.ID, true, "", by, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.env.DB.CreateNotificationRoute(ctx, store.NotificationRoute{
+		TenantID: f.tenantA.ID, Kind: "email", Destination: "soc@alpha.example",
+		Events: []string{"incident.critical"}, Enabled: true,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+
 	body := f.onboarding(t, "token-a")
 	got = steps(t, body)
-	for _, id := range []string{"install_agent", "publish_bundle", "first_event", "invite_team", "siem_or_ticketing"} {
+	for _, id := range []string{"verify_domain", "install_agent", "publish_bundle", "first_event", "invite_team",
+		"siem_or_ticketing", "alerts_routed"} {
 		if got[id]["done"] != true {
 			t.Errorf("step %s not done: %v", id, got[id]["detail"])
 		}

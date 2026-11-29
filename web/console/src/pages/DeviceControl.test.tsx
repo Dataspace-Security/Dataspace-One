@@ -18,7 +18,7 @@ vi.mock("../lib/api", async () => {
     ...actual,
     // deviceControlApi.rules and .reorder go through request.
     request: vi.fn(),
-    api: { deviceGroups: vi.fn(), setPolicyStage: vi.fn() },
+    api: { deviceGroups: vi.fn(), setPolicyStage: vi.fn(), devices: vi.fn() },
     policyApi: {
       create: vi.fn(),
       setEnabled: vi.fn(),
@@ -72,6 +72,12 @@ beforeEach(() => {
   m.create.mockResolvedValue({ ID: "new-1" });
   m.setPolicyStage.mockResolvedValue({ stage: "enforce", previous: "enforce" });
   m.setEnabled.mockResolvedValue({});
+  (api.devices as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
+    { OS: "windows", AgentVersion: "1.4.2", DeviceGroupID: GROUP },
+    { OS: "windows", AgentVersion: "1.10.0", DeviceGroupID: null },
+    { OS: "linux", AgentVersion: "1.9.0", DeviceGroupID: null },
+    { OS: "linux", AgentVersion: "1.9.0", RetiredAt: "2026-01-01T00:00:00Z" },
+  ]);
 });
 afterEach(() => {
   cleanup();
@@ -333,5 +339,163 @@ describe("the rules list", () => {
       }),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: /New rule/ })).toBeNull();
+  });
+
+  it("duplicates a rule into the new-rule form, saved only when the form is", async () => {
+    render(
+      <MemoryRouter>
+        <DeviceControl session={session} />
+      </MemoryRouter>,
+    );
+    await screen.findAllByText("Block all USB storage");
+    await openMenu("Block all USB storage");
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Duplicate/ }));
+    await screen.findByText("New device rule");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
+      "Block all USB storage (copy)",
+    );
+    expect(select("Action").value).toBe("block");
+    expect(select("Stage").value).toBe("enforce");
+    expect(m.create).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(m.create).toHaveBeenCalled());
+    expect(m.create.mock.calls[0]![0]).toMatchObject({
+      name: "Block all USB storage (copy)",
+      enabled: false,
+    });
+  });
+
+  it("says where each rule applies, with the device count and the systems that carry it out", async () => {
+    render(
+      <MemoryRouter>
+        <DeviceControl session={session} />
+      </MemoryRouter>,
+    );
+    const rules = await screen.findByRole("table", {
+      name: "Device rules, in the order they are checked",
+    });
+    // Three devices in the fleet (the retired one is not counted).
+    await waitFor(() =>
+      expect(within(rules).getAllByText("· 3").length).toBeGreaterThan(0),
+    );
+    expect(
+      within(rules).getAllByText("Linux only · Windows records only").length,
+    ).toBeGreaterThan(0);
+    // The OS cards: devices per system and the newest agent.
+    expect(screen.getByText("2 devices · agent 1.10.0")).toBeTruthy();
+    expect(screen.getByText("1 device · agent 1.9.0")).toBeTruthy();
+    expect(screen.getAllByText("Can block some").length).toBeGreaterThan(0);
+  });
+
+  it("narrows the allow-list by Type and Allowed for, and shows the end date as a date", async () => {
+    const model = {
+      ...allowStick,
+      policy_id: "allow-2",
+      name: "Allow SanDisk model",
+      rule: {
+        match: { kind: "vid_pid", vid: "0781", pid: "5581" },
+        action: "allow",
+        device_group: GROUP,
+      },
+    };
+    m.request.mockImplementation((path: string) =>
+      path === "/api/v1/device-control/rules"
+        ? Promise.resolve({ rules: [allowStick, model, blockAll] })
+        : Promise.resolve({ policy_ids: [] }),
+    );
+    render(
+      <MemoryRouter>
+        <DeviceControl session={session} />
+      </MemoryRouter>,
+    );
+    const table = await screen.findByRole("table", { name: "Allowed devices" });
+    const end = new Date(allowStick.rule.expires_at);
+    expect(
+      within(table).getByText(
+        end.toLocaleDateString("en-GB", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        }),
+      ),
+    ).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.pointerDown(screen.getByRole("button", { name: /^Type/ }), {
+        button: 0,
+        pointerType: "mouse",
+      });
+    });
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /One model/ }),
+    );
+    await waitFor(() =>
+      expect(within(table).queryByText("Allow Sanjay's stick")).toBeNull(),
+    );
+    expect(within(table).getByText("Allow SanDisk model")).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Reset" })[0]!);
+
+    await act(async () => {
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: /^Allowed for/ }),
+        { button: 0, pointerType: "mouse" },
+      );
+    });
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /All devices/ }),
+    );
+    await waitFor(() =>
+      expect(within(table).queryByText("Allow SanDisk model")).toBeNull(),
+    );
+    expect(within(table).getByText("Allow Sanjay's stick")).toBeTruthy();
+  });
+});
+
+describe("Seen in the fleet", () => {
+  const seenRow = {
+    vid: "0781",
+    pid: "5583",
+    serial: "4C530001",
+    class: "mass_storage",
+    device_id: "dev-8",
+    hostname: "ACME-BLR-008",
+    user_ref: "ravi.k",
+    last_seen: new Date(Date.now() - 30 * 3600 * 1000).toISOString(),
+    events: 7,
+    events_7d: 7,
+    blocked_7d: 0,
+    would_block_7d: 6,
+    copies_7d: 6,
+    top_label: "aadhaar",
+  };
+  beforeEach(() => {
+    m.request.mockImplementation((path: string) =>
+      path === "/api/v1/device-control/rules"
+        ? Promise.resolve({ rules: [blockAll] })
+        : path.startsWith("/api/v1/device-control/seen")
+          ? Promise.resolve({ days: 30, since: "", devices: [seenRow] })
+          : Promise.resolve({ policy_ids: [] }),
+    );
+  });
+
+  it("lists each device on its computer, linked to Device 360, and opens an Allow for it", async () => {
+    open("");
+    const link = (
+      await screen.findAllByRole("link", { name: "ACME-BLR-008" })
+    )[0]!;
+    expect(link.getAttribute("href")).toBe("/devices/dev-8");
+    expect(screen.getAllByText("Would block ×6").length).toBeGreaterThan(0);
+    expect(screen.getByText("blocked or flagged · 7 d")).toBeTruthy();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Allow this device…" })[0]!,
+    );
+    await screen.findByText("New device rule");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
+      "Allow USB device 4C530001 (0781:5583)",
+    );
+    expect(select("Applies to").value).toBe("@device");
+    expect(select("Computer").value).toBe("dev-8");
+    // The stage of the rule that restricts USB storage.
+    expect(select("Stage").value).toBe("enforce");
   });
 });

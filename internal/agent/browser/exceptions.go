@@ -47,11 +47,14 @@ type exceptionOffer struct {
 	policyID   string
 	policyName string
 	channel    string
+	operation  string // collector.Op*: an upload and a paste share a channel
 	what       string // approverContext: file and destination, or destination
 	domain     string
 	// user is the account the prompt was answered to: the connection's,
 	// where the listener identified it (peer.go), else the agent's default.
-	user      string
+	user string
+	// eventID is the event the stopping decision recorded, if any.
+	eventID   string
 	expiresAt time.Time
 }
 
@@ -81,8 +84,8 @@ func (s *Server) offerException(obs collector.Observation, result Result) string
 	}
 	s.offers[token] = exceptionOffer{
 		policyID: result.PolicyID, policyName: result.PolicyName,
-		channel: obs.Channel, what: approverContext(obs), domain: obs.Destination.Domain,
-		user: obs.Actor.User, expiresAt: now.Add(ExceptionOfferTTL),
+		channel: obs.Channel, operation: obs.Operation, what: approverContext(obs), domain: obs.Destination.Domain,
+		user: obs.Actor.User, eventID: result.EventID, expiresAt: now.Add(ExceptionOfferTTL),
 	}
 	return token
 }
@@ -169,6 +172,8 @@ func (s *Server) requestException(ctx context.Context, req Request) Response {
 		// Destination: offer.domain, the host the stopped operation was
 		// going to, read by the agent rather than claimed by the page.
 		Destination: offer.domain,
+		EventID:     offer.eventID,
+		Operation:   offer.operation,
 	}
 	switch s.fileApproval(filing) {
 	case filingQueued:
@@ -213,6 +218,10 @@ func (s *Server) explained(req Request, obs collector.Observation, result Result
 	resp.PolicyName = result.PolicyName
 	resp.DataTypes = result.DataTypes
 	resp.Instead = result.Instead
+	resp.Translations = result.Translations
+	if link, _ := toolLink(result.PolicyLink); link != "" {
+		resp.PolicyLink = link
+	}
 	if obs.Channel == collector.ChannelAIPrompt {
 		resp.ApprovedToolURL, resp.ApprovedToolName = toolLink(result.ApprovedAITool)
 	}

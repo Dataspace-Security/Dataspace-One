@@ -25,8 +25,11 @@ import (
 // for a human to complete -- the same restraint catalogue.go's own s.8(5)
 // note already states: "Whether a notification was actually sent within
 // the statutory period is outside this product."
+//
+// deviceHostname is the incident device's name as the fleet knows it; empty
+// when the device is unknown or gone, and then the draft falls back to its id.
 func DraftBreachNotification(w io.Writer, tenant store.Tenant, incident store.Incident,
-	events []store.Event, audit []store.AuditEntry, generatedAt time.Time,
+	deviceHostname string, events []store.Event, audit []store.AuditEntry, generatedAt time.Time,
 ) error {
 	e := &errWriter{w: w}
 
@@ -57,9 +60,12 @@ func DraftBreachNotification(w io.Writer, tenant store.Tenant, incident store.In
 	e.printf("WHO WAS INVOLVED\n")
 	e.printf("Reported actor: %s\n", orNotRecorded(incident.UserRef))
 	e.printf("Channel:        %s\n", orNotRecorded(incident.Channel))
-	if incident.DeviceID != nil {
-		e.printf("Device:         %s\n", *incident.DeviceID)
-	} else {
+	switch {
+	case incident.DeviceID != nil && deviceHostname != "":
+		e.printf("Device:         %s (id %s)\n", deviceHostname, *incident.DeviceID)
+	case incident.DeviceID != nil:
+		e.printf("Device:         %s (hostname not known)\n", *incident.DeviceID)
+	default:
 		e.printf("Device:         not recorded\n")
 	}
 	if incident.AssignedEmail != "" {
@@ -122,20 +128,15 @@ func orNotRecorded(s string) string {
 // RESTRICTED file", not a per-event repetition of the same detector.
 func (e *errWriter) writeDetected(events []store.Event) {
 	counts := map[string]int{}
+	eventsWith := map[string]int{}
 	labels := map[string]bool{}
 	for _, ev := range events {
 		if ev.Label != "" {
 			labels[ev.Label] = true
 		}
-		if len(ev.Matches) == 0 {
-			continue
-		}
-		var matches []protocol.MatchSummary
-		if err := json.Unmarshal(ev.Matches, &matches); err != nil {
-			continue
-		}
-		for _, m := range matches {
-			counts[m.Detector] += m.Count
+		for d, n := range decodeStoredMatches(ev.Matches) {
+			counts[d] += n
+			eventsWith[d]++
 		}
 	}
 
@@ -148,7 +149,7 @@ func (e *errWriter) writeDetected(events []store.Event) {
 		}
 		sort.Strings(detectors)
 		for _, d := range detectors {
-			e.printf("%-20s %d match(es) across %d event(s)\n", d, counts[d], len(events))
+			e.printf("%-20s %d match(es) across %d event(s)\n", d, counts[d], eventsWith[d])
 		}
 	}
 
@@ -160,6 +161,39 @@ func (e *errWriter) writeDetected(events []store.Event) {
 		sort.Strings(labelList)
 		e.printf("Labels: %v\n", labelList)
 	}
+}
+
+// decodeStoredMatches reads events.matches in the form ingest stores it --
+// an object keyed by detector, {"aadhaar":{"count":412,"confidence":0.98}}
+// (ingest.encodeMatches; store/replay.go reads it the same way). The array
+// form ([]protocol.MatchSummary, what an agent sends) is accepted too, for
+// any row written before ingest flattened it. Anything else reads as no
+// matches rather than failing the whole draft.
+func decodeStoredMatches(raw json.RawMessage) map[string]int {
+	out := map[string]int{}
+	if len(raw) == 0 {
+		return out
+	}
+	var byDetector map[string]struct {
+		Count int `json:"count"`
+	}
+	if err := json.Unmarshal(raw, &byDetector); err == nil {
+		for d, m := range byDetector {
+			if d != "" && m.Count > 0 {
+				out[d] += m.Count
+			}
+		}
+		return out
+	}
+	var list []protocol.MatchSummary
+	if err := json.Unmarshal(raw, &list); err == nil {
+		for _, m := range list {
+			if m.Detector != "" && m.Count > 0 {
+				out[m.Detector] += m.Count
+			}
+		}
+	}
+	return out
 }
 
 // errWriter mirrors encoding/csv.Writer's own pattern: keep writing, keep

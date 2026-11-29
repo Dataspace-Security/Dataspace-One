@@ -68,6 +68,10 @@ type Result struct {
 	DataTypes      []string
 	Instead        string
 	ApprovedAITool string
+	// Translations and PolicyLink are the policy's message in other
+	// languages and its data-handling policy link.
+	Translations map[string]string
+	PolicyLink   string
 
 	// EventID is the id of the event this decision recorded, empty when
 	// nothing was recorded yet (a justify or approve prompt still waiting).
@@ -77,6 +81,22 @@ type Result struct {
 	Coaching []coaching.Note
 	// NoticeURL is the tenant's employee notice; see Response.NoticeURL.
 	NoticeURL string
+
+	// Settle, when set, must be called once with whether the operation this
+	// decision was for went ahead: it spends the single-use exception the
+	// decision claimed ("approve once"), or gives it back. Nil when the
+	// decision holds none. See settle.
+	Settle func(taken bool)
+}
+
+// settle settles r once the server knows whether its operation went ahead:
+// an answer that allowed it, sent in time. Every Result from the decider
+// is settled exactly once, refused and abandoned ones included, so a
+// single-use grant is spent only on the operation it allowed.
+func settle(r Result, taken bool) {
+	if r.Settle != nil {
+		r.Settle(taken)
+	}
 }
 
 // Decider evaluates an observation and records the event it produced -- with
@@ -417,6 +437,8 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 	// that counter means an operation was actually refused, and nothing
 	// about a response already on the user's screen was.
 	if req.Kind == KindResponse {
+		// Already on the screen: nothing was held back for this decision.
+		settle(result, true)
 		resp.Allow = true
 		switch {
 		case result.Suppressed:
@@ -434,7 +456,11 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		return resp
 	}
 
-	return s.explained(req, obs, result, s.answer(promptKeyFor(ctx, req.ID), req, dedupeKey, obs, result))
+	resp = s.explained(req, obs, result, s.answer(promptKeyFor(ctx, req.ID), req, dedupeKey, obs, result))
+	// A justify prompt refuses for now (Allow false) and gives the grant
+	// back; the answer is decided, and settled, again on its own.
+	settle(result, resp.Allow)
+	return resp
 }
 
 // answer turns a decided result into the response for an operation still in
@@ -558,10 +584,12 @@ func (s *Server) resolveJustification(ctx context.Context, req Request) Response
 
 	// Recorded now, and exactly once, whichever way the user went. That they
 	// were asked and refused is as much a finding as the reason they gave.
-	if _, err := s.opt.Decider.Evaluate(obs); err != nil {
+	r, err := s.opt.Decider.Evaluate(obs)
+	if err != nil {
 		s.failures.Add(1)
 		s.opt.Log.Warn("could not record a justification", "err", err)
 	}
+	settle(r, resp.Allow)
 	_ = ctx
 	return resp
 }
@@ -649,6 +677,10 @@ func (s *Server) decide(ctx context.Context, obs collector.Observation) (Result,
 	case o := <-done:
 		return o.result, o.err
 	case <-ctx.Done():
+		// Nobody is left to act on the late answer, and the operation was
+		// answered without it: whatever single-use grant it claimed goes
+		// back once it arrives.
+		go func() { settle((<-done).result, false) }()
 		return Result{}, ctx.Err()
 	}
 }

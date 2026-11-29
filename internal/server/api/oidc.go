@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,9 +13,9 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/oidc"
-	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/google/uuid"
 )
 
 // oidcStateCookie holds the in-flight sign-in. Distinct from the session
@@ -102,6 +104,12 @@ type authMethods struct {
 	// console's add-devices page shows download commands and installer files
 	// only when it is, and an honest notice when it is not.
 	AgentDistributionEnabled bool `json:"agent_distribution_enabled"`
+	// Discovered is true when ?email= named an address at a domain a
+	// workspace has verified; Tenant is then that workspace's slug. Domain
+	// is the domain read from the address, so the page can say "acme.in
+	// uses Microsoft sign-in" or that it could not match it.
+	Discovered bool   `json:"discovered,omitempty"`
+	Domain     string `json:"domain,omitempty"`
 }
 
 // handleAuthMethods tells the sign-in page what to offer.
@@ -111,6 +119,20 @@ type authMethods struct {
 // flow. It does not enumerate tenants.
 func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 	slug := strings.TrimSpace(r.URL.Query().Get("tenant"))
+
+	// Email-first sign-in (gaps-p3, GA8): ?email= with no tenant resolves
+	// the workspace that verified the address's domain. By domain only: the
+	// person's own part of the address is never looked at, so the answer is
+	// the same for every address at a domain, account or not.
+	var discoveredDomain string
+	discovered := false
+	if email := r.URL.Query().Get("email"); email != "" && slug == "" {
+		found, domain, answered := s.discoverTenant(w, r, email)
+		if answered {
+			return
+		}
+		discoveredDomain, slug, discovered = domain, found, found != ""
+	}
 
 	// In a single-tenant deployment there is nothing sensible to ask an
 	// operator to type, so resolve it for them.
@@ -124,7 +146,8 @@ func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 		// (agentdist.go): main sets InstallerURL on that path and never
 		// without it. The console shows its download commands and installer
 		// files only when it is.
-		AgentDistributionEnabled: s.installerURL != ""}
+		AgentDistributionEnabled: s.installerURL != "",
+		Discovered:               discovered, Domain: discoveredDomain}
 	// The lookups use the tenant the input names ("QA Operator Demo" is
 	// qa-operator-demo), but Tenant above stays what was asked about: echoing
 	// the resolved slug would confirm which typed names are real workspaces.
@@ -245,12 +268,25 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := s.oidc.ResolveUser(r.Context(), identity)
+	// M1: an account created here as an Owner or Admin waits for a second
+	// person when the workspace asks for one; until then it is an Analyst.
+	user, prov, err := s.oidc.ResolveUserGated(r.Context(), identity, s.ssoProvisionRole)
 	if err != nil {
 		s.log.Warn("no console account for a verified identity",
 			"email", identity.Email, "tenant", identity.TenantID, "err", err)
 		s.failSignIn(w, r, "You do not have access to this console. Ask an administrator to add your account.")
 		return
+	}
+	if prov.Created {
+		s.auditElevation(r.Context(), user.TenantID, nil, "user.provision", user.ID, map[string]any{
+			"email": user.Email, "role": user.Role, "wanted_role": prov.Wanted, "via": "oidc",
+		})
+		s.afterSSOProvision(r.Context(), user, prov.Wanted, "oidc", "the workspace's OIDC default role")
+	} else if cfg, err := s.db.OIDCConfigByTenant(r.Context(), user.TenantID); err == nil {
+		// L-5: a grant held at provisioning that expired unanswered is
+		// asked for again on the next sign-in, while the default role
+		// still asks for it.
+		s.refileHeldElevation(r.Context(), user, cfg.DefaultRole, "oidc", "", "the workspace's OIDC default role, at a later sign-in", nil)
 	}
 	// The suspension and IP allow-list checks, the session recording that
 	// it came through OIDC -- and, when the IdP asserted MFA and the
@@ -343,7 +379,7 @@ type oidcConfigRequest struct {
 // validateOIDCConfigSettings checks the auto-provisioning default role a
 // settings save would persist, for the caller about to save it. Empty means
 // "no default" and is always fine. A non-empty value must name a built-in
-// role -- the vocabulary the 0007 migration's CHECK constraint on
+// role or the employee role (0170) -- the vocabulary the CHECK constraint on
 // users.role accepts for auto-created accounts -- and "owner" additionally
 // requires the caller to be an owner: an admin's auto-provisioning setting
 // must never be able to hand out the owner role, because provisioning turns
@@ -352,7 +388,7 @@ func validateOIDCConfigSettings(callerRole string, req oidcConfigRequest) error 
 	if req.DefaultRole == "" {
 		return nil
 	}
-	if !rbac.IsBuiltIn(req.DefaultRole) {
+	if !validProvisionedRole(req.DefaultRole) {
 		return fmt.Errorf("default_role %q is not a built-in role", req.DefaultRole)
 	}
 	if req.DefaultRole == "owner" && callerRole != "owner" {
@@ -495,20 +531,79 @@ func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// M1: a default role that would make everyone who signs in an Owner or
+	// Admin waits for a second person. The rest of the save applies now (it
+	// rotates the recovery code, which must reach this owner); the default
+	// role stays what it was until the approval.
+	defaultRole, held, err := s.heldOIDCDefaultRole(r.Context(), p.TenantID, req.DefaultRole)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if err := s.db.PutOIDCConfigWithRecoveryCode(r.Context(), store.OIDCConfig{
 		TenantID: p.TenantID, Issuer: issuer, ClientID: strings.TrimSpace(req.ClientID),
 		ClientSecret: sealed, AllowedDomains: req.AllowedDomains,
-		ProvisionUsers: req.ProvisionUsers, DefaultRole: req.DefaultRole,
+		ProvisionUsers: req.ProvisionUsers, DefaultRole: defaultRole,
 	}, p.UserID, hashRecoveryCode(recovery)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "oidc.configure", "tenant", p.TenantID.String(), map[string]any{
-		"issuer": issuer, "recovery_code": "rotated",
-	})
+	detail := map[string]any{"issuer": issuer, "recovery_code": "rotated", "default_role": defaultRole}
+	if held {
+		detail["default_role_held"] = req.DefaultRole
+	}
+	s.auditOn(r, p, "oidc.configure", "tenant", p.TenantID.String(), detail)
 
+	out := map[string]any{"configured": true, "recovery_code": recovery}
+	if held {
+		out["pending_approval"] = s.holdOIDCDefaultRole(r, p, req.DefaultRole, defaultRole)
+	}
 	s.log.Info("identity provider configured", "tenant", p.TenantID, "issuer", issuer)
-	writeJSON(w, r, http.StatusOK, map[string]any{"configured": true, "recovery_code": recovery})
+	writeJSON(w, r, http.StatusOK, out)
+}
+
+// heldOIDCDefaultRole is the default role an OIDC save writes: the one asked
+// for, unless it raises the default to Owner or Admin while the workspace
+// wants a second person for that -- then the current one (Analyst when
+// there is none), with held set.
+func (s *Server) heldOIDCDefaultRole(ctx context.Context, tenantID uuid.UUID, asked string) (string, bool, error) {
+	if !adminRole(asked) {
+		return asked, false, nil
+	}
+	current := heldRole
+	if cfg, err := s.db.OIDCConfigByTenant(ctx, tenantID); err == nil {
+		current = cfg.DefaultRole
+	} else if !errors.Is(err, store.ErrNoOIDCConfig) {
+		return "", false, err
+	}
+	if roleRank(asked) <= roleRank(current) {
+		return asked, false, nil
+	}
+	on, err := s.adminGrantHeld(ctx, tenantID)
+	if err != nil || !on {
+		return asked, false, err
+	}
+	return current, true, nil
+}
+
+// holdOIDCDefaultRole files the held default role and says so. The save has
+// already happened, so a failure to file is reported in the answer rather
+// than failing it (the recovery code in that answer must reach the owner).
+func (s *Server) holdOIDCDefaultRole(r *http.Request, p tenancy.Principal, asked, kept string) map[string]any {
+	body, _ := json.Marshal(map[string]string{"default_role": asked})
+	summary := fmt.Sprintf("set the OIDC default role to %s, so every account SSO creates is %s",
+		roleTitleBare(asked), roleTitle(asked))
+	id, _, err := s.requestPlainReplay(r.Context(), p, replayParams{
+		Route: "oidc.default_role", Plain: body, Summary: summary, Role: asked, Via: "oidc",
+	}, changeReason(r, summary))
+	if err != nil {
+		s.log.Error("could not file the approval for the OIDC default role", "tenant", p.TenantID, "err", err)
+		return map[string]any{"error": fmt.Sprintf(
+			"Saved, but the default role could not be sent for approval; it stays %s. Save again to retry.", roleTitleBare(kept))}
+	}
+	return pendingApproval(id, fmt.Sprintf(
+		"Saved. Making %s the default role waits for a second Owner or Admin to approve it in Change approvals; until then new SSO accounts get the %s role.",
+		roleTitleBare(asked), roleTitleBare(kept)))
 }
 
 // signingSaveStepUp is the step-up a sign-in configuration save owes, with

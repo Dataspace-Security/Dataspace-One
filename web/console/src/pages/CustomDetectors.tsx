@@ -112,8 +112,9 @@ export function CustomDetectors({
     setError(undefined);
     setTried(undefined);
     try {
-      const r = await api.tryCustomDetector({ ...requestFor(form), sample });
-      setTried(tryResultText(r.matches, r.label));
+      const req = requestFor(form);
+      const r = await api.tryCustomDetector({ ...req, sample });
+      setTried(tryResultText(r.matches, r.label, sample, req));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not try it");
     }

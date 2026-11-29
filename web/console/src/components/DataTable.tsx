@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -75,6 +76,10 @@ type AnyColumn = LegacyColumnDef<any>;
  * always keyboard-focusable (its quietness is CSS opacity, not the DOM).
  */
 
+/** The page size behind "All": every row on one page (finite, so the
+ *  pager's `pageSize × pageIndex` stays a number). */
+const ALL_ROWS = Number.MAX_SAFE_INTEGER;
+
 export interface DataTableFacet {
   id: string;
   label: string;
@@ -117,6 +122,13 @@ export interface DataTableProps<T extends object> {
   facets?: DataTableFacet[];
   /** "Reset" clears every facet and the search (the caller wires it). */
   onReset?: () => void;
+  /** A filter outside the facets and search (a date range chip in
+   *  toolbarEnd) is applied, so Reset is live. Optional; absent, only the
+   *  facets and search count. */
+  resetActive?: boolean;
+  /** Extra controls at the toolbar's right, before View (a date-range
+   *  chip). Absent, the toolbar is exactly as before. */
+  toolbarEnd?: React.ReactNode;
   /** Show the "View" column-visibility menu; default true. */
   viewMenu?: boolean;
   /** Selection: the header checkbox and the footer count are enabled. */
@@ -138,6 +150,9 @@ export interface DataTableProps<T extends object> {
   renderRowCard?: (row: T) => React.ReactNode;
   /** The "Rows per page" options. */
   pageSizes?: number[];
+  /** Add an "All" choice to "Rows per page" (every row on one page), for a
+   *  list that showed every row before it was paged. Default false. */
+  allPageSize?: boolean;
   defaultPageSize?: number;
   /** false: show every row with no pager, for lists that always showed
    *  every row before the revamp (functional parity). Default true. */
@@ -155,8 +170,11 @@ export interface DataTableProps<T extends object> {
   /** A polite live announcement (e.g. after a bulk action). */
   ariaLive?: string;
   /** Optional text at the footer's left ("6 open · 4 overdue"). Absent,
-   *  the footer is exactly as before. */
-  footerText?: React.ReactNode;
+   *  the footer is exactly as before. A function gets the rows on the
+   *  current page and the total, for a "Showing N of M" line. */
+  footerText?:
+    | React.ReactNode
+    | ((info: { shown: number; total: number }) => React.ReactNode);
   /** Extra classes for a row (a live or highlighted row), from its data. */
   getRowClassName?: (row: T) => string | undefined;
   /** The table sits inside another card: no card of its own, the toolbar
@@ -165,6 +183,10 @@ export interface DataTableProps<T extends object> {
   flush?: boolean;
   /** Classes for the table's card (the toolbar sits above it). */
   className?: string;
+  /** The sort the table opens with (a column id, descending or not). */
+  defaultSorting?: { id: string; desc: boolean }[];
+  /** Columns hidden until the reader turns them on in View. */
+  defaultHiddenColumns?: string[];
 }
 
 export function DataTable<T extends object>({
@@ -174,6 +196,8 @@ export function DataTable<T extends object>({
   search,
   facets = [],
   onReset,
+  resetActive,
+  toolbarEnd,
   viewMenu = true,
   selectable = false,
   onSelected,
@@ -184,6 +208,7 @@ export function DataTable<T extends object>({
   getRowLink,
   renderRowCard,
   pageSizes = [10, 25, 50],
+  allPageSize = false,
   defaultPageSize = 10,
   paginate = true,
   loading = false,
@@ -197,13 +222,17 @@ export function DataTable<T extends object>({
   getRowClassName,
   flush: flushProp,
   className,
+  defaultSorting,
+  defaultHiddenColumns,
 }: DataTableProps<T>) {
   const [sorting, setSorting] = React.useState<{ id: string; desc: boolean }[]>(
-    [],
+    defaultSorting ?? [],
   );
   const [columnVisibility, setColumnVisibility] = React.useState<
     Record<string, boolean>
-  >({});
+  >(() =>
+    Object.fromEntries((defaultHiddenColumns ?? []).map((id) => [id, false])),
+  );
   const [rowSelection, setRowSelection] =
     React.useState<RowSelectionState>({});
   const [pagination, setPagination] = React.useState({
@@ -334,6 +363,7 @@ export function DataTable<T extends object>({
 
   const m = totalRows ?? data.length;
   const anyFilterApplied =
+    Boolean(resetActive) ||
     facets.some((f) => (f.appliedValues?.length ?? 0) > 0) ||
     (search?.value?.length ?? 0) > 0;
 
@@ -416,7 +446,7 @@ export function DataTable<T extends object>({
                           : undefined
                       }
                       className={cn(
-                        "h-[42px] border-b border-border px-3 text-left align-middle text-xs font-medium text-muted-foreground",
+                        "h-[42px] border-b border-border px-3 py-0 text-left align-middle text-xs font-medium text-muted-foreground",
                         col.id === "__select"
                           ? "w-11"
                           : col.id === "__actions"
@@ -521,7 +551,7 @@ export function DataTable<T extends object>({
   // keeps its toolbar and footer inside, divided by hairlines.
   const flush = flushProp ?? /(^|\s)border-0(\s|$)/.test(className ?? "");
   const toolbar =
-    search || facets.length > 0 || onReset || viewMenu ? (
+    search || facets.length > 0 || onReset || viewMenu || toolbarEnd ? (
       <div
         data-slot="dt-bar"
         className={cn(
@@ -561,6 +591,7 @@ export function DataTable<T extends object>({
           </Button>
         ) : null}
         <span className="ml-auto" aria-hidden="true" />
+        {toolbarEnd}
         {viewMenu ? <ViewMenu table={table} /> : null}
       </div>
     ) : null;
@@ -575,7 +606,9 @@ export function DataTable<T extends object>({
     >
       {footerText != null ? (
         <span data-slot="dt-footer-text" className="tabular-nums">
-          {footerText}
+          {typeof footerText === "function"
+            ? footerText({ shown: rows.length, total: m })
+            : footerText}
         </span>
       ) : null}
       {selectable ? (
@@ -592,30 +625,29 @@ export function DataTable<T extends object>({
           32 px pager squares. Below 768 the paging collapses to
           "‹ Page n of m ›" (RESPONSIVE §4). */}
       {!paginate ? null : phone ? (
-        <Pager table={table} mobile />
+        // Phones keep "All" where a table offers it (MOCK-AUDIT-E NEW 3).
+        <span className="ml-auto flex items-center gap-2 text-foreground">
+          {allPageSize ? (
+            <PageSizeBadge
+              label="Rows"
+              value={pagination.pageSize}
+              sizes={pageSizes}
+              all
+              onChange={(pageSize) => setPagination({ pageIndex: 0, pageSize })}
+            />
+          ) : null}
+          <Pager table={table} mobile />
+        </span>
       ) : (
         <span className="ml-auto flex items-center gap-4 text-foreground">
-          <label className="flex items-center gap-1.5">
-            Rows per page
-            <select
-              value={pagination.pageSize}
-              // A new page size starts again at the first page.
-              onChange={(e) =>
-                setPagination({
-                  pageIndex: 0,
-                  pageSize: Number(e.target.value),
-                })
-              }
-              aria-label="Rows per page"
-              className="h-[22px] rounded-[7px] border border-border bg-transparent px-1.5 text-xs font-medium text-foreground-secondary"
-            >
-              {pageSizes.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </label>
+          <PageSizeBadge
+            label="Rows per page"
+            value={pagination.pageSize}
+            sizes={pageSizes}
+            all={!!allPageSize}
+            // A new page size starts again at the first page.
+            onChange={(pageSize) => setPagination({ pageIndex: 0, pageSize })}
+          />
           <Pager table={table} />
         </span>
       )}
@@ -655,7 +687,7 @@ function colMeta(col: { columnDef: { meta?: unknown } }): {
  *  (both directions — the caller owns the state), and the menu stays open
  *  so several values can be picked. The × is the menu button's sibling,
  *  not inside it, so it clears the facet instead of opening the menu. */
-function FacetButton({ facet }: { facet: DataTableFacet }) {
+export function FacetButton({ facet }: { facet: DataTableFacet }) {
   const applied = (facet.appliedValues?.length ?? 0) > 0;
   const nameOf = (v: string) => facet.valueLabels?.[v] ?? v;
   const trigger = React.useRef<HTMLButtonElement>(null);
@@ -727,6 +759,7 @@ function FacetButton({ facet }: { facet: DataTableFacet }) {
     <span
       data-facet={facet.id}
       data-applied={applied || undefined}
+      title={facet.hint}
       className={classes}
     >
       <DropdownMenu>
@@ -858,11 +891,56 @@ function RowMenu<T>({
   );
 }
 
+/**
+ * "Rows per page 10 ⌄": the mockup's outline badge (`.badge-o`) over a
+ * native select, so it keeps the keyboard and screen-reader behaviour of
+ * one (MOCK-AUDIT-E V-M6).
+ */
+function PageSizeBadge({
+  label,
+  value,
+  sizes,
+  all,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  sizes: readonly number[];
+  all: boolean;
+  onChange: (size: number) => void;
+}) {
+  return (
+    <label className="flex items-center gap-1.5">
+      {label}
+      <span className="relative inline-flex h-[22px] items-center rounded-[7px] border border-border text-xs font-medium text-foreground-secondary focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring">
+        <select
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          aria-label="Rows per page"
+          className="h-full cursor-pointer appearance-none rounded-[7px] bg-transparent py-0 pr-6 pl-2 outline-none"
+        >
+          {sizes.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+          {all ? <option value={ALL_ROWS}>All</option> : null}
+        </select>
+        <ChevronDown
+          size={13}
+          aria-hidden="true"
+          className="pointer-events-none absolute right-1.5 text-muted-foreground"
+        />
+      </span>
+    </label>
+  );
+}
+
 /** The pager: the mockup's 32 px light-teal squares. Desktop reads
  *  "Page n of m" before first / previous / next / last; on phones just
  *  "‹ Page n of m ›". */
 const PAGER_SQUARE =
-  "inline-flex size-8 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--primary)_14%,var(--card))] bg-accent text-link hover:bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] disabled:pointer-events-none disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+  "inline-flex size-8 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--primary)_14%,var(--card))] bg-accent text-link hover:bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] disabled:pointer-events-none disabled:border-border disabled:bg-card disabled:text-muted-foreground disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 function Pager({ table, mobile }: { table: any; mobile?: boolean }) {
   const pages = Math.max(1, table.getPageCount());

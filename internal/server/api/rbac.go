@@ -1,10 +1,13 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/rbac"
@@ -193,7 +196,35 @@ func (s *Server) handleUpdateRBACRole(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, msg)
 		return
 	}
-	role, err := s.db.UpdateRBACRole(r.Context(), p.TenantID, r.PathValue("name"), body.Description, perms)
+	// Adding an admin-level permission to a role people below Admin hold is
+	// the same Owner/Admin grant as assigning them such a role (N7).
+	name := r.PathValue("name")
+	if cur, err := s.db.GetRBACRole(r.Context(), p.TenantID, name); err == nil {
+		var added []string
+		for _, perm := range rbac.AdminLevelIn(perms) {
+			if !slices.Contains(cur.Permissions, perm) {
+				added = append(added, perm)
+			}
+		}
+		if len(added) > 0 {
+			holders, err := s.db.RBACRoleHoldersBelowAdmin(r.Context(), p.TenantID, name)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if holders > 0 {
+				raw, _ := json.Marshal(body)
+				if s.p8GateReplayParams(w, r, p, store.ChangeActionRoleGrantAdmin, replayParams{
+					Route: "rbac.role_update", PathValues: map[string]string{"name": name},
+					Summary: fmt.Sprintf("add %s to the custom role %s, held by %s below Admin",
+						strings.Join(added, ", "), name, plural(holders, "person", "people")),
+				}, raw) {
+					return
+				}
+			}
+		}
+	}
+	role, err := s.db.UpdateRBACRole(r.Context(), p.TenantID, name, body.Description, perms)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -294,6 +325,7 @@ func (s *Server) handleSetUserRBACRoles(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	want := dedupeSorted(body.Roles)
+	var addedElevating []string
 	have, err := s.db.ListUserRBACRoles(r.Context(), p.TenantID, m.ID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -325,6 +357,26 @@ func (s *Server) handleSetUserRBACRoles(w http.ResponseWriter, r *http.Request) 
 				writeError(w, r, http.StatusForbidden, "you cannot grant role "+name+": it includes "+perm+", which you do not hold yourself")
 				return
 			}
+		}
+		// A custom role holding admin-level permissions makes someone below
+		// Admin Owner/Admin-equivalent: the same Owner/Admin grant as making
+		// them an Admin, waiting for a second person when the workspace asks
+		// (N7). Only for a role being added, and only for someone the
+		// built-in role does not already give those permissions.
+		if !adminRole(m.Role) {
+			if elevating := rbac.AdminLevelIn(role.Permissions); len(elevating) > 0 {
+				addedElevating = append(addedElevating, name+" ("+strings.Join(elevating, ", ")+")")
+			}
+		}
+	}
+	if len(addedElevating) > 0 {
+		raw, _ := json.Marshal(map[string]any{"roles": want})
+		if s.p8GateReplayParams(w, r, p, store.ChangeActionRoleGrantAdmin, replayParams{
+			Route: "rbac.user_roles", PathValues: map[string]string{"id": m.ID.String()},
+			Summary: "give " + m.Email + " the custom role " + strings.Join(addedElevating, "; ") +
+				", which makes them Owner- or Admin-equivalent",
+		}, raw) {
+			return
 		}
 	}
 	err = s.db.SetUserRBACRoles(r.Context(), p.TenantID, m.ID, want, &p.UserID)

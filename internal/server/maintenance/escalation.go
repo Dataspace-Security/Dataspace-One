@@ -268,7 +268,13 @@ func autoFileTickets(ctx context.Context, db *store.DB, log *slog.Logger, tenant
 			td.Secret = secret
 		}
 
-		if err := ticketing.CreateTicket(ctx, td, ticket); err != nil {
+		sent := ticket
+		if dest.IncludeRealName {
+			// The destination's own switch (0221): real names on its
+			// tickets even while the workspace shows pseudonyms.
+			sent.ActorUser = full.UserRef
+		}
+		if err := ticketing.CreateTicket(ctx, td, sent); err != nil {
 			_ = db.RecordTicketingFailure(ctx, tenantID, dest.ID, err.Error())
 			log.Warn("auto-file ticket failed", "incident", incidentID, "destination", dest.Name, "err", err)
 			continue

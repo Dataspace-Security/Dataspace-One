@@ -13,6 +13,10 @@ import (
 type PolicyDetail struct {
 	Policy
 	Document json.RawMessage `json:"document"`
+	// Description and TemplateID: the list's plain line and the catalogue
+	// template the policy came from (0180).
+	Description string `json:"description"`
+	TemplateID  string `json:"template_id,omitempty"`
 }
 
 // GetPolicy reads a policy and its current version's document.
@@ -24,13 +28,15 @@ func (db *DB) GetPolicy(ctx context.Context, tenantID, policyID uuid.UUID) (Poli
 		// and the editor still needs to be able to open it.
 		return tx.QueryRow(ctx, `
 			select p.id, p.tenant_id, p.name, p.enabled, p.severity, p.eval_order,
-			       p.current_version, coalesce(pv.document, '{}'::jsonb)
+			       p.current_version, coalesce(pv.document, '{}'::jsonb),
+			       p.description, coalesce(p.template_id, '')
 			from policies p
 			left join policy_versions pv
 			  on pv.policy_id = p.id and pv.version = p.current_version
 			where p.id = $1`, policyID,
 		).Scan(&out.ID, &out.TenantID, &out.Name, &out.Enabled, &out.Severity,
-			&out.EvalOrder, &out.CurrentVersion, &out.Document)
+			&out.EvalOrder, &out.CurrentVersion, &out.Document,
+			&out.Description, &out.TemplateID)
 	})
 	return out, err
 }
@@ -102,10 +108,14 @@ func (db *DB) ListPolicyVersions(ctx context.Context, tenantID, policyID uuid.UU
 
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select version, document, created_at, created_by
-			from policy_versions
-			where policy_id = $1
-			order by version desc`, policyID)
+			select pv.version, pv.document, pv.created_at, pv.created_by,
+			       d.version is not null, coalesce(u.email, '')
+			from policy_versions pv
+			left join policy_version_discards d
+			  on d.policy_id = pv.policy_id and d.version = pv.version
+			left join users u on u.id = pv.created_by
+			where pv.policy_id = $1
+			order by pv.version desc`, policyID)
 		if err != nil {
 			return err
 		}
@@ -113,7 +123,8 @@ func (db *DB) ListPolicyVersions(ctx context.Context, tenantID, policyID uuid.UU
 
 		for rows.Next() {
 			var v PolicyVersion
-			if err := rows.Scan(&v.Version, &v.Document, &v.CreatedAt, &v.CreatedBy); err != nil {
+			if err := rows.Scan(&v.Version, &v.Document, &v.CreatedAt, &v.CreatedBy,
+				&v.Discarded, &v.CreatedByEmail); err != nil {
 				return err
 			}
 			out = append(out, v)

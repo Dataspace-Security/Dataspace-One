@@ -98,9 +98,43 @@ describe("StatBand", () => {
         />
       </MemoryRouter>,
     );
-    expect(
-      screen.getByRole("group", { name: "Page summary" }).className,
-    ).toContain("snap-x");
+    const root = screen.getByRole("group", { name: "Page summary" });
+    expect(root.className).toContain("snap-x");
+    // Each card has its own frame; the row itself draws none (no double frame).
+    expect(root.className).not.toMatch(/(^|\s)border(\s|$)/);
+    expect(root.className).not.toContain("bg-card");
+  });
+
+  it("clips the joined cells to the band's rounded corners", () => {
+    viewport([]);
+    render(
+      <MemoryRouter>
+        <StatBand
+          cells={[
+            { key: "a", icon: <BarChart3 />, value: 1, label: "Events" },
+            { key: "b", icon: <BarChart3 />, value: 2, label: "Devices" },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    const root = screen.getByRole("group", { name: "Page summary" });
+    expect(root.className).toContain("overflow-hidden");
+    expect(root.className).toContain("rounded-lg");
+  });
+
+  it("draws a custom cell's body in the cell frame", () => {
+    viewport([]);
+    render(
+      <MemoryRouter>
+        <StatBand
+          cells={[
+            { key: "a", icon: <BarChart3 />, value: 1, label: "Events" },
+            { key: "b", icon: null, label: "by channel", custom: <p>channel bar</p> },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("channel bar")).not.toBeNull();
   });
 });
 

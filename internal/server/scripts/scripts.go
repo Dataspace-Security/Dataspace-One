@@ -70,6 +70,9 @@ var (
 	ErrInvalid       = errors.New("scripts: invalid")
 	ErrNoTargets     = errors.New("scripts: no devices to run on")
 	ErrDigest        = errors.New("scripts: the script changed since this run was approved")
+	// ErrTargetsGrew is an approved run whose rings or groups now reach
+	// more devices than were approved (RunRequest.MaxDevices).
+	ErrTargetsGrew = errors.New("scripts: the run reaches more devices than were approved")
 )
 
 // LintError is a refusal the lint made: a prohibited pattern, a tier below the
@@ -368,8 +371,12 @@ type RunRequest struct {
 	Mode      string
 	DeviceIDs []uuid.UUID
 	GroupIDs  []uuid.UUID
-	Reason    string
-	Actor     Actor
+	// Rings are rollout rings (store.Ring*), resolved to the live devices in
+	// them when the run is planned -- for a run that waited for approval,
+	// when it starts, not when it was asked for.
+	Rings  []int16
+	Reason string
+	Actor  Actor
 	// ApprovedBy and ChangeApprovalID are set when a second person approved
 	// the run (a high-tier script).
 	ApprovedBy       *Actor
@@ -382,6 +389,11 @@ type RunRequest struct {
 	// Lifetime is how long the signed jobs stay runnable; zero means
 	// DefaultLifetime.
 	Lifetime time.Duration
+	// MaxDevices, when above zero, is how many devices a second person
+	// approved the run for. Rings and groups are resolved again when the
+	// run starts; if they now reach more devices than that, the run is
+	// refused (ErrTargetsGrew) rather than sent wider than was approved.
+	MaxDevices int
 }
 
 // Plan is a request resolved against the library and the fleet, before
@@ -431,10 +443,23 @@ func (s *Service) Plan(ctx context.Context, tenantID uuid.UUID, req RunRequest) 
 	if mode == protocol.ScriptModeDryRun {
 		tier = protocol.ScriptTierReadOnly
 	}
-	if len(req.DeviceIDs) == 0 && len(req.GroupIDs) == 0 {
+	if len(req.DeviceIDs) == 0 && len(req.GroupIDs) == 0 && len(req.Rings) == 0 {
 		return Plan{}, ErrNoTargets
 	}
-	devices, err := s.db.ScriptTargetDevices(ctx, tenantID, req.DeviceIDs, req.GroupIDs)
+	ids := req.DeviceIDs
+	if len(req.Rings) > 0 {
+		for _, r := range req.Rings {
+			if r < 0 || r > store.MaxRing {
+				return Plan{}, invalid("ring must be between 0 and %d", store.MaxRing)
+			}
+		}
+		inRings, err := s.db.LiveDeviceIDsInRings(ctx, tenantID, req.Rings)
+		if err != nil {
+			return Plan{}, err
+		}
+		ids = append(append([]uuid.UUID{}, req.DeviceIDs...), inRings...)
+	}
+	devices, err := s.db.ScriptTargetDevices(ctx, tenantID, ids, req.GroupIDs)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -443,6 +468,10 @@ func (s *Service) Plan(ctx context.Context, tenantID uuid.UUID, req RunRequest) 
 	}
 	if len(devices) > MaxTargets {
 		return Plan{}, invalid("a run may target at most %d devices; this one resolves to %d", MaxTargets, len(devices))
+	}
+	if req.MaxDevices > 0 && len(devices) > req.MaxDevices {
+		return Plan{}, fmt.Errorf("%w: its targets now reach %d devices, more than the %d it was approved for; "+
+			"nothing was sent. Ask for approval again for the larger run", ErrTargetsGrew, len(devices), req.MaxDevices)
 	}
 	settings, err := s.db.GetScriptSettings(ctx, tenantID)
 	if err != nil {
@@ -511,7 +540,7 @@ func (s *Service) Start(ctx context.Context, tenantID uuid.UUID, req RunRequest)
 	run := store.ScriptRun{
 		ID: store.NewID(), ScriptID: plan.Script.ID, Version: plan.Version.Version, ScriptName: plan.Script.Name,
 		Kind: plan.Script.Kind, Shell: plan.Version.Shell, Tier: plan.Tier, Mode: plan.Mode, Reason: reason,
-		TargetDeviceIDs: req.DeviceIDs, TargetGroupIDs: req.GroupIDs,
+		TargetDeviceIDs: req.DeviceIDs, TargetGroupIDs: req.GroupIDs, TargetRings: req.Rings,
 		RequestedBy: req.Actor.UserID, RequestedByEmail: req.Actor.Email,
 		ChangeApprovalID: req.ChangeApprovalID, Source: source, CreatedAt: now, ExpiresAt: now.Add(lifetime),
 	}
@@ -565,6 +594,9 @@ func (s *Service) Start(ctx context.Context, tenantID uuid.UUID, req RunRequest)
 		"digest": plan.Version.Digest, "tier": plan.Tier, "mode": plan.Mode, "shell": plan.Version.Shell,
 		"reason": reason, "devices": sent, "skipped": skipped, "device_ids": sentIDs,
 		"group_ids": req.GroupIDs, "source": source, "expires_at": run.ExpiresAt,
+	}
+	if len(req.Rings) > 0 {
+		detail["rings"] = req.Rings
 	}
 	if req.ApprovedBy != nil {
 		detail["approved_by"] = req.ApprovedBy.Email

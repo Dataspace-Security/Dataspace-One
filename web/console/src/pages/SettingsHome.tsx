@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import {
   BellRing,
   Building2,
-  ChartPie,
+  Radio,
   ChevronRight,
   Code,
   Crown,
@@ -19,7 +19,6 @@ import {
   Mail,
   Megaphone,
   Network,
-  RadioTower,
   Receipt,
   Search,
   ShieldHalf,
@@ -27,12 +26,12 @@ import {
   Ticket,
   UserCircle,
   Users,
-  VenetianMask,
   Zap,
 } from "lucide-react";
 import { api, type SessionInfo } from "../lib/api";
 import { planName } from "../lib/billing";
 import { mailAddinApi } from "../lib/mailAddin";
+import { addinDeployment } from "../lib/api-p9";
 import { supportAccessApi, supportStatus } from "../lib/supportAccess";
 import { identityApi } from "../lib/identity";
 import {
@@ -56,6 +55,7 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { CorporateDomainsCard } from "../components/CorporateDomains";
+import { WindowsDomainsCard } from "../components/WindowsDomains";
 import { OutlookAddinCard } from "../components/OutlookAddinCard";
 import { PrivacyCard } from "../components/PrivacyCard";
 
@@ -90,6 +90,18 @@ interface TileDef {
   chipLoading?: boolean;
 }
 
+
+/** Search words that mean a tile's own wording, after norm(). */
+const SEARCH_ALIASES: Record<string, string> = {
+  mfa: "two step",
+  "2fa": "two step",
+  "two factor": "two step",
+  "multi factor": "two step",
+  authenticator: "two step",
+  totp: "two step",
+  otp: "two step",
+  passkey: "two step",
+};
 export function SettingsHome({
   session,
   nav,
@@ -173,7 +185,7 @@ export function SettingsHome({
           {
             key: "workspaces",
             title: "Workspaces",
-            description: "Switch to, or create, another workspace",
+            description: "Name and test-data label; switch to, or create, another",
             to: "/workspaces",
             icon: Building2,
             tone: "indigo",
@@ -187,7 +199,7 @@ export function SettingsHome({
             tone: "sky" as const,
           },
           linkTile("/billing", "Billing & plan", "Plan, invoices and payment method", "emerald", Receipt),
-          linkTile("/usage", "Usage", "Devices, events and quotas against your limits", "violet", ChartPie),
+          linkTile("/usage", "Usage", "Devices, events and quotas against your limits", "violet", DonutIcon),
         ].filter((t): t is TileDef => !!t),
       },
       {
@@ -226,7 +238,7 @@ export function SettingsHome({
       {
         heading: "Integrations",
         tiles: [
-          linkTile("/siem", "SIEM", "Splunk, Sentinel or syslog", "sky", RadioTower),
+          linkTile("/siem", "SIEM", "Splunk, Sentinel or syslog", "sky", Radio),
           linkTile("/ticketing", "Ticketing", "ServiceNow, Jira or a webhook", "indigo", Ticket),
           linkTile("/playbooks", "Playbooks", "When an incident matches: notify, ticket, tag", "orange", Zap),
           linkTile(
@@ -244,12 +256,14 @@ export function SettingsHome({
             sheet: "outlook" as const,
             icon: Mail,
             tone: "indigo" as const,
+            // GC13: deployed = the add-in has checked mail with the
+            // current token lately, not merely that a token exists.
             chip:
               addinView === undefined
                 ? undefined
-                : addinView.token
-                  ? { tone: "success", text: "Token issued" }
-                  : { tone: "neutral", text: "Token not issued" },
+                : addinDeployment(addinView.token).state === "deployed"
+                  ? { tone: "success", text: addinDeployment(addinView.token).chip }
+                  : { tone: "neutral", text: addinDeployment(addinView.token).chip },
             chipLoading: addinView === undefined && addin.loading,
           },
           linkTile("/developers", "API & developers", "API keys and webhooks", "violet", Code),
@@ -279,7 +293,7 @@ export function SettingsHome({
             title: "Employee privacy",
             description: "Pseudonyms until a case is opened",
             sheet: "privacy" as const,
-            icon: VenetianMask,
+            icon: MaskIcon,
             tone: "violet",
           },
           linkTile("/settings/employee-notice", "Employee notice", "What employees are told on their device", "sky", Megaphone),
@@ -299,14 +313,8 @@ export function SettingsHome({
       icon: UserCircle,
       tone: "indigo",
     },
-    {
-      key: "workspaces",
-      title: "Workspaces",
-      description: "Switch to, or create, another workspace",
-      to: "/workspaces",
-      icon: Building2,
-      tone: "indigo",
-    },
+    // Workspaces lives in the Organisation group (the mockup's slot), so it
+    // is not repeated here.
   ];
 
   const [query, setQuery] = useState("");
@@ -327,11 +335,19 @@ export function SettingsHome({
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const q = query.trim().toLowerCase();
+  // Hyphens and spaces read alike and a lone "2" reads "two", so "2-step"
+  // finds the tile that says "two-step".
+  const norm = (s: string) =>
+    s.toLowerCase().replace(/[-\s]+/g, " ").replace(/\b2\b/g, "two");
+  const q = norm(query.trim());
+  // What people type for the second factor: each also finds "two-step"
+  // (Govern/Admin live test).
+  const alias = SEARCH_ALIASES[q];
   const match = (t: TileDef) =>
     !q ||
-    t.title.toLowerCase().includes(q) ||
-    t.description.toLowerCase().includes(q);
+    [q, ...(alias ? [alias] : [])].some(
+      (w) => norm(t.title).includes(w) || norm(t.description).includes(w),
+    );
 
   const shown = groups
     .map((g) => ({ ...g, tiles: g.tiles.filter(match) }))
@@ -344,7 +360,7 @@ export function SettingsHome({
     cells.push({
       key: "plan",
       icon: <Crown size={20} />,
-      tileTone: "indigo",
+      tileTone: "c6",
       valueLabel: plan.data ? planName(plan.data.plan, plan.data.plans) : "—",
       label: plan.data
         ? `plan · ${plan.data.seats.used} of ${plan.data.seats.limit} devices`
@@ -359,7 +375,7 @@ export function SettingsHome({
     cells.push({
       key: "sso",
       icon: <KeyRound size={20} />,
-      tileTone: sso.data && sso.data.sso_required ? "emerald" : "orange",
+      tileTone: sso.data && sso.data.sso_required ? "ok" : "warn",
       valueLabel: sso.data ? "SSO" : "—",
       label: sso.data
         ? sso.data.sso_required
@@ -374,21 +390,14 @@ export function SettingsHome({
       countUp: false,
     });
   }
+  const deployment = addin.data ? addinDeployment(addin.data.token) : undefined;
   cells.push({
     key: "outlook",
     icon: <Mail size={20} />,
-    tileTone: addin.data?.token ? "emerald" : "orange",
+    tileTone: deployment ? deployment.tone : "warn",
     valueLabel: addin.data ? "Outlook" : "—",
-    label: addin.data
-      ? addin.data.token
-        ? "add-in token issued"
-        : "add-in token not issued"
-      : "outlook add-in",
-    hint: addin.data
-      ? addin.data.token
-        ? "The add-in token is issued; deploy the manifest through Microsoft 365 to check mail on send."
-        : "No add-in token is issued, so Outlook sends without checking it against the email policies."
-      : "Couldn't load the Outlook add-in state.",
+    label: deployment ? deployment.label : "outlook add-in",
+    hint: deployment ? deployment.hint : "Couldn't load the Outlook add-in state.",
     countUp: false,
   });
   // The read resolves to null when there is no hold and to undefined when it
@@ -397,7 +406,7 @@ export function SettingsHome({
   cells.push({
     key: "hold",
     icon: <Gavel size={20} />,
-    tileTone: hold.data ? "orange" : "indigo",
+    tileTone: hold.data ? "warn" : "neutral",
     valueLabel: holdUnknown || hold.loading ? "—" : "Legal hold",
     label: holdUnknown || hold.loading
       ? "legal hold"
@@ -423,7 +432,7 @@ export function SettingsHome({
         title="Settings"
         description="Your workspace: who can sign in, what it connects to, and how changes are checked."
         actions={
-          <div className="relative">
+          <div className="relative w-full md:w-auto">
             <Search
               aria-hidden="true"
               className="pointer-events-none absolute left-[10px] top-1/2 size-[13px] -translate-y-1/2 text-foreground-secondary"
@@ -435,7 +444,7 @@ export function SettingsHome({
               placeholder="Find a setting"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="h-[34px] w-56 rounded-[8px] border border-input bg-card pl-[29px] pr-2.5 text-[13px] text-foreground outline-none transition-colors placeholder:text-foreground-secondary focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 sm:w-[260px]"
+              className="h-[34px] w-full rounded-[8px] border border-input bg-card pl-[29px] pr-2.5 text-[13px] text-foreground outline-none transition-colors placeholder:text-foreground-secondary focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 md:w-[260px]"
             />
           </div>
         }
@@ -485,9 +494,10 @@ export function SettingsHome({
               tone="sky"
               icon={<Globe size={20} />}
               title="Email domains"
-              subtitle="Which accounts count as corporate, for the personal-or-corporate rules."
+              subtitle="Which accounts count as corporate, and which Windows domains are your people."
             >
               <CorporateDomainsCard canEdit={canEdit} />
+              <WindowsDomainsCard canEdit={canEdit} />
             </SheetShell>
           ) : sheet === "outlook" ? (
             <SheetShell
@@ -501,7 +511,7 @@ export function SettingsHome({
           ) : sheet === "privacy" ? (
             <SheetShell
               tone="indigo"
-              icon={<VenetianMask size={20} />}
+              icon={<MaskIcon size={20} />}
               title="Employee privacy"
               subtitle="How much of a person the console shows, and what a block or warn message tells the person."
             >
@@ -511,6 +521,27 @@ export function SettingsHome({
         </SheetContent>
       </Sheet>
     </div>
+  );
+}
+
+/** The mockup's Tabler glyphs lucide has no match for, drawn the same way
+ *  (24 px box, 2 px stroke): a mask (a square with a circle cut in it) and
+ *  a donut chart. */
+function MaskIcon({ size = 24, strokeWidth = 2 }: { size?: number; strokeWidth?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" />
+      <path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" />
+    </svg>
+  );
+}
+
+function DonutIcon({ size = 24, strokeWidth = 2 }: { size?: number; strokeWidth?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10 3.2a9 9 0 1 0 10.8 10.8a1 1 0 0 0 -1 -1h-3.8a4.1 4.1 0 1 1 -5 -5v-4a.9 .9 0 0 0 -1 -.8" />
+      <path d="M15 3.5a9 9 0 0 1 5.5 5.5h-4.5a9 9 0 0 0 -1 -1v-4.5" />
+    </svg>
   );
 }
 
@@ -630,7 +661,7 @@ function SettingTile({
         </span>
         {tile.chip ? (
           tile.chip.tone === "neutral" ? (
-            <span className="mt-1.5 inline-flex h-[18px] items-center rounded-[6px] border border-[rgba(71,85,105,0.22)] bg-[#f1f5f9] px-2 text-[12px] font-medium text-[#475569] dark:border-[rgba(180,194,216,0.22)] dark:bg-[rgba(148,170,210,0.12)] dark:text-[#b4c2d8]">
+            <span className="mt-1.5 inline-flex h-[18px] items-center rounded-[6px] border border-tone-neutral-fg/22 bg-tone-neutral-bg px-2 text-[12px] font-medium text-tone-neutral-fg">
               {tile.chip.text}
             </span>
           ) : (

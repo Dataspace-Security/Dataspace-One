@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { LayoutGroup } from "motion/react";
 import { ArrowLeft, Lock } from "lucide-react";
 import {
   groupsFor,
@@ -13,7 +14,9 @@ import { isDetailPath } from "../lib/shellLayout";
 import { api } from "../lib/api";
 import { integrationsApi } from "../lib/integrations";
 import { useAsync } from "../lib/useAsync";
-import { onSettingsCountsChanged } from "../lib/navCounts";
+import { onNavCountsChanged, onSettingsCountsChanged } from "../lib/navCounts";
+import { DATA_TYPES_PATH, readDataTypeTabCounts } from "../lib/dataTypeCounts";
+import { TabInk } from "../lib/motion";
 
 /** A tab of a settings page the design draws as one page with tabs. */
 interface SettingsTab {
@@ -47,6 +50,9 @@ export const SETTINGS_TAB_SETS: readonly (readonly SettingsTab[])[] = [
 ];
 
 const pathOf = (to: string) => to.split("?")[0]!;
+
+/** Settings pages whose design has no strip or back link above the header. */
+const NO_STRIP_PATHS: ReadonlySet<string> = new Set(["/settings/retention", "/settings/security"]);
 
 /**
  * The tab counts, from the lists the tabs open: accounts and open
@@ -112,6 +118,32 @@ export function SectionTabs({
       tabSet < 0 ? Promise.resolve({}) : settingsCounts(tabSet),
     [tabSet, path, changed],
   );
+  // The Detect strip counts the requests waiting on a decision on its
+  // Requests tab (S4), the sidebar's own figure: pending approvals, asked
+  // only for a role that decides them (an auditor is refused the read),
+  // and re-read whenever a decision may have moved it.
+  const detect = section?.id === "incidents";
+  const canDecide = role !== "auditor";
+  const [navTick, setNavTick] = useState(0);
+  useEffect(() => onNavCountsChanged(() => setNavTick((n) => n + 1)), []);
+  const pending = useAsync(
+    () =>
+      detect && canDecide
+        ? api
+            .approvals()
+            .then((rows) => rows.filter((r) => r.status === "pending").length)
+            .catch(() => undefined)
+        : Promise.resolve(undefined),
+    [detect, canDecide, path, navTick],
+  );
+  // The Data types tabs' counts (data-types.html), re-read on each tab.
+  const onDataTypes = DATA_TYPES_PATH.test(path);
+  const subCounts = useAsync(
+    () => (onDataTypes ? readDataTypeTabCounts() : Promise.resolve({})),
+    // `changed`: a saved or deleted pattern, document or dataset re-reads
+    // them at once (lib/navCounts.ts), not after a reload.
+    [onDataTypes, path, changed],
+  );
   if (!section) return null;
   // A record's own page (one incident, one device, one remote session) has
   // no tab strip in the design; the page keeps its back link.
@@ -119,6 +151,11 @@ export function SectionTabs({
   // Notifications is a page of its own in the design (the bell's page, with
   // its own category tabs); the Settings strip stays on its siblings.
   if (path === "/notifications") return null;
+  // Data retention and Security controls are drawn with neither the back
+  // link nor a tab strip above their header (retention.html,
+  // security-controls.html); the breadcrumb's Settings crumb is the way
+  // back, and Retention carries the employee notice on the page itself.
+  if (NO_STRIP_PATHS.has(path)) return null;
   const mine = groupsFor(role).find((s) => s.id === section.id);
   if (!mine) return null;
 
@@ -200,7 +237,15 @@ export function SectionTabs({
       aria-label={`${section.label} pages`}
     >
       {items.length > 1 ? (
-        <TabRow items={items} active={active} nav={nav} isOwner={isOwner} />
+        <TabRow
+          items={items}
+          active={active}
+          nav={nav}
+          isOwner={isOwner}
+          counts={
+            detect && pending.data ? { "/approvals": pending.data } : undefined
+          }
+        />
       ) : null}
       {children ? (
         <TabRow
@@ -210,6 +255,7 @@ export function SectionTabs({
           nav={nav}
           isOwner={isOwner}
           label={`${active!.label} tabs`}
+          counts={onDataTypes ? subCounts.data : undefined}
         />
       ) : null}
     </nav>
@@ -242,7 +288,12 @@ function TabRow({
   /** A count beside a tab, keyed by the tab's `to`. */
   counts?: Readonly<Record<string, number>>;
 }) {
+  // The page row's active tab carries the 3 px ink, which glides to the
+  // next tab on navigation (DESIGN-SYSTEM §5, CHARTS-AND-MOTION §4: the
+  // shared layoutId, scoped to this row). Sub-rows mark the active tab
+  // with a border instead.
   return (
+    <LayoutGroup id={sub ? "section-tabs-sub" : "section-tabs"}>
     <ul
       className={
         sub ? "section-tab-row section-tab-row-sub" : "section-tab-row"
@@ -284,10 +335,12 @@ function TabRow({
               {counts?.[it.to] !== undefined ? (
                 <span className="section-tab-count">{counts[it.to]}</span>
               ) : null}
+              {here && !sub ? <TabInk className="bottom-0 rounded-[2px]" /> : null}
             </Link>
           </li>
         );
       })}
     </ul>
+    </LayoutGroup>
   );
 }

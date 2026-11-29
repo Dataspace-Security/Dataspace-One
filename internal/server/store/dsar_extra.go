@@ -413,17 +413,23 @@ func subjectExtraErasureSteps(identifier string, erased *ErasedCounts, withheld 
 			args:   []any{identifier, erasedPlaceholder},
 			set:    `comment = $2`,
 			erased: &erased.FalsePositiveReports, withheld: &withheld.FalsePositiveReports,
+			reach: `f.device_id = any(%[1]s)`,
 		},
 		// Deleted, which lifts any block still in force.
 		{
 			table: "adaptive_escalations a", where: `a.actor_user = $1`, args: []any{identifier},
 			erased: &erased.AdaptiveEscalations, withheld: &withheld.AdaptiveEscalations,
+			// A block is per person and policy: no device of its own and no
+			// other person. It is reached when the hold names the person, or
+			// through the events that opened it (the events steps).
+			reach: `false`,
 		},
 		{
 			table: "device_tamper_reports r", where: `r.detail ~* $1`,
 			args: []any{subjectInTextPattern(identifier)},
 			set:  `detail = regexp_replace(detail, $1, $2, 'gi')`, setArgs: []any{erasedPlaceholder},
 			erased: &erased.TamperReports, withheld: &withheld.TamperReports,
+			reach: `r.device_id = any(%[1]s)`,
 		},
 		// Clean-up tasks about the person's files: blank the identifying owner
 		// columns to the erasure placeholder (the task's file and the action
@@ -437,6 +443,8 @@ func subjectExtraErasureSteps(identifier string, erased *ErasedCounts, withheld 
 			args:   []any{identifier, erasedPlaceholder},
 			set:    `owner_ref = $2, owner_email = $2`,
 			erased: &erased.CleanupTasks, withheld: &withheld.CleanupTasks,
+			reach: `t.device_id = any(%[1]s)
+				or exists (select 1 from users u where u.id in (t.created_by, t.resolved_by) and lower(u.email) = any(%[2]s))`,
 		},
 		// Remote sessions the person's desktop account answered: blank
 		// local_user to the placeholder, keep the session (the technician's
@@ -447,6 +455,7 @@ func subjectExtraErasureSteps(identifier string, erased *ErasedCounts, withheld 
 			args:   []any{identifier, erasedPlaceholder},
 			set:    `local_user = $2`,
 			erased: &erased.RemoteSessions, withheld: &withheld.RemoteSessions,
+			reach: `s.device_id = any(%[1]s) or lower(s.technician_email) = any(%[2]s)`,
 		},
 	}
 }

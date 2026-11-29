@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/policy"
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/lake"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
@@ -630,40 +631,41 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 	}
 
 	incoming := store.IncomingEvent{
-		EventID:           strings.TrimSpace(ev.EventID),
-		DeviceID:          device.DeviceID,
-		OccurredAt:        ev.OccurredAt.UTC(),
-		Channel:           channel,
-		Operation:         truncate(ev.Operation, MaxStringLen),
-		ActorUser:         truncate(ev.Actor.User, MaxStringLen),
-		ActorProcess:      truncate(ev.Actor.Process, MaxStringLen),
-		UnverifiedMailbox: truncate(ev.Actor.UnverifiedMailbox, MaxStringLen),
-		ObjectPath:        ev.Object.Path,
-		ObjectSize:        ev.Object.Size,
-		ObjectSHA256:      truncate(ev.Object.SHA256, 128),
-		DetectedType:      truncate(ev.Object.DetectedType, MaxStringLen),
-		DestinationKind:   truncate(strings.ToLower(ev.Destination.Kind), MaxStringLen),
-		DestinationDetail: destinationDetail(ev.Destination),
-		DestinationVID:    protocol.NormaliseUSBID(ev.Destination.VID),
-		DestinationPID:    protocol.NormaliseUSBID(ev.Destination.PID),
-		Label:             truncate(strings.ToUpper(ev.Classification.Label), 64),
-		Confidence:        clamp01(ev.Classification.Confidence),
-		UserApplied:       ev.Classification.UserApplied,
-		Matches:           matches,
-		Datasets:          datasets,
-		Fingerprints:      fingerprints,
-		Verdict:           verdict,
-		Enforced:          ev.Verdict.Enforced,
-		Redacted:          ev.Verdict.Redacted,
-		Sanitized:         ev.Verdict.Sanitized,
-		AgentVersion:      truncate(ev.Agent.Version, 64),
-		BundleVersion:     max(0, ev.Agent.BundleVersion),
-		Evidence:          ev.Evidence,
-		Justification:     truncate(strings.TrimSpace(ev.Verdict.Justification), MaxJustificationLen),
-		Declined:          ev.Verdict.Declined,
-		Approved:          ev.Verdict.Approved,
-		Severity:          severityFor(verdict, ev.Classification.Label),
-		CreateIncident:    incidentWorthy(verdict),
+		EventID:            strings.TrimSpace(ev.EventID),
+		DeviceID:           device.DeviceID,
+		OccurredAt:         ev.OccurredAt.UTC(),
+		Channel:            channel,
+		Operation:          truncate(ev.Operation, MaxStringLen),
+		ActorUser:          truncate(ev.Actor.User, MaxStringLen),
+		ActorProcess:       truncate(ev.Actor.Process, MaxStringLen),
+		UnverifiedMailbox:  truncate(ev.Actor.UnverifiedMailbox, MaxStringLen),
+		ObjectPath:         ev.Object.Path,
+		ObjectSize:         ev.Object.Size,
+		ObjectSHA256:       truncate(ev.Object.SHA256, 128),
+		DetectedType:       truncate(ev.Object.DetectedType, MaxStringLen),
+		DestinationKind:    truncate(strings.ToLower(ev.Destination.Kind), MaxStringLen),
+		DestinationDetail:  destinationDetail(ev.Destination),
+		DestinationVID:     protocol.NormaliseUSBID(ev.Destination.VID),
+		DestinationPID:     protocol.NormaliseUSBID(ev.Destination.PID),
+		DestinationAccount: destinationAccount(ev.Destination.Account),
+		Label:              truncate(strings.ToUpper(ev.Classification.Label), 64),
+		Confidence:         clamp01(ev.Classification.Confidence),
+		UserApplied:        ev.Classification.UserApplied,
+		Matches:            matches,
+		Datasets:           datasets,
+		Fingerprints:       fingerprints,
+		Verdict:            verdict,
+		Enforced:           ev.Verdict.Enforced,
+		Redacted:           ev.Verdict.Redacted,
+		Sanitized:          ev.Verdict.Sanitized,
+		AgentVersion:       truncate(ev.Agent.Version, 64),
+		BundleVersion:      max(0, ev.Agent.BundleVersion),
+		Evidence:           ev.Evidence,
+		Justification:      truncate(strings.TrimSpace(ev.Verdict.Justification), MaxJustificationLen),
+		Declined:           ev.Verdict.Declined,
+		Approved:           ev.Verdict.Approved,
+		Severity:           severityFor(verdict, ev.Classification.Label),
+		CreateIncident:     incidentWorthy(verdict),
 	}
 
 	if id, err := uuid.Parse(ev.Verdict.PolicyID); err == nil {
@@ -717,6 +719,7 @@ func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, p
 			Channel:     ev.Channel,
 			Destination: ev.DestinationKind,
 			Verdict:     ev.Verdict,
+			Monitored:   !ev.Enforced,
 			EventCount:  eventCount,
 			// Three inputs that the scorer has declared since it was written
 			// and that nothing ever set, so three of its factors could not
@@ -751,6 +754,13 @@ func severityFor(verdict, label string) string {
 	default:
 		return "low"
 	}
+}
+
+// EncodeMatches is encodeMatches for callers outside ingest that must write
+// or read events.matches in exactly the stored form -- tests seeding events
+// through the store, so a reader expecting another form fails there.
+func EncodeMatches(in []protocol.MatchSummary) (json.RawMessage, error) {
+	return encodeMatches(in)
 }
 
 // encodeMatches flattens detector summaries into an object keyed by detector,
@@ -938,4 +948,17 @@ func sortedKeys(m map[string]bool) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// destinationAccount keeps the endpoint's account classification when it is
+// one of the two words policy.ClassifyAccount produces, and drops anything
+// else to "" (unknown). Dropped rather than rejected: the account is context
+// for an analyst, not part of what decided the event, and refusing a whole
+// event over a word a newer agent might send would lose the detection.
+func destinationAccount(raw string) string {
+	switch a := strings.ToLower(strings.TrimSpace(raw)); a {
+	case policy.AccountPersonal, policy.AccountCorporate:
+		return a
+	}
+	return ""
 }

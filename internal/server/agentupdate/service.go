@@ -232,7 +232,7 @@ func (s *Service) Assess(ctx context.Context, u store.AgentUpdateRollout) (Asses
 		a.Soaked, a.Promote, a.Skipped = true, true, true
 		a.Reason = fmt.Sprintf("no devices in the %s ring, so there is nothing to soak", rollout.RingName(u.Ring))
 	case !a.Soaked:
-		a.Reason = fmt.Sprintf("soaking for another %s", (soak - now.Sub(u.RingEnteredAt)).Round(time.Minute))
+		a.Reason = "soaking for another " + rollout.SoakWords(soak-now.Sub(u.RingEnteredAt))
 		return a, nil
 	case u.Speed != rollout.SpeedEmergency && h.Reporting < floor:
 		// The policy rollout's reporting floor: a ring widens on its own
@@ -412,6 +412,13 @@ func (s *Service) Promote(ctx context.Context, u store.AgentUpdateRollout) (Asse
 		if errors.Is(err, store.ErrStaleAgentUpdate) {
 			return a, nil
 		}
+		if errors.Is(err, store.ErrAgentUpdateHeld) {
+			// The workspace holds updates at the pilot ring (gaps-p8, GC5):
+			// nothing to do until it resumes.
+			a.Promote = false
+			a.Reason = "held: agent updates are held at the pilot ring until the workspace resumes them"
+			return a, nil
+		}
 		return a, fmt.Errorf("agentupdate: advance: %w", err)
 	}
 	if a.Skipped {
@@ -487,6 +494,10 @@ func (s *Service) PromoteThroughRings(ctx context.Context, tenantID, id uuid.UUI
 		}
 		ring, err := s.db.AdvanceAgentUpdate(ctx, tenantID, id, u.Ring, now)
 		if err != nil {
+			if errors.Is(err, store.ErrAgentUpdateHeld) {
+				walk.Stop(rollout.RingName(u.Ring), "agent updates are held at the pilot ring; switch Security controls back to Automatic first", false)
+				break
+			}
 			if len(walk.Steps) > 0 && errors.Is(err, store.ErrStaleAgentUpdate) {
 				walk.Stop(rollout.RingName(u.Ring), "the update moved on while this was being done", false)
 				break

@@ -425,7 +425,10 @@ func TestTheForwarderNeverSendsEvidence(t *testing.T) {
 		for _, e := range batch {
 			// store.Event has no evidence field at all, which is the real
 			// guarantee. Rendering it proves the same thing end to end.
-			if rendered := FormatCEF("dlp.example", e); strings.Contains(rendered, "2234") {
+			// The whole number, not a fragment of it: "2234" alone also
+			// turns up in the time-ordered ids of the device and incident.
+			if rendered := FormatCEF("dlp.example", e); strings.Contains(rendered, "2234 5678 9012") ||
+				strings.Contains(rendered, "real customer") {
 				t.Fatalf("evidence reached the SIEM payload: %s", rendered)
 			}
 		}

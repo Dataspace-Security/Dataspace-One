@@ -186,6 +186,10 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusNotFound, "no such rollout is in progress")
 		return
 	}
+	// gaps-p8 (GC6): widening past the pilot ring may need a second person.
+	if s.gateWiden(w, r, p, active) {
+		return
+	}
 
 	assessment, err := s.rollouts.Assess(r.Context(), active)
 	if err != nil {

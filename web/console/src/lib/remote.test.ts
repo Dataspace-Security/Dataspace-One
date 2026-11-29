@@ -9,6 +9,7 @@ import {
   requestProblem,
   secondsLeft,
   sessionLength,
+  sessionStatus,
   stateLine,
   tokenFor,
   type RemoteSession,
@@ -109,7 +110,7 @@ describe("remote connect", () => {
         started_at: "2026-11-24T10:00:00Z",
         ended_at: "2026-11-24T10:12:05Z",
       }),
-    ).toBe("12 min 5 s");
+    ).toBe("12 min");
     expect(sessionLength(base)).toBe("");
   });
 
@@ -134,5 +135,22 @@ describe("remote connect", () => {
     expect(
       stateLine({ ...base, unattended: true, consent: "pending" }),
     ).toMatch(/second person/);
+  });
+});
+
+describe("sessionStatus", () => {
+  const base = {
+    id: "s", device_id: "d", hostname: "h", technician_email: "", technician_name: "",
+    reason: "", ticket: "", capabilities_requested: [], capabilities_granted: [],
+    capabilities_used: [], unattended: false, state: "requested", consent: "pending",
+    local_user: "", recorded: false, requested_at: "2026-11-28T10:00:00Z",
+    expires_at: "2026-11-28T12:00:00Z", end_reason: "", ended_by: "",
+  } as RemoteSession;
+  it("tells live, declined, timed out, ended and waiting apart", () => {
+    expect(sessionStatus({ ...base, state: "active" }).label).toBe("Live");
+    expect(sessionStatus({ ...base, state: "denied", ended_at: "x" }).label).toBe("Declined");
+    expect(sessionStatus({ ...base, state: "timed_out", ended_at: "x" }).label).toBe("Timed out");
+    expect(sessionStatus({ ...base, state: "ended", ended_at: "x" }).label).toBe("Ended");
+    expect(sessionStatus(base).key).toBe("waiting");
   });
 });

@@ -162,3 +162,38 @@ func TestOneSampleTickWritesTodayIntoEveryHistory(t *testing.T) {
 		t.Error("the rolled-back probe row was committed")
 	}
 }
+
+// Govern/Admin live test N1: one workspace's unreachable identity provider
+// turned the whole platform's status, and every user's banner, to "outage".
+// A workspace's own IdP is its own problem; several failing together is a
+// degraded platform, never an outage while email codes work.
+func TestOneWorkspacesIdentityProviderIsNotAPlatformOutage(t *testing.T) {
+	svc, env := healthy(t)
+	ctx := context.Background()
+	down := map[string]bool{}
+	svc.opt.Discover = func(_ context.Context, issuer string) error {
+		if down[issuer] {
+			return errors.New("unreachable")
+		}
+		return nil
+	}
+	put := func(slug, issuer string) {
+		t.Helper()
+		tn := env.NewTenant(t, slug)
+		if err := env.DB.PutOIDCConfig(ctx, store.OIDCConfig{TenantID: tn.ID, Issuer: issuer, ClientID: "c", ClientSecret: []byte("x")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("idp-a", "https://idp-a.example")
+	put("idp-b", "https://idp-b.example")
+	put("idp-c", "https://idp-c.example")
+
+	down["https://idp-a.example"] = true
+	if c := byName(svc.Probe(ctx))[SignIn]; c.Status != store.StatusOK {
+		t.Errorf("one workspace's IdP down: sign-in = %s (%s), want ok", c.Status, c.Note)
+	}
+	down["https://idp-b.example"], down["https://idp-c.example"] = true, true
+	if c := byName(svc.Probe(ctx))[SignIn]; c.Status != store.StatusDegraded {
+		t.Errorf("every IdP down: sign-in = %s (%s), want degraded, never outage", c.Status, c.Note)
+	}
+}

@@ -35,8 +35,22 @@ type Grant struct {
 	Devices []string `json:"devices"`
 	// Domains narrows the grant to these destinations ("*.example.com"
 	// allowed). Empty means any destination.
-	Domains []string  `json:"domains,omitempty"`
-	Expires time.Time `json:"expires"`
+	Domains []string `json:"domains,omitempty"`
+	// Channels narrows the grant to these channels (Input.Channel, e.g.
+	// "ai_prompt"). Empty means any channel. A single-use grant carries the
+	// channel of the request it was approved for, so a paste on the same
+	// page cannot use up the "approve once" a person asked for a prompt.
+	Channels []string `json:"channels,omitempty"`
+	// Operations narrows the grant to these operations (Input.Operation,
+	// e.g. upload); empty means any. A single-use grant carries the one its
+	// request was filed for, so a paste does not spend an upload's grant.
+	Operations []string  `json:"operations,omitempty"`
+	Expires    time.Time `json:"expires"`
+	// Once marks a single-use grant. The evaluator treats it like any other
+	// and lists it in Decision.GrantsUsed when it loosened a decision; the
+	// agent claims it for that one decision and stops offering it once the
+	// operation it allowed went ahead (internal/agent/exceptions).
+	Once bool `json:"once,omitempty"`
 }
 
 // ActiveAt reports whether the grant is still in force at t. A zero Expires
@@ -56,6 +70,12 @@ func (g Grant) appliesTo(in Input, corporate []string) bool {
 		return false
 	}
 	if len(g.Users) > 0 && !containsFold(g.Users, in.User) {
+		return false
+	}
+	if len(g.Channels) > 0 && !containsFold(g.Channels, string(in.Channel)) {
+		return false
+	}
+	if len(g.Operations) > 0 && !containsFold(g.Operations, in.Operation) {
 		return false
 	}
 	if len(g.Domains) > 0 {
@@ -116,17 +136,53 @@ func (g Grant) destinationCovered(d Destination, corporate []string) bool {
 	return true
 }
 
-// grantFor returns the first grant that waives policy p for in.
+// grantFor returns the grant that waives policy p for in: the first
+// time-boxed one, else the first single-use one. A time box that already
+// covers the decision is used ahead of an "approve once", so the single use
+// is not spent on something that was allowed anyway.
 func (b *Bundle) grantFor(p Policy, in Input) (Grant, bool) {
 	if b == nil {
 		return Grant{}, false
 	}
-	for _, g := range b.Grants {
+	var once *Grant
+	for i, g := range b.Grants {
 		if g.PolicyID != "" && g.PolicyID == p.ID && g.appliesTo(in, b.CorporateDomains) {
-			return g, true
+			if !g.Once {
+				return g, true
+			}
+			if once == nil {
+				once = &b.Grants[i]
+			}
 		}
 	}
+	if once != nil {
+		return *once, true
+	}
 	return Grant{}, false
+}
+
+// WithoutGrants returns a shallow copy of b without the grants ids names.
+// The agent uses it to decide again when a single-use grant it evaluated
+// with was claimed by another decision in flight.
+func (b *Bundle) WithoutGrants(ids []string) *Bundle {
+	if b == nil || len(ids) == 0 || len(b.Grants) == 0 {
+		return b
+	}
+	out := *b
+	out.Grants = nil
+	for _, g := range b.Grants {
+		drop := false
+		for _, id := range ids {
+			if g.ID == id {
+				drop = true
+				break
+			}
+		}
+		if !drop {
+			out.Grants = append(out.Grants, g)
+		}
+	}
+	return &out
 }
 
 // GrantEpoch names the grants in force for this decision at in.At, or "" when

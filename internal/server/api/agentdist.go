@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/dataspace-security/dssone/internal/crx"
+	"github.com/dataspace-security/dssone/internal/installers"
 )
 
 // The agent installer: the agent binaries and two small install scripts, served
@@ -26,6 +27,9 @@ import (
 //	GET /downloads/agent/<file>          a binary named in SHA256SUMS, nothing else
 //	GET /downloads/extension/dssone.crx  the signed browser extension, when the dir has one
 //	GET /downloads/extension/update.xml  the update manifest force-install policy points at
+//	GET /downloads/agent/installers.json the packaged installers (MSI, .pkg, .deb, .rpm),
+//	                                     their sizes, versions, SHA-256 and signed state
+//	GET /downloads/agent/<installer>     an installer or repository file installers.json lists
 //
 // What this does and does not establish, since a line piped into a shell is
 // something customers will rightly ask about. The scripts are fetched over TLS
@@ -79,6 +83,24 @@ func WithAgentDist(next http.Handler, dir, origin string) (http.Handler, error) 
 	if err != nil {
 		return nil, err
 	}
+
+	// --- gaps-p10 ---
+	// The packaged installers, when the build wrote installers.json beside
+	// the binaries. Checked against the files and SHA256SUMS at start, like
+	// the binaries are: the console shows what this describes, so a stale or
+	// untrue manifest stops the server rather than mislabelling a download.
+	// Without one, the raw binaries are served exactly as before.
+	manifest, err := installers.Load(root)
+	if err != nil {
+		return nil, fmt.Errorf("agent downloads: %w", err)
+	}
+	var manifestJSON []byte
+	if manifest != nil {
+		if manifestJSON, err = installers.Encode(manifest); err != nil {
+			return nil, err
+		}
+	}
+	packaged := manifest.Files()
 	// The scripts pass the update manifest to `install` only when this server
 	// has an extension to serve: a policy pointing at a 404 installs nothing
 	// and shows in chrome://policy as though it should.
@@ -110,7 +132,17 @@ func WithAgentDist(next http.Handler, dir, origin string) (http.Handler, error) 
 			return
 		}
 		name := strings.TrimPrefix(r.URL.Path, "/downloads/agent/")
-		if name != "SHA256SUMS" && !files[name] {
+		if name == installers.ManifestName && manifestJSON != nil {
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Length", strconv.Itoa(len(manifestJSON)))
+			if r.Method != http.MethodHead {
+				_, _ = w.Write(manifestJSON)
+			}
+			return
+		}
+		if name != "SHA256SUMS" && !files[name] && !packaged[name] {
 			http.NotFound(w, r)
 			return
 		}
@@ -118,13 +150,17 @@ func WithAgentDist(next http.Handler, dir, origin string) (http.Handler, error) 
 		// A short cache would let a script read new sums beside an old binary
 		// for the minutes after a deploy; both are fetched fresh.
 		w.Header().Set("Cache-Control", "no-cache")
-		if name == "SHA256SUMS" {
+		switch {
+		case name == "SHA256SUMS":
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		} else {
+		case installers.IsRepoName(name):
+			// apt and dnf read these; nobody saves them by hand.
+			w.Header().Set("Content-Type", "application/octet-stream")
+		default:
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 		}
-		http.ServeFile(w, r, filepath.Join(root, name))
+		http.ServeFile(w, r, filepath.Join(root, filepath.FromSlash(name)))
 	})
 	mux.HandleFunc("/downloads/extension/", func(w http.ResponseWriter, r *http.Request) {
 		if !readOnly(w, r) {

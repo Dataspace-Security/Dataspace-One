@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/siem"
@@ -70,6 +72,10 @@ func (s *Server) handlePutSIEMDestination(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	// gaps-p8 (GC6): an integration change may need a second person.
+	if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "siem.put", nil, nil, "save a SIEM destination") {
+		return
+	}
 
 	var req siemRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
@@ -79,7 +85,7 @@ func (s *Server) handlePutSIEMDestination(w http.ResponseWriter, r *http.Request
 
 	dest, err := s.validateSIEM(req)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, integrationMessage(err))
 		return
 	}
 	dest.TenantID = p.TenantID
@@ -137,6 +143,10 @@ func (s *Server) handleDeleteSIEMDestination(w http.ResponseWriter, r *http.Requ
 	}
 
 	name := r.PathValue("name")
+	if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "siem.delete",
+		map[string]string{"name": name}, []byte{}, "remove SIEM destination "+name) {
+		return
+	}
 	if err := s.db.DeleteSIEMDestination(r.Context(), p.TenantID, name); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, http.StatusNotFound, "not found")
@@ -174,43 +184,20 @@ func (s *Server) handleTestSIEMDestination(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	dest := siem.Destination{
-		Name: stored.Name, Kind: stored.Kind, URL: stored.URL,
-		// MinRisk is deliberately not applied: a test that silently delivered
-		// nothing because the threshold filtered it would read as a pass.
-		Reach:  s.siemReach,
-		Config: stored.Config,
-	}
-	if len(stored.SecretSealed) > 0 && s.sealer != nil {
-		secret, err := s.sealer.Open(r.Context(), stored.SecretSealed)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		dest.Secret = secret
-	}
-
-	sink, err := siem.NewSink(dest)
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
+	sendErr, badConfig, internal := s.sendSIEMTest(r, p, stored)
+	if internal != nil {
+		s.fail(w, r, internal)
 		return
 	}
-	defer sink.Close()
-
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
-
-	sendErr := sink.Send(ctx, s.siemHost, []store.Event{testEvent()})
-
-	s.auditOn(r, p, "siem.test", "siem_destination", stored.Name, map[string]any{
-		"ok": sendErr == nil,
-	})
+	if badConfig != nil {
+		writeError(w, r, http.StatusBadRequest, integrationMessage(badConfig))
+		return
+	}
 
 	if sendErr != nil {
 		// Reported to the admin rather than swallowed: the whole point of the
 		// button is to see the failure now.
-		_ = s.db.RecordSIEMFailure(r.Context(), p.TenantID, stored.ID, sendErr.Error())
-		writeJSON(w, r, http.StatusOK, map[string]any{"ok": false, "error": sendErr.Error()})
+		writeJSON(w, r, http.StatusOK, map[string]any{"ok": false, "error": integrationMessage(sendErr)})
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
@@ -326,10 +313,84 @@ func (s *Server) validateSIEM(req siemRequest) (store.SIEMDestination, error) {
 // siemAddrOK rejects a literal IP the guard would refuse anyway. A hostname is
 // not resolved here -- resolving at validation time would prove nothing about
 // what the dialer later connects to, and the control hook covers that case.
+//
+// The one exception is "localhost" and any name under ".localhost": RFC 6761
+// reserves them for loopback, so they are refused exactly as 127.0.0.1 is
+// (they were accepted at save and then failed every send at dial time).
 func (s *Server) siemAddrOK(host string) error {
-	ip, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	h := strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		if err := s.siemReach.Blocked(netip.MustParseAddr("127.0.0.1")); err != nil {
+			return fmt.Errorf("%s is a loopback name, which this deployment does not allow", host)
+		}
+		return nil
+	}
+	ip, err := netip.ParseAddr(h)
 	if err != nil {
 		return nil
 	}
 	return s.siemReach.Blocked(ip)
+}
+
+// sendSIEMTest sends one test event to a stored destination, audits it and
+// records a failure on the destination, as the per-destination test always
+// has. badConfig is set when no sink could be built from the destination
+// (nothing was sent, and nothing is audited); internal when its credential
+// could not be opened. Shared with test-all.
+func (s *Server) sendSIEMTest(r *http.Request, p tenancy.Principal, stored store.SIEMDestination) (sendErr, badConfig, internal error) {
+	dest := siem.Destination{
+		Name: stored.Name, Kind: stored.Kind, URL: stored.URL,
+		// MinRisk is deliberately not applied: a test that silently delivered
+		// nothing because the threshold filtered it would read as a pass.
+		Reach:  s.siemReach,
+		Config: stored.Config,
+	}
+	if len(stored.SecretSealed) > 0 && s.sealer != nil {
+		secret, err := s.sealer.Open(r.Context(), stored.SecretSealed)
+		if err != nil {
+			return nil, nil, err
+		}
+		dest.Secret = secret
+	}
+
+	sink, err := siem.NewSink(dest)
+	if err != nil {
+		return nil, err, nil
+	}
+	defer sink.Close()
+
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+
+	sendErr = sink.Send(ctx, s.siemHost, []store.Event{testEvent()})
+
+	s.auditOn(r, p, "siem.test", "siem_destination", stored.Name, map[string]any{
+		"ok": sendErr == nil,
+	})
+
+	if sendErr != nil {
+		_ = s.db.RecordSIEMFailure(r.Context(), p.TenantID, stored.ID, sendErr.Error())
+	}
+	return sendErr, nil, nil
+}
+
+// integrationMessage is an integration error as a person reads it: without
+// the package's "siem: " or "ticketing: " prefix, starting with a capital
+// (Govern/Admin live test). What a remote endpoint answered stays as it was
+// after the first letter.
+func integrationMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	for _, prefix := range []string{"siem: ", "ticketing: "} {
+		for strings.HasPrefix(msg, prefix) {
+			msg = strings.TrimPrefix(msg, prefix)
+		}
+	}
+	if msg == "" {
+		return msg
+	}
+	r, size := utf8.DecodeRuneInString(msg)
+	return string(unicode.ToUpper(r)) + msg[size:]
 }

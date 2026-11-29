@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -39,4 +40,19 @@ func GenesisHashForTest() []byte { return genesisHash }
 // actually run rather than a copy on disk that may not be the embedded one.
 func MigrationBodyForTest(name string) ([]byte, error) {
 	return migrationFS.ReadFile("migrations/" + name)
+}
+
+// IdentitySeenSQLForTest is the directory-group count's SQL form of
+// policy.IdentityMatches, so a test can check the two agree.
+const IdentitySeenSQLForTest = identitySeenSQL
+
+// ApplyMigrationForTest runs one transactional migration body the way
+// migrateThrough does -- lock_timeout and the retry included -- with the
+// lock wait, attempts and pause given, restoring the product's afterwards.
+func ApplyMigrationForTest(ctx context.Context, conn *pgx.Conn, name, body string,
+	timeout time.Duration, attempts int, pause time.Duration) error {
+	t0, a0, p0 := migrationLockTimeout, migrationLockAttempts, migrationLockPause
+	migrationLockTimeout, migrationLockAttempts, migrationLockPause = timeout, attempts, pause
+	defer func() { migrationLockTimeout, migrationLockAttempts, migrationLockPause = t0, a0, p0 }()
+	return withLockRetry(ctx, func() error { return applyInTransaction(ctx, conn, name, body) })
 }

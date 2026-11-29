@@ -162,9 +162,11 @@ describe("Billing & plan", () => {
     expect(screen.queryByText(/Rows per page/)).toBeNull();
     expect(screen.getByText(/The ledger is not readable on this deployment/)).toBeTruthy();
     expect(screen.getByText("not readable")).toBeTruthy();
-    // The mockup's next-invoice slot stays, and says the figure isn't sent.
-    expect(screen.getByText("next invoice · not available yet")).toBeTruthy();
-    expect(screen.getByText("Billed in INR · amounts exclude GST")).toBeTruthy();
+    // No forecast in the summary: the slot says why there is no figure,
+    // and no tax column is drawn (the ledger records no tax).
+    expect(screen.getByText("next invoice · priced by contract")).toBeTruthy();
+    expect(screen.getByText("Billed in INR · ledger amounts")).toBeTruthy();
+    expect(screen.queryByText("GST")).toBeNull();
     // PDFs are not generated yet: the slot stays, with the reason, and
     // offers no download.
     const pdf = screen.getAllByText("No PDF yet")[0]!;
@@ -173,6 +175,13 @@ describe("Billing & plan", () => {
     expect(
       screen.getByRole("link", { name: /Export CSV/ }).getAttribute("href"),
     ).toBe("/api/v1/billing/invoices.csv");
+  });
+
+  it("is titled Billing & usage, as the mockup, and sets the PO placeholder in the sans face", async () => {
+    page();
+    expect(await screen.findByRole("heading", { level: 1, name: "Billing & usage" })).toBeTruthy();
+    const po = await screen.findByLabelText("PO number (optional)");
+    expect(po.className).toContain("placeholder:font-sans");
   });
 
   it("shows the card only as its last four digits and expiry", async () => {
@@ -310,5 +319,27 @@ describe("deletionCapLabel", () => {
     ).toBe("None — keeps at least 7 years");
     expect(deletionCapLabel({ retention_cap_days: 0, features: ["Everything"] })).toBe("None");
     expect(deletionCapLabel({ retention_cap_days: 730, features: [] })).toBe("2 years");
+  });
+});
+
+describe("Billing extras (GC11)", () => {
+  it("shows the forecast next invoice as a stat and an Upcoming row, and links real PDFs", async () => {
+    m.billing!.mockResolvedValue(
+      summary({
+        next_invoice: {
+          at: "2027-04-01T00:00:00Z", plan: "team", cycle: "monthly", seats: 25,
+          period_start: "2027-04-01T00:00:00Z", period_end: "2027-05-01T00:00:00Z",
+          amount_paise: 2300000, currency: "INR",
+        },
+      } as never),
+    );
+    m.billingInvoices!.mockResolvedValue([
+      { ...invoices[0]!, pdf_url: "/api/v1/billing/invoices/x/pdf" },
+    ] as never);
+    page();
+    expect(await screen.findByText(/next invoice · /)).toBeTruthy();
+    expect(screen.getByText(/Upcoming · /)).toBeTruthy();
+    expect(screen.getByText("Not issued")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /PDF/ }).getAttribute("href")).toBe("/api/v1/billing/invoices/x/pdf");
   });
 });

@@ -39,6 +39,9 @@ export interface StatCell {
   hint?: string;
   /** Make the whole cell a link to its filtered view. */
   to?: string;
+  /** A cell whose body is not a number (a small chart, a list): drawn in
+   *  the same frame and padding in place of the icon tile and number. */
+  custom?: React.ReactNode;
 }
 
 /** The grid's columns for `n` cells (static class names, for Tailwind). */
@@ -95,10 +98,15 @@ export function StatBand({
       ref={rowRef}
       data-slot="stat-band"
       className={cn(
-        "rounded-lg border border-border bg-card shadow-sm",
+        // The row of cards on a phone is not itself framed: each card has
+        // its own border, so an outer frame would draw a second one. The
+        // joined band clips its square cells to the 12 px outer radius.
         snap
-          ? "flex snap-x snap-proximity scroll-px-3 gap-3 overflow-x-auto p-3"
-          : cn("grid gap-px bg-border", gridCols(cells.length)),
+          ? "-mx-1 flex snap-x snap-proximity scroll-px-1 gap-3 overflow-x-auto px-1 pt-px pb-2"
+          : cn(
+              "grid gap-px overflow-hidden rounded-lg border border-border bg-border shadow-sm",
+              gridCols(cells.length),
+            ),
         className,
       )}
       role="group"
@@ -149,6 +157,10 @@ function StatCellView({
         !loading && cell.to && "transition-colors hover:bg-muted/40",
       )}
     >
+      {cell.custom !== undefined && !loading ? (
+        cell.custom
+      ) : (
+      <>
       <IconTile tone={cell.tileTone ?? "indigo"}>
         {loading ? <span className="block size-4 animate-pulse rounded bg-muted" /> : cell.icon}
       </IconTile>
@@ -174,6 +186,8 @@ function StatCellView({
           </div>
         ) : null}
       </div>
+      </>
+      )}
     </div>
   );
   const inner =

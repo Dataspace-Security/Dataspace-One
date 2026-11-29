@@ -17,6 +17,9 @@ export const CHANGE_ACTIONS: readonly ChangeAction[] = [
   "bundle.publish",
   "agent.secrets.rotate",
   "patch.expedite",
+  // gaps-p8 (GC6)
+  "role.grant_admin",
+  "integration.change",
 ];
 
 export const ACTION_LABEL: Record<ChangeAction, string> = {
@@ -27,6 +30,8 @@ export const ACTION_LABEL: Record<ChangeAction, string> = {
   "agent.secrets.rotate": "Rotate all agent secrets",
   "patch.expedite": "Expedite a known-exploited patch",
   "breakglass.activate": "Break-glass elevation",
+  "role.grant_admin": "Make someone an Owner or Admin",
+  "integration.change": "Change an integration",
 };
 
 /** Actions that are always two-person, so have no mode to set and are not
@@ -54,6 +59,17 @@ export function paramsLine(a: ChangeApproval): string {
   if (!p || typeof p !== "object") return "";
   // A rotation has no parameters: the action says it all.
   if (Object.keys(p).length === 0) return "";
+  // gaps-p8: a replayed change (role grant, integration) carries its own
+  // summary; a widen request names the rollout; a scoped rotation its scope.
+  if ("route" in p && "summary" in p) return String(p.summary);
+  if ("rollout_id" in p)
+    return `widen policy bundle v${String(p.bundle_version)} past the pilot ring`;
+  if ("scope" in p) {
+    if (p.scope === "schedule")
+      return `turn on automatic rotation${p.every_days ? ` every ${p.every_days} days` : ""}`;
+    if (p.scope === "codes") return "uninstall codes only";
+    if (p.scope === "certificates") return "device certificates only";
+  }
   if ("session_id" in p && "hostname" in p)
     return `connect to ${String(p.hostname)} with nobody there to ask`;
   if ("restore_from" in p)
@@ -86,6 +102,27 @@ export function paramsLine(a: ChangeApproval): string {
   return JSON.stringify(p);
 }
 
+const VIA_PHRASE: Record<string, string> = {
+  oidc: "their SSO sign-in",
+  saml: "their SAML sign-in",
+  scim: "the identity provider's SCIM push",
+};
+
+/**
+ * M1: an Owner or Admin grant nobody typed -- filed in the person's own name
+ * when an SSO sign-in or a SCIM push would have made them one. The row reads
+ * "<person> would become an Admin through their SAML sign-in", not "<person>
+ * wants to ...": they did not ask, and they can never approve it themselves.
+ * Undefined for every other request.
+ */
+export function autoElevationLine(a: ChangeApproval, mine = false): string | undefined {
+  if (a.action !== "role.grant_admin") return undefined;
+  const p = a.params as Record<string, unknown> | undefined;
+  if (!p || p.route !== "user.role" || typeof p.via !== "string") return undefined;
+  const role = p.role === "owner" ? "an Owner" : "an Admin";
+  return `would become ${role} through ${VIA_PHRASE[p.via] ?? p.via}. Filed automatically; until someone else approves, ${mine ? "you keep" : "they keep"} a lower role.`;
+}
+
 /** The three terminal-plus statuses the "recently decided" list shows. */
 export const DECIDED_STATUSES: readonly ChangeApprovalStatus[] = [
   "approved",
@@ -93,6 +130,40 @@ export const DECIDED_STATUSES: readonly ChangeApprovalStatus[] = [
   "cancelled",
   "approved_apply_failed",
 ];
+
+/** What the History table lists: every decided row, plus the requests the
+ *  server expired because nobody decided them in time. */
+export const HISTORY_STATUSES: readonly ChangeApprovalStatus[] = [
+  ...DECIDED_STATUSES,
+  "expired",
+];
+
+/** When a History row ended: its decision, else (an expired request) its
+ *  deadline. */
+export function endedAt(a: ChangeApproval): string | undefined {
+  return a.decided_at ?? (a.status === "expired" ? a.expires_at : undefined);
+}
+
+/** The Decision chip's word, capitalised as the mockup writes it. "denied"
+ *  is "Rejected", the word this page's Reject button uses. */
+export function decisionLabel(status: ChangeApprovalStatus): string {
+  switch (status) {
+    case "approved":
+      return "Approved";
+    case "denied":
+      return "Rejected";
+    case "expired":
+      return "Expired";
+    case "cancelled":
+      return "Cancelled";
+    case "approved_apply_failed":
+      return "Approved, apply failed";
+    case "pending":
+      return "Pending";
+    default:
+      return statusLabel(status);
+  }
+}
 
 /** A pending row is decidable only while it is still pending and unexpired. */
 export function isDecidable(a: ChangeApproval, now = Date.now()): boolean {

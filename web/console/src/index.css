@@ -195,11 +195,28 @@
   --color-intent-danger-border: var(--intent-danger-border);
   --color-intent-danger-foreground: var(--intent-danger-foreground);
 
+  /* Each intent's own hover tint (DESIGN-SYSTEM §4): the fill deepened
+     toward its own border, so a lime button stays lime on hover rather
+     than turning to the generic teal accent. Resolves per theme because
+     both inputs are set per theme. */
+  --color-intent-neutral-hover: color-mix(in srgb, var(--intent-neutral) 72%, var(--intent-neutral-border));
+  --color-intent-approve-hover: color-mix(in srgb, var(--intent-approve) 72%, var(--intent-approve-border));
+  --color-intent-export-hover: color-mix(in srgb, var(--intent-export) 72%, var(--intent-export-border));
+  --color-intent-refresh-hover: color-mix(in srgb, var(--intent-refresh) 72%, var(--intent-refresh-border));
+  --color-intent-share-hover: color-mix(in srgb, var(--intent-share) 72%, var(--intent-share-border));
+  --color-intent-configure-hover: color-mix(in srgb, var(--intent-configure) 72%, var(--intent-configure-border));
+  --color-intent-help-hover: color-mix(in srgb, var(--intent-help) 72%, var(--intent-help-border));
+  --color-intent-remote-hover: color-mix(in srgb, var(--intent-remote) 72%, var(--intent-remote-border));
+  --color-intent-undo-hover: color-mix(in srgb, var(--intent-undo) 72%, var(--intent-undo-border));
+  --color-intent-danger-hover: color-mix(in srgb, var(--intent-danger) 72%, var(--intent-danger-border));
+
   /* Selection, hero glow pair and the page glow (DESIGN-SYSTEM §2, §5, §7). */
   --color-selection: var(--selection);
   --color-selection-foreground: var(--selection-foreground);
 
   --shadow-sm: var(--shadow-sm);
+  /* Overlays (dialogs, sheets): DESIGN-SYSTEM / mockup .dlg and .sheet. */
+  --shadow-overlay: var(--shadow-overlay);
 
   /* `font-sans` is Geist, the console's text face (styles.css --font). */
   --font-sans: var(--font);
@@ -239,8 +256,15 @@
   --accent-foreground: #04505d;
   --border: #cbe2e8;
   --input: #b1d2da; /* strong border, input borders */
-  --overlay: rgba(8, 13, 26, 0.45);
+  /* The scrim behind dialogs and sheets (the mockups' .scrim, both themes),
+     drawn with a 2 px backdrop blur by the overlay components. */
+  --overlay: rgba(2, 6, 23, 0.45);
   --shadow-sm: 0 1px 2px rgba(10, 60, 72, 0.05), 0 2px 10px rgba(10, 60, 72, 0.045);
+  /* A dialog's lift (mockup .dlg); a side sheet adds a 1 px teal ring at
+     28 % (mockup .sheet). --primary resolves per theme on this element. */
+  --shadow-overlay: 0 24px 64px -12px rgba(0, 0, 0, 0.35);
+  --shadow-sheet: 0 0 0 1px color-mix(in srgb, var(--primary) 28%, transparent),
+    0 24px 64px -12px rgba(0, 0, 0, 0.35);
 
   /* Brand (DESIGN-SYSTEM §2). */
   --primary: #0a7e93;
@@ -457,7 +481,7 @@
     --accent-foreground: #9eeaf7;
     --border: rgba(148, 170, 210, 0.18);
     --input: rgba(148, 170, 210, 0.3);
-    --overlay: rgba(0, 0, 0, 0.6);
+    --overlay: rgba(2, 6, 23, 0.45);
     --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.03) inset,
       0 2px 10px rgba(0, 0, 0, 0.25);
 
@@ -547,36 +571,36 @@
     --tile-macos-bg: #374151;
     --code-bg: #020617;
 
-    --intent-neutral: rgba(34, 195, 220, 0.15);
-    --intent-neutral-border: rgba(34, 195, 220, 0.38);
-    --intent-neutral-foreground: #a5e9f4;
-    --intent-approve: rgba(22, 163, 74, 0.15);
-    --intent-approve-border: rgba(107, 232, 200, 0.42);
-    --intent-approve-foreground: #8df0d4;
-    --intent-export: rgba(62, 76, 204, 0.17);
-    --intent-export-border: rgba(169, 180, 255, 0.4);
-    --intent-export-foreground: #c3caff;
-    --intent-refresh: rgba(59, 130, 246, 0.15);
-    --intent-refresh-border: rgba(147, 197, 253, 0.38);
-    --intent-refresh-foreground: #a8d4f7;
-    --intent-share: rgba(234, 88, 12, 0.15);
-    --intent-share-border: rgba(255, 179, 138, 0.42);
-    --intent-share-foreground: #ffc49c;
-    --intent-configure: rgba(124, 108, 240, 0.15);
-    --intent-configure-border: rgba(196, 167, 255, 0.4);
-    --intent-configure-foreground: #d5c5ff;
-    --intent-help: rgba(101, 163, 34, 0.15);
-    --intent-help-border: rgba(199, 225, 155, 0.4);
-    --intent-help-foreground: #d3efb0;
-    --intent-remote: rgba(31, 64, 165, 0.17);
-    --intent-remote-border: rgba(184, 201, 244, 0.4);
-    --intent-remote-foreground: #b9cbf6;
-    --intent-undo: rgba(245, 185, 74, 0.14);
-    --intent-undo-border: rgba(255, 210, 122, 0.42);
-    --intent-undo-foreground: #ffd98f;
-    --intent-danger: rgba(255, 107, 129, 0.15);
-    --intent-danger-border: rgba(255, 107, 129, 0.42);
-    --intent-danger-foreground: #ff9baa;
+    --intent-neutral: rgba(34, 195, 220, 0.14);
+    --intent-neutral-border: rgba(95, 220, 240, 0.35);
+    --intent-neutral-foreground: #c8f2f9;
+    --intent-approve: rgba(52, 211, 153, 0.16);
+    --intent-approve-border: rgba(52, 211, 153, 0.4);
+    --intent-approve-foreground: #bff3db;
+    --intent-export: rgba(129, 140, 248, 0.17);
+    --intent-export-border: rgba(129, 140, 248, 0.42);
+    --intent-export-foreground: #d2d5ff;
+    --intent-refresh: rgba(56, 189, 248, 0.16);
+    --intent-refresh-border: rgba(56, 189, 248, 0.4);
+    --intent-refresh-foreground: #c6e9fd;
+    --intent-share: rgba(251, 146, 60, 0.16);
+    --intent-share-border: rgba(251, 146, 60, 0.4);
+    --intent-share-foreground: #fdd9b5;
+    --intent-configure: rgba(167, 139, 250, 0.17);
+    --intent-configure-border: rgba(167, 139, 250, 0.42);
+    --intent-configure-foreground: #e0d7fe;
+    --intent-help: rgba(163, 230, 53, 0.14);
+    --intent-help-border: rgba(163, 230, 53, 0.36);
+    --intent-help-foreground: #dcf7ad;
+    --intent-remote: rgba(96, 165, 250, 0.17);
+    --intent-remote-border: rgba(96, 165, 250, 0.42);
+    --intent-remote-foreground: #cfe0fe;
+    --intent-undo: rgba(251, 191, 36, 0.15);
+    --intent-undo-border: rgba(251, 191, 36, 0.4);
+    --intent-undo-foreground: #fbe6a4;
+    --intent-danger: rgba(239, 68, 68, 0.16);
+    --intent-danger-border: rgba(239, 68, 68, 0.4);
+    --intent-danger-foreground: #ffc9c2;
     --ramp-1: rgba(169, 180, 255, 0.15);
     --ramp-2: #4338ca;
     --ramp-3: #a9b4ff;
@@ -631,7 +655,7 @@
   --accent-foreground: #9eeaf7;
   --border: rgba(148, 170, 210, 0.18);
   --input: rgba(148, 170, 210, 0.3);
-  --overlay: rgba(0, 0, 0, 0.6);
+  --overlay: rgba(2, 6, 23, 0.45);
   --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.03) inset,
     0 2px 10px rgba(0, 0, 0, 0.25);
 
@@ -721,36 +745,36 @@
   --tile-macos-bg: #374151;
   --code-bg: #020617;
 
-  --intent-neutral: rgba(34, 195, 220, 0.15);
-  --intent-neutral-border: rgba(34, 195, 220, 0.38);
-  --intent-neutral-foreground: #a5e9f4;
-  --intent-approve: rgba(22, 163, 74, 0.15);
-  --intent-approve-border: rgba(107, 232, 200, 0.42);
-  --intent-approve-foreground: #8df0d4;
-  --intent-export: rgba(62, 76, 204, 0.17);
-  --intent-export-border: rgba(169, 180, 255, 0.4);
-  --intent-export-foreground: #c3caff;
-  --intent-refresh: rgba(59, 130, 246, 0.15);
-  --intent-refresh-border: rgba(147, 197, 253, 0.38);
-  --intent-refresh-foreground: #a8d4f7;
-  --intent-share: rgba(234, 88, 12, 0.15);
-  --intent-share-border: rgba(255, 179, 138, 0.42);
-  --intent-share-foreground: #ffc49c;
-  --intent-configure: rgba(124, 108, 240, 0.15);
-  --intent-configure-border: rgba(196, 167, 255, 0.4);
-  --intent-configure-foreground: #d5c5ff;
-  --intent-help: rgba(101, 163, 34, 0.15);
-  --intent-help-border: rgba(199, 225, 155, 0.4);
-  --intent-help-foreground: #d3efb0;
-  --intent-remote: rgba(31, 64, 165, 0.17);
-  --intent-remote-border: rgba(184, 201, 244, 0.4);
-  --intent-remote-foreground: #b9cbf6;
-  --intent-undo: rgba(245, 185, 74, 0.14);
-  --intent-undo-border: rgba(255, 210, 122, 0.42);
-  --intent-undo-foreground: #ffd98f;
-  --intent-danger: rgba(255, 107, 129, 0.15);
-  --intent-danger-border: rgba(255, 107, 129, 0.42);
-  --intent-danger-foreground: #ff9baa;
+  --intent-neutral: rgba(34, 195, 220, 0.14);
+  --intent-neutral-border: rgba(95, 220, 240, 0.35);
+  --intent-neutral-foreground: #c8f2f9;
+  --intent-approve: rgba(52, 211, 153, 0.16);
+  --intent-approve-border: rgba(52, 211, 153, 0.4);
+  --intent-approve-foreground: #bff3db;
+  --intent-export: rgba(129, 140, 248, 0.17);
+  --intent-export-border: rgba(129, 140, 248, 0.42);
+  --intent-export-foreground: #d2d5ff;
+  --intent-refresh: rgba(56, 189, 248, 0.16);
+  --intent-refresh-border: rgba(56, 189, 248, 0.4);
+  --intent-refresh-foreground: #c6e9fd;
+  --intent-share: rgba(251, 146, 60, 0.16);
+  --intent-share-border: rgba(251, 146, 60, 0.4);
+  --intent-share-foreground: #fdd9b5;
+  --intent-configure: rgba(167, 139, 250, 0.17);
+  --intent-configure-border: rgba(167, 139, 250, 0.42);
+  --intent-configure-foreground: #e0d7fe;
+  --intent-help: rgba(163, 230, 53, 0.14);
+  --intent-help-border: rgba(163, 230, 53, 0.36);
+  --intent-help-foreground: #dcf7ad;
+  --intent-remote: rgba(96, 165, 250, 0.17);
+  --intent-remote-border: rgba(96, 165, 250, 0.42);
+  --intent-remote-foreground: #cfe0fe;
+  --intent-undo: rgba(251, 191, 36, 0.15);
+  --intent-undo-border: rgba(251, 191, 36, 0.4);
+  --intent-undo-foreground: #fbe6a4;
+  --intent-danger: rgba(239, 68, 68, 0.16);
+  --intent-danger-border: rgba(239, 68, 68, 0.4);
+  --intent-danger-foreground: #ffc9c2;
   --ramp-1: rgba(169, 180, 255, 0.15);
   --ramp-2: #4338ca;
   --ramp-3: #a9b4ff;
@@ -841,12 +865,95 @@ tr:hover .row-menu-trigger {
   }
 }
 
+/*
+ * Overlay motion (DESIGN-SYSTEM §9, CHARTS-AND-MOTION §4): scrims fade,
+ * dialogs fade and scale 0.98 -> 1 over 0.18 s, sheets slide in over
+ * 0.25 s and out over 0.2 s. Radix keeps a closing overlay mounted until
+ * its exit animation ends. Only when the user has not asked for reduced
+ * motion: otherwise everything appears and leaves in its final state.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  :is(
+      [data-slot="dialog-overlay"],
+      [data-slot="alert-dialog-overlay"],
+      [data-slot="sheet-overlay"]
+    )[data-state="open"] {
+    animation: dss-fade-in 0.18s ease-out;
+  }
+  :is(
+      [data-slot="dialog-overlay"],
+      [data-slot="alert-dialog-overlay"],
+      [data-slot="sheet-overlay"]
+    )[data-state="closed"] {
+    animation: dss-fade-out 0.15s ease-in forwards;
+  }
+  :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-state="open"] {
+    animation: dss-dialog-in 0.18s ease-out;
+  }
+  :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-state="closed"] {
+    animation: dss-dialog-out 0.15s ease-in forwards;
+  }
+  [data-slot="sheet-content"][data-state="open"] {
+    animation: dss-sheet-in 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  [data-slot="sheet-content"][data-state="closed"] {
+    animation: dss-sheet-out 0.2s ease-in forwards;
+  }
+  [data-slot="sheet-content"][data-side="left"] {
+    --dss-sheet-from: translateX(-100%);
+  }
+  [data-slot="sheet-content"][data-side="top"] {
+    --dss-sheet-from: translateY(-100%);
+  }
+  [data-slot="sheet-content"][data-side="bottom"] {
+    --dss-sheet-from: translateY(100%);
+  }
+}
+@keyframes dss-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes dss-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes dss-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes dss-dialog-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes dss-sheet-in {
+  from {
+    transform: var(--dss-sheet-from, translateX(100%));
+  }
+}
+@keyframes dss-sheet-out {
+  to {
+    transform: var(--dss-sheet-from, translateX(100%));
+  }
+}
+
 /* Base element styling so un-styled tags still look right. In the inset
  * shell the body is the canvas: the sidebar colour (S1 owns the .shell
  * geometry and the panel's own --background + page glow). */
 @layer base {
   * {
     border-color: var(--border);
+  }
+  /* A sheet's lift (mockup .sheet): in the base layer, not a class, so a
+     caller's own shadow utility (the nav sheet's) replaces it; the class
+     merger does not know a named theme shadow is a shadow. */
+  [data-slot="sheet-content"] {
+    box-shadow: var(--shadow-sheet);
   }
   body {
     background-color: var(--shell-canvas);

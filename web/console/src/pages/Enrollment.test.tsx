@@ -459,7 +459,7 @@ describe("Add devices: header stat band", () => {
     );
     expect(within(band).getByText("3 OS")).toBeTruthy();
     expect(within(band).getByText("On")).toBeTruthy();
-    expect(within(band).getByText("agent downloads from this server")).toBeTruthy();
+    expect(within(band).getByText("agent downloads")).toBeTruthy();
     // The fleet's size is the Overview's figure, live plus offline.
     expect(within(band).getByText("enrolled")).toBeTruthy();
     expect(within(band).getByText("11")).toBeTruthy();

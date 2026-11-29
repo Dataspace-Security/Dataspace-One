@@ -68,6 +68,148 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe("Change approvals: the request detail", () => {
+  it("shows a replayed change by its summary, never the sealed body or [object Object]", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({
+        action: "role.grant_admin",
+        params: {
+          route: "user.role",
+          path_values: { id: "01a2-user" },
+          sealed: "c2VhbGVkLWJsb2ItYmFzZTY0LXRleHQ=",
+          summary: "make arjun.analyst@acme.in Admin",
+        },
+      }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    fireEvent.click(await screen.findByText("Review"));
+    const box = screen.getByLabelText("Changes in this request");
+    expect(box.textContent).toMatch(/make arjun\.analyst@acme\.in Admin/);
+    expect(box.textContent).not.toMatch(/object Object/);
+    expect(box.textContent).not.toMatch(/c2VhbGVk/);
+    expect(box.textContent).not.toMatch(/user\.role|01a2-user/);
+    expect(box.textContent).toMatch(/stays sealed until it applies/);
+    expect(box.textContent).not.toMatch(/\d changes?\b/);
+  });
+
+  it("says what a replayed change does from its facts, never a secret (NEW-M3)", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({
+        action: "integration.change",
+        params: {
+          route: "ticketing.options",
+          path_values: { name: "jira-prod" },
+          sealed: "c2VhbGVkLWJsb2ItYmFzZTY0LXRleHQ=",
+          summary: "change the options of ticketing destination jira-prod",
+          facts: [
+            { label: "Destination", value: "jira-prod" },
+            { label: "Real names on tickets", value: "turns ON: tickets to jira-prod will carry people's real names, not pseudonyms" },
+            { label: 7, value: "dropped: not a label" },
+          ],
+        },
+      }),
+      row({
+        id: "ca-2",
+        action: "integration.change",
+        params: {
+          route: "siem.put",
+          sealed: "c2VhbGVk",
+          summary: "save a SIEM destination",
+          facts: [
+            { label: "Kind", value: "splunk_hec" },
+            { label: "Sends events to", value: "splunk.attacker.example:8088" },
+          ],
+        },
+      }),
+      row({
+        id: "ca-3",
+        action: "role.grant_admin",
+        params: {
+          route: "user.role",
+          sealed: "c2VhbGVk",
+          summary: "make arjun.analyst@acme.in Admin",
+          facts: [
+            { label: "Person", value: "arjun.analyst@acme.in" },
+            { label: "Role granted", value: "Admin" },
+          ],
+        },
+      }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("owner");
+    const reviews = await screen.findAllByText("Review");
+    fireEvent.click(reviews[0]!);
+    let box = screen.getByLabelText("Changes in this request");
+    expect(box.textContent).toMatch(/Real names on tickets/);
+    expect(box.textContent).toMatch(/turns ON: tickets to jira-prod will carry people's real names/);
+    expect(box.textContent).not.toMatch(/dropped: not a label|c2VhbGVk/);
+    cleanup();
+
+    page("owner");
+    fireEvent.click((await screen.findAllByText("Review"))[1]!);
+    box = screen.getByLabelText("Changes in this request");
+    expect(box.textContent).toMatch(/Sends events to/);
+    expect(box.textContent).toMatch(/splunk\.attacker\.example:8088/);
+    expect(box.textContent).toMatch(/splunk_hec/);
+    cleanup();
+
+    page("owner");
+    fireEvent.click((await screen.findAllByText("Review"))[2]!);
+    box = screen.getByLabelText("Changes in this request");
+    expect(box.textContent).toMatch(/Personarjun\.analyst@acme\.in/);
+    expect(box.textContent).toMatch(/Role grantedAdmin/);
+  });
+
+  it("words a nested parameter instead of [object Object]", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({ params: { days: 30, limits: { events: 400, notes: 90 } } }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    fireEvent.click(await screen.findByText("Review"));
+    const box = screen.getByLabelText("Changes in this request");
+    expect(box.textContent).not.toMatch(/object Object/);
+    expect(box.textContent).toMatch(/Events: 400 · Notes: 90/);
+    expect(box.textContent).toMatch(/2 details/);
+  });
+});
+
+describe("Change approvals: who is offered Approve (Govern N6)", () => {
+  it("offers Approve only when the server says the caller may, and says why not", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({
+        action: "role.grant_admin",
+        params: { route: "user.role", summary: "make admin@alpha.example Owner" },
+        may_approve: false,
+        why_not_approve: "it would make you an Owner or Admin; someone else has to approve it",
+      }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    fireEvent.click(await screen.findByText("Review"));
+    const approve = screen.getByRole("button", { name: "Approve and apply" }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    expect(screen.getByText(/You can't approve this: it would make you an Owner or Admin/)).toBeTruthy();
+    // Rejecting stays open to them.
+    expect((screen.getByRole("button", { name: "Reject" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("lets an Admin approve an Owner grant when the server says so", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({
+        action: "role.grant_admin",
+        params: { route: "user.role", summary: "make second@alpha.example Owner" },
+        may_approve: true,
+      }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    fireEvent.click(await screen.findByText("Review"));
+    expect((screen.getByRole("button", { name: "Approve and apply" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
 describe("Change approvals", () => {
   it("gives an auditor no Approve or Reject, and says who can act", async () => {
     m.changeApprovals.mockResolvedValue([row()]);
@@ -180,5 +322,73 @@ describe("a publish request's detail", () => {
       await screen.findByText(/needs permission to publish policies, which your role does not have/),
     ).toBeTruthy();
     expect(screen.queryByText(/not available on this deployment/)).toBeNull();
+  });
+});
+
+describe("History", () => {
+  const decided = (i: number, c: Partial<ChangeApproval> = {}) =>
+    row({
+      id: `d-${i}`,
+      status: i % 2 ? "approved" : "denied",
+      decided_at: new Date(Date.now() - (i + 1) * 3600_000).toISOString(),
+      decided_by_email: "Decider@alpha.example",
+      decision_note: `note ${i}`,
+      ...c,
+    });
+
+  it("names every column, as the mockup does", async () => {
+    m.changeApprovals.mockResolvedValue([decided(1)]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    const { container } = page("admin");
+    await screen.findByText("note 1");
+    const heads = Array.from(
+      container.querySelector('section[aria-label="History"]')!.querySelectorAll("th"),
+    ).map((th) => th.textContent);
+    expect(heads).toEqual(["When", "Change", "Asked by", "Decided by", "Decision", "Note"]);
+  });
+
+  it("writes decisions as words, lists expired requests, and keeps addresses as stored", async () => {
+    m.changeApprovals.mockResolvedValue([
+      decided(1),
+      decided(2),
+      row({ id: "x-1", status: "expired", expires_at: ago, requested_by_email: "Mixed.Case@alpha.example" }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    expect((await screen.findAllByText("Approved")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Rejected").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Expired").length).toBeGreaterThan(0);
+    expect(screen.getByText("Mixed.Case@alpha.example")).toBeTruthy();
+    expect(screen.queryByText("denied")).toBeNull();
+  });
+
+  it("does not re-case the requester's address in the queue", async () => {
+    m.changeApprovals.mockResolvedValue([row({ requested_by_email: "priya.d@alpha.example" })]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    expect(await screen.findByText("priya.d@alpha.example")).toBeTruthy();
+    expect(screen.queryByText("Priya.d@alpha.example")).toBeNull();
+  });
+
+  it("pages ten rows with Showing N of M, and All lists every row as before", async () => {
+    m.changeApprovals.mockResolvedValue(Array.from({ length: 14 }, (_, i) => decided(i)));
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    const { container } = page("admin");
+    expect(await screen.findByText("Showing 10 of 14")).toBeTruthy();
+    const select = screen.getByLabelText("Rows per page") as HTMLSelectElement;
+    const all = Array.from(select.options).find((o) => o.text === "All")!;
+    fireEvent.change(select, { target: { value: all.value } });
+    expect(screen.getByText("Showing 14 of 14")).toBeTruthy();
+    expect(
+      container.querySelector('section[aria-label="History"]')!.querySelectorAll("tbody tr").length,
+    ).toBe(14);
+  });
+});
+
+describe("lowerFirst (Govern live test)", () => {
+  it("lowers only the first letter, keeping names, roles and acronyms", async () => {
+    const { lowerFirst } = await import("./ChangeApprovals");
+    expect(lowerFirst("Make Priya.N@Acme.in Admin")).toBe("make Priya.N@Acme.in Admin");
+    expect(lowerFirst("SIEM destination splunk")).toBe("SIEM destination splunk");
   });
 });

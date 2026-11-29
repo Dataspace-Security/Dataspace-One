@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/api", async () => {
@@ -11,11 +11,27 @@ vi.mock("../lib/api", async () => {
     api: {
       ...actual.api,
       siem: vi.fn(),
+      putSIEMDestination: vi.fn(),
+      testSIEMDestination: vi.fn(),
+    },
+  };
+});
+
+vi.mock("../lib/api-p9", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p9")>("../lib/api-p9");
+  return {
+    ...actual,
+    p9Api: {
+      ...actual.p9Api,
+      siemDelivery: vi.fn(async () => ({ since: new Date().toISOString(), hours: [], delay_threshold_seconds: 300 })),
+      siemTestAll: vi.fn(),
     },
   };
 });
 
 import { api, type SIEMDestination } from "../lib/api";
+import { p9Api } from "../lib/api-p9";
 import { Siem } from "./Siem";
 
 const m = vi.mocked(api);
@@ -89,5 +105,74 @@ describe("Siem", () => {
     expect(screen.getByText("Delete")).toBeTruthy();
     expect(screen.getByLabelText("Name")).toBeTruthy();
     expect(screen.getByText(/Match evidence is never forwarded/)).toBeTruthy();
+  });
+});
+
+describe("Siem edit and test-all", () => {
+  it("opens the form filled from the destination, and saving keeps it switched off", async () => {
+    const sentinel = dest({
+      id: "sd-3",
+      name: "sentinel-eu",
+      kind: "sentinel",
+      url: "https://dce.example.ingest.monitor.azure.com",
+      min_risk: 55,
+      enabled: false,
+      config: {
+        tenant_id: "t-guid",
+        client_id: "c-guid",
+        dcr_immutable_id: "dcr-123",
+        events_stream: "Custom-E",
+        incidents_stream: "Custom-I",
+      },
+    });
+    m.siem.mockResolvedValue({ lagSeconds: 30, destinations: [sentinel] });
+    m.putSIEMDestination.mockResolvedValue(sentinel);
+    page("admin");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(await screen.findByText("Edit sentinel-eu")).toBeTruthy();
+    const name = screen.getByLabelText("Name") as HTMLInputElement;
+    expect(name.value).toBe("sentinel-eu");
+    expect(name.readOnly).toBe(true);
+    expect((screen.getByLabelText("Kind") as HTMLSelectElement).value).toBe("sentinel");
+    expect((screen.getByLabelText("URL") as HTMLInputElement).value).toBe(
+      "https://dce.example.ingest.monitor.azure.com",
+    );
+    expect((screen.getByLabelText("Minimum risk") as HTMLInputElement).value).toBe("55");
+    expect((screen.getByLabelText("DCR immutable ID") as HTMLInputElement).value).toBe("dcr-123");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(m.putSIEMDestination).toHaveBeenCalled());
+    const sent = m.putSIEMDestination.mock.calls[0]![0];
+    expect(sent).toMatchObject({
+      name: "sentinel-eu",
+      kind: "sentinel",
+      min_risk: 55,
+      enabled: false,
+      config: { tenant_id: "t-guid", dcr_immutable_id: "dcr-123" },
+    });
+    expect(sent.secret).toBeUndefined();
+  });
+
+  it("sends a test event to every switched-on destination from the header", async () => {
+    m.siem.mockResolvedValue({
+      lagSeconds: 30,
+      destinations: [
+        dest(),
+        dest({ id: "sd-2", name: "qradar", kind: "syslog_tls", url: "q:6514" }),
+        dest({ id: "sd-4", name: "old", kind: "webhook", enabled: false }),
+      ],
+    });
+    // One server call tests every switched-on destination (GC8 test-all).
+    vi.mocked(p9Api.siemTestAll).mockResolvedValue({
+      results: [
+        { name: "splunk-soc", ok: true },
+        { name: "qradar", ok: false, error: "timeout" },
+      ],
+    });
+    page("admin");
+    fireEvent.click(await screen.findByRole("button", { name: "Send test event" }));
+    await waitFor(() => expect(p9Api.siemTestAll).toHaveBeenCalledTimes(1));
+    expect(m.testSIEMDestination).not.toHaveBeenCalled();
+    expect(await screen.findByText(/delivered to splunk-soc/)).toBeTruthy();
+    expect(screen.getByText(/refused by qradar \(timeout\)/)).toBeTruthy();
   });
 });

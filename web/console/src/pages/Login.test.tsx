@@ -21,7 +21,14 @@ vi.mock("../lib/api", async () => {
   };
 });
 
+vi.mock("../lib/api-p3", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p3")>("../lib/api-p3");
+  return { ...actual, discoverMethods: vi.fn() };
+});
+
 import { api } from "../lib/api";
+import { discoverMethods } from "../lib/api-p3";
 import { Login } from "./Login";
 
 const mocked = api as unknown as {
@@ -38,7 +45,26 @@ describe("the email-code tab", () => {
       signup: false,
     });
     mocked.requestOTP.mockResolvedValue({ sent: true });
+    // No workspace verified the address's domain: the page asks for it.
+    vi.mocked(discoverMethods).mockImplementation(async (email: string) => ({
+      oidc: false,
+      email_otp: true,
+      dev_token: false,
+      domain: email.split("@")[1],
+    }));
   });
+
+  const unmatchedThenOrg = async (org: string, email: string) => {
+    fireEvent.change(await screen.findByLabelText("Work email"), {
+      target: { value: email },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
+    fireEvent.change(await screen.findByLabelText("Organisation"), {
+      target: { value: org },
+    });
+    expect(screen.getByText(/couldn.t match .* to a workspace/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
+  };
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
@@ -57,29 +83,23 @@ describe("the email-code tab", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.change(await screen.findByLabelText("Organisation"), {
-      target: { value: "acme-india" },
-    });
-    fireEvent.change(screen.getByLabelText("Email"), {
-      target: { value: "meera.admin@acme.in" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Email me a code/ }));
+    await unmatchedThenOrg("acme-india", "meera.admin@acme.in");
     const codeField = await screen.findByLabelText("6-digit code");
     const codeForm = codeField.closest("form");
     expect(mocked.requestOTP).toHaveBeenCalledTimes(1);
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Use a different address" }),
+      screen.getByRole("button", { name: "Use a different email" }),
     );
 
-    await waitFor(() => expect(screen.getByLabelText("Email")).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText("Work email")).toBeTruthy());
     expect(screen.queryByLabelText("6-digit code")).toBeNull();
     expect(mocked.requestOTP).toHaveBeenCalledTimes(1);
     // The test environment batches the re-render until after the click has
     // finished, so the resubmission itself cannot happen here. What made it
     // possible can be seen, though: the address form must be a new element,
     // not the code form with its buttons retyped under the pointer.
-    expect(screen.getByLabelText("Email").closest("form")).not.toBe(codeForm);
+    expect(screen.getByLabelText("Work email").closest("form")).not.toBe(codeForm);
     expect(codeForm?.isConnected).toBe(false);
   });
   // The server answers the same whether or not a code went out, so the page
@@ -94,13 +114,7 @@ describe("the email-code tab", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.change(await screen.findByLabelText("Organisation"), {
-      target: { value: "  QA Operator Demo " },
-    });
-    fireEvent.change(screen.getByLabelText("Email"), {
-      target: { value: "aadesh@dataspacesecurity.com" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Email me a code/ }));
+    await unmatchedThenOrg("  QA Operator Demo ", "aadesh@dataspacesecurity.com");
     await screen.findByLabelText("6-digit code");
 
     expect(mocked.requestOTP).toHaveBeenCalledWith(
@@ -192,6 +206,22 @@ describe("the sign-in page's brand panel and tabs", () => {
   // The revamp's marketing panel dropped the three facts the page always
   // led with; they are product facts (fail-open agent, EDM detectors) and
   // stay.
+  it("opens Trouble signing in? with true tips, the recovery one only where SSO is offered", async () => {
+    mocked.authMethods.mockResolvedValue({ oidc: true, email_otp: true, dev_token: false });
+    render(
+      <MemoryRouter>
+        <Login onSignedIn={() => {}} />
+      </MemoryRouter>,
+    );
+    const link = await screen.findByRole("button", { name: "Trouble signing in?" });
+    expect(link.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(link);
+    expect(link.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(/Check the workspace name/)).toBeTruthy();
+    expect(screen.getByText(/Owner recovery and the recovery code/)).toBeTruthy();
+    expect(screen.getByText(/resend it\s+from Members/)).toBeTruthy();
+  });
+
   it("keeps the channel, detector and fail-mode facts", async () => {
     mocked.authMethods.mockResolvedValue({
       oidc: true,
@@ -203,7 +233,7 @@ describe("the sign-in page's brand panel and tabs", () => {
         <Login onSignedIn={() => {}} />
       </MemoryRouter>,
     );
-    await screen.findByRole("tablist", { name: "How to sign in" });
+    await screen.findByLabelText("Work email");
     for (const text of [
       "USB · Web · AI",
       "Aadhaar · PAN · EDM",
@@ -215,7 +245,7 @@ describe("the sign-in page's brand panel and tabs", () => {
     }
   });
 
-  it("marks the chosen method's tab selected and switches on click", async () => {
+  it("leads with the work email, and offers the access token as a link in a dev build", async () => {
     mocked.authMethods.mockResolvedValue({
       oidc: true,
       email_otp: true,
@@ -226,13 +256,109 @@ describe("the sign-in page's brand panel and tabs", () => {
         <Login onSignedIn={() => {}} />
       </MemoryRouter>,
     );
-    const sso = await screen.findByRole("tab", { name: /Single sign-on/ });
-    expect(sso.getAttribute("aria-selected")).toBe("true");
-    fireEvent.click(screen.getByRole("tab", { name: /Email code/ }));
-    expect(
-      screen.getByRole("tab", { name: /Email code/ }).getAttribute("aria-selected"),
-    ).toBe("true");
-    expect(screen.getByLabelText("Email")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Access token/ })).toBeTruthy();
+    expect(await screen.findByLabelText("Work email")).toBeTruthy();
+    // No workspace known yet, so no provider button.
+    expect(screen.queryByTestId("idp-button")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Use an access token" }));
+    expect(await screen.findByRole("button", { name: "Use your work email instead" })).toBeTruthy();
+  });
+});
+
+describe("email-first discovery", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("shows the Microsoft button only once the domain is found to use Microsoft, and says so", async () => {
+    mocked.authMethods.mockResolvedValue({ oidc: false, email_otp: true, dev_token: false });
+    vi.mocked(discoverMethods).mockResolvedValue({
+      oidc: true,
+      oidc_provider: "microsoft",
+      email_otp: true,
+      dev_token: false,
+      tenant: "acme-india",
+      discovered: true,
+      domain: "acme.in",
+    });
+    render(
+      <MemoryRouter>
+        <Login onSignedIn={() => {}} />
+      </MemoryRouter>,
+    );
+    const email = await screen.findByLabelText("Work email");
+    expect(screen.queryByTestId("idp-button")).toBeNull();
+    fireEvent.change(email, { target: { value: "Samiran@ACME.in" } });
+    fireEvent.blur(email);
+    const hint = await screen.findByTestId("sso-hint");
+    expect(hint.textContent).toBe(
+      "acme.in uses Microsoft sign-in. Continue takes you there; email and a code also work while SSO isn't required.",
+    );
+    expect(vi.mocked(discoverMethods)).toHaveBeenCalledWith("samiran@acme.in");
+    expect(screen.getByTestId("idp-button").textContent).toContain("Continue with Microsoft");
+    expect(screen.queryByText(/Continue with Google/)).toBeNull();
+
+    // A different address is asked about afresh: no workspace verified it.
+    vi.mocked(discoverMethods).mockResolvedValue({
+      oidc: false,
+      email_otp: true,
+      dev_token: false,
+      domain: "other.example",
+    });
+    fireEvent.change(email, { target: { value: "a@other.example" } });
+    fireEvent.blur(email);
+    expect(await screen.findByLabelText("Organisation")).toBeTruthy();
+    expect(screen.queryByTestId("idp-button")).toBeNull();
+    expect(screen.queryByTestId("sso-hint")).toBeNull();
+  });
+
+  it("shows the Google button for a known workspace on Google, and no button for a generic one", async () => {
+    mocked.authMethods.mockResolvedValue({
+      oidc: true,
+      oidc_provider: "google",
+      email_otp: false,
+      dev_token: false,
+      tenant: "acme-india",
+    });
+    const { unmount } = render(
+      <MemoryRouter>
+        <Login onSignedIn={() => {}} />
+      </MemoryRouter>,
+    );
+    expect((await screen.findByTestId("idp-button")).textContent).toContain("Continue with Google");
+    unmount();
+    mocked.authMethods.mockResolvedValue({
+      oidc: true,
+      oidc_provider: "generic",
+      email_otp: false,
+      dev_token: false,
+      tenant: "acme-india",
+    });
+    render(
+      <MemoryRouter>
+        <Login onSignedIn={() => {}} />
+      </MemoryRouter>,
+    );
+    expect((await screen.findByTestId("idp-button")).textContent).toContain(
+      "Continue with single sign-on",
+    );
+    expect(screen.queryByText(/Continue with (Google|Microsoft)/)).toBeNull();
+  });
+
+  it("links Privacy and Terms to the public site and Status to its page", async () => {
+    mocked.authMethods.mockResolvedValue({ oidc: false, email_otp: true, dev_token: false });
+    render(
+      <MemoryRouter>
+        <Login onSignedIn={() => {}} />
+      </MemoryRouter>,
+    );
+    await screen.findByLabelText("Work email");
+    expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe(
+      "https://dataspacesecurity.com/privacy",
+    );
+    expect(screen.getByRole("link", { name: "Terms" }).getAttribute("href")).toBe(
+      "https://dataspacesecurity.com/terms",
+    );
+    expect(screen.getByRole("link", { name: "Status" }).getAttribute("href")).toBe("/status");
   });
 });

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Activity,
   Ban,
@@ -17,11 +17,13 @@ import {
   Square,
   Timer,
   TimerOff,
-  UserRoundSearch,
+  TrendingDown,
+  TrendingUp,
   UserSearch,
 } from "lucide-react";
 import {
   api,
+  ApiError,
   type DataFlowEdge,
   type EnforcementCapability,
   type PatchNeeded,
@@ -65,13 +67,39 @@ import {
   protectionPhrase,
 } from "../lib/overview";
 import {
+  makeBuckets,
   makeBucketsFromTotals,
+  summarize,
+  type ActivityBucket,
+  type ChannelKey,
   type Range as ActivityRange,
 } from "../lib/activityChart";
+import {
+  p1Api,
+  type OsCapability,
+  type PeopleRisk,
+  type Posture,
+  type TopDestination,
+} from "../lib/api-p1";
+import {
+  deltaChip,
+  destinationHref,
+  destinationLabel,
+  gradePill,
+  hoursLabel,
+  osName,
+  personHref,
+  personInitials,
+  postureTooltip,
+  quickWinClause,
+  sparkPoints,
+} from "../lib/postureView";
+import { OsApple, OsLinux, OsWindows } from "../components/icons";
 import {
   ActivityChart,
   type ActivityChartType,
 } from "../components/charts/ActivityChart";
+import { minutesLeft } from "../lib/onboarding";
 import { useAsync } from "../lib/useAsync";
 import { UserName } from "../components/UserName";
 import { ChannelTag, RiskBadge } from "../components/ui";
@@ -91,8 +119,27 @@ import {
   useEmergencyStop,
   type EmergencyStopControl,
 } from "../components/EmergencyStop";
-import { absoluteTime, channelLabel, pluralize, relativeTime } from "../lib/format";
+import {
+  absoluteTime,
+  bandOf,
+  channelLabel,
+  pluralize,
+  relativeTime,
+} from "../lib/format";
+import { severityLabel } from "../lib/patchNeeded";
+import type { PatchNeededPackage } from "../lib/api";
 import { cn } from "../lib/utils";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+import { isOverdue } from "../lib/inbox";
+import { incidentSentence } from "../lib/incidentQueue";
+import { displayUser, userContext } from "../lib/people";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 const POLL_MS = 30_000;
 
@@ -279,6 +326,34 @@ export function Dashboard({
   const flows = useAsync(() => api.dataFlow(flowSince), [range], {
     onUnauthenticated,
   });
+  // G5: the server's own grouping of the window's events by destination;
+  // the data-flow edges above stay the fallback if it cannot be read.
+  const destinations = useAsync(() => p1Api.topDestinations(range), [range], {
+    refreshMs: POLL_MS,
+    onUnauthenticated,
+  });
+  // G2: the posture score (four parts of 25) with last week's, and the GA5
+  // daily history behind the KPI sparklines.
+  const postureQ = useAsync(() => p1Api.posture(), [], {
+    refreshMs: POLL_MS,
+    onUnauthenticated,
+  });
+  // G4: people with the most risk, for the roles that read incidents
+  // (null when the server says this role may not).
+  const people = useAsync(
+    () =>
+      p1Api.peopleRisk(range).catch((e: unknown) => {
+        if (e instanceof ApiError && e.status === 403) return null;
+        throw e;
+      }),
+    [range],
+    { refreshMs: POLL_MS, onUnauthenticated },
+  );
+  // GA7: what each operating system can block.
+  const byOS = useAsync(() => p1Api.enforcementByOS(), [], {
+    refreshMs: POLL_MS,
+    onUnauthenticated,
+  });
   // The emergency stop's state, read once and shared by the always-visible
   // card and the hero's ⋯ menu.
   const stopControl = useEmergencyStop({
@@ -326,6 +401,10 @@ export function Dashboard({
     decided.reload();
     patches.reload();
     patchNeeded.reload();
+    destinations.reload();
+    postureQ.reload();
+    byOS.reload();
+    people.reload();
   };
 
   const s = summary.data;
@@ -404,28 +483,36 @@ export function Dashboard({
 
   // The chart's data: the server's per-bucket totals, one series until G1
   // carries a channel split.
-  const chartData = makeBucketsFromTotals({
-    range: range as ActivityRange,
-    totals: s.events_series,
-    now: new Date(now),
-  });
+  const chartData: { buckets: ActivityBucket[]; hasChannelSplit: boolean } =
+    s.events_series_by_channel
+      ? {
+          buckets: makeBuckets({
+            range: range as ActivityRange,
+            channels: s.events_series_by_channel as Partial<Record<ChannelKey, number[]>>,
+            // The previous period as one series: the per-bucket delta reads
+            // its total only.
+            prevChannels: s.events_series_prev
+              ? { browser: s.events_series_prev }
+              : undefined,
+            now: new Date(now),
+          }),
+          hasChannelSplit: true,
+        }
+      : makeBucketsFromTotals({
+          range: range as ActivityRange,
+          totals: s.events_series,
+          now: new Date(now),
+        });
 
   const pendingExceptions = (exceptions.data ?? []).filter(
     (a) => a.status === "pending",
   ).length;
-  const decidedThisWeek = (decided.data ?? []).filter(
-    (a) =>
-      a.decided_at && now - new Date(a.decided_at).getTime() <= 7 * 86_400_000,
-  ).length;
-
   const kpi = statCells(s, {
     monitorOnly,
     reporting,
     enrolled,
     staleFleet,
     fleetFromHome: !!fleet,
-    exceptions: exceptions.data ? pendingExceptions : undefined,
-    decidedThisWeek: decided.data ? decidedThisWeek : undefined,
   });
 
   return (
@@ -444,6 +531,7 @@ export function Dashboard({
 
       <Hero
         session={session}
+        posture={postureQ.data}
         protectedCount={protectedCount}
         fleetCount={fleetCount}
         fleetState={fleet ? "ready" : home.error ? "failed" : "loading"}
@@ -457,6 +545,7 @@ export function Dashboard({
         })}
         subtitle={`${enrolled} ${pluralize(enrolled, "device")} enrolled · policy bundle v${s.bundle_version}`}
         overdue={s.incidents_overdue}
+        monitorOnly={monitorOnly}
         isAdmin={isAdmin}
         onRefresh={refresh}
         stopControl={stopControl}
@@ -476,6 +565,7 @@ export function Dashboard({
           pending: exceptions.data ? pendingExceptions : undefined,
           decided: decided.data,
           now,
+          posture: postureQ.data,
         })}
       />
 
@@ -487,6 +577,7 @@ export function Dashboard({
           chartType={chartType}
           onChartType={pickChartType}
           buckets={chartData.buckets}
+          hasChannelSplit={chartData.hasChannelSplit}
           series={s.events_series}
           eventsDay={s.events_day}
           now={now}
@@ -496,15 +587,16 @@ export function Dashboard({
         <OpenIncidentsCard summary={s} stats={openStats} />
       </div>
 
-      {/* Row 2 (.r2): what wants a decision, and the newest new incidents
-          where the mockup has its people list (G4, not served yet). */}
+      {/* Row 2 (.r2): what wants a decision, and the people with the most
+          risk (G4). */}
       <div className={cn(ROW, "xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]")}>
         <NeedsAttentionCard needs={needs} />
-        <NewestIncidents
-          top={top}
-          loading={incidents.loading && !incidents.data}
-          error={incidents.error}
-          onRetry={incidents.reload}
+        <PeopleWithMostRisk
+          data={people.data}
+          range={range}
+          loading={people.loading && people.data === undefined}
+          error={people.error}
+          onRetry={people.reload}
         />
       </div>
 
@@ -512,9 +604,10 @@ export function Dashboard({
       <div className={cn(ROW, "md:grid-cols-2 xl:grid-cols-3")}>
         <WhereDataWent
           edges={flows.data}
+          top={destinations.data?.destinations}
           range={range}
-          loading={flows.loading && !flows.data}
-          error={flows.error}
+          loading={!destinations.data && !flows.data && (destinations.loading || flows.loading)}
+          error={destinations.data ? undefined : flows.error}
         />
         {holdsPatcher ? (
           <PatchPosture
@@ -525,11 +618,15 @@ export function Dashboard({
             onRetry={patches.reload}
           />
         ) : null}
-        <WhatFleetCanBlock
-          capability={enforcement.data}
-          loading={enforcement.loading && !enforcement.data}
-          error={enforcement.error}
-        />
+        {byOS.data ? (
+          <WhatEachOSCanBlock rows={byOS.data.by_os} />
+        ) : (
+          <WhatFleetCanBlock
+            capability={enforcement.data}
+            loading={enforcement.loading && !enforcement.data}
+            error={enforcement.error}
+          />
+        )}
       </div>
 
       {/* Below the mockup's content: what this console adds to it -- the
@@ -540,6 +637,17 @@ export function Dashboard({
       ) : null}
 
       {cards.length > 0 ? <PostureRow cards={cards} /> : null}
+
+      {/* The pre-revamp Home's newest new incidents, kept below the mock's
+          rows now that row 2 holds the people list. */}
+      <div className={cn(ROW, "[&>*]:m-0")}>
+        <NewestIncidents
+          top={top}
+          loading={incidents.loading && !incidents.data}
+          error={incidents.error}
+          onRetry={incidents.reload}
+        />
+      </div>
 
       <KpiRow cells={kpi} className={cn(KPI_GRID, "mt-5")} />
 
@@ -567,9 +675,11 @@ export function Dashboard({
  *  1280 px (index-home RESPONSIVE). */
 const ROW = "mt-5 grid grid-cols-1 gap-5 [&>.card]:m-0";
 
-/** Six stat cells: three rows of two, two of three on a laptop, one row on
- *  a wide screen. */
-const KPI_GRID = "sm:grid-cols-3 lg:grid-cols-3 2xl:grid-cols-6";
+/** Five stat cells: rows of two on a phone and three on a tablet, the
+ *  fifth stretching over the slot its row leaves empty, one row of five
+ *  from 1024 px. */
+const KPI_GRID =
+  "sm:grid-cols-3 lg:grid-cols-5 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-2 lg:[&>*:last-child]:col-span-1";
 
 /** The stat cells, the slots kept for the loading skeleton's shape. */
 export const KPI_SLOTS: KpiCell[] = [
@@ -578,12 +688,12 @@ export const KPI_SLOTS: KpiCell[] = [
   { key: "overdue", icon: null, label: "Overdue" },
   { key: "reporting", icon: null, label: "Devices reporting" },
   { key: "quarantined", icon: null, label: "Quarantined" },
-  { key: "exceptions", icon: null, label: "Exception requests" },
 ];
 
 /**
  * The pre-revamp Home's five stat tiles, every figure and note as it was,
- * in the revamp's KPI row; plus the revamp's pending exception requests.
+ * in the revamp's KPI row. (Pending exception requests and those decided
+ * this week are the KPI strip's own cell above, so they are not repeated.)
  */
 export function statCells(
   s: RangedSummary,
@@ -594,8 +704,6 @@ export function statCells(
     staleFleet: boolean;
     /** The reporting figure is the server's /home count (within a day). */
     fleetFromHome: boolean;
-    exceptions?: number;
-    decidedThisWeek?: number;
   },
 ): KpiCell[] {
   return [
@@ -647,22 +755,6 @@ export function statCells(
       foot: s.devices_quarantined > 0 ? "no contact for 60 days" : "none",
       attention: s.devices_quarantined > 0,
     },
-    {
-      key: "exceptions",
-      icon: <UserRoundSearch aria-hidden="true" />,
-      label: "Exception requests",
-      // Unknown until the queue loads (or for a role that cannot read it):
-      // a dash, never a made-up zero.
-      ...(f.exceptions === undefined
-        ? { valueLabel: "—" }
-        : { value: f.exceptions, unit: "pending" }),
-      foot:
-        f.decidedThisWeek === undefined
-          ? undefined
-          : f.decidedThisWeek > 0
-            ? `${f.decidedThisWeek} decided this week`
-            : "none decided yet",
-    },
   ];
 }
 
@@ -670,6 +762,9 @@ export function statCells(
 
 function Hero(props: {
   session: SessionInfo;
+  /** G2: the posture score, when the server has answered. Without it the
+   *  gauge falls back to the protected share of the fleet. */
+  posture?: Posture;
   protectedCount: number;
   fleetCount: number;
   /** Whether GET /home has answered: until it has (or when it failed) the
@@ -683,9 +778,12 @@ function Hero(props: {
   stopControl: EmergencyStopControl;
   updatedAt?: number;
   stop?: ReturnType<typeof emergencyStop>;
+  /** The fleet only monitors: the policies are what to review to enforce. */
+  monitorOnly?: boolean;
 }) {
   const {
     session,
+    posture,
     protectedCount,
     fleetCount,
     fleetState,
@@ -697,9 +795,16 @@ function Hero(props: {
     stopControl,
     updatedAt,
     stop,
+    monitorOnly = false,
   } = props;
   const who = firstName(undefined, session.email);
-  const phrase = protectionPhrase(protectedCount, fleetCount);
+  const phrase = posture
+    ? posture.band
+    : protectionPhrase(protectedCount, fleetCount);
+  const grade = gradePill(posture?.change);
+  const win = posture ? quickWinClause(posture) : undefined;
+  // The headline can speak once either the score or the fleet is known.
+  const known = !!posture || fleetState === "ready";
   const sharePct =
     fleetCount > 0 ? Math.round((protectedCount / fleetCount) * 100) : 0;
 
@@ -718,17 +823,38 @@ function Hero(props: {
         />
       </div>
       <div className="ovc-hero-grid xl:!grid-cols-[168px_minmax(0,1fr)_auto] xl:!gap-8">
-        <PostureGauge
-          value={protectedCount}
-          total={fleetCount}
-          percent={sharePct}
-          unknown={fleetState !== "ready"}
-        />
+        {posture ? (
+          <Hint text={postureTooltip(posture)}>
+            <div tabIndex={0} className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
+              <ScoreGauge score={posture.score} max={posture.max} />
+            </div>
+          </Hint>
+        ) : (
+          <PostureGauge
+            value={protectedCount}
+            total={fleetCount}
+            percent={sharePct}
+            unknown={fleetState !== "ready"}
+          />
+        )}
         <div style={{ minWidth: 0 }}>
+          {grade ? (
+            <span
+              className="inline-flex items-center gap-1.5 rounded-[20px] bg-[var(--selection)] px-2.5 py-[3px] text-xs font-semibold text-[var(--selection-foreground)]"
+              data-testid="posture-grade"
+            >
+              {grade.up ? (
+                <TrendingUp size={14} aria-hidden="true" />
+              ) : (
+                <TrendingDown size={14} aria-hidden="true" />
+              )}
+              {grade.text}
+            </span>
+          ) : null}
           {/* The page's h1: the hero headline is the Overview's title. */}
           <h1 className="ovc-headline !mt-1.5 !mb-1.5 !leading-[1.2] !tracking-[-0.025em]">
             {greeting(new Date().getHours())}, {who}.
-            {fleetState === "ready" ? (
+            {known ? (
               <>
                 {" "}Your data is{" "}
                 <em className="grad-text" style={GRADIENT_TEXT}>
@@ -738,16 +864,17 @@ function Hero(props: {
               </>
             ) : null}
           </h1>
-          {fleetState !== "ready" ? (
+          {!known ? (
             <p className="m-0 text-sm text-foreground-secondary" role="status">
               {fleetState === "loading"
                 ? "Checking how many devices are protected…"
                 : "Couldn't read how many devices are protected; this page tries again on its own."}
             </p>
           ) : null}
-          {lede.length > 0 ? (
+          {lede.length > 0 || win ? (
             <p className="ovc-lede !max-w-[640px] !text-[15px] !leading-relaxed">
               {ledeSentence(lede)}
+              {win ? `${lede.length > 0 ? " " : ""}${ledeSentence([win])}` : null}
             </p>
           ) : null}
           <p className="mt-2 mb-0 text-[12.5px] text-muted-foreground">
@@ -769,7 +896,8 @@ function Hero(props: {
         <div className="ovc-hero-acts xl:min-w-[228px]">
           <Hint text="Opens the policy list; nothing changes until you publish.">
             <Link to="/policies" className={buttonVariants()}>
-              <ShieldCheck size={15} aria-hidden="true" /> Review policies
+              <ShieldCheck size={15} aria-hidden="true" />
+              {monitorOnly ? "Review policies to enforce" : "Review policies"}
             </Link>
           </Hint>
           {isAdmin && overdue > 0 ? (
@@ -854,6 +982,45 @@ function UpdatedStamp({
 }
 
 /**
+ * C6: the posture score out of 100 (G2), the ring filled to the score.
+ * The formula is the wrapping tooltip's (postureTooltip).
+ */
+function ScoreGauge({ score, max }: { score: number; max: number }) {
+  const R = 72;
+  const C = 2 * Math.PI * R;
+  const pct = max > 0 ? Math.min(1, Math.max(0, score / max)) : 0;
+  return (
+    <div
+      className="ovc-gauge"
+      role="img"
+      aria-label={`Security posture ${score} out of ${max}`}
+    >
+      <svg viewBox="0 0 168 168" aria-hidden="true">
+        <circle cx="84" cy="84" r={R} fill="none" stroke="var(--muted)" strokeWidth="12" />
+        <circle
+          cx="84" cy="84" r={R} fill="none"
+          stroke="url(#ovc-score-grad)" strokeWidth="12"
+          strokeLinecap="round"
+          strokeDasharray={C}
+          strokeDashoffset={C * (1 - pct)}
+          transform="rotate(-90 84 84)"
+        />
+        <defs>
+          <linearGradient id="ovc-score-grad" x1="0" x2="1">
+            <stop offset="0%" stopColor="var(--hero-a)" />
+            <stop offset="100%" stopColor="var(--hero-b)" />
+          </linearGradient>
+        </defs>
+      </svg>
+      <div className="ovc-gauge-val">
+        <b className="!text-[44px] !tracking-[-0.04em] max-sm:!text-[32px]">{score}</b>
+        <span>posture score</span>
+      </div>
+    </div>
+  );
+}
+
+/**
  * C6 fallback ring: the protected share of the live fleet. No invented
  * 0–100 posture score (G2), no grade pill (a week-over-week delta that
  * does not exist). The centre shows the real figures.
@@ -923,6 +1090,7 @@ function SensitiveActivityCard({
   chartType,
   onChartType,
   buckets,
+  hasChannelSplit,
   series,
   eventsDay,
   now,
@@ -932,7 +1100,10 @@ function SensitiveActivityCard({
   onRange: (r: SummaryRange) => void;
   chartType: ActivityChartType;
   onChartType: (t: ActivityChartType) => void;
-  buckets: ReturnType<typeof makeBucketsFromTotals>["buckets"];
+  buckets: ActivityBucket[];
+  /** G1: the server split the trend by channel (and sent the previous
+   *  period); false falls back to one teal series. */
+  hasChannelSplit: boolean;
   /** The server's per-bucket totals, for the peak in the summary line. */
   series: number[];
   eventsDay: number;
@@ -941,9 +1112,32 @@ function SensitiveActivityCard({
 }) {
   const empty = buckets.every((b) => b.total === 0);
   const peak = peakLabel(series, range, new Date(now));
+  // RESPONSIVE §5: 280 / 240 / 220 px by width; below 640 the value labels
+  // hide, the x labels thin out, and the chart type is a Select beside the
+  // range on one row under the title.
+  const below640 = useMediaQuery("(max-width: 639.98px)");
+  const below1024 = useMediaQuery("(max-width: 1023.98px)");
+  const height = below640 ? 220 : below1024 ? 240 : 280;
+  const current = CHART_TYPES.find((t) => t.value === chartType) ?? CHART_TYPES[0]!;
+  // Legend toggles: hidden channels, at least one always drawn (the chart
+  // module guards that). Kept across polls; not part of the URL.
+  const [hidden, setHidden] = useState<ReadonlySet<ChannelKey>>(() => new Set());
+  const toggleChannel = (key: ChannelKey) =>
+    setHidden((h) => {
+      const next = new Set(h);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  // "↑ 12% vs previous 7 days": only against a previous period the server
+  // sent (G1); red when more events, green when fewer.
+  // A previous period with no events has no base for a percentage, so
+  // nothing is said rather than "↑ 100%".
+  const sum = hasChannelSplit ? summarize(buckets, range as ActivityRange) : undefined;
+  const delta = sum && sum.prevTotal > 0 ? sum.delta : null;
   return (
     <div className="card ovc-ac flex flex-col !gap-0 overflow-hidden !p-0">
-      <div className="flex flex-wrap items-center gap-4 border-b border-border px-5 pt-[18px] pb-4">
+      <div className="flex flex-wrap items-center gap-4 border-b border-border px-5 pt-[18px] pb-4 max-sm:px-4">
         <div className="min-w-0">
           <h2 className="card-title !m-0 !mb-1 text-[15px] font-semibold">
             Sensitive activity
@@ -954,11 +1148,58 @@ function SensitiveActivityCard({
             </strong>{" "}
             events · {rangeLabel(range)}
             {peak === "no events" ? null : <> · {peak}</>}
+            {delta ? (
+              <>
+                {" · "}
+                <span
+                  className="font-semibold"
+                  style={{
+                    color:
+                      delta.percent > 0
+                        ? "var(--tone-danger-fg)"
+                        : delta.percent < 0
+                          ? "var(--tone-success-fg)"
+                          : undefined,
+                  }}
+                >
+                  {delta.signedText}
+                </span>{" "}
+                vs {delta.vsLabel}
+              </>
+            ) : null}
           </p>
         </div>
         {/* May shrink and wrap: on a phone the range control drops under
             the chart types instead of being clipped by the card. */}
-        <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
+        <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2 max-sm:ml-0 max-sm:w-full max-sm:flex-nowrap max-sm:justify-between">
+          {below640 ? (
+            <Select
+              value={chartType}
+              onValueChange={(v) => onChartType(v as typeof chartType)}
+            >
+              <SelectTrigger
+                aria-label="Chart type"
+                className="h-[34px] shrink-0 gap-1.5 whitespace-nowrap text-[13px] [&_svg]:size-4"
+              >
+                <SelectValue>
+                  <span className="inline-flex items-center gap-1.5">
+                    {current.icon}
+                    {current.label}
+                  </span>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {CHART_TYPES.map((t) => (
+                  <SelectItem key={t.value} value={t.value}>
+                    <span className="inline-flex items-center gap-1.5 [&_svg]:size-4">
+                      {t.icon}
+                      {t.label}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
           <div
             role="tablist"
             aria-label="Chart type"
@@ -979,7 +1220,8 @@ function SensitiveActivityCard({
               </Hint>
             ))}
           </div>
-          <div role="tablist" aria-label="Time range" className={SEG}>
+          )}
+          <div role="tablist" aria-label="Time range" className={cn(SEG, "shrink-0")}>
             {RANGES.map((r) => (
               <button
                 key={r.value}
@@ -987,7 +1229,7 @@ function SensitiveActivityCard({
                 role="tab"
                 aria-selected={range === r.value}
                 onClick={() => onRange(r.value)}
-                className={cn(SEG_ITEM, "px-[11px]")}
+                className={cn(SEG_ITEM, "px-[11px] max-sm:px-2")}
               >
                 {r.value === "7d" ? "7 days" : r.value === "24h" ? "24 h" : "30 days"}
               </button>
@@ -1000,8 +1242,10 @@ function SensitiveActivityCard({
           buckets={buckets}
           range={range as ActivityRange}
           type={chartType}
-          hasChannelSplit={false}
-          hint="Per-channel split arrives with the next server update"
+          hasChannelSplit={hasChannelSplit}
+          hidden={hidden}
+          onToggleChannel={toggleChannel}
+          hint="This server sends one total per period, without a split by channel."
           avgLine={
             range === "7d" && s_len(buckets) > 0
               ? Math.round(
@@ -1012,7 +1256,8 @@ function SensitiveActivityCard({
           reportHref={`/events?range=${range === "24h" ? "24h" : range === "30d" ? "30d" : "7d"}`}
           loading={loading}
           empty={empty && !loading}
-          height={270}
+          height={height}
+          below640={below640}
         />
       </div>
     </div>
@@ -1166,6 +1411,55 @@ function OpenIncidentsCard({
               <b style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{fig(stats?.oldest)}</b>
             </div>
           </div>
+          {stats && stats.newest.length > 0 ? (
+            <div data-slot="newest-open">
+              <div className="mt-[18px] mb-2 text-xs font-semibold text-foreground-secondary">
+                Newest
+              </div>
+              {stats.newest.map((i) => {
+                const overdue = isOverdue(i);
+                return (
+                  <Link
+                    key={i.id}
+                    to={`/incidents/${encodeURIComponent(i.id)}`}
+                    className="group flex items-center gap-2.5 border-t border-border py-[9px] text-inherit no-underline hover:no-underline"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-1 self-stretch rounded-sm"
+                      style={{ background: BAND_COLORS[bandOf(i.risk_score)] }}
+                    />
+                    <span className="min-w-0 grow">
+                      <b className="block truncate text-[13px] font-[550] group-hover:text-link">
+                        {incidentSentence(i)}
+                      </b>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {displayUser(i.user_ref, userContext(i)).text} ·{" "}
+                        {relativeTime(i.first_seen)}
+                      </span>
+                    </span>
+                    <StatusChip
+                      tone={
+                        overdue
+                          ? "danger"
+                          : i.status === "investigating"
+                            ? "info"
+                            : i.status === "waiting"
+                              ? "warning"
+                              : "neutral"
+                      }
+                    >
+                      {overdue
+                        ? "Overdue"
+                        : i.status === "waiting"
+                          ? "Waiting"
+                          : i.status.charAt(0).toUpperCase() + i.status.slice(1)}
+                    </StatusChip>
+                  </Link>
+                );
+              })}
+            </div>
+          ) : null}
         </>
       )}
     </div>
@@ -1185,6 +1479,7 @@ function NewestIncidents({
   error?: string;
   onRetry: () => void;
 }) {
+  const navigate = useNavigate();
   return (
     <div className="card overflow-hidden !p-0">
       <div className={cn(SEC_H, "!mb-0 px-5 pt-5 pb-3")}>
@@ -1207,7 +1502,7 @@ function NewestIncidents({
           hint="Either the fleet is quiet or nothing is being detected — check that a bundle is published."
         />
       ) : (
-        <table className="table-cards w-full text-[13px] [&_td]:px-2.5 [&_td]:py-2.5 [&_th]:h-9 [&_th]:px-2.5 [&_th]:py-0 [&_th]:text-xs [&_th]:font-medium [&_th]:font-sans [&_th]:whitespace-nowrap [&_td:first-child]:pl-5 [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5">
+        <table data-cards="lines" className="table-cards w-full text-[13px] [&_td]:px-2.5 [&_td]:py-2.5 [&_th]:h-9 [&_th]:px-2.5 [&_th]:py-0 [&_th]:text-xs [&_th]:font-medium [&_th]:font-sans [&_th]:whitespace-nowrap [&_td:first-child]:pl-5 [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5">
           <thead>
             <tr>
               <th>Risk</th>
@@ -1219,26 +1514,46 @@ function NewestIncidents({
           </thead>
           <tbody>
             {top.map((incident) => (
-              <tr key={incident.id}>
-                <td data-label="Risk">
+              // The row opens the incident (O2): a click anywhere, and the
+              // user's name is the keyboard's link.
+              <tr
+                key={incident.id}
+                className="cursor-pointer transition-colors hover:bg-muted/60"
+                onClick={(e) => {
+                  if ((e.target as HTMLElement).closest("a,button")) return;
+                  navigate(`/incidents/${encodeURIComponent(incident.id)}`);
+                }}
+              >
+                <td data-label="Risk" data-card="chips">
                   <RiskBadge score={incident.risk_score} />
                 </td>
-                <td data-label="User">
-                  <UserName
-                    className="path"
-                    user={incident.user_ref}
-                    pseudonymous={incident.user_pseudonymous}
-                    max={28}
-                  />
+                <td data-label="User" data-card="title">
+                  <Link
+                    to={`/incidents/${encodeURIComponent(incident.id)}`}
+                    className="text-foreground no-underline hover:text-link hover:underline"
+                    aria-label={`Open the incident of ${displayUser(incident.user_ref, userContext(incident)).text} on ${channelLabel(incident.channel)}`}
+                  >
+                    <UserName
+                      className="path"
+                      user={incident.user_ref}
+                      pseudonymous={incident.user_pseudonymous}
+                      max={28}
+                    />
+                  </Link>
                 </td>
-                <td data-label="Channel" className="muted">
+                <td data-label="Channel" data-card="meta" className="muted">
                   <ChannelTag channel={incident.channel} />
                 </td>
-                <td data-label="Events" className="num">
+                <td data-label="Events" data-card="meta" className="num">
                   {incident.event_count}
+                  <span className="min-[900px]:hidden">
+                    {" "}
+                    {pluralize(incident.event_count, "event")}
+                  </span>
                 </td>
                 <td
                   data-label="Last seen"
+                  data-card="meta"
                   className="muted whitespace-nowrap"
                   title={absoluteTime(incident.last_seen)}
                 >
@@ -1473,11 +1788,31 @@ function PatchPosture({
   // The top packages come from the needed list: the most severe missing
   // fixes first, with their KB id when the server carries one, and how many
   // live devices are missing each.
-  const topPackages = (needed?.approved_packages ?? []).slice(0, 2);
+  // The missing ones only (O3): a package some live device still needs,
+  // most severe first, then the most devices.
   const missingOn = (id: string) =>
     (needed?.needed ?? []).filter((e) =>
       e.packages.some((p) => p.package_id === id),
     ).length;
+  const SEV_RANK: Record<string, number> = {
+    critical: 0,
+    important: 1,
+    high: 1,
+    moderate: 2,
+    medium: 2,
+    low: 3,
+  };
+  const missingPackages = new Map<string, PatchNeededPackage>();
+  for (const e of needed?.needed ?? [])
+    for (const p of e.packages) missingPackages.set(p.package_id, p);
+  const topPackages = [...missingPackages.values()]
+    .sort(
+      (a, b) =>
+        (SEV_RANK[a.severity.toLowerCase()] ?? 4) -
+          (SEV_RANK[b.severity.toLowerCase()] ?? 4) ||
+        missingOn(b.package_id) - missingOn(a.package_id),
+    )
+    .slice(0, 2);
   return (
     <div className="card">
       <div className={SEC_H}>
@@ -1537,7 +1872,7 @@ function PatchPosture({
                   variant="tint"
                   dot={false}
                 >
-                  {p.severity === "critical" ? "KEV" : p.severity.charAt(0).toUpperCase() + p.severity.slice(1)}
+                  {severityLabel(p.severity)}
                 </StatusChip>
                 <span className="min-w-0 truncate">
                   <b className="font-medium">{p.title}</b>{" "}
@@ -1668,6 +2003,203 @@ function WhatFleetCanBlock({
 }
 
 
+/* --- People with the most risk (index-home §4.6, G4) -------------------- */
+
+/**
+ * The top people by the server's score (the sum of their incidents' risk in
+ * the range, false positives left out: `data.formula`, the header tooltip).
+ * Names are exactly what the server sends under the caller's pseudonym view
+ * (displayUser): a pseudonym stays a pseudonym. Each row opens that
+ * person's incidents in the queue, never a profile.
+ */
+function PeopleWithMostRisk({
+  data,
+  range,
+  loading,
+  error,
+  onRetry,
+}: {
+  /** null: the server refused this role. */
+  data: PeopleRisk | null | undefined;
+  range: SummaryRange;
+  loading: boolean;
+  error?: string;
+  onRetry: () => void;
+}) {
+  const head = (hint?: string, formula?: string) => (
+    <div className={cn(SEC_H, "justify-between")}>
+      <h2 className={CARD_H}>People with the most risk</h2>
+      {hint ? (
+        formula ? (
+          <Hint text={formula}>
+            <span className="text-xs text-muted-foreground" tabIndex={0}>
+              {hint}
+            </span>
+          </Hint>
+        ) : (
+          <span className="text-xs text-muted-foreground">{hint}</span>
+        )
+      ) : null}
+    </div>
+  );
+  if (loading)
+    return (
+      <div className="card">
+        {head()}
+        <BlockSkeleton rows={5} />
+      </div>
+    );
+  if (data === null)
+    return (
+      <div className="card">
+        {head()}
+        <EmptyState title="Your role can't see people with the most risk." />
+      </div>
+    );
+  if (!data)
+    return (
+      <div className="card">
+        {head()}
+        <ErrorState what="people with the most risk" hint={error} onRetry={onRetry} />
+      </div>
+    );
+  const max = Math.max(1, ...data.people.map((p) => p.score));
+  return (
+    <div className="card">
+      {head(data.pseudonymous ? "pseudonyms on" : "pseudonyms off", data.formula)}
+      {data.people.length === 0 ? (
+        <EmptyState
+          title="No one has an incident in this period."
+          hint={`Nobody's incidents ${rangeLabel(range)} add up to a score.`}
+        />
+      ) : (
+        <ul className="m-0 grid list-none p-0">
+          {data.people.map((p) => {
+            const who = displayUser(p.user_ref, {
+              pseudonymous: !!p.user_pseudonymous,
+              max: 32,
+            });
+            const share = p.score / max;
+            return (
+              <li key={p.user_ref}>
+                <Link
+                  to={personHref(p.user_ref)}
+                  title={`${who.title}: score ${p.score} from ${p.incidents} ${pluralize(p.incidents, "incident")} — open them in Incidents`}
+                  className="grid grid-cols-[28px_minmax(0,1fr)_120px_44px] items-center gap-3 py-2 text-[13.5px] text-inherit no-underline hover:no-underline [&:hover_.ppl-name]:text-primary max-sm:grid-cols-[28px_minmax(0,1fr)_64px_36px]"
+                >
+                  <span
+                    className="grid size-7 place-items-center rounded-full bg-tone-info-bg text-[11px] font-semibold text-tone-info-fg"
+                    aria-hidden="true"
+                  >
+                    {personInitials(who.text)}
+                  </span>
+                  <span className="min-w-0">
+                    <b className="ppl-name block truncate font-semibold text-foreground">{who.text}</b>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {p.dept ? `${p.dept} · ` : ""}
+                      {p.incidents} {pluralize(p.incidents, "incident")} · {p.events}{" "}
+                      {pluralize(p.events, "event")}
+                    </span>
+                  </span>
+                  <span className="block h-2 overflow-hidden rounded bg-muted" aria-hidden="true">
+                    <i
+                      className="block h-full rounded"
+                      style={{
+                        width: `${Math.round(share * 100)}%`,
+                        background: share > 0.5 ? "var(--band-high)" : "var(--band-medium)",
+                      }}
+                    />
+                  </span>
+                  <span className="text-right font-semibold tabular-nums">{p.score}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/* --- What each OS can block (index-home §4.9, GA7) ---------------------- */
+
+function OsBrand({ os }: { os: string }) {
+  const k = os.toLowerCase();
+  if (k === "windows")
+    return <OsWindows size={18} style={{ color: "var(--tile-windows-bg)" }} />;
+  if (k === "darwin" || k === "macos") return <OsApple size={18} />;
+  if (k === "linux")
+    return <OsLinux size={18} style={{ color: "var(--tile-linux-bg)" }} />;
+  return <Laptop size={18} aria-hidden="true" className="text-muted-foreground" />;
+}
+
+/**
+ * Per operating system: the enrolled devices, and the share that can stop
+ * an operation (a reported blocking hook, or an OS that blocks without one)
+ * against the share that only records. The reason, where there is one, is
+ * the row's tooltip.
+ */
+function WhatEachOSCanBlock({ rows }: { rows: OsCapability[] }) {
+  return (
+    <div className="card">
+      <div className={SEC_H}>
+        <h2 className={CARD_H}>What each OS can block</h2>
+      </div>
+      {rows.length === 0 ? (
+        <EmptyState
+          title="No device is enrolled yet."
+          hint="Each device reports what its operating system can block once it enrols."
+        />
+      ) : (
+        <>
+          {rows.map((r) => {
+            const pct = r.devices > 0 ? (r.can_block / r.devices) * 100 : 0;
+            const label = `${osName(r.os)}: ${r.can_block} of ${r.devices} ${pluralize(r.devices, "device")} can block; ${r.records_only} only record`;
+            const row = (
+              <div
+                className="grid grid-cols-[22px_90px_minmax(0,1fr)] items-center gap-2.5 py-2 text-[13.5px]"
+                tabIndex={r.reason ? 0 : undefined}
+                data-os={r.os}
+              >
+                <OsBrand os={r.os} />
+                <span className="whitespace-nowrap">
+                  {osName(r.os)}{" "}
+                  <span className="text-xs text-muted-foreground tabular-nums">{r.devices}</span>
+                </span>
+                <div
+                  role="img"
+                  aria-label={label}
+                  className="flex h-2 overflow-hidden rounded bg-muted"
+                >
+                  <i className="block h-full" style={{ width: `${pct}%`, background: "var(--tone-success-dot)" }} />
+                  <i className="block h-full" style={{ width: `${100 - pct}%`, background: "var(--input)" }} />
+                </div>
+              </div>
+            );
+            return r.reason ? (
+              <Hint key={r.os} text={r.reason}>
+                {row}
+              </Hint>
+            ) : (
+              <div key={r.os}>{row}</div>
+            );
+          })}
+          <div className="mt-2.5 flex flex-wrap gap-3.5 text-xs text-foreground-secondary">
+            <span className="flex items-center gap-1.5">
+              <i className="inline-block size-2.5 rounded-[3px]" style={{ background: "var(--tone-success-dot)" }} aria-hidden="true" />
+              Can block
+            </span>
+            <span className="flex items-center gap-1.5">
+              <i className="inline-block size-2.5 rounded-[3px]" style={{ background: "var(--input)" }} aria-hidden="true" />
+              Records only · needs signed driver
+            </span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 /* --- Posture cards (the pre-revamp Home's four) ------------------------- */
 
 /** Four numbers that say how protected the workspace is, each a link to the
@@ -1763,8 +2295,32 @@ export function kpiStripCells(f: {
   pending?: number;
   decided?: readonly { decided_at?: string | null }[];
   now: number;
+  /** G2/GA5: the posture response, for the devices-protected and
+   *  pending-requests daily series. */
+  posture?: Posture;
 }): StripCell[] {
   const s = f.summary;
+  const vs =
+    s.range === "24h"
+      ? "vs previous 24 h"
+      : s.range === "30d"
+        ? "vs previous 30 days"
+        : "vs last week";
+  const eventsDelta = deltaChip(s.events_day, s.events_prev, {
+    kind: "percent",
+    upIsBad: true,
+  });
+  const mttr = s.mttr_hours ?? null;
+  const mttrDelta = deltaChip(mttr, s.mttr_hours_prev, {
+    kind: "hours",
+    upIsBad: true,
+  });
+  // A line along zero says nothing a "0 / 14" does not; drawn once it moves.
+  const protectedPts = sparkPoints(
+    f.posture?.history.map((d) => d.devices_protected),
+  );
+  const protectedSpark = protectedPts?.some((v) => v > 0) ? protectedPts : undefined;
+  const pendingSpark = sparkPoints(f.posture?.requests_pending_series);
   const silent = Math.max(0, f.enrolled - f.reporting);
   // Decisions per day over the last 7 days, oldest first.
   const perDay = f.decided
@@ -1784,7 +2340,16 @@ export function kpiStripCells(f: {
       icon: <Activity aria-hidden="true" />,
       label: "Sensitive events",
       value: s.events_day.toLocaleString(),
-      foot: rangeLabel(s.range),
+      foot: eventsDelta ? (
+        <>
+          <DeltaChip {...eventsDelta} /> {vs}
+        </>
+      ) : (
+        rangeLabel(s.range)
+      ),
+      hint: eventsDelta
+        ? `Sensitive events ${rangeLabel(s.range)} against the same length of time just before it.`
+        : undefined,
       spark:
         s.events_series.length > 1 && s.events_series.some((v) => v > 0)
           ? s.events_series
@@ -1809,15 +2374,33 @@ export function kpiStripCells(f: {
             }
           : { value: "—" }),
       foot: `${f.reporting} reporting today · ${silent} silent`,
+      // GA5: devices protected at each day's stored posture snapshot, today
+      // live; drawn once two days are known.
+      spark: protectedSpark,
       to: "/devices",
     },
     {
       key: "mttr",
       icon: <Timer aria-hidden="true" />,
       label: "Mean time to resolve",
-      value: "—",
-      foot: "not measured yet",
-      hint: "The server does not measure time to resolve yet; Incidents lists each incident's age.",
+      ...(mttr === null
+        ? {
+            value: "—",
+            foot: `nothing resolved ${rangeLabel(s.range)}`,
+          }
+        : {
+            value: hoursLabel(mttr).value,
+            unit: hoursLabel(mttr).unit,
+            foot: mttrDelta ? (
+              <>
+                <DeltaChip {...mttrDelta} /> {vs}
+              </>
+            ) : (
+              `${s.incidents_resolved ?? 0} resolved ${rangeLabel(s.range)}`
+            ),
+          }),
+      hint: `The median time from an incident's first event to its resolution, over the incidents resolved ${rangeLabel(s.range)}.`,
+      spark: sparkPoints(s.mttr_series),
       to: "/incidents",
     },
     {
@@ -1828,7 +2411,9 @@ export function kpiStripCells(f: {
       unit: f.pending === undefined ? undefined : " pending",
       foot:
         decidedWeek === undefined ? "—" : `${decidedWeek} decided this week`,
-      spark: perDay?.some((v) => v > 0) ? perDay : undefined,
+      // GA5: requests waiting at each of the last 7 days (the server's
+      // count, for the roles that read the queue); otherwise decisions per day.
+      spark: pendingSpark ?? (perDay?.some((v) => v > 0) ? perDay : undefined),
       to: "/approvals",
     },
   ];
@@ -1843,7 +2428,7 @@ function KpiStrip({ cells }: { cells: StripCell[] }) {
     >
       {cells.map((c) => {
         const foot = (
-          <span className="min-w-0 truncate" tabIndex={c.hint ? 0 : undefined}>
+          <span className="min-w-0 line-clamp-2 leading-[1.3]" tabIndex={c.hint ? 0 : undefined}>
             {c.foot}
           </span>
         );
@@ -1866,7 +2451,7 @@ function KpiStrip({ cells }: { cells: StripCell[] }) {
                 </small>
               ) : null}
             </span>
-            <span className="flex h-7 items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="flex min-h-7 items-center justify-between gap-2 text-xs text-muted-foreground">
               {c.hint ? <Hint text={c.hint}>{foot}</Hint> : foot}
               {c.spark ? <Spark values={c.spark} /> : null}
             </span>
@@ -1874,6 +2459,26 @@ function KpiStrip({ cells }: { cells: StripCell[] }) {
         );
       })}
     </div>
+  );
+}
+
+/** The mockup's tinted value chip for a change ("+12%", "−6 h"): danger
+ *  when the change is worse, ok when better; the sign always shows, so
+ *  colour is never the only signal. */
+function DeltaChip({ text, tone }: { text: string; tone: "danger" | "ok" | "neutral" }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex rounded-md px-1.5 py-px text-[11.5px] font-semibold tabular-nums",
+        tone === "danger"
+          ? "bg-tone-danger-bg text-tone-danger-fg"
+          : tone === "ok"
+            ? "bg-tone-success-bg text-tone-success-fg"
+            : "bg-muted text-foreground-secondary",
+      )}
+    >
+      {text}
+    </span>
   );
 }
 
@@ -1922,11 +2527,15 @@ export function topDestinations(
 
 function WhereDataWent({
   edges,
+  top: serverTop,
   range,
   loading,
   error,
 }: {
   edges?: DataFlowEdge[];
+  /** G5: the server's top destinations for the window; when absent the
+   *  labelled data-flow edges stand in. */
+  top?: TopDestination[];
   range: SummaryRange;
   loading: boolean;
   error?: string;
@@ -1934,9 +2543,6 @@ function WhereDataWent({
   const head = (
     <div className={SEC_H}>
       <h2 className={CARD_H}>Where data tried to go</h2>
-      <Link to="/data-flow" className="ml-auto text-[12.5px] font-medium text-link">
-        Data flow
-      </Link>
     </div>
   );
   if (loading)
@@ -1946,13 +2552,55 @@ function WhereDataWent({
         <BlockSkeleton rows={4} />
       </div>
     );
-  if (error && !edges)
+  if (error && !edges && !serverTop)
     return (
       <div className="card">
         {head}
         <EmptyState title="Couldn't load where data went." />
       </div>
     );
+  if (serverTop) {
+    const max = Math.max(1, ...serverTop.map((d) => d.count));
+    return (
+      <div className="card">
+        {head}
+        {serverTop.length === 0 ? (
+          <EmptyState
+            title="No data tried to leave."
+            hint={`No event ${rangeLabel(range)} had a destination.`}
+          />
+        ) : (
+          <ul className="m-0 grid list-none gap-0 p-0">
+            {serverTop.map((d) => {
+              const label = destinationLabel(d);
+              return (
+                <li key={`${d.channel}|${d.kind}|${d.detail}`}>
+                  <Link
+                    to={destinationHref(d, range)}
+                    title={`${label}: ${d.count.toLocaleString()} ${pluralize(d.count, "event")} — open them in Events`}
+                    className="grid grid-cols-[minmax(0,1fr)_40px] items-center gap-2.5 py-[7px] text-[13.5px] text-inherit no-underline hover:no-underline [&:hover_.dest-name]:text-primary"
+                  >
+                    <span className="min-w-0">
+                      <span className="dest-name block truncate text-foreground">{label}</span>
+                      <span className="mt-[5px] block h-2 overflow-hidden rounded bg-muted" aria-hidden="true">
+                        <i
+                          className="block h-full rounded bg-(--chart-1)"
+                          style={{ width: `${Math.round((d.count / max) * 100)}%` }}
+                        />
+                      </span>
+                    </span>
+                    <span className="text-right text-[13px] text-foreground-secondary tabular-nums">
+                      {d.count.toLocaleString()}
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    );
+  }
   const top = topDestinations(edges ?? []);
   const max = Math.max(1, ...top.map((d) => d.events));
   return (
@@ -2006,7 +2654,7 @@ function GetStarted({
           Get started
         </h2>
         <span className="muted" style={{ fontSize: 12.5 }}>
-          {done} of {steps.length} done · about 15 minutes
+          {done} of {steps.length} done · about {minutesLeft(state)} minutes left
         </span>
         <Link
           to="/welcome"

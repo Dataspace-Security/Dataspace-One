@@ -305,3 +305,26 @@ describe("the content script", () => {
     expect(sent[0].accountConsumer).toBeUndefined();
   });
 });
+
+describe("translated messages and the policy link (GA24)", () => {
+  const { translatedMessage } = globalThis.dlpExplain;
+  const t = { hi: "यह अपलोड रोका गया।", "pt-br": "Bloqueado." };
+
+  it("picks the exact tag, then the base language", () => {
+    expect(translatedMessage(t, ["hi-IN"])).toBe(t.hi);
+    expect(translatedMessage(t, ["pt-BR"])).toBe("Bloqueado.");
+  });
+
+  it("falls back to the English message when nothing fits", () => {
+    expect(translatedMessage(t, ["fr-FR"])).toBeNull();
+    expect(translatedMessage(t, ["en-US", "hi"])).toBeNull();
+    expect(translatedMessage(undefined, ["hi"])).toBeNull();
+  });
+
+  it("carries only an https policy link", () => {
+    const ok = explanationOf({ ...BLOCK, policy_link: "https://acme.example/dh" });
+    expect(ok.policyLink).toBe("https://acme.example/dh");
+    const bad = explanationOf({ ...BLOCK, policy_link: "javascript:alert(1)" });
+    expect(bad.policyLink).toBe("");
+  });
+});

@@ -381,6 +381,25 @@ export interface Incident {
   employee_fp_reports?: number;
   /** ServiceNow and Jira records made for this incident, with links. */
   tickets?: IncidentTicket[];
+  /** The per-workspace record number, shown as INC-1043 (lib/api-p2.ts). */
+  number?: number;
+  /** The incident's top event in brief, for the queue's sentence. */
+  summary?: IncidentSummary;
+}
+
+/** An incident's highest-scoring event in brief (GET /api/v1/incidents). */
+export interface IncidentSummary {
+  operation: string;
+  object_path?: string;
+  object_size?: number;
+  label?: string;
+  matches: Record<string, { count: number; confidence: number }> | null;
+  destination_kind?: string;
+  destination_detail?: string;
+  /** "personal" or "corporate" when the endpoint said; absent otherwise. */
+  destination_account?: string;
+  verdict: string;
+  enforced: boolean;
 }
 
 /** An employee's "Report as false positive" on the message an event showed
@@ -480,6 +499,14 @@ export interface EventRow {
   /** The device group the event's computer is in now (not necessarily when
    *  the event happened); absent when it is in none. */
   device_group_id?: string;
+  /** The file's size in bytes as the endpoint reported it; absent when
+   *  unknown (a prompt, a paste). */
+  object_size?: number;
+  /** "personal" or "corporate": the kind of account the destination was
+   *  signed in with, when the endpoint could tell. */
+  destination_account?: string;
+  /** The version of policy_id that decided the event, when reported. */
+  policy_version?: number;
 }
 
 /** An offline exception code just issued (POST /devices/{id}/exception-code). */
@@ -516,7 +543,8 @@ export interface ApprovalRequest {
   destination?: string;
   granted_duration?: string;
   requested_at: string;
-  status: "pending" | "approved" | "denied";
+  /** "withdrawn": the person who asked took it back (My activity). */
+  status: "pending" | "approved" | "denied" | "expired" | "withdrawn";
   decided_at?: string;
   decided_by?: string;
   // Resolved from decided_by the same way Device.RetiredByEmail and
@@ -527,6 +555,10 @@ export interface ApprovalRequest {
   note?: string;
   /** actor_user is a pseudonym (lib/people.ts). */
   user_pseudonymous?: boolean;
+  /** The per-workspace record number, shown as REQ-0412 (lib/api-p2.ts). */
+  number?: number;
+  /** Notes the person who asked added afterwards, oldest first. */
+  details?: { id: string; body: string; created_at: string }[];
 }
 
 export interface RiskFactor {
@@ -722,6 +754,18 @@ export interface ScimGroupExt {
   role?: ScimRole | "" | null;
   /** A custom role from /api/v1/rbac/roles; "" clears it. */
   rbacRole?: string | null;
+  /** Read-only: an Admin mapping the push asked for that waits for a
+   *  second person, and its change request. */
+  pendingRole?: string;
+  pendingApprovalId?: string;
+}
+
+/** The note a create or update shows when its Admin mapping was held. */
+export function scimGroupHeldNote(g: ScimGroup | undefined): string | undefined {
+  const pending = g?.[SCIM_GROUP_EXT]?.pendingRole;
+  if (!pending) return undefined;
+  const role = pending.charAt(0).toUpperCase() + pending.slice(1);
+  return `The ${role} mapping waits for a second Owner or Admin to approve it in Change approvals; until then the group keeps its current mapping.`;
 }
 
 export interface ScimGroup {
@@ -836,7 +880,11 @@ export type ChangeAction =
    * (sign-in settings, 0131): the elevation takes effect only when a
    * different, step-up-proven owner or admin approves it.
    */
-  | "breakglass.activate";
+  | "breakglass.activate"
+  /** gaps-p8 (GC6): making someone an Owner or Admin. */
+  | "role.grant_admin"
+  /** gaps-p8 (GC6): saving or removing a SIEM, ticketing or playbook. */
+  | "integration.change";
 
 export type ChangeApprovalMode = "direct" | "two_person";
 
@@ -862,6 +910,11 @@ export interface ChangeApproval {
   decided_by_email?: string;
   decided_at?: string;
   decision_note?: string;
+  /** For a pending request: whether the caller may approve it, and if not,
+   *  why (the server's own rules: not your own request, not a change that
+   *  would elevate you, an Owner grant's authority still holding, ...). */
+  may_approve?: boolean;
+  why_not_approve?: string;
 }
 
 /* --- Break-glass elevation grants (Stage 5 FEAT-004) ---------------------- */
@@ -911,7 +964,15 @@ export interface BundleSummary {
 
 /** What kind of thing a publish changes. */
 export type BundleChangeKind =
-  "policy" | "detector" | "fingerprint" | "dataset" | "label";
+  | "policy"
+  | "detector"
+  | "fingerprint"
+  | "dataset"
+  | "label"
+  | "destination_group"
+  /** A built-in detector switched off: "added" when it goes off, "removed"
+   *  when it comes back on (bundle/manifest.go KindDetectorOff). */
+  | "detector_off";
 
 /**
  * One difference between two bundles (or between the live bundle and what a
@@ -1355,6 +1416,10 @@ export interface TicketingDestination {
   resolve_as?: string;
   last_sync_at?: string;
   last_sync_error?: string;
+  /** Close the ticket there when its incident is resolved here (gaps-p9). */
+  close_on_resolve?: boolean;
+  /** Real names on this destination's tickets despite pseudonyms (gaps-p9). */
+  include_real_name?: boolean;
 }
 
 export type TicketingKind = "webhook" | "servicenow" | "jira_cloud" | "jira_dc";
@@ -1423,6 +1488,19 @@ export interface Member extends User {
   last_seen_at?: string;
   /** "sso" when the tenant has an identity provider, "email_code" otherwise. */
   auth?: "sso" | "email_code";
+  /** An Owner or Admin grant waiting for a second person (M1): asked for on
+   *  this page, or filed when SSO, SAML or SCIM would have made them one. */
+  pending_role?: PendingRole;
+}
+
+/** A role grant waiting in Change approvals (internal/server/api/admin_grants.go). */
+export interface PendingRole {
+  approval_id: string;
+  /** "owner" or "admin"; absent on a request stored before it was recorded. */
+  role?: string;
+  /** "oidc", "saml" or "scim"; absent when asked for on the Members page. */
+  via?: string;
+  expires_at: string;
 }
 
 /** An open invitation -- see internal/server/api/invitations.go. */
@@ -1489,6 +1567,9 @@ export interface ClassifierEntry {
   built_in?: boolean;
   status: "live" | "changed" | "unpublished" | "not_shipped" | "built_in";
   used_by: { id: string; name: string; enabled: boolean }[];
+  /** A built-in detector only: false when the workspace switched it off
+   *  (gaps-p6, PUT /api/v1/classifiers/:id). */
+  enabled?: boolean;
 }
 
 /** Policies as code: GET /policies/export, POST /policies/import. */
@@ -1568,7 +1649,10 @@ export interface OnboardingStep {
     | "first_event"
     | "enforcement_mode"
     | "invite_team"
-    | "siem_or_ticketing";
+    | "siem_or_ticketing"
+    // gaps-p3: the welcome page's domain and alerts rows.
+    | "verify_domain"
+    | "alerts_routed";
   done: boolean;
   detail: string;
   optional?: boolean;
@@ -2067,6 +2151,11 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(cfg),
     }),
+
+  /** Remove the workspace's OIDC identity provider: owner-only, step-up,
+   *  audited, as removing SAML is. */
+  deleteOIDCConfig: () =>
+    request<{ removed: boolean }>("/api/v1/auth/oidc/config", { method: "DELETE" }),
 
   summary: () => request<Summary>("/api/v1/summary"),
   home: () => request<Home>("/api/v1/home"),
@@ -3032,6 +3121,8 @@ export const api = {
     framework_ids: string[];
     from: string;
     to: string;
+    /** gaps-p8 (GC3): "pdf" (the default) or "csv_zip". */
+    format?: "pdf" | "csv_zip";
   }) =>
     request<{ packs: ReportPack[] | null }>("/api/v1/report-packs", {
       method: "POST",
@@ -3730,6 +3821,10 @@ export interface PolicyAction {
   /** https URL of the sanctioned AI tool; an ai_prompt block offers
    *  "Use <tool> instead". */
   approved_ai_tool?: string;
+  /** The message in other languages, by language tag ("hi"); gaps-p5 GA24. */
+  translations?: Record<string, string>;
+  /** https link to the organisation's data-handling policy; gaps-p5 GA24. */
+  policy_link?: string;
 }
 
 export interface PolicyDocument {
@@ -3742,6 +3837,9 @@ export interface PolicyDocument {
 
 export interface PolicyDetail extends Policy {
   document: PolicyDocument;
+  /** The list's plain line and the source template (gaps-p5). */
+  description?: string;
+  template_id?: string;
 }
 
 export interface PolicyVersion {
@@ -3752,6 +3850,10 @@ export interface PolicyVersion {
   // assigned_email/Device's RetiredByEmail already are -- no join exists for
   // it yet. Left out of the history panel rather than shown as a UUID.
   created_by?: string;
+  /** A draft version someone discarded (gaps-p5 GA22). */
+  discarded?: boolean;
+  /** The author's email, when still known. */
+  created_by_email?: string;
 }
 
 export interface SimulationSample {
@@ -3775,6 +3877,15 @@ export interface SimulationResult {
   affected_users: number;
   affected_devices: number;
   samples: SimulationSample[] | null;
+  /** gaps-p5 GA21: the breakdown (see lib/api-p5.ts SimulationDevice). */
+  by_channel?: Record<string, number>;
+  devices?: import("./api-p5").SimulationDevice[];
+  enforce_matched?: number;
+  monitor_matched?: number;
+  would_stop?: number;
+  only_logged?: number;
+  /** What the live version matched in the same window, when asked for. */
+  live?: { version: number; matched: number };
 }
 
 export interface PolicyInput {
@@ -3783,6 +3894,10 @@ export interface PolicyInput {
   eval_order: number;
   enabled: boolean;
   document: PolicyDocument;
+  /** The line under the name on the list; omitted leaves it as it is. */
+  description?: string;
+  /** The catalogue template a new policy came from (create only). */
+  template_id?: string;
 }
 
 /* --- Policy templates: the gallery's catalogue ---------------------------- */
@@ -3807,6 +3922,8 @@ export interface PolicyTemplate {
   name: string;
   message?: string;
   document: PolicyDocument;
+  /** Framework ids the template helps with (gaps-p5 GA25). */
+  frameworks?: string[];
 }
 
 export interface TemplatePack {
@@ -3822,6 +3939,8 @@ export interface PolicyTemplates {
   countries: string[];
   count: number;
   packs: TemplatePack[];
+  /** The frameworks the kept templates help with (gaps-p5 GA25). */
+  frameworks?: import("./api-p5").TemplateFramework[];
 }
 
 export const policyApi = {
@@ -3873,6 +3992,8 @@ export const policyApi = {
     severity: string;
     document: PolicyDocument;
     window_days?: number;
+    /** Also replay this policy's live version over the same window. */
+    policy_id?: string;
   }) =>
     request<SimulationResult>("/api/v1/policies/simulate", {
       method: "POST",
@@ -4034,6 +4155,11 @@ export interface LegalHold {
   /** Empty when the holder's account has since been deleted. */
   held_by_email?: string;
   reason: string;
+  /** gaps-p8: "workspace" (everything) or "scoped" (only the named people
+   *  and devices). Absent from a server that predates scoped holds. */
+  scope?: "workspace" | "scoped";
+  people?: string[];
+  device_ids?: string[];
 }
 
 /* --- Report packs --------------------------------------------------------- */
@@ -4041,11 +4167,28 @@ export interface LegalHold {
 export type ReportCadence = "weekly" | "monthly" | "quarterly";
 
 export interface ReportPackFrameworks {
-  frameworks: { id: string; name: string; authority: string }[];
+  frameworks: {
+    id: string;
+    name: string;
+    authority: string;
+    /** gaps-p8 (GC3): what a pack generated now lists, control by control. */
+    contents?: {
+      ref: string;
+      title: string;
+      status: ControlStatus;
+      covered: boolean;
+      outside_docs?: number;
+    }[];
+  }[];
   cadences: ReportCadence[];
   /** Whether the deployment can send email at all. Without it a schedule
    *  can only save its packs for download. */
   mail_configured: boolean;
+  /** gaps-p8 (GC3): the pack formats and deliveries the server accepts, and
+   *  whether link delivery can work here (a mail relay and a public address). */
+  formats?: ("pdf" | "csv_zip")[];
+  deliveries?: ("email" | "link" | "download")[];
+  link_ready?: boolean;
 }
 
 export interface ReportPack {
@@ -4065,14 +4208,19 @@ export interface ReportPack {
   sha256: string;
   emailed_to: string[] | null;
   email_error?: string;
+  /** gaps-p8 (GC3): "pdf" or "csv_zip" (a ZIP of CSV files). */
+  format?: "pdf" | "csv_zip";
 }
 
 export interface ReportScheduleInput {
   name: string;
   framework_ids: string[];
   cadence: ReportCadence;
-  delivery: "email" | "download";
+  /** "link" (gaps-p8, GC3) emails an expiring download link instead of the file. */
+  delivery: "email" | "download" | "link";
   recipients: string[];
+  /** gaps-p8 (GC3): "pdf" (the default) or "csv_zip". */
+  format?: "pdf" | "csv_zip";
 }
 
 export interface ReportSchedule extends ReportScheduleInput {
@@ -4195,6 +4343,17 @@ export interface AuditEntry {
   /** Hex SHA-256. Lets a reader re-derive the chain with nothing but a hash
    *  implementation, which is why the column it covers is stored as text. */
   row_hash: string;
+  /* gaps-p8 (GC2) enrichment, present on servers that have it. Entries
+   * written before it (hash_version 1) have no role, address or client. */
+  prev_hash?: string;
+  hash_version?: number;
+  actor_role?: string;
+  ip?: string;
+  user_agent?: string;
+  result?: "success" | "denied" | "failed";
+  sensitive?: boolean;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
 }
 
 export interface AuditQuery {
@@ -4229,6 +4388,8 @@ export interface ErasureWithheld {
   tamper_reports?: number;
   cleanup_tasks?: number;
   remote_sessions?: number;
+  /** gaps-p8: the scope of the hold that kept the rows. */
+  hold_scope?: "workspace" | "scoped";
 }
 
 /**
@@ -4512,6 +4673,10 @@ export interface WorkspaceRow {
   /** The tenant's emergency stop (kill switch) is engaged. */
   emergency_stop?: boolean;
   current: boolean;
+  /** Labelled "test data only" (gaps-p9 GC12). */
+  test_data?: boolean;
+  /** The last activity of your own sessions there (gaps-p9 GC12). */
+  last_opened_at?: string | null;
 }
 
 export interface WorkspaceList {
@@ -4577,6 +4742,8 @@ export interface SearchResults {
   users: { id: string; email: string; display_name: string; role: string }[];
   incidents: {
     id: string;
+    /** The record number, shown as INC-0006; absent when it has none. */
+    number?: number;
     summary: string;
     risk_score: number;
     status: string;
@@ -4601,6 +4768,19 @@ export interface RangedSummary extends Summary {
   range: SummaryRange;
   incidents_opened: number;
   events_series: number[];
+  /** G1: events_series split by channel group (browser, email, usb, cloud,
+   *  ai, other); the six add up to events_series bucket for bucket. */
+  events_series_by_channel?: Record<string, number[]>;
+  /** G1: the same buckets, and their total, over the window before. */
+  events_series_prev?: number[];
+  events_prev?: number;
+  /** G3: median hours from first seen to resolved, over the incidents
+   *  resolved in the window (null when none was); the window before; per
+   *  bucket. */
+  mttr_hours?: number | null;
+  mttr_hours_prev?: number | null;
+  mttr_series?: (number | null)[];
+  incidents_resolved?: number;
 }
 
 /* --- Billing -------------------------------------------------------------- */
@@ -4749,6 +4929,17 @@ export interface BillingSummary {
   details: BillingDetails;
   payment_method: BillingPaymentMethod;
   plans: BillingPlan[];
+  /** The seat invoice the period-end sweep issues next, or null (gaps-p9 GC11). */
+  next_invoice?: {
+    at: string;
+    plan: string;
+    cycle: string;
+    seats: number;
+    period_start: string;
+    period_end: string;
+    amount_paise: number;
+    currency: string;
+  } | null;
 }
 
 /** POST /api/v1/billing/plan with Enterprise answers this, not a change. */

@@ -8,7 +8,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 // Everything the page and its drawer sections ask for stays pending unless a
 // test gives it an answer: the page renders its loading states, not errors.
@@ -92,10 +92,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderPage() {
+function Where() {
+  const l = useLocation();
+  return <div data-testid="where">{l.pathname + l.search}</div>;
+}
+
+function renderPage(at = "/devices") {
   return render(
-    <MemoryRouter initialEntries={["/devices"]}>
-      <Devices session={session as never} onUnauthenticated={() => {}} />
+    <MemoryRouter initialEntries={[at]}>
+      <Routes>
+        <Route
+          path="/devices"
+          element={<Devices session={session as never} onUnauthenticated={() => {}} />}
+        />
+        <Route path="/devices/:id" element={<Where />} />
+      </Routes>
     </MemoryRouter>,
   );
 }
@@ -103,17 +114,17 @@ function renderPage() {
 describe("Devices table (L3)", () => {
   it("names the system, keeps hostnames on one line and drops the narrow-screen columns", async () => {
     renderPage();
-    const host = await screen.findByRole("button", { name: "ACME-BLR-002" });
+    const host = await screen.findByRole("link", { name: "ACME-BLR-002" });
     expect(host.className).toContain("whitespace-nowrap");
     const row = host.closest("tr")!;
     expect(within(row).getByText("Windows 11")).toBeTruthy();
     expect(row.textContent).not.toContain("10.0.22631");
     expect(
-      within(screen.getByRole("button", { name: "mac-01" }).closest("tr")!).getByText(
+      within(screen.getByRole("link", { name: "mac-01" }).closest("tr")!).getByText(
         "macOS 14",
       ),
     ).toBeTruthy();
-    // In a narrow table Detection and the ring go; the drawer has both.
+    // In a narrow table Detection and the ring go; Device 360 has both.
     for (const name of ["Detection", "Ring"]) {
       expect(screen.getByRole("columnheader", { name }).className).toContain(
         "@max-[52rem]:hidden",
@@ -123,7 +134,7 @@ describe("Devices table (L3)", () => {
 
   it("scrolls sideways when every column is shown, so Agent, Bundle and Enrolled stay reachable", async () => {
     renderPage();
-    const host = await screen.findByRole("button", { name: "ACME-BLR-002" });
+    const host = await screen.findByRole("link", { name: "ACME-BLR-002" });
     const wrap = host.closest(".table-wrap")!;
     const cls = wrap.className.split(/\s+/);
     expect(cls).toContain("overflow-x-auto");
@@ -156,19 +167,54 @@ describe("Quarantine notice (T-2)", () => {
   });
 });
 
-describe("Device drawer (L7)", () => {
-  it("opens as a fixed 480 px sheet over an overlay, and Escape closes it", async () => {
+describe("Row opens Device 360 (devices.html)", () => {
+  it("opens /devices/:id from a click anywhere on the row, with no drawer", async () => {
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "ACME-BLR-002" }));
-    const sheet = await screen.findByRole("dialog", { name: "Device: ACME-BLR-002" });
-    expect(sheet.className).toContain("fixed");
-    expect(sheet.className).toContain("sm:w-[480px]");
-    expect(sheet.getAttribute("aria-modal")).toBe("true");
-    const overlay = sheet.previousElementSibling as HTMLElement;
-    expect(overlay.className).toContain("fixed inset-0");
-    expect(overlay.className).toContain("bg-overlay");
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "Device: ACME-BLR-002" })).toBeNull();
+    const host = await screen.findByRole("link", { name: "ACME-BLR-002" });
+    // A real link, so middle-click and ⌘-click open a new tab.
+    expect(host.getAttribute("href")).toBe("/devices/d1");
+    const row = host.closest("tr")!;
+    fireEvent.click(within(row).getByText("Windows 11"));
+    expect((await screen.findByTestId("where")).textContent).toBe("/devices/d1");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("Open device page")).toBeNull();
+  });
+
+  it("leaves the checkbox and the row menu to their own job", async () => {
+    renderPage();
+    const host = await screen.findByRole("link", { name: "ACME-BLR-002" });
+    const row = host.closest("tr")!;
+    fireEvent.click(within(row).getByRole("checkbox"));
+    fireEvent.click(within(row).getByRole("button", { name: /actions/i }));
+    expect(screen.queryByTestId("where")).toBeNull();
+  });
+
+  it("redirects an old ?device=<id> link to the device's page", async () => {
+    renderPage("/devices?device=d2");
+    expect((await screen.findByTestId("where")).textContent).toBe("/devices/d2");
+  });
+});
+
+describe("Person column (GB4)", () => {
+  it("shows the reported user and an honest dash where the agent reports none", async () => {
+    answers.devices = [device({}), device({ ID: "d2", Hostname: "mac-01", OS: "darwin" })];
+    answers.quarantinedDevices = [];
+    const facts = {
+      facts: [
+        { device_id: "d1", reported: true, primary_user: "sanjay.b", ip_address: "", disk_encryption: "",
+          disk_encryption_method: "", disk_free_bytes: 0, disk_total_bytes: 0 },
+      ],
+    };
+    const api = await import("../lib/api");
+    vi.spyOn(api, "request").mockImplementation(((path: string) =>
+      path === "/api/v1/devices/facts" ? Promise.resolve(facts) : new Promise(() => {})) as never);
+    renderPage();
+    const row = (await screen.findByRole("link", { name: "ACME-BLR-002" })).closest("tr")!;
+    await vi.waitFor(() =>
+      expect(row.querySelector('td[data-label="Person"]')!.textContent).toBe("sanjay.b"),
+    );
+    const other = screen.getByRole("link", { name: "mac-01" }).closest("tr")!;
+    expect(other.querySelector('td[data-label="Person"]')!.textContent).toBe("—");
   });
 });
 
@@ -182,12 +228,11 @@ describe("Phone cards (QA5)", () => {
     }));
     try {
       renderPage();
-      const host = await screen.findByRole("button", { name: "ACME-BLR-002" });
+      const host = await screen.findByRole("link", { name: "ACME-BLR-002" });
       const row = host.closest("tr")!;
-      fireEvent.click(row.querySelector('td[data-label="Status"]')!);
-      expect(
-        await screen.findByRole("dialog", { name: "Device: ACME-BLR-002" }),
-      ).toBeTruthy();
+      // The card's meta line (system · person · ring · last seen), not a control.
+      fireEvent.click(within(row).getByText(/Windows/));
+      expect((await screen.findByTestId("where")).textContent).toBe("/devices/d1");
     } finally {
       vi.unstubAllGlobals();
     }
@@ -202,11 +247,11 @@ describe("Phone cards (QA5)", () => {
     }));
     try {
       renderPage();
-      const host = await screen.findByRole("button", { name: "ACME-BLR-002" });
+      const host = await screen.findByRole("link", { name: "ACME-BLR-002" });
       const row = host.closest("tr")!;
       const menu = within(row).getAllByRole("button").find((b) => b !== host)!;
       fireEvent.click(menu);
-      expect(screen.queryByRole("dialog", { name: "Device: ACME-BLR-002" })).toBeNull();
+      expect(screen.queryByTestId("where")).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -226,7 +271,7 @@ describe("Uninstalled device rows (CL-1c)", () => {
     ];
     answers.quarantinedDevices = [];
     renderPage();
-    const row = (await screen.findByRole("button", { name: "gone-01" })).closest(
+    const row = (await screen.findByRole("link", { name: "gone-01" })).closest(
       "tr",
     )!;
     expect(row.getAttribute("data-uninstalled")).toBe("true");
@@ -238,7 +283,7 @@ describe("Uninstalled device rows (CL-1c)", () => {
       );
     }
     // A device still in the fleet keeps its live status.
-    const live = screen.getByRole("button", { name: "ACME-BLR-002" }).closest("tr")!;
+    const live = screen.getByRole("link", { name: "ACME-BLR-002" }).closest("tr")!;
     expect(live.getAttribute("data-uninstalled")).toBe("false");
     expect(within(live).getByText("delivered")).toBeTruthy();
   });
@@ -247,7 +292,7 @@ describe("Uninstalled device rows (CL-1c)", () => {
 describe("Quarantine in the row (D-2)", () => {
   it("is a warning chip naming the 60 days, not red text", async () => {
     renderPage();
-    const row = (await screen.findByRole("button", { name: "mac-01" })).closest(
+    const row = (await screen.findByRole("link", { name: "mac-01" })).closest(
       "tr",
     )!;
     const chip = within(row).getByText("Not seen in 60 d");

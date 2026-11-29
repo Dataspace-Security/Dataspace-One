@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -72,6 +73,28 @@ type Options struct {
 	// the machine (extract.FindTesseract). Nil leaves them unread, as they
 	// always were: images are skipped before they are opened.
 	OCR *extract.OCR
+	// Grants, when set, is where the loop claims the single-use approved
+	// exceptions a decision was waived by (see SingleUseGrants and Settle).
+	Grants SingleUseGrants
+}
+
+// SingleUseGrants is the agent's store of approved exceptions, seen from the
+// loop: "approve once" must waive exactly one operation, and only one that
+// went ahead. internal/agent/exceptions.Store implements it.
+//
+// A decision claims each grant it was waived by (policy.Decision.GrantsUsed)
+// at the moment it is decided, so decisions on other workers no longer see
+// it; the caller then settles the Result -- the operation went ahead, and the
+// grant is spent, or it did not, and the grant is given back.
+type SingleUseGrants interface {
+	// Claim takes grantID for one decision. available is false when it is a
+	// single-use grant already spent or held by another decision; held is
+	// true when this call took a single-use grant.
+	Claim(grantID string) (held, available bool)
+	// ConsumeOnce spends a claimed single-use grant.
+	ConsumeOnce(grantID string) bool
+	// Release gives a claimed single-use grant back.
+	Release(grantID string)
 }
 
 // OCR budgets: a browser upload is waiting on a person's click, a file on
@@ -122,6 +145,9 @@ type Loop struct {
 	// content caches the detector set built from the bundle's content pack, so
 	// that a regex is compiled when content changes rather than per file.
 	content contentHolder
+	// disabled caches the detector set with the tenant's switched-off
+	// built-ins left out (content.go, detectorsFor).
+	disabled disabledHolder
 	// serverTime is the latest time the control plane reported, in unix
 	// nanoseconds, 0 for none: decisions are never taken earlier (clock.go).
 	serverTime atomic.Int64
@@ -201,6 +227,50 @@ type Result struct {
 	// that decided, when one did: see Explanation. Zero when no policy
 	// matched.
 	Explain Explanation
+
+	// claims are the single-use grants this decision holds (Loop.Settle).
+	claims []string
+	// enforcing is whether enforcement was live for this decision (not
+	// monitor mode, not suppressed): only then did a grant waive anything.
+	enforcing bool
+}
+
+// HoldsGrants reports whether the result holds single-use grants that the
+// caller must settle with Loop.Settle.
+func (r Result) HoldsGrants() bool { return len(r.claims) > 0 }
+
+// Settle spends the single-use grants r holds when taken is true -- the
+// operation they allowed went ahead -- and gives them back otherwise: it was
+// refused, is still waiting on the person, or nobody waited for the answer.
+// A grant is never spent by a decision taken in monitor mode or while
+// enforcement was suppressed (final review 2, L-3): the operation would
+// have gone ahead without it, so it waived nothing, and "approve once" is
+// still owed to the operation the person asked about.
+// Settle each Result once; a second call finds nothing held. Safe on a
+// Result that holds nothing.
+func (l *Loop) Settle(r Result, taken bool) {
+	if l.opt.Grants == nil {
+		return
+	}
+	taken = taken && r.enforcing
+	for _, id := range r.claims {
+		if taken {
+			l.opt.Grants.ConsumeOnce(id)
+			l.log().Info("single-use exception spent", "grant_id", id)
+		} else {
+			l.opt.Grants.Release(id)
+		}
+	}
+}
+
+// Settler is Settle for r bound once: the first call settles, any later call
+// does nothing. Nil when r holds nothing.
+func (l *Loop) Settler(r Result) func(taken bool) {
+	if !r.HoldsGrants() {
+		return nil
+	}
+	var once sync.Once
+	return func(taken bool) { once.Do(func() { l.Settle(r, taken) }) }
 }
 
 // Explanation is "why was I stopped, and what now" for the deciding policy
@@ -214,6 +284,10 @@ type Explanation struct {
 	DataTypes      []string
 	Instead        string
 	ApprovedAITool string
+	// Translations and PolicyLink: the deciding policy's message in other
+	// languages and its data-handling policy link.
+	Translations map[string]string
+	PolicyLink   string
 	// Coaching is the short "why this matters" notes the message links to,
 	// in English and Hindi, already in the tenant's wording; nil when the
 	// tenant switched coaching off or no note fits. See internal/coaching.
@@ -268,7 +342,8 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	// channel, and the hard-coded Allow above would make that unreachable.
 	if obs.Channel == collector.ChannelFIM {
 		found := detection.Result{Label: detection.Internal}
-		return l.result(obs, found, l.evaluate(bundle, obs, found, nil, nil), "", false, nil, nil, false), nil
+		d, claims := l.evaluate(bundle, obs, found, nil, nil)
+		return l.result(obs, found, d, "", false, nil, nil, false).holding(claims), nil
 	}
 
 	// 2. Content, either inline or from the file.
@@ -278,8 +353,9 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 		// Record the metadata rather than dropping the observation: knowing a
 		// restricted-looking path went to a USB stick is worth something even
 		// when the bytes could not be read.
+		d, claims := l.evaluate(bundle, obs, detection.Result{Label: detection.Internal}, nil, nil)
 		return l.result(obs, detection.Result{Label: detection.Internal},
-			l.evaluate(bundle, obs, detection.Result{Label: detection.Internal}, nil, nil), "", false, nil, nil, false), nil
+			d, "", false, nil, nil, false).holding(claims), nil
 	}
 
 	// 2a. A document or an archive is read for its text: a spreadsheet is
@@ -372,6 +448,38 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	// Input that is evaluated, so the key cannot drift out of step with the
 	// matchers the way a hand-picked field list did.
 	in := l.input(bundle, obs, found, datasets, fingerprints)
+	verdict, claims := l.decide(bundle, in, hash)
+	return l.result(obs, found, verdict, hash, true, datasets, fingerprints, userFloored).holding(claims), nil
+}
+
+// decide is the policy step: the verdict cache, the evaluator, and the claim
+// on every single-use grant the decision was waived by.
+//
+// The cache is keyed on what actually determines the verdict: the content
+// hash, the bundle, and a fingerprint of everything else the evaluator is
+// about to look at. The fingerprint is taken from the very Input that is
+// evaluated, so the key cannot drift out of step with the matchers the way a
+// hand-picked field list did.
+//
+// A claim that fails means another decision in flight holds (or has spent)
+// that grant since the bundle was read: decide again without it, so one
+// "approve once" never waives two operations decided at the same moment.
+// Each retry drops at least one grant, so this ends.
+func (l *Loop) decide(bundle *policy.Bundle, in policy.Input, hash string) (policy.Decision, []string) {
+	for {
+		verdict := l.cachedDecision(bundle, in, hash)
+		held, lost := l.claim(verdict.GrantsUsed)
+		if len(lost) == 0 {
+			return verdict, held
+		}
+		for _, id := range held {
+			l.opt.Grants.Release(id)
+		}
+		bundle = bundle.WithoutGrants(lost)
+	}
+}
+
+func (l *Loop) cachedDecision(bundle *policy.Bundle, in policy.Input, hash string) policy.Decision {
 	key := cacheKey{hash: hash, context: in.CacheFingerprint()}
 	if hash != "" && bundle != nil {
 		key.bundleVersion = bundle.Version
@@ -386,7 +494,7 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 			key.overrides += "|passed:" + strconv.Itoa(n)
 		}
 		if cached, ok := l.cache.get(key); ok {
-			return l.result(obs, found, cached, hash, true, datasets, fingerprints, userFloored), nil
+			return cached
 		}
 	}
 
@@ -397,8 +505,32 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	if hash != "" && bundle != nil {
 		l.cache.put(key, verdict)
 	}
+	return verdict
+}
 
-	return l.result(obs, found, verdict, hash, true, datasets, fingerprints, userFloored), nil
+// claim takes every grant ids names for this decision. held are the
+// single-use ones it now holds; lost are the ones no longer available.
+func (l *Loop) claim(ids []string) (held, lost []string) {
+	if l.opt.Grants == nil {
+		return nil, nil
+	}
+	for _, id := range ids {
+		h, ok := l.opt.Grants.Claim(id)
+		if !ok {
+			lost = append(lost, id)
+			continue
+		}
+		if h {
+			held = append(held, id)
+		}
+	}
+	return held, lost
+}
+
+// holding attaches the single-use grants a result holds.
+func (r Result) holding(claims []string) Result {
+	r.claims = claims
+	return r
 }
 
 // shouldSkip applies the filters that cost nothing.
@@ -484,11 +616,12 @@ func (l *Loop) read(obs collector.Observation) (content, hash string, truncated 
 // policy must not invent one, and it must not block: an agent that fails closed
 // on first boot bricks the machine it was installed to protect.
 func (l *Loop) evaluate(bundle *policy.Bundle, obs collector.Observation, found detection.Result,
-	datasets map[string]policy.DatasetHit, fingerprints map[string]policy.FingerprintHit) policy.Decision {
+	datasets map[string]policy.DatasetHit, fingerprints map[string]policy.FingerprintHit) (policy.Decision, []string) {
 	if bundle == nil {
-		return policy.Decision{Verdict: policy.Log}
+		return policy.Decision{Verdict: policy.Log}, nil
 	}
-	return policy.Evaluate(bundle, l.input(bundle, obs, found, datasets, fingerprints))
+	d, claims := l.decide(bundle, l.input(bundle, obs, found, datasets, fingerprints), "")
+	return d, claims
 }
 
 // input assembles what the evaluator sees.
@@ -629,6 +762,7 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 	return Result{
 		Verdict:          verdict.Verdict,
 		Applied:          applied,
+		enforcing:        l.opt.Enforce && !l.suppressed.Load(),
 		Inspected:        inspected,
 		Message:          verdict.Message,
 		NotifyUser:       verdict.NotifyUser,
@@ -666,6 +800,9 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 				Volume: obs.Destination.Volume,
 				Domain: obs.Destination.Domain,
 				Path:   obs.Destination.Path,
+				// What explain classified the account as, so the console
+				// can say "personal Dropbox" rather than "Dropbox".
+				Account: obs.Destination.Account,
 			},
 			Classification: protocol.Classification{
 				Label:       found.Label.Name,

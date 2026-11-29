@@ -12,6 +12,13 @@
 #   code-signing certificate, which is an M0 item with a procurement lead time
 #   measured in months and is not yet in hand -- see docs/adr/0009. Until it is,
 #   the agent is an unsigned executable and SmartScreen will say so.
+#
+#   The packaged installers (the installers-* jobs below) are signed when, and
+#   only when, their secrets exist: WINDOWS_SIGNING_CERT for the MSI, the
+#   APPLE_DEVELOPER_ID_* and APPLE_NOTARY_* secrets for the .pkg, LINUX_GPG_KEY
+#   for the .rpm and the apt/yum metadata (docs/deploy/installer-signing.md).
+#   Without them they are published unsigned and installers.json says so. The
+#   raw binaries above stay unsigned either way, so SHA256SUMS still rebuilds.
 name: Release
 
 on:
@@ -175,9 +182,11 @@ jobs:
           `SHA256SUMS` covers the binaries only, so that check works with just a
           Go toolchain. The console bundle has its own `SHA256SUMS.console`.
 
-          **The Windows agent is not Authenticode-signed yet.** The EV
-          certificate has a procurement lead time measured in months and is not
-          in hand; until it arrives SmartScreen will warn on first run. See
+          **The raw Windows agent binary is not Authenticode-signed.** The
+          packaged installers (MSI, .pkg, .deb/.rpm) are attached separately with
+          `SHA256SUMS.installers`; `installers.json` says, per file, whether it
+          is signed and how the signature was verified. An installer it lists
+          as unsigned is unsigned. See `docs/deploy/installer-signing.md` and
           `docs/adr/0009-build-integrity.md`.
           NOTES
 
@@ -191,3 +200,255 @@ jobs:
             --notes-file "$notes" \
             --target "$GITHUB_SHA" \
             dist/*
+
+  # ---------------------------------------------------------------------------
+  # Packaged installers: the Windows MSI, the macOS .pkg and the Linux .deb and
+  # .rpm with apt/yum metadata, each signed only when its secrets exist
+  # (docs/deploy/installer-signing.md names them). Without them every
+  # installer is still built and published, UNSIGNED, and installers.json
+  # says "signed": false for it -- the console shows exactly that.
+  #
+  # Each signing step verifies what it signed (osslsigncode verify, signtool
+  # verify, pkgutil --check-signature with stapler validate and spctl, rpm -K,
+  # gpgv) and only then writes a SIGNATURES line bound to the file's SHA-256.
+  # installers.json takes "signed" from those lines and nothing else.
+  #
+  # The installers get their own SHA256SUMS.installers, like the console and
+  # the extension: SHA256SUMS stays what scripts/build-release.sh rebuilds.
+  # ---------------------------------------------------------------------------
+
+  installer-version:
+    name: Installer version
+    needs: verify
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      # MSI, deb, rpm and pkg all order by x.y.z, so a tag like v0.2.0 becomes
+      # 0.2.0 and anything else stops the installer build here.
+      - id: v
+        run: |
+          tag="${{ github.event.inputs.version || github.ref_name }}"
+          v="${tag#v}"
+          if ! [[ "$v" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,5}$ ]]; then
+            echo "::error::installers need a vX.Y.Z tag, got '$tag'"; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+  installers-linux:
+    name: deb/rpm and repository
+    needs: installer-version
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.installer-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - name: Binaries
+        run: scripts/build-release.sh "${{ needs.installer-version.outputs.tag }}"
+      - name: deb and rpm
+        run: OUT=dist/installers scripts/build-linux-packages.sh
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rpm createrepo-c >/dev/null
+      - name: Sign the rpm packages
+        env:
+          LINUX_GPG_KEY: ${{ secrets.LINUX_GPG_KEY }}
+          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+        run: scripts/sign-linux-packages.sh dist/installers
+      - name: apt and yum metadata
+        env:
+          LINUX_GPG_KEY: ${{ secrets.LINUX_GPG_KEY }}
+          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+        run: scripts/build-linux-repo.sh dist/installers
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-linux
+          path: dist/installers/
+          if-no-files-found: error
+          retention-days: 7
+
+  installers-windows:
+    name: MSI
+    needs: installer-version
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.installer-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - name: Binaries
+        run: scripts/build-release.sh "${{ needs.installer-version.outputs.tag }}"
+      - name: msitools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq wixl msitools osslsigncode >/dev/null
+      # build-msi.sh checks the package's tables after wixl.
+      - name: MSI
+        run: |
+          scripts/build-msi.sh
+          mkdir -p dist/installers
+          cp dist/msi/DataspaceOneAgent.msi dist/installers/DataspaceOneAgent-x64.msi
+      - name: Sign the MSI
+        env:
+          WINDOWS_SIGNING_CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+        run: scripts/sign-msi.sh dist/installers/DataspaceOneAgent-x64.msi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-windows
+          path: dist/installers/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Windows' own tool on the signed bytes, before anything is published. An
+  # unsigned build has nothing to check and says so.
+  installers-windows-verify:
+    name: signtool verify
+    needs: installers-windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installers-windows
+          path: installers
+      - shell: pwsh
+        run: |
+          $msi = "installers\DataspaceOneAgent-x64.msi"
+          $sigs = "installers\SIGNATURES"
+          if (-not (Test-Path $sigs) -or -not (Select-String -Path $sigs -Pattern "DataspaceOneAgent-x64.msi" -Quiet)) {
+            Write-Output "::warning::the MSI is unsigned; nothing for signtool to verify"
+            exit 0
+          }
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          & $signtool.FullName verify /pa /v $msi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  installers-macos:
+    name: pkg
+    needs: installer-version
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.installer-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      # build-macos-pkg.sh carries the release binaries; only the darwin
+      # agent and browser host are needed, built with build-release.sh's flags.
+      - name: Binaries
+        env:
+          CGO_ENABLED: "0"
+          GOFLAGS: -mod=readonly
+        run: |
+          set -euo pipefail
+          tag="${{ needs.installer-version.outputs.tag }}"
+          ldflags="-s -w -buildid= -X main.version=${tag} -X main.commit=${GITHUB_SHA}"
+          mkdir -p dist
+          for arch in arm64 amd64; do
+            for cmd in dssone-agent dssone-browser-host; do
+              GOOS=darwin GOARCH=$arch go build -trimpath -buildvcs=false -ldflags "$ldflags" \
+                -o "dist/$cmd-darwin-$arch" "./cmd/$cmd"
+            done
+          done
+      - name: Signing keychain
+        env:
+          APPLE_DEVELOPER_ID_APPLICATION: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION }}
+          APPLE_DEVELOPER_ID_APPLICATION_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_PASSWORD }}
+          APPLE_DEVELOPER_ID_INSTALLER: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER }}
+          APPLE_DEVELOPER_ID_INSTALLER_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_PASSWORD }}
+        run: scripts/macos-keychain.sh
+      - name: pkg
+        run: OUT=dist/installers scripts/build-macos-pkg.sh
+      - name: Sign, notarize and staple
+        env:
+          APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
+          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+          APPLE_NOTARY_TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
+        run: scripts/sign-macos-pkg.sh "dist/installers/DataspaceOneAgent-${VERSION}.pkg"
+      - name: Remove the keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/dssone-signing.keychain-db" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-macos
+          path: dist/installers/
+          if-no-files-found: error
+          retention-days: 7
+
+  installers-publish:
+    name: Publish installers
+    needs: [installer-version, release, installers-linux, installers-windows-verify, installers-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: parts
+      # One folder, one SIGNATURES. installers.json is written from them, and
+      # SHA256SUMS.installers covers the published files.
+      - name: Assemble
+        run: |
+          set -euo pipefail
+          out=dist/installers
+          mkdir -p "$out"
+          : > "$out/SIGNATURES"
+          for part in parts/installers-linux parts/installers-windows parts/installers-macos; do
+            [ -f "$part/SIGNATURES" ] && cat "$part/SIGNATURES" >> "$out/SIGNATURES"
+            rm -f "$part/SIGNATURES"
+            cp -R "$part"/. "$out"/
+          done
+          go run ./cmd/dssone-installer-manifest -dir "$out" \
+            -version "${{ needs.installer-version.outputs.version }}"
+          cat "$out/installers.json"
+          # Release assets are flat: the yum metadata travels as one archive.
+          if [ -d "$out/repodata" ]; then
+            tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 2020-01-01' \
+              -czf dist/installers-repodata.tar.gz -C "$out" repodata
+            rm -rf "$out/repodata"
+          fi
+          (cd "$out" && find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort | xargs sha256sum) > dist/SHA256SUMS.installers
+          cat dist/SHA256SUMS.installers
+      - name: Attest the installers
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/installers/*.msi
+            dist/installers/*.pkg
+            dist/installers/*.deb
+            dist/installers/*.rpm
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          files=(dist/installers/* dist/SHA256SUMS.installers)
+          [ -f dist/installers-repodata.tar.gz ] && files+=(dist/installers-repodata.tar.gz)
+          gh release upload "${{ needs.installer-version.outputs.tag }}" "${files[@]}" --clobber

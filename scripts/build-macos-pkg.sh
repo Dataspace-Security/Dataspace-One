@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the agent's macOS installer package (.pkg). UNSIGNED.
+# Build the agent's macOS installer package (.pkg). Unsigned until signed (below).
 #
 # Needs a Mac: pkgbuild and lipo ship with the Xcode command line tools and
 # exist nowhere else. It has never been run. There is no Mac here.
@@ -27,9 +27,18 @@
 # gives darwin/arm64 builds, which is also why the PPPC profile's code
 # requirement is a placeholder. See docs/deploy/jamf.md.
 #
+# Signing (scripts/sign-macos-pkg.sh, docs/deploy/installer-signing.md): when
+# CODESIGN_IDENTITY names a Developer ID Application identity in the keychain
+# (scripts/macos-keychain.sh imports it from CI secrets), both universal
+# binaries are signed with it, with the hardened runtime and a timestamp,
+# before they go into the payload -- notarization refuses unsigned code. The
+# package itself is signed afterwards by sign-macos-pkg.sh. Without it the
+# package is built exactly as before, unsigned.
+#
 # Environment:
-#   VERSION   x.y.z (default 0.0.0); installer and MDM compare it on upgrade
-#   OUT       default dist/pkg
+#   VERSION            x.y.z (default 0.0.0); installer and MDM compare it on upgrade
+#   OUT                default dist/pkg
+#   CODESIGN_IDENTITY  optional; see above
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -69,6 +78,16 @@ lipo -create -output "$work/root/usr/local/bin/dssone-browser-host" \
 chmod 0755 "$work/root/usr/local/bin/dssone-browser-host"
 lipo -info "$work/root/usr/local/bin/dssone-agent"
 
+if [[ -n "${CODESIGN_IDENTITY:-}" ]]; then
+    for bin in dssone-agent dssone-browser-host; do
+        codesign --force --options runtime --timestamp \
+            --identifier "com.dataspace.dlp.$bin" \
+            --sign "$CODESIGN_IDENTITY" "$work/root/usr/local/bin/$bin"
+        codesign --verify --strict --verbose=2 "$work/root/usr/local/bin/$bin"
+    done
+    echo "build-macos-pkg: binaries signed by $CODESIGN_IDENTITY"
+fi
+
 # installer(8) runs scripts named exactly preinstall and postinstall.
 install -m 0755 deploy/macos/scripts/preinstall "$work/scripts/preinstall"
 install -m 0755 deploy/unix/postinstall.sh "$work/scripts/postinstall"
@@ -98,4 +117,4 @@ for s in preinstall postinstall; do
 done
 
 echo "build-macos-pkg: wrote $pkg"
-echo "build-macos-pkg: UNSIGNED and NOT VERIFIED -- never installed on a Mac by this script's author."
+echo "build-macos-pkg: the package is UNSIGNED until scripts/sign-macos-pkg.sh signs it; NOT VERIFIED -- never installed on a Mac by this script's author."

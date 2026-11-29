@@ -1,4 +1,6 @@
 import { Link } from "react-router-dom";
+import { Usb } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
 import type { EventRow, SessionInfo } from "../lib/api";
 import { allowLinkHint, allowSerialHref } from "../lib/deviceControl";
@@ -11,6 +13,10 @@ import { allowLinkHint, allowSerialHref } from "../lib/deviceControl";
  * the device rule that decided the event (lib/deviceControl.ts,
  * prefillFromQuery). Administrators only, since only they can add the rule;
  * nothing is saved until they press Add on the form.
+ *
+ * Drawn as the mockups' small violet "configure" button with the USB icon
+ * (DESIGN-SYSTEM §4: adding a device rule configures protection), the same
+ * on Events and Incident detail; the ellipsis says a form opens first.
  */
 export function AllowDeviceLink({
   event,
@@ -23,12 +29,13 @@ export function AllowDeviceLink({
   const href = allowSerialHref(event);
   if (!href) return null;
   return (
-    <div>
-      <Hint text={allowLinkHint(event)}>
-        <Link to={href} className="text-xs text-muted-foreground mt-1.5">
-          Allow this USB device
+    <Hint text={allowLinkHint(event)}>
+      <Button asChild variant="outline" size="sm" intent="configure">
+        <Link to={href} data-slot="allow-device">
+          <Usb aria-hidden="true" />
+          Allow this USB device…
         </Link>
-      </Hint>
-    </div>
+      </Button>
+    </Hint>
   );
 }
