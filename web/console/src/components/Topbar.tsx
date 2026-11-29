@@ -160,7 +160,7 @@ export function Topbar({
               </span>
             ) : null}
             {crumb.to !== undefined ? (
-              <Link className="topbar-crumb topbar-crumb-link" to={crumb.to}>
+              <Link className="topbar-crumb topbar-crumb-link" to={crumb.to} title={crumb.label}>
                 {crumb.label}
               </Link>
             ) : (
