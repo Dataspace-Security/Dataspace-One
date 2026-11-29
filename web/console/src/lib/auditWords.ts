@@ -136,7 +136,13 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
     "Changed the options of ",
     { b: words(e.target_id ?? "a capability") },
   ],
-  "agent.tamper_protection": () => ["Changed tamper protection for the whole workspace"],
+  // Says which way it went (D8): the row records from and to.
+  "agent.tamper_protection": (d) =>
+    d?.to === true
+      ? ["Turned on tamper protection for the whole workspace"]
+      : d?.to === false
+        ? ["Turned off tamper protection for the whole workspace"]
+        : ["Changed tamper protection for the whole workspace"],
   "agent.secrets.rotate": (d) => {
     const scope = str(d, "scope");
     if (scope === "codes") return ["Rotated the uninstall codes"];
