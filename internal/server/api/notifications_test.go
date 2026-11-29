@@ -236,6 +236,23 @@ func TestAssigningAnIncidentNotifiesTheAssignee(t *testing.T) {
 	if len(all["notifications"].([]any)) != 1 {
 		t.Fatalf("read rows should still list: %v", all)
 	}
+	// Mark it unread again (N4); another person's mark-unread of it does nothing.
+	if rec := f.sendJSON(t, http.MethodPost, "/api/v1/me/notifications/unread", "token-a", map[string]any{"ids": []string{row["id"].(string)}}); rec.Code != http.StatusOK || decode(t, rec.Body)["marked_unread"] != float64(0) {
+		t.Fatalf("someone else's unread = %d: %s", rec.Code, rec.Body)
+	}
+	rec = f.sendJSON(t, http.MethodPost, "/api/v1/me/notifications/unread", "token-a-analyst", map[string]any{"ids": []string{row["id"].(string)}})
+	if rec.Code != http.StatusOK || decode(t, rec.Body)["marked_unread"] != float64(1) {
+		t.Fatalf("unread = %d: %s", rec.Code, rec.Body)
+	}
+	// Mark all read returns the ids it marked, so the console can undo it.
+	rec = f.sendJSON(t, http.MethodPost, "/api/v1/me/notifications/read", "token-a-analyst", map[string]any{"all": true})
+	if body := decode(t, rec.Body); rec.Code != http.StatusOK || body["marked"] != float64(1) ||
+		len(body["ids"].([]any)) != 1 || body["ids"].([]any)[0] != row["id"] {
+		t.Fatalf("mark all = %d: %v", rec.Code, body)
+	}
+	if rec := f.sendJSON(t, http.MethodPost, "/api/v1/me/notifications/unread", "token-a-analyst", map[string]any{}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty unread body = %d", rec.Code)
+	}
 	if rec := f.sendJSON(t, http.MethodPost, "/api/v1/me/notifications/read", "token-a-analyst", map[string]any{}); rec.Code != http.StatusBadRequest {
 		t.Fatalf("empty read body = %d", rec.Code)
 	}
