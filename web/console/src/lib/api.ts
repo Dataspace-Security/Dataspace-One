@@ -2576,15 +2576,27 @@ export const api = {
       }),
     }),
 
-  promoteRollout: (id: string, force = false) =>
-    request<{ ring: number; ring_name: string; reason: string }>(
-      `/api/v1/rollouts/${id}/promote`,
-      { method: "POST", body: JSON.stringify({ force }) },
-    ),
+  /** Widen by one ring. reason is the person's, recorded on the audit row.
+   *  A 202 (past the pilot ring under the second-person gate) answers with
+   *  approval_id and nothing has moved. */
+  promoteRollout: (id: string, force = false, reason = "") =>
+    request<{
+      ring?: number;
+      ring_name?: string;
+      reason?: string;
+      approval_id?: string;
+      message?: string;
+    }>(`/api/v1/rollouts/${id}/promote`, {
+      method: "POST",
+      body: JSON.stringify(reason ? { force, reason } : { force }),
+    }),
 
   /** Promote through every remaining ring, after the pilot ring passed. */
-  promoteRolloutThroughRings: (id: string) =>
-    request<RingWalk>(`/api/v1/rollouts/${id}/promote-all`, { method: "POST" }),
+  promoteRolloutThroughRings: (id: string, reason = "") =>
+    request<RingWalk>(`/api/v1/rollouts/${id}/promote-all`, {
+      method: "POST",
+      ...(reason ? { body: JSON.stringify({ reason }) } : {}),
+    }),
 
   haltRollout: (id: string, reason: string) =>
     request<{ status: string; reason: string }>(`/api/v1/rollouts/${id}/halt`, {

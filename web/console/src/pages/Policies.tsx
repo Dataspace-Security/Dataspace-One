@@ -23,6 +23,7 @@ import {
   type PolicyStage,
   type PublishOutcome,
   type BundleSummary,
+  type RollingRollout,
   type RolloutRow,
   type SessionInfo,
 } from "../lib/api";
@@ -135,10 +136,12 @@ import {
   nextRingName,
   needsForceOf,
   promoteRollout,
+  PromoteDialog,
   rollBackRollout,
   rollingOf,
   RollBackDialog,
 } from "./Rollout";
+import { resultTone } from "../lib/api-p8";
 
 /**
  * Every version a policy has ever saved, newest first. Saving writes a
@@ -601,6 +604,8 @@ function PoliciesRolloutCard({
   );
   const [busy, setBusy] = useState<"promote" | "rollback" | undefined>();
   const [rollingBack, setRollingBack] = useState<RolloutRow | undefined>();
+  // Promote is confirmed first, as on /rollout (FL-5).
+  const [promoting, setPromoting] = useState<RollingRollout | undefined>();
   const [actError, setActError] = useState<string | undefined>();
   const [actNote, setActNote] = useState<string | undefined>();
   const st = rollout.data;
@@ -867,9 +872,7 @@ function PoliciesRolloutCard({
                 <span className="inline-flex" tabIndex={forced ? 0 : undefined}>
                   <Button
                     className="w-full"
-                    onClick={() =>
-                      void act("promote", () => promoteRollout(single, false))
-                    }
+                    onClick={() => setPromoting(single)}
                     disabled={busy !== undefined || forced}
                   >
                     <ChevronsRight aria-hidden="true" />
@@ -939,7 +942,17 @@ function PoliciesRolloutCard({
         ) : null}
       </div>
       {actError ? <Notice>{actError}</Notice> : null}
-      {actNote ? <Notice tone="success">{actNote}</Notice> : null}
+      {actNote ? <Notice tone={resultTone(actNote)}>{actNote}</Notice> : null}
+      <PromoteDialog
+        open={promoting ? { kind: "promote", row: promoting, force: false } : undefined}
+        rings={st.rings}
+        busy={busy}
+        onClose={() => setPromoting(undefined)}
+        onConfirm={(open, reason) => {
+          setPromoting(undefined);
+          void act("promote", () => promoteRollout(open.row, false, reason));
+        }}
+      />
       <RollBackDialog
         row={rollingBack}
         busy={busy}
