@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { waitingForApproval } from "../lib/api-p8";
+import { resultTone, waitingForApproval } from "../lib/api-p8";
 import { Link, useSearchParams } from "react-router-dom";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import {
@@ -160,6 +160,15 @@ export function Members({
     { onUnauthenticated },
   );
   const ssoRequired = identity.data?.sso_required;
+  // M-4: whether making someone an Owner or Admin waits for a second
+  // person (role.grant_admin; on unless the owner switched it off). A failed
+  // read is "unknown", and the confirm then says it may wait.
+  const gate = useAsync(
+    () => (isAdmin ? api.changeSettings().catch(() => undefined) : Promise.resolve(undefined)),
+    [isAdmin],
+    { onUnauthenticated },
+  );
+  const grantGate = gate.data?.settings["role.grant_admin"];
 
   // A key scoped "scim" means an identity provider creates and suspends
   // accounts; the sign-in panel says so rather than claiming nothing syncs.
@@ -214,7 +223,9 @@ export function Members({
     else toast.success(message.text);
   }, [message]);
   const requestRoleChange = (row: MemberRow, role: string) => {
-    if (isDemotion(row.role, role)) {
+    // A demotion, and (M-4) a grant of Owner or Admin -- the highest-privilege
+    // change in the console -- wait for a confirm.
+    if (isDemotion(row.role, role) || isAdminGrant(row.role, role)) {
       setRoleConfirm({ row, role });
       return;
     }
@@ -303,7 +314,9 @@ export function Members({
     setBusy(row.id);
     try {
       const text = await action();
-      setMessage({ tone, text });
+      // A change held for a second person is a warning, never a success
+      // check (resultTone), whatever the action expected.
+      setMessage({ tone: tone === "success" ? resultTone(text) : tone, text });
       setPending(undefined);
       reload();
     } catch (err) {
@@ -466,11 +479,13 @@ export function Members({
           valueLabel: ssoRequired ? "On" : "Off",
           label: "SSO required",
           hint: ssoRequired
-            ? "Members must sign in through the identity provider; the emailed code is refused for them. Change it in Sign-in settings."
+            ? "Members must sign in through the identity provider; the emailed code is refused for them. Change it under Security controls, Sign-in security."
             : ssoOn
-              ? "An identity provider is set up but not required, so members can still sign in with an emailed code; turn on Require SSO in Sign-in settings to stop that."
-              : "No identity provider is set up, so every member signs in with an emailed code.",
-          to: "/settings/sign-in",
+              ? "An identity provider is set up but not required, so members can still sign in with an emailed code; turn on Require SSO under Security controls, Sign-in security, to stop that."
+              : "No identity provider is set up, so every member signs in with an emailed code. Set one up under Sign-in & SSO first.",
+          // M-2: Require SSO lives on Security controls; with no identity
+          // provider the first step is setting one up on Sign-in & SSO.
+          to: ssoOn || ssoRequired ? "/settings/security#sign-in-security" : "/settings/sign-in",
         }
       : {
           key: "sso",
@@ -696,8 +711,21 @@ export function Members({
                 Change {roleConfirm.row.email} to {ROLE_LABEL[roleConfirm.role] ?? roleConfirm.role}?
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {demotionText(roleConfirm.row.role, roleConfirm.role)} It takes effect at their
-                next request and is written to the audit log; you can change it back here.
+                {isAdminGrant(roleConfirm.row.role, roleConfirm.role) ? (
+                  <>
+                    {grantText(roleConfirm.role)}{" "}
+                    {grantGate === "direct"
+                      ? "It takes effect at their next request and is written to the audit log."
+                      : grantGate === "two_person"
+                        ? "This waits for another member of this workspace to approve it in Change approvals; nothing changes until they do."
+                        : "If this workspace asks for a second person, it waits for another member to approve it in Change approvals."}
+                  </>
+                ) : (
+                  <>
+                    {demotionText(roleConfirm.row.role, roleConfirm.role)} It takes effect at their
+                    next request and is written to the audit log; you can change it back here.
+                  </>
+                )}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -710,7 +738,9 @@ export function Members({
                   void changeRole(row, role);
                 }}
               >
-                Change to {ROLE_LABEL[roleConfirm.role] ?? roleConfirm.role}
+                {isAdminGrant(roleConfirm.row.role, roleConfirm.role) && grantGate === "two_person"
+                  ? "Ask for approval"
+                  : `Change to ${ROLE_LABEL[roleConfirm.role] ?? roleConfirm.role}`}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -888,12 +918,24 @@ export function Members({
                 ? " Your identity provider creates and suspends accounts; a change made here to a synced person may be undone at its next sync, so make it there."
                 : " Nothing syncs from a directory; removals here are the only removals."}
             </p>
-            <Link
-              to="/settings/sign-in"
-              className="mt-2 inline-block text-[12.5px] font-semibold text-link hover:underline"
-            >
-              Sign-in settings →
-            </Link>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+              <InfoTooltip text="The identity provider (OIDC or SAML), allowed domains and sessions.">
+                <Link
+                  to="/settings/sign-in"
+                  className="inline-block text-[12.5px] font-semibold text-link hover:underline"
+                >
+                  Sign-in settings →
+                </Link>
+              </InfoTooltip>
+              <InfoTooltip text="Require SSO and the two-step policy for members are on Security controls, under Sign-in security.">
+                <Link
+                  to="/settings/security#sign-in-security"
+                  className="inline-block text-[12.5px] font-semibold text-link hover:underline"
+                >
+                  Require SSO and two-step →
+                </Link>
+              </InfoTooltip>
+            </div>
           </section>
         ) : null}
       </div>
@@ -1004,6 +1046,18 @@ function isDemotion(from: string, to: string): boolean {
   const a = ROLE_RANK.indexOf(from);
   const b = ROLE_RANK.indexOf(to);
   return a >= 0 && b > a;
+}
+
+/** M-4: a move up to Owner or Admin. */
+function isAdminGrant(from: string, to: string): boolean {
+  return (to === "owner" || to === "admin") && ROLE_RANK.indexOf(to) < ROLE_RANK.indexOf(from);
+}
+
+/** What an Owner or Admin grant hands over, in a sentence. */
+function grantText(to: string): string {
+  return to === "owner"
+    ? "Owners can do everything in this workspace: everything an Admin can, plus billing, the owner-only security switches, and making or removing other Owners."
+    : "Admins can change policies, members, roles, integrations and settings, and approve other people's changes.";
 }
 
 /** What a demotion takes away, in a sentence. */

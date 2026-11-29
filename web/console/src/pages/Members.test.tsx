@@ -28,6 +28,7 @@ vi.mock("../lib/api", async () => {
       apiKeys: vi.fn(),
       createInvitations: vi.fn(),
       changeRole: vi.fn(),
+      changeSettings: vi.fn(async () => ({ settings: { "role.grant_admin": "two_person" }, warnings: {} })),
       suspendUser: vi.fn(),
       revokeUserSessions: vi.fn(),
     },
@@ -310,14 +311,41 @@ describe("the Members page", () => {
     expect((await screen.findAllByText(/ana@acme\.in is now Employee/)).length).toBeGreaterThan(0);
   });
 
-  it("changes a promotion at once, and the role panel names Employee", async () => {
+  it("asks before making someone an Admin, says it waits for another member, and shows the held change in amber (M-4)", async () => {
+    m.changeRole.mockResolvedValue({ approval_id: "a-1", status: "pending", action: "role.grant_admin" });
+    view();
+    await screen.findByText("Owner One");
+    const row = screen.getAllByText("ana@acme.in")[0]!.closest("tr")!;
+    fireEvent.change(within(row).getByLabelText("Role"), { target: { value: "admin" } });
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/Admins can change policies, members/);
+    await waitFor(() =>
+      expect(screen.getByRole("alertdialog").textContent).toMatch(/waits for another member of this workspace/),
+    );
+    expect(m.changeRole).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Ask for approval" }));
+    await waitFor(() => expect(m.changeRole).toHaveBeenCalledWith("u-ana", "admin"));
+    const notes = await screen.findAllByText(/waits for another member of this workspace to approve it/);
+    // Amber, not the green success check.
+    expect(notes.some((n) => n.closest("[data-tone='warning'], .notice-warning, [class*='warning']"))).toBe(true);
+    expect(screen.queryByText(/is now Admin/)).toBeNull();
+  });
+
+  it("says the grant applies at once when the workspace switched the gate off", async () => {
+    (api as unknown as { changeSettings: Mock }).changeSettings.mockResolvedValueOnce({
+      settings: { "role.grant_admin": "direct" },
+      warnings: {},
+    });
     m.changeRole.mockResolvedValue({});
     view();
     await screen.findByText("Owner One");
     const row = screen.getAllByText("ana@acme.in")[0]!.closest("tr")!;
     fireEvent.change(within(row).getByLabelText("Role"), { target: { value: "admin" } });
+    await waitFor(() =>
+      expect(screen.getByRole("alertdialog").textContent).toMatch(/takes effect at their next request/),
+    );
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Change to Admin" }));
     await waitFor(() => expect(m.changeRole).toHaveBeenCalledWith("u-ana", "admin"));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.getByText(/Five built-in roles/)).toBeTruthy();
     expect(screen.queryByText(/Four built-in roles/)).toBeNull();
   });
@@ -421,19 +449,20 @@ describe("the Members page", () => {
     await screen.findByText("Owner One");
     const chips = await screen.findAllByText("Admin pending");
     expect(chips.length).toBeGreaterThan(0);
-    const links = screen.getAllByRole("link", { name: /Making them an Admin \(from SAML\) is waiting for a second Owner or Admin/ });
+    const links = screen.getAllByRole("link", { name: /Making them an Admin \(from SAML\) is waiting for another member of this workspace/ });
     expect(links[0]?.getAttribute("href")).toBe("/change-approvals");
     // Nobody else's row says anything is waiting.
     expect(screen.getAllByText("Admin pending")).toHaveLength(chips.length);
   });
 
   it("says a role change waits for a second person instead of claiming it applied", async () => {
-    m.changeRole.mockResolvedValue({ approval_id: "a-1", status: "pending" });
+    m.changeRole.mockResolvedValue({ approval_id: "a-1", status: "pending", action: "role.grant_admin" });
     view();
     await screen.findByText("Owner One");
     const select = (screen.getAllByLabelText("Role") as HTMLSelectElement[]).find((s) => s.value === "analyst")!;
     fireEvent.change(select, { target: { value: "admin" } });
-    expect(await screen.findByText(/waits for a second Owner or Admin/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /Ask for approval|Change to Admin/ }));
+    expect((await screen.findAllByText(/waits for another member of this workspace/)).length).toBeGreaterThan(0);
     expect(screen.queryByText(/is now Admin/)).toBeNull();
   });
 
