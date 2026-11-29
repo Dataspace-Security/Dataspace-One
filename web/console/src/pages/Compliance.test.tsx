@@ -227,7 +227,7 @@ describe("Compliance", () => {
     expect(screen.queryByLabelText("Rows per page")).toBeNull();
   });
 
-  it("keeps no retention editor or data subject search of its own, and links to the one on Data retention (SEG-1)", async () => {
+  it("keeps no retention, data subject or risk-scoring controls of its own, and links to the one place each lives (SEG-1)", async () => {
     m.compliance.mockResolvedValue({
       frameworks: [iso],
       totals: { total: 2, satisfied: 0, gaps: 1, manual: 0, unknown: 1 },
@@ -237,13 +237,20 @@ describe("Compliance", () => {
       limits: { min_event_days: 30, min_evidence_days: 7, min_incident_days: 90, max_days: 3650 },
       not_swept: [],
     } as never);
+    m.workingHours.mockResolvedValue({
+      start_minute: 540,
+      end_minute: 1140,
+      days: 31,
+      timezone: "Asia/Kolkata",
+    } as never);
+    m.privilegedUsers.mockResolvedValue({ identifiers: ["ceo@bank.example", "root"] } as never);
     render(
       <MemoryRouter>
         <Compliance session={{ ...session, role: "owner" }} onUnauthenticated={() => {}} />
       </MemoryRouter>,
     );
     const card = within(
-      (await screen.findByRole("heading", { name: "Set elsewhere" })).closest("section")!,
+      (await screen.findByRole("heading", { name: "Related settings" })).closest("section")!,
     );
     expect(
       await card.findByText(/Raw events 400 days · match evidence 90 days · incidents 730 days \(2 years\)/),
@@ -254,8 +261,16 @@ describe("Compliance", () => {
     expect(card.getByRole("link", { name: "Open the request tool" }).getAttribute("href")).toBe(
       "/settings/retention#data-requests",
     );
+    expect(
+      await card.findByText(/09:00–19:00, Mon\/Tue\/Wed\/Thu\/Fri, Asia\/Kolkata · 2 privileged users/),
+    ).toBeTruthy();
+    expect(card.getByRole("link", { name: "Settings › Risk scoring" }).getAttribute("href")).toBe(
+      "/settings/risk-scoring",
+    );
     expect(screen.queryByLabelText("Raw events retention in days")).toBeNull();
     expect(screen.queryByLabelText("Email address to search for")).toBeNull();
+    expect(screen.queryByLabelText("Start")).toBeNull();
+    expect(screen.queryByLabelText("Add an identifier")).toBeNull();
   });
 
   it("refuses a data subject search that is not an email, without asking the server", async () => {

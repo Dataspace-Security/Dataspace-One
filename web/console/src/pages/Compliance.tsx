@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { motion } from "motion/react";
 import {
@@ -31,6 +31,7 @@ import {
 import { humanize, relativeTime, sentence } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { daysLabel, saveText } from "../lib/reportPacks";
+import { workingWeek } from "./RiskScoring";
 import { looksLikeEmail } from "../lib/signup";
 import {
   countOf,
@@ -156,12 +157,10 @@ export function Compliance({
     onUnauthenticated,
   });
   const retention = useAsync(() => api.retention(), [], { onUnauthenticated });
-  const workingHours = useAsync(() => api.workingHours(), [], {
-    onUnauthenticated,
-  });
-  const privilegedUsers = useAsync(() => api.privilegedUsers(), [], {
-    onUnauthenticated,
-  });
+  // SEG-1: read for the "Related settings" summary only; both are edited on
+  // Settings › Risk scoring.
+  const workingHours = useAsync(() => api.workingHours(), [], {});
+  const privilegedUsers = useAsync(() => api.privilegedUsers(), [], {});
   // gaps-p8 (GB9): control owners and outside evidence, and the members an
   // owner can be chosen from (owners and admins only: the list is theirs).
   const mayAssign = session.role === "owner" || session.role === "admin";
@@ -276,7 +275,7 @@ export function Compliance({
   const totals = status.data?.totals;
 
   // Owners outrank admins everywhere else in this console; the admin-only
-  // check here left them unable to change retention or working hours.
+  // check here once left them unable to edit what this page offers.
   const canEdit = session.role === "owner" || session.role === "admin";
   const current = frameworks.find((fw) => fw.id === fwId) ?? frameworks[0];
 
@@ -532,24 +531,13 @@ export function Compliance({
           are edited only under Settings › Data retention; this card says
           what is set there and links to it. */}
       <motion.div variants={StaggerChildVariants} className="min-w-0">
-        <SetElsewhere retention={retention.data} />
-      </motion.div>
-
-      <motion.div variants={StaggerChildVariants} className="min-w-0">
-        <WorkingHoursCard
-          data={workingHours.data}
-          canEdit={canEdit}
-          onSaved={workingHours.reload}
+        <RelatedSettings
+          retention={retention.data}
+          workingHours={workingHours.data}
+          privilegedUsers={privilegedUsers.data}
         />
       </motion.div>
 
-      <motion.div variants={StaggerChildVariants} className="min-w-0">
-        <PrivilegedUsersCard
-          data={privilegedUsers.data}
-          canEdit={canEdit}
-          onSaved={privilegedUsers.reload}
-        />
-      </motion.div>
     </motion.div>
   );
 }
@@ -1662,16 +1650,25 @@ function SnapshotDetail({
   );
 }
 
-/* --- Set elsewhere -------------------------------------------------------- */
+/* --- Related settings ----------------------------------------------------- */
 
 /**
  * SEG-1: the settings an auditor asks about on this page but which are
  * edited in one place only. Retention windows and the requests about a
- * person's data live on Settings › Data retention; this card shows the
- * current windows and links there, so the same setting never has two
+ * person's data live on Settings › Data retention, and the risk scorer's
+ * working hours and privileged users on Settings › Risk scoring; this card
+ * shows what is set and links there, so the same setting never has two
  * controls.
  */
-function SetElsewhere({ retention }: { retention: RetentionResponse | undefined }) {
+function RelatedSettings({
+  retention,
+  workingHours,
+  privilegedUsers,
+}: {
+  retention: RetentionResponse | undefined;
+  workingHours: WorkingHoursSettings | undefined;
+  privilegedUsers: PrivilegedUsersSettings | undefined;
+}) {
   const r = retention?.retention;
   const windows = r
     ? [
@@ -1699,21 +1696,33 @@ function SetElsewhere({ retention }: { retention: RetentionResponse | undefined 
       link: "Open the request tool",
       tip: "Opens the one data-subject request tool, on Data retention; only an owner or administrator can search or erase.",
     },
+    {
+      key: "risk",
+      title: "Working hours and privileged users",
+      text:
+        workingHours && privilegedUsers
+          ? `${workingWeek(workingHours)} · ${privilegedUsers.identifiers.length === 0 ? "no privileged users" : `${privilegedUsers.identifiers.length} privileged ${privilegedUsers.identifiers.length === 1 ? "user" : "users"}`}. Risk scoring weighs both.`
+          : "What risk scoring treats as off-hours, and whose actions score as privileged.",
+      to: "/settings/risk-scoring",
+      link: "Settings › Risk scoring",
+      tip: "The working week and the privileged-user list are risk-scoring inputs, edited only on Risk scoring.",
+    },
   ];
   return (
     <section
-      aria-labelledby="set-elsewhere-title"
+      aria-labelledby="related-settings-title"
       className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
     >
       <div className="border-b border-border px-5 py-3.5">
         <h3
-          id="set-elsewhere-title"
+          id="related-settings-title"
           className="text-[15px] font-semibold tracking-tight text-foreground"
         >
-          Set elsewhere
+          Related settings
         </h3>
         <p className="text-[13px] text-foreground-secondary">
-          Settings these controls are measured against, each edited in one place.
+          What these controls are measured against. Each is changed in one
+          place, linked here.
         </p>
       </div>
       <ul className="m-0 list-none p-0">
@@ -1742,16 +1751,6 @@ function SetElsewhere({ retention }: { retention: RetentionResponse | undefined 
 }
 
 /* --- Data subject requests ------------------------------------------------- */
-
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-const minutesToClock = (minutes: number) =>
-  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-
-const clockToMinutes = (clock: string) => {
-  const parts = clock.split(":").map(Number);
-  return (parts[0] ?? 0) * 60 + (parts[1] ?? 0);
-};
 
 /**
  * A data-subject access request: find and download everything this
@@ -2119,381 +2118,6 @@ export function DataSubjectRequests({
               </div>
             ) : null}
           </>
-        ) : null}
-      </div>
-    </section>
-  );
-}
-
-/* --- Working hours --------------------------------------------------------- */
-
-/**
- * What the risk scorer's off-hours factor is evaluated against
- * (`internal/server/risk/score.go`'s `Input.OffHours`, computed from this in
- * `internal/server/ingest/hours.go`). A restricted file going to a USB stick
- * at 03:00 on a Sunday is not the same event as the identical copy at 11:00
- * on a Tuesday, and this is the one place a tenant tells the scorer which is
- * which.
- */
-function WorkingHoursCard({
-  data,
-  canEdit,
-  onSaved,
-}: {
-  data: WorkingHoursSettings | undefined;
-  canEdit: boolean;
-  onSaved: () => void;
-}) {
-  const [draft, setDraft] = useState<{
-    start: string;
-    end: string;
-    days: number;
-    timezone: string;
-  } | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [note, setNote] = useState<string | undefined>();
-
-  // Reset the form whenever the server's answer changes, the same reason
-  // Retention's form does: show what is actually stored, not what was typed.
-  useEffect(() => {
-    if (!data) return;
-    setDraft({
-      start: minutesToClock(data.start_minute),
-      end: minutesToClock(data.end_minute),
-      days: data.days,
-      timezone: data.timezone,
-    });
-  }, [data]);
-
-  if (!data || !draft) return null;
-
-  const changed =
-    draft.start !== minutesToClock(data.start_minute) ||
-    draft.end !== minutesToClock(data.end_minute) ||
-    draft.days !== data.days ||
-    draft.timezone !== data.timezone;
-
-  const toggleDay = (bit: number) => {
-    setDraft({ ...draft, days: draft.days ^ (1 << bit) });
-  };
-
-  const save = async () => {
-    setSaving(true);
-    setNote(undefined);
-    try {
-      await api.setWorkingHours({
-        start_minute: clockToMinutes(draft.start),
-        end_minute: clockToMinutes(draft.end),
-        days: draft.days,
-        timezone: draft.timezone,
-      });
-      setNote("Saved. Every event scored from now on uses this working week.");
-      onSaved();
-    } catch (err) {
-      setNote(err instanceof Error ? err.message : "Could not save");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-      <div className="border-b border-border px-5 py-3.5">
-        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
-          Working hours
-        </h3>
-        <p className="text-[13px] text-foreground-secondary">
-          Risk scoring weighs a restricted action outside this window more
-          heavily than the same action during it — a copy to a USB stick at
-          03:00 on a Sunday is not the same event as the identical one at
-          11:00 on a Tuesday. Every tenant starts on the shipped default
-          (09:00–19:00, Monday–Friday, India time) until this is changed.
-        </p>
-      </div>
-      <div className="flex flex-col gap-4 p-5">
-        {canEdit ? (
-          <>
-            <div className="flex flex-wrap items-end gap-4">
-              <div>
-                <label
-                  htmlFor="wh-start"
-                  className="mb-1.5 block text-[13px] font-medium text-foreground"
-                >
-                  Start
-                </label>
-                <Input
-                  id="wh-start"
-                  type="time"
-                  value={draft.start}
-                  onChange={(e) => setDraft({ ...draft, start: e.target.value })}
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="wh-end"
-                  className="mb-1.5 block text-[13px] font-medium text-foreground"
-                >
-                  End
-                </label>
-                <Input
-                  id="wh-end"
-                  type="time"
-                  value={draft.end}
-                  onChange={(e) => setDraft({ ...draft, end: e.target.value })}
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="wh-tz"
-                  className="mb-1.5 block text-[13px] font-medium text-foreground"
-                >
-                  Timezone
-                </label>
-                <Input
-                  id="wh-tz"
-                  placeholder="Asia/Kolkata"
-                  value={draft.timezone}
-                  onChange={(e) =>
-                    setDraft({ ...draft, timezone: e.target.value })
-                  }
-                  className="w-40"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-3">
-              {WEEKDAYS.map((label, bit) => {
-                const on = (draft.days & (1 << bit)) !== 0;
-                return (
-                  <label
-                    key={label}
-                    className="flex cursor-default items-center gap-1.5 text-[13px] text-foreground select-none"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={on}
-                      onChange={() => toggleDay(bit)}
-                    />
-                    {label}
-                  </label>
-                );
-              })}
-            </div>
-
-            <div>
-              <Button
-                variant="outline"
-                intent="neutral"
-                size="sm"
-                onClick={save}
-                // A week with no day ticked is refused by the server: it
-                // would score every event as off-hours.
-                disabled={saving || !changed || draft.days === 0}
-                title={
-                  draft.days === 0
-                    ? "Choose at least one working day"
-                    : undefined
-                }
-              >
-                {saving ? "Saving…" : "Save"}
-              </Button>
-            </div>
-          </>
-        ) : (
-          <p className="text-[13px] text-foreground-secondary">
-            {minutesToClock(data.start_minute)}–
-            {minutesToClock(data.end_minute)},{" "}
-            {WEEKDAYS.filter((_, bit) => data.days & (1 << bit)).join("/")},{" "}
-            {data.timezone}. Changing this requires an admin role.
-          </p>
-        )}
-
-        {note ? (
-          <Notice
-            tone={/^(Saved|Sent for approval)/.test(note) ? "success" : undefined}
-          >
-            {note}
-          </Notice>
-        ) : null}
-      </div>
-    </section>
-  );
-}
-
-/* --- Privileged users ------------------------------------------------------ */
-
-/**
- * What the risk scorer's privileged-actor factor is evaluated against
- * (`internal/server/risk/score.go`'s `Input.PrivilegedUser`, matched in
- * `internal/server/ingest/privileged.go`). A factor declared since the
- * scorer was written and never reachable before this shipped, because
- * nothing told the server which actor held elevated rights for a given
- * tenant.
- */
-function PrivilegedUsersCard({
-  data,
-  canEdit,
-  onSaved,
-}: {
-  data: PrivilegedUsersSettings | undefined;
-  canEdit: boolean;
-  onSaved: () => void;
-}) {
-  const [draft, setDraft] = useState<string[] | null>(null);
-  const [entry, setEntry] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [note, setNote] = useState<string | undefined>();
-
-  // Reset the form whenever the server's answer changes, the same reason
-  // WorkingHoursCard's form does: show what is actually stored, not what was
-  // typed.
-  useEffect(() => {
-    if (!data) return;
-    setDraft(data.identifiers);
-  }, [data]);
-
-  if (!data || !draft) return null;
-
-  const changed =
-    draft.length !== data.identifiers.length ||
-    draft.some((id, i) => id !== data.identifiers[i]);
-
-  const addEntry = () => {
-    const id = entry.trim();
-    if (
-      !id ||
-      draft.some((existing) => existing.toLowerCase() === id.toLowerCase())
-    ) {
-      setEntry("");
-      return;
-    }
-    setDraft([...draft, id]);
-    setEntry("");
-  };
-
-  const removeEntry = (id: string) => {
-    setDraft(draft.filter((existing) => existing !== id));
-  };
-
-  const save = async () => {
-    setSaving(true);
-    setNote(undefined);
-    try {
-      await api.setPrivilegedUsers(draft);
-      setNote("Saved. Every event scored from now on checks this list.");
-      onSaved();
-    } catch (err) {
-      setNote(err instanceof Error ? err.message : "Could not save");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-      <div className="border-b border-border px-5 py-3.5">
-        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
-          Privileged users
-        </h3>
-        <p className="text-[13px] text-foreground-secondary">
-          Risk scoring adds points when the actor on an event matches one of
-          these identifiers — an executive, an administrator, anyone whose
-          ordinary access already carries more risk if misused. Enter the
-          exact form an endpoint reports (check an event&rsquo;s actor on the{" "}
-          <Link to="/events" className="font-medium text-foreground hover:underline">
-            Events
-          </Link>{" "}
-          page) — an email address, an OS username, and a domain-qualified
-          name count as different identifiers, not variations of one.
-        </p>
-      </div>
-      <div className="flex flex-col gap-4 p-5">
-        {canEdit ? (
-          <>
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="min-w-60 flex-1">
-                <label
-                  htmlFor="pu-entry"
-                  className="mb-1.5 block text-[13px] font-medium text-foreground"
-                >
-                  Add an identifier
-                </label>
-                <Input
-                  id="pu-entry"
-                  placeholder="jane.doe@bank.example"
-                  value={entry}
-                  onChange={(e) => setEntry(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      addEntry();
-                    }
-                  }}
-                />
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={addEntry}
-                disabled={!entry.trim()}
-              >
-                Add
-              </Button>
-            </div>
-
-            {draft.length > 0 ? (
-              <ul className="flex flex-wrap gap-2">
-                {draft.map((id) => (
-                  <li
-                    key={id}
-                    className="flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-[13px]"
-                  >
-                    {id}
-                    <button
-                      type="button"
-                      aria-label={`Remove ${id}`}
-                      onClick={() => removeEntry(id)}
-                      className="text-foreground-secondary hover:text-foreground"
-                    >
-                      ×
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-[13px] text-foreground-secondary">
-                No privileged users configured. Every event scores as an
-                ordinary actor.
-              </p>
-            )}
-
-            <div>
-              <Button
-                variant="outline"
-                intent="neutral"
-                size="sm"
-                onClick={save}
-                disabled={saving || !changed}
-              >
-                {saving ? "Saving…" : "Save"}
-              </Button>
-            </div>
-          </>
-        ) : (
-          <p className="text-[13px] text-foreground-secondary">
-            {data.identifiers.length === 0
-              ? "No privileged users configured."
-              : `${data.identifiers.length} identifier${data.identifiers.length === 1 ? "" : "s"} configured.`}{" "}
-            Changing this requires an admin role.
-          </p>
-        )}
-
-        {note ? (
-          <Notice
-            tone={/^(Saved|Sent for approval)/.test(note) ? "success" : undefined}
-          >
-            {note}
-          </Notice>
         ) : null}
       </div>
     </section>

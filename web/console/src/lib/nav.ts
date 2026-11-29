@@ -14,6 +14,7 @@ import {
   FileCog,
   FingerprintPattern,
   Gauge,
+  SlidersHorizontal,
   Gavel,
   GitBranch,
   History,
@@ -399,6 +400,15 @@ export const SECTIONS: readonly NavSection[] = [
         roles: ["owner", "admin", "auditor"],
         group: "Security controls",
         hint: "Tamper protection, uninstall codes, rotating agent secrets.",
+      },
+      {
+        // Readable by every role, as the working-hours and privileged-users
+        // APIs are; changing them is the owner's and administrator's.
+        to: "/settings/risk-scoring",
+        label: "Risk scoring",
+        icon: SlidersHorizontal,
+        group: "Security controls",
+        hint: "Working hours and privileged users, which the risk score weighs.",
       },
       {
         // Readable by every role, as the retention API is; editing is the
