@@ -55,6 +55,11 @@ services:
       - "-smtp-port=${DLP_SMTP_PORT:-587}"
       - "-smtp-from=${DLP_SMTP_FROM:?set it in .env}"
       - "-region=${DLP_REGION:-}"
+      # The console's top-bar environment chip. This file is the production
+      # stack, so it reads "Production" unless DLP_ENVIRONMENT says otherwise
+      # (production, staging, development, local or test; anything else stops
+      # the server at start-up).
+      - "-environment=${DLP_ENVIRONMENT:-production}"
       # Agent enrollment is off until you have a certificate for the fleet
       # listener to present. agent-certs.sh (this directory) is the recipe:
       #   ./agent-certs.sh self-signed <host>   # a pilot
