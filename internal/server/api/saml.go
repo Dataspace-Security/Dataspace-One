@@ -578,5 +578,5 @@ func (s *Server) holdSAMLRoles(r *http.Request, p tenancy.Principal, held samlRo
 		return map[string]any{"error": "Saved, but the Owner or Admin mappings could not be sent for approval and were not applied. Save again to retry."}
 	}
 	return pendingApproval(id, "Saved. The mappings that make people Owners or Admins ("+strings.Join(parts, ", ")+
-		") wait for a second Owner or Admin to approve them in Change approvals; until then they are not applied.")
+		") wait for another member of this workspace to approve them in Change approvals; until then they are not applied.")
 }

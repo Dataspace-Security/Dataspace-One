@@ -602,7 +602,7 @@ func (s *Server) holdOIDCDefaultRole(r *http.Request, p tenancy.Principal, asked
 			"Saved, but the default role could not be sent for approval; it stays %s. Save again to retry.", roleTitleBare(kept))}
 	}
 	return pendingApproval(id, fmt.Sprintf(
-		"Saved. Making %s the default role waits for a second Owner or Admin to approve it in Change approvals; until then new SSO accounts get the %s role.",
+		"Saved. Making %s the default role waits for another member of this workspace to approve it in Change approvals; until then new SSO accounts get the %s role.",
 		roleTitleBare(asked), roleTitleBare(kept)))
 }
 

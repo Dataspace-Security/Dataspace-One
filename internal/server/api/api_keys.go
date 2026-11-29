@@ -409,7 +409,7 @@ func (s *Server) holdAPIKeyAccount(w http.ResponseWriter, r *http.Request, p ten
 	}
 	writeJSON(w, r, http.StatusAccepted, map[string]any{
 		"approval_id": id, "status": store.ChangeStatusPending, "action": store.ChangeActionRoleGrantAdmin,
-		"message": "A key with these scopes acts as an Admin, and creating that Admin-level account needs a second Owner or Admin. " +
+		"message": "A key with these scopes acts as an Admin, and creating that Admin-level account needs another member of this workspace to approve it. " +
 			"Nothing was created. Once they approve it in Change approvals, create the key again to get its token.",
 	})
 	return true
