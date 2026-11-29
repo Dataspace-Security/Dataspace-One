@@ -25,12 +25,20 @@ import {
   type BundleSummary,
   type RolloutRow,
   type SessionInfo,
+  type PolicyVersion as SavedVersion,
 } from "../lib/api";
 import {
   absoluteTime,
   channelLabel,
+  fullTime,
   relativeTime,
 } from "../lib/format";
+import {
+  DIFF_SECTIONS,
+  diffPolicyDocuments,
+  type DiffRow,
+} from "../lib/policyDiff";
+import { Textarea } from "@/components/ui/textarea";
 import { canPublish as scopeCanPublish, policyStatus } from "../lib/protection";
 import { rolloutSummary } from "../lib/rolloutSummary";
 import {
@@ -162,18 +170,37 @@ import {
  */
 function PolicyVersionHistory({
   policyId,
+  policyName,
+  currentVersion,
   inBundle,
+  canRestore = false,
+  onRestored,
   onUnauthenticated,
 }: {
   policyId: string;
+  /** For the restore confirm's title. */
+  policyName?: string;
+  /** The version the policy says now (after a discarded draft, not the
+   *  newest saved one). */
+  currentVersion?: number;
   /** This policy's version inside the live bundle; absent when it has none
    *  or the pending read has not landed. */
   inBundle?: number;
+  /** Owner and admin may restore a version. */
+  canRestore?: boolean;
+  /** A restore saved a new version: the list re-reads what is pending. */
+  onRestored?: () => void;
   onUnauthenticated: () => void;
 }) {
   const versions = useAsync(() => policyApi.versions(policyId), [policyId], {
     onUnauthenticated,
   });
+  const [restoring, setRestoring] = useState<SavedVersion | undefined>();
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<
+    { tone: "success" | "error"; text: string } | undefined
+  >();
 
   if (versions.loading && !versions.data) return <Loading />;
   if (versions.error) return <Notice>{versions.error}</Notice>;
@@ -187,21 +214,274 @@ function PolicyVersionHistory({
       </p>
     );
   }
+  const current = currentVersion ?? rows[0]!.version;
+  const currentDoc = rows.find((v) => v.version === current)?.document;
+
+  const restore = async () => {
+    if (!restoring) return;
+    setBusy(true);
+    setNote(undefined);
+    try {
+      const res = await policyApi.restoreVersion(
+        policyId,
+        restoring.version,
+        reason.trim() || undefined,
+      );
+      setNote({
+        tone: "success",
+        text: `Restored v${res.restored_from}'s rule as v${res.version}. v${res.replaced} stays in this history; nothing reaches a device until you publish.`,
+      });
+      setRestoring(undefined);
+      setReason("");
+      versions.reload();
+      onRestored?.();
+    } catch (err) {
+      setRestoring(undefined);
+      setNote({
+        tone: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : `Could not restore v${restoring.version}`,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <div>
-      {rows.map((v) => (
-        <details key={v.version} className="rule-json">
-          <summary>
-            v{v.version} — saved {absoluteTime(v.created_at)}
-            {v.version === inBundle ? " · in the live bundle" : null}
-            {/* The Discard draft dialog promises the draft stays here,
-                marked discarded. */}
-            {v.discarded ? " · discarded draft" : null}
-          </summary>
-          <pre>{JSON.stringify(v.document, null, 2)}</pre>
-        </details>
-      ))}
+    <div className="flex min-w-0 flex-col gap-2" data-slot="policy-versions">
+      {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
+      <ol className="m-0 flex list-none flex-col gap-2 p-0">
+        {rows.map((v, i) => {
+          // The previous version is the next older one saved.
+          const previous = rows[i + 1];
+          const changes = previous
+            ? diffPolicyDocuments(previous.document, v.document)
+            : [];
+          return (
+            <li
+              key={v.version}
+              className="min-w-0 rounded-md border border-border bg-card px-3 py-2.5"
+              data-version={v.version}
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <strong className="text-sm font-semibold text-foreground">
+                  v{v.version}
+                </strong>
+                {v.version === current ? (
+                  <StatusChip
+                    variant="outline"
+                    tone="info"
+                    title="The rule this policy says now: what the editor opens and the next publish sends."
+                  >
+                    Current
+                  </StatusChip>
+                ) : null}
+                {v.version === inBundle ? (
+                  <StatusChip
+                    variant="outline"
+                    tone="success"
+                    title="The version the live bundle carries: what devices run."
+                  >
+                    In the live bundle
+                  </StatusChip>
+                ) : null}
+                {/* The Discard draft dialog promises the draft stays here,
+                    marked discarded. */}
+                {v.discarded ? (
+                  <StatusChip variant="outline" tone="neutral">
+                    Discarded draft
+                  </StatusChip>
+                ) : null}
+                <span
+                  className="text-[12.5px] text-foreground-secondary"
+                  title={relativeTime(v.created_at)}
+                >
+                  Saved {fullTime(v.created_at)} by{" "}
+                  {v.created_by_email ? (
+                    <span className="font-medium text-foreground">
+                      {v.created_by_email}
+                    </span>
+                  ) : (
+                    "an author no longer in this workspace"
+                  )}
+                </span>
+                {canRestore && v.version !== current ? (
+                  <span className="ml-auto">
+                    <InfoTooltip
+                      text={`Saves v${v.version}'s rule as a new version of this policy. The current version stays in this history, and nothing reaches a device until you publish.`}
+                    >
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          setNote(undefined);
+                          setReason("");
+                          setRestoring(v);
+                        }}
+                      >
+                        Restore this version
+                      </Button>
+                    </InfoTooltip>
+                  </span>
+                ) : null}
+              </div>
+              {previous ? (
+                <details className="mt-1.5" open={i === 0}>
+                  <summary className="cursor-pointer text-[13px] text-foreground-secondary">
+                    {changes.length === 0
+                      ? `Same rule as v${previous.version}`
+                      : `${changes.length} ${changes.length === 1 ? "change" : "changes"} from v${previous.version}`}
+                  </summary>
+                  {changes.length ? <VersionDiff rows={changes} /> : null}
+                </details>
+              ) : (
+                <p className="m-0 mt-1 text-[13px] text-foreground-secondary">
+                  The first saved version.
+                </p>
+              )}
+              <details className="rule-json mt-1">
+                <summary>Show the full rule</summary>
+                <pre>{JSON.stringify(v.document, null, 2)}</pre>
+              </details>
+            </li>
+          );
+        })}
+      </ol>
+
+      <AlertDialog
+        open={!!restoring}
+        onOpenChange={(open) => {
+          if (!open && !busy) setRestoring(undefined);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Restore v{restoring?.version}
+              {policyName ? ` of “${policyName}”` : ""}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              v{restoring?.version}&apos;s rule is saved as a new version and
+              replaces v{current} as what this policy says
+              {restoring && currentDoc
+                ? ` (${diffPolicyDocuments(currentDoc, restoring.document).length} fields differ)`
+                : ""}
+              . Nothing reaches a device until a bundle is published, and v
+              {current} stays in this history, so restoring it undoes this.
+              The name, severity, order, on/off switch and stage are not
+              changed. A restore that weakens the policy asks you to confirm
+              it&apos;s you.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div>
+            <label
+              htmlFor={`restore-reason-${policyId}`}
+              className="mb-1 block text-[13px] font-medium text-foreground"
+            >
+              Reason (optional, kept in the audit log)
+            </label>
+            <Textarea
+              id={`restore-reason-${policyId}`}
+              rows={2}
+              maxLength={500}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Why this version is coming back"
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={busy}
+              onClick={(e) => {
+                e.preventDefault();
+                void restore();
+              }}
+            >
+              {busy ? "Restoring…" : `Restore v${restoring?.version ?? ""}`}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+/** One version's changes from the previous one, by section: Mode,
+ *  Conditions, Scope, Actions; a list shows what was added and removed. */
+function VersionDiff({ rows }: { rows: DiffRow[] }) {
+  return (
+    <div className="mt-1.5 max-w-full overflow-x-auto">
+      <table className="w-full border-collapse text-[13px]">
+        <caption className="sr-only">Changes from the previous version</caption>
+        <thead>
+          <tr className="text-left text-xs text-muted-foreground">
+            <th scope="col" className="py-1 pr-3 font-medium">
+              Section
+            </th>
+            <th scope="col" className="py-1 pr-3 font-medium">
+              Field
+            </th>
+            <th scope="col" className="py-1 pr-3 font-medium">
+              Before
+            </th>
+            <th scope="col" className="py-1 font-medium">
+              After
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {DIFF_SECTIONS.flatMap((section) =>
+            rows
+              .filter((r) => r.section === section)
+              .map((r, i) => (
+                <tr
+                  key={`${section}-${r.field}`}
+                  className="border-t border-border/60 align-top"
+                  data-section={section}
+                >
+                  <td className="py-1 pr-3 font-medium text-foreground">
+                    {i === 0 ? section : ""}
+                  </td>
+                  <td className="py-1 pr-3 text-foreground-secondary">
+                    {r.field}
+                  </td>
+                  {r.added || r.removed ? (
+                    <td className="py-1" colSpan={2}>
+                      {r.added?.length ? (
+                        <span className="mr-2 text-tone-success-fg">
+                          + {r.added.join(", ")}
+                        </span>
+                      ) : null}
+                      {r.removed?.length ? (
+                        <span className="text-tone-danger-fg line-through">
+                          − {r.removed.join(", ")}
+                        </span>
+                      ) : null}
+                      {!r.added?.length && !r.removed?.length ? (
+                        <span>
+                          {r.before} → {r.after}
+                        </span>
+                      ) : null}
+                    </td>
+                  ) : (
+                    <>
+                      <td className="py-1 pr-3 break-words text-foreground-secondary">
+                        {r.before ?? <span className="text-muted-foreground">not set</span>}
+                      </td>
+                      <td className="py-1 break-words text-foreground">
+                        {r.after ?? <span className="text-muted-foreground">removed</span>}
+                      </td>
+                    </>
+                  )}
+                </tr>
+              )),
+          )}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -2693,7 +2973,11 @@ export function Policies({
                       >
                         <PolicyVersionHistory
                           policyId={policy.ID}
+                          policyName={policy.Name}
+                          currentVersion={policy.CurrentVersion}
                           inBundle={pending.data?.policies[policy.ID]?.in_bundle}
+                          canRestore={isAdmin}
+                          onRestored={changed}
                           onUnauthenticated={onUnauthenticated}
                         />
                       </div>
@@ -2893,7 +3177,11 @@ export function Policies({
                     <div className="px-4 py-3" style={{ background: "var(--wash)" }}>
                       <PolicyVersionHistory
                         policyId={historyPolicy.ID}
+                        policyName={historyPolicy.Name}
+                        currentVersion={historyPolicy.CurrentVersion}
                         inBundle={pending.data?.policies[historyPolicy.ID]?.in_bundle}
+                        canRestore={isAdmin}
+                        onRestored={changed}
                         onUnauthenticated={onUnauthenticated}
                       />
                     </div>

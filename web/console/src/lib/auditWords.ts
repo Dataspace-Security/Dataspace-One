@@ -217,6 +217,14 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
   "mfa.reset": () => ["Reset a member's two-step sign-in"],
   "policy.create": (d) => named("Created policy", "Created a policy", d),
   "policy.update": (d) => named("Changed policy", "Changed a policy", d),
+  "policy.restore": (d) => {
+    const from = str(d, "restored_version");
+    const name = str(d, "name");
+    const what: Part[] = name ? [{ b: name }] : ["a policy"];
+    return from
+      ? ["Restored ", ...what, ` to its v${from} rule`]
+      : ["Restored an earlier version of ", ...what];
+  },
   "policy.delete": (d) => named("Deleted policy", "Deleted a policy", d),
   "policy.import": () => ["Imported policies"],
   "policy.stage": (d) => named("Changed the stage of policy", "Changed a policy's stage", d),

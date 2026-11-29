@@ -9,6 +9,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -34,6 +35,7 @@ vi.mock("../lib/api", async () => {
       ...actual.policyApi,
       versions: vi.fn(),
       setEnabled: vi.fn(),
+      restoreVersion: vi.fn(),
     },
   };
 });
@@ -274,10 +276,11 @@ describe("a policy's version history", () => {
         name: "Version history of Aadhaar to removable media",
       }),
     );
-    const v4 = await screen.findByText(/^v4 — saved/);
-    expect(v4.textContent).not.toMatch(/live bundle|published/);
-    const v3 = screen.getByText(/^v3 — saved/);
-    expect(v3.textContent).toMatch(/in the live bundle/);
+    const item = (n: number) =>
+      document.querySelector<HTMLElement>(`[data-version='${n}']`)!;
+    await waitFor(() => expect(item(4)).toBeTruthy());
+    expect(item(4).textContent).not.toMatch(/live bundle|published/i);
+    expect(item(3).textContent).toMatch(/In the live bundle/);
   });
 
   it("marks a discarded draft, as the Discard draft dialog promises", async () => {
@@ -302,10 +305,122 @@ describe("a policy's version history", () => {
         name: "Version history of Aadhaar to removable media",
       }),
     );
-    const v5 = await screen.findByText(/^v5 — saved/);
-    expect(v5.textContent).toMatch(/· discarded draft/);
-    const v4 = screen.getByText(/^v4 — saved/);
-    expect(v4.textContent).not.toMatch(/discarded/);
+    const item = (n: number) =>
+      document.querySelector<HTMLElement>(`[data-version='${n}']`)!;
+    await waitFor(() => expect(item(5)).toBeTruthy());
+    expect(item(5).textContent).toMatch(/Discarded draft/);
+    expect(item(4).textContent).not.toMatch(/discarded/i);
+  });
+
+  it("names each version's author and time, and shows what changed from the version before (E-2)", async () => {
+    vi.mocked(policyApi.versions).mockResolvedValue([
+      {
+        version: 4,
+        created_at: "2026-11-20T10:00:00Z",
+        created_by_email: "anita.m@example.com",
+        document: {
+          match: { channel: ["usb", "print"], subject: { users: ["ravi"] } },
+          action: { verdict: "block", message: "Use the vault." },
+        },
+      },
+      {
+        version: 3,
+        created_at: "2026-11-10T10:00:00Z",
+        document: {
+          match: { channel: ["usb"] },
+          action: { verdict: "warn" },
+        },
+      },
+    ] as never);
+    page();
+    await screen.findByText("anita.m");
+    await settle();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Version history of Aadhaar to removable media",
+      }),
+    );
+    const item = (n: number) =>
+      document.querySelector<HTMLElement>(`[data-version='${n}']`)!;
+    await waitFor(() => expect(item(4)).toBeTruthy());
+    // Author, and the console's own time format -- not 11/20/2026, 3:30 PM.
+    expect(item(4).textContent).toContain("by anita.m@example.com");
+    expect(item(4).textContent).toMatch(/Saved \w{3} 20 Nov 2026, \d\d:\d\d:\d\d/);
+    expect(item(3).textContent).toContain(
+      "by an author no longer in this workspace",
+    );
+    // v4 against v3, by section.
+    expect(item(4).textContent).toContain("4 changes from v3");
+    const section = (name: string) =>
+      [...item(4).querySelectorAll<HTMLElement>(`tr[data-section='${name}']`)]
+        .map((r) => r.textContent)
+        .join(" | ");
+    expect(section("Mode")).toContain("Warn");
+    expect(section("Mode")).toContain("Block");
+    expect(section("Conditions")).toContain("+ print");
+    expect(section("Scope")).toContain("ravi");
+    expect(section("Actions")).toContain("Use the vault.");
+    expect(item(3).textContent).toContain("The first saved version.");
+  });
+
+  it("restores one version as a new one, after a confirm that says so, with the reason (E-2)", async () => {
+    vi.mocked(policyApi.versions).mockResolvedValue([
+      {
+        version: 4,
+        created_at: "2026-11-20T10:00:00Z",
+        document: { match: { channel: ["usb"] }, action: { verdict: "log" } },
+      },
+      {
+        version: 3,
+        created_at: "2026-11-10T10:00:00Z",
+        document: { match: { channel: ["usb"] }, action: { verdict: "block" } },
+      },
+    ] as never);
+    vi.mocked(policyApi.restoreVersion).mockResolvedValue({
+      version: 5,
+      restored_from: 3,
+      replaced: 4,
+    });
+    page();
+    await screen.findByText("anita.m");
+    await settle();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Version history of Aadhaar to removable media",
+      }),
+    );
+    const item = (n: number) =>
+      document.querySelector<HTMLElement>(`[data-version='${n}']`)!;
+    await waitFor(() => expect(item(4)).toBeTruthy());
+    // Not on the version the policy already says.
+    expect(
+      item(4).querySelector("button")?.textContent ?? "",
+    ).not.toContain("Restore this version");
+    fireEvent.click(
+      within(item(3)).getByRole("button", { name: "Restore this version" }),
+    );
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Restore v3 of “Aadhaar to removable media”?",
+    });
+    expect(dialog.textContent).toContain("replaces v4");
+    expect(dialog.textContent).toContain(
+      "Nothing reaches a device until a bundle is published",
+    );
+    expect(policyApi.restoreVersion).not.toHaveBeenCalled();
+    fireEvent.change(within(dialog).getByLabelText(/Reason/), {
+      target: { value: "log-only let copies through" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restore v3" }));
+    await waitFor(() =>
+      expect(policyApi.restoreVersion).toHaveBeenCalledWith(
+        "p-1",
+        3,
+        "log-only let copies through",
+      ),
+    );
+    expect(
+      await screen.findByText(/Restored v3's rule as v5\. v4 stays in this history/),
+    ).toBeTruthy();
   });
 });
 
