@@ -1035,7 +1035,8 @@ function AgentUpdates({
         {active?.status === "superseded" || (!active && !rolling && !halted) ? (
           !active || active.status === "superseded" ? (
             <p className="mt-3 text-[13px] text-muted-foreground">
-              No agent update is running. New versions are started on Publish &amp; rollout.
+              No agent update is running. New versions are started on Publish &amp; rollout
+              {mode ? "; the Automatic or Hold at pilot choice is standing and applies to the next one." : "."}
             </p>
           ) : null
         ) : null}
@@ -1311,7 +1312,11 @@ function TamperReports({
               : `${data.devices_tampered} device${data.devices_tampered === 1 ? "" : "s"} reporting tampering now · ${data.open_reports} open report${data.open_reports === 1 ? "" : "s"}.`}
           </p>
           {data.recent.length === 0 ? (
-            <EmptyState title="No open reports." className="mt-2 border-0 p-0 py-2" />
+            // The line above already says "Nothing open" when that is so;
+            // saying it twice reads as two different facts.
+            data.devices_tampered === 0 && data.open_reports === 0 ? null : (
+              <EmptyState title="No recent reports to list." className="mt-2 border-0 p-0 py-2" />
+            )
           ) : (
             <ul className="mt-3 flex flex-col divide-y divide-border">
               {data.recent.map((r) => (
