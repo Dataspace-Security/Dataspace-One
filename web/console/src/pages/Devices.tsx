@@ -347,7 +347,7 @@ export function Devices({
    * Revoking a device's certificates without retiring it.
    *
    * The suspected-key-compromise case: the machine is still ours and IT will
-   * re-enrol it. The server has implemented this since device lifecycle was
+   * re-enroll it. The server has implemented this since device lifecycle was
    * built, `docs/AGENT_PROTOCOL.md` documents it as one of three distinct
    * operations, and the console had no button for it — so the only thing an
    * administrator could reach was retirement, which blocks the machine id from
@@ -947,7 +947,7 @@ export function Devices({
             "Policy is unaffected: bundles are checked against the key each device "
           }
           {
-            "pinned at enrollment. Re-enrol without -insecure once the server has a "
+            "pinned at enrollment. Re-enroll without -insecure once the server has a "
           }
           {"certificate these machines trust."}
           <div className="tile-note" style={{ marginTop: 6 }}>
@@ -1028,7 +1028,7 @@ export function Devices({
         />
         <PickFacet
           label="Group"
-          hint="Shows only devices in the chosen device groups, the group each one's enrolment token put it in."
+          hint="Shows only devices in the chosen device groups, the group each one's enrollment token put it in."
           counts={groupCounts}
           labels={groupNames}
           applied={groupF}
@@ -1065,7 +1065,7 @@ export function Devices({
                 checked={allCols}
                 onSelect={(e) => e.preventDefault()}
                 onCheckedChange={() => setAllCols(!allCols)}
-                title="Shows every column: web channel, detection, delivery, agent version, bundle and enrolment date; the table then scrolls sideways where it is too wide."
+                title="Shows every column: web channel, detection, delivery, agent version, bundle and enrollment date; the table then scrolls sideways where it is too wide."
               >
                 All columns
               </DropdownMenuCheckboxItem>
