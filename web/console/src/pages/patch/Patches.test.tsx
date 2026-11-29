@@ -385,6 +385,40 @@ describe("Patches tabs", () => {
     expect(card.textContent).not.toContain("%");
   });
 
+  it("shows — for KEV and restart pending while they are unknown, never 0 (FL-3)", async () => {
+    // Patches approved, but no KEV list and no device inventory yet.
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance: { ...compliance, approved_packages: 3, compliant: 0, missing: 0, unknown: 4, percent: 0 },
+      updates: [],
+      groups: [],
+      classifications: [],
+      kev_import: null,
+    });
+    renderAt("/patches/needed");
+    await screen.findByText("fully patched");
+    const cell = (label: string) =>
+      screen.getByRole("group", { name: "Patch compliance" }).querySelector(`[aria-label="${label}"]`)!;
+    for (const label of ["KEV still missing", "restart pending", "devices need updates"]) {
+      expect(cell(label).textContent).toContain("—");
+      expect(cell(label).textContent).not.toMatch(/(^|\D)0(\D|$)/);
+    }
+  });
+
+  it("shows the KEV and restart figures once a KEV list and an inventory exist", async () => {
+    vi.mocked(patchLiveApi.updates).mockResolvedValue({
+      compliance: { ...compliance, approved_packages: 3, kev_outstanding: 0, reboot_pending: 1 },
+      updates: [],
+      groups: [],
+      classifications: [],
+      kev_import: { catalog_version: "2026.11.28", imported_at: new Date().toISOString() } as never,
+    });
+    renderAt("/patches/needed");
+    await screen.findByText("fully patched");
+    const row = screen.getByRole("group", { name: "Patch compliance" });
+    expect(row.querySelector('[aria-label="KEV still missing"]')!.textContent).toContain("0");
+    expect(row.querySelector('[aria-label="restart pending"]')!.textContent).toContain("1");
+  });
+
   it("marks a known-exploited row and colours each row action by its purpose", async () => {
     const kev = {
       ...update("p1", "KB5051987 cumulative update", "approved"),
