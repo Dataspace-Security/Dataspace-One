@@ -806,6 +806,10 @@ type Resolution struct {
 	// resolution stores them as null whatever the caller passed.
 	FPDetector string
 	FPCause    string
+	// Expect, when set, is what the caller last saw; a resolve against an
+	// incident that has moved since is refused with *ErrIncidentChanged, so
+	// a stale tab cannot overwrite a colleague's verdict.
+	Expect IncidentPrecondition
 }
 
 // ResolveIncidentAs is ResolveIncident with the false-positive detail.
@@ -814,18 +818,20 @@ func (db *DB) ResolveIncidentAs(ctx context.Context, tenantID, incidentID uuid.U
 	if res.Resolution != "false_positive" {
 		detector, cause = "", ""
 	}
+	cond, extra := res.Expect.where(6)
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			update incidents
 			set status = 'resolved', resolution = $2,
 			    fp_detector = $4, fp_cause = $5,
 			    resolved_by = $3, resolved_at = now(), updated_at = now()
-			where id = $1`, incidentID, res.Resolution, by, nullable(detector), nullable(cause))
+			where id = $1`+cond,
+			append([]any{incidentID, res.Resolution, by, nullable(detector), nullable(cause)}, extra...)...)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
+			return incidentMissOrChanged(ctx, tx, incidentID, res.Expect)
 		}
 		return nil
 	})

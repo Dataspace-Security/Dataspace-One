@@ -1,4 +1,10 @@
-import { request, type EventRow, type Incident } from "./api";
+import {
+  incidentWrite,
+  request,
+  type EventRow,
+  type Incident,
+  type IncidentExpectation,
+} from "./api";
 
 /**
  * The triage inbox: the Incidents page an analyst clears a day's queue from.
@@ -463,11 +469,14 @@ export const inboxApi = {
     id: string,
     resolution: ResolutionValue,
     fp?: { fp_detector?: string; fp_cause?: FPCause },
+    expect?: IncidentExpectation,
   ) =>
-    request<{ status: string }>(`/api/v1/incidents/${id}/resolve`, {
-      method: "POST",
-      body: JSON.stringify({ resolution, ...(fp ?? {}) }),
-    }),
+    incidentWrite<{ status: string }>(
+      id,
+      `/api/v1/incidents/${id}/resolve`,
+      { resolution, ...(fp ?? {}) },
+      expect,
+    ),
   tags: (id: string, change: { add?: string[]; remove?: string[] }) =>
     request<{ tags: string[] }>(`/api/v1/incidents/${id}/tags`, {
       method: "POST",

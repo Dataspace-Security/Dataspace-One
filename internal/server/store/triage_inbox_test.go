@@ -431,3 +431,73 @@ func TestTuningReads(t *testing.T) {
 		t.Fatalf("reasons = %+v", reasons)
 	}
 }
+
+// A stale tab: a status change or resolve that names the status it last saw
+// is refused once someone else has moved the incident, and the verdict the
+// other person recorded survives.
+func TestIncidentWritesHonourTheirPrecondition(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "STALE-1")
+	analyst := inboxUser(t, tenant, "stale@alpha.example", "analyst")
+	inc := *ingestInbox(t, tenant, device, inboxEvent{}).IncidentID
+
+	if err := testDB.SetIncidentStatus(ctx, tenant.ID, inc, "investigating"); err != nil {
+		t.Fatal(err)
+	}
+	// Tab A resolves it, having seen it investigating.
+	if err := testDB.ResolveIncidentAs(ctx, tenant.ID, inc, store.Resolution{
+		Resolution: "false_positive", FPDetector: "aadhaar", FPCause: "detector",
+		Expect: store.IncidentPrecondition{Status: "investigating"},
+	}, analyst.ID); err != nil {
+		t.Fatalf("resolve with a holding precondition: %v", err)
+	}
+
+	// Tab B still shows investigating and asks for waiting.
+	err := testDB.SetIncidentStatusIf(ctx, tenant.ID, inc, "waiting", store.IncidentPrecondition{Status: "investigating"})
+	var changed *store.ErrIncidentChanged
+	if !errors.As(err, &changed) || changed.Status != "resolved" {
+		t.Fatalf("stale status change = %v, want ErrIncidentChanged(resolved)", err)
+	}
+	got := incidentByIDIn(t, testDB, tenant, inc)
+	if got.Status != "resolved" || got.Resolution == nil || *got.Resolution != "false_positive" ||
+		got.FPDetector != "aadhaar" || got.ResolvedBy == nil {
+		t.Fatalf("the stale write touched the resolved incident: %+v", got)
+	}
+
+	// A stale resolve cannot overwrite the verdict either.
+	err = testDB.ResolveIncidentAs(ctx, tenant.ID, inc, store.Resolution{
+		Resolution: "true_positive", Expect: store.IncidentPrecondition{Status: "investigating"},
+	}, analyst.ID)
+	if !errors.As(err, &changed) {
+		t.Fatalf("stale resolve = %v, want ErrIncidentChanged", err)
+	}
+	if got := incidentByIDIn(t, testDB, tenant, inc); *got.Resolution != "false_positive" {
+		t.Fatalf("stale resolve overwrote the verdict: %+v", got)
+	}
+
+	// Reopen with the right expectation works.
+	if err := testDB.SetIncidentStatusIf(ctx, tenant.ID, inc, "investigating", store.IncidentPrecondition{Status: "resolved"}); err != nil {
+		t.Fatalf("reopen with a holding precondition: %v", err)
+	}
+
+	// The owner check: expecting it unassigned fails once someone owns it.
+	if err := testDB.AssignIncident(ctx, tenant.ID, inc, &analyst.ID); err != nil {
+		t.Fatal(err)
+	}
+	me := inboxUser(t, tenant, "me@alpha.example", "analyst")
+	err = testDB.AssignIncidentIf(ctx, tenant.ID, inc, &me.ID, store.IncidentPrecondition{CheckOwner: true})
+	if !errors.As(err, &changed) || changed.AssignedTo == nil || *changed.AssignedTo != analyst.ID {
+		t.Fatalf("stale take-over = %v, want ErrIncidentChanged naming the owner", err)
+	}
+	if err := testDB.AssignIncidentIf(ctx, tenant.ID, inc, &me.ID,
+		store.IncidentPrecondition{CheckOwner: true, Owner: &analyst.ID}); err != nil {
+		t.Fatalf("take-over with a holding precondition: %v", err)
+	}
+
+	// No incident at all is still "not found", precondition or not.
+	if err := testDB.SetIncidentStatusIf(ctx, tenant.ID, uuid.New(), "waiting",
+		store.IncidentPrecondition{Status: "new"}); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("missing incident = %v, want ErrNoRows", err)
+	}
+}

@@ -108,6 +108,57 @@ func TestWaitingStatusAndFalsePositiveDetail(t *testing.T) {
 	}
 }
 
+// A stale tab's write is refused with 409 and changes nothing (H3).
+func TestIncidentWritesConflictWhenStale(t *testing.T) {
+	f := newFixture(t)
+	id, _ := seedIncident(t, f, f.tenantA, nil)
+	base := "/api/v1/incidents/" + id.String()
+
+	if rec := f.postJSON(t, base+"/resolve", "token-a-analyst", map[string]any{
+		"resolution": "true_positive", "expected_status": "new",
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("resolve = %d %s", rec.Code, rec.Body)
+	}
+	rec := f.postJSON(t, base+"/status", "token-a-analyst", map[string]any{
+		"status": "waiting", "expected_status": "new",
+	})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("stale status change = %d %s, want 409", rec.Code, rec.Body)
+	}
+	body := decode(t, rec.Body)
+	if body["code"] != "incident_changed" || body["current_status"] != "resolved" ||
+		!strings.Contains(body["error"].(string), "changed in another tab or by someone else") {
+		t.Fatalf("conflict body = %v", body)
+	}
+	if got := f.incident(t, f.tenantA, id); got.Status != "resolved" || got.Resolution == nil {
+		t.Fatalf("the stale write reopened the incident: %+v", got)
+	}
+	if n := len(f.auditActions(t, f.tenantA.ID, "incident.status")); n != 0 {
+		t.Fatalf("a refused change was audited %d times", n)
+	}
+	if rec := f.postJSON(t, base+"/resolve", "token-a-analyst", map[string]any{
+		"resolution": "false_positive", "expected_status": "investigating",
+	}); rec.Code != http.StatusConflict {
+		t.Fatalf("stale resolve = %d, want 409", rec.Code)
+	}
+	if rec := f.postJSON(t, base+"/assign", "token-a-analyst", map[string]any{
+		"assigned_to": nil, "expected_assigned_to": uuid.NewString(),
+	}); rec.Code != http.StatusConflict {
+		t.Fatalf("stale release = %d, want 409", rec.Code)
+	}
+	if rec := f.postJSON(t, base+"/status", "token-a-analyst", map[string]any{
+		"status": "waiting", "expected_status": "closed",
+	}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown expected_status = %d, want 400", rec.Code)
+	}
+	// With the right expectation, reopening works.
+	if rec := f.postJSON(t, base+"/status", "token-a-analyst", map[string]any{
+		"status": "investigating", "expected_status": "resolved",
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("reopen = %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestBulkActions(t *testing.T) {
 	f := newFixture(t)
 	a1, _ := seedIncident(t, f, f.tenantA, nil)
