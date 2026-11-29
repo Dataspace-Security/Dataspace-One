@@ -205,6 +205,13 @@ function PolicyVersionHistory({
   );
 }
 
+/** The Mode and Status column headers' hints: the three vocabularies on a
+ *  row, each in its own words (P-3). */
+const MODE_COLUMN_HINT =
+  "What a match does to the person: Log, Simulate, Warn, Justify or Block. A device's own Monitor or Enforce mode is a separate setting, shown on Devices.";
+const STATUS_COLUMN_HINT =
+  "Whether devices run this version (Live, Draft, Never published), and its rollout stage: Simulate records, Notify warns, Enforce applies the mode.";
+
 type Editing =
   | { mode: "closed" }
   | { mode: "new" }
@@ -330,9 +337,11 @@ export function scopeText(match: unknown, names?: ScopeNames): string {
   return counts.join(" · ");
 }
 
-/** The mode chip a stored verdict + stage reads as: Monitor (records),
+/** The mode chip a stored verdict + stage reads as: Log (records),
  *  Simulate (the trial stage), Warn, Justify, Block -- the editor's
- *  ladder names, with the ladder's own one-line meaning as the title. */
+ *  ladder names (RUNG_INFO), with the ladder's own one-line meaning as the
+ *  title. Never "Monitor": that is a device's mode, a separate setting, and
+ *  "Monitor" beside an "Enforce" stage read as a contradiction (P-3). */
 export function ModeChip({
   verdict,
   stage,
@@ -343,7 +352,7 @@ export function ModeChip({
   // An allow rule (a device-control "allow this device" exception) is not a
   // rung of the ladder: it lets matching activity through, and no stage
   // changes that (policy.ApplyStage leaves a verdict no stronger than log
-  // alone). Calling it Monitor would say it records what it in fact permits.
+  // alone). Calling it Log would say it records what it in fact permits.
   if (verdict === "allow")
     return (
       <StatusChip
@@ -360,7 +369,7 @@ export function ModeChip({
     string,
     { label: string; tone: "neutral" | "warning" | "danger"; icon: LucideIcon }
   > = {
-    log: { label: "Monitor", tone: "neutral", icon: Eye },
+    log: { label: RUNG_INFO.log.label, tone: "neutral", icon: Eye },
     // The Simulate stage by its own name, as the editor's ladder and the
     // Stage select call it: it records what the verdict would have done.
     simulate: { label: "Simulate", tone: "neutral", icon: FlaskConical },
@@ -1719,7 +1728,7 @@ export function Policies({
   // values against the data array, and with no filter set `filtered` is
   // the stable `rows` array -- so without a new array the Matches 7 d and
   // Mode sorts kept the values read before the summary, export and
-  // evidence arrived (every row -1 or Monitor) and never moved.
+  // evidence arrived (every row -1 or Log) and never moved.
   const tableData = useMemo(
     () => filtered.slice(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1852,7 +1861,9 @@ export function Policies({
       {
         id: "mode",
         meta: { label: "Mode" },
-        header: "Mode",
+        header: () => (
+          <span title={MODE_COLUMN_HINT}>Mode</span>
+        ),
         enableSorting: true,
         accessorFn: (row) => {
           const p = row as unknown as Policy;
@@ -1992,7 +2003,9 @@ export function Policies({
         // the pending read lands.
         id: "status",
         meta: { label: "Status" },
-        header: "Status",
+        header: () => (
+          <span title={STATUS_COLUMN_HINT}>Status</span>
+        ),
         enableSorting: false,
         cell: ({ row }) => {
           const p = row.original as Policy;
@@ -2606,6 +2619,15 @@ export function Policies({
                       />
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      {matrix.get(policy.Name) ? (
+                        <ModeChip
+                          verdict={
+                            matrix.get(policy.Name)!.document.action?.verdict ??
+                            "log"
+                          }
+                          stage={matrix.get(policy.Name)!.stage ?? "enforce"}
+                        />
+                      ) : null}
                       <SeverityBadge severity={policy.Severity} />
                       <PolicyStatusBadge
                         status={pending.data?.policies[policy.ID]}
@@ -2666,7 +2688,7 @@ export function Policies({
                       label: "Mode",
                       counts: facetCounts.modes,
                       valueLabels: {
-                        log: "Monitor",
+                        log: RUNG_INFO.log.label,
                         simulate: "Simulate",
                         warn: "Warn",
                         justify: "Justify",
