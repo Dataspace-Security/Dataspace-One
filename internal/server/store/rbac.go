@@ -65,6 +65,35 @@ func (db *DB) ListRBACRoles(ctx context.Context, tenantID uuid.UUID) ([]RBACRole
 	return out, nil
 }
 
+// RBACRoleHolders counts the members each custom role is assigned to
+// directly, by role name; a role nobody holds is absent. Roles reaching
+// people through a SCIM group are not counted here.
+func (db *DB) RBACRoleHolders(ctx context.Context, tenantID uuid.UUID) (map[string]int, error) {
+	out := map[string]int{}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select role_name, count(*) from rbac_role_assignments group by role_name`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var (
+				name string
+				n    int
+			)
+			if err := rows.Scan(&name, &n); err != nil {
+				return err
+			}
+			out[name] = n
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: rbac role holders: %w", err)
+	}
+	return out, nil
+}
+
 // GetRBACRole reads one custom role, or pgx.ErrNoRows.
 func (db *DB) GetRBACRole(ctx context.Context, tenantID uuid.UUID, name string) (RBACRole, error) {
 	var r RBACRole
