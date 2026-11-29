@@ -4742,8 +4742,19 @@ export const EVENT_VERDICTS = [
  * `licensed: false` is the multi-tenant service and every development build --
  * not an error, and not a reason to hide the rest of the console.
  */
+/** What the operator says the deployment is (the server's -environment). */
+export type DeploymentEnvironment =
+  | "production"
+  | "staging"
+  | "development"
+  | "local"
+  | "test";
+
 export interface LicenseState {
   licensed: boolean;
+  /** The server's -environment, sent with the licence; absent when the
+   *  operator did not set one, and then the top bar shows no chip. */
+  environment?: DeploymentEnvironment;
   id?: string;
   customer?: string;
   edition?: string;

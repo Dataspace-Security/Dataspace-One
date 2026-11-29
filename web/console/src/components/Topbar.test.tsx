@@ -4,7 +4,12 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PageHead, Segmented } from "./ui";
-import { SEARCH_ICON_QUERY, THEME_IN_MENU_QUERY, Topbar } from "./Topbar";
+import {
+  SEARCH_ICON_QUERY,
+  THEME_IN_MENU_QUERY,
+  Topbar,
+  environmentLabel,
+} from "./Topbar";
 import { useThemeStore } from "../store/theme";
 
 // Nothing here is about the network: every call fails quietly.
@@ -201,7 +206,7 @@ describe("Top-bar account menu", () => {
 });
 
 describe("the licence pill", () => {
-  function withLicense(license: { licensed: boolean } | null) {
+  function withLicense(license: { licensed: boolean; environment?: string } | null) {
     viewport([]);
     render(
       <TooltipProvider>
@@ -231,5 +236,39 @@ describe("the licence pill", () => {
   it("says nothing on an unlicensed deployment, as the licence banner does", () => {
     withLicense({ licensed: false });
     expect(screen.queryByText(/licensed/i)).toBeNull();
+  });
+
+  it("names the environment the operator set, with where the name comes from (O7)", () => {
+    withLicense({ licensed: false, environment: "staging" });
+    const chip = screen.getByText("Staging");
+    expect(chip.getAttribute("data-env")).toBe("staging");
+    expect(chip.getAttribute("title")).toBe(
+      "The operator who runs this server marked it as Staging when starting it.",
+    );
+  });
+
+  it("shows the environment and the licence side by side", () => {
+    withLicense({ licensed: true, environment: "production" });
+    expect(screen.getByText("Production")).toBeTruthy();
+    expect(screen.getByText("Licensed")).toBeTruthy();
+  });
+
+  it("shows no environment chip when the server names none, never a guess", () => {
+    withLicense({ licensed: false });
+    for (const name of ["Production", "Staging", "Development", "Local", "Test"])
+      expect(screen.queryByText(name)).toBeNull();
+    expect(document.querySelector(".env-pill")).toBeNull();
+  });
+});
+
+describe("environmentLabel", () => {
+  it("names each -environment value, and nothing else", () => {
+    expect(environmentLabel("production")).toBe("Production");
+    expect(environmentLabel("staging")).toBe("Staging");
+    expect(environmentLabel("development")).toBe("Development");
+    expect(environmentLabel("local")).toBe("Local");
+    expect(environmentLabel("test")).toBe("Test");
+    expect(environmentLabel(undefined)).toBeUndefined();
+    expect(environmentLabel("qa")).toBeUndefined();
   });
 });
