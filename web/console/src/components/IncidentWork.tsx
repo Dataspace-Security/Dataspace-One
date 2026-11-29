@@ -89,7 +89,8 @@ export function IncidentActions({
   onChanged: () => void;
   onTrusted: () => void;
   className?: string;
-  /** Full-width rows, one action per line (the detail page's Next steps). */
+  /** Full-width rows, one action per line (the detail page's Next steps),
+   *  without the inline resolve buttons: that page resolves via its dialog. */
   stacked?: boolean;
 }) {
   const [ticketBusy, setTicketBusy] = useState(false);
@@ -360,9 +361,10 @@ export function IncidentActions({
         {trust}
         {tickets}
         {notes}
-        {resolveBlock ? (
-          <div className="mt-2 border-t border-border pt-3">{resolveBlock}</div>
-        ) : null}
+        {/* No one-click "Resolve as" here: the page's header has Resolve…
+            and Next steps has Mark false positive…, both through the dialog
+            with a note. A True-positive default beside a false-positive
+            button read as a contradiction (I-7 low). */}
       </div>
     );
   }

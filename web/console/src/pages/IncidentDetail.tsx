@@ -13,6 +13,7 @@ import {
   Eye,
   FileText,
   Info,
+  MessageSquarePlus,
   Monitor,
   ScreenShare,
   ShieldBan,
@@ -588,6 +589,27 @@ function Detail({
                 { value: "raw", label: "Raw events", hint: "Every policy event as it came, unfolded." },
               ]}
             />
+            {/* The note box sits under the timeline (the mockup's note
+                bar); this takes you to it without scrolling past the whole
+                history (I-7 low). Owner changes are in the header. */}
+            {canTriage ? (
+              <InfoTooltip text="Jumps to the note box under the timeline and puts the cursor in it.">
+                <Button
+                  type="button"
+                  variant="outline"
+                  intent="neutral"
+                  size="sm"
+                  onClick={() => {
+                    const box = document.getElementById(`note-${incident.id}`);
+                    box?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+                    box?.focus({ preventScroll: true });
+                  }}
+                >
+                  <MessageSquarePlus aria-hidden="true" />
+                  Write a note
+                </Button>
+              </InfoTooltip>
+            ) : null}
           </div>
           {mode === "story" ? (
             <>
@@ -868,14 +890,16 @@ function ResolveDialog({
     note?: string,
   ) => Promise<void>;
 }) {
-  const [resolution, setResolution] = useState<ResolutionValue>(preset ?? "true_positive");
+  // No default verdict: the analyst picks one (I-7 low). "Mark false
+  // positive…" presets it.
+  const [resolution, setResolution] = useState<ResolutionValue | undefined>(preset);
   const [cause, setCause] = useState<FPCause>("detector");
   const [detector, setDetector] = useState(defaultDetector);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (open) {
-      setResolution(preset ?? "true_positive");
+      setResolution(preset);
       setDetector(defaultDetector);
       setNote("");
     }
@@ -954,8 +978,10 @@ function ResolveDialog({
           </Button>
           <Button
             type="button"
-            disabled={busy}
+            disabled={busy || !resolution}
+            title={resolution ? undefined : "Choose a resolution first."}
             onClick={async () => {
+              if (!resolution) return;
               setBusy(true);
               try {
                 await onResolve(
