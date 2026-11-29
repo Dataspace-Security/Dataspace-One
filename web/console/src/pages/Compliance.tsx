@@ -35,6 +35,7 @@ import { useAsync } from "../lib/useAsync";
 import { saveText } from "../lib/reportPacks";
 import { looksLikeEmail } from "../lib/signup";
 import {
+  countOf,
   erasureKeptSummary,
   LEGAL_HOLD_ERASURE,
   LEGAL_HOLD_ERASURE_KEPT,
@@ -1233,6 +1234,21 @@ function Evidence({
   );
 }
 
+/** COMP-5: the summary's categories are written to the person the data is
+ *  about ("notes you wrote"), for the text file they are sent; an admin
+ *  reads this table, so it says "this person". Unknown keys keep the
+ *  server's label. */
+const DSAR_ADMIN_LABEL: Record<string, string> = {
+  mail_check_events: "Of which: email checks by the Outlook add-in",
+  pseudonym_reveals: "Times an analyst was shown this person's name on a case while names were hidden",
+  incident_notes: "Investigation notes this person wrote",
+  approval_requests: "Exception requests this person made",
+  exception_grants: "Exceptions granted to this person",
+  false_positive_reports: "False-positive reports this person made, with their comments",
+  tamper_reports: "Tamper-protection reports from devices this person used",
+  audit_entries: "Actions this person took in the console (audit log)",
+};
+
 /** One check's result, in the page's words (COMP-4: not the raw
  *  lower-case status). */
 const FINDING_WORD: Record<string, string> = {
@@ -2089,7 +2105,12 @@ export function DataSubjectRequests({
   const counts: [string, number, boolean][] = result
     ? result.summary
       ? result.summary.categories.map(
-          (c) => [c.label, c.count, c.truncated] as [string, number, boolean],
+          (c) =>
+            [DSAR_ADMIN_LABEL[c.key] ?? c.label.trim(), c.count, c.truncated] as [
+              string,
+              number,
+              boolean,
+            ],
         )
       : [
           ["Events", result.events.length, false],
@@ -2194,21 +2215,21 @@ export function DataSubjectRequests({
           </Notice>
         ) : erasure ? (
           <Notice tone="success">
-            Erased {erasure.identifier}: {erasure.erased.events} event(s),{" "}
-            {erasure.erased.incidents} incident(s),{" "}
-            {erasure.erased.incident_notes} note(s),{" "}
-            {erasure.erased.approval_requests} approval request(s)
+            Erased {erasure.identifier}: {countOf(erasure.erased.events, "event")},{" "}
+            {countOf(erasure.erased.incidents, "incident")},{" "}
+            {countOf(erasure.erased.incident_notes, "note")},{" "}
+            {countOf(erasure.erased.approval_requests, "approval request")}
             {erasure.erased.exception_grants !== undefined
-              ? `, ${erasure.erased.exception_grants} exception grant(s)`
+              ? `, ${countOf(erasure.erased.exception_grants, "exception grant")}`
               : ""}
             {erasure.erased.false_positive_reports !== undefined
-              ? `, ${erasure.erased.false_positive_reports} false-positive comment(s)`
+              ? `, ${countOf(erasure.erased.false_positive_reports, "false-positive comment")}`
               : ""}
             {erasure.erased.adaptive_escalations !== undefined
-              ? `, ${erasure.erased.adaptive_escalations} stricter-on-repeat block(s)`
+              ? `, ${countOf(erasure.erased.adaptive_escalations, "stricter-on-repeat block")}`
               : ""}
             {erasure.erased.tamper_reports !== undefined
-              ? `, ${erasure.erased.tamper_reports} tamper report(s)`
+              ? `, ${countOf(erasure.erased.tamper_reports, "tamper report")}`
               : ""}
             . The audit log is not rewritten: the erasure is recorded beside
             it, so its hash chain still verifies.
@@ -2218,7 +2239,7 @@ export function DataSubjectRequests({
         {result ? (
           <>
             <p className="text-[13px] text-foreground-secondary">
-              {result.coverage_note}
+              {sentence(`This search ${result.coverage_note}`)}
             </p>
             {result.truncated && result.truncated.length > 0 ? (
               <Notice>
