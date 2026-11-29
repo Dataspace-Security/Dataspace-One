@@ -352,6 +352,20 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
       <span className="font-medium text-tone-warning-fg"> · needs attention</span>
     ) : null;
   const noCatalogue = c.total === 0 || c.approved_packages === 0;
+  // Devices with a fresh software inventory: the only ones a missing patch
+  // or a pending restart is known for. With none, those figures are
+  // unknown, not zero ("Never render invented numbers").
+  const freshInventory = c.compliant + c.missing;
+  const noInventory = freshInventory === 0;
+  // "0 KEV" reads as all clear, so it is shown only when it is known: a
+  // KEV list imported, patches approved and some inventory to check.
+  const kevUnknown = !data.data.kev_import
+    ? "No KEV list is imported yet, so there is nothing to check devices against; this is unknown, not zero."
+    : noCatalogue
+      ? "No patch is approved yet, so no device can be missing a known-exploited one; this is unknown, not zero."
+      : noInventory
+        ? "No device has sent a fresh software inventory, so nobody can say which known-exploited patches are missing; this is unknown, not zero."
+        : undefined;
   // patches.html's band: fully patched (with the compliance figure it is),
   // devices missing updates, known exploited, then the page's own not
   // confirmed and restart pending.
@@ -376,25 +390,30 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
       key: "missing",
       icon: <Package aria-hidden="true" />,
       tileTone: "warn",
-      ...(noCatalogue ? { valueLabel: "—" } : { value: c.missing }),
+      ...(noCatalogue || noInventory ? { valueLabel: "—" } : { value: c.missing }),
       label: "devices need updates",
-      hint: "Live devices with a fresh inventory that are missing at least one approved patch.",
+      hint:
+        !noCatalogue && noInventory
+          ? "No device has sent a fresh software inventory, so which devices miss an approved patch is unknown, not zero."
+          : "Live devices with a fresh inventory that are missing at least one approved patch.",
     },
     {
       key: "kev",
       icon: <OctagonAlert aria-hidden="true" />,
       tileTone: "danger",
-      value: c.kev_outstanding,
+      ...(kevUnknown ? { valueLabel: "—" } : { value: c.kev_outstanding }),
       label: "KEV still missing",
       note: (
         <>
           {data.data.kev_import
             ? `KEV list ${data.data.kev_import.catalog_version || ""} imported ${relativeTime(data.data.kev_import.imported_at)}`
             : "no KEV list imported yet"}
-          {flag(c.kev_outstanding > 0)}
+          {flag(!kevUnknown && c.kev_outstanding > 0)}
         </>
       ),
-      hint: "Known exploited (CISA KEV): approved patches for a flaw exploited in the wild that some device still misses; they are ranked first.",
+      hint:
+        kevUnknown ??
+        "Known exploited (CISA KEV): approved patches for a flaw exploited in the wild that some device still misses; they are ranked first.",
     },
     {
       key: "unknown",
@@ -414,13 +433,16 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
       key: "restart",
       icon: <RotateCw aria-hidden="true" />,
       tileTone: "c2",
-      value: c.reboot_pending,
+      ...(noInventory ? { valueLabel: "—" } : { value: c.reboot_pending }),
       label: "restart pending",
-      note:
-        c.reboot_pending === 1
+      note: noInventory
+        ? "no device has reported an inventory yet"
+        : c.reboot_pending === 1
           ? "device waiting to restart"
           : "devices waiting to restart",
-      hint: "Devices that installed an update and wait to restart to finish it.",
+      hint: noInventory
+        ? "Restarts are reported with a device's software inventory, and no device has sent a fresh one, so this is unknown, not zero."
+        : "Devices that installed an update and wait to restart to finish it.",
     },
   ];
   const running = (deployments.data?.deployments ?? []).filter(
