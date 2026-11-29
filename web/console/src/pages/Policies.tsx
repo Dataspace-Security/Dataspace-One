@@ -1556,6 +1556,33 @@ function setFacet(
 
 const FILTER_PARAMS = ["q", "mode", "channel", "type", "status"];
 
+/** The table's opening sort: busiest first. */
+const DEFAULT_SORT_ID = "matches";
+const DEFAULT_SORT = [{ id: DEFAULT_SORT_ID, desc: true }];
+
+/** The sort in the URL (L13): `?sort=policy` ascending, `?sort=-policy`
+ *  descending, `?sort=none` for the reader's "no sort"; absent is the
+ *  default. An unknown column falls back to the default. */
+export function sortFromParam(
+  raw: string | null,
+  known: readonly string[],
+): { id: string; desc: boolean }[] {
+  if (!raw) return DEFAULT_SORT;
+  if (raw === "none") return [];
+  const desc = raw.startsWith("-");
+  const id = desc ? raw.slice(1) : raw;
+  return known.includes(id) ? [{ id, desc }] : DEFAULT_SORT;
+}
+
+export function sortToParam(
+  sorting: readonly { id: string; desc: boolean }[],
+): string | null {
+  const s = sorting[0];
+  if (!s) return "none";
+  if (s.id === DEFAULT_SORT_ID && s.desc) return null;
+  return `${s.desc ? "-" : ""}${s.id}`;
+}
+
 export function Policies({
   session,
   onUnauthenticated,
@@ -2041,7 +2068,14 @@ export function Policies({
       return rows;
     const q = query.toLowerCase();
     return rows.filter((p) => {
-      if (q && !p.Name.toLowerCase().includes(q)) return false;
+      // The name or the policy's own description (L13), the two texts the
+      // row shows.
+      if (
+        q &&
+        !p.Name.toLowerCase().includes(q) &&
+        !(summaryFor.get(p.ID)?.description ?? "").toLowerCase().includes(q)
+      )
+        return false;
       const m = matrix.get(p.Name);
       const named = m
         ? channelsOf(m.document.match).filter((c) => c !== "*")
@@ -3044,7 +3078,7 @@ export function Policies({
                   getRowId={(p) => p.ID}
                   search={{
                     value: query,
-                    placeholder: "Filter policies…",
+                    placeholder: "Filter by name or description…",
                     onSearch: (q) => setFacet(search, setSearch, "q", [q]),
                   }}
                   facets={[
@@ -3153,7 +3187,17 @@ export function Policies({
                       : undefined
                   }
                   paginate={false}
-                  defaultSorting={[{ id: "matches", desc: true }]}
+                  defaultSorting={sortFromParam(
+                    search.get("sort"),
+                    columns.map((c) => c.id ?? ""),
+                  )}
+                  onSortingChange={(s) => {
+                    const next = new URLSearchParams(search);
+                    const v = sortToParam(s);
+                    if (v === null) next.delete("sort");
+                    else next.set("sort", v);
+                    setSearch(next, { replace: true });
+                  }}
                   defaultHiddenColumns={["severity"]}
                   loading={policies.loading && !policies.data}
                   emptyTitle={
