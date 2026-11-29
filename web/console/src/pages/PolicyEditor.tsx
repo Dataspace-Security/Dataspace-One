@@ -41,6 +41,7 @@ import {
   type PolicyStage,
   type SimulationResult,
 } from "../lib/api";
+import { writeErrorText } from "../lib/protection";
 import {
   absoluteTime,
   channelColor,
@@ -648,7 +649,7 @@ export function PolicyEditor({
       guard.release();
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not discard the draft");
+      setError(writeErrorText(err, "Could not discard the draft"));
       setBusy(undefined);
     }
   };
@@ -686,7 +687,7 @@ export function PolicyEditor({
       );
       setSimStale(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not simulate");
+      setError(writeErrorText(err, "Could not simulate"));
     } finally {
       setBusy(undefined);
     }
@@ -763,7 +764,7 @@ export function PolicyEditor({
       guard.release();
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save");
+      setError(writeErrorText(err, "Could not save"));
       setBusy(undefined);
     }
   };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { BundleChange, BundleScope, BundleSummary } from "./api";
+import { ApiError, type BundleChange, type BundleScope, type BundleSummary } from "./api";
 import {
   canPublish,
   changeBreakdown,
@@ -7,6 +7,7 @@ import {
   compactDiff,
   deleteConsequence,
   emergencyStop,
+  writeErrorText,
   lineDiff,
   nextVersion,
   pendingHeadline,
@@ -209,6 +210,26 @@ describe("rule diff", () => {
       1,
     );
     expect(compact.map((l) => l.text)).toEqual(["…", "7", "8", "eight", "9"]);
+  });
+});
+
+describe("writeErrorText", () => {
+  it("turns the rate limit into a sentence with the wait, and keeps other messages", () => {
+    expect(
+      writeErrorText(
+        new ApiError(429, "too many requests; try again later", undefined, undefined, 12),
+        "Could not save",
+      ),
+    ).toBe(
+      "The server is handling too many requests right now. Wait about 12 seconds and try again; what you entered is still here.",
+    );
+    expect(
+      writeErrorText(new ApiError(429, "too many requests"), "Could not save"),
+    ).toMatch(/Wait a moment/);
+    expect(writeErrorText(new Error("name taken"), "Could not save")).toBe(
+      "name taken",
+    );
+    expect(writeErrorText("x", "Could not save")).toBe("Could not save");
   });
 });
 

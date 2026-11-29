@@ -82,7 +82,7 @@ import {
   type OS,
 } from "../lib/enforcement";
 import { absoluteTime, relativeTime } from "../lib/format";
-import { deleteConsequence } from "../lib/protection";
+import { deleteConsequence, writeErrorText } from "../lib/protection";
 import { useAsync } from "../lib/useAsync";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { Hint } from "@/components/ui/hint";
@@ -374,7 +374,7 @@ export function DeviceControl({
       rules.reload();
       seen.reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setError(writeErrorText(err, "Something went wrong"));
       rules.reload();
     } finally {
       setBusy(false);
