@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 
 vi.mock("../lib/api", async () => {
   const actual =
@@ -18,11 +18,22 @@ vi.mock("../lib/api", async () => {
       policies: vi.fn(),
       content: vi.fn(),
       customDetectors: vi.fn(),
+      setPolicyStage: vi.fn(),
     },
     policyApi: {
       templates: vi.fn(),
       simulate: vi.fn(),
+      create: vi.fn(),
     },
+  };
+});
+vi.mock("../lib/api-p5", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p5")>("../lib/api-p5");
+  return {
+    ...actual,
+    templateUses: vi.fn(),
+    directoryGroups: vi.fn().mockResolvedValue([]),
   };
 });
 vi.mock("../lib/destinations", () => ({
@@ -30,6 +41,7 @@ vi.mock("../lib/destinations", () => ({
 }));
 
 import { api, policyApi, type SessionInfo } from "../lib/api";
+import { templateUses } from "../lib/api-p5";
 import { PolicyTemplates } from "./PolicyTemplates";
 
 const tpl = (id: string, pack: string, title: string, channel: string) => ({
@@ -81,9 +93,16 @@ const catalogue = {
 
 const admin = { role: "admin" } as SessionInfo;
 
-function mount(session: SessionInfo = admin) {
+let lastSearch = "";
+function LocationProbe() {
+  lastSearch = useLocation().search;
+  return null;
+}
+
+function mount(session: SessionInfo = admin, path = "/policy-templates") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
+      <LocationProbe />
       <PolicyTemplates session={session} onUnauthenticated={() => {}} />
     </MemoryRouter>,
   );
@@ -96,6 +115,7 @@ beforeEach(() => {
     distributing: { confidence_ceilings: {} },
   } as never);
   vi.mocked(api.customDetectors).mockResolvedValue([]);
+  vi.mocked(templateUses).mockResolvedValue([]);
   vi.mocked(policyApi.simulate).mockResolvedValue({
     evaluated: 10,
     available: 10,
@@ -159,6 +179,56 @@ describe("the template gallery", () => {
     });
     expect(screen.getByText("Aadhaar by email")).toBeTruthy();
     expect(screen.queryByText("Aadhaar to AI")).toBeNull();
+  });
+
+  it("keeps the framework chips in the URL, and opens with the ones a link carries (L12)", async () => {
+    const first = mount();
+    await screen.findByText("Aadhaar to USB");
+    fireEvent.click(screen.getByRole("button", { name: /^PCI DSS/ }));
+    await waitFor(() => expect(lastSearch).toBe("?framework=pci_dss"));
+    fireEvent.click(screen.getByRole("button", { name: /^All/ }));
+    await waitFor(() => expect(lastSearch).toBe(""));
+    first.unmount();
+    mount(admin, "/policy-templates?framework=pci_dss");
+    expect(await screen.findByText("Aadhaar to AI")).toBeTruthy();
+    expect(screen.queryByText("Aadhaar to USB")).toBeNull();
+  });
+
+  it("names the market, not the raw tag, and gives cards their channel's mark (L12)", async () => {
+    vi.mocked(policyApi.templates).mockResolvedValue({
+      ...catalogue,
+      packs: [
+        {
+          ...catalogue.packs[0]!,
+          templates: [
+            { ...catalogue.packs[0]!.templates[0]!, country: "india" },
+          ],
+        },
+      ],
+    } as never);
+    mount();
+    await screen.findByText("Aadhaar to USB");
+    expect(screen.getAllByText("India").length).toBeGreaterThan(0);
+    expect(screen.queryByText("india")).toBeNull();
+  });
+
+  it("counts a policy made from a template as in use without a reload (L4)", async () => {
+    vi.mocked(policyApi.create).mockResolvedValue({ ID: "new-1" } as never);
+    vi.mocked(api.setPolicyStage).mockResolvedValue({} as never);
+    mount();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Aadhaar to USB: Block" }),
+    );
+    expect(vi.mocked(templateUses)).toHaveBeenCalledTimes(1);
+    vi.mocked(templateUses).mockResolvedValue([
+      { template_id: "a", policy_id: "new-1", policy_name: "Aadhaar to USB" },
+    ] as never);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create policy in Simulate" }),
+    );
+    await waitFor(() => expect(policyApi.create).toHaveBeenCalled());
+    expect(await screen.findByText("In use here", { selector: "*" })).toBeTruthy();
+    expect(vi.mocked(templateUses)).toHaveBeenCalledTimes(2);
   });
 
   it("previews a template and replays it over 7 days without creating anything", async () => {
