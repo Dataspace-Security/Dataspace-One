@@ -11,6 +11,7 @@ import type {
 import { gapBreakdown, type CoverageList } from "./coverage";
 import { bucketStart as chartBucketStart } from "./activityChart";
 import { displayUser, userContext } from "./people";
+import { NOT_SEEN_DAYS } from "./home";
 
 /* --- Time range ----------------------------------------------------------- */
 
@@ -29,25 +30,6 @@ export function rangeLabel(range: SummaryRange): string {
       return "last 30 days";
     default:
       return "last 24 hours";
-  }
-}
-
-/**
- * The block tile's label. The day keeps the wording it always had; a wider
- * window names itself, because "would block today" over a month is a lie.
- */
-export function blockTileLabel(
-  range: SummaryRange,
-  monitorOnly: boolean,
-): string {
-  const verb = monitorOnly ? "Would block" : "Blocked";
-  switch (range) {
-    case "7d":
-      return `${verb}, 7 d`;
-    case "30d":
-      return `${verb}, 30 d`;
-    default:
-      return `${verb} today`;
   }
 }
 
@@ -194,6 +176,30 @@ export function seriesAlt(
 
 /* --- Needs you ------------------------------------------------------------ */
 
+/** Days without a check-in after which the server flags a device as having
+ *  lost contact (maintenance.StaleAfter). */
+const STALE_DAYS = NOT_SEEN_DAYS;
+
+/**
+ * The coverage list without the devices that are not checking in (O6): a
+ * silent device is its own row, and its other gaps are only as fresh as its
+ * last heartbeat. Counts and the per-kind breakdown are recomputed over the
+ * devices left, "info" gaps (OCR) never counting, as on the server.
+ */
+export function reportingGaps(list?: CoverageList): CoverageList | undefined {
+  if (!list || !Array.isArray(list.devices)) return undefined;
+  const devices = list.devices.filter(
+    (d) =>
+      !d.gaps.some((g) => g.kind === "silent") &&
+      d.gaps.some((g) => g.severity !== "info"),
+  );
+  const by_kind: CoverageList["by_kind"] = {};
+  for (const d of devices)
+    for (const g of d.gaps)
+      if (g.severity !== "info") by_kind[g.kind] = (by_kind[g.kind] ?? 0) + 1;
+  return { ...list, devices, with_gaps: devices.length, by_kind };
+}
+
 export type NeedTone = "critical" | "serious" | "warning" | "info";
 
 export interface NeedRow {
@@ -262,6 +268,12 @@ export function needsYou(input: {
   outdated?: number;
   /** The fleet's coverage gaps (GET /devices/coverage). */
   coverage?: CoverageList;
+  /** Devices that lost contact 60+ days ago (the server's stale sweep): a
+   *  subset of the silent devices, given their own row. */
+  lostContact?: number;
+  /** Switched-on policies: none means agents report and nothing is
+   *  evaluated. */
+  policiesEnabled?: number;
   now: Date;
 }): NeedRow[] {
   const rows: NeedRow[] = [];
@@ -390,10 +402,13 @@ export function needsYou(input: {
 
   // Devices that report in but are not covered the way the console suggests.
   // Critical when any of them is worse off than shown -- set to enforce and
-  // cannot block, redirectable, or refusing content.
-  const cov = input.coverage;
-  if (cov && cov.with_gaps > 0) {
-    const critical = cov.devices.some((d) =>
+  // cannot block, redirectable, or refusing content. A device that is not
+  // checking in is not a coverage gap (O6, round 4): it is the "Not
+  // reporting" row below, and whatever else it last reported is as old as
+  // its last heartbeat, so it is left out here rather than counted twice.
+  const covered = reportingGaps(input.coverage);
+  if (covered && covered.with_gaps > 0) {
+    const critical = covered.devices.some((d) =>
       d.gaps.some((g) => g.severity === "critical"),
     );
     rows.push({
@@ -401,16 +416,23 @@ export function needsYou(input: {
       tone: critical ? "critical" : "warning",
       label: "Coverage gaps",
       title:
-        cov.with_gaps === 1
-          ? "1 device has a coverage gap"
-          : `${cov.with_gaps} devices have coverage gaps`,
-      sub: gapBreakdown(cov),
+        covered.with_gaps === 1
+          ? "1 device checking in has a coverage gap"
+          : `${covered.with_gaps} devices checking in have coverage gaps`,
+      sub: gapBreakdown(covered),
       href: "/devices?coverage=gaps",
       action: "Fix",
     });
   }
 
-  const silent = input.summary.devices - input.summary.devices_seen_today;
+  // Silent devices, once each: those silent for under 60 days here, and the
+  // ones the stale sweep flagged in their own row (O3: "lost contact", not
+  // "quarantined" -- nothing isolated them).
+  const lost = Math.max(0, input.lostContact ?? 0);
+  const silent = Math.max(
+    0,
+    input.summary.devices - input.summary.devices_seen_today - lost,
+  );
   if (input.summary.devices > 0 && silent > 0) {
     rows.push({
       key: "devices",
@@ -422,6 +444,29 @@ export function needsYou(input: {
       sub: "they keep running the policy they last received",
       href: "/devices",
       action: "Inspect",
+    });
+  }
+  if (lost > 0) {
+    rows.push({
+      key: "lost-contact",
+      tone: "warning",
+      label: `Lost contact ${STALE_DAYS}+ days`,
+      title: `${plural(lost, "device has", "devices have")} not checked in for ${STALE_DAYS} days or more`,
+      sub: "not isolated: they keep the policy they last received, and count against protection until retired or back",
+      href: "/devices",
+      action: "Inspect",
+    });
+  }
+
+  if (input.policiesEnabled === 0) {
+    rows.push({
+      key: "no-policies",
+      tone: "warning",
+      label: "Nothing evaluated",
+      title: "No policy is switched on",
+      sub: "agents are reporting, but nothing is evaluated until a policy is on",
+      href: "/policies",
+      action: "Review & publish",
     });
   }
 

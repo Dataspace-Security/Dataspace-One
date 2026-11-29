@@ -275,7 +275,8 @@ func (db *DB) EnforcementByOS(ctx context.Context, tenantID uuid.UUID) ([]OSCapa
 // fleet picture (home) and patch compliance (the patch service).
 type PostureCounts struct {
 	// PoliciesEnabled and PoliciesEnforcing: switched-on policies, and those
-	// of them in the Enforce stage -- the Overview's "Policies enforcing".
+	// of them in the Enforce stage -- the Overview's "Policies enforcing",
+	// which the posture then scales by the live devices in Enforce mode.
 	PoliciesEnabled   int
 	PoliciesEnforcing int
 	// IncidentsOpen is every incident not resolved; IncidentsLate those past

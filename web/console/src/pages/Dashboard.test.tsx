@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 /*
- * The Overview keeps everything the pre-revamp Home showed: the posture
- * cards, the five stat tiles, the open incidents by risk, the Protection
- * card, the newest "new" incidents and the always-visible emergency stop.
+ * The Overview shows each fact once, in the mock's layout (O2, round 4):
+ * hero (score ring with "How this score is made", emergency stop button
+ * and ⋯ menu) → KPI strip → activity + open incidents → needs attention +
+ * people → where / patch / OS. Nothing functional of the pre-revamp Home is
+ * lost: every link it had is reachable from one of those blocks.
  */
 
 vi.mock("../lib/api", async () => {
@@ -94,7 +96,7 @@ function incident(n: number, over: Partial<Incident> = {}): Incident {
 }
 
 const summary = {
-  range: "24h",
+  range: "7d",
   devices: 10,
   devices_quarantined: 2,
   devices_seen_today: 8,
@@ -109,7 +111,7 @@ const summary = {
   events_enforced_day: 0,
   policies_enabled: 0,
   bundle_version: 7,
-  events_series: Array.from({ length: 24 }, (_, i) => i),
+  events_series: [0, 1, 2, 3, 4, 5, 6],
 };
 
 beforeEach(() => {
@@ -205,10 +207,21 @@ function renderOverview(path = "/") {
 }
 
 describe("Overview parity with the pre-revamp Home", () => {
-  it("defaults to the last 24 hours", async () => {
+  it("defaults to the last 7 days, and keeps ?range=24h selectable (O5)", async () => {
     renderOverview();
     await screen.findByRole("heading", { level: 1 });
+    expect(api.summaryRange).toHaveBeenCalledWith("7d");
+    expect(
+      screen.getByRole("tab", { name: "7 days" }).getAttribute("aria-selected"),
+    ).toBe("true");
+    cleanup();
+    vi.mocked(api.summaryRange).mockClear();
+    renderOverview("/?range=24h");
+    await screen.findByRole("heading", { level: 1 });
     expect(api.summaryRange).toHaveBeenCalledWith("24h");
+    expect(
+      screen.getByRole("tab", { name: "24 h" }).getAttribute("aria-selected"),
+    ).toBe("true");
   });
 
   it("has an h1 and the enrolled / bundle subtitle", async () => {
@@ -238,37 +251,94 @@ describe("Overview parity with the pre-revamp Home", () => {
     expect(await screen.findByText(/17 events were blocked/)).toBeTruthy();
   });
 
-  it("shows the five stat tiles with every figure", async () => {
+  it("shows each fact once: no repeated tiles, table, Protection or stop card (O2)", async () => {
     renderOverview();
-    await screen.findByRole("heading", { level: 1 });
-    const row = screen.getByRole("group", { name: "Key numbers" });
-    const text = () => row.textContent ?? "";
-    await vi.waitFor(() => expect(text()).toContain("8/10"));
-    expect(text()).toContain("New incidents");
-    expect(text()).toContain("4 opened last 24 hours · 3 under investigation");
-    expect(text()).toContain("Would block today");
-    expect(text()).toContain("of 1,234 events · fleet is monitoring");
-    expect(text()).toContain("Overdue");
-    expect(text()).toContain("past SLA, still open");
-    expect(text()).toContain("Devices reporting");
-    expect(text()).toContain("some have not checked in");
-    expect(text()).toContain("Quarantined");
-    expect(text()).toContain("no contact for 60 days");
+    await screen.findByRole("group", { name: "Key figures" });
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain("untriaged"),
+    );
+    expect(screen.queryByRole("group", { name: "Key numbers" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Newest open incidents" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Protection" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Emergency stop" })).toBeNull();
+    // The mock's order.
+    const headings = screen
+      .getAllByRole("heading", { level: 2 })
+      .map((h) => h.textContent);
+    expect(headings.indexOf("Sensitive activity")).toBeLessThan(
+      headings.indexOf("Open incidents"),
+    );
+    expect(headings.indexOf("Open incidents")).toBeLessThan(
+      headings.indexOf("Needs your attention"),
+    );
   });
 
-  it("restores the four posture cards, each a link", async () => {
+  it("opens 'How this score is made' from the ring, each part a link (O2)", async () => {
     renderOverview();
-    // "Devices protected" is also the mockup's KPI strip cell under the
-    // hero; the posture card is the one in the posture row.
-    const all = await screen.findAllByRole("link", {
-      name: /Devices protected/,
+    const ring = await screen.findByRole("button", {
+      name: /How this score is made/,
     });
-    const devices = all.find((a) => a.classList.contains("posture-card"))!;
-    expect(devices.getAttribute("href")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Policies enforcing/ })).toBeTruthy();
-    expect(
-      screen.getByRole("link", { name: /Incidents within SLA/ }),
-    ).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(ring);
+    });
+    const panel = await screen.findByRole("dialog", {
+      name: "How this score is made",
+    });
+    const links = within(panel).getAllByRole("link");
+    const hrefs = links.map((a) => a.getAttribute("href"));
+    expect(links.map((a) => a.textContent)).toEqual([
+      expect.stringContaining("Devices protected"),
+      expect.stringContaining("Policies enforcing"),
+      expect.stringContaining("Incidents within SLA"),
+    ]);
+    expect(hrefs).toEqual([
+      "/devices",
+      "/welcome?step=protect",
+      "/incidents?overdue=1",
+    ]);
+    // Esc closes it, back to the ring.
+    await act(async () => {
+      fireEvent.keyDown(panel, { key: "Escape" });
+    });
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("scores Policies enforcing by the devices set to Enforce (O1)", async () => {
+    vi.mocked(api.policies).mockResolvedValue([
+      { ID: "p1", Enabled: true },
+      { ID: "p2", Enabled: true },
+    ] as never);
+    vi.mocked(api.policyEvidence).mockResolvedValue([
+      { policy_id: "p1", stage: "enforce" },
+      { policy_id: "p2", stage: "enforce" },
+    ] as never);
+    vi.mocked(api.home).mockResolvedValue({
+      devices: [],
+      counts: {
+        live: 8, protected: 0, enforcing: 0, monitoring: 8, offline: 2,
+        quarantined: 2, in_enforce_mode: 0, no_policies: 0,
+        os_cannot_block: 0, emergency_stop: 0, uninstalled: 0,
+      },
+      emergency_stop: false,
+    } as never);
+    renderOverview();
+    await vi.waitFor(() => expect(api.policyEvidence).toHaveBeenCalled());
+    const ring = await screen.findByRole("button", {
+      name: /How this score is made/,
+    });
+    await act(async () => {
+      fireEvent.click(ring);
+    });
+    const panel = await screen.findByRole("dialog", {
+      name: "How this score is made",
+    });
+    const policies = await within(panel).findByRole("link", {
+      name: /Policies enforcing/,
+    });
+    expect(policies.textContent).toContain(
+      "2 of 2 set to enforce · 0 of 8 devices enforcing",
+    );
+    expect(policies.textContent).toContain("0%");
   });
 
   it("leads with the mockup's KPI strip under the hero", async () => {
@@ -282,7 +352,7 @@ describe("Overview parity with the pre-revamp Home", () => {
     expect(strip.querySelector('[data-kpi="mttr"]')!.textContent).toContain("—");
   });
 
-  it("counts open incidents from the server and splits them by risk", async () => {
+  it("counts open incidents from the server, splits them by risk and names the untriaged (O4)", async () => {
     renderOverview();
     const bar = await screen.findByRole("img", {
       name: "Critical 3, High 4, Medium 3, Low 2",
@@ -291,30 +361,14 @@ describe("Overview parity with the pre-revamp Home", () => {
     // 9 new + 3 investigating or waiting, from the summary.
     expect(within(card).getByText("12")).toBeTruthy();
     expect(card.textContent).toContain("1 overdue");
-  });
-
-  it("restores the Protection card and its no-policies warning", async () => {
-    renderOverview();
-    const title = await screen.findByRole("heading", { name: "Protection" });
-    const card = title.closest(".card") as HTMLElement;
-    expect(card.textContent).toContain("Enabled policies");
-    expect(card.textContent).toContain("v7");
-    expect(card.textContent).toContain("Resolved this week");
-    expect(card.textContent).toContain("Fleet mode");
-    await vi.waitFor(() =>
-      expect(card.textContent).toContain("Emergency stop"),
+    const line = card.querySelector('[data-slot="untriaged"]')!;
+    expect(line.textContent).toBe(
+      "9 untriaged · 4 opened last 7 days · 3 investigating or waiting",
     );
-    expect(card.textContent).toContain("No policies are enabled");
-    expect(
-      within(card).getByRole("link", { name: "Review & publish" }),
-    ).toBeTruthy();
+    expect(card.textContent).not.toContain("New incidents");
   });
 
-  it("offers 'Review policies →' to every role once a policy is on", async () => {
-    vi.mocked(api.summaryRange).mockResolvedValue({
-      ...summary,
-      policies_enabled: 2,
-    } as never);
+  it("offers 'Review policies' to every role, and says when no policy is on", async () => {
     render(
       <MemoryRouter>
         <Dashboard
@@ -323,27 +377,17 @@ describe("Overview parity with the pre-revamp Home", () => {
         />
       </MemoryRouter>,
     );
-    expect(
-      await screen.findByRole("link", { name: "Review policies →" }),
-    ).toBeTruthy();
+    const link = await screen.findByRole("link", { name: /Review policies/ });
+    expect(link.getAttribute("href")).toBe("/policies");
+    const needs = (
+      await screen.findByRole("heading", { name: "Needs your attention" })
+    ).closest(".card") as HTMLElement;
+    const row = within(needs).getByRole("link", { name: /No policy is switched on/ });
+    expect(row.getAttribute("href")).toBe("/policies");
+    expect(row.textContent).toContain("Review & publish");
   });
 
-  it("lists the 8 newest new incidents with risk, channel and last seen", async () => {
-    renderOverview();
-    const title = await screen.findByRole("heading", {
-      name: "Newest open incidents",
-    });
-    const card = title.closest(".card") as HTMLElement;
-    await vi.waitFor(() =>
-      expect(within(card).getAllByRole("row")).toHaveLength(9),
-    );
-    for (const h of ["Risk", "User", "Channel", "Events", "Last seen"])
-      expect(within(card).getByRole("columnheader", { name: h })).toBeTruthy();
-    // The investigating incident is not "new", so it is not listed.
-    expect(card.textContent).not.toContain("user0@");
-  });
-
-  it("opens an incident from the Overview: the Newest rows and the table rows link to it (O2)", async () => {
+  it("opens an incident from the Open incidents card's Newest rows", async () => {
     renderOverview();
     const title = await screen.findByRole("heading", { name: "Open incidents" });
     const card = title.closest(".card") as HTMLElement;
@@ -356,20 +400,9 @@ describe("Overview parity with the pre-revamp Home", () => {
     expect(links.length).toBeGreaterThan(0);
     expect(links.length).toBeLessThanOrEqual(3);
     expect(links[0]!.getAttribute("href")).toMatch(/^\/incidents\/.+/);
-    const table = (
-      await screen.findByRole("heading", { name: "Newest open incidents" })
-    ).closest(".card") as HTMLElement;
-    await vi.waitFor(() =>
-      expect(within(table).getAllByRole("link", { name: /Open the incident of/ }).length).toBeGreaterThan(0),
+    expect(within(card).getByRole("link", { name: "View queue" }).getAttribute("href")).toBe(
+      "/incidents",
     );
-  });
-
-  it("keeps the five stat tiles of the old Home, without repeating the requests cell (OV3)", async () => {
-    renderOverview();
-    await screen.findByText("Quarantined");
-    const strip = screen.getByRole("group", { name: "Key numbers" });
-    expect(strip.children).toHaveLength(5);
-    expect(strip.textContent).not.toContain("Exception requests");
   });
 
   it("gives every Needs-you row its label chip", async () => {
@@ -381,15 +414,34 @@ describe("Overview parity with the pre-revamp Home", () => {
     await vi.waitFor(() => expect(card.textContent).toContain("Overdue"));
   });
 
-  it("shows the emergency stop without opening a menu", async () => {
+  it("says 'Lost contact 60+ days', never 'Quarantined', and reports each silent device once (O3, O6)", async () => {
     renderOverview();
-    const region = await screen.findByRole("region", {
+    const card = (
+      await screen.findByRole("heading", { name: "Needs your attention" })
+    ).closest(".card") as HTMLElement;
+    await vi.waitFor(() => expect(card.textContent).toContain("Lost contact 60+ days"));
+    expect(card.textContent).toContain(
+      "2 devices have not checked in for 60 days or more",
+    );
+    // 10 enrolled, 8 reporting, 2 of the silent ones lost contact: no
+    // separate "not checked in today" row for the same two devices.
+    expect(card.textContent).not.toContain("not checked in today");
+    expect(document.body.textContent).not.toMatch(/Quarantined/);
+  });
+
+  it("puts the emergency stop in the hero, its button opening the confirm", async () => {
+    renderOverview();
+    const hero = await screen.findByRole("region", { name: "Overview hero" });
+    expect(hero.id).toBe("emergency");
+    const button = await within(hero).findByRole("button", {
       name: "Emergency stop",
     });
-    expect(region.textContent).toContain("Not engaged");
-    expect(
-      within(region).getByRole("button", { name: "Engage emergency stop…" }),
-    ).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Engage the emergency stop?");
+    expect(within(dialog).getByLabelText("Reason")).toBeTruthy();
   });
 
   it("puts the server's message on the load error", async () => {
@@ -572,6 +624,32 @@ describe("the KPI strip's cells", () => {
     expect(day.to).toBe("/events?range=24h");
   });
 
+  it("compares with the previous period for 7 and 30 days, in words when there is no base (O10)", () => {
+    const foot = (over: object, key: string) => {
+      const c = kpiStripCells({ ...base, summary: { ...summary, ...over } as never })
+        .find((x) => x.key === key)!;
+      render(<MemoryRouter>{c.foot}</MemoryRouter>);
+      const text = document.body.textContent;
+      cleanup();
+      return text;
+    };
+    expect(foot({ range: "7d", events_day: 12, events_prev: 10 }, "events")).toBe(
+      "+20% vs previous 7 days",
+    );
+    expect(foot({ range: "30d", events_day: 5, events_prev: 10 }, "events")).toBe(
+      "−50% vs previous 30 days",
+    );
+    expect(foot({ range: "7d", events_day: 42, events_prev: 0 }, "events")).toBe(
+      "last 7 days · none in the previous 7 days",
+    );
+    expect(
+      foot({ range: "7d", mttr_hours: 32, mttr_hours_prev: 20, incidents_resolved: 2 }, "mttr"),
+    ).toBe("+12 h vs previous 7 days");
+    expect(
+      foot({ range: "30d", mttr_hours: 32, mttr_hours_prev: null, incidents_resolved: 2 }, "mttr"),
+    ).toBe("2 resolved last 30 days · none in the previous 30 days");
+  });
+
   it("shows protected of the fleet only once the fleet figures are real", () => {
     const ready = kpiStripCells({ ...base, fleetState: "ready" });
     const p = ready.find((c) => c.key === "protected")!;
@@ -669,7 +747,7 @@ describe("the Overview with the p1 server gaps", () => {
     });
     renderOverview();
     const row = await screen.findByRole("link", { name: /USB · SanDisk Ultra 64GB/ });
-    expect(row.getAttribute("href")).toBe("/events?range=24h&channel=usb&to=SanDisk+Ultra+64GB");
+    expect(row.getAttribute("href")).toBe("/events?range=7d&channel=usb&to=SanDisk+Ultra+64GB");
     expect(screen.getByText("Dropbox · personal")).toBeTruthy();
     expect(await screen.findByRole("heading", { name: "What each OS can block" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "Windows: 0 of 12 devices can block; 12 only record" })).toBeTruthy();

@@ -19,6 +19,8 @@ import {
   packPolicyName,
   packsToCreate,
   patchCard,
+  policiesCard,
+  POLICIES_HINT,
   posture,
   showsChecklist,
 } from "./home";
@@ -243,7 +245,13 @@ describe("posture", () => {
     expect(without.map((c) => c.id)).toEqual(["devices", "policies", "sla"]);
     expect(without[0]).toMatchObject({ value: "1", percent: 50 });
     expect(without[0]!.sub).toMatch(/^of 2 in the fleet · /);
+    // The devices in Enforce mode not read yet: the policies' own figure,
+    // and the card says the scale is missing rather than score it.
     expect(without[1]).toMatchObject({ value: "1 of 2" });
+    expect(without[1]!.percent).toBeUndefined();
+    expect(without[1]!.sub).toBe(
+      "1 of 2 set to enforce · devices in Enforce mode not read yet",
+    );
     expect(without[2]).toMatchObject({
       value: "1 of 2",
       href: "/incidents?overdue=1",
@@ -293,6 +301,39 @@ describe("posture", () => {
     expect(
       patchCard(compliance({ percent: 100, compliant: 4, total: 4 })).sub,
     ).toBe("all 4 devices have every approved patch");
+  });
+
+  // O1 (round 4): a policy only enforces where a device is set to Enforce.
+  it("scales Policies enforcing by the devices checking in set to Enforce", () => {
+    // The seed: 4 of 4 in the Enforce stage, all 14 devices in Monitor.
+    expect(
+      policiesCard({ enabled: 4, enforcing: 4, devices: { enforcing: 0, live: 14 } }),
+    ).toMatchObject({
+      value: "0%",
+      percent: 0,
+      sub: "4 of 4 set to enforce · 0 of 14 devices enforcing",
+      href: "/policies",
+      tone: "neutral",
+      hint: POLICIES_HINT,
+    });
+    expect(
+      policiesCard({ enabled: 4, enforcing: 2, devices: { enforcing: 5, live: 10 } }),
+    ).toMatchObject({ value: "25%", percent: 25, tone: "critical" });
+    expect(
+      policiesCard({ enabled: 3, enforcing: 3, devices: { enforcing: 7, live: 7 } }),
+    ).toMatchObject({ value: "100%", percent: 100, tone: "good" });
+    expect(
+      policiesCard({ enabled: 2, enforcing: 2, devices: { enforcing: 0, live: 0 } }).sub,
+    ).toBe("2 of 2 set to enforce · no device checking in");
+    // Through posture(), from GET /home's counts.
+    const [card] = posture({
+      summary: { bundle_version: 5 },
+      evidence: [{ policy_id: "a", stage: "enforce" }] as PolicyEvidence[],
+      enabledPolicyIds: new Set(["a"]),
+      devicesEnforcing: { enforcing: 1, live: 1 },
+      now: NOW,
+    });
+    expect(card).toMatchObject({ id: "policies", value: "100%", sub: "1 of 1 set to enforce · 1 of 1 device enforcing" });
   });
 
   it("points an empty workspace at its first step", () => {

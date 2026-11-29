@@ -1,10 +1,9 @@
 import { useEffect, useId, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { MoreHorizontal, OctagonX, RefreshCw } from "lucide-react";
+import { MoreHorizontal, RefreshCw } from "lucide-react";
 import { api, type EnforcementState } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { updatedLabel } from "../lib/dashboard";
-import { emergencyStop } from "../lib/protection";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "./ui";
 import {
@@ -24,11 +23,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { Hint } from "./ui/hint";
 
 /** The buttons' tooltips (handleSetEnforcement): engaging needs a reason and
@@ -43,8 +40,8 @@ export const SENT_FOR_APPROVAL =
 
 /**
  * The switch's state and the one request that moves it, shared by the
- * Overview's emergency-stop card and the hero's "⋯" menu so both read the
- * same answer and a change made from either shows on both at once.
+ * Overview hero's button and its "⋯" menu so both read the same answer and
+ * a change made from either shows on both at once.
  */
 export interface EmergencyStopControl {
   data?: EnforcementState;
@@ -124,7 +121,7 @@ export function useEmergencyStop({
 
 /**
  * The emergency stop: the tenant-wide kill switch (ADR-0004 §4), in one
- * place.
+ * place -- the Overview hero.
  *
  * It used to live on the Rollout page as "Enforcement: On / Disable
  * enforcement", while the Workspaces list said "Off" and the Overview said
@@ -132,148 +129,68 @@ export function useEmergencyStop({
  * (what devices are set to do) is shown where it is measured; this is the
  * only control that stops blocking everywhere at once, and the only place
  * it is labelled "Emergency stop". Engaging it is for owners and admins;
- * everyone can see whether it is engaged.
+ * everyone can see whether it is engaged (here while it is, and in the ⋯
+ * menu always).
  *
- * An always-visible card on the Overview: its state reads without opening
- * anything. Engaging asks for a reason in a confirm (Enter confirms); a
- * failure or a "sent for approval" answer is shown inside that confirm.
- * Engaging is gated on nothing that could itself be broken -- no publish,
- * no rollout -- and agents pick it up on their next heartbeat. If the
- * tenant has put it behind a second approver, the request goes to Change
- * approvals.
+ * The hero's button and its ⋯ menu open the same confirm, rendered here:
+ * engaging asks for a reason (Enter confirms); a failure or a "sent for
+ * approval" answer is shown inside that confirm. Engaging is gated on
+ * nothing that could itself be broken -- no publish, no rollout -- and
+ * agents pick it up on their next heartbeat. If the tenant has put it
+ * behind a second approver, the request goes to Change approvals.
+ *
+ * This renders the engaged state with its reason, the result of the last
+ * engage or release (amber when it was held for approval, never green), and
+ * the confirm. The banner on every other page links to /#emergency, the
+ * hero's id; landing there scrolls it into view.
  */
-export function EmergencyStop({
-  control,
-  ...props
-}: {
-  isAdmin: boolean;
-  onUnauthenticated: () => void;
-  onChanged?: () => void;
-  /** The page's shared state (useEmergencyStop); without it the card reads
-   *  the switch on its own. */
-  control?: EmergencyStopControl;
-}) {
-  return control ? (
-    <EmergencyStopCard isAdmin={props.isAdmin} control={control} />
-  ) : (
-    <OwnEmergencyStop {...props} />
-  );
-}
-
-function OwnEmergencyStop({
-  isAdmin,
-  onUnauthenticated,
-  onChanged,
-}: {
-  isAdmin: boolean;
-  onUnauthenticated: () => void;
-  onChanged?: () => void;
-}) {
-  const control = useEmergencyStop({ onUnauthenticated, onChanged });
-  return <EmergencyStopCard isAdmin={isAdmin} control={control} />;
-}
-
-function EmergencyStopCard({
+export function EmergencyStopNotices({
   isAdmin,
   control,
 }: {
   isAdmin: boolean;
   control: EmergencyStopControl;
 }) {
-  const { data, busy, error, notice, confirming } = control;
+  const { data, error, notice, confirming } = control;
   const location = useLocation();
   const loaded = data !== undefined;
-  // The banner on every other page links here.
   useEffect(() => {
     if (loaded && location.hash === "#emergency") {
       document.getElementById("emergency")?.scrollIntoView({ block: "center" });
     }
   }, [loaded, location.hash]);
-  if (!data) return null;
-  const badge = emergencyStop(data)!;
-
-  // While the confirm is open its messages show inside it, not twice.
-  const messages = confirming ? null : (
-    <>
-      {error ? <Notice>{error}</Notice> : null}
-      {notice ? (
-        <Notice tone={notice.approval ? "warning" : "success"}>
-          {notice.text}
-        </Notice>
-      ) : null}
-    </>
-  );
-
   return (
     <>
-      {data.disabled ? (
-        <Card
-          className="card card-alarm emergency gap-2 border-tone-danger-dot/40 bg-tone-danger-bg px-5 py-[18px]"
-          id="emergency"
-          role="region"
-          aria-label="Emergency stop"
+      {data?.disabled ? (
+        <p
+          role="status"
+          data-slot="emergency-engaged"
+          className="mt-2 mb-0 text-[12.5px] text-tone-danger-fg"
         >
-          <h2 className="card-title m-0 flex items-center gap-2 text-[15px] font-semibold text-tone-danger-fg">
-            <OctagonX size={16} strokeWidth={2.25} aria-hidden="true" />
-            Emergency stop engaged: nothing is being blocked
-          </h2>
-          <p className="m-0 text-[13.5px] text-foreground">
-            Agents are still inspecting, classifying and reporting.
-            <EngagedDetail state={data} />
-          </p>
-          {messages}
-          {isAdmin ? (
-            <Hint text={RELEASE_HINT}>
-              <Button
-                variant="default"
-                type="button"
-                className="mt-1 self-start"
-                onClick={() => void control.set(false, "")}
-                disabled={busy}
-              >
-                {busy ? "Releasing…" : "Release emergency stop"}
-              </Button>
-            </Hint>
-          ) : (
-            <p className="mt-1 text-xs text-muted-foreground">
-              An owner or admin can release it here.
-            </p>
-          )}
-        </Card>
-      ) : (
-        <Card
-          className="card emergency gap-2 px-[18px] py-3"
-          id="emergency"
-          role="region"
-          aria-label="Emergency stop"
-        >
-          <div className="emergency-line flex flex-wrap items-center gap-3 text-[13px]">
-            <span className="emergency-title inline-flex items-center gap-[7px] font-bold">
-              <OctagonX size={16} strokeWidth={2.25} aria-hidden="true" />
-              Emergency stop
-            </span>
-            <StatusChip tone={statusToneOf(badge.tone)} title={badge.title}>
-              {badge.label}
-            </StatusChip>
-            <span className="muted emergency-explain flex-[1_1_260px] text-[12.5px]">
-              Engaging it stops all blocking across the fleet within one
-              heartbeat; agents keep reporting.
-            </span>
-            {isAdmin ? (
-              <Hint text={ENGAGE_HINT}>
-                <Button
-                  variant="destructive-outline"
-                  size="sm"
-                  type="button"
-                  onClick={control.startEngage}
-                >
-                  Engage emergency stop…
-                </Button>
-              </Hint>
-            ) : null}
-          </div>
-          {messages}
-        </Card>
+          <strong className="font-semibold">
+            Emergency stop engaged: nothing is being blocked.
+          </strong>{" "}
+          Agents are still inspecting, classifying and reporting.
+          <EngagedDetail state={data} />
+          {isAdmin ? null : " An owner or admin can release it here."}
+        </p>
+      ) : null}
+      {/* While the confirm is open its messages show inside it, not twice. */}
+      {confirming ? null : (
+        <>
+          {error ? (
+            <div role="alert" className="mt-2">
+              <Notice>{error}</Notice>
+            </div>
+          ) : null}
+          {notice ? (
+            <div role="status" className="mt-2">
+              <Notice tone={notice.approval ? "warning" : "success"}>
+                {notice.text}
+              </Notice>
+            </div>
+          ) : null}
+        </>
       )}
       <EngageConfirm control={control} />
     </>
@@ -372,8 +289,8 @@ function EngageForm({ control }: { control: EmergencyStopControl }) {
 /**
  * The Overview hero's "⋯" menu: the page's refresh with its freshness
  * stamp, and a second way to the emergency stop. It reads and moves the
- * same shared state as the card (the card's confirm opens from here too),
- * so the two can never disagree.
+ * same shared state as the hero's button (the same confirm opens from
+ * here), so the two can never disagree.
  */
 export function EmergencyStopMenu({
   isAdmin,

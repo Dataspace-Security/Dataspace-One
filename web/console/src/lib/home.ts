@@ -1,6 +1,5 @@
 import type {
   Device,
-  EnforcementCapability,
   Home,
   Incident,
   OnboardingState,
@@ -359,12 +358,15 @@ export function posture(input: {
   devices?: readonly Device[];
   evidence?: readonly PolicyEvidence[];
   enabledPolicyIds?: ReadonlySet<string>;
-  enforcement?: EnforcementCapability;
   incidents?: readonly Incident[];
   /** GET /api/v1/patch/compliance: the figure the Patches page header
    *  shows, computed once on the server from each device's reported
    *  state. Home never recomputes it. */
   patches?: PatchCompliance;
+  /** The live devices set to Enforce mode, of the live devices (GET /home's
+   *  in_enforce_mode and live): the scale on "Policies enforcing". Unknown
+   *  until it loads, and then the card says so rather than score it. */
+  devicesEnforcing?: { enforcing: number; live: number };
   /** Ids of devices with a coverage gap (GET /devices/coverage). When given,
    *  a device with a gap does not count as protected. */
   gapped?: ReadonlySet<string>;
@@ -427,27 +429,13 @@ export function posture(input: {
     const enabled = input.evidence.filter((e) =>
       input.enabledPolicyIds!.has(e.policy_id),
     );
-    const enforcing = enabled.filter((e) => e.stage === "enforce").length;
-    const simulating = enabled.filter((e) => e.stage !== "enforce").length;
-    cards.push({
-      id: "policies",
-      label: "Policies enforcing",
-      percent: pct(enforcing, enabled.length),
-      value:
-        enabled.length === 0 ? "None on" : `${enforcing} of ${enabled.length}`,
-      sub:
-        enabled.length === 0
-          ? "Choose what to protect"
-          : simulating > 0
-            ? `${simulating} still in Simulate or Notify`
-            : input.enforcement && input.enforcement.in_enforce === 0
-              ? "every device is in monitor mode"
-              : "all switched on",
-      href: enabled.length === 0 ? "/welcome?step=protect" : "/policies",
-      // Simulate is the right place to start; it is not a failure.
-      tone:
-        enabled.length === 0 ? "neutral" : enforcing > 0 ? "good" : "neutral",
-    });
+    cards.push(
+      policiesCard({
+        enabled: enabled.length,
+        enforcing: enabled.filter((e) => e.stage === "enforce").length,
+        devices: input.devicesEnforcing,
+      }),
+    );
   }
 
   if (input.patches) {
@@ -477,6 +465,65 @@ export function posture(input: {
 
   return cards;
 }
+
+/**
+ * The "Policies enforcing" card (O1, round 4): a policy only enforces where
+ * a device is set to Enforce, so the share is the policies' share in the
+ * Enforce stage times the share of devices checking in that are set to
+ * Enforce mode -- the server's posture part, figure for figure. With every
+ * device in Monitor it reads "4 of 4 set to enforce · 0 of 14 devices
+ * enforcing" at 0%.
+ */
+export function policiesCard(f: {
+  enabled: number;
+  enforcing: number;
+  devices?: { enforcing: number; live: number };
+}): PostureCard {
+  const base = {
+    id: "policies" as const,
+    label: "Policies enforcing",
+    hint: POLICIES_HINT,
+  };
+  if (f.enabled === 0)
+    return {
+      ...base,
+      value: "None on",
+      sub: "Choose what to protect",
+      href: "/welcome?step=protect",
+      tone: "neutral",
+    };
+  const set = `${f.enforcing} of ${f.enabled} set to enforce`;
+  if (!f.devices)
+    return {
+      ...base,
+      value: `${f.enforcing} of ${f.enabled}`,
+      sub: `${set} · devices in Enforce mode not read yet`,
+      href: "/policies",
+      tone: "neutral",
+    };
+  const { enforcing: de, live: dl } = f.devices;
+  const scale =
+    dl > 0
+      ? (Math.min(f.enforcing, f.enabled) / f.enabled) *
+        (Math.min(Math.max(de, 0), dl) / dl)
+      : 0;
+  const percent = Math.round(scale * 100);
+  return {
+    ...base,
+    percent,
+    value: `${percent}%`,
+    sub:
+      dl === 0
+        ? `${set} · no device checking in`
+        : `${set} · ${de} of ${dl} ${dl === 1 ? "device" : "devices"} enforcing`,
+    // Monitor is the right place to start; it is not a failure.
+    href: "/policies",
+    tone: percent === 0 ? "neutral" : toneFor(percent),
+  };
+}
+
+export const POLICIES_HINT =
+  "Switched-on policies set to Enforce, scaled by the share of devices checking in that are set to Enforce mode: a policy blocks nothing on a device in Monitor.";
 
 /**
  * The "Patch compliance" card: the server's figure as it is (Home and the
