@@ -205,10 +205,21 @@ function renderOverview(path = "/") {
 }
 
 describe("Overview parity with the pre-revamp Home", () => {
-  it("defaults to the last 24 hours", async () => {
+  it("defaults to the last 7 days, and keeps ?range=24h selectable (O5)", async () => {
     renderOverview();
     await screen.findByRole("heading", { level: 1 });
+    expect(api.summaryRange).toHaveBeenCalledWith("7d");
+    expect(
+      screen.getByRole("tab", { name: "7 days" }).getAttribute("aria-selected"),
+    ).toBe("true");
+    cleanup();
+    vi.mocked(api.summaryRange).mockClear();
+    renderOverview("/?range=24h");
+    await screen.findByRole("heading", { level: 1 });
     expect(api.summaryRange).toHaveBeenCalledWith("24h");
+    expect(
+      screen.getByRole("tab", { name: "24 h" }).getAttribute("aria-selected"),
+    ).toBe("true");
   });
 
   it("has an h1 and the enrolled / bundle subtitle", async () => {
@@ -669,7 +680,7 @@ describe("the Overview with the p1 server gaps", () => {
     });
     renderOverview();
     const row = await screen.findByRole("link", { name: /USB · SanDisk Ultra 64GB/ });
-    expect(row.getAttribute("href")).toBe("/events?range=24h&channel=usb&to=SanDisk+Ultra+64GB");
+    expect(row.getAttribute("href")).toBe("/events?range=7d&channel=usb&to=SanDisk+Ultra+64GB");
     expect(screen.getByText("Dropbox · personal")).toBeTruthy();
     expect(await screen.findByRole("heading", { name: "What each OS can block" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "Windows: 0 of 12 devices can block; 12 only record" })).toBeTruthy();

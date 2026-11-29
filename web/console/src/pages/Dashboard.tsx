@@ -213,17 +213,18 @@ export function Dashboard({
 }) {
   // The window lives in the URL (?range=24h|7d|30d) so "View report" can
   // carry it on to /events and a reloaded tab shows the same numbers. The
-  // default is the last 24 hours, as it always was.
+  // default, with no parameter, is the last 7 days (O5, round 4): a day is
+  // mostly empty on a quiet fleet, and the vs-previous deltas need a week.
   const [params, setParams] = useSearchParams();
   const range: SummaryRange =
-    params.get("range") === "7d"
-      ? "7d"
+    params.get("range") === "24h"
+      ? "24h"
       : params.get("range") === "30d"
         ? "30d"
-        : "24h";
+        : "7d";
   const setRange = (r: SummaryRange) => {
     const next = new URLSearchParams(params);
-    if (r === "24h") next.delete("range");
+    if (r === "7d") next.delete("range");
     else next.set("range", r);
     setParams(next, { replace: true });
   };
