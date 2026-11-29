@@ -44,6 +44,7 @@ import {
   INTEGRATIONS_TITLE,
   IntCard,
   KeyValues,
+  networkProblem,
   SentLine,
   ToneTile,
   type IntegrationTone,
@@ -118,6 +119,10 @@ export function Siem({
   );
   const [error, setError] = useState<string | undefined>();
   const [result, setResult] = useState<string | undefined>();
+  // INT-5: a save's outcome shows beside the Save button, not a screen
+  // above it at the top of the page.
+  const [saveError, setSaveError] = useState<string | undefined>();
+  const [saveResult, setSaveResult] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState<string | undefined>();
   const [kind, setKind] = useState<SIEMKind>("syslog_tls");
@@ -140,6 +145,8 @@ export function Siem({
     setBusy(true);
     setError(undefined);
     setResult(undefined);
+    setSaveError(undefined);
+    setSaveResult(undefined);
     try {
       const field = (k: string) => String(data.get(k) ?? "").trim();
       const saved = await api.putSIEMDestination({
@@ -162,7 +169,7 @@ export function Siem({
               }
             : undefined,
       });
-      setResult(
+      setSaveResult(
         waitingForApproval(saved) ??
           `${saved.name} saved. Forwarding starts from now — events already in ` +
             `the console are not replayed.`,
@@ -172,7 +179,7 @@ export function Siem({
       setFormKey((k) => k + 1);
       feed.reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save");
+      setSaveError(err instanceof Error ? err.message : "Could not save");
     } finally {
       setBusy(false);
     }
@@ -190,7 +197,7 @@ export function Siem({
             `connectivity test and carries no data.`,
         );
       } else {
-        setError(`${name} refused the test event: ${outcome.error}`);
+        setError(`${name} refused the test event: ${networkProblem(outcome.error)}`);
       }
       feed.reload();
     } catch (err) {
@@ -226,6 +233,8 @@ export function Siem({
     setFormKey((k) => k + 1);
     setError(undefined);
     setResult(undefined);
+    setSaveError(undefined);
+    setSaveResult(undefined);
     // After the form has remounted with this destination's values.
     requestAnimationFrame(() => {
       const el = document.getElementById("siem-url");
@@ -253,7 +262,7 @@ export function Siem({
       const { results } = await p9Api.siemTestAll();
       for (const r of results) {
         if (r.ok) ok.push(r.name);
-        else refused.push(`${r.name} (${r.error ?? "could not send"})`);
+        else refused.push(`${r.name} (${r.error ? networkProblem(r.error) : "could not send"})`);
       }
     } catch (err) {
       refused.push(err instanceof Error ? err.message : "could not send");
@@ -513,6 +522,9 @@ export function Siem({
                   </Button>
                 </span>
               </div>
+
+              {saveError ? <Notice>{saveError}</Notice> : null}
+              {saveResult ? <Notice tone={resultTone(saveResult)}>{saveResult}</Notice> : null}
 
               <p className="text-[12.5px] text-muted-foreground">
                 {KINDS.find((k) => k.value === kind)?.hint}.{" "}
@@ -849,10 +861,10 @@ function HealthDetail({ destination }: { destination: SIEMDestination }) {
     return (
       <p
         className="rounded-md bg-tone-danger-bg px-2.5 py-1.5 text-[12.5px] text-tone-danger-fg"
-        title={destination.last_error_at ? fullTime(destination.last_error_at) : undefined}
+        title={`${destination.last_error_at ? `${fullTime(destination.last_error_at)} · ` : ""}${destination.last_error}`}
       >
         {destination.last_error_at ? relativeTime(destination.last_error_at) + " — " : ""}
-        {destination.last_error}
+        {networkProblem(destination.last_error)}
       </p>
     );
   }

@@ -152,6 +152,30 @@ describe("Siem edit and test-all", () => {
     expect(sent.secret).toBeUndefined();
   });
 
+  it("shows a held save's amber notice inside the form, beside Save (INT-5)", async () => {
+    const d = dest();
+    m.siem.mockResolvedValue({ lagSeconds: 30, destinations: [d] });
+    m.putSIEMDestination.mockResolvedValue({ approval_id: "ap-1", action: "integration.change" } as never);
+    page("admin");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
+    const notice = await screen.findByText(/waits for a second Owner or Admin/);
+    const form = screen.getByRole("button", { name: "Save destination" }).closest("form")!;
+    expect(form.contains(notice)).toBe(true);
+    expect(notice.closest("div")!.className).toContain("bg-tone-warning-bg");
+  });
+
+  it("names a missing host in plain words, keeping the raw error in the tooltip (INT-4)", async () => {
+    const raw = "dial tcp: lookup siem.qa.invalid on 127.0.0.53:53: no such host";
+    m.siem.mockResolvedValue({
+      lagSeconds: 30,
+      destinations: [dest({ last_error: raw, last_error_at: "2026-11-27T08:00:00Z" })],
+    });
+    page("admin");
+    const line = await screen.findByText(/The host name siem\.qa\.invalid could not be found/);
+    expect(line.getAttribute("title")).toContain(raw);
+  });
+
   it("sends a test event to every switched-on destination from the header", async () => {
     m.siem.mockResolvedValue({
       lagSeconds: 30,
