@@ -355,6 +355,27 @@ describe("Destinations", () => {
     ).toBeTruthy();
   });
 
+  it("says in the empty state why Add destination is off with no lists", async () => {
+    const base = m.request.getMockImplementation()! as (
+      path: string,
+      init?: RequestInit,
+    ) => Promise<unknown>;
+    m.request.mockImplementation((path: string, init?: RequestInit) =>
+      path === "/api/v1/destination-groups" && !init?.method
+        ? Promise.resolve({ groups: [] })
+        : base(path, init),
+    );
+    open();
+    expect(await screen.findByText("No lists yet.")).toBeTruthy();
+    expect(
+      screen.getByText(/Add destination turns on once a list exists/),
+    ).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: /Add destination/ }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+
   it("offers no move while there is only one list", async () => {
     open();
     await screen.findByRole("region", { name: "Personal webmail" });
