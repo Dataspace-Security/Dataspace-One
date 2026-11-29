@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"regexp"
@@ -445,10 +446,18 @@ type putSoftwarePolicyRequest struct {
 	Category  string `json:"category"`
 	Risk      string `json:"risk"`
 	Note      string `json:"note"`
+	// Replace must be true to change an app already on the list; without
+	// it the put is refused with 409 and the existing entry.
+	Replace bool `json:"replace"`
 }
 
 // handlePutSoftwarePolicy approves or blocks an app. Admin-only. Blocking
 // reports the app as unapproved; nothing is removed from any device.
+//
+// Changing an entry already on the list needs "replace": true. Without it
+// the answer is 409 with code software_policy_exists and the entry as
+// "existing", so the console can say "Already Unapproved · High; replace?"
+// instead of overwriting it with whatever a reset form held.
 func (s *Server) handlePutSoftwarePolicy(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.adminOr403(w, r)
 	if !ok {
@@ -478,7 +487,12 @@ func (s *Server) handlePutSoftwarePolicy(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusBadRequest, "the category or note is too long")
 		return
 	}
-	out, before, err := s.db.PutSoftwarePolicy(r.Context(), p.TenantID, in, &p.UserID, p.Email)
+	out, before, err := s.db.PutSoftwarePolicy(r.Context(), p.TenantID, in, req.Replace, &p.UserID, p.Email)
+	if errors.Is(err, store.ErrSoftwarePolicyExists) && before != nil {
+		writeErrorCode(w, r, http.StatusConflict, "software_policy_exists",
+			softwarePolicyExistsMessage(*before), map[string]any{"existing": before})
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -490,6 +504,18 @@ func (s *Server) handlePutSoftwarePolicy(w http.ResponseWriter, r *http.Request)
 	}
 	s.auditOn(r, p, "software.policy_set", "software", out.ID.String(), detail)
 	writeJSON(w, r, http.StatusOK, out)
+}
+
+// softwarePolicyExistsMessage is the 409's sentence: what the entry is now.
+func softwarePolicyExistsMessage(p store.SoftwarePolicy) string {
+	state := "Approved"
+	if p.Status == "blocked" {
+		state = "Unapproved"
+	}
+	if p.Risk != "" {
+		state += " · " + strings.ToUpper(p.Risk[:1]) + p.Risk[1:] + " risk"
+	}
+	return fmt.Sprintf("%s is already on the list as %s. Replace it, or edit the existing entry.", p.Name, state)
 }
 
 func (s *Server) handleDeleteSoftwarePolicy(w http.ResponseWriter, r *http.Request) {

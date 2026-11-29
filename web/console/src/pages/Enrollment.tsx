@@ -44,7 +44,7 @@ import { GroupPicker } from "../components/GroupPicker";
 import { OneDeviceEnrol } from "../components/OneDeviceEnrol";
 import { PackageCards } from "../components/InstallerPackages";
 import { agentInstallers, type InstallersManifest } from "../lib/api-p10";
-import { trustSummary } from "../lib/installers";
+import { EMPTY_MANIFEST, trustSummary } from "../lib/installers";
 import { RowMenu } from "../components/RowMenu";
 import {
   AlertDialog,
@@ -195,6 +195,7 @@ export function Enrollment({
           agentDistributionEnabled={agentDistributionEnabled}
           availability={availability}
           installers={installers}
+          msiHosted={msiHosted}
           onMinted={onMinted}
         />
       ) : (
@@ -372,10 +373,11 @@ function useAgentAvailability(enabled: boolean): {
 }
 
 /**
- * This server's installers.json (lib/api-p10.ts). Undefined while loading,
- * when downloads are off, when the server has no manifest (raw binaries
- * only), or when it cannot be read: the page then says nothing about
- * installer packages rather than guessing.
+ * This server's installers.json (lib/api-p10.ts). A server with no
+ * installers serves an empty manifest; an older one that answers 404 is
+ * read the same way: no signed installers published. Undefined while
+ * loading, when downloads are off, or when it cannot be read: the page
+ * then says nothing about installer packages rather than guessing.
  */
 function useInstallers(enabled: boolean): InstallersManifest | undefined {
   const [manifest, setManifest] = useState<InstallersManifest | undefined>();
@@ -384,7 +386,7 @@ function useInstallers(enabled: boolean): InstallersManifest | undefined {
     let cancelled = false;
     agentInstallers()
       .then((m) => {
-        if (!cancelled) setManifest(m);
+        if (!cancelled) setManifest(m ?? EMPTY_MANIFEST);
       })
       .catch(() => {});
     return () => {
@@ -500,7 +502,7 @@ function FleetToken({
   // add-devices.html: the package cards head step 2, before and after the
   // token exists (the packages themselves hold no code).
   const packages =
-    agentDistributionEnabled !== false && installers ? (
+    agentDistributionEnabled !== false && installers && installers.installers.length > 0 ? (
       <PackageCards
         manifest={installers}
         origin={typeof window === "undefined" ? "" : window.location.origin}

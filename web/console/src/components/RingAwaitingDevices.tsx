@@ -20,16 +20,19 @@ export function RingAwaitingDevices({
   canPromote,
   busy,
   onPromote,
+  text,
 }: {
   ringName: string;
   reportingNeeded?: number;
   canPromote: boolean;
   busy: boolean;
   onPromote: () => void;
+  /** The sentence, when the ring can never report enough (FL-6). */
+  text?: string;
 }) {
   return (
     <div>
-      <Notice tone="warning">{awaitingDevicesText(ringName, reportingNeeded)}</Notice>
+      <Notice tone="warning">{text ?? awaitingDevicesText(ringName, reportingNeeded)}</Notice>
       {canPromote ? (
         <div className="rollout-actions" style={{ marginBottom: 12 }}>
           <Hint text={PROMOTE_NOW_HINT}>

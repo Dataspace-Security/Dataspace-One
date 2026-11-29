@@ -263,6 +263,36 @@ func TestSoftwareSummaryAndPolicy(t *testing.T) {
 	if len(sum.Apps) != 1 || sum.Apps[0].Policy == nil || sum.Apps[0].Policy.Status != "blocked" || sum.Apps[0].Policy.Risk != "high" {
 		t.Fatalf("summary policy = %+v", sum.Apps)
 	}
+	// FL-4: adding the same app again (any letter case) from a reset form
+	// does not overwrite it: 409 with the existing entry, nothing changed.
+	again := map[string]any{"name": "anydesk", "publisher": "AnyDesk Software GmbH", "status": "approved"}
+	rec = f.sendJSON(t, http.MethodPut, "/api/v1/software/policy", "token-a", again)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("re-add without replace = %d %s, want 409", rec.Code, rec.Body)
+	}
+	conflict := decode(t, rec.Body)
+	existing, _ := conflict["existing"].(map[string]any)
+	if conflict["code"] != "software_policy_exists" || existing["status"] != "blocked" || existing["risk"] != "high" {
+		t.Errorf("409 body = %v", conflict)
+	}
+	if msg, _ := conflict["error"].(string); !strings.Contains(msg, "Unapproved · High risk") {
+		t.Errorf("409 message = %q", msg)
+	}
+	if n := len(f.auditActions(t, f.tenantA.ID, "software.policy_set")); n != 1 {
+		t.Errorf("a refused re-add was audited as a change (%d rows)", n)
+	}
+	// With replace it changes, and the audit row keeps what it was.
+	again["replace"] = true
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/software/policy", "token-a", again); rec.Code != http.StatusOK {
+		t.Fatalf("replace = %d %s", rec.Code, rec.Body)
+	}
+	if n := len(f.auditActions(t, f.tenantA.ID, "software.policy_set")); n != 2 {
+		t.Errorf("replace audit rows = %d, want 2", n)
+	}
+	put["replace"] = true
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/software/policy", "token-a", put); rec.Code != http.StatusOK {
+		t.Fatalf("restore = %d %s", rec.Code, rec.Body)
+	}
 	// Tenant B sees none of it and cannot delete it.
 	if list := decode(t, f.do(t, http.MethodGet, "/api/v1/software/policy", "token-b").Body); len(list["policy"].([]any)) != 0 {
 		t.Errorf("tenant B sees A's policy: %v", list)
