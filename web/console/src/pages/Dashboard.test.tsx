@@ -71,7 +71,14 @@ import { api, type Incident, type SessionInfo } from "../lib/api";
 import { coverageApi } from "../lib/coverage";
 import { patchLiveApi, type PatchCompliance } from "../lib/patchLive";
 import { PlanContext } from "../components/PlanNotice";
-import { Dashboard, kpiStripCells, topDestinations } from "./Dashboard";
+import {
+  Dashboard,
+  breakdownRows,
+  kpiStripCells,
+  repeats,
+  topDestinations,
+} from "./Dashboard";
+import { patchCard as patchPostureCard, policiesCard } from "../lib/home";
 import { p1Api } from "../lib/api-p1";
 
 const session = {
@@ -537,6 +544,62 @@ describe("Patch posture on the Overview", () => {
     const card = await patchCard();
     expect(await within(card).findByText("1 of 14 fully patched")).toBeTruthy();
     expect(card.textContent).toContain("7%");
+  });
+});
+
+describe("How this score is made: each part's explanation adds to its sub-line", () => {
+  const posture = {
+    score: 25,
+    max: 100,
+    formula: "Four parts of 25.",
+    factors: [
+      { key: "policies", label: "Policies enforcing", points: 0, max: 25, percent: 0, measured: true,
+        detail: "4 of 4 switched-on policies are set to Enforce, scaled by the 0 of 14 devices checking in that are set to Enforce mode." },
+      { key: "patches", label: "Patch compliance", points: 0, max: 25, percent: null, measured: false,
+        detail: "No patch is approved yet, so there is nothing to be fully patched against." },
+      { key: "sla", label: "Incidents within SLA", points: 25, max: 25, percent: 100, measured: true,
+        detail: "No incident is open, so none is past its SLA." },
+    ],
+  } as never;
+
+  it("never says the empty catalogue twice", () => {
+    const cards = [
+      policiesCard({ enabled: 4, enforcing: 4, devices: { enforcing: 0, live: 14 } }),
+      patchPostureCard({
+        percent: null, compliant: 0, total: 14, missing: 0, unknown: 0,
+        not_reporting: 0, excepted: 0, approved_packages: 0, kev_outstanding: 0,
+        reboot_pending: 0, freshness_hours: 24, computed_at: "",
+      } as never),
+    ];
+    const rows = breakdownRows(posture, cards);
+    const patches = rows.find((r) => r.key === "patches")!;
+    expect(patches.sub).toContain("nothing to be fully patched against");
+    expect(patches.hint).not.toContain("fully patched against");
+    for (const r of rows) {
+      expect(r.hint).toBeTruthy();
+      expect(repeats(r.sub, r.hint!)).toBe(false);
+      // The figures live on the sub-line only.
+      expect(r.hint).not.toMatch(/\d/);
+    }
+  });
+
+  it("falls back to the server's reason as the sub-line when the page has no figure", () => {
+    const rows = breakdownRows(posture, []);
+    const patches = rows.find((r) => r.key === "patches")!;
+    expect(patches.sub).toBe(
+      "No patch is approved yet, so there is nothing to be fully patched against.",
+    );
+    expect(repeats(patches.sub, patches.hint!)).toBe(false);
+  });
+
+  it("treats the same words in another case or punctuation as a repeat, and other wording as new", () => {
+    expect(
+      repeats(
+        "no approved patch yet, so there is nothing to be fully patched against",
+        "No patch is approved yet; so there is nothing to be fully patched against.",
+      ),
+    ).toBe(false);
+    expect(repeats("open incidents on time", "Open incidents on time.")).toBe(true);
   });
 });
 

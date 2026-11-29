@@ -175,6 +175,59 @@ func TestAnUnlicensedDeploymentAnswersRatherThanFailing(t *testing.T) {
 	if body["licensed"] != false {
 		t.Fatalf("licensed = %v, want false", body["licensed"])
 	}
+	// No -environment: no environment in the answer, so the console shows no
+	// chip rather than a guess.
+	if _, ok := body["environment"]; ok {
+		t.Fatalf("environment = %v, want it omitted", body["environment"])
+	}
+}
+
+// The environment is what the operator said with -environment, reported
+// alongside the licence for the console's top-bar chip, licensed or not.
+func TestTheLicenceEndpointReportsTheStatedEnvironment(t *testing.T) {
+	env := storetest.Start(t)
+	tenant := env.NewTenant(t, "delta-bank")
+	user := newUser(t, env, tenant.ID, "admin@delta.example", "admin")
+
+	srv := api.New(env.DB, api.Options{
+		Auth: stubVerifier{
+			"tok": {UserID: user.ID, TenantID: tenant.ID, Email: user.Email, Role: "admin"},
+		},
+		Environment: "staging",
+		Log:         slog.New(slog.DiscardHandler),
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/license", nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("got %d, want 200", rec.Code)
+	}
+	var body map[string]any
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body["environment"] != "staging" {
+		t.Fatalf("environment = %v, want staging", body["environment"])
+	}
+	if body["licensed"] != false {
+		t.Fatalf("licensed = %v, want false", body["licensed"])
+	}
+}
+
+func TestValidEnvironment(t *testing.T) {
+	for _, v := range []string{"", "production", "staging", "development", "local", "test"} {
+		if err := api.ValidEnvironment(v); err != nil {
+			t.Errorf("%q: %v, want accepted", v, err)
+		}
+	}
+	// A typo or a free-form name fails at start-up rather than showing on
+	// every page.
+	for _, v := range []string{"prod", "Production", "staging ", "qa"} {
+		if err := api.ValidEnvironment(v); err == nil {
+			t.Errorf("%q accepted, want refused", v)
+		}
+	}
 }
 
 // The grace window is the whole reason expiry is not a cliff, and the console
