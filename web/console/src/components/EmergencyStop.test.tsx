@@ -20,8 +20,8 @@ vi.mock("../lib/api", async () => {
 
 import { api } from "../lib/api";
 import {
-  EmergencyStop,
   EmergencyStopMenu,
+  EmergencyStopNotices,
   ENGAGE_HINT,
   SENT_FOR_APPROVAL,
   useEmergencyStop,
@@ -45,16 +45,38 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderCard(isAdmin = true) {
+/** What the Overview hero renders: its ⋯ menu and the notices with the
+ *  confirm, on one shared state (O2, round 4: no separate card). */
+function Hero({ isAdmin }: { isAdmin: boolean }) {
+  const control = useEmergencyStop({ onUnauthenticated: () => {} });
+  return (
+    <section id="emergency" aria-label="Overview hero">
+      <EmergencyStopMenu isAdmin={isAdmin} control={control} />
+      <EmergencyStopNotices isAdmin={isAdmin} control={control} />
+    </section>
+  );
+}
+
+function renderHero(isAdmin = true) {
   return render(
     <MemoryRouter>
-      <EmergencyStop isAdmin={isAdmin} onUnauthenticated={() => {}} />
+      <Hero isAdmin={isAdmin} />
     </MemoryRouter>,
   );
 }
 
+async function openMenu() {
+  await act(async () => {
+    fireEvent.pointerDown(
+      await screen.findByRole("button", { name: "More actions" }),
+      { button: 0 },
+    );
+  });
+}
+
 async function openConfirm() {
-  const engage = await screen.findByRole("button", {
+  await openMenu();
+  const engage = await screen.findByRole("menuitem", {
     name: "Engage emergency stop…",
   });
   await act(async () => {
@@ -63,46 +85,39 @@ async function openConfirm() {
   return screen.findByRole("alertdialog");
 }
 
-describe("the emergency stop card", () => {
-  it("shows the state without opening anything, to every role", async () => {
+describe("the emergency stop in the Overview hero", () => {
+  it("shows the state in the ⋯ menu to every role, the switch to admins only", async () => {
     vi.mocked(api.enforcement).mockResolvedValue({ disabled: false });
-    renderCard(false);
-    const region = await screen.findByRole("region", {
-      name: "Emergency stop",
-    });
-    expect(region.id).toBe("emergency");
-    expect(region.textContent).toContain("Not engaged");
-    expect(region.textContent).toContain(
-      "Engaging it stops all blocking across the fleet within one heartbeat",
+    renderHero(false);
+    await vi.waitFor(() => expect(api.enforcement).toHaveBeenCalled());
+    await openMenu();
+    const menu = await screen.findByRole("menu");
+    expect(menu.textContent).toContain(
+      "Not engaged. Owners and admins engage it; everyone sees the state.",
     );
-    // Reading is for everyone; the switch is for owners and admins.
     expect(
-      screen.queryByRole("button", { name: "Engage emergency stop…" }),
+      screen.queryByRole("menuitem", { name: "Engage emergency stop…" }),
     ).toBeNull();
   });
 
-  it("says it is engaged, with the reason, and offers the release", async () => {
+  it("says it is engaged, with the reason, without opening anything", async () => {
     vi.mocked(api.enforcement).mockResolvedValue({
       disabled: true,
       reason: "bad bundle",
     });
-    renderCard();
-    const region = await screen.findByRole("region", {
-      name: "Emergency stop",
-    });
-    expect(region.textContent).toContain(
-      "Emergency stop engaged: nothing is being blocked",
+    renderHero(false);
+    const line = await screen.findByText(
+      "Emergency stop engaged: nothing is being blocked.",
     );
-    expect(region.textContent).toContain("bad bundle");
-    expect(
-      screen.getByRole("button", { name: "Release emergency stop" }),
-    ).toBeTruthy();
+    const status = line.closest("[role=status]") as HTMLElement;
+    expect(status.textContent).toContain("bad bundle");
+    expect(status.textContent).toContain("An owner or admin can release it here.");
   });
 
   it("confirms on Enter in the reason", async () => {
     vi.mocked(api.enforcement).mockResolvedValue({ disabled: false });
     vi.mocked(api.setEnforcement).mockResolvedValue({ disabled: true });
-    renderCard();
+    renderHero();
     await openConfirm();
     const reason = screen.getByLabelText("Reason");
     fireEvent.change(reason, { target: { value: "bad bundle" } });
@@ -110,11 +125,15 @@ describe("the emergency stop card", () => {
       fireEvent.submit(reason.closest("form")!);
     });
     expect(api.setEnforcement).toHaveBeenCalledWith(true, "bad bundle");
+    // The confirm closed; the result is said in the hero, in green.
+    expect(
+      await screen.findByText(/Emergency stop engaged\. Agents stop blocking/),
+    ).toBeTruthy();
   });
 
   it("does not engage without a reason", async () => {
     vi.mocked(api.enforcement).mockResolvedValue({ disabled: false });
-    renderCard();
+    renderHero();
     await openConfirm();
     await act(async () => {
       fireEvent.submit(screen.getByLabelText("Reason").closest("form")!);
@@ -127,7 +146,7 @@ describe("the emergency stop card", () => {
     vi.mocked(api.setEnforcement).mockRejectedValue(
       new Error("step-up required"),
     );
-    renderCard();
+    renderHero();
     const dialog = await openConfirm();
     fireEvent.change(screen.getByLabelText("Reason"), {
       target: { value: "x" },
@@ -139,13 +158,13 @@ describe("the emergency stop card", () => {
     expect(dialog.textContent).toContain("step-up required");
   });
 
-  it("shows 'sent for approval' inside the confirm", async () => {
+  it("shows 'sent for approval' inside the confirm, amber, never green", async () => {
     vi.mocked(api.enforcement).mockResolvedValue({ disabled: false });
     vi.mocked(api.setEnforcement).mockResolvedValue({
       disabled: false,
       approval_id: "ap-1",
     } as Awaited<ReturnType<typeof api.setEnforcement>>);
-    renderCard();
+    renderHero();
     const dialog = await openConfirm();
     fireEvent.change(screen.getByLabelText("Reason"), {
       target: { value: "x" },
@@ -155,40 +174,21 @@ describe("the emergency stop card", () => {
     });
     expect(dialog.textContent).toContain(SENT_FOR_APPROVAL);
     expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
+    // Closed: the held answer stays in the hero as a warning.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    });
+    const held = await screen.findByText(SENT_FOR_APPROVAL);
+    expect(held.closest("[class*=warning]")).toBeTruthy();
   });
 });
 
-function MenuWithCard() {
-  const control = useEmergencyStop({ onUnauthenticated: () => {} });
-  return (
-    <>
-      <EmergencyStopMenu isAdmin control={control} />
-      <EmergencyStop
-        isAdmin
-        onUnauthenticated={() => {}}
-        control={control}
-      />
-    </>
-  );
-}
-
 describe("the hero's ⋯ menu", () => {
-  it("offers the same engage, with its tooltip, and opens the card's confirm", async () => {
+  it("offers the engage, with its tooltip, and opens the confirm", async () => {
     vi.mocked(api.enforcement).mockResolvedValue({ disabled: false });
-    render(
-      <MemoryRouter>
-        <MenuWithCard />
-      </MemoryRouter>,
-    );
-    // One read of the switch serves both.
-    await screen.findByRole("region", { name: "Emergency stop" });
-    expect(api.enforcement).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      fireEvent.pointerDown(
-        screen.getByRole("button", { name: "More actions" }),
-        { button: 0 },
-      );
-    });
+    renderHero();
+    await vi.waitFor(() => expect(api.enforcement).toHaveBeenCalledTimes(1));
+    await openMenu();
     // A real menu item, inside the menu.
     const inMenu = await screen.findByRole("menuitem", {
       name: "Engage emergency stop…",
@@ -206,5 +206,8 @@ describe("the hero's ⋯ menu", () => {
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
     // Choosing it closed the menu: nothing is left open behind the dialog.
     expect(screen.queryByRole("menu")).toBeNull();
+    // One read of the switch serves the menu and the confirm.
+    expect(api.enforcement).toHaveBeenCalledTimes(1);
   });
 });
+

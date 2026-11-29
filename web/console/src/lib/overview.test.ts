@@ -1,37 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Incident } from "./api";
-import { heroLede, ledeSentence, newIncidents, openCount } from "./overview";
-
-function inc(id: string, status: Incident["status"]): Incident {
-  return {
-    id,
-    status,
-    severity: "low",
-    risk_score: 10,
-    first_seen: "2026-11-27T00:00:00Z",
-    last_seen: "2026-11-27T00:00:00Z",
-    event_count: 1,
-  } as Incident;
-}
-
-describe("newIncidents", () => {
-  it("keeps only status new, in the server's order, at most 8", () => {
-    const list = [
-      inc("a", "investigating"),
-      ...Array.from({ length: 10 }, (_, i) => inc(`n${i}`, "new")),
-      inc("r", "resolved"),
-    ];
-    const top = newIncidents(list);
-    expect(top).toHaveLength(8);
-    expect(top.map((i) => i.id)).toEqual(
-      Array.from({ length: 8 }, (_, i) => `n${i}`),
-    );
-  });
-
-  it("is empty before the list loads", () => {
-    expect(newIncidents(undefined)).toEqual([]);
-  });
-});
+import { heroLede, ledeSentence, openCount } from "./overview";
 
 describe("openCount", () => {
   it("is new plus investigating-or-waiting, from the summary", () => {

@@ -8,7 +8,6 @@ import {
   hoursLabel,
   osName,
   postureCaption,
-  postureTooltip,
   quickWinClause,
   sparkPoints,
 } from "./postureView";
@@ -60,13 +59,6 @@ describe("posture copy", () => {
       quickWinClause(posture({ quick_wins: [{ key: "sla", label: "Incidents within SLA", gain: 5, action: "" }] })),
     ).toBe("bringing incidents within SLA to full would lift your score to 77");
     expect(quickWinClause(posture({ score: 95 }))).toContain("to 100");
-  });
-
-  it("puts the formula and each part's points in the tooltip", () => {
-    const t = postureTooltip(posture());
-    expect(t).toContain("Out of 100");
-    expect(t).toContain("Devices protected 16/25");
-    expect(t).toContain("Patch compliance 18/25");
   });
 });
 
