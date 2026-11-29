@@ -89,7 +89,8 @@ func (s *Server) auditChange(r *http.Request, p tenancy.Principal, action, targe
 //	order=asc                           oldest first from the beginning
 //	result=success|denied|failed
 //	sensitive=true|false
-//	q=                                  substring of action, actor, target, IP
+//	q=                                  substring of what the log shows (AuditFilter.Query)
+//	q_actions=a,b                       actions whose console sentence contains q
 func auditFilterFromQuery(r *http.Request) (store.AuditFilter, string) {
 	q := r.URL.Query()
 	f := store.AuditFilter{
@@ -113,6 +114,14 @@ func auditFilterFromQuery(r *http.Request) (store.AuditFilter, string) {
 	}
 	if len(f.Query) > 200 {
 		return f, "q is too long"
+	}
+	for _, a := range strings.Split(q.Get("q_actions"), ",") {
+		if a = strings.TrimSpace(a); a != "" && len(a) <= 100 {
+			f.QueryActions = append(f.QueryActions, a)
+		}
+	}
+	if len(f.QueryActions) > 300 {
+		return f, "at most 300 q_actions"
 	}
 	switch res := q.Get("result"); res {
 	case "", "success", "denied", "failed":

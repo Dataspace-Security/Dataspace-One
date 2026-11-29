@@ -50,6 +50,7 @@ import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { capNote, DataSubjectRequests } from "./Compliance";
 import { EmployeeNoticeCard } from "./EmployeeNotice";
 import { LegalHoldNotice } from "../components/LegalHold";
+import { isShortening, RetentionShrinkConfirm } from "../components/RetentionShrinkConfirm";
 import { DeletionLogButton, DsarRequestLog, dayTime } from "../components/RetentionExtras";
 import { retentionExtrasApi, type RetentionExtras } from "../lib/api-p8";
 
@@ -138,8 +139,10 @@ export function RetentionSettings({
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<
-    { tone: "success" | "error"; text: string } | undefined
+    { tone: "success" | "warning" | "error"; text: string } | undefined
   >();
+  // RET-1: the shortening confirm is open.
+  const [confirming, setConfirming] = useState(false);
 
   const classes: RetentionClass[] = data.data?.classes ?? [];
 
@@ -194,29 +197,47 @@ export function RetentionSettings({
   }
   const invalid = Object.keys(problems).length > 0;
 
+  // Only what changed: the server treats an absent field as "leave it alone".
+  const changeBody: Partial<RetentionWindows> = {};
+  for (const f of changed) changeBody[f] = Number(draft[f]);
+  const labels: Partial<Record<Field, string>> = {};
+  for (const c of classes) if (c.field) labels[c.field] = c.label;
+
+  // Sends the change. Throws the server's message, so the shortening
+  // confirm (RET-1) can show it where the person is looking.
+  const persist = async (why: string) => {
+    const body: Partial<RetentionWindows> & { reason?: string } = { ...changeBody };
+    if (why) body.reason = why;
+    const result = await api.setRetention(body);
+    if (isPendingChange(result)) {
+      // Held for a second person: a warning, never a success check (D5).
+      setNote({
+        tone: "warning",
+        text: "Sent for approval. Nothing has changed yet: a second person has to approve it under Settings › Change approvals within 24 hours.",
+      });
+      setReason("");
+    } else {
+      setNote({
+        tone: "success",
+        text: result.clamped
+          ? `Saved. Match evidence was shortened to ${result.retention.evidence_days} days: it is stored on the event, so it cannot outlive it.`
+          : "Saved. The next sweep applies it.",
+      });
+    }
+    data.reload();
+  };
+
   const save = async () => {
-    setSaving(true);
     setNote(undefined);
+    // RET-1: a shorter window deletes data at the next sweep, so it is
+    // confirmed first, with the impact and a reason. Lengthening is not.
+    if (isShortening(d.retention, changeBody)) {
+      setConfirming(true);
+      return;
+    }
+    setSaving(true);
     try {
-      const body: Partial<RetentionWindows> & { reason?: string } = {};
-      for (const f of changed) body[f] = Number(draft[f]);
-      if (gated) body.reason = reason.trim();
-      const result = await api.setRetention(body);
-      if (isPendingChange(result)) {
-        setNote({
-          tone: "success",
-          text: "Sent for approval. Nothing has changed yet: a second person has to approve it under Settings › Change approvals within 24 hours.",
-        });
-        setReason("");
-      } else {
-        setNote({
-          tone: "success",
-          text: result.clamped
-            ? `Saved. Match evidence was shortened to ${result.retention.evidence_days} days: it is stored on the event, so it cannot outlive it.`
-            : "Saved. The next sweep applies it.",
-        });
-      }
-      data.reload();
+      await persist(gated ? reason.trim() : "");
     } catch (err) {
       setNote({
         tone: "error",
@@ -468,7 +489,7 @@ export function RetentionSettings({
                 <>
                   <span className="min-w-0 flex-[1_1_220px]">
                     Shortening a window deletes data on the next sweep and
-                    cannot be undone.
+                    cannot be undone, so you confirm it first, with a reason.
                   </span>
                   <Button
                     size="sm"
@@ -496,6 +517,18 @@ export function RetentionSettings({
                 </div>
               ) : null}
             </div>
+            <RetentionShrinkConfirm
+              open={confirming}
+              change={changeBody}
+              labels={labels}
+              gated={gated}
+              initialReason={reason}
+              onCancel={() => setConfirming(false)}
+              onConfirm={async (why) => {
+                await persist(why);
+                setConfirming(false);
+              }}
+            />
           </>
         )}
       </motion.section>
