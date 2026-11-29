@@ -1092,11 +1092,30 @@ function EventDestination({
   );
 }
 
+/** An opened row's section: stacked with a divider on phones and
+ *  tablets, side by side with a divider between them on a wide screen. */
+const DETAIL_SECTION =
+  "min-w-0 border-t border-[color-mix(in_srgb,var(--primary)_14%,var(--border))] pt-3 first:border-t-0 first:pt-0 lg:border-t-0 lg:border-l lg:px-4 lg:pt-0 lg:first:border-l-0 lg:first:pl-0 lg:last:pr-0";
+const DETAIL_HEADING = "m-0 mb-1.5 text-xs font-medium text-muted-foreground";
+const DETAIL_LABEL = "text-xs leading-5 text-muted-foreground";
+
+/** Where an event went, in full: the kind as the facet says it, the
+ *  device's vendor:product, and the destination itself ("" when none). */
+function destinationLine(event: EventRow): string {
+  const { device } = describeDestination(event);
+  const [kind, ...rest] = device ? device.split(" · ") : [];
+  return [kind ? destinationWord(kind) : "", ...rest, event.destination_detail ?? ""]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /**
- * An opened row's detail, the width of the table (events.md §4.4): why the
- * score (each factor and its points), the policy and version and the person,
- * and what to do next -- Open incident, Allow this USB device, Evidence and
- * "Not sensitive?" -- then, for a folded line, "6 occurrences between 10:02
+ * An opened row's detail, the width of the table (events.md §4.4), in the
+ * same three sections for every event: Why (each factor and its points, or
+ * "Not scored" and why), Details (policy and version, person, label, file
+ * size, full path, destination, device -- always in that order, "—" when
+ * missing) and Actions (Open incident, Allow this USB device, Evidence and
+ * "Not sensitive?"); then, for a folded line, "6 occurrences between 10:02
  * and 10:09 · show each".
  */
 function EventDetail({
@@ -1132,6 +1151,14 @@ function EventDetail({
     return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   };
   const version = event.policy_version ?? policy?.CurrentVersion;
+  const scored = event.risk_score > 0;
+  const account =
+    event.destination_account === "personal"
+      ? "personal account"
+      : event.destination_account === "corporate"
+        ? "company account"
+        : "";
+  const missing = <span className="text-muted-foreground">—</span>;
   return (
     <tr className="event-detail" data-card-row="detail">
       {phone ? null : <td className={cn(cell, "shadow-[inset_3px_0_0_var(--primary)]")} />}
@@ -1139,108 +1166,149 @@ function EventDetail({
         colSpan={span}
         className={cn(cell, "px-4 py-3", phone && "shadow-[inset_3px_0_0_var(--primary)]")}
       >
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-          <div className="min-w-0">
-            <div className="text-xs text-muted-foreground">
-              {event.risk_score > 0 ? `Why ${event.risk_score}` : "Why"}
-            </div>
-            {event.risk_score > 0 ? (
+        {/* Every opened event has the same three sections, in the same
+            order, whatever it carries: Why, Details, Actions. A missing
+            value reads "—" instead of dropping its row, so the eye always
+            knows where to look. */}
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_216px] lg:gap-0">
+          <section aria-label="Why" className={DETAIL_SECTION}>
+            <h3 className={DETAIL_HEADING}>{scored ? `Why · ${event.risk_score}` : "Why"}</h3>
+            {scored || (event.risk_factors?.length ?? 0) > 0 ? (
               <RiskFactors factors={event.risk_factors} />
             ) : (
-              <div className="text-[13px] text-foreground-secondary">
-                Not scored: no risk factor applied.
-              </div>
+              <>
+                <div className="text-[13px] font-medium text-foreground">Not scored</div>
+                <p className="m-0 mt-0.5 text-[13px] text-foreground-secondary">
+                  {event.policy_id
+                    ? "No risk factor applied, so only the policy decided this event's outcome."
+                    : "No policy matched and no risk factor applied, so this event is recorded only."}
+                </p>
+              </>
             )}
-          </div>
-          <div className="min-w-0">
-            <div className="text-xs text-muted-foreground">Policy</div>
-            <div className="text-[13px]">
-              {event.policy_id ? (
-                <Link
-                  to={policyEditorLink(event.policy_id)}
-                  className="text-link hover:underline"
-                  title={
-                    event.policy_version
-                      ? "The policy and the version that decided this event"
-                      : "The policy that decided this event, at its current version"
-                  }
-                >
-                  {policy ? policy.Name : policiesLoaded ? "Deleted policy" : "Open the policy that decided this"}
-                  {policy && version ? ` · v${version}` : ""}
-                </Link>
-              ) : (
-                <span className="text-muted-foreground">No policy matched</span>
-              )}
-            </div>
-            <div className="mt-1.5 text-xs text-muted-foreground">Person</div>
-            <div className="text-[13px]">
-              {event.actor_user ? (
-                <UserName user={event.actor_user} pseudonymous={event.user_pseudonymous} max={40} />
-              ) : (
-                <span className="text-muted-foreground">—</span>
-              )}
-            </div>
-            {event.label || event.object_size || event.destination_account ? (
-              <div className="mt-1.5 text-xs text-muted-foreground">
-                {[
-                  event.label ? `Label ${event.label}${event.user_applied ? " (via label floor)" : ""}` : "",
-                  event.object_size ? formatBytes(event.object_size) : "",
-                  event.destination_account === "personal"
-                    ? "personal account"
-                    : event.destination_account === "corporate"
-                      ? "company account"
-                      : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </div>
-            ) : null}
-            {phone && event.object_path ? (
-              <>
-                <div className="mt-1.5 text-xs text-muted-foreground">File</div>
-                <div className="text-[13px] [overflow-wrap:anywhere]">{event.object_path}</div>
-              </>
-            ) : null}
-            {phone ? (
-              <>
-                <div className="mt-1.5 text-xs text-muted-foreground">Device</div>
-                <div className="text-[13px]">{host || event.device_id.slice(0, 8)}</div>
-              </>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap items-start gap-2 md:col-span-2 lg:col-span-1 max-sm:[&>*]:w-full max-sm:[&_a]:w-full max-sm:[&_button]:w-full">
-            {event.incident_id ? (
-              <InfoTooltip text="Open the incident this event belongs to.">
-                <Button asChild variant="outline" size="sm" intent="neutral">
-                  <Link to={`/incidents/${encodeURIComponent(event.incident_id)}`}>
-                    <ShieldAlert aria-hidden="true" />
-                    Open incident
+          </section>
+
+          <section aria-label="Details" className={DETAIL_SECTION}>
+            <h3 className={DETAIL_HEADING}>Details</h3>
+            <dl className="m-0 grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1 text-[13px]">
+              <dt className={DETAIL_LABEL}>Policy</dt>
+              <dd className="m-0 min-w-0">
+                {event.policy_id ? (
+                  <Link
+                    to={policyEditorLink(event.policy_id)}
+                    className="text-link hover:underline"
+                    title={
+                      event.policy_version
+                        ? "The policy and the version that decided this event"
+                        : "The policy that decided this event, at its current version"
+                    }
+                  >
+                    {policy ? policy.Name : policiesLoaded ? "Deleted policy" : "Open the policy that decided this"}
+                    {policy && version ? ` · v${version}` : ""}
                   </Link>
-                </Button>
-              </InfoTooltip>
-            ) : null}
-            <AllowDeviceLink event={event} session={session} />
-            {session ? (
-              <InfoTooltip text="Show the redacted matches for this event; each view is written to the audit log.">
-                <span className="inline-flex">
-                  <EvidencePanel
-                    eventID={event.id}
-                    session={session}
-                    label="Evidence"
-                    icon={<Eye aria-hidden="true" />}
-                  />
-                </span>
-              </InfoTooltip>
-            ) : null}
-            {session && session.role !== "auditor" && Object.keys(event.matches ?? {}).length > 0 ? (
-              <NotSensitive
-                event={event}
-                reported={reported}
-                reportedDetector={group.not_sensitive?.my_detector}
-                onReported={onReported}
-              />
-            ) : null}
-          </div>
+                ) : (
+                  <span className="text-muted-foreground">No policy matched</span>
+                )}
+              </dd>
+              <dt className={DETAIL_LABEL}>Person</dt>
+              <dd className="m-0 min-w-0">
+                {event.actor_user ? (
+                  <UserName user={event.actor_user} pseudonymous={event.user_pseudonymous} max={40} />
+                ) : (
+                  missing
+                )}
+              </dd>
+              <dt className={DETAIL_LABEL}>Label</dt>
+              <dd className="m-0 min-w-0">
+                {event.label ? (
+                  <>
+                    {event.label}
+                    {event.user_applied ? (
+                      <span
+                        className="text-muted-foreground"
+                        title="This label came from an operator's own sidecar label (dssonectl label set), not from a detector match or a dataset hit."
+                      >
+                        {" "}
+                        (via label floor)
+                      </span>
+                    ) : null}
+                  </>
+                ) : (
+                  missing
+                )}
+              </dd>
+              <dt className={DETAIL_LABEL}>File size</dt>
+              <dd className="m-0 min-w-0 tabular-nums">
+                {event.object_size ? formatBytes(event.object_size) : missing}
+              </dd>
+              <dt className={DETAIL_LABEL}>Full path</dt>
+              <dd className="m-0 min-w-0 [overflow-wrap:anywhere]">
+                {event.object_path ? <span className="font-mono text-xs">{event.object_path}</span> : missing}
+              </dd>
+              <dt className={DETAIL_LABEL}>Destination</dt>
+              <dd className="m-0 min-w-0 [overflow-wrap:anywhere]">
+                {destinationLine(event) || account ? (
+                  <>
+                    {destinationLine(event)}
+                    {account ? (
+                      <span className="text-muted-foreground">
+                        {destinationLine(event) ? " · " : ""}
+                        {account}
+                      </span>
+                    ) : null}
+                  </>
+                ) : (
+                  missing
+                )}
+              </dd>
+              <dt className={DETAIL_LABEL}>Device</dt>
+              <dd className="m-0 min-w-0">
+                <Link
+                  to={`/devices?device=${encodeURIComponent(event.device_id)}`}
+                  className={cn("text-link hover:underline", !host && "mono")}
+                  title={`Open device ${host ? `${host} (${event.device_id})` : event.device_id}`}
+                >
+                  {host || event.device_id.slice(0, 8)}
+                </Link>
+              </dd>
+            </dl>
+          </section>
+
+          <section aria-label="Actions" className={DETAIL_SECTION}>
+            <h3 className={DETAIL_HEADING}>Actions</h3>
+            <div className="flex flex-col items-stretch gap-2 [&>*]:w-full [&_a]:w-full [&_a]:justify-start [&_button]:w-full [&_button]:justify-start">
+              {event.incident_id ? (
+                <InfoTooltip text="Open the incident this event belongs to.">
+                  <Button asChild variant="outline" size="sm" intent="neutral">
+                    <Link to={`/incidents/${encodeURIComponent(event.incident_id)}`}>
+                      <ShieldAlert aria-hidden="true" />
+                      Open incident
+                    </Link>
+                  </Button>
+                </InfoTooltip>
+              ) : null}
+              <AllowDeviceLink event={event} session={session} />
+              {session ? (
+                <InfoTooltip text="Show the redacted matches for this event; each view is written to the audit log.">
+                  <span className="inline-flex">
+                    <EvidencePanel
+                      eventID={event.id}
+                      session={session}
+                      label="Evidence"
+                      icon={<Eye aria-hidden="true" />}
+                    />
+                  </span>
+                </InfoTooltip>
+              ) : null}
+              {session && session.role !== "auditor" && Object.keys(event.matches ?? {}).length > 0 ? (
+                <NotSensitive
+                  event={event}
+                  reported={reported}
+                  reportedDetector={group.not_sensitive?.my_detector}
+                  onReported={onReported}
+                />
+              ) : null}
+            </div>
+          </section>
         </div>
         {group.count > 1 ? (
           <div className="mt-2.5 text-xs text-muted-foreground">
@@ -2085,16 +2153,23 @@ function RiskFactors({
   }
   const sum = factors.reduce((total, f) => total + f.points, 0);
 
+  // One factor a line, its points in a chip at the line's end.
   return (
     <div className="text-[13px] text-foreground">
       {opening}
-      {factors.map((f, i) => (
-        <Fragment key={f.name + f.reason}>
-          {i > 0 ? " · " : ""}
-          {f.reason} <b className="font-semibold">+{f.points}</b>
-        </Fragment>
-      ))}
-      {sum > 100 ? ` = ${sum}, capped at 100` : ""}
+      <ul className="m-0 flex list-none flex-col gap-1 p-0">
+        {factors.map((f) => (
+          <li key={f.name + f.reason} className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0">{f.reason}</span>
+            <span className="shrink-0 rounded-full border border-border bg-card px-1.5 text-xs leading-[18px] font-semibold tabular-nums">
+              +{f.points}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {sum > 100 ? (
+        <div className="mt-1 text-xs text-muted-foreground">= {sum}, capped at 100</div>
+      ) : null}
     </div>
   );
 }
