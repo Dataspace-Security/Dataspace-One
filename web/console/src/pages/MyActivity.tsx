@@ -65,7 +65,9 @@ import {
   requestTitle,
   todoFor,
   withinWindow,
+  type FleetMode,
 } from "../lib/myActivity";
+import { Hint } from "@/components/ui/hint";
 import { durationWords } from "../lib/exceptions";
 import {
   actionCategory,
@@ -653,6 +655,7 @@ export function MyActivity({
           error={policies.error}
           onRetry={policies.reload}
           policies={policies.data?.policies ?? []}
+          fleet={policies.data?.fleet_mode ?? ""}
         />
       </div>
 
@@ -1139,12 +1142,14 @@ function WhyCard({
   error,
   onRetry,
   policies,
+  fleet,
 }: {
   orgName: string;
   loading: boolean;
   error?: string;
   onRetry: () => void;
   policies: MyPolicy[];
+  fleet: FleetMode;
 }) {
   return (
     <section
@@ -1182,7 +1187,7 @@ function WhyCard({
       ) : (
         <div className="mt-3 flex flex-col">
           {policies.map((p, i) => {
-            const mode = modeLabel(p.mode);
+            const mode = modeLabel(p.mode, fleet);
             return (
               <details
                 key={p.id}
@@ -1190,9 +1195,19 @@ function WhyCard({
                 className="group border-t border-border first:border-t-0"
               >
                 <summary className="flex cursor-pointer list-none items-center gap-2.5 py-3 text-[13.5px] [&::-webkit-details-marker]:hidden">
-                  <StatusChip tone={mode.tone} variant="tint">
-                    {mode.label}
-                  </StatusChip>
+                  {mode.hint ? (
+                    <Hint text={mode.hint}>
+                      <span className="inline-flex" data-testid="ma-mode-chip">
+                        <StatusChip tone={mode.tone} variant="tint">
+                          {mode.label}
+                        </StatusChip>
+                      </span>
+                    </Hint>
+                  ) : (
+                    <StatusChip tone={mode.tone} variant="tint">
+                      {mode.label}
+                    </StatusChip>
+                  )}
                   <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">
                     {p.name}
                   </span>

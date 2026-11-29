@@ -92,9 +92,12 @@ export const selfServiceApi = {
   mySummary: () => request<MySummary>("/api/v1/me/summary"),
   // GET /api/v1/me/policies
   myPolicies: () =>
-    request<{ policies: MyPolicy[]; window_days: number }>(
-      "/api/v1/me/policies",
-    ),
+    request<{
+      policies: MyPolicy[];
+      window_days: number;
+      /** "monitor", "enforce", "mixed", or "" (older servers send none). */
+      fleet_mode?: "monitor" | "enforce" | "mixed" | "";
+    }>("/api/v1/me/policies"),
   // GET /api/v1/me/notice
   myNotice: () => request<MyNotice>("/api/v1/me/notice"),
   // POST /api/v1/me/requests/{id}/withdraw
