@@ -2197,6 +2197,14 @@ export const api = {
       method: "DELETE",
     }),
 
+  /** Ends every session of the caller's except the one making the request
+   *  ("sign out all other sessions"); the count ended comes back. */
+  revokeOtherSessions: () =>
+    request<{ revoked: boolean; sessions_ended: number }>(
+      "/api/v1/sessions/revoke-others",
+      { method: "POST" },
+    ),
+
   /** Emails a one-time sign-in code, if the address has an account. The
    *  response never says which -- see the Go handler's own comment. */
   requestOTP: (tenant: string, email: string) =>

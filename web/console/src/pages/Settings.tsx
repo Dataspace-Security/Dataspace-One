@@ -221,7 +221,29 @@ function SessionsCard({
     }
   };
 
+  const [endingOthers, setEndingOthers] = useState(false);
+  const [endedNote, setEndedNote] = useState<string | undefined>();
+  const revokeOthers = async () => {
+    setError(undefined);
+    setEndedNote(undefined);
+    setEndingOthers(true);
+    try {
+      const r = await api.revokeOtherSessions();
+      setEndedNote(
+        `Signed out ${r.sessions_ended} other ${r.sessions_ended === 1 ? "session" : "sessions"}. This one stays signed in. Written to the audit log.`,
+      );
+      sessions.reload();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not sign out the other sessions",
+      );
+    } finally {
+      setEndingOthers(false);
+    }
+  };
+
   const rows = sessions.data ?? [];
+  const others = rows.filter((r) => !r.current).length;
 
   return (
     <div className="card" style={{ marginTop: 20 }}>
@@ -251,6 +273,24 @@ function SessionsCard({
       ) : null}
 
       {error ? <Notice>{error}</Notice> : null}
+      {endedNote && scope === "mine" ? <Notice tone="success">{endedNote}</Notice> : null}
+
+      {scope === "mine" && others > 0 ? (
+        <div style={{ marginBottom: 12, display: "flex", justifyContent: "flex-end" }}>
+          <InfoTooltip
+            text={`Ends your ${others} other ${others === 1 ? "session" : "sessions"} at once; this browser stays signed in.`}
+          >
+            <span>
+              <ConfirmButton
+                label="Sign out all other sessions"
+                armedLabel={`Sign out ${others} ${others === 1 ? "session" : "sessions"}`}
+                disabled={endingOthers}
+                onConfirm={() => void revokeOthers()}
+              />
+            </span>
+          </InfoTooltip>
+        </div>
+      ) : null}
 
       {scope === "all" ? (
         <WorkspaceSessions onUnauthenticated={onUnauthenticated} />
