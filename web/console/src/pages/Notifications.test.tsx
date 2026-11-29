@@ -17,7 +17,10 @@ vi.mock("../lib/api", async () => {
       ),
       notificationRoutes: vi.fn(() => Promise.reject(new Error("offline"))),
       markNotificationsRead: vi.fn(),
+      markNotificationsUnread: vi.fn(),
       setNotificationPreferences: vi.fn(),
+      quietHours: vi.fn(() => Promise.reject(new Error("offline"))),
+      sendTestNotification: vi.fn(),
     },
   };
 });
@@ -40,7 +43,12 @@ import { api, type NotificationRow } from "../lib/api";
 import { inboxApi3 } from "../lib/api-p3";
 import { absoluteTime } from "../lib/format";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { dayGroups, deliveryChannels, Notifications } from "./Notifications";
+import {
+  dayGroups,
+  deliveryChannels,
+  Notifications,
+  NotificationSettings,
+} from "./Notifications";
 
 globalThis.ResizeObserver ??= class {
   observe() {}
@@ -376,5 +384,119 @@ describe("categoryOf (Detect live test D2)", () => {
     expect(categoryOf("change_approval.requested")).toBe("requests");
     expect(categoryOf("weekly.summary")).toBe("system");
     expect(categoryOf("something.new")).toBe("system");
+  });
+});
+
+function renderInbox() {
+  return render(
+    <TooltipProvider>
+      <MemoryRouter>
+        <Notifications session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>
+    </TooltipProvider>,
+  );
+}
+
+describe("round 5: repeats, undo, mark unread, channel words (N1, N4, I-8)", () => {
+  it("folds the same notice sent on several days into one row that says so", async () => {
+    const day = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+    const gap = (id: string, at: string): NotificationRow => ({
+      id,
+      kind: "device.coverage_gap",
+      title: "rr-linux-02: coverage gap",
+      link: "/devices?device=a",
+      created_at: at,
+    });
+    vi.mocked(api.notifications).mockResolvedValue({
+      notifications: [gap("g2", day(1)), gap("g1", day(2))],
+      unread: 2,
+    });
+    vi.mocked(api.markNotificationsRead).mockResolvedValue({ marked: 2 });
+    renderInbox();
+    expect(await screen.findAllByText("rr-linux-02: coverage gap")).toHaveLength(1);
+    expect(screen.getByTestId("notif-repeats").textContent).toMatch(/sent 2 times since /);
+    // Its dot marks both read.
+    fireEvent.click(screen.getByRole("button", { name: "Unread. Mark as read" }));
+    await waitFor(() =>
+      expect(api.markNotificationsRead).toHaveBeenCalledWith(["g2", "g1"]),
+    );
+  });
+
+  it("offers Undo after Mark all read, and puts back exactly what it marked", async () => {
+    vi.mocked(api.notifications).mockResolvedValue({
+      notifications: [row("a", new Date().toISOString())],
+      unread: 1,
+    });
+    vi.mocked(api.markNotificationsRead).mockResolvedValue({ marked: 1, ids: ["a"] });
+    vi.mocked(api.markNotificationsUnread).mockResolvedValue({ marked_unread: 1 });
+    renderInbox();
+    await screen.findByText("Notice a");
+    fireEvent.click(screen.getByRole("button", { name: /Mark all read/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(api.markNotificationsUnread).toHaveBeenCalledWith(["a"]));
+    expect(await screen.findByText("Put 1 notification back to unread.")).toBeTruthy();
+  });
+
+  it("marks a read notice unread from its dot", async () => {
+    vi.mocked(api.notifications).mockResolvedValue({
+      notifications: [{ ...row("r", new Date().toISOString()), read_at: new Date().toISOString() }],
+      unread: 0,
+    });
+    vi.mocked(api.markNotificationsUnread).mockResolvedValue({ marked_unread: 1 });
+    renderInbox();
+    await screen.findByText("Notice r");
+    fireEvent.click(screen.getByRole("button", { name: "Read. Mark as unread" }));
+    await waitFor(() => expect(api.markNotificationsUnread).toHaveBeenCalledWith(["r"]));
+  });
+
+  it("writes a stored channel code in words", async () => {
+    vi.mocked(api.notifications).mockResolvedValue({
+      notifications: [
+        {
+          ...row("s", new Date().toISOString()),
+          kind: "incident.sla",
+          title: "INC-0007 is past its SLA",
+          body: "High risk on the ai_prompt channel",
+        },
+      ],
+      unread: 1,
+    });
+    renderInbox();
+    await screen.findByText("INC-0007 is past its SLA");
+    expect(document.body.textContent).toContain("on the AI prompt channel");
+    expect(document.body.textContent).not.toContain("ai_prompt");
+  });
+});
+
+describe("round 5: settings explain what is greyed out (N2)", () => {
+  const noChannels = {
+    email: "o@example.com",
+    channels: {
+      email: { available: false, detail: "o@example.com · email is not configured on this deployment" },
+      push: { available: false, detail: "Not available yet" },
+      slack_dm: { available: false, detail: "Not available yet" },
+    },
+    preferences: [
+      { kind: "incident.assigned", label: "Incident assigned to me", note: "Always on. You can only change where.", email: true, push: false, slack_dm: false, timing: "instant", locked: true },
+    ],
+  };
+
+  it("names each channel that is not set up, says where an always-on notice goes, and disables Send me a test", async () => {
+    vi.mocked(api.notificationPreferences).mockResolvedValue(noChannels as never);
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <NotificationSettings session={session} onUnauthenticated={() => {}} />
+        </MemoryRouter>
+      </TooltipProvider>,
+    );
+    expect(await screen.findByTestId("channel-off-email")).toBeTruthy();
+    expect(screen.getByTestId("channel-off-push")).toBeTruthy();
+    expect(screen.getByTestId("channel-off-slack_dm")).toBeTruthy();
+    expect(document.body.textContent).toMatch(/reaches you here in the inbox/);
+    const email = screen.getByRole("switch", { name: /Email for Incident assigned to me: not set up/ });
+    expect((email as HTMLInputElement).disabled).toBe(true);
+    const test = screen.getByRole("button", { name: /Send me a test/ }) as HTMLButtonElement;
+    expect(test.disabled).toBe(true);
   });
 });
