@@ -670,6 +670,29 @@ describe("the incident page", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: /Load 50 more|Loading/ })).toBeNull());
   });
 
+  it("resolves only through the dialog, which has no default verdict (I-7 low)", async () => {
+    renderAt(`/incidents/${overdue.id}`);
+    await screen.findByRole("heading", { name: /ravi\.k copied/ });
+    // No one-click "Resolve as" block on the page.
+    expect(screen.queryByText("Resolve as")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Resolve…/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Resolve INC-0043" });
+    expect(
+      within(dialog).getAllByRole("radio").some((r) => (r as HTMLInputElement).checked),
+    ).toBe(false);
+    const go = within(dialog).getByRole("button", { name: "Resolve incident" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    fireEvent.click(within(dialog).getByLabelText("True positive"));
+    expect(go.disabled).toBe(false);
+  });
+
+  it("jumps to the note box from the top of the timeline", async () => {
+    renderAt(`/incidents/${overdue.id}`);
+    await screen.findByRole("heading", { name: /ravi\.k copied/ });
+    fireEvent.click(screen.getByRole("button", { name: "Write a note" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("Add a note for the team"));
+  });
+
   it("opens the resolve dialog that names the consequence", async () => {
     renderAt(`/incidents/${overdue.id}`);
     await screen.findByRole("heading", { name: /ravi\.k copied/ });
