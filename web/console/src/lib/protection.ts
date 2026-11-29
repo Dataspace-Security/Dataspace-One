@@ -27,7 +27,7 @@ import { speedSentence } from "./stages";
  *
  * And one lifecycle for policies and classifiers: an edit is not on any
  * endpoint until it is published, so every policy says whether it is Live,
- * Changed since vN, Not yet published, or Disabled since vN.
+ * Changed since vN, Not in the live bundle, or Disabled since vN.
  */
 
 export interface Badge {
@@ -94,10 +94,12 @@ export function policyStatus(st?: PolicyLiveStatus): Badge {
       };
     case "unpublished":
       return {
-        label: "Not yet published",
+        // "Not in the live bundle", not "Not yet published": a policy that
+        // was published and then rolled back out is in this state too.
+        label: "Not in the live bundle",
         tone: "info",
         title:
-          "Enabled, but in no published bundle, so it reaches no device until you publish.",
+          "Enabled, but the live bundle does not carry it, so it reaches no device until you publish.",
       };
     case "disabled_pending":
       return {
@@ -115,6 +117,31 @@ export function policyStatus(st?: PolicyLiveStatus): Badge {
           "The live bundle's contents were not recorded, so this policy cannot be compared with it.",
       };
   }
+}
+
+/**
+ * What deleting a policy (or a device-control rule, which is one) does on
+ * devices, from its state against the live bundle. A policy the live bundle
+ * carries keeps being enforced until the next publish; one it does not carry
+ * is enforced nowhere, so saying "devices keep enforcing it" would be false.
+ * Device groups with a bundle of their own are not covered by the
+ * workspace-wide status, so with any of them the sentence stays general.
+ */
+export function deleteConsequence(
+  st: PolicyLiveStatus | undefined,
+  ownBundleGroups = 0,
+  noun: "policy" | "rule" = "policy",
+): string {
+  const carried =
+    st?.state === "live" ||
+    st?.state === "changed" ||
+    st?.state === "disabled_pending";
+  const notCarried = st?.state === "unpublished" || st?.state === "disabled";
+  if (carried)
+    return `Devices keep enforcing this ${noun} until the next publish removes it from the live bundle.`;
+  if (notCarried && ownBundleGroups === 0)
+    return `The live bundle does not carry this ${noun}, so no device is enforcing it; nothing changes on devices.`;
+  return `Devices running a bundle that carries this ${noun} keep enforcing it until the next publish.`;
 }
 
 /* --- The pending-changes bar --------------------------------------------- */

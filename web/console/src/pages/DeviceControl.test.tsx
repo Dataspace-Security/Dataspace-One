@@ -18,7 +18,12 @@ vi.mock("../lib/api", async () => {
     ...actual,
     // deviceControlApi.rules and .reorder go through request.
     request: vi.fn(),
-    api: { deviceGroups: vi.fn(), setPolicyStage: vi.fn(), devices: vi.fn() },
+    api: {
+      deviceGroups: vi.fn(),
+      setPolicyStage: vi.fn(),
+      devices: vi.fn(),
+      bundlePending: vi.fn(),
+    },
     policyApi: {
       create: vi.fn(),
       setEnabled: vi.fn(),
@@ -72,6 +77,10 @@ beforeEach(() => {
   m.create.mockResolvedValue({ ID: "new-1" });
   m.setPolicyStage.mockResolvedValue({ stage: "enforce", previous: "enforce" });
   m.setEnabled.mockResolvedValue({});
+  (api.bundlePending as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+    policies: { "block-1": { state: "live", live_version: 3, in_bundle: 1 } },
+    own_bundle_groups: [],
+  });
   (api.devices as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
     { OS: "windows", AgentVersion: "1.4.2", DeviceGroupID: GROUP },
     { OS: "windows", AgentVersion: "1.10.0", DeviceGroupID: null },
@@ -314,6 +323,9 @@ describe("the rules list", () => {
     await openMenu("Block all USB storage");
     fireEvent.click(await screen.findByRole("menuitem", { name: /Delete/ }));
     const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(
+      /Devices keep enforcing this rule until the next publish/,
+    );
     expect(remove).not.toHaveBeenCalled();
     fireEvent.click(
       within(dialog).getByRole("button", { name: /Delete rule/ }),
@@ -321,9 +333,32 @@ describe("the rules list", () => {
     await waitFor(() => expect(remove).toHaveBeenCalledWith("block-1"));
     expect(
       await screen.findByText(
-        'Deleted "Block all USB storage". Devices keep it until the next publish.',
+        'Deleted "Block all USB storage". Devices keep enforcing this rule until the next publish removes it from the live bundle.',
       ),
     ).toBeTruthy();
+  });
+
+  it("does not claim devices enforce a rule the live bundle never carried (L2)", async () => {
+    (api.bundlePending as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      policies: { "block-1": { state: "unpublished" } },
+      own_bundle_groups: [],
+    });
+    render(
+      <MemoryRouter>
+        <DeviceControl session={session} />
+      </MemoryRouter>,
+    );
+    await screen.findAllByText("Block all USB storage");
+    await waitFor(() => expect(api.bundlePending).toHaveBeenCalled());
+    await openMenu("Block all USB storage");
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Delete/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    await waitFor(() =>
+      expect(dialog.textContent).toMatch(
+        /The live bundle does not carry this rule, so no device is enforcing it/,
+      ),
+    );
+    expect(dialog.textContent).not.toMatch(/keep enforcing/);
   });
 
   it("shows no rule actions to a read-only role", async () => {

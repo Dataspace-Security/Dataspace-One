@@ -40,7 +40,11 @@ import {
   type DiffRow,
 } from "../lib/policyDiff";
 import { Textarea } from "@/components/ui/textarea";
-import { canPublish as scopeCanPublish, policyStatus } from "../lib/protection";
+import {
+  canPublish as scopeCanPublish,
+  deleteConsequence,
+  policyStatus,
+} from "../lib/protection";
 import { rolloutSummary } from "../lib/rolloutSummary";
 import {
   evidenceLine,
@@ -506,7 +510,7 @@ export function editorTargetOf(pathname: string): string | undefined {
 const MODE_COLUMN_HINT =
   "What a match does to the person: Log, Simulate, Warn, Justify or Block. A device's own Monitor or Enforce mode is a separate setting, shown on Devices.";
 const STATUS_COLUMN_HINT =
-  "Whether devices run this version (Live, Draft, Never published), and its rollout stage: Simulate records, Notify warns, Enforce applies the mode.";
+  "Whether devices run this version (Live, Draft, Not in the live bundle), and its rollout stage: Simulate records, Notify warns, Enforce applies the mode.";
 
 type Editing =
   | { mode: "closed" }
@@ -720,8 +724,9 @@ function PolicyStatusBadge({
 
 /**
  * The publish-lifecycle tags under a row's name (policies.md §4.4): a
- * saved-but-unpublished version reads "Draft vN", a policy that has
- * published nothing reads "Never published", a turned-off one "Off in next
+ * saved-but-unpublished version reads "Draft vN", a policy the live bundle
+ * does not carry reads "Not in live bundle" (true after a rollback too,
+ * where "Never published" was not), a turned-off one "Off in next
  * bundle". All from bundlePending, the same read the card list shows; the
  * tooltip names the consequence. A live-or-disabled policy carries no tag.
  */
@@ -749,10 +754,10 @@ function PolicyTags({
       break;
     case "unpublished":
       tag = {
-        label: "Never published",
+        label: "Not in live bundle",
         tone: "neutral",
         title:
-          "This policy has never reached a device; it applies from the next publish.",
+          "The live bundle does not carry this policy, so no device runs it; it applies from the next publish.",
       };
       break;
     case "unknown":
@@ -1386,7 +1391,7 @@ export function PolicyMenuItems({
       ) : null}
       <DropdownMenuItem
         variant="destructive"
-        title="Delete this policy. Devices keep enforcing it until the next publish."
+        title="Delete this policy; the confirm says whether any device still runs it."
         onSelect={() => onDeleteRequest()}
       >
         Delete…
@@ -1401,11 +1406,15 @@ export function DeletePolicyConfirm({
   open,
   onOpenChange,
   onDelete,
+  consequence,
 }: {
   name: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDelete: () => void;
+  /** What deleting does on devices (lib/protection deleteConsequence);
+   *  the general sentence when the caller does not know. */
+  consequence?: string;
 }) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -1413,8 +1422,8 @@ export function DeletePolicyConfirm({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete “{name}”?</AlertDialogTitle>
           <AlertDialogDescription>
-            The policy is removed from this list now. Devices keep enforcing it
-            until the next publish.
+            The policy is removed from this list now.{" "}
+            {consequence ?? deleteConsequence(undefined)}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -1432,10 +1441,12 @@ export function DeletePolicyConfirm({
 export function PolicyRowMenu({
   name,
   onDelete,
+  consequence,
   ...items
 }: {
   name: string;
   onDelete: () => void;
+  consequence?: string;
 } & Omit<ComponentProps<typeof PolicyMenuItems>, "onDeleteRequest">) {
   const [confirming, setConfirming] = useState(false);
   return (
@@ -1464,6 +1475,7 @@ export function PolicyRowMenu({
         open={confirming}
         onOpenChange={setConfirming}
         onDelete={onDelete}
+        consequence={consequence}
       />
     </>
   );
@@ -1876,8 +1888,21 @@ export function Policies({
   const bulkSetEnabled = async (on: boolean) => {
     // Only rows the reader can see: a selection a later search or facet has
     // hidden is not acted on.
-    const targets = visibleSelected;
-    if (targets.length === 0) return;
+    if (visibleSelected.length === 0) return;
+    // A row already in the asked-for state is left alone and not counted:
+    // "1 policy added to the next bundle" for one that was already on
+    // claimed a change that never happened (L3).
+    const targets = visibleSelected.filter((p) => p.Enabled !== on);
+    const already = visibleSelected.length - targets.length;
+    const alreadyWord = on ? "on" : "off";
+    if (targets.length === 0) {
+      toast(
+        `${already === 1 ? "The selected policy is" : `All ${already} selected policies are`} already ${alreadyWord}; nothing changed.`,
+      );
+      setSelectedIds([]);
+      setSelectionReset((n) => n + 1);
+      return;
+    }
     setBulkBusy(true);
     setError(undefined);
     try {
@@ -1887,7 +1912,11 @@ export function Policies({
       toast(
         `${targets.length} ${targets.length === 1 ? "policy" : "policies"} ${
           on ? "added to" : "removed from"
-        } the next bundle.`,
+        } the next bundle.${
+          already > 0
+            ? ` ${already} ${already === 1 ? "was" : "were"} already ${alreadyWord}.`
+            : ""
+        }`,
       );
       changed();
     } catch (err) {
@@ -2977,6 +3006,10 @@ export function Policies({
                         onSetEnabled={(on) => setEnabled(policy, on)}
                         onEdit={() => void openEdit(policy)}
                         onDelete={() => void remove(policy)}
+                        consequence={deleteConsequence(
+                          pending.data?.policies[policy.ID],
+                          pending.data?.own_bundle_groups?.length ?? 0,
+                        )}
                       />
                     ) : null}
                     {historyFor === policy.ID ? (
@@ -3150,6 +3183,14 @@ export function Policies({
                 </div>
                 <DeletePolicyConfirm
                   name={deleting?.Name ?? ""}
+                  consequence={
+                    deleting
+                      ? deleteConsequence(
+                          pending.data?.policies[deleting.ID],
+                          pending.data?.own_bundle_groups?.length ?? 0,
+                        )
+                      : undefined
+                  }
                   open={!!deleting}
                   onOpenChange={(open) => {
                     if (!open) setDeleting(undefined);
@@ -3322,11 +3363,13 @@ function PolicyRowActions({
   onSetEnabled,
   onEdit,
   onDelete,
+  consequence,
 }: {
   policy: Policy;
   onSetEnabled: (enabled: boolean) => void;
   onEdit: () => void;
   onDelete: () => void;
+  consequence?: string;
 }) {
   return (
     <div style={{ display: "flex", gap: 6 }}>
@@ -3347,7 +3390,11 @@ function PolicyRowActions({
       >
         Edit
       </button>
-      <PolicyRowMenu name={policy.Name} onDelete={onDelete} />
+      <PolicyRowMenu
+        name={policy.Name}
+        onDelete={onDelete}
+        consequence={consequence}
+      />
     </div>
   );
 }

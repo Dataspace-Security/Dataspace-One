@@ -82,6 +82,7 @@ import {
   type OS,
 } from "../lib/enforcement";
 import { absoluteTime, relativeTime } from "../lib/format";
+import { deleteConsequence } from "../lib/protection";
 import { useAsync } from "../lib/useAsync";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { Hint } from "@/components/ui/hint";
@@ -303,6 +304,12 @@ export function DeviceControl({
   const devices = useAsync(() => api.devices(), [], { onUnauthenticated });
   // Every removable device seen per computer and serial in 30 days.
   const seen = useAsync(() => p6Api.removableSeen(30), [], {
+    onUnauthenticated,
+  });
+  // Each rule's state against the live bundle, so the delete confirm says
+  // truthfully whether a device still runs it; a failed read only leaves the
+  // general sentence.
+  const pending = useAsync(() => api.bundlePending(), [], {
     onUnauthenticated,
   });
   const [editing, setEditing] = useState<Editing>({ mode: "closed" });
@@ -838,7 +845,12 @@ export function DeviceControl({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{deleting?.name}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              The rule is deleted now. Devices keep it until the next publish.
+              The rule is deleted now.{" "}
+              {deleteConsequence(
+                deleting ? pending.data?.policies[deleting.policy_id] : undefined,
+                pending.data?.own_bundle_groups?.length ?? 0,
+                "rule",
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -851,7 +863,11 @@ export function DeviceControl({
                 if (r)
                   void run(
                     () => policyApi.remove(r.policy_id),
-                    `Deleted "${r.name}". Devices keep it until the next publish.`,
+                    `Deleted "${r.name}". ${deleteConsequence(
+                      pending.data?.policies[r.policy_id],
+                      pending.data?.own_bundle_groups?.length ?? 0,
+                      "rule",
+                    )}`,
                   );
               }}
             >

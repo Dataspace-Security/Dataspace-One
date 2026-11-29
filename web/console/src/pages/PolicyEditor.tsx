@@ -923,7 +923,12 @@ export function PolicyEditor({
               Draft{version ? ` v${version}` : ""}
             </StatusChip>
           ) : liveStatus?.state === "unpublished" ? (
-            <StatusChip tone="neutral">Never published</StatusChip>
+            <StatusChip
+              tone="neutral"
+              title="The live bundle does not carry this policy, so no device runs it until you publish."
+            >
+              Not in live bundle
+            </StatusChip>
           ) : null}
           {policyId ? (
             <StatusChip tone={changed ? "info" : "neutral"}>
