@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { EnrollmentToken, Incident, SIEMDestination } from "./api";
+import type {
+  ChangeApproval,
+  EnrollmentToken,
+  Incident,
+  SIEMDestination,
+} from "./api";
 import {
   blockTileLabel,
   needsYou,
@@ -291,6 +296,48 @@ describe("needsYou", () => {
       now: NOW,
     });
     expect(rows).toEqual([]);
+  });
+
+  // D2: a request the viewer may not approve (a grant that would elevate
+  // them, or one filed with a token they minted) is not "waiting on you".
+  it("counts only the change requests the viewer may approve", () => {
+    const change = (id: string, c: Partial<ChangeApproval>): ChangeApproval => ({
+      id,
+      action: "role.grant_admin",
+      params: {},
+      reason: "a reason given",
+      requested_by: "u-other",
+      requested_by_email: "other@acme.in",
+      requested_at: NOW.toISOString(),
+      expires_at: NOW.toISOString(),
+      status: "pending",
+      ...c,
+    });
+    const rows = needsYou({
+      summary: quiet,
+      selfId: "u-me",
+      changes: [
+        change("own", { requested_by: "u-me" }),
+        change("elevates-me", { may_approve: false }),
+        change("minted", { requested_by: "u-key", may_approve: false }),
+        change("yes", { may_approve: true, requested_by_email: "ravi@acme.in" }),
+      ],
+      now: NOW,
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      key: "changes",
+      title: "1 change waits for approval",
+      sub: "ravi@acme.in",
+    });
+    expect(
+      needsYou({
+        summary: quiet,
+        selfId: "u-me",
+        changes: [change("elevates-me", { may_approve: false })],
+        now: NOW,
+      }),
+    ).toEqual([]);
   });
 });
 
