@@ -97,6 +97,54 @@ import { policyEditorLink } from "../lib/inbox";
 import { cn } from "@/lib/utils";
 import { toCsv } from "../lib/csv";
 
+export type RequestStatusTab = "pending" | "approved" | "denied" | "expired";
+export type RequestRange = "week" | "7d" | "30d" | "all";
+const STATUS_TABS: readonly RequestStatusTab[] = ["pending", "approved", "denied", "expired"];
+const RANGES: readonly RequestRange[] = ["week", "7d", "30d", "all"];
+
+export interface RequestView {
+  status: RequestStatusTab;
+  q: string;
+  policy: string;
+  channel: string;
+  range: RequestRange;
+}
+
+/** The tab, search and filters a link carries; anything unknown is the default. */
+export function viewFromSearch(search: string): RequestView {
+  const p = new URLSearchParams(search);
+  const status = p.get("status") as RequestStatusTab | null;
+  const range = p.get("range") as RequestRange | null;
+  return {
+    status: status && STATUS_TABS.includes(status) ? status : "pending",
+    q: p.get("q") ?? "",
+    policy: p.get("policy") ?? "",
+    channel: p.get("channel") ?? "",
+    range: range && RANGES.includes(range) ? range : "all",
+  };
+}
+
+/** The address for a view, keeping other parameters (?id=); defaults are
+ *  left out, so a fresh page is /approvals. */
+export function viewToSearch(params: URLSearchParams, v: RequestView): URLSearchParams {
+  const next = new URLSearchParams(params);
+  const put = (k: string, val: string, dflt: string) =>
+    val && val !== dflt ? next.set(k, val) : next.delete(k);
+  put("status", v.status, "pending");
+  put("q", v.q.trim() ? v.q : "", "");
+  put("policy", v.policy, "");
+  put("channel", v.channel, "");
+  put("range", v.range, "all");
+  return next;
+}
+
+/** A time as ISO 8601 UTC for a CSV cell, "" for none. */
+export function isoUtc(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString();
+}
+
 /**
  * Exception requests: two kinds of request in one queue.
  *
@@ -300,15 +348,23 @@ export function Approvals({
   }, [arrivalChecked, arrivalId, listsLoaded]);
 
   /* --- The view state: which list, narrowed by what, over which window. */
-  const [status, setStatus] = useState<
-    "pending" | "approved" | "denied" | "expired"
-  >("pending");
-  const [q, setQ] = useState("");
-  const [policy, setPolicy] = useState("");
-  const [channel, setChannel] = useState("");
+  // Kept in the address the same way as ?id=, so a link or a reload opens
+  // the same tab and search (A2): ?status= ?q= ?policy= ?channel= ?range=.
+  const [arrival] = useState(() => viewFromSearch(window.location.search));
+  const [status, setStatus] = useState<RequestStatusTab>(arrival.status);
+  const [q, setQ] = useState(arrival.q);
+  const [policy, setPolicy] = useState(arrival.policy);
+  const [channel, setChannel] = useState(arrival.channel);
   // The decided history shows everything by default, as it did before the
   // revamp; the window is an opt-in narrowing.
-  const [range, setRange] = useState<"week" | "7d" | "30d" | "all">("all");
+  const [range, setRange] = useState<RequestRange>(arrival.range);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const next = viewToSearch(url.searchParams, { status, q, policy, channel, range });
+    if (next.toString() === url.searchParams.toString()) return;
+    url.search = next.toString();
+    window.history.replaceState(window.history.state, "", url.toString());
+  }, [status, q, policy, channel, range]);
   const [sortKey, setSortKey] = useState<"decided" | "time">("decided");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -425,11 +481,18 @@ export function Approvals({
 
   // Client-side CSV of the decided rows exactly as they are shown -- the
   // full list is loaded, so the file matches the table, filtered and ranged.
-  const exportCsv = () => {
+  // Times are ISO 8601 UTC, as the Events export writes them, never the
+  // browser's locale (A2); the device is named when the fleet list has it.
+  const exportCsv = async () => {
     const rows_ = sortedDecided;
+    const hosts = new Map(
+      (await api.devices().catch(() => [])).map((d) => [d.ID, d.Hostname]),
+    );
     const head = [
-      "Decided",
+      "Requested (UTC)",
+      "Decided (UTC)",
       "Person",
+      "Device",
       "Kind",
       "Channel",
       "Message",
@@ -440,8 +503,10 @@ export function Approvals({
     ];
     const line = (r: RequestP3) =>
       [
-        r.decided_at ? absoluteTime(r.decided_at) : "",
+        isoUtc(r.requested_at),
+        isoUtc(r.decided_at),
         r.actor_user ?? "",
+        hosts.get(r.device_id) || r.device_id,
         kindLabel(r),
         channelLabel(r.channel),
         r.message,
@@ -518,7 +583,7 @@ export function Approvals({
                 variant="outline"
                 size="sm"
                 intent="export"
-                onClick={exportCsv}
+                onClick={() => void exportCsv()}
               >
                 <Download aria-hidden="true" />
                 Export
@@ -570,7 +635,7 @@ export function Approvals({
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuItem
-              onSelect={exportCsv}
+              onSelect={() => void exportCsv()}
               title="Download the decided requests shown below as CSV."
             >
               <Download aria-hidden="true" />
@@ -1271,7 +1336,7 @@ function PendingCard({
             <span>
               {rows.length} pending
               {expiryHours
-                ? ` · requests expire ${hoursWords(expiryHours)} after they are made, and nothing is sent`
+                ? ` · new requests expire ${hoursWords(expiryHours)} after they are made, and nothing is sent; each row shows its own time left`
                 : ""}
               {canDecide ? "" : " · your role can't decide requests"}
             </span>
