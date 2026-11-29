@@ -2,10 +2,12 @@ import { useState } from "react";
 import {
   AGENT_SPEED_INFO,
   AGENT_SPEEDS,
+  agentPromoteImpact,
   agentRingRows,
   agentUpdateApi,
   agentUpdateState,
   managedFor,
+  notSeenRingNote,
   startableVersions,
   type AgentUpdateActive,
   type AgentUpdateRow,
@@ -13,7 +15,8 @@ import {
 } from "../lib/agentUpdate";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { Notice } from "./ui";
+import { ConfirmReason, Notice } from "./ui";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   PROMOTE_AGENT_THROUGH_RINGS_HINT,
   PromoteThroughRingsButton,
@@ -78,6 +81,10 @@ export function AgentVersionCard({
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  // The promote waiting on its confirmation and reason (FL-5 for agents).
+  const [confirm, setConfirm] = useState<
+    { kind: "promote"; force: boolean } | { kind: "promote-all" } | undefined
+  >();
 
   const act = async (label: string, fn: () => Promise<string>) => {
     setBusy(label);
@@ -133,20 +140,8 @@ export function AgentVersionCard({
           managed={managedFor(s, active.version)}
           isAdmin={isAdmin}
           busy={busy}
-          onPromote={(force) =>
-            act("promote", async () => {
-              const r = await agentUpdateApi.promote(active.id, force);
-              return `Agent ${active.version} is now offered to the ${r.ring_name} ring.`;
-            })
-          }
-          onPromoteAll={() =>
-            act("promote-all", async () =>
-              walkNotice(
-                `Agent ${active.version}`,
-                await agentUpdateApi.promoteAll(active.id),
-              ),
-            )
-          }
+          onPromote={(force) => setConfirm({ kind: "promote", force })}
+          onPromoteAll={() => setConfirm({ kind: "promote-all" })}
           onHalt={(reason) =>
             act("halt", async () => {
               await agentUpdateApi.halt(active.id, reason);
@@ -160,6 +155,47 @@ export function AgentVersionCard({
             })
           }
         />
+      ) : null}
+
+      {active && confirm ? (
+        <Dialog open onOpenChange={(o) => (o || busy ? null : setConfirm(undefined))}>
+          <DialogContent showCloseButton={false} className="p-0 sm:max-w-lg">
+            {(() => {
+              const impact = agentPromoteImpact(s.rings, active, {
+                all: confirm.kind === "promote-all",
+                force: confirm.kind === "promote" && confirm.force,
+              });
+              return (
+                <>
+                  <DialogTitle className="sr-only">{impact.title}</DialogTitle>
+                  <ConfirmReason
+                    title={impact.title}
+                    body={impact.body}
+                    confirmLabel={impact.confirmLabel}
+                    busy={busy === confirm.kind}
+                    onCancel={() => setConfirm(undefined)}
+                    onConfirm={(reason) => {
+                      const c = confirm;
+                      void act(c.kind, async () => {
+                        try {
+                          if (c.kind === "promote-all")
+                            return walkNotice(
+                              `Agent ${active.version}`,
+                              await agentUpdateApi.promoteAll(active.id, reason),
+                            );
+                          const r = await agentUpdateApi.promote(active.id, c.force, reason);
+                          return `Agent ${active.version} is now offered to the ${r.ring_name} ring.`;
+                        } finally {
+                          setConfirm(undefined);
+                        }
+                      });
+                    }}
+                  />
+                </>
+              );
+            })()}
+          </DialogContent>
+        </Dialog>
       ) : null}
 
       {rollbackable ? (
@@ -234,6 +270,11 @@ export function AgentVersionCard({
           ))}
         </tbody>
       </table>
+      {notSeenRingNote(s) ? (
+        <p className="text-xs text-muted-foreground" style={{ marginTop: 6 }}>
+          {notSeenRingNote(s)}
+        </p>
+      ) : null}
 
       {!s.configured ? (
         <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 12 }}>

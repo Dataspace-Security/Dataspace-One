@@ -72,6 +72,7 @@ import {
   type RemoteSession,
 } from "../lib/remote";
 import { osDisplay } from "../lib/agentInstall";
+import { runBlocked, scriptsApi } from "../lib/scripts";
 import { severityLabel, severityTone } from "../lib/patchNeeded";
 import {
   ConfirmReason,
@@ -191,11 +192,14 @@ export function DeviceDetail({
   const { id = "" } = useParams();
   const [params, setParams] = useSearchParams();
 
-  // A 404 is "not found", not an error with a Retry.
+  // A 404 is "not found", not an error with a Retry; so is the server's 400
+  // for an address that is not a device id at all ("malformed device id"),
+  // which no Retry could ever make into a device.
   const detail = useAsync(
     () =>
       api.getDevice(id).catch((err) => {
-        if (err instanceof ApiError && err.status === 404) return null;
+        if (err instanceof ApiError && (err.status === 404 || err.status === 400))
+          return null;
         throw err;
       }),
     [id],
@@ -206,9 +210,12 @@ export function DeviceDetail({
     onUnauthenticated,
   });
   const content = useAsync(() => api.content(), [], { onUnauthenticated });
+  // The per-device reads wait until the device is known to exist, so an
+  // unknown id costs one 404, not one for every section.
+  const found = !!detail.data?.device;
   const protection = useAsync(
-    () => coverageApi.deviceProtection(id),
-    [id],
+    () => (found ? coverageApi.deviceProtection(id) : Promise.resolve(undefined)),
+    [id, found],
     { refreshMs: 30_000, onUnauthenticated },
   );
   // The 7-day window is fixed when the page opens, so the 60-second poll
@@ -219,8 +226,10 @@ export function DeviceDetail({
   );
   const events = useAsync(
     () =>
-      readable(api.events({ device_id: id, since, limit: EVENT_LIMIT })),
-    [id, since],
+      found
+        ? readable(api.events({ device_id: id, since, limit: EVENT_LIMIT }))
+        : Promise.resolve(undefined),
+    [id, since, found],
     { refreshMs: 60_000, onUnauthenticated },
   );
   // The list has no device filter yet, so this device's incidents are read
@@ -228,24 +237,26 @@ export function DeviceDetail({
   // list says so rather than passing for all of them.
   const incidents = useAsync(
     () =>
-      readable(
-        api.incidents().then((all) =>
-          Object.assign(
-            all.filter((i) => i.device_id === id),
-            { capped: all.length >= INCIDENT_LIMIT },
-          ),
-        ),
-      ),
-    [id],
+      found
+        ? readable(
+            api.incidents().then((all) =>
+              Object.assign(
+                all.filter((i) => i.device_id === id),
+                { capped: all.length >= INCIDENT_LIMIT },
+              ),
+            ),
+          )
+        : Promise.resolve(undefined),
+    [id, found],
     { refreshMs: 60_000, onUnauthenticated },
   );
   const holdsPatcher = !!useContext(PlanContext).account?.products?.patcher;
   const patches = useAsync(
     () =>
-      holdsPatcher
+      holdsPatcher && found
         ? readable(patchLiveApi.device(id))
         : Promise.resolve(undefined),
-    [id, holdsPatcher],
+    [id, holdsPatcher, found],
     { refreshMs: 60_000, onUnauthenticated },
   );
   const remote = useAsync(() => remoteApi.settings(), [], {
@@ -253,22 +264,34 @@ export function DeviceDetail({
   });
   // The isolation state gates the hero's Isolate… exactly as the Agent
   // tab's isolation section does (capability on, the role's can_isolate).
-  const isolation = useAsync(() => itOpsApi.isolation(id), [id], {
-    refreshMs: 30_000,
-    onUnauthenticated,
-  });
+  const isolation = useAsync(
+    () => (found ? itOpsApi.isolation(id) : Promise.resolve(undefined)),
+    [id, found],
+    { refreshMs: 30_000, onUnauthenticated },
+  );
+  // Whether scripts can run here, so Run script is offered or disabled with
+  // the reason, as Remote control and Isolate are (the Scripts page's gate).
+  const scriptLib = useAsync(
+    () => (found ? scriptsApi.library() : Promise.resolve(undefined)),
+    [found],
+    { onUnauthenticated },
+  );
   // Read once here so the Software tab can show its count.
   const software = useAsync(
-    () => readable(api.software({ device_id: id, limit: SOFTWARE_LIMIT })),
-    [id],
+    () =>
+      found
+        ? readable(api.software({ device_id: id, limit: SOFTWARE_LIMIT }))
+        : Promise.resolve(undefined),
+    [id, found],
     { onUnauthenticated },
   );
 
   // The agent's machine facts (GB4): person, address, encryption, CPU, disk.
-  const facts = useAsync(() => fleetApi.deviceFacts(id), [id], {
-    refreshMs: 60_000,
-    onUnauthenticated,
-  });
+  const facts = useAsync(
+    () => (found ? fleetApi.deviceFacts(id) : Promise.resolve(undefined)),
+    [id, found],
+    { refreshMs: 60_000, onUnauthenticated },
+  );
   const canAdmin = session.role === "owner" || session.role === "admin";
   const groups = useAsync(
     () => (canAdmin ? api.deviceGroups() : Promise.resolve([])),
@@ -281,7 +304,13 @@ export function DeviceDetail({
   >();
 
   const [error, setError] = useState<string | undefined>();
-  const [note, setNote] = useState<string | undefined>();
+  const [note, setNoteText] = useState<string | undefined>();
+  // A queued query is a fact, not a success: it is shown as information.
+  const [noteTone, setNoteTone] = useState<"success" | "info">("success");
+  const setNote = (text: string | undefined) => {
+    setNoteText(text);
+    setNoteTone("success");
+  };
   const [busy, setBusy] = useState(false);
   const [remoteOpen, setRemoteOpen] = useState(false);
   // The destructive action waiting on a reason; one at a time, as on the
@@ -492,6 +521,7 @@ export function DeviceDetail({
           `${device.Hostname} did not answer in time — it may be offline. The ` +
             "query stays queued and will be answered next time it checks in.",
         );
+        setNoteTone("info");
       } else if (result.status === "error") {
         setError(`${device.Hostname}: ${result.error}`);
       } else {
@@ -589,6 +619,7 @@ export function DeviceDetail({
   // The same gates RemoteConnectAction applies before it offers its button.
   const canRemote = !!s && s.enabled && !retired && s.can.includes("view");
   const isolateGate = isolateGateOf(isolation.data, !!isolation.error);
+  const scriptRunBlocked = scriptLib.data ? runBlocked(scriptLib.data) : undefined;
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -644,7 +675,16 @@ export function DeviceDetail({
                 </span>
               </InfoTooltip>
             ) : null}
-            {!retired ? (
+            {!retired && scriptRunBlocked ? (
+              <InfoTooltip text={scriptRunBlocked}>
+                <span className="inline-flex">
+                  <Button type="button" intent="remote" disabled>
+                    <SquareTerminal aria-hidden="true" />
+                    Run script
+                  </Button>
+                </span>
+              </InfoTooltip>
+            ) : !retired ? (
               <InfoTooltip text="Opens the Scripts page's run sheet with this device chosen; you pick the script there.">
                 <Link
                   to={`/scripts?device=${encodeURIComponent(device.ID)}`}
@@ -689,7 +729,7 @@ export function DeviceDetail({
       />
 
       {error ? <Notice>{error}</Notice> : null}
-      {note ? <Notice tone="success">{note}</Notice> : null}
+      {note ? <Notice tone={noteTone}>{note}</Notice> : null}
 
       {pending ? (
         <ConfirmReason
@@ -976,7 +1016,9 @@ function DeviceHero({
   const group = protection?.device.device_group_name;
   const reported = headerFacts(facts);
   const meta = [
-    `${device.OS}${device.OSVersion ? ` ${device.OSVersion}` : ""}`,
+    // The name the Devices list shows ("Windows 11"); the raw build is in
+    // the Agent tab's OS row.
+    os.name,
     reported.person,
     group,
     device.AgentVersion ? `agent ${device.AgentVersion}` : undefined,
@@ -1025,7 +1067,8 @@ function DeviceHero({
             {!retired && !isUninstalled(device) && !quarantined ? (
               <LastSeenChip device={device} />
             ) : null}
-            <ModeChip device={device} />
+            {/* A retired device enforces nothing any more: no mode chip. */}
+            {!retired ? <ModeChip device={device} /> : null}
             {device.UserMode && !retired ? (
               <StatusChip
                 tone="warning"
@@ -1035,7 +1078,11 @@ function DeviceHero({
               </StatusChip>
             ) : null}
             {retired ? (
-              <StatusChip tone="neutral">retired</StatusChip>
+              // The one Retired chip: the protection headline below says
+              // the same and is left out for a retired device.
+              <StatusChip tone="neutral" title={absoluteTime(device.RetiredAt)}>
+                Retired
+              </StatusChip>
             ) : isUninstalled(device) ? (
               <StatusChip tone="neutral" title={absoluteTime(device.UninstalledAt)}>
                 Uninstalled · {relativeTime(device.UninstalledAt)}
@@ -1051,7 +1098,7 @@ function DeviceHero({
               {device.RingPinned ? " · pinned" : ""}
             </StatusChip>
             {!retired ? <TamperChip facts={facts} /> : null}
-            {headline ? (
+            {headline && !retired ? (
               <StatusChip tone={statusToneOf(headline.tone)} variant="tint">
                 {headline.tone === "good" ? (
                   <ShieldCheck aria-hidden="true" />
@@ -1452,8 +1499,10 @@ function KpiCards({
         icon={<ShieldCheck aria-hidden="true" />}
         tone="indigo"
         label="Protection"
-        value={protection ? good : "—"}
-        unit={protection ? `of ${items.length} checks` : undefined}
+        // A retired device is out of the fleet: no score, rather than one
+        // that can go up when it is retired.
+        value={protection && !retired ? good : "—"}
+        unit={protection && !retired ? `of ${items.length} checks` : undefined}
         caption={
           headline
             ? headline.label
@@ -1461,7 +1510,11 @@ function KpiCards({
               ? "Could not read this device's protection"
               : "Checking…"
         }
-        hint="The protection checks on the Agent tab that are in order on this device."
+        hint={
+          retired
+            ? "A retired device is out of the fleet, so its protection is not scored."
+            : "The protection checks on the Agent tab that are in order on this device."
+        }
       />
       <Kpi
         icon={<Activity aria-hidden="true" />}
@@ -1840,7 +1893,12 @@ function AgentCard({
     { label: "Machine id", mono: true, value: device.MachineID || "—" },
     {
       label: "OS",
-      value: `${device.OS}${device.OSVersion ? ` ${device.OSVersion}` : ""}`,
+      // The name the Devices list shows, then the build the agent reported.
+      value: (() => {
+        const o = osDisplay(device.OS, device.OSVersion);
+        return o.detail ? `${o.name} · ${o.detail}` : o.name;
+      })(),
+      title: `Reported by the agent as ${device.OS}${device.OSVersion ? ` ${device.OSVersion}` : ""}.`,
     },
     {
       label: "Web channel",

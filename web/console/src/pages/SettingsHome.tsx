@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { shortcutHint } from "../lib/palette";
 import { Link } from "react-router-dom";
 import {
   BellRing,
@@ -22,6 +23,7 @@ import {
   Receipt,
   Search,
   ShieldHalf,
+  SlidersHorizontal,
   ShieldUser,
   Ticket,
   UserCircle,
@@ -205,9 +207,13 @@ export function SettingsHome({
       {
         heading: "Sign-in & security",
         tiles: [
-          linkTile("/settings/sign-in", "Sign-in & SSO", "Identity provider, require SSO, two-step", "indigo", KeyRound),
-          linkTile("/settings/security", "Security controls", "Tamper protection, uninstall codes, risky capabilities", "rose", ShieldHalf),
+          // M-2: Require SSO and the two-step policy live on Security
+          // controls (Sign-in security); this tile is the identity provider
+          // and each person's own second factor.
+          linkTile("/settings/sign-in", "Sign-in & SSO", "Identity provider, SAML, your own two-step, sessions", "indigo", KeyRound),
+          linkTile("/settings/security", "Security controls", "Require SSO, two-step policy, tamper protection, uninstall codes, risky capabilities", "rose", ShieldHalf),
           linkTile("/break-glass", "Break-glass", "Time-boxed emergency access", "orange", LifeBuoy),
+          linkTile("/settings/risk-scoring", "Risk scoring", "Working hours and privileged users the score weighs", "violet", SlidersHorizontal),
           visible("/settings/sign-in")
             ? {
                 key: "vendor-support",
@@ -319,6 +325,13 @@ export function SettingsHome({
 
   const [query, setQuery] = useState("");
   const [sheet, setSheet] = useState<"domains" | "outlook" | "privacy" | undefined>();
+  // The tile that opened the sheet gets focus back when it closes. The sheet
+  // is opened by state, not by a Radix trigger, so Radix can't do it itself.
+  const opener = useRef<HTMLElement | null>(null);
+  const openSheet = (k: "domains" | "outlook" | "privacy") => {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSheet(k);
+  };
 
   // "Find a setting": `/` reaches the field (as on the mockup); it filters the
   // tiles and hides empty groups, nothing else.
@@ -384,8 +397,8 @@ export function SettingsHome({
         : "sign-in SSO",
       hint: sso.data
         ? sso.data.sso_required
-          ? "Members must sign in through the identity provider; the emailed code is refused for them."
-          : "Members can still sign in with a code emailed to them; turning this on refuses the emailed code."
+          ? "Members must sign in through the identity provider; the emailed code is refused for them. Set under Security controls, Sign-in security."
+          : "Members can still sign in with a code emailed to them; turning Require SSO on, under Security controls, Sign-in security, refuses the emailed code."
         : "Couldn't load sign-in settings on this deployment.",
       countUp: false,
     });
@@ -458,7 +471,7 @@ export function SettingsHome({
         <div className="mt-6">
           <EmptyState
             title={`No setting matches “${query.trim()}”.`}
-            hint="Try ⌘K to search devices and incidents too."
+            hint={`Try ${shortcutHint(navigator.platform)} to search devices and incidents too.`}
           />
         </div>
       ) : (
@@ -469,14 +482,14 @@ export function SettingsHome({
               heading={g.heading}
               tiles={g.tiles}
               isOwner={isOwner}
-              onOpenSheet={setSheet}
+              onOpenSheet={openSheet}
             />
           ))}
           <SettingsGroup
             heading="You"
             tiles={shownYou}
             isOwner={isOwner}
-            onOpenSheet={setSheet}
+            onOpenSheet={openSheet}
             signOut={q ? undefined : { email: session.email, onSignOut }}
           />
         </>
@@ -488,7 +501,16 @@ export function SettingsHome({
           if (!o) setSheet(undefined);
         }}
       >
-        <SheetContent className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:w-[440px] sm:max-w-[440px]">
+        <SheetContent
+          className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:w-[440px] sm:max-w-[440px]"
+          onCloseAutoFocus={(e) => {
+            const el = opener.current;
+            if (el && el.isConnected) {
+              e.preventDefault();
+              el.focus();
+            }
+          }}
+        >
           {sheet === "domains" ? (
             <SheetShell
               tone="sky"

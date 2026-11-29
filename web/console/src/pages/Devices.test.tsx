@@ -346,3 +346,80 @@ describe("Header stat band, once the server answers", () => {
     expect(band.textContent).not.toMatch(/patch/i);
   });
 });
+
+describe("Round-5 lows: less row noise and a stat band that filters", () => {
+  const old = new Date(Date.now() - 5 * 86_400_000).toISOString();
+  async function withRequests(map: Record<string, unknown>) {
+    const api = await import("../lib/api");
+    vi.spyOn(api, "request").mockImplementation(((path: string) =>
+      path in map ? Promise.resolve(map[path]) : new Promise(() => {})) as never);
+  }
+
+  it("hides the Person column while no device has reported who is signed in", async () => {
+    answers.quarantinedDevices = [];
+    await withRequests({ "/api/v1/devices/facts": { facts: [] } });
+    renderPage();
+    const row = (await screen.findByRole("link", { name: "ACME-BLR-002" })).closest("tr")!;
+    await vi.waitFor(() =>
+      expect(screen.queryByRole("columnheader", { name: /Person/ })).toBeNull(),
+    );
+    expect(row.querySelector('td[data-label="Person"]')).toBeNull();
+  });
+
+  it("does not repeat 'not checking in' in Coverage when Status already says offline", async () => {
+    answers.devices = [
+      device({ ID: "d1", LastSeenAt: old }),
+      device({ ID: "d2", Hostname: "mac-01", OS: "darwin", LastSeenAt: old }),
+    ];
+    answers.quarantinedDevices = [];
+    await withRequests({
+      "/api/v1/devices/coverage": {
+        silent_hours: 24,
+        live: 2,
+        with_gaps: 2,
+        by_kind: { silent: 2, no_extension: 1 },
+        devices: [
+          { device_id: "d1", hostname: "ACME-BLR-002", os: "windows", gaps: [{ kind: "silent" }] },
+          {
+            device_id: "d2",
+            hostname: "mac-01",
+            os: "darwin",
+            gaps: [{ kind: "silent" }, { kind: "no_extension" }],
+          },
+        ],
+      },
+    });
+    renderPage();
+    const a = (await screen.findByRole("link", { name: "ACME-BLR-002" })).closest("tr")!;
+    await vi.waitFor(() =>
+      expect(within(a).getByLabelText("Not checking in")).toBeTruthy(),
+    );
+    expect(within(a).queryByText("Not checking in")).toBeNull();
+    const b = screen.getByRole("link", { name: "mac-01" }).closest("tr")!;
+    const cov = b.querySelector('td[data-label="Coverage"]')!;
+    expect(cov.textContent).not.toMatch(/checking in/i);
+    expect(cov.textContent).not.toMatch(/\+1/);
+  });
+
+  it("makes the coverage-gap and not-seen cells filter the list", async () => {
+    await withRequests({
+      "/api/v1/devices/coverage": {
+        silent_hours: 24,
+        live: 2,
+        with_gaps: 1,
+        by_kind: { no_extension: 1 },
+        devices: [{ device_id: "d1", hostname: "ACME-BLR-002", os: "windows", gaps: [{ kind: "no_extension" }] }],
+      },
+    });
+    renderPage();
+    const band = await screen.findByTestId("devices-stat-band");
+    await vi.waitFor(() =>
+      expect(within(band).getByText("coverage gaps").closest("a")!.getAttribute("href")).toBe(
+        "/devices?protection=gap",
+      ),
+    );
+    expect(within(band).getByText(/not seen in/).closest("a")!.getAttribute("href")).toBe(
+      "/devices?status=not_seen",
+    );
+  });
+});

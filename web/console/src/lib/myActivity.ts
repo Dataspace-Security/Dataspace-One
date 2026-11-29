@@ -272,8 +272,40 @@ export function requestTitle(request: ApprovalRequest): string {
   return first.trim() || request.message;
 }
 
-/** Policy mode chip, in the Policies list's words. */
-export function modeLabel(mode: string): { label: string; tone: Tone } {
+/** Whether the workspace's devices apply a block or only record it, as
+ *  GET /me/policies says ("" when it could not tell). */
+export type FleetMode = "monitor" | "enforce" | "mixed" | "";
+
+const WOULD: Record<string, string> = {
+  block: "Would block",
+  quarantine: "Would quarantine",
+  encrypt: "Would encrypt",
+};
+
+/**
+ * Policy mode chip, in the Policies list's words. A block, quarantine or
+ * encrypt in a workspace whose devices only monitor reads "Would block ·
+ * recorded only" (M2): telling someone "Blocks" while nothing is stopped
+ * claims more than happens. `hint` is the chip's one-sentence tooltip.
+ */
+export function modeLabel(
+  mode: string,
+  fleet: FleetMode = "",
+): { label: string; tone: Tone; hint?: string } {
+  if (WOULD[mode] && fleet === "monitor")
+    return {
+      label: `${WOULD[mode]} · recorded only`,
+      tone: "neutral",
+      hint: "Devices here only monitor today, so this policy records what it would have stopped and stops nothing yet.",
+    };
+  if (WOULD[mode] && fleet === "mixed") {
+    const base = modeLabel(mode);
+    return {
+      ...base,
+      label: `${base.label} where enforced`,
+      hint: "Some devices here only monitor; on those this policy records what it would have stopped instead.",
+    };
+  }
   switch (mode) {
     case "justify":
       return { label: "Warn & ask a reason", tone: "warning" };

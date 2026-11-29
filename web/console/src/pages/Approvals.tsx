@@ -97,6 +97,54 @@ import { policyEditorLink } from "../lib/inbox";
 import { cn } from "@/lib/utils";
 import { toCsv } from "../lib/csv";
 
+export type RequestStatusTab = "pending" | "approved" | "denied" | "expired";
+export type RequestRange = "week" | "7d" | "30d" | "all";
+const STATUS_TABS: readonly RequestStatusTab[] = ["pending", "approved", "denied", "expired"];
+const RANGES: readonly RequestRange[] = ["week", "7d", "30d", "all"];
+
+export interface RequestView {
+  status: RequestStatusTab;
+  q: string;
+  policy: string;
+  channel: string;
+  range: RequestRange;
+}
+
+/** The tab, search and filters a link carries; anything unknown is the default. */
+export function viewFromSearch(search: string): RequestView {
+  const p = new URLSearchParams(search);
+  const status = p.get("status") as RequestStatusTab | null;
+  const range = p.get("range") as RequestRange | null;
+  return {
+    status: status && STATUS_TABS.includes(status) ? status : "pending",
+    q: p.get("q") ?? "",
+    policy: p.get("policy") ?? "",
+    channel: p.get("channel") ?? "",
+    range: range && RANGES.includes(range) ? range : "all",
+  };
+}
+
+/** The address for a view, keeping other parameters (?id=); defaults are
+ *  left out, so a fresh page is /approvals. */
+export function viewToSearch(params: URLSearchParams, v: RequestView): URLSearchParams {
+  const next = new URLSearchParams(params);
+  const put = (k: string, val: string, dflt: string) =>
+    val && val !== dflt ? next.set(k, val) : next.delete(k);
+  put("status", v.status, "pending");
+  put("q", v.q.trim() ? v.q : "", "");
+  put("policy", v.policy, "");
+  put("channel", v.channel, "");
+  put("range", v.range, "all");
+  return next;
+}
+
+/** A time as ISO 8601 UTC for a CSV cell, "" for none. */
+export function isoUtc(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString();
+}
+
 /**
  * Exception requests: two kinds of request in one queue.
  *
@@ -203,6 +251,7 @@ export function Approvals({
     explicitGrant?: { duration?: string; narrow?: boolean; once?: boolean },
   ) => {
     setError(undefined);
+    const note = noteDrafts[id];
     try {
       const request = (approvals.data ?? []).find((r) => r.id === id);
       const grant: { duration?: string; narrow?: boolean; once?: boolean } | undefined =
@@ -210,9 +259,9 @@ export function Approvals({
           ? (explicitGrant ?? grantDrafts[id])
           : undefined;
       if (grant?.once) {
-        await requestsApi.approveOnce(id, noteDrafts[id], grant.narrow ?? true);
+        await requestsApi.approveOnce(id, note, grant.narrow ?? true);
       } else {
-        await api.decideApproval(id, approve, noteDrafts[id], grant);
+        await api.decideApproval(id, approve, note, grant);
       }
       setNoteDrafts((prev) => {
         const next = { ...prev };
@@ -236,6 +285,24 @@ export function Approvals({
       return false;
     }
   };
+
+  // Every Approve and Deny, from a row or the sheet, opens this confirm
+  // first (I-8): it says what the decision does and whether it can be taken
+  // back, and takes the note that goes to the person and the audit log.
+  const [confirming, setConfirming] = useState<
+    | {
+        id: string;
+        approve: boolean;
+        grant?: { duration?: string; narrow?: boolean; once?: boolean };
+      }
+    | undefined
+  >();
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const askDecide = (
+    id: string,
+    approve: boolean,
+    grant?: { duration?: string; narrow?: boolean; once?: boolean },
+  ) => setConfirming({ id, approve, grant });
 
   /* --- The sheet's deep link, ?id=<request> ----------------------------- */
   // The page has no router hooks of its own, so the one URL state that
@@ -281,15 +348,23 @@ export function Approvals({
   }, [arrivalChecked, arrivalId, listsLoaded]);
 
   /* --- The view state: which list, narrowed by what, over which window. */
-  const [status, setStatus] = useState<
-    "pending" | "approved" | "denied" | "expired"
-  >("pending");
-  const [q, setQ] = useState("");
-  const [policy, setPolicy] = useState("");
-  const [channel, setChannel] = useState("");
+  // Kept in the address the same way as ?id=, so a link or a reload opens
+  // the same tab and search (A2): ?status= ?q= ?policy= ?channel= ?range=.
+  const [arrival] = useState(() => viewFromSearch(window.location.search));
+  const [status, setStatus] = useState<RequestStatusTab>(arrival.status);
+  const [q, setQ] = useState(arrival.q);
+  const [policy, setPolicy] = useState(arrival.policy);
+  const [channel, setChannel] = useState(arrival.channel);
   // The decided history shows everything by default, as it did before the
   // revamp; the window is an opt-in narrowing.
-  const [range, setRange] = useState<"week" | "7d" | "30d" | "all">("all");
+  const [range, setRange] = useState<RequestRange>(arrival.range);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const next = viewToSearch(url.searchParams, { status, q, policy, channel, range });
+    if (next.toString() === url.searchParams.toString()) return;
+    url.search = next.toString();
+    window.history.replaceState(window.history.state, "", url.toString());
+  }, [status, q, policy, channel, range]);
   const [sortKey, setSortKey] = useState<"decided" | "time">("decided");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -406,11 +481,18 @@ export function Approvals({
 
   // Client-side CSV of the decided rows exactly as they are shown -- the
   // full list is loaded, so the file matches the table, filtered and ranged.
-  const exportCsv = () => {
+  // Times are ISO 8601 UTC, as the Events export writes them, never the
+  // browser's locale (A2); the device is named when the fleet list has it.
+  const exportCsv = async () => {
     const rows_ = sortedDecided;
+    const hosts = new Map(
+      (await api.devices().catch(() => [])).map((d) => [d.ID, d.Hostname]),
+    );
     const head = [
-      "Decided",
+      "Requested (UTC)",
+      "Decided (UTC)",
       "Person",
+      "Device",
       "Kind",
       "Channel",
       "Message",
@@ -421,8 +503,10 @@ export function Approvals({
     ];
     const line = (r: RequestP3) =>
       [
-        r.decided_at ? absoluteTime(r.decided_at) : "",
+        isoUtc(r.requested_at),
+        isoUtc(r.decided_at),
         r.actor_user ?? "",
+        hosts.get(r.device_id) || r.device_id,
         kindLabel(r),
         channelLabel(r.channel),
         r.message,
@@ -499,7 +583,7 @@ export function Approvals({
                 variant="outline"
                 size="sm"
                 intent="export"
-                onClick={exportCsv}
+                onClick={() => void exportCsv()}
               >
                 <Download aria-hidden="true" />
                 Export
@@ -551,7 +635,7 @@ export function Approvals({
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuItem
-              onSelect={exportCsv}
+              onSelect={() => void exportCsv()}
               title="Download the decided requests shown below as CSV."
             >
               <Download aria-hidden="true" />
@@ -790,7 +874,7 @@ export function Approvals({
               [id]: { ...prev[id], ...grant },
             }))
           }
-          onDecide={decide}
+          onDecide={askDecide}
           onOpen={setSheet}
           openId={openRequest?.id}
         />
@@ -841,14 +925,33 @@ export function Approvals({
             [openRequest.id]: { ...prev[openRequest.id], ...g },
           }))
         }
-        onDecide={async (approve, grant) => {
+        onDecide={(approve, grant) => {
           if (!openRequest) return;
-          const ok = await decide(openRequest.id, approve, grant);
-          if (ok) setSheet(undefined);
+          askDecide(openRequest.id, approve, grant);
         }}
         corporateNote={corpNote}
         pending={openRequest?.status === "pending"}
         canDecide={canDecide}
+      />
+
+      <DecisionConfirm
+        target={confirming}
+        request={confirming ? findRequest(confirming.id) : undefined}
+        note={confirming ? noteDrafts[confirming.id] ?? "" : ""}
+        onNoteChange={(v) =>
+          confirming &&
+          setNoteDrafts((prev) => ({ ...prev, [confirming.id]: v }))
+        }
+        busy={confirmBusy}
+        onCancel={() => setConfirming(undefined)}
+        onConfirm={async () => {
+          if (!confirming) return;
+          setConfirmBusy(true);
+          const ok = await decide(confirming.id, confirming.approve, confirming.grant);
+          setConfirmBusy(false);
+          setConfirming(undefined);
+          if (ok && openRequest?.id === confirming.id) setSheet(undefined);
+        }}
       />
 
       {canConfigure ? (
@@ -863,6 +966,119 @@ export function Approvals({
         />
       ) : null}
     </div>
+  );
+}
+
+/* --- Confirming a decision (I-8) ------------------------------------------ */
+
+/** What an Approve or Deny does, and whether it can be taken back, in one
+ *  or two sentences for the confirm dialog. Exported for its test. */
+export function decisionImpact(
+  request: RequestP3,
+  approve: boolean,
+  grant?: { duration?: string; narrow?: boolean; once?: boolean },
+): { verb: string; impact: string; undo: string } {
+  const who = request.actor_user ?? "the person";
+  const thing = request.channel === "ai_prompt" ? "prompt" : "upload";
+  if (!approve) {
+    return {
+      verb: "Deny",
+      impact: `Keeps the ${thing} blocked; ${who} sees your decision and note.`,
+      undo: "The decision is final for this request.",
+    };
+  }
+  if (!isException(request)) {
+    return {
+      verb: "Approve",
+      impact: approveTitle(request, undefined, true),
+      undo: "This can't be undone: an approved request has no revoke.",
+    };
+  }
+  if (grant?.once) {
+    return {
+      verb: "Approve once",
+      impact: onceTitle(request),
+      undo: "It can't be taken back once it is used.",
+    };
+  }
+  const duration = grant?.duration ?? durationsUpTo(request.duration).at(-1);
+  return {
+    verb: `Approve for ${durationWords(duration)}`,
+    impact: approveTitle(request, duration, grant?.narrow ?? true),
+    undo: "You can revoke it before it ends under In-force exceptions.",
+  };
+}
+
+function DecisionConfirm({
+  target,
+  request,
+  note,
+  onNoteChange,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  target:
+    | { id: string; approve: boolean; grant?: { duration?: string; narrow?: boolean; once?: boolean } }
+    | undefined;
+  request: RequestP3 | undefined;
+  note: string;
+  onNoteChange: (v: string) => void;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const words = target && request ? decisionImpact(request, target.approve, target.grant) : undefined;
+  return (
+    <Dialog open={!!target && !!request} onOpenChange={(o) => (o || busy ? undefined : onCancel())}>
+      <DialogContent className="sm:max-w-md">
+        {words && request ? (
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              onConfirm();
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>
+                {words.verb} {requestRef(request)}
+                {request.actor_user ? ` from ${request.actor_user}` : ""}?
+              </DialogTitle>
+              <DialogDescription>
+                {words.impact} {words.undo}
+              </DialogDescription>
+            </DialogHeader>
+            <p className="m-0 rounded-md bg-muted px-3 py-2 text-[13px] text-foreground-secondary">
+              {request.message}
+            </p>
+            <label htmlFor="rq-confirm-note" className="text-[13px] font-medium">
+              Note to {request.actor_user ?? "the person"} (optional, kept in the audit log)
+            </label>
+            <textarea
+              id="rq-confirm-note"
+              rows={2}
+              className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
+              value={note}
+              maxLength={1000}
+              onChange={(e) => onNoteChange(e.target.value)}
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant={target?.approve ? "default" : "destructive"}
+                disabled={busy}
+              >
+                {busy ? "Recording…" : words.verb}
+              </Button>
+            </DialogFooter>
+          </form>
+        ) : null}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1120,7 +1336,7 @@ function PendingCard({
             <span>
               {rows.length} pending
               {expiryHours
-                ? ` · requests expire ${hoursWords(expiryHours)} after they are made, and nothing is sent`
+                ? ` · new requests expire ${hoursWords(expiryHours)} after they are made, and nothing is sent; each row shows its own time left`
                 : ""}
               {canDecide ? "" : " · your role can't decide requests"}
             </span>
@@ -1211,8 +1427,9 @@ function ApprovalRow({
       {canDecide ? (
         <td data-label="Decision" data-wide data-card="full" className="w-[240px] align-top">
           <div className="approval-actions rq-actions flex flex-col gap-1.5">
-            {/* The mockup's three stacked decisions. Row buttons decide at
-                once with no note; the sheet takes a note and the time box. */}
+            {/* The mockup's three stacked decisions. Each opens the confirm
+                dialog, which says what it does and takes the note; the sheet
+                also offers the time box. */}
             {exception ? (
               <>
                 <button

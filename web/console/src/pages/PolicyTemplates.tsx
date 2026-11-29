@@ -6,7 +6,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import {
   Archive,
   Bot,
@@ -135,6 +140,9 @@ const CHANNEL_ICONS: Record<string, LucideIcon> = {
 
 const channelName = (c: string) => CHANNEL_LABELS[c] ?? c;
 
+/** A market as a name ("india" → "India"), never the catalogue's raw tag. */
+const marketName = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
+
 function verdictTone(verdict: string): StatusTone {
   // Block is danger, warn is warning, record is neutral (C3): recording
   // changes nothing for the user, so it is not coloured as an action.
@@ -232,12 +240,15 @@ function ChannelSquares({ channels }: { channels: string[] }) {
  *  as the shared data-table facets). */
 function Facet({
   label,
+  hint,
   values,
   applied,
   onToggle,
   onClear,
 }: {
   label: string;
+  /** What the facet groups by, as the trigger's tooltip. */
+  hint?: string;
   values: { id: string; label: string; count: number }[];
   applied: string[];
   onToggle: (id: string) => void;
@@ -250,6 +261,7 @@ function Facet({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
+          title={hint}
           className={cn(
             "inline-flex h-[34px] items-center gap-1.5 rounded-md border px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring",
             on
@@ -333,7 +345,19 @@ export function PolicyTemplates({
     }
     return m;
   }, [uses.data]);
-  const [fwSel, setFwSel] = useState<string[]>([]);
+  // The framework chips live in the URL (?framework=dpdp,pci), so a reload
+  // or a shared link keeps the selection (L12). The editor entry carries the
+  // search along, so Back lands on the same selection.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const fwSel = (searchParams.get("framework") ?? "")
+    .split(",")
+    .filter(Boolean);
+  const setFwSel = (next: string[]) => {
+    const sp = new URLSearchParams(searchParams);
+    if (next.length) sp.set("framework", next.join(","));
+    else sp.delete("framework");
+    setSearchParams(sp, { replace: true });
+  };
   const [opened, setOpened] = useState<EditorState | undefined>();
   const [previewId, setPreviewId] = useState<string | undefined>();
   // Narrowing only; every one starts empty.
@@ -484,6 +508,9 @@ export function PolicyTemplates({
           onSaved={() => {
             closeEditor();
             policies.reload();
+            // The new policy names its template: re-read the uses so the
+            // card and "in use here" say so without a reload (L4).
+            uses.reload();
           }}
           onCancel={closeEditor}
           back={{
@@ -582,7 +609,10 @@ export function PolicyTemplates({
           multi-select, "All" clears the others. Packs are a facet below. */}
       {frameworks.length > 0 ? (
         <div className="flex items-start gap-2">
-          <span className="mr-0.5 inline-flex h-[30px] shrink-0 items-center text-[13px] text-muted-foreground">
+          <span
+            className="mr-0.5 inline-flex h-[30px] shrink-0 cursor-help items-center text-[13px] text-muted-foreground"
+            title="A framework counts every template whose data that law or standard covers, from any pack; a pack is only where the catalogue files a template, so the two counts differ."
+          >
             Framework
           </span>
           <div
@@ -651,6 +681,7 @@ export function PolicyTemplates({
         {packValues.length ? (
           <Facet
             label="Pack"
+            hint="Where the catalogue files each template. A framework chip above counts every template that helps with that law, from any pack."
             values={packValues}
             applied={packSel}
             onToggle={(v) => setPackSel(toggleIn(packSel, v))}
@@ -696,7 +727,7 @@ export function PolicyTemplates({
               <option value="">All markets</option>
               {countries.map((c) => (
                 <option key={c} value={c}>
-                  {c.charAt(0).toUpperCase() + c.slice(1)}
+                  {marketName(c)}
                 </option>
               ))}
             </select>
@@ -819,6 +850,10 @@ function TemplateCard({
   disabled: boolean;
 }) {
   const { tpl, pack, form } = card;
+  // The tile shows the template's first channel, so cards differ at a
+  // glance (L12); a template on every channel keeps the template mark.
+  const TileIcon =
+    (form.channels[0] && CHANNEL_ICONS[form.channels[0]]) || LayoutTemplate;
   return (
     <article
       aria-current={previewing ? "true" : undefined}
@@ -841,7 +876,7 @@ function TemplateCard({
             tile,
           )}
         >
-          <LayoutTemplate />
+          <TileIcon />
         </span>
         <div className="min-w-0">
           <h3 className="m-0 text-[14.5px] leading-[1.35] font-semibold">
@@ -878,7 +913,9 @@ function TemplateCard({
           {pack.label}
         </Tag>
         {tpl.country ? (
-          <Tag title={`Written for ${tpl.country}`}>{tpl.country}</Tag>
+          <Tag title={`Written for ${marketName(tpl.country)}`}>
+            {marketName(tpl.country)}
+          </Tag>
         ) : null}
       </div>
       <div
@@ -1047,7 +1084,11 @@ function PreviewSheet({
                 <Tag key={f.id}>{f.label}</Tag>
               ))}
               <Tag>{pack.label}</Tag>
-              {tpl.country ? <Tag>{tpl.country}</Tag> : null}
+              {tpl.country ? (
+                <Tag title={`Written for ${marketName(tpl.country)}`}>
+                  {marketName(tpl.country)}
+                </Tag>
+              ) : null}
             </div>
           </div>
           <Button
@@ -1151,7 +1192,7 @@ function PreviewSheet({
                   <Fragment key={u.policy_id}>
                     {i > 0 ? ", " : ""}
                     <Link
-                      to={`/policies?edit=${u.policy_id}`}
+                      to={`/policies/${encodeURIComponent(u.policy_id)}`}
                       className="font-semibold text-foreground hover:text-link hover:underline"
                     >
                       {u.policy_name}

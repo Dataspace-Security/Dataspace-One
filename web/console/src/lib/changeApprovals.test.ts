@@ -48,6 +48,17 @@ describe("actionLabel", () => {
 });
 
 describe("paramsLine", () => {
+  it("reads a held resume as the rollout it resumes", () => {
+    expect(
+      paramsLine(
+        approval({
+          action: "bundle.publish",
+          params: { resume_rollout_id: "r-1", bundle_version: 5, reason: "fixed" },
+        }),
+      ),
+    ).toBe("resume policy bundle v5's paused rollout at the pilot ring");
+  });
+
   it("reads a retention change as its windows", () => {
     expect(paramsLine(approval())).toBe(
       "events 90d · evidence 365d · incidents 365d · lake 730d",
@@ -207,6 +218,10 @@ describe("mayApproveAction", () => {
       expect(mayApproveAction("admin", action)).toBe(true);
       expect(mayApproveAction("owner", action)).toBe(true);
     }
+  });
+  it("lets any member approve an Owner/Admin grant (round 4)", () => {
+    for (const role of ["owner", "admin", "analyst", "auditor"])
+      expect(mayApproveAction(role, "role.grant_admin")).toBe(true);
   });
   it("leaves an action it does not know to the deciding roles", () => {
     expect(mayApproveAction("analyst", "something.new")).toBe(true);

@@ -295,6 +295,34 @@ func (db *DB) ArchiveScript(ctx context.Context, tenantID, scriptID uuid.UUID, a
 	return err
 }
 
+// RestoreScript brings an archived script back into the library, at the
+// version it had when it was archived. A live script that has since taken its
+// name refuses it (ErrScriptNameTaken); one that is not archived is
+// ErrScriptNotFound, the same answer ArchiveScript gives the other way round.
+func (db *DB) RestoreScript(ctx context.Context, tenantID, scriptID uuid.UUID, audit AuditEntry) error {
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `update scripts set archived_at = null, updated_at = now()
+			where id = $1 and archived_at is not null`, scriptID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrScriptNotFound
+		}
+		audit.TenantID = tenantID
+		audit.TargetID = scriptID.String()
+		_, err = db.AppendAuditTx(ctx, tx, audit)
+		return err
+	})
+	if isUniqueViolation(err) {
+		return ErrScriptNameTaken
+	}
+	if err != nil && !errors.Is(err, ErrScriptNotFound) {
+		return fmt.Errorf("store: restore script: %w", err)
+	}
+	return err
+}
+
 // ListScripts returns the library, newest change first. Archived scripts
 // only when asked.
 func (db *DB) ListScripts(ctx context.Context, tenantID uuid.UUID, archived bool) ([]Script, error) {

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/policy"
@@ -40,6 +41,15 @@ type customDetectorRequest struct {
 	Label          string   `json:"label"`
 	// Sample is the text "try it" scans; ignored when saving.
 	Sample string `json:"sample,omitempty"`
+	// Create asks for a new detector only: a slug already in use is refused
+	// with 409 custom_detector_exists rather than replaced (L8).
+	Create bool `json:"create,omitempty"`
+	// ExpectedUpdatedAt is the updated_at of the detector the editor opened.
+	// When set, the save replaces it only if nobody saved it since: otherwise
+	// 409 custom_detector_stale, and 404 if it was deleted. A request with
+	// neither field keeps the old create-or-replace behaviour for API
+	// clients.
+	ExpectedUpdatedAt *time.Time `json:"expected_updated_at,omitempty"`
 }
 
 // detector validates a request and returns the detector it describes, with
@@ -114,8 +124,35 @@ func (s *Server) handlePutCustomDetector(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	c.CreatedBy = &p.UserID
-	saved, err := s.db.PutCustomDetector(r.Context(), c)
-	if err != nil {
+	var saved store.CustomDetector
+	switch {
+	case req.Create:
+		saved, err = s.db.CreateCustomDetector(r.Context(), c)
+	case req.ExpectedUpdatedAt != nil:
+		saved, err = s.db.UpdateCustomDetector(r.Context(), c, *req.ExpectedUpdatedAt)
+	default:
+		saved, err = s.db.PutCustomDetector(r.Context(), c)
+	}
+	var exists *store.ErrCustomDetectorExists
+	var stale *store.ErrCustomDetectorStale
+	switch {
+	case errors.As(err, &exists):
+		writeErrorCode(w, r, http.StatusConflict, "custom_detector_exists",
+			fmt.Sprintf("A detector with the id %q already exists (%q). Open it with Edit to change it, or choose another id.",
+				exists.Existing.Slug, exists.Existing.Name),
+			map[string]any{"existing": customDetectorJSON(exists.Existing)})
+		return
+	case errors.As(err, &stale):
+		writeErrorCode(w, r, http.StatusConflict, "custom_detector_stale",
+			fmt.Sprintf("Someone else changed %q after you opened it. Nothing was saved; the list has been reloaded, so open it again and make your change.",
+				stale.Current.Name),
+			map[string]any{"current": customDetectorJSON(stale.Current)})
+		return
+	case errors.Is(err, pgx.ErrNoRows):
+		writeError(w, r, http.StatusNotFound,
+			"This detector was deleted after you opened it. Nothing was saved.")
+		return
+	case err != nil:
 		s.fail(w, r, err)
 		return
 	}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { motion } from "motion/react";
 import {
   Activity,
@@ -50,6 +50,7 @@ import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { capNote, DataSubjectRequests } from "./Compliance";
 import { EmployeeNoticeCard } from "./EmployeeNotice";
 import { LegalHoldNotice } from "../components/LegalHold";
+import { isShortening, RetentionShrinkConfirm } from "../components/RetentionShrinkConfirm";
 import { DeletionLogButton, DsarRequestLog, dayTime } from "../components/RetentionExtras";
 import { retentionExtrasApi, type RetentionExtras } from "../lib/api-p8";
 
@@ -101,8 +102,8 @@ const LINK = "text-link underline-offset-4 hover:underline";
  *
  * Readable by every role, as the API is: how long a vendor keeps your data is
  * the auditor's question. The windows the plan allows to change are edited
- * here by owners and administrators, through the same PUT the Compliance
- * page's card uses -- and where the workspace requires a second person for
+ * here by owners and administrators -- the one place they are edited
+ * (SEG-1: Compliance links here) -- and where the workspace requires a second person for
  * "retention.change", the change is sent for approval rather than applied.
  */
 export function RetentionSettings({
@@ -138,8 +139,10 @@ export function RetentionSettings({
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<
-    { tone: "success" | "error"; text: string } | undefined
+    { tone: "success" | "warning" | "error"; text: string } | undefined
   >();
+  // RET-1: the shortening confirm is open.
+  const [confirming, setConfirming] = useState(false);
 
   const classes: RetentionClass[] = data.data?.classes ?? [];
 
@@ -155,6 +158,16 @@ export function RetentionSettings({
     }
     setDraft(next);
   }, [data.data]);
+
+  // Compliance and Settings link here as #data-requests and #legal-hold;
+  // the router does not scroll to a hash by itself, so the page does once
+  // the cards below have rendered.
+  const { hash } = useLocation();
+  const loaded = !!data.data;
+  useEffect(() => {
+    if (!loaded || (hash !== "#data-requests" && hash !== "#legal-hold")) return;
+    document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: "start" });
+  }, [loaded, hash]);
 
   if (data.loading && !data.data)
     return (
@@ -194,29 +207,47 @@ export function RetentionSettings({
   }
   const invalid = Object.keys(problems).length > 0;
 
+  // Only what changed: the server treats an absent field as "leave it alone".
+  const changeBody: Partial<RetentionWindows> = {};
+  for (const f of changed) changeBody[f] = Number(draft[f]);
+  const labels: Partial<Record<Field, string>> = {};
+  for (const c of classes) if (c.field) labels[c.field] = c.label;
+
+  // Sends the change. Throws the server's message, so the shortening
+  // confirm (RET-1) can show it where the person is looking.
+  const persist = async (why: string) => {
+    const body: Partial<RetentionWindows> & { reason?: string } = { ...changeBody };
+    if (why) body.reason = why;
+    const result = await api.setRetention(body);
+    if (isPendingChange(result)) {
+      // Held for a second person: a warning, never a success check (D5).
+      setNote({
+        tone: "warning",
+        text: "Sent for approval. Nothing has changed yet: a second person has to approve it under Settings › Change approvals within 24 hours.",
+      });
+      setReason("");
+    } else {
+      setNote({
+        tone: "success",
+        text: result.clamped
+          ? `Saved. Match evidence was shortened to ${result.retention.evidence_days} days: it is stored on the event, so it cannot outlive it.`
+          : "Saved. The next sweep applies it.",
+      });
+    }
+    data.reload();
+  };
+
   const save = async () => {
-    setSaving(true);
     setNote(undefined);
+    // RET-1: a shorter window deletes data at the next sweep, so it is
+    // confirmed first, with the impact and a reason. Lengthening is not.
+    if (isShortening(d.retention, changeBody)) {
+      setConfirming(true);
+      return;
+    }
+    setSaving(true);
     try {
-      const body: Partial<RetentionWindows> & { reason?: string } = {};
-      for (const f of changed) body[f] = Number(draft[f]);
-      if (gated) body.reason = reason.trim();
-      const result = await api.setRetention(body);
-      if (isPendingChange(result)) {
-        setNote({
-          tone: "success",
-          text: "Sent for approval. Nothing has changed yet: a second person has to approve it under Settings › Change approvals within 24 hours.",
-        });
-        setReason("");
-      } else {
-        setNote({
-          tone: "success",
-          text: result.clamped
-            ? `Saved. Match evidence was shortened to ${result.retention.evidence_days} days: it is stored on the event, so it cannot outlive it.`
-            : "Saved. The next sweep applies it.",
-        });
-      }
-      data.reload();
+      await persist(gated ? reason.trim() : "");
     } catch (err) {
       setNote({
         tone: "error",
@@ -274,12 +305,8 @@ export function RetentionSettings({
         {classes.length === 0 ? (
           <div className="px-5 pb-5">
             <Notice tone="info">
-              This server does not list its data types yet. The windows can
-              still be changed from{" "}
-              <Link to="/compliance" className={LINK}>
-                Compliance
-              </Link>
-              .
+              This server does not list its data types yet, so the windows
+              cannot be changed here. Update the server to edit them.
             </Notice>
           </div>
         ) : (
@@ -468,7 +495,7 @@ export function RetentionSettings({
                 <>
                   <span className="min-w-0 flex-[1_1_220px]">
                     Shortening a window deletes data on the next sweep and
-                    cannot be undone.
+                    cannot be undone, so you confirm it first, with a reason.
                   </span>
                   <Button
                     size="sm"
@@ -496,6 +523,18 @@ export function RetentionSettings({
                 </div>
               ) : null}
             </div>
+            <RetentionShrinkConfirm
+              open={confirming}
+              change={changeBody}
+              labels={labels}
+              gated={gated}
+              initialReason={reason}
+              onCancel={() => setConfirming(false)}
+              onConfirm={async (why) => {
+                await persist(why);
+                setConfirming(false);
+              }}
+            />
           </>
         )}
       </motion.section>
@@ -505,17 +544,17 @@ export function RetentionSettings({
         className="grid gap-4 lg:grid-cols-2"
       >
         {/* Settings and others point at #legal-hold: it wraps the card. */}
-        <div id="legal-hold" className="min-w-0 [&>section]:h-full">
+        <div id="legal-hold" className="min-w-0 scroll-mt-20 [&>section]:h-full">
           <RetentionLegalHoldCard isOwner={isOwner} hold={hold} />
         </div>
 
-        {/* retention.html's "Requests about a person's data": the same
-            search, export and erasure as Compliance › Data subject
-            requests (admin-only on the server). */}
-        <div id="data-requests" className="flex min-w-0 flex-col gap-4">
+        {/* retention.html's "Requests about a person's data": the one
+            search, export and erasure tool (admin-only on the server);
+            Compliance links here (SEG-1). */}
+        <div id="data-requests" className="flex min-w-0 scroll-mt-20 flex-col gap-4">
           {canEdit ? (
             <>
-              <DataSubjectRequests layout="card" onLogged={() => setDsarLogKey((k) => k + 1)} />
+              <DataSubjectRequests onLogged={() => setDsarLogKey((k) => k + 1)} />
               <DsarRequestLog reloadKey={dsarLogKey} />
             </>
           ) : (
@@ -665,7 +704,7 @@ function statCells(
       tileTone: "violet",
       value: extras.data_requests_90d,
       label: "data requests · 90 days",
-      hint: "Exports and erasures of one person's data run from this page or Compliance in the last 90 days.",
+      hint: "Searches, exports and erasures of one person's data recorded in the last 90 days.",
     });
   } else {
     const evidence = kept("evidence_days");

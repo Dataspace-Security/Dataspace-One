@@ -42,6 +42,7 @@ import {
   DUNNING_STATE_LABELS,
   dunningTone,
   formatINR,
+  gstinProblem,
   invoiceBillingAllowed,
   periodLabel,
   periodMonths,
@@ -75,7 +76,7 @@ import { InfoTooltip } from "../components/InfoTooltip";
 
 /** Where "contact us" goes. Pricing is agreed with each customer. */
 const CONTACT_HREF =
-  "mailto:support@dataspace.app?subject=Dataspace%20One%20pricing";
+  "mailto:support@dataspacesecurity.com?subject=DSS%20ONE%20pricing";
 
 /**
  * Billing & plan: what this workspace pays for, how much of it is in use,
@@ -273,11 +274,16 @@ export function Billing({
   const hasPeriod = !!b.period_ends_at && b.plan !== "cancelled";
   const daysLeft = daysUntil(b.period_ends_at);
 
+  const trialDaysLeft = daysUntil(b.trial_ends_at);
   const planLine =
     b.plan === "trial"
       ? b.trial_ends_at
-        ? `trial · ${renewalLine(b).replace(/\.$/, "").replace(/^Trial /, "")}`
-        : "trial · no paid period yet"
+        ? `trial · ${renewalLine(b).replace(/\.$/, "").replace(/^Trial /, "")}${
+            trialDaysLeft > 0
+              ? ` · ${trialDaysLeft} ${trialDaysLeft === 1 ? "day" : "days"} left`
+              : ""
+          }`
+        : "trial · no end date"
       : b.plan === "cancelled"
         ? "subscription ended"
         : `custom pricing · ${cycleLabel}`;
@@ -299,6 +305,10 @@ export function Billing({
       tileTone: "c6",
       valueLabel: currentPlanTitle(b.plan, b.trial_of, b.plans),
       label: planLine,
+      hint:
+        b.plan === "trial" && !b.trial_ends_at
+          ? "This workspace was set up without a trial end date, so its trial doesn't expire."
+          : undefined,
     },
     {
       key: "seats",
@@ -886,13 +896,17 @@ function DetailsForm({
     setPo(b.details.po_number);
   }, [b.details]);
 
+  // Checked here as the server does, so a typo is caught before Save.
+  const gstinError = gstinProblem(gstin);
+
   const save = (e: FormEvent) => {
     e.preventDefault();
+    if (gstinError) return;
     void run(
       () =>
         api.putBillingDetails({
           legal_name: legalName,
-          gstin,
+          gstin: gstin.trim().toUpperCase(),
           invoice_email: email,
           po_number: po,
           payment_method_kind: b.payment_method.kind,
@@ -913,9 +927,19 @@ function DetailsForm({
     mono?: boolean;
     max?: number;
     placeholder?: string;
+    error?: string;
   }[] = [
     { id: "b-name", label: "Legal name", value: legalName, set: setLegalName, type: "text", max: 200 },
-    { id: "b-gst", label: "GSTIN", value: gstin, set: setGstin, type: "text", mono: true, max: 200 },
+    {
+      id: "b-gst",
+      label: "GSTIN",
+      value: gstin,
+      set: setGstin,
+      type: "text",
+      mono: true,
+      max: 15,
+      error: gstinError,
+    },
     { id: "b-email", label: "Invoices go to", value: email, set: setEmail, type: "email" },
     {
       id: "b-po",
@@ -946,6 +970,8 @@ function DetailsForm({
                   onChange={(e) => r.set(e.target.value)}
                   maxLength={r.max}
                   placeholder={r.placeholder}
+                  aria-invalid={r.error ? true : undefined}
+                  aria-describedby={r.error ? `${r.id}-err` : undefined}
                   // Mono for the typed value only; the placeholder is a
                   // sentence, so it is set in the sans face.
                   className={cn(
@@ -958,13 +984,26 @@ function DetailsForm({
                   {r.value || "—"}
                 </span>
               )}
+              {canEdit && r.error ? (
+                <p
+                  id={`${r.id}-err`}
+                  className="mt-1 text-[12px] text-destructive-text"
+                >
+                  {r.error}
+                </p>
+              ) : null}
             </dd>
           </Fragment>
         ))}
       </dl>
       {canEdit ? (
         <div className="mt-3 flex justify-end">
-          <Button type="submit" intent="neutral" size="sm" disabled={busy}>
+          <Button
+            type="submit"
+            intent="neutral"
+            size="sm"
+            disabled={busy || !!gstinError}
+          >
             Save details
           </Button>
         </div>

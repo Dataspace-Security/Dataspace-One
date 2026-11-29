@@ -292,6 +292,23 @@ func TestSummaryRangeCarriesTheChannelSplitAndMTTR(t *testing.T) {
 	if s.ByChannel["email"][6] != 1 || s.ByChannel["other"][6] != 1 || s.Prev != 1 || s.MTTR != nil {
 		t.Errorf("split %v prev %d mttr %v", s.ByChannel, s.Prev, s.MTTR)
 	}
+	// O10 (round 4): 30 days compares with the 30 days before it too, so
+	// the KPI strip can say "vs previous 30 days": the event 7 days ago is
+	// in this window, one 40 days ago in the previous one.
+	p1Ingest(t, f, f.tenantA, "usb", "removable", "SanDisk", 40*24*time.Hour)
+	rec = f.do(t, http.MethodGet, "/api/v1/summary?range=30d", "token-a")
+	var m struct {
+		Events int   `json:"events_day"`
+		Prev   int   `json:"events_prev"`
+		Series []int `json:"events_series_prev"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Events != 3 || m.Prev != 1 || len(m.Series) != 30 {
+		t.Errorf("30d events %d prev %d (%d buckets), want 3, 1 and 30", m.Events, m.Prev, len(m.Series))
+	}
+
 	// The default summary keeps its shape.
 	rec = f.do(t, http.MethodGet, "/api/v1/summary", "token-a")
 	raw = nil

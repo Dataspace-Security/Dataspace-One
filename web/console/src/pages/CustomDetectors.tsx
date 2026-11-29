@@ -8,7 +8,12 @@ import {
   Save,
   ScanText,
 } from "lucide-react";
-import { api, type CustomDetector, type SessionInfo } from "../lib/api";
+import {
+  api,
+  ApiError,
+  type CustomDetector,
+  type SessionInfo,
+} from "../lib/api";
 import {
   contentFeaturesLine,
   rejectionText,
@@ -86,6 +91,11 @@ export function CustomDetectors({
   const [slugTouched, setSlugTouched] = useState(false);
   // The slug of the detector opened with Edit, which is the only one a save may overwrite.
   const [editingSlug, setEditingSlug] = useState<string | undefined>();
+  // Its updated_at when opened: the save sends it, so a save after someone
+  // else's in another tab is refused instead of overwriting theirs (L8).
+  const [editingUpdatedAt, setEditingUpdatedAt] = useState<
+    string | undefined
+  >();
   // The detector whose Delete was chosen, while its confirm is open.
   const [deleting, setDeleting] = useState<CustomDetector | undefined>();
   const [sample, setSample] = useState("");
@@ -138,19 +148,41 @@ export function CustomDetectors({
       return;
     }
     setBusy(true);
+    // The server enforces the same rule: a new detector (or an edited one
+    // given a new id) is a create, refused if the id is taken; saving the
+    // detector opened with Edit carries the version it was read at.
+    const editingSame = editingSlug !== undefined && editingSlug === form.slug.trim();
     try {
-      const saved = await api.putCustomDetector(requestFor(form));
+      const saved = await api.putCustomDetector({
+        ...requestFor(form),
+        ...(editingSame && editingUpdatedAt
+          ? { expected_updated_at: editingUpdatedAt }
+          : { create: true }),
+      });
       setResult(
         `Saved. Policies can use "${saved.id}"; it reaches the fleet with the next published bundle.`,
       );
       setForm(empty);
       setEditingSlug(undefined);
+      setEditingUpdatedAt(undefined);
       setSlugTouched(false);
       setSample("");
       setTried(undefined);
       list.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save");
+      // Someone else saved or deleted it: show the list as it is now. The
+      // form keeps what was typed, so it can be copied into a fresh edit.
+      if (
+        err instanceof ApiError &&
+        (err.code === "custom_detector_stale" ||
+          err.code === "custom_detector_exists" ||
+          err.status === 404)
+      ) {
+        setEditingSlug(undefined);
+        setEditingUpdatedAt(undefined);
+        list.reload();
+      }
     } finally {
       setBusy(false);
     }
@@ -169,6 +201,7 @@ export function CustomDetectors({
     });
     setSlugTouched(true);
     setEditingSlug(d.slug);
+    setEditingUpdatedAt(d.updated_at);
     setTried(undefined);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -279,17 +312,28 @@ export function CustomDetectors({
                 </div>
                 <div>
                   <FieldLabel htmlFor="cd-slug">Id used in policies</FieldLabel>
-                  <Input
-                    id="cd-slug"
-                    className="font-mono"
-                    value={form.slug}
-                    onChange={(e) => {
-                      setSlugTouched(true);
-                      set("slug", e.target.value);
-                    }}
-                    placeholder="project_falcon"
-                    required
-                  />
+                  {/* Policies and the list name it custom_<id>: the prefix
+                      is shown fixed in front of the field, so the form and
+                      the list say the same id (L8). */}
+                  <div className="flex items-stretch">
+                    <span
+                      className="inline-flex items-center rounded-l-md border border-r-0 border-input bg-muted px-2 font-mono text-[13px] text-foreground-secondary"
+                      title="Every custom detector's id starts with custom_; policies and the list use the full id."
+                    >
+                      custom_
+                    </span>
+                    <Input
+                      id="cd-slug"
+                      className="rounded-l-none font-mono"
+                      value={form.slug}
+                      onChange={(e) => {
+                        setSlugTouched(true);
+                        set("slug", e.target.value);
+                      }}
+                      placeholder="project_falcon"
+                      required
+                    />
+                  </div>
                 </div>
               </div>
 

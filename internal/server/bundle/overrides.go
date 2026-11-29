@@ -183,44 +183,61 @@ func (s *Service) refreshPass(ctx context.Context, tenantID uuid.UUID, res *Refr
 			return changed, err
 		}
 
-		needComplete, err := differs(served.Complete, want)
-		if err != nil {
-			return changed, err
+		// What the scope serves, oldest first: the complete content, each
+		// stopped rollout's, then the rolling one's. Re-signing one gives it
+		// a newer version than every bundle after it, so from the first that
+		// needs it, every later one is re-signed too, in order -- otherwise a
+		// ring would be moved back onto older content.
+		type link struct {
+			bundle  store.Bundle
+			stopped *store.Rollout
+			rolling bool
 		}
-		needRolling, err := differs(served.RollingBundle, want)
-		if err != nil {
-			return changed, err
+		var chain []link
+		if served.Complete != nil {
+			chain = append(chain, link{bundle: *served.Complete})
 		}
-		// A re-signed complete bundle is newer than the rolling one; unless
-		// the rolling one is re-signed after it, devices in the reached rings
-		// would be moved back onto the complete content.
-		if needComplete && served.RollingBundle != nil {
-			needRolling = true
+		for i := range served.Stopped {
+			chain = append(chain, link{bundle: served.Stopped[i].Bundle, stopped: &served.Stopped[i].Rollout})
 		}
-		if !needComplete && !needRolling {
+		if served.RollingBundle != nil {
+			chain = append(chain, link{bundle: *served.RollingBundle, rolling: true})
+		}
+		first := -1
+		for i := range chain {
+			need, err := differs(&chain[i].bundle, want)
+			if err != nil {
+				return changed, err
+			}
+			if need {
+				first = i
+				break
+			}
+		}
+		if first < 0 {
 			continue
 		}
 
 		var signed []store.Bundle
 		var completeID, rollingID *uuid.UUID
-		if needComplete {
-			b, err := s.resign(ctx, tenantID, *served.Complete, want)
-			if err != nil {
-				return changed, err
-			}
-			signed = append(signed, b)
-			completeID = &b.ID
-		}
-		if needRolling {
-			b, err := s.resign(ctx, tenantID, *served.RollingBundle, want)
+		var stopped []store.RefreshedStopped
+		for _, l := range chain[first:] {
+			b, err := s.resign(ctx, tenantID, l.bundle, want)
 			if err != nil {
 				s.discard(ctx, tenantID, signed)
 				return changed, err
 			}
 			signed = append(signed, b)
-			rollingID = &b.ID
+			switch {
+			case l.rolling:
+				rollingID = &b.ID
+			case l.stopped != nil:
+				stopped = append(stopped, store.RefreshedStopped{BundleID: b.ID, From: *l.stopped})
+			default:
+				completeID = &b.ID
+			}
 		}
-		if err := s.db.RecordOverrideRefresh(ctx, tenantID, completeID, rollingID, served.Rolling, s.now()); err != nil {
+		if err := s.db.RecordOverrideRefresh(ctx, tenantID, completeID, stopped, rollingID, served.Rolling, s.now()); err != nil {
 			s.discard(ctx, tenantID, signed)
 			if errors.Is(err, store.ErrRolloutMoved) {
 				changed = true // read again and retry

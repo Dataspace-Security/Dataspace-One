@@ -109,13 +109,25 @@ type Counts struct {
 	// Quarantined is the offline devices the stale sweep quarantined (not seen
 	// for 60 days). A subset of Offline, not an extra state: they stay in the
 	// fleet and in Offline.
-	Quarantined   int `json:"quarantined"`
+	Quarantined int `json:"quarantined"`
+	// InEnforceMode is the live devices set to Enforce mode while the
+	// emergency stop is off, whatever their OS can block or whether a policy
+	// reaches them: the share of the fleet a policy in the Enforce stage is
+	// actually carried out on, the posture's "Policies enforcing" scale.
+	InEnforceMode int `json:"in_enforce_mode"`
 	NoPolicies    int `json:"no_policies"`
 	OSCantBlock   int `json:"os_cannot_block"`
 	EmergencyStop int `json:"emergency_stop"`
 	// Uninstalled devices are listed but are not part of Live, so they never
 	// count against (or towards) the protected share.
 	Uninstalled int `json:"uninstalled"`
+	// Enrolled is every device still in the fleet -- live or offline, not
+	// uninstalled -- and EnrolledMonitor how many of those are set to
+	// monitor. Unlike Monitoring they count offline devices by their
+	// setting, so "every device is in Monitor mode, nothing is blocked yet"
+	// stays true while the whole fleet is offline.
+	Enrolled        int `json:"enrolled"`
+	EnrolledMonitor int `json:"enrolled_monitor"`
 }
 
 // Home is one tenant's picture of how protected it is.
@@ -160,6 +172,15 @@ func Compute(in Input) Home {
 	for _, d := range in.Devices {
 		state, reason := StateOf(d, in.EmergencyStop, in.Now)
 		out.Devices = append(out.Devices, DeviceState{ID: d.ID, Hostname: d.Hostname, State: state, Reason: reason})
+		if state != StateOffline && state != StateUninstalled && d.Mode == "enforce" && !in.EmergencyStop {
+			out.Counts.InEnforceMode++
+		}
+		if !d.Uninstalled {
+			out.Counts.Enrolled++
+			if d.Mode != "enforce" {
+				out.Counts.EnrolledMonitor++
+			}
+		}
 		switch state {
 		case StateProtected:
 			out.Counts.Live++

@@ -6,8 +6,12 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/dataspace-security/dssone/internal/server/retention"
+	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
 // countAudit and lastAuditDetail read the table rather than an endpoint: the
@@ -100,7 +104,7 @@ func TestRetentionDefaultsAreServedBeforeAnythingIsSet(t *testing.T) {
 
 func TestChangingRetentionRequiresAdmin(t *testing.T) {
 	f := newFixture(t)
-	change := map[string]any{"event_days": 60}
+	change := map[string]any{"event_days": 60, "reason": "test: shorten the window"}
 
 	for _, tc := range []struct {
 		token string
@@ -128,14 +132,14 @@ func TestAPartialBodyIsAPartialChange(t *testing.T) {
 	f := newFixture(t)
 
 	rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
-		map[string]any{"event_days": 200, "evidence_days": 30, "incident_days": 900})
+		map[string]any{"event_days": 200, "evidence_days": 30, "incident_days": 900, "reason": "test: shorten the window"})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("initial set: %d %s", rec.Code, rec.Body)
 	}
 
 	// One field only. The other two must survive untouched.
 	rec = f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
-		map[string]any{"evidence_days": 14})
+		map[string]any{"evidence_days": 14, "reason": "test: shorten the window"})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("partial set: %d %s", rec.Code, rec.Body)
 	}
@@ -191,7 +195,7 @@ func TestShorteningEventsPullsEvidenceDownWithIt(t *testing.T) {
 	f := newFixture(t)
 
 	rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
-		map[string]any{"event_days": 45})
+		map[string]any{"event_days": 45, "reason": "test: shorten the window"})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
@@ -224,7 +228,7 @@ func TestChangingRetentionIsAudited(t *testing.T) {
 
 	before := f.countAudit(t, "retention.configure")
 	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
-		map[string]any{"event_days": 45}); rec.Code != http.StatusOK {
+		map[string]any{"event_days": 45, "reason": "test: shorten the window"}); rec.Code != http.StatusOK {
 		t.Fatalf("set: %d %s", rec.Code, rec.Body)
 	}
 	if got := f.countAudit(t, "retention.configure") - before; got != 1 {
@@ -252,7 +256,7 @@ func TestRetentionSettingsAreTenantScoped(t *testing.T) {
 	f := newFixture(t)
 
 	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
-		map[string]any{"event_days": 45}); rec.Code != http.StatusOK {
+		map[string]any{"event_days": 45, "reason": "test: shorten the window"}); rec.Code != http.StatusOK {
 		t.Fatalf("set for A: %d %s", rec.Code, rec.Body)
 	}
 
@@ -278,7 +282,7 @@ func TestUpdatedByEmailIsResolvedInBothRetentionResponses(t *testing.T) {
 	f := newFixture(t)
 
 	setRec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
-		map[string]any{"event_days": 45})
+		map[string]any{"event_days": 45, "reason": "test: shorten the window"})
 	if setRec.Code != http.StatusOK {
 		t.Fatalf("set: %d %s", setRec.Code, setRec.Body)
 	}
@@ -408,5 +412,128 @@ func TestALegalHoldIsOwnerOnlyAndSaysWhoAndWhen(t *testing.T) {
 	rec = f.do(t, http.MethodGet, "/api/v1/retention/legal-hold", "token-a")
 	if body := decode(t, rec.Body); body["legal_hold"] != nil {
 		t.Errorf("the hold is still served after release: %v", body["legal_hold"])
+	}
+}
+
+// RET-1: before a window is shortened the console asks the server roughly how
+// much the next sweep will delete at the new window, and shows it in the
+// confirm. The preview stores nothing, counts only what the sweep would take,
+// and says it cannot count the log lake.
+func TestTheRetentionImpactPreviewCountsWhatTheNextSweepDeletes(t *testing.T) {
+	f := newFixture(t)
+	devices, err := f.env.DB.ListDevices(context.Background(), f.tenantA.ID)
+	if err != nil || len(devices) == 0 {
+		t.Fatalf("list devices: %v (%d found)", err, len(devices))
+	}
+	for _, ago := range []time.Duration{100 * 24 * time.Hour, 120 * 24 * time.Hour, 5 * 24 * time.Hour} {
+		if _, err := f.env.DB.IngestEvent(context.Background(), f.tenantA.ID, store.IncomingEvent{
+			EventID: uuid.NewString(), DeviceID: devices[0].ID,
+			OccurredAt: time.Now().Add(-ago),
+			Channel:    "usb", Operation: "file_copy", Verdict: "allow",
+			DedupeKey: "ret1-" + uuid.NewString(), Severity: "low",
+		}, func(int) (int, json.RawMessage) { return 0, nil }); err != nil {
+			t.Fatalf("ingest event: %v", err)
+		}
+	}
+
+	// Not for roles that cannot change retention.
+	if rec := f.sendJSON(t, http.MethodPost, "/api/v1/retention/impact", "token-a-analyst",
+		map[string]any{"event_days": 60}); rec.Code != http.StatusForbidden {
+		t.Errorf("an analyst got %d from the impact preview, want 403", rec.Code)
+	}
+
+	rec := f.sendJSON(t, http.MethodPost, "/api/v1/retention/impact", "token-a",
+		map[string]any{"event_days": 60, "lake_days": 30, "incident_days": 3000})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("impact: %d %s", rec.Code, rec.Body)
+	}
+	body := decode(t, rec.Body)
+	byKey := map[string]map[string]any{}
+	for _, raw := range body["classes"].([]any) {
+		c := raw.(map[string]any)
+		byKey[c["key"].(string)] = c
+	}
+	ev := byKey["events"]
+	if ev["shortened"] != true || ev["from_days"] != float64(400) || ev["to_days"] != float64(60) {
+		t.Errorf("events class is %v, want 400 → 60 shortened", ev)
+	}
+	if ev["rows"] != float64(2) {
+		t.Errorf("events rows = %v, want the 2 events older than 60 days", ev["rows"])
+	}
+	// Evidence is clamped to the shorter event window, so it shortens too.
+	if byKey["evidence"]["shortened"] != true || body["clamped"] != true {
+		t.Errorf("evidence was not reported as clamped and shortened: %v, clamped %v", byKey["evidence"], body["clamped"])
+	}
+	if l := byKey["lake"]; l["shortened"] != true || l["rows"] != nil {
+		t.Errorf("lake class is %v, want shortened with rows null (not countable)", l)
+	}
+	if i := byKey["incidents"]; i["shortened"] != false || i["rows"] != nil {
+		t.Errorf("a lengthened incident window is %v, want not shortened and no count", i)
+	}
+
+	// Nothing was stored.
+	settings := retentionOf(t, decode(t, f.do(t, http.MethodGet, "/api/v1/retention", "token-a").Body))
+	if got := int(settings["event_days"].(float64)); got != 400 {
+		t.Errorf("the preview changed event_days to %d", got)
+	}
+
+	// A value the server would refuse is refused here too, with the reason.
+	if rec := f.sendJSON(t, http.MethodPost, "/api/v1/retention/impact", "token-a",
+		map[string]any{"event_days": 1}); rec.Code != http.StatusBadRequest {
+		t.Errorf("an out-of-range preview got %d, want 400", rec.Code)
+	}
+}
+
+// RET-1: the reason the console asks for before a shortening is on the audit
+// row, with the windows that got shorter.
+func TestAShorteningRecordsItsReasonInTheAuditRow(t *testing.T) {
+	f := newFixture(t)
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
+		map[string]any{"event_days": 200, "reason": "  Board decision 12 Nov  "}); rec.Code != http.StatusOK {
+		t.Fatalf("set: %d %s", rec.Code, rec.Body)
+	}
+	detail := f.lastAuditDetail(t, "retention.configure")
+	if detail["reason"] != "Board decision 12 Nov" {
+		t.Errorf("audit reason = %v, want the trimmed reason", detail["reason"])
+	}
+	short, _ := detail["shortened"].([]any)
+	if len(short) != 1 || short[0] != "events" {
+		t.Errorf("audit shortened = %v, want [events]", detail["shortened"])
+	}
+}
+
+// A shorter window deletes data for good at the next sweep, so the server
+// refuses one without a reason, whoever the client is. Lengthening loses
+// nothing and needs none.
+func TestAShorteningWithoutAReasonIsRefused(t *testing.T) {
+	f := newFixture(t)
+	before := f.countAudit(t, "retention.configure")
+
+	for _, body := range []map[string]any{
+		{"event_days": 60},
+		{"event_days": 60, "reason": "   "},
+		// Only the evidence window, which shortens nothing else.
+		{"evidence_days": 30},
+	} {
+		rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a", body)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%v = %d, want 400: %s", body, rec.Code, rec.Body)
+		}
+		if msg, _ := decode(t, rec.Body)["error"].(string); !containsFold(msg, "reason") {
+			t.Errorf("%v: error %q does not say a reason is needed", body, msg)
+		}
+	}
+	if got := f.countAudit(t, "retention.configure") - before; got != 0 {
+		t.Errorf("a refused shortening wrote %d audit rows", got)
+	}
+	settings := retentionOf(t, decode(t, f.do(t, http.MethodGet, "/api/v1/retention", "token-a").Body))
+	if got := int(settings["event_days"].(float64)); got != retention.Defaults.EventDays {
+		t.Errorf("event_days = %d after a refused shortening, want the default %d", got, retention.Defaults.EventDays)
+	}
+
+	// Lengthening needs no reason.
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
+		map[string]any{"event_days": retention.Defaults.EventDays + 100}); rec.Code != http.StatusOK {
+		t.Errorf("a lengthening without a reason = %d, want 200: %s", rec.Code, rec.Body)
 	}
 }

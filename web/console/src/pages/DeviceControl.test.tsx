@@ -18,7 +18,12 @@ vi.mock("../lib/api", async () => {
     ...actual,
     // deviceControlApi.rules and .reorder go through request.
     request: vi.fn(),
-    api: { deviceGroups: vi.fn(), setPolicyStage: vi.fn(), devices: vi.fn() },
+    api: {
+      deviceGroups: vi.fn(),
+      setPolicyStage: vi.fn(),
+      devices: vi.fn(),
+      bundlePending: vi.fn(),
+    },
     policyApi: {
       create: vi.fn(),
       setEnabled: vi.fn(),
@@ -72,6 +77,10 @@ beforeEach(() => {
   m.create.mockResolvedValue({ ID: "new-1" });
   m.setPolicyStage.mockResolvedValue({ stage: "enforce", previous: "enforce" });
   m.setEnabled.mockResolvedValue({});
+  (api.bundlePending as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+    policies: { "block-1": { state: "live", live_version: 3, in_bundle: 1 } },
+    own_bundle_groups: [],
+  });
   (api.devices as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
     { OS: "windows", AgentVersion: "1.4.2", DeviceGroupID: GROUP },
     { OS: "windows", AgentVersion: "1.10.0", DeviceGroupID: null },
@@ -314,6 +323,9 @@ describe("the rules list", () => {
     await openMenu("Block all USB storage");
     fireEvent.click(await screen.findByRole("menuitem", { name: /Delete/ }));
     const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(
+      /Devices keep enforcing this rule until the next publish/,
+    );
     expect(remove).not.toHaveBeenCalled();
     fireEvent.click(
       within(dialog).getByRole("button", { name: /Delete rule/ }),
@@ -321,9 +333,64 @@ describe("the rules list", () => {
     await waitFor(() => expect(remove).toHaveBeenCalledWith("block-1"));
     expect(
       await screen.findByText(
-        'Deleted "Block all USB storage". Devices keep it until the next publish.',
+        'Deleted "Block all USB storage". Devices keep enforcing this rule until the next publish removes it from the live bundle.',
       ),
     ).toBeTruthy();
+  });
+
+  it("does not claim devices enforce a rule the live bundle never carried (L2)", async () => {
+    (api.bundlePending as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      policies: { "block-1": { state: "unpublished" } },
+      own_bundle_groups: [],
+    });
+    render(
+      <MemoryRouter>
+        <DeviceControl session={session} />
+      </MemoryRouter>,
+    );
+    await screen.findAllByText("Block all USB storage");
+    await waitFor(() => expect(api.bundlePending).toHaveBeenCalled());
+    await openMenu("Block all USB storage");
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Delete/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    await waitFor(() =>
+      expect(dialog.textContent).toMatch(
+        /The live bundle does not carry this rule, so no device is enforcing it/,
+      ),
+    );
+    expect(dialog.textContent).not.toMatch(/keep enforcing/);
+  });
+
+  it("on an empty save, marks the fields, says how many need fixing and focuses the first (L9)", async () => {
+    render(
+      <MemoryRouter>
+        <DeviceControl session={session} />
+      </MemoryRouter>,
+    );
+    await screen.findAllByText("Block all USB storage");
+    fireEvent.click(screen.getByRole("button", { name: /New rule/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+    expect(await screen.findByText("Give the rule a name.")).toBeTruthy();
+    expect(screen.getByText(/needs? fixing before the rule can be saved/)).toBeTruthy();
+    expect(window.document.activeElement?.id).toBe("dc-name");
+    expect(m.create).not.toHaveBeenCalled();
+  });
+
+  it("says why Export is off when there are no rules (L9)", async () => {
+    m.request.mockImplementation((path: string) =>
+      path === "/api/v1/device-control/rules"
+        ? Promise.resolve({ rules: [] })
+        : Promise.resolve({ policy_ids: [] }),
+    );
+    render(
+      <MemoryRouter>
+        <DeviceControl session={session} />
+      </MemoryRouter>,
+    );
+    const exp = await screen.findByRole("button", { name: /Export/ });
+    await waitFor(() => expect((exp as HTMLButtonElement).disabled).toBe(true));
+    const wrapper = exp.parentElement!;
+    expect(wrapper.getAttribute("tabindex")).toBe("0");
   });
 
   it("shows no rule actions to a read-only role", async () => {
@@ -497,5 +564,55 @@ describe("Seen in the fleet", () => {
     expect(select("Computer").value).toBe("dev-8");
     // The stage of the rule that restricts USB storage.
     expect(select("Stage").value).toBe("enforce");
+  });
+
+  it("says Allowed · recorded, not Not allowed, while no rule restricts a device (D-1)", async () => {
+    m.request.mockImplementation((path: string) =>
+      path === "/api/v1/device-control/rules"
+        ? Promise.resolve({ rules: [] })
+        : path.startsWith("/api/v1/device-control/seen")
+          ? Promise.resolve({ days: 30, since: "", devices: [seenRow] })
+          : Promise.resolve({ policy_ids: [] }),
+    );
+    open("");
+    await screen.findAllByRole("link", { name: "ACME-BLR-008" });
+    expect(screen.getAllByText("Allowed · recorded").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Not allowed")).toBeNull();
+  });
+
+  it("names the restricting rule that decides for a device when rules exist (D-1)", async () => {
+    m.request.mockImplementation((path: string) =>
+      path === "/api/v1/device-control/rules"
+        ? Promise.resolve({ rules: [blockAll] })
+        : path.startsWith("/api/v1/device-control/seen")
+          ? Promise.resolve({
+              days: 30,
+              since: "",
+              devices: [
+                {
+                  ...seenRow,
+                  restricted_rule_id: blockAll.policy_id,
+                  restricted_action: "block",
+                  restricted_enforcing: true,
+                },
+                {
+                  ...seenRow,
+                  device_id: "dev-9",
+                  hostname: "ACME-BLR-009",
+                  restricted_rule_id: blockAll.policy_id,
+                  restricted_action: "read_only",
+                  restricted_enforcing: false,
+                },
+              ],
+            })
+          : Promise.resolve({ policy_ids: [] }),
+    );
+    open("");
+    await screen.findAllByRole("link", { name: "ACME-BLR-008" });
+    expect(screen.getAllByText("Blocked").length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText("Allowed · would be read-only").length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("Not allowed")).toBeNull();
   });
 });

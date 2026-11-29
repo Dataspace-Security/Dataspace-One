@@ -93,7 +93,10 @@ const COLUMNS: readonly { id: Column; label: string }[] = [
   { id: "validation", label: "Validation" },
   { id: "sample", label: "Sample match" },
   { id: "status", label: "Status" },
-  { id: "matches", label: "Matches" },
+  // "Identifiers found", not "Matches": this page counts every identifier
+  // (one file with 412 Aadhaar numbers adds 412), where the Policies page's
+  // Matches column counts events (L5).
+  { id: "matches", label: "Identifiers found" },
   { id: "used", label: "Used by" },
 ];
 
@@ -192,7 +195,10 @@ const COUNTED_KINDS: readonly ClassifierEntry["kind"][] = [
 ];
 
 const NOT_COUNTED_HINT =
-  "Matches are reported per detector; fingerprints, datasets and labels are not counted here.";
+  "Identifiers found are reported per detector; fingerprints, datasets and labels are not counted here.";
+
+const FOUND_HINT =
+  "Each identifier found counts once, so one file with 412 Aadhaar numbers adds 412. The Policies page's Matches column counts events instead.";
 
 const SAMPLE_HINT =
   "A made-up example, masked the way a match is masked in evidence. Not a value from your data.";
@@ -297,8 +303,8 @@ export function Classifiers({
       ...(stats.data
         ? { value: stats.data.total }
         : { valueLabel: stats.error ? "—" : "…" }),
-      label: `matches · ${RANGE_SHORT[range]}`,
-      hint: "Each identifier found counts once, so one file with 412 Aadhaar numbers adds 412.",
+      label: `identifiers found · ${RANGE_SHORT[range]}`,
+      hint: FOUND_HINT,
     },
     {
       key: "policies",
@@ -419,7 +425,7 @@ export function Classifiers({
           <span key={u.id}>
             {i > 0 ? ", " : ""}
             <Link
-              to={`/policies?edit=${encodeURIComponent(u.id)}`}
+              to={`/policies/${encodeURIComponent(u.id)}`}
               className={
                 u.enabled
                   ? "text-link underline-offset-4 hover:underline"
@@ -573,7 +579,7 @@ export function Classifiers({
                 ]}
               />
               <FacetToggle
-                label="Used by"
+                label="Policy use"
                 value="Unused only"
                 on={unused}
                 onToggle={() => setUnused(!unused)}
@@ -596,9 +602,9 @@ export function Classifiers({
                 }}
               />
               <span className="ml-auto" aria-hidden="true" />
-              <InfoTooltip text="The window the Matches column and stat count over.">
+              <InfoTooltip text="The window the Identifiers found column and stat count over.">
                 <select
-                  aria-label="Matches over"
+                  aria-label="Count identifiers over"
                   value={range}
                   onChange={(e) => setRange(e.target.value as StatsRange)}
                   className="h-[30px] rounded-md border border-border bg-card px-2 text-[12.5px] font-medium text-foreground"
@@ -715,8 +721,8 @@ export function Classifiers({
                               {off
                                 ? "Off"
                                 : stats.data
-                                  ? `${groupDigits(matches.get(c.id) ?? 0)} matches · ${RANGE_SHORT[range]}`
-                                  : "Matches not loaded"}
+                                  ? `${groupDigits(matches.get(c.id) ?? 0)} found · ${RANGE_SHORT[range]}`
+                                  : "Counts not loaded"}
                             </span>
                           ) : (
                             <span>{info.label}</span>
@@ -729,7 +735,7 @@ export function Classifiers({
                                   <span key={u.id}>
                                     {i > 0 ? ", " : ""}
                                     <Link
-                                      to={`/policies?edit=${encodeURIComponent(u.id)}`}
+                                      to={`/policies/${encodeURIComponent(u.id)}`}
                                       className={
                                         u.enabled ? "text-link" : undefined
                                       }
@@ -789,7 +795,11 @@ export function Classifiers({
                       ) : null}
                       {show("matches") ? (
                         <th scope="col" className={TH}>
-                          Matches · {RANGE_SHORT[range]}
+                          <InfoTooltip text={FOUND_HINT}>
+                            <span tabIndex={0} className="cursor-help">
+                              Identifiers found · {RANGE_SHORT[range]}
+                            </span>
+                          </InfoTooltip>
                         </th>
                       ) : null}
                       {show("used") ? (

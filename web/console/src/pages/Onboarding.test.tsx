@@ -21,10 +21,25 @@ vi.mock("../lib/api", async () => {
       tenant: vi.fn(),
       notice: vi.fn(),
       dismissOnboarding: vi.fn(),
+      restoreOnboarding: vi.fn(),
       policies: vi.fn(),
       createEnrollmentToken: vi.fn(),
     },
   };
+});
+
+const { domainsKnown } = vi.hoisted(() => ({
+  domainsKnown: {
+    list: vi.fn(async () => [] as unknown[]),
+    add: vi.fn(),
+    verify: vi.fn(),
+    remove: vi.fn(async () => undefined),
+  },
+}));
+vi.mock("../lib/api-p3", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p3")>("../lib/api-p3");
+  return { ...actual, domainsApi: domainsKnown };
 });
 
 import { api, type OnboardingState, type SessionInfo } from "../lib/api";
@@ -86,7 +101,7 @@ describe("each step keeps its own heading and explanation", () => {
     vi.mocked(api.onboarding).mockResolvedValue(state({}));
     renderAt("devices");
     expect(
-      await screen.findByRole("heading", { name: "Enrol your first device" }),
+      await screen.findByRole("heading", { name: "Create an enrollment token" }),
     ).toBeTruthy();
     expect(screen.getByText(/A token is a bearer credential/)).toBeTruthy();
   });
@@ -122,10 +137,13 @@ describe("each step keeps its own heading and explanation", () => {
       state({ install_agent: true, publish_bundle: true, first_event: true }),
     );
     renderAt("invite");
-    expect(
-      await screen.findByRole("heading", { name: "Invite your team" }),
-    ).toBeTruthy();
-    expect(screen.getByText(/Nobody needs to share a login/)).toBeTruthy();
+    expect(await screen.findByText(/Nobody needs to share a login/)).toBeTruthy();
+    // The row names the step; the open panel's heading is for screen
+    // readers only, so the title is seen once.
+    const visible = screen
+      .getAllByText("Invite your team")
+      .filter((el) => !el.className.includes("sr-only"));
+    expect(visible).toHaveLength(1);
   });
 });
 
@@ -135,7 +153,7 @@ describe("the invite step's links", () => {
       state({ install_agent: true, publish_bundle: true, first_event: true }),
     );
     renderAt("invite");
-    await screen.findByRole("heading", { name: "Invite your team" });
+    await screen.findByText(/Nobody needs to share a login/);
     expect(
       screen
         .getByRole("link", { name: "Open sign-in settings" })
@@ -153,7 +171,7 @@ describe("when the progress cannot be read", () => {
     renderAt("devices");
     expect(await screen.findByText(/onboarding store unavailable/)).toBeTruthy();
     expect(
-      screen.getByRole("heading", { name: "Enrol your first device" }),
+      screen.getByRole("heading", { name: "Create an enrollment token" }),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Create token" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Try again|Retry/ })).toBeTruthy();
@@ -193,7 +211,14 @@ describe("the header and the device step say only what is true", () => {
   it("counts the six rows the checklist really has, and opens the domain row first", async () => {
     vi.mocked(api.onboarding).mockResolvedValue(state({ invite_team: true }));
     renderAt();
-    await screen.findByRole("heading", { name: "Verify your email domain" });
+    await screen.findByTestId("domain-step");
+    // The open step's title is seen once: on its row; the panel's heading is
+    // for screen readers only.
+    expect(
+      screen
+        .getAllByText("Verify your email domain")
+        .filter((el) => !el.className.includes("sr-only")),
+    ).toHaveLength(1);
     expect(screen.getByText(/^Six steps to protect/)).toBeTruthy();
     expect(document.querySelector(".ck-progress-n")?.textContent).toMatch(/^1\s*of\s*6 done$/);
     expect(document.querySelector('[aria-label="Setup progress"]')?.getAttribute("aria-valuemax")).toBe("6");
@@ -276,5 +301,64 @@ describe("the install step's fleet disclosure follows the MSI on this server", (
     );
     expect(fleet!.textContent).toContain("$env:DSSONE_REQUIRE_SYSTEM='1'");
     expect(fleet!.textContent).toContain(`${origin}/install/windows.ps1`);
+  });
+});
+
+describe("the domain step (I-1)", () => {
+  it("removes a domain only after a dialog that names the impact, with the reason", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(state({ verify_domain: true }));
+    domainsKnown.list.mockResolvedValue([
+      {
+        id: "d-1",
+        domain: "acme.in",
+        verified_at: "2026-11-20T10:00:00Z",
+        record_name: "_dss.acme.in",
+        record_value: "dss-verify=abc",
+      },
+    ]);
+    renderAt("domain");
+    fireEvent.click(await screen.findByRole("button", { name: "Remove acme.in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove acme.in?" });
+    expect(dialog.textContent).toMatch(/stop counting as corporate/);
+    expect(domainsKnown.remove).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Reason/), {
+      target: { value: "Divested" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Remove domain" }));
+    await waitFor(() => expect(domainsKnown.remove).toHaveBeenCalledWith("d-1", "Divested"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("the open step does not repeat its row (W3)", () => {
+  it("keeps the domain step's heading for screen readers only", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(state({}));
+    renderAt("domain");
+    const h = await screen.findByRole("heading", { name: "Verify your email domain" });
+    expect(h.className).toContain("sr-only");
+    expect(screen.getByText(/publish the TXT record shown at your DNS provider/)).toBeTruthy();
+  });
+});
+
+describe("after a skip (W4)", () => {
+  it("says the checklist is hidden and offers it back instead of Skip for now", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue({
+      ...state({}),
+      dismissed: true,
+      dismissed_at: "2026-11-29T04:43:00Z",
+    });
+    vi.mocked(api.restoreOnboarding).mockResolvedValue({ dismissed: false });
+    renderAt();
+    expect((await screen.findByTestId("onboarding-hidden")).textContent).toMatch(
+      /^Hidden from Overview since /,
+    );
+    expect(screen.queryByRole("button", { name: "Skip for now" })).toBeNull();
+    expect(document.body.textContent).toMatch(/You skipped the checklist/);
+    expect(document.body.textContent).not.toMatch(/brings you back here until you skip it/);
+
+    vi.mocked(api.onboarding).mockResolvedValue(state({}));
+    fireEvent.click(screen.getByRole("button", { name: "Show on Overview again" }));
+    await waitFor(() => expect(api.restoreOnboarding).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole("button", { name: "Skip for now" })).toBeTruthy();
   });
 });

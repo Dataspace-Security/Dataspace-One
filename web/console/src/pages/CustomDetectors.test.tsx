@@ -22,7 +22,7 @@ vi.mock("../lib/api", async () => {
   };
 });
 
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { CustomDetectors } from "./CustomDetectors";
 
 // The D-1 row menu renders a Radix primitive that measures its panel; jsdom
@@ -105,10 +105,50 @@ describe("saving a detector whose id is already in use", () => {
     expect(m.putCustomDetector).not.toHaveBeenCalled();
   });
 
-  it("saves a detector under a fresh id", async () => {
+  it("saves a detector under a fresh id, as a create the server may refuse (L8)", async () => {
     await fillNewDetector("Kestrel", "kestrel");
     fireEvent.click(screen.getByRole("button", { name: /save detector/i }));
     await waitFor(() => expect(m.putCustomDetector).toHaveBeenCalledTimes(1));
+    expect(m.putCustomDetector.mock.calls[0]![0]).toMatchObject({
+      slug: "kestrel",
+      create: true,
+    });
+    expect(m.putCustomDetector.mock.calls[0]![0]).not.toHaveProperty(
+      "expected_updated_at",
+    );
+  });
+
+  it("saves an edited detector with the version it was opened at, and reloads on a stale save (L8)", async () => {
+    render(<CustomDetectors session={session} onUnauthenticated={() => {}} />);
+    await screen.findByText("Falcon", { selector: "td" });
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Falcon" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    m.putCustomDetector.mockRejectedValue(
+      new ApiError(
+        409,
+        'Someone else changed "Falcon" after you opened it. Nothing was saved; the list has been reloaded, so open it again and make your change.',
+        "custom_detector_stale",
+      ),
+    );
+    const reads = m.customDetectorsWithStatus.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: /save detector/i }));
+    await waitFor(() => expect(m.putCustomDetector).toHaveBeenCalledTimes(1));
+    expect(m.putCustomDetector.mock.calls[0]![0]).toMatchObject({
+      slug: "falcon",
+      expected_updated_at: "2026-01-01T00:00:00Z",
+    });
+    expect(m.putCustomDetector.mock.calls[0]![0]).not.toHaveProperty("create");
+    expect(await screen.findByText(/Someone else changed "Falcon"/)).toBeTruthy();
+    await waitFor(() =>
+      expect(m.customDetectorsWithStatus.mock.calls.length).toBeGreaterThan(reads),
+    );
+  });
+
+  it("shows the custom_ prefix in front of the id, as policies and the list name it (L8)", async () => {
+    render(<CustomDetectors session={session} onUnauthenticated={() => {}} />);
+    await screen.findByText("Falcon", { selector: "td" });
+    const field = screen.getByLabelText("Id used in policies");
+    expect(field.previousElementSibling?.textContent).toBe("custom_");
   });
 });
 

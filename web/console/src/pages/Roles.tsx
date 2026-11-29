@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, ChevronDown, Pencil, Plus } from "lucide-react";
-import { api, type RbacRole, type SessionInfo } from "../lib/api";
+import { Link } from "react-router-dom";
+import { api, type RbacPendingGrant, type RbacRole, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import {
   BUILTIN_RANK,
@@ -8,6 +9,7 @@ import {
   permissionCount,
   roleNameProblem,
 } from "../lib/rbac";
+import { waitingForApproval } from "../lib/api-p8";
 import { useAsync } from "../lib/useAsync";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -254,6 +256,14 @@ function RolesCard({
     [canRead, version],
     { onUnauthenticated },
   );
+  // M-5: held edits stay marked after a reload, as Members' "Admin pending".
+  const pending = useAsync(
+    () => (canRead ? api.rbacPending().catch(() => [] as RbacPendingGrant[]) : Promise.resolve([] as RbacPendingGrant[])),
+    [canRead, version],
+    { onUnauthenticated },
+  );
+  const pendingEdit = (name: string) =>
+    (pending.data ?? []).find((g) => g.route === "rbac.role_update" && g.role_name === name);
 
   // Bumping the version re-reads this list and the assignment card's.
   const reload = () => {
@@ -266,7 +276,7 @@ function RolesCard({
     try {
       await api.rbacDeleteRole(role.name);
       onMessage({
-        tone: "warning",
+        tone: "success",
         text: `Deleted ${role.name}. Its assignments were removed; written to the audit log.`,
       });
       setEditing(undefined);
@@ -355,12 +365,25 @@ function RolesCard({
               key={role.name}
             >
               <div className="min-w-0 flex-1">
-                <span className="block font-mono text-sm font-semibold text-foreground">
-                  {role.name}
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-sm font-semibold text-foreground">
+                    {role.name}
+                  </span>
+                  {pendingEdit(role.name) ? (
+                    <PendingMarker
+                      grant={pendingEdit(role.name)!}
+                      label="Edit pending approval"
+                      what={`Adding admin-level permissions to ${role.name} waits for another member of this workspace to approve it in Change approvals; until then the role keeps the permissions listed here.`}
+                    />
+                  ) : null}
                 </span>
                 <span className="block text-[12.5px] text-foreground-secondary">
                   {role.description || "no description"} ·{" "}
-                  {permissionCount(role)} · changed{" "}
+                  {permissionCount(role)}
+                  {role.holders !== undefined
+                    ? ` · held by ${role.holders} ${role.holders === 1 ? "person" : "people"}`
+                    : ""}{" "}
+                  · changed{" "}
                   <span title={absoluteTime(role.updated_at)}>
                     {relativeTime(role.updated_at)}
                   </span>
@@ -385,7 +408,11 @@ function RolesCard({
                     })}
                     disabled={busy !== undefined}
                     label="Delete"
-                    armedLabel="Confirm delete"
+                    armedLabel={
+                      role.holders
+                        ? `Delete, ${role.holders} ${role.holders === 1 ? "person loses" : "people lose"} it`
+                        : "Confirm delete"
+                    }
                     onConfirm={() => void remove(role)}
                   />
                 </div>
@@ -470,14 +497,20 @@ function RoleForm({
     setRefusal(undefined);
     try {
       if (role) {
-        await api.rbacUpdateRole(role.name, {
-          description,
-          permissions: [...selected],
-        });
-        onSaved(
-          `Updated ${role.name}. It applies to its holders at their next request.`,
-          "success",
+        // Adding an Owner/Admin-level permission to a role someone below
+        // Admin holds is held (202) for a second person; nothing changed.
+        const waiting = waitingForApproval(
+          await api.rbacUpdateRole(role.name, {
+            description,
+            permissions: [...selected],
+          }),
         );
+        if (waiting) onSaved(waiting, "warning");
+        else
+          onSaved(
+            `Updated ${role.name}. It applies to its holders at their next request.`,
+            "success",
+          );
       } else {
         await api.rbacCreateRole({
           name: name.trim(),
@@ -616,6 +649,15 @@ function AssignmentCard({
   const roles = useAsync(() => api.rbacRoles(), [version], {
     onUnauthenticated,
   });
+  // M-5: an assignment held for a second person, marked after a reload.
+  const [savedAt, setSavedAt] = useState(0);
+  const pending = useAsync(
+    () => api.rbacPending().catch(() => [] as RbacPendingGrant[]),
+    [version, savedAt],
+    { onUnauthenticated },
+  );
+  const pendingFor = (id: string) =>
+    (pending.data ?? []).filter((g) => g.route === "rbac.user_roles" && g.user_id === id);
 
   const user = (users.data ?? []).find((u) => u.id === userId);
 
@@ -646,12 +688,21 @@ function AssignmentCard({
     setBusy("assign:" + user.id);
     setError(undefined);
     try {
-      await api.rbacSetUserRoles(user.id, [...picked]);
-      onMessage({
-        tone: "success",
-        text: `${user.email} now holds the selected custom roles. Effective at their next request.`,
-      });
+      // A custom role with Owner/Admin-level permissions is held (202) for
+      // a second person while that gate is on; nothing changed yet.
+      const waiting = waitingForApproval(
+        await api.rbacSetUserRoles(user.id, [...picked]),
+      );
+      onMessage(
+        waiting
+          ? { tone: "warning", text: waiting }
+          : {
+              tone: "success",
+              text: `${user.email} now holds the selected custom roles. Effective at their next request.`,
+            },
+      );
       reloadDetail();
+      setSavedAt((n) => n + 1);
     } catch (err) {
       // The 403 the task names: a role that includes a permission the
       // caller does not hold cannot be handed out by this page or any other.
@@ -692,6 +743,7 @@ function AssignmentCard({
               <option key={u.id} value={u.id}>
                 {u.display_name ? `${u.display_name} · ${u.email}` : u.email} —{" "}
                 {u.role}
+                {pendingFor(u.id).length ? " · custom role pending approval" : ""}
               </option>
             ))}
           </select>
@@ -718,6 +770,14 @@ function AssignmentCard({
             >
               built-in: {d.built_in}
             </StatusChip>
+            {pendingFor(d.user_id).map((g) => (
+              <PendingMarker
+                key={g.approval_id}
+                grant={g}
+                label={g.roles?.length ? `${g.roles.join(", ")} pending approval` : "Custom role pending approval"}
+                what={`Giving ${user?.email ?? "this member"} ${g.roles?.length ? `the custom role ${g.roles.join(", ")}` : "an admin-level custom role"} waits for another member of this workspace to approve it in Change approvals; the chips below show what they hold now.`}
+              />
+            ))}
             {d.group_roles.length ? (
               <StatusChip
                 variant="tint"
@@ -783,5 +843,27 @@ function AssignmentCard({
         </p>
       ) : null}
     </section>
+  );
+}
+
+/** M-5: a held custom-role change, marked until someone decides it; links
+ *  to the request in Change approvals. */
+function PendingMarker({
+  grant,
+  label,
+  what,
+}: {
+  grant: RbacPendingGrant;
+  label: string;
+  what: string;
+}) {
+  return (
+    <InfoTooltip text={`${what} It expires ${relativeTime(grant.expires_at)} if nobody decides it.`}>
+      <Link to="/change-approvals" className="no-underline" aria-label={`${label}: ${what}`}>
+        <StatusChip tone="warning" dot>
+          {label}
+        </StatusChip>
+      </Link>
+    </InfoTooltip>
   );
 }

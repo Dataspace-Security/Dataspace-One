@@ -77,7 +77,7 @@ export function accountBanner(
 function actionRoute(action: string): string {
   switch (action) {
     case "Contact support":
-      return "mailto:support@dataspace.app";
+      return "mailto:support@dataspacesecurity.com";
     default:
       return "/billing";
   }
@@ -170,7 +170,7 @@ export function accountGate(
         ],
         primary: {
           label: "Contact support",
-          to: "mailto:support@dataspace.app",
+          to: "mailto:support@dataspacesecurity.com",
           external: true,
         },
         secondary: { label: "Export everything", to: "/audit" },

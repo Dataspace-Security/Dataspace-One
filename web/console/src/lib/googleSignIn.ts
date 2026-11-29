@@ -28,11 +28,12 @@ export interface GoogleWorkspaceChoice {
 }
 
 export const googleSignInApi = {
-  /** True when the platform feature is configured; the route is 404 when not. */
+  /** True when the platform feature is configured: the probe answers
+   *  {enabled: false} when it is not (an older server answered 404). */
   available: async (): Promise<boolean> => {
     try {
-      await request<{ enabled: boolean }>("/api/v1/auth/google");
-      return true;
+      const r = await request<{ enabled?: boolean }>("/api/v1/auth/google");
+      return r?.enabled !== false;
     } catch {
       // 404 is "not configured"; anything else (offline, an older server)
       // shows no button rather than one that cannot work.

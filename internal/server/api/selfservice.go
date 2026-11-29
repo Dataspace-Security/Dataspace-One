@@ -337,7 +337,34 @@ func (s *Server) handleMyPolicies(w http.ResponseWriter, r *http.Request) {
 		}
 		return out[i].order < out[j].order
 	})
-	writeJSON(w, r, http.StatusOK, map[string]any{"policies": out, "window_days": int(myWindow / (24 * time.Hour))})
+	// Whether the workspace's devices apply a block or only record it, so the
+	// page never tells someone "Blocks" while every device only monitors (M2).
+	// Only the mode word goes out, never counts; the person's own events
+	// already say "monitor mode -- not actually stopped".
+	fleetMode := ""
+	if st, err := s.db.EnforcementState(r.Context(), p.TenantID); err != nil {
+		s.log.Warn("my policies: enforcement state", "err", err)
+	} else {
+		fleetMode = fleetModeWord(st)
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"policies": out, "window_days": int(myWindow / (24 * time.Hour)), "fleet_mode": fleetMode,
+	})
+}
+
+// fleetModeWord is "monitor" when no live device enforces, "enforce" when
+// every one does, "mixed" otherwise, and "" with no live devices.
+func fleetModeWord(st store.EnforcementCapability) string {
+	switch {
+	case st.InEnforce == 0 && st.Monitoring == 0:
+		return ""
+	case st.InEnforce == 0:
+		return "monitor"
+	case st.Monitoring == 0:
+		return "enforce"
+	default:
+		return "mixed"
+	}
 }
 
 // conditionScoped reports whether a rule names a person or a device anywhere

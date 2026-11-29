@@ -65,6 +65,9 @@ import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { buttonVariants } from "@/components/ui/button";
 import { InfoTooltip } from "../components/InfoTooltip";
 
+/** How many policy FIM events the note reads at most ("200 or more"). */
+const POLICY_EVENT_LIMIT = 200;
+
 /**
  * File integrity: a quiet, daily view of changes to the system files every
  * device watches -- hosts, sudoers, cron, services, start-up items -- once
@@ -111,6 +114,36 @@ export function Fim({
     onUnauthenticated,
   });
   const fleet = useAsync(() => api.devices(), [], { onUnauthenticated });
+  // File integrity events from policies (a rule on the file integrity
+  // channel) reach the event timeline, not this page's watched-path changes;
+  // the page says how many there are so the two never silently disagree. A
+  // role that cannot read events just gets no line.
+  const policyEvents = useAsync(
+    () =>
+      api
+        .events({
+          channel: "fim",
+          since: new Date(Date.now() - Number(days) * 86_400_000).toISOString(),
+          limit: POLICY_EVENT_LIMIT,
+        })
+        .then((r) => r.events.length)
+        .catch(() => undefined),
+    [days],
+    { refreshMs: 300_000, onUnauthenticated },
+  );
+  const policyEventLine =
+    policyEvents.data !== undefined && policyEvents.data > 0 ? (
+      <p
+        role="note"
+        className="m-0 rounded-[10px] border border-border bg-muted px-4 py-2.5 text-[13px] text-foreground"
+      >
+        {policyEvents.data >= POLICY_EVENT_LIMIT ? `${POLICY_EVENT_LIMIT} or more` : policyEvents.data}{" "}
+        file integrity event{policyEvents.data === 1 ? "" : "s"} from policies in the last {days} days{" "}
+        {policyEvents.data === 1 ? "is" : "are"} not counted here: they come from a policy rule on the file
+        integrity channel, and show on each device&apos;s timeline. This page counts changes to watched paths.{" "}
+        <Link to={`/events?channel=fim&range=${days}d`}>Open them in Events</Link>
+      </p>
+    ) : null;
   const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
   const [adding, setAdding] = useState(false);
   const [view, setView] = useState<"" | "review" | "sensitive">("");
@@ -342,6 +375,7 @@ export function Fim({
       <div className="flex flex-col gap-5">
         {header}
         {noteLine}
+        {policyEventLine}
         {/* The band keeps its place with dashes: nothing is watched. The
             paths tile still counts the paths that are set, saying they
             wait (Protect live test N2). */}
@@ -409,6 +443,7 @@ export function Fim({
       </motion.div>
 
       {noteLine}
+      {policyEventLine}
 
       <motion.div variants={StaggerChildVariants} className="min-w-0">
         <WatchedPathsCard

@@ -5,6 +5,7 @@ import { api, type Device, type RingSummary, type RolloutWindow } from "../../li
 import { fleetApi, type PatchScan } from "../../lib/api-p7";
 import { useAsync } from "../../lib/useAsync";
 import { relativeTime, absoluteTime } from "../../lib/format";
+import { NOT_SEEN_DAYS } from "../../lib/home";
 import { daysLabel, hhmm } from "../../lib/stages";
 import { WindowForm } from "../Rollout";
 import { Hint } from "@/components/ui/hint";
@@ -130,10 +131,23 @@ export function RingsAndWindowsCard({
   const status = useAsync(() => api.rolloutStatus(), [], { refreshMs: 60_000, onUnauthenticated });
   const win = useAsync(() => api.rolloutWindow(), [], { refreshMs: 60_000, onUnauthenticated });
   const devices = useAsync(() => api.devices(), [], { refreshMs: 60_000, onUnauthenticated });
+  // The ring sizes leave out devices not seen for 60 days (quarantined), so
+  // the names under each size do too, and the card says how many it left out.
+  const quarantined = useAsync(() => api.quarantinedDevices(), [], {
+    refreshMs: 60_000,
+    onUnauthenticated,
+  });
   const [editing, setEditing] = useState(false);
-  const rings: RingSummary[] = (status.data?.rings ?? []).filter((r) => r.devices > 0);
-  const membersOf = (ring: number): Device[] =>
+  const quarantinedIds = new Set((quarantined.data ?? []).map((d) => d.ID));
+  const inRing = (ring: number) =>
     (devices.data ?? []).filter((d) => d.RolloutRing === ring && !d.RetiredAt);
+  const membersOf = (ring: number): Device[] =>
+    inRing(ring).filter((d) => !quarantinedIds.has(d.ID));
+  const notCountedIn = (ring: number): number =>
+    inRing(ring).filter((d) => quarantinedIds.has(d.ID)).length;
+  const rings: RingSummary[] = (status.data?.rings ?? []).filter(
+    (r) => r.devices > 0 || notCountedIn(r.ring) > 0,
+  );
   const w = win.data ?? undefined;
   const frozen = !!w?.freeze_until && new Date(w.freeze_until) > new Date();
   return (
@@ -176,6 +190,16 @@ export function RingsAndWindowsCard({
                     {r.devices} device{r.devices === 1 ? "" : "s"}
                     {r.pinned > 0 ? (
                       <span className="font-normal text-muted-foreground"> · {r.pinned} pinned</span>
+                    ) : null}
+                    {notCountedIn(r.ring) > 0 ? (
+                      <Hint
+                        text={`Devices that have not checked in for ${NOT_SEEN_DAYS} days are quarantined and left out of the ring until they report again; Devices lists them as Not seen in ${NOT_SEEN_DAYS} d.`}
+                      >
+                        <span tabIndex={0} className="cursor-help font-normal text-muted-foreground">
+                          {" · "}
+                          {notCountedIn(r.ring)} not seen in {NOT_SEEN_DAYS} days not counted
+                        </span>
+                      </Hint>
                     ) : null}
                   </div>
                   <div className="text-xs break-words text-muted-foreground">

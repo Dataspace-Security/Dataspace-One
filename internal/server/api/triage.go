@@ -38,6 +38,72 @@ func (s *Server) triageOr403(w http.ResponseWriter, r *http.Request) (tenancy.Pr
 type assignRequest struct {
 	// AssignedTo is the user to hand the case to. Null unassigns.
 	AssignedTo *uuid.UUID `json:"assigned_to"`
+	// ExpectedStatus and ExpectedAssignedTo are what the console last saw,
+	// both optional. ExpectedAssignedTo absent checks nothing; "" expects the
+	// incident unassigned; a user id expects that owner. A mismatch is 409.
+	ExpectedStatus     string  `json:"expected_status"`
+	ExpectedAssignedTo *string `json:"expected_assigned_to"`
+}
+
+// incidentStatuses is every status an incident can be in, for checking an
+// expected_status a caller sends.
+var incidentStatuses = map[string]bool{
+	"new": true, "investigating": true, "waiting": true, "resolved": true,
+}
+
+// incidentPrecondition reads the optional expected status and owner a
+// triage write carries, answering 400 itself for a value it refuses.
+func incidentPrecondition(w http.ResponseWriter, r *http.Request, status string, owner *string) (store.IncidentPrecondition, bool) {
+	var pc store.IncidentPrecondition
+	if status != "" {
+		if !incidentStatuses[status] {
+			writeError(w, r, http.StatusBadRequest, "expected_status must be new, investigating, waiting or resolved")
+			return pc, false
+		}
+		pc.Status = status
+	}
+	if owner != nil {
+		pc.CheckOwner = true
+		if *owner != "" {
+			id, err := uuid.Parse(*owner)
+			if err != nil {
+				writeError(w, r, http.StatusBadRequest, "malformed expected_assigned_to")
+				return pc, false
+			}
+			pc.Owner = &id
+		}
+	}
+	return pc, true
+}
+
+// statusPhrase is how the conflict message names an incident's status now.
+func statusPhrase(status string) string {
+	if status == "waiting" {
+		return "waiting on someone"
+	}
+	return status
+}
+
+// writeIncidentWriteError answers a failed triage write: 404 for an incident
+// the tenant does not have, 409 with code incident_changed when the write's
+// precondition no longer held (the console tells the person and reloads),
+// and the ordinary failure otherwise.
+func (s *Server) writeIncidentWriteError(w http.ResponseWriter, r *http.Request, err error) {
+	var changed *store.ErrIncidentChanged
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		writeError(w, r, http.StatusNotFound, "not found")
+	case errors.As(err, &changed):
+		extra := map[string]any{"current_status": changed.Status}
+		if changed.AssignedTo != nil {
+			extra["current_assigned_to"] = changed.AssignedTo.String()
+		}
+		writeErrorCode(w, r, http.StatusConflict, "incident_changed",
+			"This incident changed in another tab or by someone else (it is now "+
+				statusPhrase(changed.Status)+"). Nothing was changed; reload it and try again.", extra)
+	default:
+		s.fail(w, r, err)
+	}
 }
 
 // handleAssignIncident gives an incident an owner.
@@ -75,12 +141,12 @@ func (s *Server) handleAssignIncident(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := s.db.AssignIncident(r.Context(), p.TenantID, incidentID, req.AssignedTo); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, r, http.StatusNotFound, "not found")
-			return
-		}
-		s.fail(w, r, err)
+	pc, ok := incidentPrecondition(w, r, req.ExpectedStatus, req.ExpectedAssignedTo)
+	if !ok {
+		return
+	}
+	if err := s.db.AssignIncidentIf(r.Context(), p.TenantID, incidentID, req.AssignedTo, pc); err != nil {
+		s.writeIncidentWriteError(w, r, err)
 		return
 	}
 
@@ -99,6 +165,10 @@ func (s *Server) handleAssignIncident(w http.ResponseWriter, r *http.Request) {
 
 type statusRequest struct {
 	Status string `json:"status"`
+	// ExpectedStatus is the status the console last saw, optional. When it no
+	// longer holds the change is refused with 409: setting a status clears a
+	// resolution, so a stale tab must not reopen a case someone just closed.
+	ExpectedStatus string `json:"expected_status"`
 }
 
 // handleSetIncidentStatus reopens an incident or moves it into investigation.
@@ -124,12 +194,12 @@ func (s *Server) handleSetIncidentStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err := s.db.SetIncidentStatus(r.Context(), p.TenantID, incidentID, req.Status); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, r, http.StatusNotFound, "not found")
-			return
-		}
-		s.fail(w, r, err)
+	pc, ok := incidentPrecondition(w, r, req.ExpectedStatus, nil)
+	if !ok {
+		return
+	}
+	if err := s.db.SetIncidentStatusIf(r.Context(), p.TenantID, incidentID, req.Status, pc); err != nil {
+		s.writeIncidentWriteError(w, r, err)
 		return
 	}
 

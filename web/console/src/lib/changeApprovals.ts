@@ -64,6 +64,8 @@ export function paramsLine(a: ChangeApproval): string {
   if ("route" in p && "summary" in p) return String(p.summary);
   if ("rollout_id" in p)
     return `widen policy bundle v${String(p.bundle_version)} past the pilot ring`;
+  if ("resume_rollout_id" in p)
+    return `resume policy bundle v${String(p.bundle_version)}'s paused rollout at the pilot ring`;
   if ("scope" in p) {
     if (p.scope === "schedule")
       return `turn on automatic rotation${p.every_days ? ` every ${p.every_days} days` : ""}`;
@@ -218,6 +220,11 @@ export function mayDecide(
  */
 export function mayApproveAction(role: string, action: string): boolean {
   switch (action) {
+    // Round 4: any other member of the workspace, of any role, approves an
+    // Owner/Admin grant (never the requester or the person promoted -- the
+    // server's may_approve says that per row).
+    case "role.grant_admin":
+      return true;
     case "retention.change":
     case "enforcement.disable":
     case "billing.change":

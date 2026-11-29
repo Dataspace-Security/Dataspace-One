@@ -3,7 +3,6 @@ import type {
   BundleChangeKind,
   BundleScope,
   BundleSummary,
-  EnforcementCapability,
   EnforcementState,
   OwnBundleGroup,
   PolicyLiveStatus,
@@ -11,6 +10,7 @@ import type {
   RollingInfo,
   WorkspaceRow,
 } from "./api";
+import { ApiError } from "./api";
 import type { BadgeTone } from "./workspaces";
 import { speedSentence } from "./stages";
 
@@ -28,7 +28,7 @@ import { speedSentence } from "./stages";
  *
  * And one lifecycle for policies and classifiers: an edit is not on any
  * endpoint until it is published, so every policy says whether it is Live,
- * Changed since vN, Not yet published, or Disabled since vN.
+ * Changed since vN, Not in the live bundle, or Disabled since vN.
  */
 
 export interface Badge {
@@ -39,29 +39,7 @@ export interface Badge {
 
 /* --- Fleet mode and the emergency stop ----------------------------------- */
 
-export function fleetMode(cap?: EnforcementCapability): Badge | undefined {
-  if (!cap) return undefined;
-  if (cap.in_enforce > 0)
-    return {
-      label: "Enforcing",
-      tone: "good",
-      title: `${cap.in_enforce} ${cap.in_enforce === 1 ? "device applies" : "devices apply"} verdicts; the rest only record.`,
-    };
-  if (cap.monitoring > 0)
-    return {
-      label: "Monitoring",
-      tone: "warning",
-      title:
-        "Every device records what a policy would do and blocks nothing. Set devices to enforce on the Devices page.",
-    };
-  return {
-    label: "No devices reporting",
-    tone: "neutral",
-    title: "No device has checked in recently.",
-  };
-}
-
-/** The same fleet mode from a workspace row, with the emergency stop first:
+/** The fleet mode from a workspace row, with the emergency stop first:
  *  an engaged stop outranks whatever the devices are set to. */
 export function workspaceProtection(w: WorkspaceRow): Badge {
   if (w.emergency_stop)
@@ -117,10 +95,12 @@ export function policyStatus(st?: PolicyLiveStatus): Badge {
       };
     case "unpublished":
       return {
-        label: "Not yet published",
+        // "Not in the live bundle", not "Not yet published": a policy that
+        // was published and then rolled back out is in this state too.
+        label: "Not in the live bundle",
         tone: "info",
         title:
-          "Enabled, but in no published bundle, so it reaches no device until you publish.",
+          "Enabled, but the live bundle does not carry it, so it reaches no device until you publish.",
       };
     case "disabled_pending":
       return {
@@ -138,6 +118,47 @@ export function policyStatus(st?: PolicyLiveStatus): Badge {
           "The live bundle's contents were not recorded, so this policy cannot be compared with it.",
       };
   }
+}
+
+/**
+ * What deleting a policy (or a device-control rule, which is one) does on
+ * devices, from its state against the live bundle. A policy the live bundle
+ * carries keeps being enforced until the next publish; one it does not carry
+ * is enforced nowhere, so saying "devices keep enforcing it" would be false.
+ * Device groups with a bundle of their own are not covered by the
+ * workspace-wide status, so with any of them the sentence stays general.
+ */
+export function deleteConsequence(
+  st: PolicyLiveStatus | undefined,
+  ownBundleGroups = 0,
+  noun: "policy" | "rule" = "policy",
+): string {
+  const carried =
+    st?.state === "live" ||
+    st?.state === "changed" ||
+    st?.state === "disabled_pending";
+  const notCarried = st?.state === "unpublished" || st?.state === "disabled";
+  if (carried)
+    return `Devices keep enforcing this ${noun} until the next publish removes it from the live bundle.`;
+  if (notCarried && ownBundleGroups === 0)
+    return `The live bundle does not carry this ${noun}, so no device is enforcing it; nothing changes on devices.`;
+  return `Devices running a bundle that carries this ${noun} keep enforcing it until the next publish.`;
+}
+
+/**
+ * The sentence for a failed write on the Protect pages. The server's shared
+ * rate limit answers "too many requests; try again later" in lower case; a
+ * person is told in a full sentence how long to wait and that the form kept
+ * their work (L11). Anything else is the server's own message.
+ */
+export function writeErrorText(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.status === 429) {
+    const s = err.retryAfterSeconds;
+    const wait =
+      s && s > 0 ? `about ${s} ${s === 1 ? "second" : "seconds"}` : "a moment";
+    return `The server is handling too many requests right now. Wait ${wait} and try again; what you entered is still here.`;
+  }
+  return err instanceof Error && err.message ? err.message : fallback;
 }
 
 /* --- The pending-changes bar --------------------------------------------- */

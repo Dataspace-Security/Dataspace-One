@@ -29,7 +29,7 @@ import {
   type RevealedCode,
   type TamperSummary,
 } from "../lib/agentSecurity";
-import { agentUpdateApi } from "../lib/agentUpdate";
+import { agentUpdateApi, notSeenRingNote } from "../lib/agentUpdate";
 import { gatedReasonProblem, isPendingChange } from "../lib/changeApprovals";
 import { itOpsApi } from "../lib/itOps";
 import { humanize, absoluteTime, relativeTime } from "../lib/format";
@@ -1035,7 +1035,8 @@ function AgentUpdates({
         {active?.status === "superseded" || (!active && !rolling && !halted) ? (
           !active || active.status === "superseded" ? (
             <p className="mt-3 text-[13px] text-muted-foreground">
-              No agent update is running. New versions are started on Publish &amp; rollout.
+              No agent update is running. New versions are started on Publish &amp; rollout
+              {mode ? "; the Automatic or Hold at pilot choice is standing and applies to the next one." : "."}
             </p>
           ) : null
         ) : null}
@@ -1077,6 +1078,10 @@ function AgentUpdates({
             );
           })}
         </div>
+
+        {notSeenRingNote(s) ? (
+          <p className="mt-2 text-[12.5px] text-muted-foreground">{notSeenRingNote(s)}</p>
+        ) : null}
 
         {rolling ? (
           canHold ? (
@@ -1242,8 +1247,6 @@ function initials(name: string): string {
 
 function actionLine(e: AuditEntry): Part[] {
   switch (e.action) {
-    case "agent.tamper_protection":
-      return ["changed tamper protection for the whole workspace"];
     case "agent.secrets.rotate": {
       // A scoped rotation (codes only, certificates only) is the Audit
       // log's own sentence; only a full rotation touched everything.
@@ -1259,8 +1262,8 @@ function actionLine(e: AuditEntry): Part[] {
     case "device.tamper.acknowledge":
       return ["marked tamper reports as dealt with"];
     default:
-      // Capabilities, remote connect, agent update holds and sign-in
-      // security: the Audit log's own sentence.
+      // Tamper protection on or off, capabilities, remote connect, agent
+      // update holds and sign-in security: the Audit log's own sentence.
       return lowerFirst(actionParts(e));
   }
 }
@@ -1313,7 +1316,11 @@ function TamperReports({
               : `${data.devices_tampered} device${data.devices_tampered === 1 ? "" : "s"} reporting tampering now · ${data.open_reports} open report${data.open_reports === 1 ? "" : "s"}.`}
           </p>
           {data.recent.length === 0 ? (
-            <EmptyState title="No open reports." className="mt-2 border-0 p-0 py-2" />
+            // The line above already says "Nothing open" when that is so;
+            // saying it twice reads as two different facts.
+            data.devices_tampered === 0 && data.open_reports === 0 ? null : (
+              <EmptyState title="No recent reports to list." className="mt-2 border-0 p-0 py-2" />
+            )
           ) : (
             <ul className="mt-3 flex flex-col divide-y divide-border">
               {data.recent.map((r) => (

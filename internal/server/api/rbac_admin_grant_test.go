@@ -52,7 +52,7 @@ func TestACustomRoleWithAdminLevelPermissionsWaitsForASecondPerson(t *testing.T)
 		t.Fatalf("the role applied before approval: %v", got)
 	}
 	facts, _ := heldFacts(t, f, id)
-	if facts["Person"] != "approver@alpha.example" || !strings.Contains(facts["Custom roles after the change"], "shadow-owner") {
+	if facts["Person"] != "approver@alpha.example" || !strings.Contains(facts["Custom roles it adds"], "shadow-owner") {
 		t.Errorf("facts = %v", facts)
 	}
 	// The analyst it would elevate cannot approve it; an admin can.

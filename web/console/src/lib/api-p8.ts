@@ -54,12 +54,15 @@ export interface AuditFilterP8 {
   until?: string;
   result?: "success" | "denied" | "failed";
   q?: string;
+  /** The actions whose console sentence contains `q` (actionsWorded),
+   *  so the server finds "Removed MFA" too (AUD-1). */
+  q_actions?: string[];
 }
 
 /** The filters as a query string; several actions repeat `action=`. */
 export function auditQuery(
   f: AuditFilterP8,
-  page: { before?: number; after?: number; order?: "asc"; limit?: number } = {},
+  page: { before?: number; after?: number; order?: "asc" | "desc"; limit?: number; count?: boolean } = {},
 ): string {
   const q = new URLSearchParams();
   for (const a of f.actions ?? []) if (a) q.append("action", a);
@@ -67,11 +70,27 @@ export function auditQuery(
     const v = f[k];
     if (v) q.set(k, v);
   }
+  if (f.q && f.q_actions && f.q_actions.length > 0) q.set("q_actions", f.q_actions.join(","));
   if (page.before !== undefined) q.set("before", String(page.before));
   if (page.after !== undefined) q.set("after", String(page.after));
   if (page.order) q.set("order", page.order);
   if (page.limit) q.set("limit", String(page.limit));
+  if (page.count) q.set("count", "1");
   return q.toString();
+}
+
+/** One page of the Audit log. names, total and totalCapped are absent
+ *  from a server that predates them (and from older test doubles). */
+export interface AuditPage {
+  entries: AuditEntry[];
+  nextBefore?: number;
+  nextAfter?: number;
+  /** Ids on the page resolved to names: an email, a hostname, INC-0006. */
+  names?: Record<string, string>;
+  /** How many entries the filters match in all (asked for with count). */
+  total?: number;
+  /** total stopped at the server's cap; there are more. */
+  totalCapped?: boolean;
 }
 
 export const auditP8Api = {
@@ -88,26 +107,36 @@ export const auditP8Api = {
       verified_at: string;
       detail?: string;
     }>("/api/v1/audit/verify", { method: "POST" }),
-  /** One page, newest first (before=) or oldest first (order=asc / after=). */
+  /** One page, newest first (before=) or oldest first (order=asc / after=).
+   *  count asks for how many entries the filters match in all (total). */
   list: (
     f: AuditFilterP8,
-    page: { before?: number; after?: number; order?: "asc"; limit?: number } = {},
-  ) => {
+    page: { before?: number; after?: number; order?: "asc"; limit?: number; count?: boolean } = {},
+  ): Promise<AuditPage> => {
     const qs = auditQuery(f, page);
     return request<{
       entries: AuditEntry[] | null;
       next_before?: number;
       next_after?: number;
+      names?: Record<string, string> | null;
+      total?: number;
+      total_capped?: boolean;
     }>(`/api/v1/audit${qs ? `?${qs}` : ""}`).then((r) => ({
       entries: r.entries ?? [],
       nextBefore: r.next_before,
       nextAfter: r.next_after,
+      names: r.names ?? {},
+      total: r.total,
+      totalCapped: r.total_capped ?? false,
     }));
   },
-  /** The CSV download for these filters; the browser fetches it, and saves
-   *  it under auditExportName. */
-  exportURL: (f: AuditFilterP8) => {
-    const qs = auditQuery(f);
+  /** Everyone the log names as an actor, for the Actor filter. */
+  actors: () =>
+    request<{ actors: string[] | null }>("/api/v1/audit/actors").then((r) => r.actors ?? []),
+  /** The CSV download for these filters, in the view's order; the browser
+   *  fetches it, and saves it under auditExportName. */
+  exportURL: (f: AuditFilterP8, order?: "asc" | "desc") => {
+    const qs = auditQuery(f, order ? { order } : {});
     return withViewerTimeZone(`/api/v1/audit/export.csv${qs ? `?${qs}` : ""}`);
   },
 };
@@ -273,6 +302,26 @@ export interface ReportPackLink {
   last_download_at?: string;
   /** When an owner or admin revoked it; a revoked link no longer works. */
   revoked_at?: string;
+  /** "email": sent by a schedule; "shared": made on demand and copied by an
+   *  owner or admin (RP-2), `recipient` then being the label they gave it.
+   *  Absent from a server that predates shared links (all emailed). */
+  kind?: "email" | "shared";
+  /** Who made a shared link. */
+  created_by_email?: string;
+}
+
+/** A link just made (RP-2): the only time its address is ever shown. */
+export interface SharedPackLink {
+  link: ReportPackLink;
+  /** The redemption path, under the console's address. */
+  path: string;
+  /** The full address when the server knows its public URL. */
+  url?: string;
+}
+
+/** Whether a link still works: not revoked and not expired. */
+export function linkLive(l: ReportPackLink, now = Date.now()): boolean {
+  return !l.revoked_at && new Date(l.expires_at).getTime() > now;
 }
 
 export const reportPackExtrasApi = {
@@ -290,6 +339,13 @@ export const reportPackExtrasApi = {
     }),
   links: () =>
     request<{ links: ReportPackLink[] }>("/api/v1/report-packs/links").then((r) => r.links ?? []),
+  /** Makes an expiring link to one pack, to copy and pass on (owner or
+   *  admin; audited). No email is sent. */
+  shareLink: (packId: string, body: { days: number; label?: string }) =>
+    request<SharedPackLink>(`/api/v1/report-packs/${encodeURIComponent(packId)}/links`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   /** Stops one link working at once (owner or admin; audited). */
   revokeLink: (id: string) =>
     request<ReportPackLink>(`/api/v1/report-packs/links/${encodeURIComponent(id)}/revoke`, {
@@ -579,6 +635,9 @@ export interface ChangePolicyRead {
   routes: ChangePolicyRoute[];
   approvers: number;
   kind: string;
+  /** How many other active members could approve an Owner/Admin grant this
+   *  caller asks for (round 4: any other member). Absent from older servers. */
+  grant_admin_approvers?: number;
 }
 
 export type ChangePolicyChange = Partial<
@@ -646,11 +705,28 @@ export function certStatHint(d: AgentSecurityDetail): string {
  * GC6), or undefined for any other response. Pages that save a role,
  * an invitation or an integration show it instead of "saved".
  */
+const WAITING_FOR_APPROVAL =
+  "This change waits for a second Owner or Admin to approve it in Change approvals; nothing has changed yet.";
+/** An Owner/Admin grant (role.grant_admin): since round 4 any other member
+ *  of the workspace can be the second person. */
+export const WAITING_FOR_MEMBER =
+  "This change waits for another member of this workspace to approve it in Change approvals; nothing has changed yet.";
+
 export function waitingForApproval(result: unknown): string | undefined {
   if (result && typeof result === "object" && "approval_id" in result) {
-    return "This change waits for a second Owner or Admin to approve it in Change approvals; nothing has changed yet.";
+    return (result as { action?: unknown }).action === "role.grant_admin"
+      ? WAITING_FOR_MEMBER
+      : WAITING_FOR_APPROVAL;
   }
   return undefined;
+}
+
+/** The notice tone for a page's result line: a held change is a warning,
+ *  never a success check (D5); anything else is the success it reports. */
+export function resultTone(result: string): "success" | "warning" {
+  return result === WAITING_FOR_APPROVAL || result === WAITING_FOR_MEMBER
+    ? "warning"
+    : "success";
 }
 
 /**
@@ -668,7 +744,7 @@ export function heldPartMessage(result: unknown): string | undefined {
   const { message, error } = p as { message?: unknown; error?: unknown };
   if (typeof error === "string" && error) return error;
   if (typeof message === "string" && message) return message;
-  return "Saved. The part that makes people Owners or Admins waits for a second Owner or Admin in Change approvals.";
+  return "Saved. The part that makes people Owners or Admins waits for another member of this workspace in Change approvals.";
 }
 
 /**
@@ -681,7 +757,7 @@ export function heldAccountMessage(result: unknown): string | undefined {
   const m = (result as { message?: unknown }).message;
   return typeof m === "string" && m
     ? m
-    : "This waits for a second Owner or Admin to approve it in Change approvals; nothing was created yet.";
+    : "This waits for another member of this workspace to approve it in Change approvals; nothing was created yet.";
 }
 
 /** The audit CSV's file name, by the viewer's own date: the server's

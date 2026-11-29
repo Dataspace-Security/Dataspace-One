@@ -26,6 +26,7 @@ import (
 
 func (s *Server) p8AuditRoutes() {
 	s.mux.Handle("GET /api/v1/audit/stats", s.authenticated(s.handleAuditStats))
+	s.mux.Handle("GET /api/v1/audit/actors", s.authenticated(s.handleAuditActors))
 	s.mux.Handle("GET /api/v1/audit/export.csv", s.authenticated(s.handleAuditExportCSV))
 	s.mux.Handle("POST /api/v1/audit/verify", s.authenticated(s.handleVerifyAuditRecorded))
 }
@@ -52,6 +53,7 @@ func (s *Server) auditChange(r *http.Request, p tenancy.Principal, action, targe
 		withStepUp["step_up"] = stepUp
 		detail = withStepUp
 	}
+	detail = withReplayAudit(r.Context(), detail)
 	body := []byte("{}")
 	if detail != nil {
 		if b, err := json.Marshal(detail); err == nil {
@@ -86,9 +88,11 @@ func (s *Server) auditChange(r *http.Request, p tenancy.Principal, action, targe
 //	since= until=                       RFC 3339
 //	before= / after=                    seq cursors (after reads oldest first)
 //	order=asc                           oldest first from the beginning
+//	order=desc                          the export only: newest first
 //	result=success|denied|failed
 //	sensitive=true|false
-//	q=                                  substring of action, actor, target, IP
+//	q=                                  substring of what the log shows (AuditFilter.Query)
+//	q_actions=a,b                       actions whose console sentence contains q
 func auditFilterFromQuery(r *http.Request) (store.AuditFilter, string) {
 	q := r.URL.Query()
 	f := store.AuditFilter{
@@ -112,6 +116,14 @@ func auditFilterFromQuery(r *http.Request) (store.AuditFilter, string) {
 	}
 	if len(f.Query) > 200 {
 		return f, "q is too long"
+	}
+	for _, a := range strings.Split(q.Get("q_actions"), ",") {
+		if a = strings.TrimSpace(a); a != "" && len(a) <= 100 {
+			f.QueryActions = append(f.QueryActions, a)
+		}
+	}
+	if len(f.QueryActions) > 300 {
+		return f, "at most 300 q_actions"
 	}
 	switch res := q.Get("result"); res {
 	case "", "success", "denied", "failed":
@@ -162,7 +174,29 @@ func auditFilterFromQuery(r *http.Request) (store.AuditFilter, string) {
 		return f, "use before or after, not both"
 	}
 	f.Ascending = q.Get("order") == "asc" || f.After != nil
+	// Only the export reads this; see store.AuditFilter.NewestFirst.
+	f.NewestFirst = q.Get("order") == "desc"
 	return f, ""
+}
+
+// handleAuditActors lists every person the tenant's log names as an actor,
+// for the Actor filter.
+//
+// GET /api/v1/audit/actors → {actors: [email...]}
+func (s *Server) handleAuditActors(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAuditor(w, r)
+	if !ok {
+		return
+	}
+	actors, err := s.db.AuditActors(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if actors == nil {
+		actors = []string{}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"actors": actors})
 }
 
 // handleAuditStats is the Audit log's stat band.
@@ -236,8 +270,9 @@ var auditCSVHeader = []string{
 
 // csvSafe (gaps_p2.go) keeps a spreadsheet from reading a cell as a formula.
 
-// handleAuditExportCSV downloads the filtered entries as CSV, oldest first,
-// with each entry's hashes. The export itself is audited.
+// handleAuditExportCSV downloads the filtered entries as CSV, oldest first
+// (newest first with order=desc, as the console's default view reads), with
+// each entry's hashes. The export itself is audited.
 //
 // GET /api/v1/audit/export.csv?<the list's filters>
 func (s *Server) handleAuditExportCSV(w http.ResponseWriter, r *http.Request) {

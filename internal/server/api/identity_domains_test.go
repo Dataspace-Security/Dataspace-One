@@ -74,7 +74,9 @@ func TestIntegrationErrorsReadAsSentences(t *testing.T) {
 		t.Fatalf("bad SIEM save = %d %s, want 400", rec.Code, rec.Body)
 	}
 	msg, _ := decode(t, rec.Body)["error"].(string)
-	if msg == "" || strings.HasPrefix(msg, "siem:") || msg[:1] != strings.ToUpper(msg[:1]) {
-		t.Errorf("SIEM error = %q, want a sentence without the package prefix", msg)
+	// No package prefix; the leading kind is an identifier, so it keeps its
+	// case rather than reading "Splunk_hec" (D9).
+	if msg != "splunk_hec url must be https" || strings.HasPrefix(msg, "siem:") {
+		t.Errorf("SIEM error = %q, want it without the package prefix, the identifier's case kept", msg)
 	}
 }

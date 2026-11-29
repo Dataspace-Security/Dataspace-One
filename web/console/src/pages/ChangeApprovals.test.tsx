@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
@@ -210,6 +211,51 @@ describe("Change approvals: who is offered Approve (Govern N6)", () => {
   });
 });
 
+describe("Change approvals: Waiting on you and whose authority (D2, D3)", () => {
+  it("does not say Waiting on you on a request the viewer may not approve", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({ id: "ca-1", may_approve: false, why_not_approve: "it would make you an Owner or Admin; someone else has to approve it" }),
+      row({ id: "ca-2", may_approve: true }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    expect(await screen.findAllByText("Waiting on you")).toHaveLength(1);
+    expect(screen.getAllByText("Waiting on a second person")).toHaveLength(1);
+  });
+
+  it("says a console Owner/Admin grant applies with the requester's authority", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({
+        action: "role.grant_admin",
+        params: { route: "user.role", summary: "make arjun@alpha.example Owner", sealed: "c2VhbGVk" },
+        may_approve: true,
+        applies_with: "requester",
+      }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    fireEvent.click(await screen.findByText("Review"));
+    const box = screen.getByLabelText("Changes in this request");
+    expect(box.textContent).toMatch(/applies with other@alpha.example's authority/);
+    expect(box.textContent).not.toMatch(/runs as the approver/);
+  });
+
+  it("says anything else runs as the approver", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({
+        action: "integration.change",
+        params: { route: "siem.put", summary: "send events to siem.example", sealed: "c2VhbGVk" },
+        may_approve: true,
+        applies_with: "approver",
+      }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    fireEvent.click(await screen.findByText("Review"));
+    expect(screen.getByLabelText("Changes in this request").textContent).toMatch(/runs as the approver/);
+  });
+});
+
 describe("Change approvals", () => {
   it("gives an auditor no Approve or Reject, and says who can act", async () => {
     m.changeApprovals.mockResolvedValue([row()]);
@@ -250,8 +296,28 @@ describe("Change approvals", () => {
     const buttons = await screen.findAllByText("Cancel request");
     expect(buttons.length).toBe(2);
     fireEvent.click(buttons[1]!);
+    // CA-1: it asks first; nothing is sent until the confirm.
+    const dialog = await screen.findByRole("alertdialog");
+    expect(m.changeCancel).not.toHaveBeenCalled();
+    expect(dialog.textContent).toMatch(/can't\s+be reopened/);
+    const confirm = within(dialog).getByRole("button", { name: "Cancel request" });
+    // A double-click sends one request.
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
     await waitFor(() => expect(m.changeCancel).toHaveBeenCalledWith("ca-2"));
+    expect(m.changeCancel).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Request cancelled/)).toBeTruthy();
     expect(screen.queryByText("Reject")).toBeNull();
+  });
+
+  it("keeps the request when the cancel confirm is dismissed", async () => {
+    m.changeApprovals.mockResolvedValue([row({ id: "ca-1", requested_by: "u-me" })]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    fireEvent.click(await screen.findByText("Cancel request"));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep the request" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(m.changeCancel).not.toHaveBeenCalled();
   });
 
   it("counts your own requests with the right grammar", async () => {
@@ -277,6 +343,52 @@ describe("Change approvals", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/that change needs approval too/)).toBeNull();
+  });
+
+  it("asks an owner to confirm what switching a gate off exposes before sending it (H4)", async () => {
+    m.changeApprovals.mockResolvedValue([]);
+    m.changeSettings.mockResolvedValue({
+      settings: { "role.grant_admin": "two_person" },
+      warnings: {},
+    });
+    m.changeSetSetting.mockResolvedValue({ settings: {} });
+    page("owner");
+    fireEvent.click(
+      await screen.findByRole("switch", { name: "Make someone an Owner or Admin: two-person approval" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/One person alone can make anyone an Owner or Admin/);
+    expect(dialog.textContent).toMatch(/say\s+why/);
+    expect(m.changeSetSetting).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Switch it off" }));
+    await waitFor(() => expect(m.changeSetSetting).toHaveBeenCalledWith("role.grant_admin", "direct"));
+  });
+
+  it("turns a gate on without a confirm", async () => {
+    m.changeApprovals.mockResolvedValue([]);
+    m.changeSettings.mockResolvedValue({ settings: { "retention.change": "direct" }, warnings: {} });
+    m.changeSetSetting.mockResolvedValue({ settings: {} });
+    page("owner");
+    fireEvent.click(await screen.findByRole("switch", { name: "Change data retention: two-person approval" }));
+    await waitFor(() => expect(m.changeSetSetting).toHaveBeenCalledWith("retention.change", "two_person"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("lets an auditor approve an Owner/Admin grant the server says they may (round 4)", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({
+        id: "ga-1",
+        action: "role.grant_admin",
+        requested_by: "u-other",
+        may_approve: true,
+        params: { route: "user.role", summary: "make priya@acme.in an Admin", role: "admin" },
+      }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("auditor");
+    fireEvent.click(await screen.findByText("Review"));
+    expect(await screen.findByText(/Any member of this workspace other than the person who asked/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Approve and apply/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("shows the server's message when the queue cannot load", async () => {

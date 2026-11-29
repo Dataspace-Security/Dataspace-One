@@ -5,6 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
@@ -23,8 +26,10 @@ type retentionRequest struct {
 	// LakeDays is the log-lake window. Omitted by clients that predate it,
 	// which leaves the stored (or default) value untouched.
 	LakeDays *int `json:"lake_days"`
-	// Reason is read only when the workspace requires a second person to
-	// approve retention changes (change_approval_settings); ignored otherwise.
+	// Reason is why the windows are changing. It is recorded on the audit
+	// row and is required whenever any window gets shorter (RET-1), and when
+	// the workspace requires a second person to approve retention changes
+	// (change_approval_settings) it is the request's reason.
 	Reason string `json:"reason"`
 }
 
@@ -109,47 +114,28 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Start from what is stored, so a partial body is a partial change.
-	current, err := s.db.RetentionSettingsFor(r.Context(), p.TenantID)
-	if errors.Is(err, store.ErrNoRetentionSettings) {
-		current = retention.Defaults
-	} else if err != nil {
+	before, err := s.storedRetention(r, p.TenantID)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	before := current
-
+	current, clamped := proposedRetention(before, req)
 	current.TenantID = p.TenantID
 	current.UpdatedBy = &p.UserID
-	if req.EventDays != nil {
-		current.EventDays = *req.EventDays
-	}
-	if req.EvidenceDays != nil {
-		current.EvidenceDays = *req.EvidenceDays
-	}
-	if req.IncidentDays != nil {
-		current.IncidentDays = *req.IncidentDays
-	}
-	if req.LakeDays != nil {
-		current.LakeDays = *req.LakeDays
-	}
-
-	// Shortening the event window below the evidence window is not a
-	// contradiction unless the caller asked for both. Evidence is a column on
-	// the event row, so the row's deletion takes it either way -- the stored
-	// number is the only thing that can be wrong. Clamping makes it true;
-	// refusing would mean an administrator asking to keep events for 45 days
-	// gets an error about a field they did not mention.
-	//
-	// Only when they did not name it. Asking for 45 and 90 in the same body is a
-	// genuine contradiction and is refused below, with the reason.
-	clamped := false
-	if req.EvidenceDays == nil && current.EvidenceDays > current.EventDays {
-		current.EvidenceDays = current.EventDays
-		clamped = true
-	}
 
 	if err := retention.Validate(current); err != nil {
 		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// A shorter window permanently deletes data at the next sweep, so it
+	// needs a stated reason, which goes on the audit row. The console always
+	// asks for one before it sends a shortening; this holds API clients to
+	// the same rule. Lengthening a window loses nothing and needs no reason.
+	req.Reason = strings.TrimSpace(req.Reason)
+	if len(shortenedWindows(before, current)) > 0 && req.Reason == "" {
+		writeError(w, r, http.StatusBadRequest,
+			"shortening a retention window permanently deletes data at the next sweep, so give a reason for the change")
 		return
 	}
 
@@ -180,12 +166,191 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 		// thing they should be able to find later, when they wonder why evidence
 		// stopped being kept as long as they thought.
 		"evidence_clamped_to_event_window": clamped,
+		// RET-1: which windows got shorter, and the reason the console
+		// asks for before it sends a shortening. Both are what an
+		// investigation that finds the events gone reads first.
+		"shortened": shortenedWindows(before, saved),
+		"reason":    req.Reason,
 	}, retentionState(before), retentionState(saved))
 
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"retention": saved,
 		"clamped":   clamped,
 	})
+}
+
+// storedRetention is the tenant's stored windows, or the shipped defaults
+// when it never chose.
+func (s *Server) storedRetention(r *http.Request, tenantID uuid.UUID) (store.RetentionSettings, error) {
+	current, err := s.db.RetentionSettingsFor(r.Context(), tenantID)
+	if errors.Is(err, store.ErrNoRetentionSettings) {
+		return retention.Defaults, nil
+	}
+	return current, err
+}
+
+// proposedRetention applies a (partial) request to what is stored, the way
+// PUT /api/v1/retention stores it.
+//
+// Shortening the event window below the evidence window is not a
+// contradiction unless the caller asked for both. Evidence is a column on
+// the event row, so the row's deletion takes it either way -- the stored
+// number is the only thing that can be wrong. Clamping makes it true;
+// refusing would mean an administrator asking to keep events for 45 days
+// gets an error about a field they did not mention.
+//
+// Only when they did not name it. Asking for 45 and 90 in the same body is a
+// genuine contradiction and is refused by retention.Validate, with the reason.
+func proposedRetention(current store.RetentionSettings, req retentionRequest) (store.RetentionSettings, bool) {
+	if req.EventDays != nil {
+		current.EventDays = *req.EventDays
+	}
+	if req.EvidenceDays != nil {
+		current.EvidenceDays = *req.EvidenceDays
+	}
+	if req.IncidentDays != nil {
+		current.IncidentDays = *req.IncidentDays
+	}
+	if req.LakeDays != nil {
+		current.LakeDays = *req.LakeDays
+	}
+	clamped := false
+	if req.EvidenceDays == nil && current.EvidenceDays > current.EventDays {
+		current.EvidenceDays = current.EventDays
+		clamped = true
+	}
+	return current, clamped
+}
+
+// shortenedWindows names the classes whose window got shorter, in the
+// order the settings page lists them.
+func shortenedWindows(before, after store.RetentionSettings) []string {
+	out := []string{}
+	if after.EventDays < before.EventDays {
+		out = append(out, "events")
+	}
+	if after.EvidenceDays < before.EvidenceDays {
+		out = append(out, "evidence")
+	}
+	if after.LakeDays < before.LakeDays {
+		out = append(out, "lake")
+	}
+	if after.IncidentDays < before.IncidentDays {
+		out = append(out, "incidents")
+	}
+	return out
+}
+
+// retentionImpactClass is one window in a proposed change, and roughly how
+// much the next sweep would delete under it.
+type retentionImpactClass struct {
+	Key       string `json:"key"`
+	Field     string `json:"field"`
+	FromDays  int    `json:"from_days"`
+	ToDays    int    `json:"to_days"`
+	Shortened bool   `json:"shortened"`
+	// Rows is how many rows the next sweep would delete (events, incidents)
+	// or clear (match evidence) at the new window; nil when the server
+	// cannot count it (the log lake is objects in a bucket, not rows) or
+	// the window is not getting shorter.
+	Rows *int64 `json:"rows"`
+	// RowsCapped says the count stopped at store.RetentionImpactCap: there
+	// are at least that many.
+	RowsCapped bool `json:"rows_capped,omitempty"`
+}
+
+// handleRetentionImpact is the preview the console shows before it sends a
+// shortening (RET-1): for each window, the old and new number of days and
+// roughly how many rows the next sweep would remove at the new one. Nothing
+// is stored. Same permission as the change itself.
+//
+// POST /api/v1/retention/impact  (the PUT /api/v1/retention body)
+func (s *Server) handleRetentionImpact(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.RetentionChange)
+	if !ok {
+		return
+	}
+	var req retentionRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
+	before, err := s.storedRetention(r, p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	after, clamped := proposedRetention(before, req)
+	if err := retention.Validate(after); err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// The sweep applies the shorter of the window and the plan's cap, so the
+	// count is taken at the window the sweep will actually use.
+	planCap := billing.TenantRetentionCap(r.Context(), s.db, p.TenantID)
+	eff := retention.CapToPlan(after, planCap)
+	now := time.Now()
+	cutoff := func(days int) time.Time { return now.Add(-time.Duration(days) * 24 * time.Hour) }
+
+	classes := []retentionImpactClass{
+		{Key: "events", Field: "event_days", FromDays: before.EventDays, ToDays: after.EventDays},
+		{Key: "evidence", Field: "evidence_days", FromDays: before.EvidenceDays, ToDays: after.EvidenceDays},
+		{Key: "lake", Field: "lake_days", FromDays: before.LakeDays, ToDays: after.LakeDays},
+		{Key: "incidents", Field: "incident_days", FromDays: before.IncidentDays, ToDays: after.IncidentDays},
+	}
+	var q store.RetentionImpactQuery
+	for i := range classes {
+		c := &classes[i]
+		c.Shortened = c.ToDays < c.FromDays
+		if !c.Shortened {
+			continue
+		}
+		switch c.Key {
+		case "events":
+			q.EventsBefore = cutoff(eff.EventDays)
+		case "evidence":
+			q.EvidenceBefore = cutoff(eff.EvidenceDays)
+		case "incidents":
+			q.IncidentsBefore = cutoff(eff.IncidentDays)
+		}
+	}
+	counts, err := s.db.RetentionImpact(r.Context(), p.TenantID, q)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for i := range classes {
+		c := &classes[i]
+		if !c.Shortened {
+			continue
+		}
+		var n int64
+		switch c.Key {
+		case "events":
+			n = counts.Events
+		case "evidence":
+			n = counts.Evidence
+		case "incidents":
+			n = counts.Incidents
+		default:
+			continue
+		}
+		c.Rows = &n
+		c.RowsCapped = n >= store.RetentionImpactCap
+	}
+
+	body := map[string]any{
+		"classes":       classes,
+		"clamped":       clamped,
+		"plan_cap_days": planCap,
+	}
+	// A hold in force means the sweep deletes nothing it covers, whatever the
+	// windows say; the counts above already leave held rows out.
+	if hold, err := s.db.GetLegalHold(r.Context(), p.TenantID); err == nil {
+		body["legal_hold"] = hold.Scope
+	}
+	writeJSON(w, r, http.StatusOK, body)
 }
 
 // handleGetLegalHold answers "is deletion frozen for this tenant -- retention

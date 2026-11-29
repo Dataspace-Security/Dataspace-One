@@ -7,15 +7,23 @@ import {
   ChevronsUpDown,
   CircleCheck,
   ClockExclamationPoint,
+  Download,
   Keyboard,
   ListChecks,
+  Search,
   ShieldAlert,
   SlidersHorizontal,
   Trash2,
   UserX,
   X,
 } from "lucide-react";
-import { api, type Incident, type SessionInfo } from "../lib/api";
+import {
+  api,
+  INCIDENT_CHANGED,
+  isIncidentChanged,
+  type Incident,
+  type SessionInfo,
+} from "../lib/api";
 import { incidentRef } from "../lib/api-p2";
 import {
   absoluteTime,
@@ -40,9 +48,11 @@ import {
   INBOX_TABS,
   allVisibleSelected,
   filterQueue,
+  QUEUE_PAGE,
   inboxApi,
   isOverdue,
   pruneSelection,
+  serverStatus,
   statusCounts,
   tagCounts,
   tagsInSelection,
@@ -63,10 +73,12 @@ import { BlockSkeleton } from "../components/BlockSkeleton";
 import { ChannelIcon } from "../components/ChannelIcon";
 import { cn } from "@/lib/utils";
 import { useMediaQuery } from "@/lib/useMediaQuery";
+import { saveText } from "../lib/reportPacks";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -76,7 +88,9 @@ import { InfoTooltip } from "../components/InfoTooltip";
 import {
   incidentPath,
   incidentSentence,
+  matchesQueueSearch,
   moveCursor,
+  queueCsv,
   rememberQueue,
   queueSort,
   readQueueUrl,
@@ -219,6 +233,20 @@ function IncidentsPage({
   );
 }
 
+/** Loads the first `pages` pages of one status tab, in order, as one list,
+ *  with the server's counts from the first page. */
+async function loadQueuePages(tab: QueueTab, pages: number) {
+  const status = serverStatus(tab);
+  const first = await inboxApi.incidents({ status });
+  const incidents = [...first.incidents];
+  for (let p = 1; p < pages && incidents.length < (first.queue?.matching ?? 0); p++) {
+    const next = await inboxApi.incidents({ status, offset: incidents.length });
+    if (next.incidents.length === 0) break;
+    incidents.push(...next.incidents);
+  }
+  return { tab, pages, incidents, counts: first.counts, queue: first.queue };
+}
+
 /** The bordered 34 px filter control of the mockup's filter row. */
 const FSEL =
   "relative inline-flex h-[34px] items-center gap-1.5 rounded-md border border-input bg-card px-2.5 text-[13px] text-foreground-secondary";
@@ -267,6 +295,7 @@ function Queue({
   const { status: tab, overdue: overdueOnly, tag, assignee, channel, sort } = filters;
   const floor = riskFloor(filters.risk);
   const user = filters.user ?? "";
+  const search = filters.q ?? "";
   const setFilters = (patch: Partial<QueueUrlState>) =>
     setParams(writeQueueUrl(params, { ...filters, ...patch }), { replace: true });
 
@@ -279,10 +308,16 @@ function Queue({
   const cards = useMediaQuery("(max-width: 899.98px)");
   const [selecting, setSelecting] = useState(false);
 
-  const incidents = useAsync(() => inboxApi.incidents(), [], {
+  // How many 500-row pages of this status are loaded: "Load more" adds one.
+  // The server pages the queue per status, so the Open tab is never cut
+  // short by a backlog of resolved cases.
+  const [pages, setPages] = useState(1);
+  const incidents = useAsync(() => loadQueuePages(tab, pages), [tab, pages], {
     onUnauthenticated,
     refreshMs: 30_000,
   });
+  // "A" on an incident someone else owns asks first (I-2).
+  const [takeOver, setTakeOver] = useState<Incident | undefined>();
   const ticketing = useAsync(
     () => api.ticketing().catch(() => ({ destinations: [] })),
     [],
@@ -296,8 +331,16 @@ function Queue({
   // An auditor reads everything and changes nothing.
   const canTriage = session.role !== "auditor";
 
-  const all = useMemo(() => incidents.data?.incidents ?? [], [incidents.data]);
+  // Rows loaded for another tab are not this tab's: until the new tab's
+  // page arrives the table shows the skeleton, not a misleading empty state.
+  const fresh = incidents.data?.tab === tab;
+  const all = useMemo(
+    () => (fresh ? (incidents.data?.incidents ?? []) : []),
+    [incidents.data, fresh],
+  );
   const counts = statusCounts(all, incidents.data?.counts);
+  const matching = incidents.data?.queue?.matching;
+  const capped = fresh && matching !== undefined && all.length < matching;
   const tags = useMemo(() => tagCounts(all), [all]);
   // The assignee and channel choices come from the incidents loaded: the
   // people who own one, and the channels that opened one.
@@ -324,7 +367,11 @@ function Queue({
       selfId: session.user_id,
       channel,
       user,
-    }).filter((i) => floor === undefined || i.risk_score >= floor),
+    }).filter(
+      (i) =>
+        (floor === undefined || i.risk_score >= floor) &&
+        matchesQueueSearch(i, search),
+    ),
     sort,
   );
   const visibleIds = rows.map((r) => r.id);
@@ -337,7 +384,44 @@ function Queue({
   // only ?user= set, and then the empty state must say a filter hid the rows
   // and "Clear filters" must be offered.
   const anyFilter =
-    !!filters.risk || overdueOnly || !!tag || !!assignee || !!channel || !!user;
+    !!filters.risk ||
+    overdueOnly ||
+    !!tag ||
+    !!assignee ||
+    !!channel ||
+    !!user ||
+    !!search.trim();
+
+  /** Assigns to me, naming the owner this page last saw, so a stale queue
+   *  cannot take a case from someone who picked it up meanwhile. */
+  const assignToMe = (row: Incident) => {
+    setError(undefined);
+    api
+      .assignIncident(row.id, session.user_id, {
+        assigned_to: row.assigned_to ?? null,
+      })
+      .then(
+        () => {
+          setDone(`Assigned ${incidentRef(row)} to you.`);
+          incidents.reload();
+        },
+        (err: unknown) => {
+          if (isIncidentChanged(err)) {
+            setError(
+              `${INCIDENT_CHANGED}: ${incidentRef(row)} was not reassigned. The queue has been reloaded; check it and try again.`,
+            );
+            incidents.reload();
+            return;
+          }
+          setError(err instanceof Error ? err.message : "Could not assign");
+        },
+      );
+  };
+
+  const exportCsv = () => {
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+    saveText(`incidents-${tab}-${stamp}.csv`, queueCsv(rows), "text/csv");
+  };
 
   /** Opens an incident's page, remembering this view for the way back. */
   const open = (id: string, state?: { resolve?: boolean }) => {
@@ -348,8 +432,8 @@ function Queue({
   // J / K move the highlight, X ticks it, Enter or O opens it, A assigns it
   // to you, R opens it at the resolve dialog, ? lists the keys. Never while
   // typing or while a dialog or menu is open.
-  const keyState = useRef({ rows, cursor, canTriage: false, selection });
-  keyState.current = { rows, cursor, canTriage, selection };
+  const keyState = useRef({ rows, cursor, canTriage: false, selection, assignToMe });
+  keyState.current = { rows, cursor, canTriage, selection, assignToMe };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || typingTarget(e.target)) return;
@@ -373,15 +457,15 @@ function Queue({
         setChecked(toggleSelected(k.selection, row.id));
       } else if (key === "a" && row && k.canTriage) {
         e.preventDefault();
-        setError(undefined);
-        api.assignIncident(row.id, session.user_id).then(
-          () => {
-            setDone(`Assigned ${incidentRef(row)} to you.`);
-            incidents.reload();
-          },
-          (err: unknown) =>
-            setError(err instanceof Error ? err.message : "Could not assign"),
-        );
+        if (row.assigned_to === session.user_id) {
+          setError(undefined);
+          setDone(`${incidentRef(row)} is already yours.`);
+        } else if (row.assigned_to) {
+          // Someone else owns it: a stray key must not take it from them.
+          setTakeOver(row);
+        } else {
+          k.assignToMe(row);
+        }
       } else if (key === "r" && row && k.canTriage) {
         e.preventDefault();
         open(row.id, { resolve: true });
@@ -395,16 +479,25 @@ function Queue({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.user_id, params]);
 
-  // The band. "open" is the server's own count over every incident; the
-  // other three are counted over the incidents this page loaded (up to 500,
-  // highest risk first), and their tooltips say so.
+  // The band: the server's own whole-workspace counts (status counts, and
+  // the open incidents past SLA or unowned), never just the page loaded.
   const openCount = counts.new + counts.investigating + counts.waiting;
-  const overdue = all.filter((i) => isOverdue(i)).length;
-  const unassigned = all.filter(
-    (i) => i.status !== "resolved" && !i.assigned_to,
-  ).length;
+  const queueCounts = incidents.data?.queue;
+  const overdue =
+    queueCounts?.overdue ?? all.filter((i) => isOverdue(i)).length;
+  const unassigned =
+    queueCounts?.unassigned ??
+    all.filter((i) => i.status !== "resolved" && !i.assigned_to).length;
   const bandLoading = incidents.loading && !incidents.data;
+  // A failed load has no figures: the band and the tabs show "—", never a
+  // reassuring 0 (I-5).
+  const failed = !!incidents.error && !incidents.data;
+  const figure = (n: number) =>
+    failed ? { valueLabel: "—" } : { value: n };
   const activeRow = rows[cursor];
+  // The footer counts what is on screen: a filtered, empty view must not
+  // read "4 open · 4 overdue" (I-6 low); the band keeps the workspace's.
+  const overdueInView = rows.filter((i) => isOverdue(i)).length;
 
   /** A sortable header: the default order, or this column's, toggled. */
   const sortHeader = (label: string, key: QueueSort, hint: string) => (
@@ -434,7 +527,7 @@ function Queue({
             key: "open",
             icon: <ShieldAlert size={18} />,
             tileTone: "high",
-            value: openCount,
+            ...figure(openCount),
             label: "open",
             hint: "Incidents not yet resolved: new, investigating and waiting on someone, across the whole workspace.",
             to: "/incidents?status=open",
@@ -443,25 +536,25 @@ function Queue({
             key: "overdue",
             icon: <ClockExclamationPoint size={18} />,
             tileTone: "danger",
-            value: overdue,
+            ...figure(overdue),
             label: "past SLA",
-            hint: "Open incidents whose SLA deadline has passed, among the incidents loaded on this page.",
+            hint: "Open incidents whose SLA deadline has passed, across the whole workspace.",
             to: "/incidents?overdue=1",
           },
           {
             key: "unassigned",
             icon: <UserX size={18} />,
             tileTone: "amber",
-            value: unassigned,
+            ...figure(unassigned),
             label: "unassigned",
-            hint: "Open incidents nobody owns yet, among the incidents loaded on this page.",
+            hint: "Open incidents nobody owns yet, across the whole workspace.",
             to: "/incidents?status=open&assignee=none",
           },
           {
             key: "resolved",
             icon: <CircleCheck size={18} />,
             tileTone: "c2",
-            value: counts.resolved,
+            ...figure(counts.resolved),
             label: "resolved",
             hint: "Incidents closed with a resolution, across the whole workspace.",
           },
@@ -496,16 +589,35 @@ function Queue({
             setFilters({ status: t });
             setChecked(new Set());
             setCursor(-1);
+            setPages(1);
           }}
           options={QUEUE_SEGMENTS.map((t) => ({
             ...t,
             label: t.value === "waiting" ? "Waiting" : t.label,
-            count:
-              t.value === "open"
+            count: failed
+              ? undefined
+              : t.value === "open"
                 ? openCount
                 : counts[t.value as InboxTab],
           }))}
         />
+        <InfoTooltip text="Finds incidents among those loaded by INC number, person as shown, device, file, policy, channel, owner or tag; every word must match.">
+          <label className={cn(FSEL, "w-[220px] max-sm:w-full")}>
+            <Search size={14} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Search incidents"
+              placeholder="Search INC, person, device…"
+              className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground"
+              value={search}
+              maxLength={200}
+              onChange={(e) => {
+                setFilters({ q: e.target.value });
+                setCursor(-1);
+              }}
+            />
+          </label>
+        </InfoTooltip>
         <label className={FSEL}>
           Risk
           <b className="font-medium text-foreground">
@@ -646,6 +758,7 @@ function Queue({
                 assignee: "",
                 channel: "",
                 user: "",
+                q: "",
               })
             }
           >
@@ -656,6 +769,20 @@ function Queue({
           <span className="hidden text-[13px] text-muted-foreground xl:inline [@media(pointer:coarse)]:hidden">
             J / K to move · A assign · R resolve
           </span>
+          {fresh && rows.length > 0 ? (
+            <InfoTooltip text="Downloads the incidents shown, with these filters, search and order, as a CSV file. Times are in UTC.">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                intent="neutral"
+                onClick={exportCsv}
+              >
+                <Download aria-hidden="true" />
+                Export
+              </Button>
+            </InfoTooltip>
+          ) : null}
           {cards && canTriage && rows.length > 0 ? (
             <Button
               type="button"
@@ -675,7 +802,32 @@ function Queue({
         </span>
       </div>
 
-      {incidents.loading && !incidents.data ? (
+      {capped ? (
+        <div
+          role="note"
+          className="flex flex-wrap items-center gap-2 rounded-md border border-tone-warning-dot/40 bg-tone-warning-bg px-3 py-2 text-[13px] text-tone-warning-fg"
+        >
+          <span>
+            Showing the first {all.length.toLocaleString()} of{" "}
+            {matching!.toLocaleString()} {tab === "all" ? "" : `${QUEUE_SEGMENTS.find((s) => s.value === tab)?.label.toLowerCase()} `}
+            incidents, highest risk first. Search, filters, sorting and export
+            cover only these; narrow the status tab or load more.
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            intent="neutral"
+            className="ml-auto"
+            disabled={incidents.loading}
+            onClick={() => setPages((n) => n + 1)}
+          >
+            Load {Math.min(QUEUE_PAGE, matching! - all.length).toLocaleString()} more
+          </Button>
+        </div>
+      ) : null}
+
+      {(incidents.loading && !incidents.data) || (incidents.data && !fresh) ? (
         <BlockSkeleton label="Loading incidents" rows={6} />
       ) : incidents.error && !incidents.data ? (
         <div className="rounded-lg border border-border bg-card shadow-sm">
@@ -711,7 +863,8 @@ function Queue({
                 <col className="w-[118px]" />
                 <col />
                 <col className="w-[200px] max-[1279.98px]:w-[160px]" />
-                <col className="w-[160px]" />
+                <col className="w-[150px] max-[1279.98px]:w-[120px]" />
+                <col className="w-[150px]" />
                 <col className="w-[140px]" />
                 <col className="w-[40px]" />
               </colgroup>
@@ -738,6 +891,7 @@ function Queue({
                     )}
                   </Th>
                   <Th>Person · device</Th>
+                  <Th>Owner</Th>
                   <Th>Status</Th>
                   <Th>{sortHeader("SLA", "sla", "Most overdue first, then the nearest deadline.")}</Th>
                   <Th>
@@ -783,8 +937,11 @@ function Queue({
                 "sticky bottom-0 z-10 bg-card pb-[max(10px,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgb(0_0_0/0.06)]",
             )}
           >
-            <span>
-              {openCount} open · {overdue} overdue
+            <span
+              data-testid="queue-footer-counts"
+              title="Counts the rows on screen after the status tab, filters and search; the figures above count the whole workspace."
+            >
+              {rows.length} in this view · {overdueInView} overdue
               {selection.size > 0
                 ? ` · ${selection.size} of ${rows.length} row${rows.length === 1 ? "" : "s"} selected`
                 : ""}
@@ -805,6 +962,37 @@ function Queue({
           </div>
         </div>
       )}
+
+      <Dialog open={!!takeOver} onOpenChange={(o) => (o ? undefined : setTakeOver(undefined))}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Take {takeOver ? incidentRef(takeOver) : "this incident"} from{" "}
+              {takeOver?.assigned_email?.split("@")[0] ?? "its owner"}?
+            </DialogTitle>
+            <DialogDescription>
+              {takeOver?.assigned_email ?? "Someone else"} owns this incident now. Taking
+              it over makes you the owner; they stop seeing it under "Assigned to me".
+              You or they can reassign it afterwards.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setTakeOver(undefined)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                const row = takeOver;
+                setTakeOver(undefined);
+                if (row) assignToMe(row);
+              }}
+            >
+              Take over
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -1003,6 +1191,9 @@ function IncidentRow({
           attributed={incident.attributed_unverified_mailbox}
         />
       </td>
+      <td data-label="Owner" data-card="hide" className={td}>
+        <OwnerCell incident={incident} />
+      </td>
       <td data-label="Status" data-card="badge" className={td}>
         <StatusBadge status={incident.status} />
         {incident.resolution ? (
@@ -1032,6 +1223,26 @@ function IncidentRow({
         />
       </td>
     </tr>
+  );
+}
+
+/** Who owns the incident: their initials and name, or "Unassigned". */
+function OwnerCell({ incident }: { incident: Incident }) {
+  const email = incident.assigned_email;
+  if (!incident.assigned_to) {
+    return <span className="text-muted-foreground">Unassigned</span>;
+  }
+  const name = email ? email.split("@")[0]! : "a member";
+  return (
+    <div className="flex min-w-0 items-center gap-2" title={email || undefined}>
+      <span
+        aria-hidden="true"
+        className="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-[10.5px] font-semibold text-foreground-secondary"
+      >
+        {initials(name)}
+      </span>
+      <span className="min-w-0 truncate text-foreground">{name}</span>
+    </div>
   );
 }
 
@@ -1110,7 +1321,7 @@ function ShortcutsDialog({
     ...(canTriage
       ? ([
           ["X", "Select or unselect the highlighted incident"],
-          ["A", "Assign the highlighted incident to you"],
+          ["A", "Assign the highlighted incident to you (asks first if someone else owns it)"],
           ["R", "Open it with the resolve dialog"],
         ] as [string, string][])
       : []),

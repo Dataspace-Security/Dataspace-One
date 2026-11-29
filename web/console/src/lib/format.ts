@@ -105,6 +105,15 @@ export function dayLabel(
   return opts.time ? `${day} ${clock}` : day;
 }
 
+/** A clock time in the console's own 24-hour format, to the second
+ *  ("16:02:11"), not the browser locale's "4:02:11 PM". "" for no date. */
+export function clockTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+}
+
 /** A full timestamp in the console's own day format, to the second:
  *  "Sat 28 Nov 2026, 19:22:28" -- not the browser locale's
  *  "11/28/2026, 7:22:28 PM". "" for no date. */
@@ -119,10 +128,11 @@ export function fullTime(iso: string | null | undefined): string {
   return `${day}, ${clock}`;
 }
 
+/** An exact moment in the console's one time format ("Sun 29 Nov 2026,
+ *  10:42:55"), never the browser's locale, so every page and tooltip reads
+ *  times the same way. */
 export function absoluteTime(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+  return fullTime(iso);
 }
 
 /**
@@ -306,8 +316,12 @@ export function estateSummary(
   vendorCount: number,
   hasUnidentified: boolean,
 ): string {
-  const parts = [`${vendorCount} ${pluralize(vendorCount, "vendor")}`];
-  if (hasUnidentified) parts.push("unidentified media");
+  // "Vendor ID", not "vendor": the count is of USB vendor IDs, while an
+  // event names a stick by what it calls itself ("SanDisk Ultra 64GB").
+  // "0 vendors" beside rows naming SanDisk read as a contradiction (E3).
+  if (vendorCount === 0 && hasUnidentified) return "no media reported a vendor ID";
+  const parts = [`${vendorCount} ${pluralize(vendorCount, "vendor ID")}`];
+  if (hasUnidentified) parts.push("some media without one");
   return parts.join(" · ");
 }
 
@@ -607,6 +621,22 @@ export function humanize(id: string): string {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : id;
 }
 
+/**
+ * A risk factor's reason as stored, with a channel code put into words.
+ * The server now writes "moved over browser upload", but events scored
+ * before that kept "moved over browser_upload" (I-8 low).
+ */
+export function riskReasonText(reason: string): string {
+  return reason.replace(/\b([Mm]oved over) ([a-z]+(?:_[a-z]+)*)\b/g, (whole, lead: string, code: string) => {
+    const name = CHANNEL_NAMES[code];
+    if (!name) return code.includes("_") ? `${lead} ${code.replace(/_/g, " ")}` : whole;
+    // "Browser upload" reads "browser upload" mid-sentence; "USB" and "AI
+    // prompt" keep their capitals.
+    const mid = /^[A-Z][a-z]/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+    return `${lead} ${mid}`;
+  });
+}
+
 /** A channel id as a label: "browser_upload" is "Browser upload". */
 export function channelLabel(channel: string | null | undefined): string {
   if (!channel) return "—";
@@ -622,8 +652,21 @@ export function channelLabel(channel: string | null | undefined): string {
 export function sentence(text: string | null | undefined): string {
   const t = (text ?? "").trim();
   if (!t) return "";
-  const cased = t.charAt(0).toUpperCase() + t.slice(1);
+  const cased = leadsWithIdentifier(t) ? t : t.charAt(0).toUpperCase() + t.slice(1);
   return /[.!?…]$/.test(cased) ? cased : `${cased}.`;
+}
+
+/**
+ * Whether a message starts with a hostname, address or identifier that must
+ * keep its case -- "localhost", "qa.localhost:9", "10.0.0.5", "rbacRole",
+ * "export_csv" (D9): "Localhost" and "Qa.localhost" misname them.
+ */
+export function leadsWithIdentifier(text: string): boolean {
+  const word = (text.trim().split(/\s/, 1)[0] ?? "").replace(/[,;:.!?)"']+$/, "");
+  if (!word) return false;
+  if (word.toLowerCase() === "localhost" || /[.:/_@[\]0-9]/.test(word)) return true;
+  // camelCase: an upper-case letter after the first.
+  return /[A-Z]/.test(word.slice(1));
 }
 
 /**
@@ -701,6 +744,38 @@ const OPERATION_VERBS: Record<string, string> = {
   integrity_changed: "Watched file changed",
   integrity_deleted: "Watched file deleted",
 };
+
+/**
+ * An operation token as a word for a list line ("16:02 · Copied · 2.4 MB"),
+ * never the raw "file_copy" (I-8 low). An unknown token is humanized.
+ */
+export function operationLabel(op: string | null | undefined): string {
+  if (!op) return "—";
+  return OPERATION_VERBS[op] ?? humanize(op);
+}
+
+/** What the endpoint did, done and would-do, by verdict. */
+const VERDICT_OUTCOMES: Record<string, [string, string]> = {
+  block: ["Blocked", "Would block"],
+  quarantine: ["Quarantined", "Would quarantine"],
+  warn: ["Warned", "Would warn"],
+  justify: ["Asked a reason", "Would ask a reason"],
+  approve: ["Asked for approval", "Would ask for approval"],
+  encrypt: ["Encrypted", "Would encrypt"],
+  allow: ["Allowed", "Allowed"],
+  log: ["Logged", "Logged"],
+};
+
+/**
+ * A verdict as what happened: on a device that only monitors every verdict
+ * is a "would", never a claim that it happened. An unknown verdict is
+ * humanized rather than printed raw.
+ */
+export function verdictOutcome(e: { verdict: string; enforced?: boolean }): string {
+  const hit = VERDICT_OUTCOMES[e.verdict];
+  if (!hit) return humanize(e.verdict || "—");
+  return e.enforced ? hit[0] : hit[1];
+}
 
 /** Where it went, by channel, for the verbs that move a file. */
 const CHANNEL_PLACES: Record<string, string> = {

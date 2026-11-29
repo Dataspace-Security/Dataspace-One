@@ -344,7 +344,7 @@ describe("MyActivity", () => {
     const cell = await screen.findByTitle("policy.disable");
     expect(cell.textContent).not.toBe("policy.disable");
     expect(cell.textContent!.length).toBeGreaterThan(0);
-    expect(await screen.findByText("Enabled: false, Version: 3")).toBeTruthy();
+    expect(await screen.findByText("Enabled: no · Version: 3")).toBeTruthy();
     expect(screen.queryByText(/enabled=false/)).toBeNull();
     expect(api.myAudit).toHaveBeenCalledTimes(1);
   });
@@ -432,5 +432,81 @@ describe("readableDetail rings (Detect live test N3 leftover)", () => {
     expect(readableDetail({ from_ring: 1, to_ring: 3 })).toBe(
       "From ring: canary, To ring: broad",
     );
+  });
+});
+
+describe("Your console actions read as sentences (I-9)", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+  const entries = [
+    {
+      seq: 50,
+      occurred_at: "2026-11-29T05:12:55Z",
+      action: "approval.decide",
+      target_type: "approval_request",
+      target_id: "01a21243-cbb4-7084-99d4-f8fdce3ee168",
+      detail: { approve: true },
+      row_hash: "a",
+    },
+    {
+      seq: 49,
+      occurred_at: "2026-11-29T05:10:00Z",
+      action: "fingerprint.delete",
+      target_type: "fingerprint",
+      target_id: "payroll-template",
+      row_hash: "b",
+    },
+    {
+      seq: 48,
+      occurred_at: "2026-11-29T05:00:00Z",
+      action: "remote.session.request",
+      target_type: "device",
+      target_id: "0d0e0f10-0000-4000-8000-000000000001",
+      detail: {
+        params_hash: "65a9470b5688",
+        expires_at: "2026-11-30T10:43:33.510284065+05:30",
+        health: { avg_cpu_percent: 0, blocking: 0, crashed_devices: 0 },
+      },
+      row_hash: "c",
+    },
+  ];
+
+  it("names the target, hides hashes and nested figures, and writes times the console's way", async () => {
+    stub();
+    vi.mocked(api.myAudit).mockResolvedValue({ entries, nextBefore: undefined } as never);
+    renderPage();
+    const approved = await screen.findByTitle("approval.decide");
+    expect(approved.textContent).toBe("Approved a request · request 01a21243");
+    expect(
+      within(approved).getByRole("link", { name: "01a21243" }).getAttribute("href"),
+    ).toBe("/approvals?id=01a21243-cbb4-7084-99d4-f8fdce3ee168");
+    expect(screen.queryByText(/Approve: true/)).toBeNull();
+    expect(screen.getByTitle("fingerprint.delete").textContent).toMatch(/fingerprint payroll-template$/);
+    const body = document.body.textContent ?? "";
+    expect(body).not.toMatch(/Params hash/);
+    expect(body).not.toMatch(/Avg cpu percent/);
+    expect(body).not.toMatch(/510284065/);
+    expect(body).toMatch(/Expires at: /);
+  });
+
+  it("filters the loaded actions by kind and by words", async () => {
+    stub();
+    vi.mocked(api.myAudit).mockResolvedValue({ entries, nextBefore: undefined } as never);
+    renderPage();
+    await screen.findByTitle("approval.decide");
+    fireEvent.change(screen.getByLabelText("Filter your actions by kind"), {
+      target: { value: "fingerprint" },
+    });
+    expect(screen.queryByTitle("approval.decide")).toBeNull();
+    expect(screen.getByTitle("fingerprint.delete")).toBeTruthy();
+    expect(screen.getByText("1 of 3 loaded")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Filter your actions by kind"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Search your actions"), { target: { value: "approved" } });
+    expect(screen.getByTitle("approval.decide")).toBeTruthy();
+    expect(screen.queryByTitle("fingerprint.delete")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Search your actions"), { target: { value: "zzz" } });
+    expect(screen.getByText("None of the loaded actions match.")).toBeTruthy();
   });
 });

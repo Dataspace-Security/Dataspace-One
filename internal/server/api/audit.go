@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
@@ -74,7 +76,7 @@ func auditRowFromEntry(e store.AuditEntry) auditRow {
 
 // handleListAudit returns the tenant's audit log, newest first.
 //
-// GET /api/v1/audit?action=&actor=&target_type=&target_id=&since=&until=&before=&limit=
+// GET /api/v1/audit?action=&actor=&target_type=&target_id=&since=&until=&before=&limit=&count=1
 func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.requireAuditor(w, r)
 	if !ok {
@@ -100,6 +102,27 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	body := map[string]any{"entries": rows}
+	// The people, devices, policies and incidents the page names by id, so
+	// the console shows "INC-0006" or an email rather than a UUID (AUD-2).
+	// Best effort: a failed lookup leaves the ids as they are.
+	if names, err := s.db.AuditNames(r.Context(), p.TenantID, auditPageIDs(entries)); err == nil {
+		body["names"] = names
+	} else {
+		s.log.Warn("audit names lookup failed", "err", err)
+	}
+	// count=1: how many entries the filters match in all, so the console can
+	// say "1–25 of 1,240" rather than "of 100+" (AUD-4). Asked for only with
+	// a first page; a count past store.AuditCountMax says so with
+	// total_capped.
+	if r.URL.Query().Get("count") == "1" {
+		n, capped, err := s.db.CountAuditEntries(r.Context(), p.TenantID, filter)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		body["total"] = n
+		body["total_capped"] = capped
+	}
 	// The cursor, present only when this page was full. Absent means the reader
 	// has reached the beginning of the log, which they cannot otherwise work
 	// out without asking for one more page.
@@ -132,4 +155,54 @@ func (s *Server) handleAuditActions(w http.ResponseWriter, r *http.Request) {
 		actions = []string{}
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"actions": actions})
+}
+
+// auditPageIDs collects the distinct ids an audit page mentions: each
+// target id, and every string in the detail, before and after that parses
+// as a UUID (an "assigned_to", a "user_id"), up to store.AuditNamesMax.
+func auditPageIDs(entries []store.AuditEntry) []uuid.UUID {
+	seen := map[uuid.UUID]bool{}
+	var out []uuid.UUID
+	add := func(s string) {
+		if len(out) >= store.AuditNamesMax || len(s) != 36 {
+			return
+		}
+		id, err := uuid.Parse(s)
+		if err != nil || seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	var walk func(v any, depth int)
+	walk = func(v any, depth int) {
+		if depth > 3 {
+			return
+		}
+		switch t := v.(type) {
+		case string:
+			add(t)
+		case []any:
+			for _, x := range t {
+				walk(x, depth+1)
+			}
+		case map[string]any:
+			for _, x := range t {
+				walk(x, depth+1)
+			}
+		}
+	}
+	for _, e := range entries {
+		add(e.TargetID)
+		for _, raw := range []json.RawMessage{e.Detail, e.Before, e.After} {
+			if len(raw) == 0 {
+				continue
+			}
+			var v any
+			if json.Unmarshal(raw, &v) == nil {
+				walk(v, 0)
+			}
+		}
+	}
+	return out
 }

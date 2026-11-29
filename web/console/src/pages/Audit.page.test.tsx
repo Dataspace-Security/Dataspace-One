@@ -30,6 +30,7 @@ vi.mock("../lib/api-p8", async () => {
       list: vi.fn(),
       stats: vi.fn(),
       verify: vi.fn(),
+      actors: vi.fn(async () => [] as string[]),
     },
   };
 });
@@ -111,6 +112,24 @@ afterEach(() => {
 });
 
 describe("Audit log", () => {
+  it("names targets, counts the whole range and offers every actor in the log (AUD-2/3/4)", async () => {
+    const iid = "01a21243-cb20-7000-8000-000000000002";
+    m.actors.mockResolvedValue(["someone.old@acme.example"]);
+    m.list.mockResolvedValue({
+      ...listed([entry(2, { action: "incident.assign", target_type: "incident", target_id: iid, detail: {} })]),
+      names: { [iid]: "INC-0006" },
+      total: 1240,
+      totalCapped: false,
+    });
+    m.stats.mockResolvedValue(stats());
+    page();
+    expect(await screen.findByText("incident · INC-0006")).toBeTruthy();
+    expect(lastPage().count).toBe(true);
+    expect(screen.getByText(/of 1,240 entries/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Actor/ }));
+    expect(await screen.findByText("someone.old@acme.example")).toBeTruthy();
+  });
+
   it("refuses an analyst with the governance note and reads nothing", () => {
     page("analyst");
     expect(

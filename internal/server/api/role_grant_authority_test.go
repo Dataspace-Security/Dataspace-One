@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -50,6 +51,10 @@ func TestAnAdminCanApproveTheOnlyOwnersRequestForASecondOwner(t *testing.T) {
 	if v := pendingView(t, f, "token-a-owner", id); v["may_approve"] != false || !strings.Contains(v["why_not_approve"].(string), "your own request") {
 		t.Errorf("requester's view = %v, want may_approve false (own request)", v)
 	}
+	// D3: the console says whose authority it applies with.
+	if v := pendingView(t, f, "token-a", id); v["applies_with"] != "requester" {
+		t.Errorf("applies_with = %v, want requester", v["applies_with"])
+	}
 
 	rec = f.sendJSON(t, http.MethodPost, changeBackend+"/"+id+"/approve", "token-a", map[string]any{})
 	if rec.Code != http.StatusOK {
@@ -61,6 +66,23 @@ func TestAnAdminCanApproveTheOnlyOwnersRequestForASecondOwner(t *testing.T) {
 	a, _ := f.env.DB.GetChangeApproval(t.Context(), f.tenantA.ID, mustUUID(t, id))
 	if a.Status != store.ChangeStatusApproved {
 		t.Errorf("status = %s, want approved (not approved_apply_failed)", a.Status)
+	}
+	// D3: the role change is attributed to the requester whose authority it
+	// ran with, and names the approver beside it.
+	rows := f.auditActions(t, f.tenantA.ID, "user.role_change")
+	if len(rows) == 0 {
+		t.Fatal("no user.role_change audit row")
+	}
+	row := rows[0]
+	var detail map[string]any
+	if err := json.Unmarshal(row.Detail, &detail); err != nil {
+		t.Fatal(err)
+	}
+	if row.ActorEmail != a.RequestedByEmail || detail["applied_with_authority_of"] != a.RequestedByEmail ||
+		detail["requested_by"] != a.RequestedByEmail || detail["approved_by"] != a.DecidedByEmail ||
+		detail["change_approval"] != id || a.DecidedByEmail == a.RequestedByEmail {
+		t.Errorf("audit row actor %s, detail %v; want requester %s's authority, approved by %s",
+			row.ActorEmail, detail, a.RequestedByEmail, a.DecidedByEmail)
 	}
 }
 

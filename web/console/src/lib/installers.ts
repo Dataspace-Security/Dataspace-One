@@ -30,17 +30,68 @@ function repos(m: InstallersManifest | undefined): InstallerRepository[] {
   return m?.repositories ?? [];
 }
 
+/** A manifest with nothing in it: what a server with no installers.json
+ *  publishes (no signed installers). */
+export const EMPTY_MANIFEST: InstallersManifest = {
+  schema: 1,
+  version: "",
+  installers: [],
+};
+
+const OS_NAMES: Record<InstallerOs, string> = {
+  windows: "Windows",
+  macos: "macOS",
+  linux: "Linux",
+};
+
+/** Who vouches for a signed file, in the manifest's own scheme names. */
+const SIGNED_WITH: Record<string, string> = {
+  authenticode: "an Authenticode code-signing certificate",
+  "developer-id": "an Apple Developer ID",
+  "developer-id+notarized": "an Apple Developer ID and notarized by Apple",
+  gpg: "this release's GPG key",
+  "apt-repository": "this server's signed apt repository",
+};
+
+/** "Signed with X; the build verified it with Y.", from the manifest. */
+export function signedBy(sig: { scheme?: string; verified_by?: string }): string {
+  const by = SIGNED_WITH[sig.scheme ?? ""] ?? "a signing key";
+  return sig.verified_by
+    ? `Signed with ${by}; the build verified the signature with ${sig.verified_by} before publishing it.`
+    : `Signed with ${by}.`;
+}
+
 /**
- * The OS card's chip (add-devices.html: Signed / Notarized / Signed repo).
- * Undefined when this server has no installer for the system, so a card
- * never carries a claim about a package that does not exist.
+ * The OS card's chip (add-devices.html: Signed / Notarized / Signed repo),
+ * or the truth when there is nothing signed: Unsigned for a package built
+ * without a certificate, Not published when this server lists no package
+ * for the system. Undefined only while the manifest is unknown (loading,
+ * downloads off, unreadable), so a card never carries a guess.
+ *
+ * rawMsi: the server serves the Windows MSI by its old name with no
+ * manifest entry, so nothing records whether it is signed.
  */
 export function osTrust(
   m: InstallersManifest | undefined,
   os: InstallerOs,
+  rawMsi = false,
 ): TrustChip | undefined {
+  if (!m) return undefined;
   const list = installersFor(m, os);
-  if (list.length === 0) return undefined;
+  if (list.length === 0) {
+    if (os === "windows" && rawMsi) {
+      return {
+        label: "Unverified",
+        tone: "warning",
+        hint: "This server serves DataspaceOneAgent-x64.msi with no installer manifest, so nothing records whether it is signed; treat it as unsigned.",
+      };
+    }
+    return {
+      label: "Not published",
+      tone: "neutral",
+      hint: `This server publishes no signed ${OS_NAMES[os]} installer package; the download below is a script this page writes, and it is not code-signed.`,
+    };
+  }
   const unsigned: TrustChip = {
     label: "Unsigned",
     tone: "warning",
@@ -51,7 +102,7 @@ export function osTrust(
       ? {
           label: "Signed",
           tone: "success",
-          hint: `Authenticode-signed; the build verified it with ${list[0]!.signature.verified_by}.`,
+          hint: `${list[0]!.file}: ${signedBy(list[0]!.signature)}`,
         }
       : unsigned;
   }
@@ -60,14 +111,14 @@ export function osTrust(
       return {
         label: "Notarized",
         tone: "success",
-        hint: "Signed with a Developer ID and notarized by Apple, with the ticket stapled; the build verified both.",
+        hint: `${signedBy(list[0]!.signature)} The notarization ticket is stapled.`,
       };
     }
     if (list.every((i) => i.signature.signed)) {
       return {
         label: "Signed",
         tone: "success",
-        hint: "Signed with a Developer ID but not notarized, so Gatekeeper may still warn on a downloaded copy.",
+        hint: `${signedBy(list[0]!.signature)} It is not notarized, so Gatekeeper may still warn on a downloaded copy.`,
       };
     }
     return unsigned;
@@ -78,14 +129,14 @@ export function osTrust(
     return {
       label: "Signed repo",
       tone: "success",
-      hint: `This server's ${signedRepos.map((r) => r.kind).join(" and ")} repository metadata is GPG-signed and the build verified it.`,
+      hint: `This server's ${signedRepos.map((r) => r.kind).join(" and ")} repository metadata is signed with this release's GPG key, and the build verified it${signedRepos[0]!.signature.verified_by ? ` with ${signedRepos[0]!.signature.verified_by}` : ""}.`,
     };
   }
   if (list.every((i) => i.signature.signed)) {
     return {
       label: "Signed",
       tone: "success",
-      hint: "Every package is GPG-signed and the build verified it.",
+      hint: `Every package: ${signedBy(list[0]!.signature)}`,
     };
   }
   return unsigned;
@@ -102,9 +153,9 @@ export function trustSummary(m: InstallersManifest): {
   const signed = m.installers.filter((i) => i.signature.signed).length;
   if (n === 0) {
     return {
-      value: "None",
-      label: "installer packages",
-      hint: "This server publishes no installer packages yet, only the agent binaries the install commands download.",
+      value: "Unsigned",
+      label: "no signed installers published",
+      hint: "This server publishes no installer packages, so every install runs a script this page writes, and those scripts are not code-signed; SmartScreen, Gatekeeper or an EDR may warn.",
       allSigned: false,
     };
   }
@@ -132,10 +183,32 @@ export function trustSummary(m: InstallersManifest): {
   };
 }
 
+/**
+ * The chip beside the One device download: the file this page writes with
+ * the code built in. It is a script, and never code-signed.
+ */
+export const SCRIPT_TRUST: Record<InstallerOs, TrustChip> = {
+  windows: {
+    label: "Unsigned script",
+    tone: "warning",
+    hint: "Install-DSS-ONE.cmd is a batch file this page writes with your code in it; it is not code-signed, so SmartScreen or an EDR may stop it. Deploy a signed MSI where one is published.",
+  },
+  macos: {
+    label: "Unsigned script",
+    tone: "warning",
+    hint: "The zip holds Install-DSS-ONE.command, a shell script this page writes; it is not signed or notarized, so macOS asks before opening it.",
+  },
+  linux: {
+    label: "Unsigned script",
+    tone: "warning",
+    hint: "install-dss-one.sh is a shell script this page writes; it is not signed, and it checks the agent it downloads against this server's SHA256SUMS.",
+  },
+};
+
 /** A per-file signature chip. */
 export function fileTrust(i: AgentInstaller): TrustChip {
   if (i.signature.notarized)
-    return { label: "Notarized", tone: "success", hint: `Verified by ${i.signature.verified_by}.` };
+    return { label: "Notarized", tone: "success", hint: signedBy(i.signature) };
   if (i.signature.scheme === "apt-repository")
     return {
       label: "Signed repo",
@@ -143,7 +216,7 @@ export function fileTrust(i: AgentInstaller): TrustChip {
       hint: "Authenticated by this server's signed apt repository: its verified InRelease lists the package's SHA-256, which is what apt checks.",
     };
   if (i.signature.signed)
-    return { label: "Signed", tone: "success", hint: `Verified by ${i.signature.verified_by}.` };
+    return { label: "Signed", tone: "success", hint: signedBy(i.signature) };
   return {
     label: "Unsigned",
     tone: "warning",

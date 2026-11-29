@@ -238,6 +238,44 @@ describe("Software catalogue policy (GB5)", () => {
     );
   });
 
+  it("warns before re-adding an app already on the list, and replaces only when asked (FL-4)", async () => {
+    viewport(false);
+    const existing = {
+      id: "p1", name: "AnyDesk", publisher: "AnyDesk Software GmbH", status: "blocked" as const,
+      category: "Remote access", risk: "high" as const, note: "",
+      updated_by_email: "admin@acme.in", updated_at: new Date().toISOString(),
+    };
+    vi.mocked(fleetApi.softwarePolicy).mockResolvedValue([existing]);
+    vi.mocked(fleetApi.putSoftwarePolicy).mockResolvedValue({} as never);
+    page(true);
+    fireEvent.click(await screen.findByRole("button", { name: /Approved list/ }));
+    await screen.findByText("AnyDesk");
+    fireEvent.change(screen.getByLabelText("App name"), { target: { value: "anydesk" } });
+    fireEvent.change(screen.getByLabelText("Publisher"), { target: { value: "AnyDesk Software GmbH" } });
+    fireEvent.click(screen.getByRole("button", { name: /Add to the list/ }));
+    const warn = await screen.findByTestId("policy-conflict");
+    expect(warn.textContent).toContain("already on the list as Unapproved · High risk");
+    expect(warn.textContent).toContain("Replace it with Approved · no risk rating?");
+    // Nothing was sent: no silent overwrite.
+    expect(vi.mocked(fleetApi.putSoftwarePolicy)).not.toHaveBeenCalled();
+    // Edit it instead loads the existing setting.
+    fireEvent.click(within(warn).getByRole("button", { name: "Edit it instead" }));
+    expect(screen.getByText("Edit AnyDesk")).toBeTruthy();
+    expect((screen.getByLabelText("Status") as HTMLSelectElement).value).toBe("blocked");
+    expect((screen.getByLabelText("Risk") as HTMLSelectElement).value).toBe("high");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }));
+    // Replace sends the explicit flag.
+    fireEvent.change(screen.getByLabelText("App name"), { target: { value: "AnyDesk" } });
+    fireEvent.change(screen.getByLabelText("Publisher"), { target: { value: "AnyDesk Software GmbH" } });
+    fireEvent.click(screen.getByRole("button", { name: /Add to the list/ }));
+    fireEvent.click(within(await screen.findByTestId("policy-conflict")).getByRole("button", { name: "Replace" }));
+    await vi.waitFor(() =>
+      expect(vi.mocked(fleetApi.putSoftwarePolicy)).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "AnyDesk", status: "approved", replace: true }),
+      ),
+    );
+  });
+
   it("offers no approve button to a role that cannot change the list", async () => {
     viewport(false);
     const sum = summaryOf([rows[0]!]);

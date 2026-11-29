@@ -104,6 +104,12 @@ export interface RemovableSeenRow {
   allowed_rule_id?: string;
   /** The allow rule is in Enforce, so it exempts the device. */
   allowed_enforcing?: boolean;
+  /** The restricting rule that decides for this device here, in evaluation
+   *  order; absent when no device rule restricts it. */
+  restricted_rule_id?: string;
+  restricted_action?: "block" | "read_only" | "encrypted_only";
+  /** That rule is in Enforce; false means Simulate or Notify. */
+  restricted_enforcing?: boolean;
 }
 
 /* --- Data flow ---------------------------------------------------------------- */

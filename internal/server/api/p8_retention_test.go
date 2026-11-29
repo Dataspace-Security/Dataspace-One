@@ -218,7 +218,7 @@ func TestAScopedLegalHoldThroughTheAPI(t *testing.T) {
 
 func TestRetentionChangeIsAuditedWithBeforeAndAfter(t *testing.T) {
 	f := newFixture(t)
-	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a", map[string]any{"event_days": 180}); rec.Code != 200 {
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a", map[string]any{"event_days": 180, "reason": "test: shorten the window"}); rec.Code != 200 {
 		t.Fatalf("put retention: %d %s", rec.Code, rec.Body)
 	}
 	var before, after string

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
+  Archive,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
@@ -58,6 +59,7 @@ import { DataTable } from "../components/DataTable";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { ErrorState } from "../components/ErrorState";
 import { RunOutput } from "../components/ScriptRunOutput";
+import { ArchivedScripts, ScriptVersionsSheet } from "./scriptHistory";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import {
   APPROVAL_LABEL,
@@ -207,9 +209,23 @@ export function Scripts({
   const [running, setRunning] = useState<
     { script: Script; mode: RunMode } | undefined
   >();
+  // A hand-off (Device 360, a ?run= link) that the run gate stopped: the
+  // gate's own warning then says so, in one banner.
+  const [handoffBlocked, setHandoffBlocked] = useState(false);
   const [notice, setNotice] = useState<
-    { tone?: "success" | "info"; text: string; link?: boolean } | undefined
+    | {
+        tone?: "success" | "info";
+        text: string;
+        link?: boolean;
+        /** An archive just done, offered back as Undo. */
+        undo?: Script;
+      }
+    | undefined
   >();
+  // The version history sheet, and the archived list under the library.
+  const [versionsFor, setVersionsFor] = useState<Script | undefined>();
+  const [showArchived, setShowArchived] = useState(false);
+  const [archivedKey, setArchivedKey] = useState(0);
   const [error, setError] = useState<string>();
   // the filter is by name or description, case-insensitive.
   const [libQuery, setLibQuery] = useState("");
@@ -533,9 +549,27 @@ export function Scripts({
     setError(undefined);
     try {
       await scriptsApi.archive(s.id);
+      setNotice({
+        tone: "success",
+        text: `${s.name} archived: it can no longer run. Its runs and versions are kept.`,
+        undo: s,
+      });
       lib.reload();
+      setArchivedKey((k) => k + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not archive it");
+    }
+  };
+
+  const restore = async (s: Script) => {
+    setError(undefined);
+    try {
+      await scriptsApi.restore(s.id);
+      setNotice({ tone: "success", text: `${s.name} restored to the library at v${s.current_version}.` });
+      lib.reload();
+      setArchivedKey((k) => k + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not restore it");
     }
   };
 
@@ -580,11 +614,9 @@ export function Scripts({
       openRun(script, mode, linkDevice ? [linkDevice] : []);
     else if ((!linkRun || named) && (blocked || !canRun))
       // The hand-off (Device 360's Run script, a ?run= link) cannot open
-      // the run form; say why instead of dropping it silently.
-      setNotice({
-        tone: "info",
-        text: `The run form did not open: ${blocked ?? "Running scripts needs the script.run permission."}`,
-      });
+      // the run form; the warning below says why, once, and starts with
+      // that it did not open, instead of a second banner saying the same.
+      setHandoffBlocked(true);
     const p = new URLSearchParams(params);
     p.delete("run");
     p.delete("device");
@@ -661,6 +693,18 @@ export function Scripts({
                 <Link to="/change-approvals">Open change approvals</Link>
               </>
             ) : null}
+            {notice.undo ? (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  className="linklike"
+                  onClick={() => void restore(notice.undo!)}
+                >
+                  Undo
+                </button>
+              </>
+            ) : null}
           </Notice>
         </motion.div>
       ) : null}
@@ -686,7 +730,7 @@ export function Scripts({
           {blocked ? (
             <motion.div variants={StaggerChildVariants}>
               <Notice tone="warning">
-                {blocked}{" "}
+                {handoffBlocked ? `The run form did not open: ${blocked}` : blocked}{" "}
                 {!data.capability.enabled &&
                 session.role === "owner" ? (
                   <Link to="/settings/security">Security controls</Link>
@@ -700,16 +744,29 @@ export function Scripts({
               title="Library"
               sub="High-tier scripts (an install, a delete or a network change) need a second approver before every run; the others run as soon as you give a reason."
               actions={
-                canWrite && !editing ? (
-                  <Button
-                    intent="approve"
-                    size="sm"
-                    onClick={() => openEditor("detect_fix")}
-                  >
-                    <ListPlus aria-hidden="true" />
-                    New detect and fix pair
-                  </Button>
-                ) : null
+                <>
+                  <InfoTooltip text="Lists the archived scripts under the library, where each can be restored.">
+                    <Button
+                      intent="neutral"
+                      size="sm"
+                      aria-pressed={showArchived}
+                      onClick={() => setShowArchived((v) => !v)}
+                    >
+                      <Archive aria-hidden="true" />
+                      {showArchived ? "Hide archived" : "Show archived"}
+                    </Button>
+                  </InfoTooltip>
+                  {canWrite && !editing ? (
+                    <Button
+                      intent="approve"
+                      size="sm"
+                      onClick={() => openEditor("detect_fix")}
+                    >
+                      <ListPlus aria-hidden="true" />
+                      New detect and fix pair
+                    </Button>
+                  ) : null}
+                </>
               }
             />
 
@@ -869,6 +926,12 @@ export function Scripts({
                         Edit
                       </DropdownMenuItem>
                     )}
+                    <DropdownMenuItem
+                      title="Every saved version, with what changed between them."
+                      onSelect={() => setVersionsFor(script)}
+                    >
+                      Version history
+                    </DropdownMenuItem>
                     {canWrite && (
                       <ConfirmArchive
                         onConfirm={() => void archive(script)}
@@ -898,6 +961,25 @@ export function Scripts({
               }
               className="min-w-0"
             />
+            {showArchived ? (
+              <ArchivedScripts
+                canWrite={canWrite}
+                reloadKey={archivedKey}
+                onRestore={(sc) => void restore(sc)}
+              />
+            ) : null}
+            {versionsFor ? (
+              <ScriptVersionsSheet
+                script={versionsFor}
+                canWrite={canWrite}
+                onClose={() => setVersionsFor(undefined)}
+                onRestored={(text) => {
+                  setVersionsFor(undefined);
+                  setNotice({ tone: "success", text });
+                  lib.reload();
+                }}
+              />
+            ) : null}
             {/* Below the table, so the mockup's head and toolbar sit
                 together above it. */}
             <details className="mt-3 min-w-0 text-[13px]">
@@ -992,7 +1074,9 @@ function ConfirmArchive({ onConfirm }: { onConfirm: () => void }) {
       variant="destructive"
       className={armed ? "font-semibold" : undefined}
       title={
-        armed ? "Choose again to confirm. This cannot be undone." : undefined
+        armed
+          ? "Choose again to confirm. It stops the script running; Show archived can restore it."
+          : undefined
       }
       onSelect={(e) => {
         if (armed) {
@@ -1370,7 +1454,24 @@ export function TierBadge({ tier }: { tier: Tier }) {
   );
 }
 
-function LintFindings({ lint, kind }: { lint?: LintResult; kind: ScriptKind }) {
+const TIER_RANK: Record<Tier, number> = { read_only: 0, change: 1, high: 2 };
+
+/** Whether the tier chosen is below what the script needs: the refusal the
+ *  findings list already explains, so it is said once, there. */
+function belowFloor(lint: LintResult | undefined, tier: Tier): boolean {
+  return !!lint && TIER_RANK[tier] < TIER_RANK[lint.floor];
+}
+
+function LintFindings({
+  lint,
+  kind,
+  tier,
+}: {
+  lint?: LintResult;
+  kind: ScriptKind;
+  /** The tier the form has chosen, to say when it is too low. */
+  tier?: Tier;
+}) {
   if (!lint) return null;
   const items = [...lint.prohibited, ...lint.raised];
   if (items.length === 0)
@@ -1381,9 +1482,24 @@ function LintFindings({ lint, kind }: { lint?: LintResult; kind: ScriptKind }) {
     );
   return (
     <div style={{ marginTop: 6 }}>
-      <p className="text-[13px] text-foreground-secondary">
-        The lowest tier this can be saved under is{" "}
-        <strong>{TIER_LABEL[lint.floor]}</strong>.
+      <p
+        className={cn(
+          "text-[13px]",
+          tier && belowFloor(lint, tier) ? "text-destructive" : "text-foreground-secondary",
+        )}
+        role={tier && belowFloor(lint, tier) ? "alert" : undefined}
+      >
+        {tier && belowFloor(lint, tier) ? (
+          <>
+            It cannot be saved as {TIER_LABEL[tier]}: the lowest tier for it is{" "}
+            <strong>{TIER_LABEL[lint.floor]}</strong>, because of the lines below.
+          </>
+        ) : (
+          <>
+            The lowest tier this can be saved under is{" "}
+            <strong>{TIER_LABEL[lint.floor]}</strong>.
+          </>
+        )}
       </p>
       <ul className="text-[13px]" style={{ margin: "4px 0 0", paddingLeft: 18 }}>
         {lint.prohibited.map((f, i) => (
@@ -1427,7 +1543,9 @@ function ScriptEditor({
     try {
       const r = await scriptsApi.lint(draft);
       setLint(r.lint);
-      if (r.error) setError(r.error);
+      // The tier refusal is said once, by the findings above; any other
+      // refusal is shown as it comes.
+      if (r.error && !belowFloor(r.lint, draft.tier)) setError(r.error);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not check it");
     }
@@ -1449,7 +1567,10 @@ function ScriptEditor({
     } catch (err) {
       if (err instanceof ApiError) {
         const body = err.body as { lint?: LintResult } | undefined;
-        if (body?.lint) setLint(body.lint);
+        if (body?.lint) {
+          setLint(body.lint);
+          if (belowFloor(body.lint, draft.tier)) return;
+        }
       }
       setError(err instanceof Error ? err.message : "Could not save it");
     } finally {
@@ -1619,7 +1740,7 @@ function ScriptEditor({
           />
         </div>
       ) : null}
-      <LintFindings lint={lint} kind={draft.kind} />
+      <LintFindings lint={lint} kind={draft.kind} tier={draft.tier} />
       {error ? (
         <p
           className="attention mt-2 text-sm text-destructive"

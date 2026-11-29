@@ -215,3 +215,20 @@ func (s *Server) handleDismissOnboarding(w http.ResponseWriter, r *http.Request)
 		"dismissed_at": at,
 	})
 }
+
+// handleRestoreOnboarding undoes the caller's "not now" (Welcome's "Show
+// on Overview again"): before it, a skip could not be taken back in the
+// UI. Same reasoning as the dismissal for any role and the audit row.
+func (s *Server) handleRestoreOnboarding(w http.ResponseWriter, r *http.Request) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	if err := s.db.RestoreOnboarding(r.Context(), p.TenantID, p.UserID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "onboarding.restore", "user", p.UserID.String(), nil)
+	writeJSON(w, r, http.StatusOK, map[string]any{"dismissed": false})
+}

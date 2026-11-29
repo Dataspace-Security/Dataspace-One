@@ -512,4 +512,34 @@ describe("Security controls: Recent changes", () => {
     expect(card.textContent).not.toMatch(/Samiran@acme/);
     list.mockRestore();
   });
+
+  // D8: tamper on and off read the same.
+  it("says whether tamper protection was turned on or off", async () => {
+    m.get.mockResolvedValue(settings());
+    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+    const at = new Date().toISOString();
+    const list = vi.spyOn(auditP8Api, "list").mockResolvedValue({
+      entries: [
+        {
+          seq: 21, occurred_at: at, actor: "samiran@acme.in",
+          action: "agent.tamper_protection", target_type: "tenant", target_id: "t",
+          detail: { from: true, to: false }, row_hash: "b",
+        },
+        {
+          seq: 20, occurred_at: at, actor: "samiran@acme.in",
+          action: "agent.tamper_protection", target_type: "tenant", target_id: "t",
+          detail: { from: false, to: true }, row_hash: "a",
+        },
+      ],
+      nextBefore: undefined,
+      nextAfter: undefined,
+    });
+    page("owner");
+    const card = await screen.findByRole("region", { name: "Recent changes" });
+    await waitFor(() => expect(within(card).getAllByRole("listitem")).toHaveLength(2));
+    const items = within(card).getAllByRole("listitem");
+    expect(items[0]!.textContent).toMatch(/turned off tamper protection for the whole workspace/);
+    expect(items[1]!.textContent).toMatch(/turned on tamper protection for the whole workspace/);
+    list.mockRestore();
+  });
 });
