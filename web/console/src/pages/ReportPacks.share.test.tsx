@@ -181,7 +181,8 @@ describe("sharing a report pack on demand", () => {
     vi.mocked(api.reportPacks).mockResolvedValue([pack]);
     vi.mocked(reportPackExtrasApi.links).mockResolvedValue([]);
     page("auditor");
-    expect(await screen.findByText("DPDP Act 2023", { selector: "div" })).toBeTruthy();
+    // The pack's History row (the frameworks table names it too).
+    expect((await screen.findAllByText("DPDP Act 2023", { selector: "div" })).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /^Share / })).toBeNull();
   });
 });

@@ -110,6 +110,7 @@ describe("Report packs (GC3)", () => {
     setup();
     m.generateReportPacks.mockResolvedValue([{ ...base, id: "pk-3" }]);
     page();
+    fireEvent.click(await screen.findByRole("button", { name: "What’s included in DPDP Act 2023" }));
     expect(await screen.findByText(/Board-approved policy: not covered, 1 outside document listed/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "CSV" }));
     await waitFor(() => expect(m.generateReportPacks).toHaveBeenCalled());
@@ -147,7 +148,7 @@ describe("Report packs (GC3)", () => {
       csv_files: ["README.txt", "controls.csv"],
     });
     page();
-    fireEvent.click(await screen.findByRole("button", { name: "Preview" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Preview DPDP Act 2023" }));
     expect(await screen.findByText(/Board-approved policy · needs outside evidence/)).toBeTruthy();
     expect(x.preview).toHaveBeenCalledWith("dpdp", expect.any(String), expect.any(String));
     expect(m.generateReportPacks).not.toHaveBeenCalled();

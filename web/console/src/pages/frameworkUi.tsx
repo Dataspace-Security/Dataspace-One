@@ -19,6 +19,7 @@ export function Ring({
   size = 52,
   stroke = 6,
   title,
+  inner = true,
 }: {
   /** null: nothing to measure; an empty ring and a dash. */
   pct: number | null;
@@ -27,6 +28,9 @@ export function Ring({
   stroke?: number;
   /** A tooltip for the ring; the ring is decorative without one. */
   title?: string;
+  /** false: no percentage inside, for a ring too small to hold it (the
+   *  Report packs table writes the figure beside it). */
+  inner?: boolean;
 }) {
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -95,6 +99,7 @@ export function Ring({
           transform={`rotate(-90 ${size / 2} ${size / 2})`}
         />
       </svg>
+      {inner ? (
       <span
         className="absolute inset-0 flex items-center justify-center text-[12px] font-semibold tabular-nums text-foreground"
         aria-label={
@@ -103,6 +108,7 @@ export function Ring({
       >
         {pct === null ? "—" : `${Math.round(pct)}%`}
       </span>
+      ) : null}
     </div>
   );
 }

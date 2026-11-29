@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
@@ -110,11 +111,18 @@ afterEach(() => {
 });
 
 describe("Report packs", () => {
-  it("a card shows its ring and what the pack covers, and Generate PDF makes that one pack", async () => {
+  it("a row shows its ring, coverage and, opened, what the pack covers; Generate PDF makes that one pack", async () => {
     setup();
     m.generateReportPacks.mockResolvedValue([{ ...pack, id: "pk-3" }]);
     page();
     expect(await screen.findByTitle("50% of this framework's controls are evidenced today")).toBeTruthy();
+    expect(screen.getByText("1 of 2 covered · 1 open")).toBeTruthy();
+    // The control list is one click away, not on every row.
+    expect(screen.queryByText("Reasonable security safeguards")).toBeNull();
+    const more = screen.getByRole("button", { name: "What’s included in DPDP Act 2023" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(more);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("Reasonable security safeguards")).toBeTruthy();
     expect(screen.getByText(/Breach notification readiness: open item/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Generate PDF" })[1]!);
@@ -123,18 +131,70 @@ describe("Report packs", () => {
     expect(await screen.findByText(/Ready:/)).toBeTruthy();
   });
 
-  it("keeps the framework cards inside a phone's width (390 px overflowed)", async () => {
-    // jsdom has no layout, so this pins the two rules that stop the
-    // overflow: a column that may shrink below its content, and an action
-    // row that wraps. The browser check measured scrollWidth at 390.
+  it("is one table row per framework on a wide screen, under the period controls, with no jump links (SEG-2)", async () => {
     setup();
     page();
     const pdf = (await screen.findAllByRole("button", { name: "Generate PDF" }))[0]!;
-    const card = pdf.closest("article")!;
-    expect(card.className).toMatch(/\bmin-w-0\b/);
-    expect(card.parentElement!.className).toMatch(/grid-cols-\[minmax\(0,1fr\)\]/);
-    const actions = pdf.closest("div.mt-auto")!;
-    expect(actions.className).toMatch(/\bflex-wrap\b/);
+    const table = pdf.closest("table")!;
+    expect(table).toBeTruthy();
+    // A tablet scrolls the table sideways rather than squeezing it.
+    expect(table.parentElement!.className).toMatch(/\boverflow-x-auto\b/);
+    expect(table.querySelectorAll("tbody > tr")).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: "Frameworks" })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "On this page" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Scheduled reports" })).toBeTruthy();
+  });
+
+  it("shows the first six frameworks and the rest on request, never hiding a ticked one (SEG-2)", async () => {
+    setup();
+    const many = Array.from({ length: 11 }, (_, i) => ({
+      id: `fw-${i}`,
+      name: `Framework ${i + 1}`,
+      authority: "Regulator",
+    }));
+    m.reportPackFrameworks.mockResolvedValue({
+      frameworks: many,
+      cadences: ["weekly", "monthly", "quarterly"],
+      mail_configured: true,
+    });
+    page();
+    const table = (await screen.findAllByRole("button", { name: "Generate PDF" }))[0]!.closest("table")!;
+    expect(table.querySelectorAll("tbody > tr")).toHaveLength(6);
+    const toggle = screen.getByRole("button", { name: "Show all 11 frameworks (5 more)" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(table.querySelectorAll("tbody > tr")).toHaveLength(11);
+    fireEvent.click(screen.getByLabelText("Include Framework 9"));
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer frameworks" }));
+    // Six, plus the ticked ninth.
+    expect(table.querySelectorAll("tbody > tr")).toHaveLength(7);
+    expect(screen.getByLabelText("Include Framework 9")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show all 11 frameworks (4 more)" })).toBeTruthy();
+  });
+
+  it("stacks the frameworks as a list on a phone, each with its actions (390 px overflowed)", async () => {
+    const mm = window.matchMedia;
+    window.matchMedia = ((q: string) => ({
+      matches: q.includes("max-width: 767.98px"),
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      setup();
+      page();
+      const list = await screen.findByRole("list", { name: "Frameworks" });
+      expect(screen.queryByRole("columnheader", { name: /Coverage today/ })).toBeNull();
+      const items = within(list).getAllByRole("listitem");
+      expect(items).toHaveLength(2);
+      expect(items[0]!.className).toMatch(/\bmin-w-0\b/);
+      const pdf = within(items[1]!).getByRole("button", { name: "Generate PDF" });
+      expect(pdf.closest("div")!.className).toMatch(/\bflex-wrap\b/);
+      expect(within(items[1]!).getByRole("button", { name: "Preview RBI Cyber Security Framework" })).toBeTruthy();
+      expect(within(items[1]!).getByLabelText("Include RBI Cyber Security Framework")).toBeTruthy();
+    } finally {
+      window.matchMedia = mm;
+    }
   });
 
   it("generates the ticked frameworks for the chosen period", async () => {
