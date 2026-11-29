@@ -12,6 +12,7 @@ vi.mock("../lib/api", async () => {
       approvals: vi.fn(),
       decidedApprovals: vi.fn(),
       decideApproval: vi.fn(),
+      devices: vi.fn(() => Promise.resolve([{ ID: "d-1", Hostname: "LAPTOP-7" }])),
     },
   };
 });
@@ -757,5 +758,101 @@ describe("what a decision says before it is made (I-8)", () => {
       verb: "Deny",
       undo: "The decision is final for this request.",
     });
+  });
+});
+
+describe("round 5: the view is in the address, the export in UTC (A2, A3)", () => {
+  it("reads and writes the tab, search and filters", async () => {
+    const { viewFromSearch, viewToSearch } = await import("./Approvals");
+    expect(viewFromSearch("?status=denied&q=priya&range=30d")).toEqual({
+      status: "denied",
+      q: "priya",
+      policy: "",
+      channel: "",
+      range: "30d",
+    });
+    expect(viewFromSearch("?status=bogus&range=1y").status).toBe("pending");
+    const next = viewToSearch(new URLSearchParams("id=a-1"), {
+      status: "pending",
+      q: "",
+      policy: "No PII",
+      channel: "",
+      range: "all",
+    });
+    expect(next.toString()).toBe("id=a-1&policy=No+PII");
+  });
+
+  it("keeps the tab and search in the address and opens on them from a link", async () => {
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("tab", { name: /Denied/ }));
+    fireEvent.change(screen.getByLabelText("Filter by person or file"), {
+      target: { value: "priya" },
+    });
+    await waitFor(() => expect(window.location.search).toBe("?status=denied&q=priya"));
+    cleanup();
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(
+      (await screen.findByRole("tab", { name: /Denied/ })).getAttribute("aria-selected"),
+    ).toBe("true");
+    expect((screen.getByLabelText("Filter by person or file") as HTMLInputElement).value).toBe("priya");
+  });
+
+  it("writes the export's times as ISO UTC, with requested-at and the device", async () => {
+    vi.mocked(api.decidedApprovals).mockResolvedValue([
+      {
+        ...exceptionRequest,
+        id: "dec-1",
+        status: "approved",
+        requested_at: "2026-11-20T09:00:00Z",
+        decided_at: "2026-11-20T10:30:00Z",
+        decided_by_email: "lead@alpha.example",
+      },
+    ]);
+    let blob: Blob | undefined;
+    const create = vi.fn((b: Blob) => {
+      blob = b;
+      return "blob:x";
+    });
+    const saved = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    URL.createObjectURL = create as unknown as typeof URL.createObjectURL;
+    URL.revokeObjectURL = () => {};
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      render(
+        <MemoryRouter>
+          <Approvals session={session} onUnauthenticated={() => {}} />
+        </MemoryRouter>,
+      );
+      fireEvent.click(await screen.findByRole("tab", { name: /Approved/ }));
+      fireEvent.click((await screen.findAllByRole("button", { name: /^Export$/ }))[0]!);
+      await waitFor(() => expect(create).toHaveBeenCalled());
+      const text = await blob!.text();
+      const [head, first] = text.split(/\r?\n/);
+      expect(head).toMatch(/^Requested \(UTC\),Decided \(UTC\),Person,Device,/);
+      expect(first).toContain("2026-11-20T09:00:00.000Z,2026-11-20T10:30:00.000Z,priya,LAPTOP-7");
+    } finally {
+      URL.createObjectURL = saved.create;
+      URL.revokeObjectURL = saved.revoke;
+      click.mockRestore();
+    }
+  });
+
+  it("says the expiry is for new requests, and each row has its own", async () => {
+    render(
+      <MemoryRouter>
+        <Approvals session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByText(/new requests expire .+ after they are made, and nothing is sent; each row shows its own time left/),
+    ).toBeTruthy();
   });
 });
