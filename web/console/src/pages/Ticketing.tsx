@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { waitingForApproval } from "../lib/api-p8";
+import { resultTone, waitingForApproval } from "../lib/api-p8";
 import {
   Check,
   Plus,
@@ -299,7 +299,7 @@ export function Ticketing({
       ) : null}
       {result ? (
         <div className="mt-4">
-          <Notice tone="success">{result}</Notice>
+          <Notice tone={resultTone(result)}>{result}</Notice>
         </div>
       ) : null}
 
