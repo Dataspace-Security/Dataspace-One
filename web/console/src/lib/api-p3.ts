@@ -224,8 +224,12 @@ export const domainsApi = {
       method: "POST",
       body: "{}",
     }),
-  remove: (id: string) =>
-    request<void>(`/api/v1/domains/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** Removes a domain; reason, optional, goes into the audit entry. */
+  remove: (id: string, reason?: string) =>
+    request<void>(`/api/v1/domains/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      body: JSON.stringify(reason?.trim() ? { reason: reason.trim() } : {}),
+    }),
   /** Map (or with "" unmap) the Windows domain a verified domain's people
    *  sign in under. Admin-only, step-up, audited. */
   setNetBIOS: (id: string, netbiosName: string) =>

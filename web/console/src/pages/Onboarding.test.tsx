@@ -27,6 +27,20 @@ vi.mock("../lib/api", async () => {
   };
 });
 
+const { domainsKnown } = vi.hoisted(() => ({
+  domainsKnown: {
+    list: vi.fn(async () => [] as unknown[]),
+    add: vi.fn(),
+    verify: vi.fn(),
+    remove: vi.fn(async () => undefined),
+  },
+}));
+vi.mock("../lib/api-p3", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p3")>("../lib/api-p3");
+  return { ...actual, domainsApi: domainsKnown };
+});
+
 import { api, type OnboardingState, type SessionInfo } from "../lib/api";
 import { Onboarding } from "./Onboarding";
 
@@ -276,5 +290,31 @@ describe("the install step's fleet disclosure follows the MSI on this server", (
     );
     expect(fleet!.textContent).toContain("$env:DSSONE_REQUIRE_SYSTEM='1'");
     expect(fleet!.textContent).toContain(`${origin}/install/windows.ps1`);
+  });
+});
+
+describe("the domain step (I-1)", () => {
+  it("removes a domain only after a dialog that names the impact, with the reason", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(state({ verify_domain: true }));
+    domainsKnown.list.mockResolvedValue([
+      {
+        id: "d-1",
+        domain: "acme.in",
+        verified_at: "2026-11-20T10:00:00Z",
+        record_name: "_dss.acme.in",
+        record_value: "dss-verify=abc",
+      },
+    ]);
+    renderAt("domain");
+    fireEvent.click(await screen.findByRole("button", { name: "Remove acme.in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove acme.in?" });
+    expect(dialog.textContent).toMatch(/stop counting as corporate/);
+    expect(domainsKnown.remove).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Reason/), {
+      target: { value: "Divested" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Remove domain" }));
+    await waitFor(() => expect(domainsKnown.remove).toHaveBeenCalledWith("d-1", "Divested"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
