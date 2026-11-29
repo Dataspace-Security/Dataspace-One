@@ -205,10 +205,19 @@ describe("the events page", () => {
         : page([group(row({}), 6)], { total_groups: 25, total_events: 30 }),
     );
     renderEvents("/events?page=10");
-    expect(await screen.findByText("Page 1 of 1")).toBeTruthy();
-    expect(lastQuery().offset).toBe(0);
-    expect(screen.getByText("Showing 1–1 of 25 groups · 30 events")).toBeTruthy();
-    await waitFor(() => expect(screen.getByTestId("where").textContent).not.toContain("page="));
+    // The clamp is two reads (the empty page past the end, then the last
+    // page), so wait for the settled state with room for a loaded machine
+    // instead of racing the first render.
+    const settled = { timeout: 5000 };
+    expect(await screen.findByText("Page 1 of 1", {}, settled)).toBeTruthy();
+    await waitFor(() => expect(lastQuery().offset).toBe(0), settled);
+    expect(
+      await screen.findByText("Showing 1–1 of 25 groups · 30 events", {}, settled),
+    ).toBeTruthy();
+    await waitFor(
+      () => expect(screen.getByTestId("where").textContent).not.toContain("page="),
+      settled,
+    );
   });
 
   it("keeps the first row in view when the layout flips the page size", async () => {

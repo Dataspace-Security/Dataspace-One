@@ -128,10 +128,11 @@ export function fullTime(iso: string | null | undefined): string {
   return `${day}, ${clock}`;
 }
 
+/** An exact moment in the console's one time format ("Sun 29 Nov 2026,
+ *  10:42:55"), never the browser's locale, so every page and tooltip reads
+ *  times the same way. */
 export function absoluteTime(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+  return fullTime(iso);
 }
 
 /**
