@@ -17,6 +17,7 @@ import { useThemeStore } from "../store/theme";
 import { cn } from "@/lib/utils";
 import {
   api,
+  type DeploymentEnvironment,
   type LicenseState,
   type SessionInfo,
 } from "../lib/api";
@@ -83,11 +84,12 @@ export const THEME_IN_MENU_QUERY = "(max-width: 767.98px)";
  * and the release notes), so a phone's bar, which has no room for a third
  * control, keeps sign-out reachable through the avatar.
  *
- * The environment pill is fed only by the deployment's licence state -- a
- * fact the server reports -- and says "Licensed". It does not invent an
- * environment name the server does not know, and, like LicenseBanner, it
- * says nothing on an unlicensed deployment: the multi-tenant service has
- * no licence by design.
+ * The environment chip names what the operator started the server as
+ * (-environment: Production, Staging, Development, Local or Test), sent
+ * with the licence. With no -environment there is no chip: the console
+ * never works it out from the address. Beside it, the licence pill says
+ * "Licensed" on a licensed deployment and, like LicenseBanner, nothing on
+ * an unlicensed one: the multi-tenant service has no licence by design.
  */
 export function Topbar({
   session,
@@ -129,6 +131,7 @@ export function Topbar({
     pathname,
     childCrumb,
   );
+  const env = environmentLabel(license?.environment);
 
   return (
     <div className="topbar">
@@ -215,6 +218,16 @@ export function Topbar({
         </label>
       )}
 
+      {env ? (
+        <span
+          className="env-pill"
+          data-env={license?.environment}
+          title={environmentHint(env)}
+        >
+          <span className="env-pill-dot" aria-hidden="true" />
+          {env}
+        </span>
+      ) : null}
       {license?.licensed ? (
         <span
           className="env-pill"
@@ -232,10 +245,37 @@ export function Topbar({
         session={session}
         onSignOut={onSignOut}
         licensed={!!license?.licensed}
+        environment={license?.environment}
         themeItem={themeInMenu}
       />
     </div>
   );
+}
+
+/** The chip's words for each -environment value; undefined (no chip) for
+ *  none, or for a value this console does not know. */
+export function environmentLabel(
+  env: DeploymentEnvironment | string | undefined,
+): string | undefined {
+  switch (env) {
+    case "production":
+      return "Production";
+    case "staging":
+      return "Staging";
+    case "development":
+      return "Development";
+    case "local":
+      return "Local";
+    case "test":
+      return "Test";
+    default:
+      return undefined;
+  }
+}
+
+/** The chip's tooltip: where the name comes from, in one sentence. */
+export function environmentHint(label: string): string {
+  return `The operator who runs this server marked it as ${label} when starting it.`;
 }
 
 /**
@@ -248,10 +288,13 @@ function AvatarMenu({
   session,
   onSignOut,
   licensed = false,
+  environment,
   themeItem = false,
 }: {
   session: SessionInfo;
   onSignOut: () => void;
+  /** The environment chip's fact, shown here below 1024 like the licence. */
+  environment?: DeploymentEnvironment;
   /** The theme switch as a menu item, where the bar has no room for it. */
   themeItem?: boolean;
   /** The environment pill's fact, shown here below 1024 where the bar
@@ -289,6 +332,15 @@ function AvatarMenu({
             <span>{role}</span>
           </span>
         </DropdownMenuLabel>
+        {environmentLabel(environment) ? (
+          <DropdownMenuLabel
+            className="avatar-menu-env items-center gap-2 py-1 text-xs font-normal text-foreground-secondary"
+            title={environmentHint(environmentLabel(environment)!)}
+          >
+            <span className="env-pill-dot" data-env={environment} aria-hidden="true" />
+            {environmentLabel(environment)} environment
+          </DropdownMenuLabel>
+        ) : null}
         {licensed ? (
           <DropdownMenuLabel
             className="avatar-menu-env items-center gap-2 py-1 text-xs font-normal text-foreground-secondary"

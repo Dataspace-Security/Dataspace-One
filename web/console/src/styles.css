@@ -385,6 +385,20 @@ a.topbar-crumb-link:focus-visible {
 .env-pill[data-env="trial"] .env-pill-dot {
   background: var(--status-warning);
 }
+/* The operator's -environment (Topbar): Staging amber, so it is not
+   mistaken for production; the build-and-try ones a quiet blue. */
+.env-pill[data-env="staging"] .env-pill-dot,
+.avatar-menu-env .env-pill-dot[data-env="staging"] {
+  background: var(--tone-warning-dot);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-warning-dot) 20%, transparent);
+}
+.env-pill:is([data-env="development"], [data-env="local"], [data-env="test"]) .env-pill-dot,
+.avatar-menu-env .env-pill-dot:is([data-env="development"], [data-env="local"], [data-env="test"]) {
+  background: var(--tone-info-dot);
+}
+.avatar-menu-env .env-pill-dot[data-env="production"] {
+  background: var(--status-good);
+}
 /* Below 1024 (RESPONSIVE §1, tablet and phone) the bar keeps the current
    page's crumb only, the search is an icon, and the environment pill's fact
    moves into the avatar menu. */
