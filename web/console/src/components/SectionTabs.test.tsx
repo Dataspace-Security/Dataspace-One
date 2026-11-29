@@ -56,6 +56,14 @@ function tabs(
 }
 
 describe("SectionTabs", () => {
+  it("does not ask an auditor's browser for the invitations it is refused", async () => {
+    vi.mocked(api.members).mockResolvedValue([] as never);
+    tabs("/roles", "auditor");
+    await act(async () => {});
+    expect(api.members).toHaveBeenCalled();
+    expect(api.invitations).not.toHaveBeenCalled();
+  });
+
   it("shows the section's pages and marks the current one", () => {
     tabs("/events");
     // The tabs read as the sidebar names the pages.

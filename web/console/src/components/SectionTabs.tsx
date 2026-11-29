@@ -60,12 +60,15 @@ const NO_STRIP_PATHS: ReadonlySet<string> = new Set(["/settings/retention", "/se
  * per page in the set; a list that cannot be read (a role without the
  * read) leaves its tab without a count rather than a guess.
  */
-async function settingsCounts(set: number): Promise<Record<string, number>> {
+async function settingsCounts(set: number, role: string): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   if (set === 0) {
+    // Invitations are an owner's or admin's read; asking for another role
+    // only earns a 403 in the console, so the count is left off instead.
+    const mayReadInvitations = role === "owner" || role === "admin";
     const [members, invitations] = await Promise.allSettled([
       api.members(),
-      api.invitations(),
+      mayReadInvitations ? api.invitations() : Promise.reject(new Error("not asked")),
     ]);
     if (members.status === "fulfilled") out["/members"] = members.value.length;
     if (invitations.status === "fulfilled")
@@ -115,8 +118,8 @@ export function SectionTabs({
   useEffect(() => onSettingsCountsChanged(() => setChanged((n) => n + 1)), []);
   const counts = useAsync(
     () =>
-      tabSet < 0 ? Promise.resolve({}) : settingsCounts(tabSet),
-    [tabSet, path, changed],
+      tabSet < 0 ? Promise.resolve({}) : settingsCounts(tabSet, role),
+    [tabSet, path, changed, role],
   );
   // The Detect strip counts the requests waiting on a decision on its
   // Requests tab (S4), the sidebar's own figure: pending approvals, asked
