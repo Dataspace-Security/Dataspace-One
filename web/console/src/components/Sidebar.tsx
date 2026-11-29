@@ -10,6 +10,7 @@ import {
   Activity,
   BookOpen,
   Check,
+  ChevronRight,
   ChevronsUpDown,
   CircleHelp,
   ExternalLink,
@@ -844,8 +845,14 @@ function WorkspaceSwitcher({
             <span className="ws-switcher-name">{ws.name}</span>
             {meta ? <span className="ws-switcher-meta">{meta}</span> : null}
           </span>
+          {/* Up/down only where it opens a list to pick from; with one
+              workspace the card is a link to Workspaces, so it points on. */}
           <span className="ws-switcher-chevron" aria-hidden="true">
-            <ChevronsUpDown size={14} strokeWidth={2.25} />
+            {many ? (
+              <ChevronsUpDown size={14} strokeWidth={2.25} />
+            ) : (
+              <ChevronRight size={14} strokeWidth={2.25} />
+            )}
           </span>
         </>
       ) : null}

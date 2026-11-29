@@ -326,6 +326,14 @@ h3 {
 .topbar-crumb[aria-current="page"] {
   color: var(--foreground);
   font-weight: 500;
+  /* The page you are on keeps its whole name; ancestors (a long workspace
+     name above all) give way first and end in an ellipsis. */
+  flex-shrink: 0;
+  max-width: 60%;
+}
+.topbar-crumb:not([aria-current="page"]) {
+  min-width: 0;
+  flex-shrink: 1;
 }
 /* An ancestor crumb opens its page: quiet until hovered or focused. */
 a.topbar-crumb-link {
