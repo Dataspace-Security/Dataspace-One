@@ -388,6 +388,56 @@ describe("Your documents and Your records", () => {
     );
   });
 
+  it("says the name rule beside the field, and asks before replacing a fingerprint of the same name (L7)", async () => {
+    m.fingerprints!.mockResolvedValue([
+      {
+        id: "f1",
+        name: "merger-memo",
+        shingles: 1200,
+        size_bytes: 4096,
+        updated_at: "",
+      },
+    ]);
+    m.uploadFingerprint!.mockResolvedValue({
+      shingles: 10,
+      size_bytes: 2048,
+    });
+    render(
+      <MemoryRouter>
+        <Fingerprints session={admin} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    await screen.findByText("merger-memo");
+    const name = screen.getByLabelText("Name");
+    const file = new File(["board minutes text"], "memo.txt", {
+      type: "text/plain",
+    });
+    fireEvent.change(screen.getByLabelText(/Reference document/), {
+      target: { files: [file] },
+    });
+    fireEvent.change(name, { target: { value: "Merger Memo" } });
+    fireEvent.click(screen.getByRole("button", { name: /Index/ }));
+    expect(
+      await screen.findByText("Use lower-case letters only, for example merger-memo."),
+    ).toBeTruthy();
+    expect(m.uploadFingerprint).not.toHaveBeenCalled();
+
+    fireEvent.change(name, { target: { value: "merger-memo" } });
+    expect(screen.getByText(/already exists; indexing replaces it/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Index/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/Replace “merger-memo”\?/);
+    expect(m.uploadFingerprint).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Replace fingerprint" }),
+      );
+    });
+    await waitFor(() =>
+      expect(m.uploadFingerprint).toHaveBeenCalledWith("merger-memo", file),
+    );
+  });
+
   it("keeps the upload form for admins only", async () => {
     m.fingerprints!.mockResolvedValue([]);
     render(

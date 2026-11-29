@@ -35,6 +35,7 @@ import { BlockSkeleton } from "../components/BlockSkeleton";
 import { InfoTooltip } from "../components/InfoTooltip";
 import {
   FieldLabel,
+  FieldNote,
   FootNote,
   SectionCard,
   TD,
@@ -67,9 +68,22 @@ export function Fingerprints({
   const [busy, setBusy] = useState(false);
   // The fingerprint whose Delete was chosen, while its confirm is open.
   const [deleting, setDeleting] = useState<string | undefined>();
+  // The name as typed, so its rule and a clash with a saved fingerprint are
+  // said beside the field as you type, not in a browser bubble on submit
+  // (L7).
+  const [name, setName] = useState("");
+  const [nameTouched, setNameTouched] = useState(false);
+  // An upload whose name is already taken, while its replace confirm is open.
+  const [replacing, setReplacing] = useState<
+    { name: string; file: File; form: HTMLFormElement } | undefined
+  >();
   const stagger = useStaggerContainer();
 
   const isAdmin = session.role === "owner" || session.role === "admin";
+  const nameProblem = fingerprintNameProblem(name.trim());
+  const taken = (fingerprints.data ?? []).some(
+    (f) => f.name === name.trim(),
+  );
 
   const upload = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -77,15 +91,29 @@ export function Fingerprints({
     // handler yields, and reading it afterwards throws on a request that
     // succeeded.
     const form = event.currentTarget;
-    const data = new FormData(form);
-    const name = String(data.get("name") ?? "").trim();
-    const file = data.get("file");
+    const typed = name.trim();
+    const input = form.elements.namedItem("file");
+    const file =
+      input instanceof HTMLInputElement ? input.files?.[0] : undefined;
 
+    setNameTouched(true);
+    if (fingerprintNameProblem(typed)) {
+      window.document.getElementById("fingerprint-name")?.focus();
+      return;
+    }
     if (!(file instanceof File) || file.size === 0) {
       setError("Choose a document to fingerprint.");
       return;
     }
+    // Re-using a name replaces that fingerprint: ask first, never silently.
+    if ((fingerprints.data ?? []).some((f) => f.name === typed)) {
+      setReplacing({ name: typed, file, form });
+      return;
+    }
+    await send(typed, file, form);
+  };
 
+  const send = async (name: string, file: File, form: HTMLFormElement) => {
     setBusy(true);
     setError(undefined);
     setResult(undefined);
@@ -106,6 +134,8 @@ export function Fingerprints({
             : ""),
       );
       form.reset();
+      setName("");
+      setNameTouched(false);
       fingerprints.reload();
     } catch (err) {
       setError(
@@ -224,8 +254,9 @@ export function Fingerprints({
 
           {isAdmin ? (
             <form
-              className="mt-4 flex flex-wrap items-end gap-3 border-t border-border pt-4"
+              className="mt-4 flex flex-wrap items-start gap-3 border-t border-border pt-4"
               onSubmit={upload}
+              noValidate
             >
               <div className="min-w-48">
                 <FieldLabel htmlFor="fingerprint-name">Name</FieldLabel>
@@ -233,10 +264,28 @@ export function Fingerprints({
                   id="fingerprint-name"
                   name="name"
                   placeholder="merger-memo"
-                  pattern="[a-z0-9][a-z0-9_\-]{1,62}"
-                  title="Lowercase letters, digits, hyphen or underscore"
-                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  onBlur={() => setNameTouched(name !== "")}
+                  aria-invalid={nameTouched && !!nameProblem}
+                  aria-describedby="fingerprint-name-note"
                 />
+                <span id="fingerprint-name-note">
+                  {nameTouched && nameProblem ? (
+                    <FieldNote attention role="alert">
+                      {nameProblem}
+                    </FieldNote>
+                  ) : taken ? (
+                    <FieldNote attention>
+                      “{name.trim()}” already exists; indexing replaces it, after a confirm.
+                    </FieldNote>
+                  ) : (
+                    <FieldNote>
+                      Lower-case letters, digits, hyphens and underscores; 2 to
+                      63 characters. Policies use this name.
+                    </FieldNote>
+                  )}
+                </span>
               </div>
               <div className="min-w-64 flex-1">
                 <FieldLabel htmlFor="fingerprint-file">
@@ -252,7 +301,7 @@ export function Fingerprints({
                 />
               </div>
               <InfoTooltip text="Reads the document, keeps its fingerprint and discards the file. Policies can use it from the next publish.">
-                <Button type="submit" disabled={busy}>
+                <Button type="submit" disabled={busy} className="mt-[22px]">
                   <Upload aria-hidden="true" />
                   {busy ? "Indexing…" : "Index"}
                 </Button>
@@ -373,6 +422,39 @@ export function Fingerprints({
       </motion.div>
 
       <AlertDialog
+        open={!!replacing}
+        onOpenChange={(open) => {
+          if (!open) setReplacing(undefined);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Replace “{replacing?.name}”?</AlertDialogTitle>
+            <AlertDialogDescription>
+              A fingerprint with this name already exists. Indexing this
+              document replaces it, and the old one cannot be brought back
+              without its document. Policies that name it match the new
+              document from the next publish; files already labelled keep
+              their label.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                const r = replacing;
+                setReplacing(undefined);
+                if (r) void send(r.name, r.file, r.form);
+              }}
+            >
+              Replace fingerprint
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
         open={!!deleting}
         onOpenChange={(open) => {
           if (!open) setDeleting(undefined);
@@ -404,6 +486,20 @@ export function Fingerprints({
       </AlertDialog>
     </motion.div>
   );
+}
+
+/** Why a fingerprint name is refused, or undefined when it is fine: the
+ *  server's own rule, [a-z0-9][a-z0-9_-]{1,62}. */
+export function fingerprintNameProblem(name: string): string | undefined {
+  if (!name) return "Give the fingerprint a name.";
+  if (/[A-Z]/.test(name))
+    return "Use lower-case letters only, for example merger-memo.";
+  if (!/^[a-z0-9]/.test(name)) return "Start with a letter or a digit.";
+  if (!/^[a-z0-9_-]*$/.test(name))
+    return "Only letters, digits, hyphens and underscores; no spaces.";
+  if (name.length < 2) return "At least 2 characters.";
+  if (name.length > 63) return "At most 63 characters.";
+  return undefined;
 }
 
 /** A fingerprint row's ⋯ menu: Delete, after a confirmation. */
