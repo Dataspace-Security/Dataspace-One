@@ -4,6 +4,7 @@ import {
   certStatHint,
   daysUntil,
   expiryLabel,
+  resultTone,
   waitingForApproval,
   type AgentSecurityDetail,
   type ChangePolicyRead,
@@ -52,6 +53,9 @@ describe("gaps-p8 security and approval wording", () => {
     expect(waitingForApproval({ approval_id: "x", status: "pending" })).toMatch(/second Owner or Admin/);
     expect(waitingForApproval({ name: "soc" })).toBeUndefined();
     expect(waitingForApproval(undefined)).toBeUndefined();
+    // D5: a held change is a warning, not a success check.
+    expect(resultTone(waitingForApproval({ approval_id: "x" })!)).toBe("warning");
+    expect(resultTone("soc saved.")).toBe("success");
   });
 
   it("builds the certificate hint from real figures only", () => {

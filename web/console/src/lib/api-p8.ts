@@ -646,11 +646,20 @@ export function certStatHint(d: AgentSecurityDetail): string {
  * GC6), or undefined for any other response. Pages that save a role,
  * an invitation or an integration show it instead of "saved".
  */
+const WAITING_FOR_APPROVAL =
+  "This change waits for a second Owner or Admin to approve it in Change approvals; nothing has changed yet.";
+
 export function waitingForApproval(result: unknown): string | undefined {
   if (result && typeof result === "object" && "approval_id" in result) {
-    return "This change waits for a second Owner or Admin to approve it in Change approvals; nothing has changed yet.";
+    return WAITING_FOR_APPROVAL;
   }
   return undefined;
+}
+
+/** The notice tone for a page's result line: a held change is a warning,
+ *  never a success check (D5); anything else is the success it reports. */
+export function resultTone(result: string): "success" | "warning" {
+  return result === WAITING_FOR_APPROVAL ? "warning" : "success";
 }
 
 /**
