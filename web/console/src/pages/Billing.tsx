@@ -274,11 +274,16 @@ export function Billing({
   const hasPeriod = !!b.period_ends_at && b.plan !== "cancelled";
   const daysLeft = daysUntil(b.period_ends_at);
 
+  const trialDaysLeft = daysUntil(b.trial_ends_at);
   const planLine =
     b.plan === "trial"
       ? b.trial_ends_at
-        ? `trial · ${renewalLine(b).replace(/\.$/, "").replace(/^Trial /, "")}`
-        : "trial · no paid period yet"
+        ? `trial · ${renewalLine(b).replace(/\.$/, "").replace(/^Trial /, "")}${
+            trialDaysLeft > 0
+              ? ` · ${trialDaysLeft} ${trialDaysLeft === 1 ? "day" : "days"} left`
+              : ""
+          }`
+        : "trial · no end date"
       : b.plan === "cancelled"
         ? "subscription ended"
         : `custom pricing · ${cycleLabel}`;
@@ -300,6 +305,10 @@ export function Billing({
       tileTone: "c6",
       valueLabel: currentPlanTitle(b.plan, b.trial_of, b.plans),
       label: planLine,
+      hint:
+        b.plan === "trial" && !b.trial_ends_at
+          ? "This workspace was set up without a trial end date, so its trial doesn't expire."
+          : undefined,
     },
     {
       key: "seats",
