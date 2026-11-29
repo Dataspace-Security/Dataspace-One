@@ -931,9 +931,25 @@ export function PolicyEditor({
             </StatusChip>
           ) : null}
           {policyId ? (
-            <StatusChip tone={changed ? "info" : "neutral"}>
-              {changed ? "Unsaved changes" : "Saved"}
-            </StatusChip>
+            changed ? (
+              <StatusChip tone="info">Unsaved changes</StatusChip>
+            ) : liveStatus?.state === "live" ? (
+              // "Saved" on a live, unchanged policy undersold it: what is
+              // saved is exactly what the live bundle carries.
+              <StatusChip
+                tone="neutral"
+                title="Nothing is unsaved, and the live bundle carries this policy exactly as saved."
+              >
+                Matches what devices run
+              </StatusChip>
+            ) : (
+              <StatusChip
+                tone="neutral"
+                title="Nothing is unsaved. Saved changes reach devices only when a bundle is published."
+              >
+                Saved
+              </StatusChip>
+            )
           ) : (
             <StatusChip tone="neutral">Not saved yet</StatusChip>
           )}
@@ -1410,7 +1426,7 @@ function WhatStep({
             </div>
             <div className={FIELD}>
               <label htmlFor={`pconf-${i}`} className={LABEL}>
-                Minimum confidence
+                Minimum confidence (0 to 1)
               </label>
               <Input
                 id={`pconf-${i}`}
@@ -1463,7 +1479,7 @@ function WhatStep({
           {state.detectors.length === 0
             ? "No detector: matches whatever the other conditions select, regardless of content."
             : state.detectors.length === 1
-              ? "Minimum matches 0 means the evaluator's default of 1; minimum confidence 0 means no threshold."
+              ? "Minimum matches 0 means the evaluator's default of 1. Minimum confidence runs from 0 to 1; 0 keeps the detector's own threshold."
               : state.detectorMode === "all"
                 ? "Every detector listed must hit, each at its own minimum."
                 : "Any one detector hitting at its minimum is enough."}
@@ -1567,7 +1583,7 @@ function WhatStep({
           </div>
           <div className={FIELD}>
             <label htmlFor="pminsim" className={LABEL}>
-              Minimum similarity
+              Minimum similarity (0 to 1)
             </label>
             <Input
               id="pminsim"
