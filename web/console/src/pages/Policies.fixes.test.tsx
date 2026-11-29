@@ -505,3 +505,18 @@ describe("New policy", () => {
     main.remove();
   });
 });
+
+describe("the Mode chip of an allow rule (Protect live test N6)", () => {
+  it("reads Allow, not Monitor, in any stage", async () => {
+    const { ModeChip } = await import("./Policies");
+    for (const stage of ["enforce", "simulate", "notify"] as const) {
+      const { container, unmount } = render(
+        <ModeChip verdict="allow" stage={stage} />,
+      );
+      expect(container.textContent).toBe("Allow");
+      unmount();
+    }
+    const { container } = render(<ModeChip verdict="log" stage="enforce" />);
+    expect(container.textContent).toBe("Monitor");
+  });
+});
