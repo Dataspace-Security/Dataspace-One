@@ -1702,6 +1702,17 @@ export function Policies({
       return true;
     });
   })();
+  // The table's own copy of the rows, renewed whenever a read its sortable
+  // accessors use lands (P-1). The sorted row model caches each row's
+  // values against the data array, and with no filter set `filtered` is
+  // the stable `rows` array -- so without a new array the Matches 7 d and
+  // Mode sorts kept the values read before the summary, export and
+  // evidence arrived (every row -1 or Monitor) and never moved.
+  const tableData = useMemo(
+    () => filtered.slice(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filtered, summary.data, exported.data, evidence.data],
+  );
   // The selected rows the reader can see now: what the bulk actions act on
   // and what their count says (the DataTable keeps hidden rows selected).
   const visibleSelected = filtered.filter((p) => selectedIds.includes(p.ID));
@@ -2611,7 +2622,7 @@ export function Policies({
                   getRowClassName={() => (isAdmin ? "cursor-pointer" : undefined)}
                   className="max-[1599.98px]:[&_td]:px-2 max-[1599.98px]:[&_th]:px-2 max-[1439.98px]:[&_td]:px-1.5 max-[1439.98px]:[&_th]:px-1.5"
                   columns={columns}
-                  data={filtered}
+                  data={tableData}
                   getRowId={(p) => p.ID}
                   search={{
                     value: query,
