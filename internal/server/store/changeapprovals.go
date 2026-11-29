@@ -120,12 +120,26 @@ func scanChangeApproval(row pgx.Row) (ChangeApproval, error) {
 	return a, nil
 }
 
-// ChangeApprovalModeTx reads the mode for one action; no row means direct.
+// DefaultChangeMode is an action's mode in a workspace that never set one.
+// Every action applies directly by default except role.grant_admin: since
+// the round-4 decision (2026-11-29) nobody becomes an Owner or Admin
+// without a second person unless the workspace's owner switches that off.
+// The second person can be any other active member (api/role_grant_authority.go),
+// so a new single-owner workspace is not locked out of adding its first admin.
+func DefaultChangeMode(action string) string {
+	if action == ChangeActionRoleGrantAdmin {
+		return ChangeModeTwoPerson
+	}
+	return ChangeModeDirect
+}
+
+// ChangeApprovalModeTx reads the mode for one action; no row means the
+// action's default (DefaultChangeMode).
 func ChangeApprovalModeTx(ctx context.Context, tx pgx.Tx, action string) (string, error) {
 	var mode string
 	err := tx.QueryRow(ctx, `select mode from change_approval_settings where action = $1`, action).Scan(&mode)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ChangeModeDirect, nil
+		return DefaultChangeMode(action), nil
 	}
 	if err != nil {
 		return "", err
@@ -135,7 +149,7 @@ func ChangeApprovalModeTx(ctx context.Context, tx pgx.Tx, action string) (string
 
 // ChangeApprovalMode reads the mode for one action of a tenant.
 func (db *DB) ChangeApprovalMode(ctx context.Context, tenantID uuid.UUID, action string) (string, error) {
-	mode := ChangeModeDirect
+	mode := DefaultChangeMode(action)
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		mode, err = ChangeApprovalModeTx(ctx, tx, action)
@@ -147,7 +161,8 @@ func (db *DB) ChangeApprovalMode(ctx context.Context, tenantID uuid.UUID, action
 	return mode, nil
 }
 
-// ChangeApprovalSettings returns the mode of every action, direct where unset.
+// ChangeApprovalSettings returns the mode of every action, its default
+// (DefaultChangeMode) where unset.
 func (db *DB) ChangeApprovalSettings(ctx context.Context, tenantID uuid.UUID) (map[string]string, error) {
 	out := map[string]string{
 		ChangeActionEnforcementDisable: ChangeModeDirect,
@@ -156,7 +171,7 @@ func (db *DB) ChangeApprovalSettings(ctx context.Context, tenantID uuid.UUID) (m
 		ChangeActionBundlePublish:      ChangeModeDirect,
 		ChangeActionAgentSecretsRotate: ChangeModeDirect,
 		ChangeActionPatchExpedite:      ChangeModeDirect,
-		ChangeActionRoleGrantAdmin:     ChangeModeDirect,
+		ChangeActionRoleGrantAdmin:     DefaultChangeMode(ChangeActionRoleGrantAdmin),
 		ChangeActionIntegrationChange:  ChangeModeDirect,
 	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {

@@ -260,11 +260,14 @@ func TestOnlyApproversConfigureAndDecide(t *testing.T) {
 			t.Errorf("settings %v = %d, want 400", body, rec.Code)
 		}
 	}
-	// Auditors may read the queue but not decide.
+	// Auditors may read the queue but not decide -- except an Owner/Admin
+	// grant, which any other member may (round 4; role_grant_authority_test).
 	if rec := az.do(t, http.MethodGet, changeBackend, "token-a-auditor"); rec.Code != http.StatusOK {
 		t.Errorf("auditor listing = %d, want 200", rec.Code)
 	}
-	if rec := az.sendJSON(t, http.MethodPost, changeBackend+"/00000000-0000-0000-0000-000000000001/approve", "token-a-auditor", map[string]any{}); rec.Code != http.StatusForbidden {
+	setChangeMode(t, az.fixture, "retention.change", "two_person")
+	id := requestRetentionChange(t, az.fixture)
+	if rec := az.sendJSON(t, http.MethodPost, changeBackend+"/"+id+"/approve", "token-a-auditor", map[string]any{}); rec.Code != http.StatusForbidden {
 		t.Errorf("auditor approving = %d, want 403", rec.Code)
 	}
 }
@@ -341,9 +344,10 @@ func TestOnlyAnOwnerSwitchesATwoPersonGateOff(t *testing.T) {
 		t.Fatalf("the gate is %v after a refused lowering", settings["retention.change"])
 	}
 
-	// An owner may.
-	rec = az.sendJSON(t, http.MethodPut, changeBackend+"/settings", "token-a-owner",
-		map[string]any{"action": "retention.change", "mode": "direct"})
+	// An owner may, saying why (H4: step-up and a reason, see
+	// change_approval_lowering_test.go).
+	rec = az.sendJSONWith(t, http.MethodPut, changeBackend+"/settings", "token-a-owner",
+		map[string]any{"action": "retention.change", "mode": "direct"}, reason(goodReason))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("an owner lowering the gate = %d: %s", rec.Code, rec.Body)
 	}

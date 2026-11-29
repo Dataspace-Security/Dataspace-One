@@ -687,7 +687,7 @@ func (s *Server) handleSCIMDeleteGroup(w http.ResponseWriter, r *http.Request) {
 func (s *Server) holdSCIMGroupRole(r *http.Request, p tenancy.Principal, g store.SCIMGroup) {
 	body, _ := json.Marshal(map[string]string{"role": "admin"})
 	summary := fmt.Sprintf("map SCIM group %q to Admin, so its members become Admins", g.DisplayName)
-	reason := fmt.Sprintf("The identity provider's SCIM push maps group %q to Admin. The group was saved without that mapping until a second Owner or Admin approves.", g.DisplayName)
+	reason := fmt.Sprintf("The identity provider's SCIM push maps group %q to Admin. The group was saved without that mapping until another member of this workspace approves.", g.DisplayName)
 	// Refused (denied, or left to expire) within the cool-off: the same
 	// push is not a new question (NEW-M1).
 	if _, refused, err := s.db.RecentlyRefusedReplay(r.Context(), p.TenantID, store.ChangeActionRoleGrantAdmin, "scim.group_role",

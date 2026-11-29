@@ -4,8 +4,8 @@
 //
 // Which actions are covered is a closed list (store.ChangeAction*). Which of
 // them need two people is the tenant's choice, per action, and the default is
-// "direct": with no setting, nothing here is consulted and the handlers behave
-// exactly as they did before this package existed.
+// "direct" (store.DefaultChangeMode) -- except role.grant_admin, which is
+// two-person until an owner switches it off (round-4 decision, 2026-11-29).
 //
 // The rules, all enforced in Go and the first also in the schema:
 //
@@ -108,7 +108,20 @@ type Service struct {
 	log      *slog.Logger
 	now      func() time.Time
 	exec     map[string]Executor
+	// approvers, when set, names who is told about a request for an action
+	// whose second person is not "an Owner or Admin" (SetApproverLister).
+	approvers ApproverLister
 }
+
+// ApproverLister names the people to tell about a waiting request a, when
+// the action's approvers are not the policy's Owners/Admins. handled false
+// leaves it to the policy's roles. whoDecides finishes the notice's
+// "unless … decides it".
+type ApproverLister func(ctx context.Context, a store.ChangeApproval, policy store.ChangeApprovalPolicy) (ids []uuid.UUID, whoDecides string, handled bool, err error)
+
+// SetApproverLister installs the lister (internal/server/api: an Owner/Admin
+// grant is decided by any other member of the workspace).
+func (s *Service) SetApproverLister(l ApproverLister) { s.approvers = l }
 
 // New builds a Service with no executors registered.
 func New(db *store.DB, opt Options) *Service {
@@ -244,14 +257,31 @@ func (s *Service) tellApprovers(ctx context.Context, p tenancy.Principal, a stor
 	if s.notify == nil {
 		return
 	}
-	ids, err := s.db.ChangeApprovers(ctx, p.TenantID, policy.NotifyRoles == store.NotifyOwners, p.UserID)
-	if err != nil {
-		s.log.Warn("change approval: could not list approvers", "err", err)
-		return
+	var (
+		ids     []uuid.UUID
+		who     = "an Owner or Admin"
+		handled bool
+		err     error
+	)
+	if s.approvers != nil {
+		var w string
+		if ids, w, handled, err = s.approvers(ctx, a, policy); err != nil {
+			s.log.Warn("change approval: could not list approvers", "err", err)
+			return
+		}
+		if handled && w != "" {
+			who = w
+		}
+	}
+	if !handled {
+		if ids, err = s.db.ChangeApprovers(ctx, p.TenantID, policy.NotifyRoles == store.NotifyOwners, p.UserID); err != nil {
+			s.log.Warn("change approval: could not list approvers", "err", err)
+			return
+		}
 	}
 	title := "A change is waiting for your approval"
-	body := fmt.Sprintf("%s asked to %s. It expires %s unless an Owner or Admin decides it.",
-		p.Email, ActionPhrase(a.Action), a.ExpiresAt.UTC().Format("2 Jan 15:04 MST"))
+	body := fmt.Sprintf("%s asked to %s. It expires %s unless %s decides it.",
+		p.Email, ActionPhrase(a.Action), a.ExpiresAt.UTC().Format("2 Jan 15:04 MST"), who)
 	for i, id := range ids {
 		id := id
 		s.notify.Emit(ctx, p.TenantID, notify.ChangeApprovalRequested, notify.Payload{

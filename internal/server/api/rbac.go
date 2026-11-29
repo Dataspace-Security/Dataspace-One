@@ -25,7 +25,8 @@ import (
 //	PUT    /api/v1/rbac/roles/{name}       replace its permissions         (rbac.manage)
 //	DELETE /api/v1/rbac/roles/{name}       delete it and its assignments   (rbac.manage)
 //	GET    /api/v1/rbac/users/{id}/roles   a member's roles and effective permissions
-//	PUT    /api/v1/rbac/users/{id}/roles   replace a member's custom roles (rbac.manage)
+//	PUT    /api/v1/rbac/users/{id}/roles   replace a member's custom roles (rbac.manage);
+//	                                       {"add","remove"} instead changes only those
 //
 // A custom role only ADDS permissions to a member's built-in role. A caller
 // can grant only permissions it holds itself, so rbac.manage can never be used
@@ -176,12 +177,45 @@ func (s *Server) handleCreateRBACRole(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusCreated, toRBACRoleJSON(role))
 }
 
+// rbacRoleUpdateBody is PUT /rbac/roles/{name}: the role's whole permission
+// list, or -- what a held edit stores (M-6) -- the permissions to add and
+// remove, applied to the role as it is when the edit lands, so an approval
+// never undoes an edit made while it waited.
+type rbacRoleUpdateBody struct {
+	Description       string   `json:"description"`
+	Permissions       []string `json:"permissions"`
+	AddPermissions    []string `json:"add_permissions,omitempty"`
+	RemovePermissions []string `json:"remove_permissions,omitempty"`
+}
+
+// applyDelta is have without remove, plus add, sorted and de-duplicated.
+func applyDelta(have, add, remove []string) []string {
+	out := make([]string, 0, len(have)+len(add))
+	for _, h := range have {
+		if !slices.Contains(remove, h) {
+			out = append(out, h)
+		}
+	}
+	return dedupeSorted(append(out, add...))
+}
+
+// setDiff is what is in a and not in b.
+func setDiff(a, b []string) []string {
+	var out []string
+	for _, x := range a {
+		if !slices.Contains(b, x) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
 func (s *Server) handleUpdateRBACRole(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.require(w, r, rbac.RBACManage)
 	if !ok {
 		return
 	}
-	var body rbacRoleBody
+	var body rbacRoleUpdateBody
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed request")
 		return
@@ -191,15 +225,24 @@ func (s *Server) handleUpdateRBACRole(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	name := r.PathValue("name")
+	cur, curErr := s.db.GetRBACRole(r.Context(), p.TenantID, name)
+	if curErr != nil && !errors.Is(curErr, pgx.ErrNoRows) {
+		s.fail(w, r, curErr)
+		return
+	}
 	perms := dedupeSorted(body.Permissions)
+	if body.AddPermissions != nil || body.RemovePermissions != nil {
+		// A delta: on the role as it is now.
+		perms = applyDelta(cur.Permissions, body.AddPermissions, body.RemovePermissions)
+	}
 	if msg := validateRolePermissions(perms, set); msg != "" {
 		writeError(w, r, http.StatusBadRequest, msg)
 		return
 	}
 	// Adding an admin-level permission to a role people below Admin hold is
 	// the same Owner/Admin grant as assigning them such a role (N7).
-	name := r.PathValue("name")
-	if cur, err := s.db.GetRBACRole(r.Context(), p.TenantID, name); err == nil {
+	if curErr == nil {
 		var added []string
 		for _, perm := range rbac.AdminLevelIn(perms) {
 			if !slices.Contains(cur.Permissions, perm) {
@@ -213,7 +256,15 @@ func (s *Server) handleUpdateRBACRole(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if holders > 0 {
-				raw, _ := json.Marshal(body)
+				// Held as a delta from the role as it is now (M-6): what
+				// is approved is "add these, remove those", not a snapshot
+				// that would drop a permission added while it waited.
+				raw, _ := json.Marshal(rbacRoleUpdateBody{
+					Description:       body.Description,
+					Permissions:       perms,
+					AddPermissions:    nonNil(setDiff(perms, cur.Permissions)),
+					RemovePermissions: nonNil(setDiff(cur.Permissions, perms)),
+				})
 				if s.p8GateReplayParams(w, r, p, store.ChangeActionRoleGrantAdmin, replayParams{
 					Route: "rbac.role_update", PathValues: map[string]string{"name": name},
 					Summary: fmt.Sprintf("add %s to the custom role %s, held by %s below Admin",
@@ -231,6 +282,15 @@ func (s *Server) handleUpdateRBACRole(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditOn(r, p, "rbac.role.update", "rbac_role", role.Name, map[string]any{"permissions": role.Permissions})
 	writeJSON(w, r, http.StatusOK, toRBACRoleJSON(role))
+}
+
+// nonNil turns a nil slice into an empty one, so a stored delta always
+// carries both lists and reads as a delta when replayed.
+func nonNil(in []string) []string {
+	if in == nil {
+		return []string{}
+	}
+	return in
 }
 
 func (s *Server) handleDeleteRBACRole(w http.ResponseWriter, r *http.Request) {
@@ -317,19 +377,27 @@ func (s *Server) handleSetUserRBACRoles(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	// The whole set of roles, or -- what a held assignment stores (M-6) --
+	// the roles to add and remove, applied to the member's roles as they are
+	// when it lands, so an approval never drops a role given meanwhile.
 	var body struct {
-		Roles []string `json:"roles"`
+		Roles  []string `json:"roles"`
+		Add    []string `json:"add,omitempty"`
+		Remove []string `json:"remove,omitempty"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed request")
 		return
 	}
-	want := dedupeSorted(body.Roles)
-	var addedElevating []string
+	var addedElevating, addedNames []string
 	have, err := s.db.ListUserRBACRoles(r.Context(), p.TenantID, m.ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	want := dedupeSorted(body.Roles)
+	if body.Add != nil || body.Remove != nil {
+		want = applyDelta(have, body.Add, body.Remove)
 	}
 	set, _, err := s.effectivePermissions(r.Context(), p)
 	if err != nil {
@@ -366,13 +434,18 @@ func (s *Server) handleSetUserRBACRoles(w http.ResponseWriter, r *http.Request) 
 		if !adminRole(m.Role) {
 			if elevating := rbac.AdminLevelIn(role.Permissions); len(elevating) > 0 {
 				addedElevating = append(addedElevating, name+" ("+strings.Join(elevating, ", ")+")")
+				addedNames = append(addedNames, name)
 			}
 		}
 	}
 	if len(addedElevating) > 0 {
-		raw, _ := json.Marshal(map[string]any{"roles": want})
+		// Held as a delta from the member's roles now (M-6).
+		raw, _ := json.Marshal(map[string]any{
+			"roles": want, "add": nonNil(setDiff(want, have)), "remove": nonNil(setDiff(have, want)),
+		})
 		if s.p8GateReplayParams(w, r, p, store.ChangeActionRoleGrantAdmin, replayParams{
 			Route: "rbac.user_roles", PathValues: map[string]string{"id": m.ID.String()},
+			CustomRoles: addedNames,
 			Summary: "give " + m.Email + " the custom role " + strings.Join(addedElevating, "; ") +
 				", which makes them Owner- or Admin-equivalent",
 		}, raw) {
