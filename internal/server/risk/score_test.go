@@ -302,3 +302,18 @@ func TestAMonitoredBlockIsNotCalledBlocked(t *testing.T) {
 		t.Errorf("monitored score %d differs from enforced %d; only the wording should change", b, a)
 	}
 }
+
+// D5 (Detect live test): a channel factor names the channel in words, as
+// the notifications do, not by its stored code.
+func TestChannelFactorUsesTheChannelsName(t *testing.T) {
+	res := risk.Score(risk.Input{Channel: "browser_upload"})
+	for _, f := range res.Factors {
+		if f.Name == "channel" {
+			if f.Reason != "moved over browser upload" {
+				t.Fatalf("reason %q", f.Reason)
+			}
+			return
+		}
+	}
+	t.Fatal("no channel factor")
+}

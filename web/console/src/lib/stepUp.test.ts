@@ -85,6 +85,16 @@ describe("the reason", () => {
     );
     expect(actionLabel("")).toBe("");
   });
+
+  it("names the newer actions in plain words, not their key", () => {
+    expect(actionLabel("signin.google_allowed")).toBe(
+      "Change Sign in with Google",
+    );
+    expect(actionLabel("domain.netbios")).toBe("Map a Windows sign-in domain");
+    expect(actionLabel("policy.stage_lower")).toBe(
+      "Move a policy to a weaker stage",
+    );
+  });
 });
 
 describe("a fresh factor", () => {

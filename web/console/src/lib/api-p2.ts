@@ -6,6 +6,7 @@ import {
   type IncidentNote,
   type RiskFactor,
 } from "./api";
+import { withViewerTimeZone } from "./format";
 
 /*
  * The p2 package's client: the single-incident read with its timeline (G6),
@@ -177,7 +178,9 @@ export const p2Api = {
     void _g;
     void _o;
     void _l;
-    return `/api/v1/events/export.csv${eventQueryString(filters)}`;
+    return withViewerTimeZone(
+      `/api/v1/events/export.csv${eventQueryString(filters)}`,
+    );
   },
 
   /** POST /api/v1/events/:id/feedback -- "Not sensitive?". */

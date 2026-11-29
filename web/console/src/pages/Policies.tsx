@@ -333,7 +333,28 @@ export function scopeText(match: unknown, names?: ScopeNames): string {
 /** The mode chip a stored verdict + stage reads as: Monitor (records),
  *  Simulate (the trial stage), Warn, Justify, Block -- the editor's
  *  ladder names, with the ladder's own one-line meaning as the title. */
-function ModeChip({ verdict, stage }: { verdict: string; stage: PolicyStage }) {
+export function ModeChip({
+  verdict,
+  stage,
+}: {
+  verdict: string;
+  stage: PolicyStage;
+}) {
+  // An allow rule (a device-control "allow this device" exception) is not a
+  // rung of the ladder: it lets matching activity through, and no stage
+  // changes that (policy.ApplyStage leaves a verdict no stronger than log
+  // alone). Calling it Monitor would say it records what it in fact permits.
+  if (verdict === "allow")
+    return (
+      <StatusChip
+        variant="tint"
+        tone="success"
+        title="An exception: matching activity is allowed on every device, whatever the stage."
+      >
+        <ShieldCheck aria-hidden="true" />
+        Allow
+      </StatusChip>
+    );
   const rung = rungOf(verdict, stage);
   const map: Record<
     string,
@@ -1622,7 +1643,9 @@ export function Policies({
     if (counts.monitoring === counts.live)
       return counts.live === 1
         ? `The only device is in Monitor mode, ${tail}`
-        : `All ${counts.live} devices are in Monitor mode, ${tail}`;
+        : counts.live === 2
+          ? `Both devices are in Monitor mode, ${tail}`
+          : `All ${counts.live} devices are in Monitor mode, ${tail}`;
     return `${counts.monitoring} of ${counts.live} devices ${counts.monitoring === 1 ? "is" : "are"} in Monitor mode, ${tail}`;
   })();
 
@@ -1842,7 +1865,7 @@ export function Policies({
           const m = matrix.get(p.Name);
           return (
             <span
-              className="block max-w-[140px] truncate text-[13px] leading-snug text-foreground-secondary"
+              className="block max-w-[124px] truncate text-[13px] leading-snug text-foreground-secondary"
               title={scopeText(m?.document.match, scopeNames)}
             >
               {scopeText(m?.document.match, scopeNames)}
