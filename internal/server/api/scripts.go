@@ -85,6 +85,7 @@ func (s *Server) registerScripts() {
 	s.mux.Handle("GET /api/v1/scripts/{id}", s.authenticated(s.handleGetScript))
 	s.mux.Handle("POST /api/v1/scripts/{id}/versions", s.authenticated(s.handleReviseScript))
 	s.mux.Handle("POST /api/v1/scripts/{id}/archive", s.authenticated(s.handleArchiveScript))
+	s.mux.Handle("POST /api/v1/scripts/{id}/restore", s.authenticated(s.handleRestoreScript))
 	s.mux.Handle("POST /api/v1/scripts/{id}/runs", s.authenticated(s.handleRunScript))
 	s.mux.Handle("GET /api/v1/script-runs", s.authenticated(s.handleListScriptRuns))
 	s.mux.Handle("GET /api/v1/script-runs/{id}", s.authenticated(s.handleGetScriptRun))
@@ -405,6 +406,32 @@ func (s *Server) handleArchiveScript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.scripts.svc.Archive(r.Context(), p.TenantID, actorOf(r, p), id); err != nil {
+		s.scriptError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleRestoreScript undoes an archive: the same permission, the same audit
+// trail. A live script that has taken the name since refuses it with 409.
+func (s *Server) handleRestoreScript(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireScriptRun(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathUUID(w, r, "script")
+	if !ok {
+		return
+	}
+	if err := s.scripts.svc.Restore(r.Context(), p.TenantID, actorOf(r, p), id); err != nil {
+		if errors.Is(err, store.ErrScriptNameTaken) {
+			writeError(w, r, http.StatusConflict, "a live script already has this name; rename or archive that one first")
+			return
+		}
+		if errors.Is(err, store.ErrScriptNotFound) {
+			writeError(w, r, http.StatusNotFound, "no such archived script")
+			return
+		}
 		s.scriptError(w, r, err)
 		return
 	}
