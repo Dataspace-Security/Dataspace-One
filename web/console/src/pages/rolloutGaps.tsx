@@ -480,8 +480,8 @@ export function RingGatesCard({
                 </div>
                 <p className="m-0 mt-1 text-[13px] text-foreground-secondary">
                   <span className="capitalize">{g.name}</span> → {g.next_name}:{" "}
-                  {g.ring === 0 && (ringDevices.get(0) ?? 1) === 0
-                    ? "the pilot ring has no devices to report, so it waits for an owner or admin to promote it."
+                  {g.ring === 0 && (ringDevices.get(0) ?? 2) < 2
+                    ? `the pilot ring has ${(ringDevices.get(0) ?? 0) === 0 ? "no devices" : "only 1 device"} to report (2 must), so it cannot promote by itself: an owner or admin must promote it.`
                     : ownEmpty
                     ? g.mode === "manual"
                       ? `${g.name} has no devices to soak, so it waits for an owner or admin to promote it.`

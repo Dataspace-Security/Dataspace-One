@@ -50,6 +50,7 @@ import {
   ringCutoffHint,
   ringShareLabel,
   rolloutState,
+  cannotSelfPromote,
   SPEED_INFO,
   WEEKDAYS,
   windowSummary,
@@ -569,7 +570,7 @@ function ScopeActions({
   onWindow: () => void;
 }) {
   const a = row.assessment;
-  const showPromote = !(a?.awaiting_devices && canPromote);
+  const showPromote = !((a?.awaiting_devices || cannotSelfPromote(row)) && canPromote);
   const needsForce = needsForceOf(row);
   return (
     <>
@@ -1556,10 +1557,13 @@ function GateCard({
   const held = assessment?.hold ?? false;
 
   const eff = effectiveGate(row, gate, defaultSoak);
+  // FL-6: a ring that can never gather its reporting floor does not promote
+  // by itself, so the card must not promise it will or count down a soak.
+  const stuck = speed !== "emergency" && cannotSelfPromote(row);
   const mode =
     speed === "emergency"
       ? { icon: Zap, label: "No waiting" }
-      : eff.automatic
+      : eff.automatic && !stuck
         ? { icon: LockOpen, label: "Automatic" }
         : { icon: Hand, label: "By hand" };
   const soak = speed === "emergency" ? (row.soak_seconds ?? 0) : eff.soak;
@@ -1581,14 +1585,18 @@ function GateCard({
         </h3>
       </div>
       <p className="m-0 mt-2.5 text-[13px] leading-relaxed text-foreground-secondary">
-        {speed !== "emergency" && assessment
+        {stuck && assessment
+          ? `${eff.automatic ? "Promoting by itself" : "Promoting"} needs ${assessment.reporting_needed} ${row.ring_name} devices to report for ${duration(soak)} with no errors, and this ring has ${
+              assessment.health.devices === 0 ? "none" : `only ${assessment.health.devices}`
+            }.`
+          : speed !== "emergency" && assessment
           ? `${eff.automatic ? "Promotes by itself" : "An owner or admin promotes"} when ${
               assessment.reporting_needed
             } ${row.ring_name} ${assessment.reporting_needed === 1 ? "device has" : "devices have"} reported for ${duration(soak)} with no errors.`
           : SPEED_INFO[speed].description}
         {eff.fromGate ? " Set by this ring's gate." : ""}
       </p>
-      {speed !== "emergency" ? (
+      {speed !== "emergency" && !stuck ? (
         <div className="mt-3">
           <span
             className="block h-[5px] overflow-hidden rounded-full bg-muted"
@@ -1615,13 +1623,14 @@ function GateCard({
       ) : null}
 
       <div className="mt-3 flex flex-col gap-3 empty:hidden">
-        {assessment?.awaiting_devices ? (
+        {assessment && (assessment.awaiting_devices || stuck) ? (
           <RingAwaitingDevices
             ringName={row.ring_name}
             reportingNeeded={assessment.reporting_needed}
             canPromote={canPromote}
             busy={busy !== undefined}
             onPromote={() => onPromote(false)}
+            text={stuck ? state.text : undefined}
           />
         ) : assessment ? (
           <Notice tone={state.tone}>{state.text}</Notice>
