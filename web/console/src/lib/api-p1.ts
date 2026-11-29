@@ -23,6 +23,10 @@ export interface PostureFactor {
   detail: string;
   /** False when the workspace cannot raise it itself (Patcher not in the plan). */
   actionable: boolean;
+  /** "Policies enforcing" only: the devices checking in set to Enforce mode,
+   *  of those checking in -- the scale on the policies' share. */
+  devices_enforcing?: number;
+  devices_live?: number;
 }
 
 export interface PostureQuickWin {
