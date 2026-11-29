@@ -913,6 +913,8 @@ export interface RbacRole {
   permissions: string[];
   created_at: string;
   updated_at: string;
+  /** Members holding it directly; on the list only. */
+  holders?: number;
 }
 
 export interface RbacRoleInput {
