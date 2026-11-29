@@ -249,6 +249,14 @@ export function Members({
     { kind: "remove" | "suspend" | "evidence" | "reset2fa" | "revoke"; row: MemberRow } | undefined
   >();
   const [busy, setBusy] = useState<string | undefined>();
+  // Bulk actions on the selected members: change role (not to Owner or
+  // Admin, which keep their own confirm one at a time), end sessions, suspend.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectionReset, setSelectionReset] = useState(0);
+  const [bulk, setBulk] = useState<
+    { kind: "role"; role: string } | { kind: "sessions" } | { kind: "suspend" } | undefined
+  >();
+  const [bulkBusy, setBulkBusy] = useState(false);
   // A demotion waits for a confirm; a role change's outcome is also a toast,
   // because the notice sits above the table, often scrolled out of view.
   const [roleConfirm, setRoleConfirm] = useState<{ row: MemberRow; role: string } | undefined>();
@@ -460,6 +468,65 @@ export function Members({
         return setPending({ kind: "reset2fa", row });
     }
   };
+
+  // The selected rows the reader can see now: a selection a later filter
+  // has hidden is not acted on.
+  const selectedMembers = visible.filter(
+    (r) => r.kind === "member" && selectedIds.includes(`${r.kind}:${r.id}`),
+  );
+  const allowedBy = (row: MemberRow, id: MemberActionId) =>
+    memberActions(actor, row).some((a) => a.id === id && !a.disabled);
+  const bulkTargets = (b: NonNullable<typeof bulk>): MemberRow[] =>
+    selectedMembers.filter((r) =>
+      b.kind === "role"
+        ? canEditRole(actor, r).ok && r.role !== b.role && assignableRoles(actor.role).includes(b.role as never)
+        : b.kind === "sessions"
+          ? allowedBy(r, "sessions")
+          : !r.disabled && allowedBy(r, "suspend"),
+    );
+  const runBulk = async (b: NonNullable<typeof bulk>, reason?: string) => {
+    const targets = bulkTargets(b);
+    if (targets.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    const failed: string[] = [];
+    let held = 0;
+    for (const row of targets) {
+      try {
+        if (b.kind === "role") {
+          const r = await api.changeRole(row.id, b.role);
+          if (waitingForApproval(r)) held++;
+        } else if (b.kind === "sessions") await api.revokeUserSessions(row.id);
+        else await api.suspendUser(row.id, reason ?? "");
+      } catch (err) {
+        if (err instanceof ApiError && err.isUnauthenticated) {
+          onUnauthenticated();
+          return;
+        }
+        failed.push(`${row.email} (${err instanceof Error ? err.message : "failed"})`);
+      }
+    }
+    const done = targets.length - failed.length;
+    const what =
+      b.kind === "role"
+        ? `Changed ${done} ${done === 1 ? "person" : "people"} to ${ROLE_LABEL[b.role] ?? b.role}`
+        : b.kind === "sessions"
+          ? `Ended every session for ${done} ${done === 1 ? "person" : "people"}`
+          : `Suspended ${done} ${done === 1 ? "person" : "people"}`;
+    const parts = [`${what}. Written to the audit log.`];
+    if (held > 0) parts.push(`${held} of them wait for another member's approval.`);
+    if (failed.length > 0) parts.push(`Not done: ${failed.join(", ")}.`);
+    setMessage({
+      tone: failed.length > 0 || held > 0 ? "warning" : "success",
+      text: parts.join(" "),
+    });
+    setBulkBusy(false);
+    setBulk(undefined);
+    setSelectedIds([]);
+    setSelectionReset((n) => n + 1);
+    reload();
+  };
+  const bulkSkipped = bulk ? selectedMembers.length - bulkTargets(bulk).length : 0;
+  const BULK_ROLES = assignableRoles(actor.role).filter((r) => r !== "owner" && r !== "admin");
 
   const activeMembers = rows.filter(
     (r) => r.kind === "member" && !r.disabled,
@@ -735,10 +802,116 @@ export function Members({
             "[&_td]:py-2 sm:[&_input[aria-label=Search]]:w-[280px]",
           )}
         >
+          {isAdmin && selectedMembers.length > 0 ? (
+            <div
+              role="region"
+              aria-label="Bulk member actions"
+              className="mb-3 flex flex-wrap items-center gap-2"
+            >
+              <span aria-live="polite" className="text-[13px] tabular-nums text-foreground-secondary">
+                {selectedMembers.length} selected
+              </span>
+              <InfoTooltip text="Changes every selected member to this role, after a confirm; Owner and Admin are granted one at a time from the row.">
+                <span className="relative inline-flex">
+                  <select
+                    aria-label="Change role of the selected members"
+                    className="h-8 appearance-none rounded-md border border-input bg-card py-0 pr-7 pl-2.5 text-[13px] font-medium text-foreground hover:bg-muted disabled:opacity-60"
+                    value=""
+                    disabled={bulkBusy}
+                    onChange={(e) => e.target.value && setBulk({ kind: "role", role: e.target.value })}
+                  >
+                    <option value="">Change role to…</option>
+                    {BULK_ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_LABEL[r] ?? r}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-foreground-secondary"
+                  />
+                </span>
+              </InfoTooltip>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkBusy}
+                onClick={() => setBulk({ kind: "sessions" })}
+              >
+                End sessions…
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                intent="danger"
+                disabled={bulkBusy}
+                onClick={() => setBulk({ kind: "suspend" })}
+              >
+                Suspend…
+              </Button>
+            </div>
+          ) : null}
+
+          {bulk && bulk.kind === "suspend" ? (
+            <section className="mb-3 rounded-lg border border-border bg-card p-4 shadow-sm" aria-label="Confirm the bulk action">
+              <ConfirmReason
+                title={`Suspend ${bulkTargets(bulk).length} ${bulkTargets(bulk).length === 1 ? "person" : "people"}?`}
+                body={`Their sessions end now and they cannot sign in until reinstated. Roles and grants are kept. The reason goes in the audit log for each.${bulkSkipped > 0 ? ` ${bulkSkipped} selected can't be suspended by you (yourself, an owner, or already suspended) and are left as they are.` : ""}`}
+                confirmLabel="Suspend"
+                busy={bulkBusy}
+                onCancel={() => setBulk(undefined)}
+                onConfirm={(reason) => void runBulk(bulk, reason)}
+              />
+            </section>
+          ) : bulk ? (
+            <section
+              className="mb-3 rounded-lg border border-border bg-card p-4 shadow-sm"
+              aria-label="Confirm the bulk action"
+            >
+              <strong className="text-sm">
+                {bulk.kind === "role"
+                  ? `Change ${bulkTargets(bulk).length} ${bulkTargets(bulk).length === 1 ? "person" : "people"} to ${ROLE_LABEL[bulk.role] ?? bulk.role}?`
+                  : `End every session for ${bulkTargets(bulk).length} ${bulkTargets(bulk).length === 1 ? "person" : "people"}?`}
+              </strong>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                {bulk.kind === "role"
+                  ? "Anyone moving down loses what their old role could do. It takes effect at their next request and is written to the audit log for each."
+                  : "They are signed out everywhere and can sign straight back in. Written to the audit log for each."}
+                {bulkSkipped > 0
+                  ? ` ${bulkSkipped} selected ${bulkSkipped === 1 ? "is" : "are"} left as ${bulkSkipped === 1 ? "is" : "they are"}: already that role, or not yours to change.`
+                  : ""}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={bulk.kind === "role" ? "default" : "destructive"}
+                  disabled={bulkBusy || bulkTargets(bulk).length === 0}
+                  onClick={() => void runBulk(bulk)}
+                >
+                  {bulkBusy
+                    ? "Working…"
+                    : bulk.kind === "role"
+                      ? `Change to ${ROLE_LABEL[bulk.role] ?? bulk.role}`
+                      : "End sessions"}
+                </Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => setBulk(undefined)}>
+                  Cancel
+                </Button>
+              </div>
+            </section>
+          ) : null}
+
           <DataTable<MemberRow>
             columns={columns}
             data={visible}
             onSortedData={setSortedRows}
+            selectable={isAdmin}
+            onSelected={setSelectedIds}
+            selectionResetKey={selectionReset}
             defaultSorting={sort}
             onSortingChange={(x) =>
               setSortParam(x[0] ? `${x[0].desc ? "-" : ""}${x[0].id}` : "")

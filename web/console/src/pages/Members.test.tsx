@@ -446,6 +446,44 @@ describe("the Members page", () => {
     expect(search).toContain("sort=-member");
   });
 
+  it("changes the role of the selected members in bulk after one confirm, leaving the ones it can't change", async () => {
+    m.changeRole.mockResolvedValue({});
+    view();
+    await screen.findByText("Owner One");
+    // Select every row: owners, Ana, the suspended auditor, the invitation.
+    fireEvent.click(screen.getAllByRole("checkbox", { name: "Select all rows on this page" })[0]!);
+    const bar = await screen.findByRole("region", { name: "Bulk member actions" });
+    fireEvent.change(within(bar).getByLabelText("Change role of the selected members"), {
+      target: { value: "auditor" },
+    });
+    const confirm = await screen.findByRole("region", { name: "Confirm the bulk action" });
+    // Ana alone: the owners are the owner's own row and another owner (an
+    // owner can change those, so they count), the auditor is already one.
+    expect(confirm.textContent).toMatch(/Change \d+ (person|people) to Auditor\?/);
+    expect(m.changeRole).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Change to Auditor" }));
+    await waitFor(() => expect(m.changeRole).toHaveBeenCalledWith("u-ana", "auditor"));
+    expect(m.changeRole).not.toHaveBeenCalledWith("u-sus", "auditor");
+    expect(m.changeRole).not.toHaveBeenCalledWith("u-owner", "auditor");
+    expect((await screen.findAllByText(/Changed \d+ (person|people) to Auditor\. Written to the audit log\./)).length).toBeGreaterThan(0);
+  });
+
+  it("suspends the selected members in bulk with one reason", async () => {
+    m.suspendUser.mockResolvedValue({ sessions_ended: 0 });
+    view();
+    await screen.findByText("Owner One");
+    const anaRow = screen.getAllByText("ana@acme.in")[0]!.closest("tr")!;
+    fireEvent.click(within(anaRow).getByRole("checkbox"));
+    const bar = await screen.findByRole("region", { name: "Bulk member actions" });
+    fireEvent.click(within(bar).getByRole("button", { name: "Suspend…" }));
+    const confirm = await screen.findByRole("region", { name: "Confirm the bulk action" });
+    expect(confirm.textContent).toMatch(/Suspend 1 person\?/);
+    fireEvent.change(within(confirm).getByRole("textbox"), { target: { value: "left the company" } });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Suspend" }));
+    await waitFor(() => expect(m.suspendUser).toHaveBeenCalledWith("u-ana", "left the company"));
+    expect(m.suspendUser).toHaveBeenCalledTimes(1);
+  });
+
   it("asks before revoking an invitation, and Keep it sends nothing", async () => {
     m.revokeInvitation.mockResolvedValue({ revoked: true });
     view();
