@@ -579,6 +579,9 @@ export interface ChangePolicyRead {
   routes: ChangePolicyRoute[];
   approvers: number;
   kind: string;
+  /** How many other active members could approve an Owner/Admin grant this
+   *  caller asks for (round 4: any other member). Absent from older servers. */
+  grant_admin_approvers?: number;
 }
 
 export type ChangePolicyChange = Partial<
@@ -648,10 +651,16 @@ export function certStatHint(d: AgentSecurityDetail): string {
  */
 const WAITING_FOR_APPROVAL =
   "This change waits for a second Owner or Admin to approve it in Change approvals; nothing has changed yet.";
+/** An Owner/Admin grant (role.grant_admin): since round 4 any other member
+ *  of the workspace can be the second person. */
+export const WAITING_FOR_MEMBER =
+  "This change waits for another member of this workspace to approve it in Change approvals; nothing has changed yet.";
 
 export function waitingForApproval(result: unknown): string | undefined {
   if (result && typeof result === "object" && "approval_id" in result) {
-    return WAITING_FOR_APPROVAL;
+    return (result as { action?: unknown }).action === "role.grant_admin"
+      ? WAITING_FOR_MEMBER
+      : WAITING_FOR_APPROVAL;
   }
   return undefined;
 }
@@ -659,7 +668,9 @@ export function waitingForApproval(result: unknown): string | undefined {
 /** The notice tone for a page's result line: a held change is a warning,
  *  never a success check (D5); anything else is the success it reports. */
 export function resultTone(result: string): "success" | "warning" {
-  return result === WAITING_FOR_APPROVAL ? "warning" : "success";
+  return result === WAITING_FOR_APPROVAL || result === WAITING_FOR_MEMBER
+    ? "warning"
+    : "success";
 }
 
 /**
@@ -677,7 +688,7 @@ export function heldPartMessage(result: unknown): string | undefined {
   const { message, error } = p as { message?: unknown; error?: unknown };
   if (typeof error === "string" && error) return error;
   if (typeof message === "string" && message) return message;
-  return "Saved. The part that makes people Owners or Admins waits for a second Owner or Admin in Change approvals.";
+  return "Saved. The part that makes people Owners or Admins waits for another member of this workspace in Change approvals.";
 }
 
 /**
@@ -690,7 +701,7 @@ export function heldAccountMessage(result: unknown): string | undefined {
   const m = (result as { message?: unknown }).message;
   return typeof m === "string" && m
     ? m
-    : "This waits for a second Owner or Admin to approve it in Change approvals; nothing was created yet.";
+    : "This waits for another member of this workspace to approve it in Change approvals; nothing was created yet.";
 }
 
 /** The audit CSV's file name, by the viewer's own date: the server's

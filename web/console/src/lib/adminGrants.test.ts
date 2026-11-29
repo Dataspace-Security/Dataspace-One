@@ -50,7 +50,7 @@ describe("the Members page's waiting grant", () => {
     expect(pendingRoleChip(member.pending_role!)).toBe("Admin pending");
     const text = pendingRoleText(member.pending_role!, "analyst");
     expect(text).toContain("Making them an Admin (from SAML)");
-    expect(text).toContain("second Owner or Admin in Change approvals");
+    expect(text).toContain("another member of this workspace to approve it in Change approvals");
     expect(text).toContain("Analyst role");
   });
 
@@ -97,7 +97,7 @@ describe("saves whose Owner or Admin part waits", () => {
   it("shows the server's sentence for an Admin key or service account, and nothing for a created one", () => {
     const msg = "Nothing was created. Once they approve it in Change approvals, create the key again to get its token.";
     expect(heldAccountMessage({ approval_id: "a", status: "pending", message: msg })).toBe(msg);
-    expect(heldAccountMessage({ approval_id: "a", status: "pending" })).toMatch(/second Owner or Admin/);
+    expect(heldAccountMessage({ approval_id: "a", status: "pending" })).toMatch(/another member of this workspace/);
     expect(heldAccountMessage({ token: "dss_x", key: {} })).toBeUndefined();
     expect(heldAccountMessage({ id: "sa-1", email: "bot@acme.in" })).toBeUndefined();
   });

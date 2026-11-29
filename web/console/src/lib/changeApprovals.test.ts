@@ -208,6 +208,10 @@ describe("mayApproveAction", () => {
       expect(mayApproveAction("owner", action)).toBe(true);
     }
   });
+  it("lets any member approve an Owner/Admin grant (round 4)", () => {
+    for (const role of ["owner", "admin", "analyst", "auditor"])
+      expect(mayApproveAction(role, "role.grant_admin")).toBe(true);
+  });
   it("leaves an action it does not know to the deciding roles", () => {
     expect(mayApproveAction("analyst", "something.new")).toBe(true);
     expect(mayApproveAction("auditor", "something.new")).toBe(false);
