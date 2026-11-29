@@ -76,7 +76,7 @@ import { InfoTooltip } from "../components/InfoTooltip";
 
 /** Where "contact us" goes. Pricing is agreed with each customer. */
 const CONTACT_HREF =
-  "mailto:support@dataspace.app?subject=Dataspace%20One%20pricing";
+  "mailto:support@dataspacesecurity.com?subject=DSS%20ONE%20pricing";
 
 /**
  * Billing & plan: what this workspace pays for, how much of it is in use,
