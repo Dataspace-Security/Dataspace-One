@@ -251,6 +251,46 @@ describe("Compliance", () => {
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
     expect(m.dsarExport).toHaveBeenCalledWith("person@bank.example");
   });
+
+  it("words a data subject search for the admin reading it, with the coverage note as a sentence (COMP-5)", async () => {
+    m.compliance.mockResolvedValue({
+      frameworks: [iso],
+      totals: { total: 2, satisfied: 0, gaps: 1, manual: 0, unknown: 1 },
+    } as never);
+    m.dsarExport.mockResolvedValue({
+      identifier: "anita@bank.example",
+      generated_at: new Date().toISOString(),
+      coverage_note: "does not include discovery findings (files at rest)",
+      account: null,
+      events: [],
+      incidents: [],
+      incident_notes: [],
+      approval_requests: [],
+      audit_entries: [],
+      summary: {
+        text: "",
+        categories: [
+          { key: "incident_notes", label: "Investigation notes you wrote", count: 2, truncated: false },
+          { key: "events", label: "Policy events", count: 5, truncated: false },
+        ],
+      },
+    } as never);
+    render(
+      <MemoryRouter>
+        <Compliance session={{ ...session, role: "owner" }} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    fireEvent.change(await screen.findByLabelText("Email address to search for"), {
+      target: { value: "anita@bank.example" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("Investigation notes this person wrote")).toBeTruthy();
+    expect(screen.queryByText("Investigation notes you wrote")).toBeNull();
+    expect(screen.getByText("Policy events")).toBeTruthy();
+    expect(
+      screen.getByText("This search does not include discovery findings (files at rest)."),
+    ).toBeTruthy();
+  });
 });
 
 describe("Compliance recorded history", () => {

@@ -61,7 +61,7 @@ describe("legal hold erasure copy", () => {
         remote_sessions: 1,
       }),
     ).toBe(
-      "Kept because of a legal hold: 2 event(s), 1 incident(s), 1 exception request(s), 1 exception grant(s), 1 remote session(s).",
+      "Kept because of a legal hold: 2 events, 1 incident, 1 exception request, 1 exception grant, 1 remote session.",
     );
   });
 
