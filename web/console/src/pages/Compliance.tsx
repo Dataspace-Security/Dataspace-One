@@ -21,7 +21,6 @@ import {
   type ComplianceSnapshotRow,
   type ControlStatus,
   type RetentionResponse,
-  type RetentionWindows,
   type SessionInfo,
   type SubjectErasure,
   type SubjectExport,
@@ -30,9 +29,8 @@ import {
   type WorkingHours as WorkingHoursSettings,
 } from "../lib/api";
 import { humanize, relativeTime, sentence } from "../lib/format";
-import { gatedReasonProblem, isPendingChange } from "../lib/changeApprovals";
 import { useAsync } from "../lib/useAsync";
-import { saveText } from "../lib/reportPacks";
+import { daysLabel, saveText } from "../lib/reportPacks";
 import { looksLikeEmail } from "../lib/signup";
 import {
   countOf,
@@ -70,7 +68,6 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { SeverityChip, StatusChip } from "@/components/ui/status-chip";
 import { Notice } from "../components/ui";
-import { isShortening, RetentionShrinkConfirm } from "../components/RetentionShrinkConfirm";
 import { complianceExtrasApi, controlKey } from "../lib/api-p8";
 import {
   ControlExtrasContext,
@@ -531,25 +528,12 @@ export function Compliance({
         />
       </motion.div>
 
+      {/* SEG-1: one place each. Retention and the person's-data requests
+          are edited only under Settings › Data retention; this card says
+          what is set there and links to it. */}
       <motion.div variants={StaggerChildVariants} className="min-w-0">
-        <Retention
-          data={retention.data}
-          canEdit={canEdit}
-          onSaved={() => {
-            retention.reload();
-            // The retention probe reads these windows, so the control status is
-            // stale the moment they change.
-            status.reload();
-            gaps.reload();
-          }}
-        />
+        <SetElsewhere retention={retention.data} />
       </motion.div>
-
-      {canEdit ? (
-        <motion.div variants={StaggerChildVariants} className="min-w-0">
-          <DataSubjectRequests />
-        </motion.div>
-      ) : null}
 
       <motion.div variants={StaggerChildVariants} className="min-w-0">
         <WorkingHoursCard
@@ -1678,306 +1662,81 @@ function SnapshotDetail({
   );
 }
 
-/* --- Retention ------------------------------------------------------------- */
+/* --- Set elsewhere -------------------------------------------------------- */
 
 /**
- * How long this product keeps the tenant's data, and the controls for
- * changing it.
- *
- * On the compliance page rather than a settings page, because "what does
- * your vendor hold and for how long" is a question an auditor asks in the
- * same sitting as the rest of this. It is also the one page where a reader
- * is primed to notice what is missing, which is why the classes the sweep
- * does *not* touch are listed beside the ones it does rather than left to a
- * doc.
+ * SEG-1: the settings an auditor asks about on this page but which are
+ * edited in one place only. Retention windows and the requests about a
+ * person's data live on Settings › Data retention; this card shows the
+ * current windows and links there, so the same setting never has two
+ * controls.
  */
-function Retention({
-  data,
-  canEdit,
-  onSaved,
-}: {
-  data: RetentionResponse | undefined;
-  canEdit: boolean;
-  onSaved: () => void;
-}) {
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState(false);
-  const [note, setNote] = useState<string | undefined>();
-  // RET-1: the shortening confirm is open.
-  const [confirming, setConfirming] = useState(false);
-  // Whether this tenant makes a retention change wait for a second person
-  // (Governance > Change approvals). When it does the server wants a reason
-  // with the change and queues it instead of applying it, so the form asks
-  // for one and says "sent for approval" rather than "saved". Asked only for
-  // someone who can edit; a failure leaves the form as it always was.
-  const [reason, setReason] = useState("");
-  const gate = useAsync(
-    () => (canEdit ? api.changeSettings() : Promise.resolve(undefined)),
-    [canEdit],
-    {},
-  );
-  const gated = gate.data?.settings["retention.change"] === "two_person";
-
-  // Reset the form whenever the server's answer changes, so a save that the
-  // server adjusted -- the evidence window clamped to a shortened event
-  // window -- shows what was actually stored rather than what was typed.
-  useEffect(() => {
-    if (!data) return;
-    setDraft({
-      event_days: String(data.retention.event_days),
-      evidence_days: String(data.retention.evidence_days),
-      incident_days: String(data.retention.incident_days),
-    });
-  }, [data]);
-
-  if (!data) return null;
-
-  const fields = [
+function SetElsewhere({ retention }: { retention: RetentionResponse | undefined }) {
+  const r = retention?.retention;
+  const windows = r
+    ? [
+        `Raw events ${daysLabel(r.event_days)}`,
+        `match evidence ${daysLabel(r.evidence_days)}`,
+        `incidents ${daysLabel(r.incident_days)}`,
+      ].join(" · ")
+    : undefined;
+  const rows: { key: string; title: string; text: string; to: string; link: string; tip: string }[] = [
     {
-      key: "event_days" as const,
-      label: "Raw events",
-      min: data.limits.min_event_days,
-      note: "every observation the agents report",
+      key: "retention",
+      title: "Retention",
+      text: windows
+        ? `${windows}. ${r!.is_default ? "The shipped defaults." : "Set for this workspace."}`
+        : "How long each kind of data is kept, and the plan's limit.",
+      to: "/settings/retention",
+      link: "Settings › Data retention",
+      tip: "Retention windows are changed only on Data retention, where a shorter window is confirmed with a reason first.",
     },
     {
-      key: "evidence_days" as const,
-      label: "Match evidence",
-      min: data.limits.min_evidence_days,
-      note: "the redacted matched text — the most sensitive thing held, and deleted first",
-    },
-    {
-      key: "incident_days" as const,
-      label: "Incidents",
-      min: data.limits.min_incident_days,
-      note: "the investigation record and its notes",
+      key: "dsar",
+      title: "Requests about a person's data",
+      text: "Search for, export or erase what DSS ONE holds about one person, with the log of past requests.",
+      to: "/settings/retention#data-requests",
+      link: "Open the request tool",
+      tip: "Opens the one data-subject request tool, on Data retention; only an owner or administrator can search or erase.",
     },
   ];
-
-  const changed = fields.filter(
-    (f) => draft[f.key] !== String(data.retention[f.key]),
-  );
-
-  // Only what changed. Sending all three would overwrite a window
-  // somebody else altered between this page loading and this click.
-  const changeBody: Partial<RetentionWindows> = {};
-  for (const f of changed) changeBody[f.key] = Number(draft[f.key]);
-  const labels: Partial<Record<keyof RetentionWindows, string>> = {};
-  for (const f of fields) labels[f.key] = f.label;
-
-  // Sends the change; throws the server's message so the shortening
-  // confirm (RET-1) can show it in view.
-  const persist = async (why: string) => {
-    const body: Partial<RetentionWindows> & { reason?: string } = { ...changeBody };
-    if (why) body.reason = why;
-    const result = await api.setRetention(body);
-    if (isPendingChange(result)) {
-      // Nothing was applied: the windows on screen go back to what is
-      // stored, and the request waits on the Change approvals page.
-      setNote(
-        "Sent for approval. Nothing has changed yet: a second person has to approve it under Governance › Change approvals within 24 hours.",
-      );
-      setReason("");
-      onSaved();
-      return;
-    }
-    setNote(
-      result.clamped
-        ? `Saved. Match evidence was shortened to ${result.retention.evidence_days} days: it is stored on the event row, so it cannot outlive it.`
-        : "Saved. The next sweep applies it.",
-    );
-    onSaved();
-  };
-
-  const save = async () => {
-    setNote(undefined);
-    // RET-1: a shorter window (a typo like 400 → 40 included) deletes data
-    // at the next sweep, so it is confirmed first. Lengthening is not.
-    if (isShortening(data.retention, changeBody)) {
-      setConfirming(true);
-      return;
-    }
-    setSaving(true);
-    try {
-      await persist(gated ? reason.trim() : "");
-    } catch (err) {
-      setNote(err instanceof Error ? err.message : "Could not save");
-    } finally {
-      setSaving(false);
-    }
-  };
-
   return (
-    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+    <section
+      aria-labelledby="set-elsewhere-title"
+      className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+    >
       <div className="border-b border-border px-5 py-3.5">
-        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
-          Retention
+        <h3
+          id="set-elsewhere-title"
+          className="text-[15px] font-semibold tracking-tight text-foreground"
+        >
+          Set elsewhere
         </h3>
         <p className="text-[13px] text-foreground-secondary">
-          {data.retention.is_default
-            ? "These are the shipped defaults; nothing has been configured for this tenant."
-            : `Configured ${data.retention.updated_at ? relativeTime(data.retention.updated_at) : "for this tenant"}` +
-              `${data.retention.updated_by_email ? ` by ${data.retention.updated_by_email}` : ""}.`}{" "}
-          Deletion runs every six hours, in batches, and each pass that
-          deletes anything is written to the audit log. Every kind of data
-          and its plan limit:{" "}
-          <Link
-            to="/settings/retention"
-            className="font-medium text-foreground hover:underline"
-          >
-            Settings › Data retention
-          </Link>
-          .
+          Settings these controls are measured against, each edited in one place.
         </p>
       </div>
-      <div className="flex flex-col gap-4 p-5">
-        {capNote(data) ? (
-          <Notice tone="warning">{capNote(data)}</Notice>
-        ) : null}
-
-        <div className="max-w-full overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="bg-head">
-                <th
-                  scope="col"
-                  className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary"
-                >
-                  Class
-                </th>
-                <th
-                  scope="col"
-                  className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary"
-                >
-                  Kept for
-                </th>
-                <th
-                  scope="col"
-                  className="h-[42px] px-3 text-left text-xs font-semibold text-foreground-secondary"
-                >
-                  What it covers
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {fields.map((f) => (
-                <tr
-                  key={f.key}
-                  className="h-[54px] border-b border-border/60 last:border-0"
-                >
-                  <td className="px-3 align-middle">{f.label}</td>
-                  <td className="px-3 align-middle">
-                    {canEdit ? (
-                      <div className="flex items-center gap-2">
-                        <Input
-                          type="number"
-                          min={f.min}
-                          max={data.limits.max_days}
-                          value={draft[f.key] ?? ""}
-                          onChange={(e) =>
-                            setDraft({ ...draft, [f.key]: e.target.value })
-                          }
-                          className="w-24"
-                          aria-label={`${f.label} retention in days`}
-                        />
-                        <span className="text-[13px] text-foreground-secondary">
-                          days · no less than {f.min}
-                        </span>
-                      </div>
-                    ) : (
-                      <span className="tabular-nums">
-                        {data.retention[f.key]} days
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 align-middle text-foreground-secondary">
-                    {f.note}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {canEdit && gated ? (
-          <div>
-            <label
-              htmlFor="retention-reason"
-              className="mb-1.5 block text-[13px] font-medium text-foreground"
-            >
-              Reason for the change (a second person approves it)
-            </label>
-            <Input
-              id="retention-reason"
-              value={reason}
-              maxLength={500}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Why these windows are changing"
-            />
-            {changed.length > 0 && gatedReasonProblem(reason) ? (
-              <p className="mt-1 text-[12.5px] text-foreground-secondary">
-                {gatedReasonProblem(reason)}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-
-        {canEdit ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant="outline"
-              intent="neutral"
-              size="sm"
-              onClick={save}
-              disabled={
-                saving ||
-                changed.length === 0 ||
-                (gated && gatedReasonProblem(reason) !== undefined)
-              }
-            >
-              {saving ? "Saving…" : gated ? "Send for approval" : "Save"}
-            </Button>
-            <span className="text-[13px] text-foreground-secondary">
-              Shortening a window deletes data on the next sweep and cannot be
-              undone, so you confirm it first, with a reason.
-            </span>
-          </div>
-        ) : null}
-
-        {note ? (
-          <Notice
-            tone={
-              // A held change is a warning, never a success check (D5).
-              /^Sent for approval/.test(note)
-                ? "warning"
-                : /^Saved/.test(note)
-                  ? "success"
-                  : undefined
-            }
+      <ul className="m-0 list-none p-0">
+        {rows.map((row) => (
+          <li
+            key={row.key}
+            className="flex flex-col gap-1 border-b border-border/60 px-5 py-3 last:border-0 md:flex-row md:items-center md:gap-4"
           >
-            {note}
-          </Notice>
-        ) : null}
-
-        <RetentionShrinkConfirm
-          open={confirming}
-          change={changeBody}
-          labels={labels}
-          gated={gated}
-          initialReason={reason}
-          onCancel={() => setConfirming(false)}
-          onConfirm={async (why) => {
-            await persist(why);
-            setConfirming(false);
-          }}
-        />
-
-        <p className="text-[13px] text-foreground-secondary">
-          <strong className="font-medium text-foreground">
-            Not covered by this sweep.
-          </strong>{" "}
-          {data.not_swept.map((n) => `${n.class} — ${n.reason}`).join("; ")}.
-        </p>
-      </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-[13.5px] font-medium text-foreground">{row.title}</div>
+              <p className="text-[13px] text-foreground-secondary">{row.text}</p>
+            </div>
+            <InfoTooltip text={row.tip}>
+              <Link
+                to={row.to}
+                className="shrink-0 text-[13px] font-medium text-link underline-offset-4 hover:underline"
+              >
+                {row.link}
+              </Link>
+            </InfoTooltip>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -2002,17 +1761,12 @@ const clockToMinutes = (clock: string) => {
  * showing a form that would just 403.
  */
 export function DataSubjectRequests({
-  layout = "section",
   onLogged,
 }: {
-  /** "card": Data retention's right-column card (retention.html
-   *  "Requests about a person's data"), the same function. */
-  layout?: "section" | "card";
   /** After a search or an erasure the server logged, so a request list
    *  beside the card re-reads at once. */
   onLogged?: () => void;
 } = {}) {
-  const card = layout === "card";
   const [identifier, setIdentifier] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -2132,48 +1886,33 @@ export function DataSubjectRequests({
 
   return (
     <section
-      aria-labelledby={card ? "dsar-card-title" : undefined}
+      aria-labelledby="dsar-card-title"
       className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
     >
-      {card ? (
-        <div className="flex items-center gap-3 px-5 pt-5">
-          <IconTile tone="sky">
-            <UserSearch aria-hidden="true" />
-          </IconTile>
-          <div className="min-w-0">
-            <h3
-              id="dsar-card-title"
-              className="text-[15px] font-semibold tracking-tight text-foreground"
-            >
-              Requests about a person&rsquo;s data
-            </h3>
-            <p className="text-[13px] text-foreground-secondary">
-              Export or erase what DSS ONE holds about one person (DPDP Act).
-              Every search and erasure is recorded in the audit log.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <div className="border-b border-border px-5 py-3.5">
-          <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
-            Data subject requests
+      <div className="flex items-center gap-3 px-5 pt-5">
+        <IconTile tone="sky">
+          <UserSearch aria-hidden="true" />
+        </IconTile>
+        <div className="min-w-0">
+          <h3
+            id="dsar-card-title"
+            className="text-[15px] font-semibold tracking-tight text-foreground"
+          >
+            Requests about a person&rsquo;s data
           </h3>
           <p className="text-[13px] text-foreground-secondary">
-            Find everything this tenant's database holds about one person, by
-            email — for an access, portability, or erasure request. Every
-            search and every erasure is itself recorded in the audit log.
+            Export or erase what DSS ONE holds about one person (DPDP Act).
+            Every search and erasure is recorded in the audit log.
           </p>
         </div>
-      )}
+      </div>
       <div className="flex flex-col gap-4 p-5">
-        {card ? (
-          <label
-            htmlFor="dsar-person"
-            className="-mb-2.5 block text-[12.5px] text-foreground-secondary"
-          >
-            Person
-          </label>
-        ) : null}
+        <label
+          htmlFor="dsar-person"
+          className="-mb-2.5 block text-[12.5px] text-foreground-secondary"
+        >
+          Person
+        </label>
         <div className="flex flex-wrap items-center gap-2">
           <Input
             type="email"
@@ -2184,8 +1923,8 @@ export function DataSubjectRequests({
               setInvalid(false);
             }}
             onKeyDown={(e) => e.key === "Enter" && search()}
-            id={card ? "dsar-person" : undefined}
-            className={card ? "min-w-0 flex-1 basis-56" : "w-72"}
+            id="dsar-person"
+            className="min-w-0 flex-1 basis-56"
             aria-label="Email address to search for"
             aria-invalid={invalid || undefined}
             aria-describedby={invalid ? "dsar-email-problem" : undefined}
@@ -2302,7 +2041,7 @@ export function DataSubjectRequests({
                 onClick={download}
                 title="Downloads everything found about this person as a JSON file; the person is not sent anything"
               >
-                {card ? "Export their data (JSON)" : "Download JSON"}
+                Export their data (JSON)
               </Button>
               {result.summary ? (
                 <Button variant="outline" size="sm" onClick={downloadSummary}>
@@ -2321,7 +2060,7 @@ export function DataSubjectRequests({
                       : "Redact this person's identifier out of events, incidents, incident notes, and approval requests"
                   }
                 >
-                  {card ? "Erase their data…" : <>Erase this person&rsquo;s data…</>}
+                  Erase their data…
                 </Button>
               ) : null}
             </div>
