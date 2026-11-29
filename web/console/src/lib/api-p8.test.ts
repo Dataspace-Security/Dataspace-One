@@ -56,6 +56,10 @@ describe("gaps-p8 security and approval wording", () => {
     expect(waitingForApproval(undefined)).toBeUndefined();
     // D5: a held change is a warning, not a success check.
     expect(resultTone(waitingForApproval({ approval_id: "x" })!)).toBe("warning");
+    // An Owner/Admin grant: any other member approves it (round 4).
+    const grant = waitingForApproval({ approval_id: "x", action: "role.grant_admin" })!;
+    expect(grant).toMatch(/another member of this workspace/);
+    expect(resultTone(grant)).toBe("warning");
     expect(resultTone("soc saved.")).toBe("success");
   });
 

@@ -145,9 +145,19 @@ describe("the API & developers page", () => {
     expect(screen.queryByText("dsdlp_sat_SECRETVALUE_0123456789")).toBeNull();
   });
 
+  it("gives an auditor a read-only page: no Create key form, no key list request", async () => {
+    show("auditor");
+    expect(await screen.findByText(/Read-only for your role/)).toBeTruthy();
+    const create = screen.getByRole("button", { name: /Create key/ }) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    fireEvent.click(create);
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(m.apiKeys).not.toHaveBeenCalled();
+  });
+
   it("says an Admin-level key waits for a second person, and shows no token", async () => {
     const msg =
-      "A key with these scopes acts as an Admin, and creating that Admin-level account needs a second Owner or Admin. Nothing was created. Once they approve it in Change approvals, create the key again to get its token.";
+      "A key with these scopes acts as an Admin, and creating that Admin-level account needs another member of this workspace to approve it. Nothing was created. Once they approve it in Change approvals, create the key again to get its token.";
     m.createAPIKey.mockResolvedValue({ approval_id: "a-1", status: "pending", message: msg } as never);
     show();
     await screen.findByText("siem-export");

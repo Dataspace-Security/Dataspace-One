@@ -265,8 +265,8 @@ func TestRotationScheduleGateHoldsWhateverElseTheRequestCarries(t *testing.T) {
 	}
 
 	// With the gate off, the mixed request is still one change.
-	if rec := az.sendJSON(t, http.MethodPut, changeBackend+"/settings", "token-a-owner",
-		map[string]any{"action": store.ChangeActionAgentSecretsRotate, "mode": store.ChangeModeDirect}); rec.Code != http.StatusOK {
+	if rec := az.sendJSONWith(t, http.MethodPut, changeBackend+"/settings", "token-a-owner",
+		map[string]any{"action": store.ChangeActionAgentSecretsRotate, "mode": store.ChangeModeDirect}, reason(goodReason)); rec.Code != http.StatusOK {
 		t.Fatalf("switch the gate off = %d %s", rec.Code, rec.Body)
 	}
 	mixed["update_mode"] = "automatic"
@@ -413,12 +413,12 @@ func TestLockedSecurityApprovalsCannotBeSwitchedOff(t *testing.T) {
 		map[string]any{"security_locked": false}); rec.Code != http.StatusForbidden {
 		t.Fatalf("admin unlock = %d, want 403", rec.Code)
 	}
-	if rec := az.sendJSON(t, http.MethodPut, changeBackend+"/policy", "token-a-owner",
-		map[string]any{"security_locked": false}); rec.Code != http.StatusOK {
+	if rec := az.sendJSONWith(t, http.MethodPut, changeBackend+"/policy", "token-a-owner",
+		map[string]any{"security_locked": false}, reason(goodReason)); rec.Code != http.StatusOK {
 		t.Fatalf("owner unlock = %d", rec.Code)
 	}
-	if rec := az.sendJSON(t, http.MethodPut, changeBackend+"/settings", "token-a-owner",
-		map[string]any{"action": store.ChangeActionAgentSecretsRotate, "mode": "direct"}); rec.Code != http.StatusOK {
+	if rec := az.sendJSONWith(t, http.MethodPut, changeBackend+"/settings", "token-a-owner",
+		map[string]any{"action": store.ChangeActionAgentSecretsRotate, "mode": "direct"}, reason(goodReason)); rec.Code != http.StatusOK {
 		t.Fatalf("owner switch off after unlock = %d %s", rec.Code, rec.Body)
 	}
 }
@@ -500,8 +500,8 @@ func TestPublishBeyondPilotStartsOnPilotAndWideningWaits(t *testing.T) {
 		map[string]any{"publish_scope": "beyond_pilot"}); rec.Code != http.StatusForbidden {
 		t.Fatalf("admin narrowing publish approval = %d, want 403 (owner only)", rec.Code)
 	}
-	if rec := az.sendJSON(t, http.MethodPut, changeBackend+"/policy", "token-a-owner",
-		map[string]any{"publish_scope": "beyond_pilot"}); rec.Code != http.StatusOK {
+	if rec := az.sendJSONWith(t, http.MethodPut, changeBackend+"/policy", "token-a-owner",
+		map[string]any{"publish_scope": "beyond_pilot"}, reason(goodReason)); rec.Code != http.StatusOK {
 		t.Fatalf("owner = %d %s", rec.Code, rec.Body)
 	}
 	rec := az.sendJSON(t, http.MethodPost, "/api/v1/bundles/publish", "token-a",

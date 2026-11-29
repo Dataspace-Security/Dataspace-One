@@ -834,6 +834,7 @@ func (s *Server) routes() {
 	s.mux.Handle("DELETE /scim/v2/Users/{id}", s.authenticated(s.handleSCIMDeleteUser))
 	// SCIM Groups; see scim_groups.go.
 	s.mux.Handle("GET /scim/v2/Groups", s.authenticated(s.handleSCIMListGroups))
+	s.mux.Handle("GET /api/v1/scim-groups", s.authenticated(s.handleConsoleSCIMGroups))
 	s.mux.Handle("POST /scim/v2/Groups", s.authenticated(s.handleSCIMCreateGroup))
 	s.mux.Handle("GET /scim/v2/Groups/{id}", s.authenticated(s.handleSCIMGetGroup))
 	s.mux.Handle("PUT /scim/v2/Groups/{id}", s.authenticated(s.handleSCIMReplaceGroup))

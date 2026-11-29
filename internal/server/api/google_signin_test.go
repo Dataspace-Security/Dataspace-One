@@ -217,8 +217,13 @@ const neutral = "Sign in with Google isn't available for this Google account."
 
 func TestGoogleSignInOffAnswers404(t *testing.T) {
 	f := newFixture(t)
+	// The probe answers 200 {"enabled": false}, so a signed-out page logs
+	// no error on a deployment without the feature.
+	if rec := f.oidcGet(t, "/api/v1/auth/google"); rec.Code != http.StatusOK || decode(t, rec.Body)["enabled"] != false {
+		t.Errorf("GET /api/v1/auth/google = %d %s, want 200 enabled:false with the feature off", rec.Code, rec.Body)
+	}
 	for _, path := range []string{
-		"/api/v1/auth/google", "/api/v1/auth/google/start", "/api/v1/auth/google/callback?code=x&state=y",
+		"/api/v1/auth/google/start", "/api/v1/auth/google/callback?code=x&state=y",
 		"/api/v1/auth/google/choices",
 	} {
 		if rec := f.oidcGet(t, path); rec.Code != http.StatusNotFound {

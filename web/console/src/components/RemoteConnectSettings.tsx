@@ -152,6 +152,30 @@ export function RemoteConnectSettings({
           remote connect cannot be used here.
         </Notice>
       ) : null}
+      {/* M-3: two switches, both needed; say how they relate where they
+          are flipped, not only in the chip's tooltip. */}
+      <div
+        className="rounded-md border border-border bg-muted/40 px-3 py-2 text-[12.5px] leading-[1.5] text-foreground-secondary"
+        data-testid="remote-connect-two-switches"
+      >
+        <b className="font-semibold text-foreground">Remote connect needs two switches, both on.</b>{" "}
+        <span>
+          1. The Remote connect capability under Risky capabilities above: every device holds it in
+          its signed settings and refuses a session while it is off.{" "}
+        </span>
+        <span>
+          2. Allow remote connect in this workspace, below: the console&apos;s own switch for
+          starting sessions.{" "}
+        </span>
+        <span>
+          Turn the capability on first. Turning either one off ends every session in progress.
+        </span>
+        {capabilityOn !== undefined ? (
+          <span className="mt-1 block">
+            Now: capability {capabilityOn ? "on" : "off"}, workspace switch {s?.enabled ? "on" : "off"}.
+          </span>
+        ) : null}
+      </div>
       {s ? (
         <>
           {needsCapability ? (

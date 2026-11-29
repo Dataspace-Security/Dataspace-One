@@ -1498,9 +1498,13 @@ textarea.input {
   .shell {
     grid-template-columns: 1fr;
   }
+  /* M-1: no height:auto here any more. Below 1024 px the only .sidebar in
+     the page is the navigation sheet's body, and an auto height let it grow
+     past the screen (906 px at 390x844) under the shell's overflow:hidden,
+     so its footer -- Posture, Settings, Help & docs -- could not be reached.
+     The sheet body's own rule below keeps it to the sheet's height. */
   .sidebar {
     position: static;
-    height: auto;
   }
   .grid-2 {
     grid-template-columns: 1fr;
@@ -9778,6 +9782,21 @@ li[data-done="true"] > .get-started-n {
   overflow-x: hidden;
   scrollbar-width: thin;
   scrollbar-color: var(--input) transparent;
+}
+/* The phone/tablet navigation sheet's body: exactly the sheet's height, so
+   the nav list scrolls between the fixed brand and the fixed footer instead
+   of pushing the footer off the screen (M-1). On a very short screen, where
+   even the fixed blocks do not fit, the whole body scrolls. */
+.sidebar.sidebar-sheet-body {
+  position: static;
+  width: 100%;
+  height: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.sidebar.sidebar-sheet-body > .nav-groups {
+  min-height: 96px;
 }
 .sidebar.rail {
   padding: 14px 10px 12px 12px;
