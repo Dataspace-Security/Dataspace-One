@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 // gaps-p8, GC2: enrichment on new entries, stats, export and the recorded
@@ -143,5 +144,20 @@ func TestAuditListTakesSeveralActionsAndReadsOldestFirst(t *testing.T) {
 	}
 	if rec := f.do(t, http.MethodGet, "/api/v1/audit?result=maybe", "token-a"); rec.Code != http.StatusBadRequest {
 		t.Errorf("bad result filter: %d", rec.Code)
+	}
+}
+
+func TestAuditExportIsNamedByTheViewersDate(t *testing.T) {
+	f := newFixture(t)
+	// Govern/Admin live test D4 (L5): the file is named by the viewer's own
+	// date when the console sends ?tz=, as the Events export is; a browser
+	// saves it under this name, not the link's.
+	for _, tz := range []string{"Pacific/Kiritimati", "Pacific/Pago_Pago"} {
+		loc, _ := time.LoadLocation(tz)
+		r := f.do(t, http.MethodGet, "/api/v1/audit/export.csv?tz="+tz, "token-a")
+		want := `attachment; filename="audit-log-` + time.Now().In(loc).Format("2006-01-02") + `.csv"`
+		if cd := r.Header().Get("Content-Disposition"); cd != want {
+			t.Errorf("tz %s: Content-Disposition = %q, want %q", tz, cd, want)
+		}
 	}
 }
