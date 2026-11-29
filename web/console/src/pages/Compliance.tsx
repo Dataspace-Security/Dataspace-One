@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { motion } from "motion/react";
 import {
   CircleCheck,
@@ -179,7 +179,19 @@ export function Compliance({
     mayAssign,
     extras.reload,
   );
-  const [fwId, setFwId] = useState<string | undefined>();
+  // COMP-2: the selected framework is in the address (?fw=), so Back from a
+  // Fix returns to it and a framework view can be linked.
+  const [params, setParams] = useSearchParams();
+  const fwId = params.get("fw") ?? undefined;
+  const setFwId = (id: string) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("fw", id);
+        return next;
+      },
+      { replace: true },
+    );
   const [recording, setRecording] = useState(false);
   const [note, setNote] = useState<string | undefined>();
   // A snapshot already taken today is not a success, and a failure is not
@@ -463,6 +475,25 @@ export function Compliance({
           <div
             role="radiogroup"
             aria-label="Framework"
+            // COMP-3: one Tab stop; the arrow keys, Home and End move the
+            // selection, as a radio group does.
+            onKeyDown={(e) => {
+              const keys = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"];
+              if (!keys.includes(e.key) || !current) return;
+              e.preventDefault();
+              const at = frameworks.findIndex((fw) => fw.id === current.id);
+              const n = frameworks.length;
+              const to =
+                e.key === "Home"
+                  ? 0
+                  : e.key === "End"
+                    ? n - 1
+                    : e.key === "ArrowRight" || e.key === "ArrowDown"
+                      ? (at + 1) % n
+                      : (at - 1 + n) % n;
+              setFwId(frameworks[to]!.id);
+              e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[to]?.focus();
+            }}
             className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
           >
             {frameworks.map((fw) => (
@@ -543,8 +574,8 @@ export function Compliance({
 /**
  * One framework's card in the grid: the ring, the name, the authority line
  * and the gap chip. A radio in the group -- clicking it drives the controls
- * table below. (The spec's URL-backed selection is deferred with the rest of
- * the URL state; today's in-memory selection is kept.)
+ * table below. The selection is in the address (?fw=); only the selected
+ * card is a Tab stop, and the arrow keys move between cards.
  */
 
 function FrameworkCard({
@@ -564,6 +595,7 @@ function FrameworkCard({
       type="button"
       role="radio"
       aria-checked={selected}
+      tabIndex={selected ? 0 : -1}
       aria-label={`${fw.name}, ${fw.authority}`}
       title={`${fw.name} — ${fw.authority}`}
       onClick={onSelect}
@@ -683,7 +715,21 @@ function ControlsCard({
   fw: ComplianceFramework;
   canEdit: boolean;
 }) {
-  const [segment, setSegment] = useState<Segment>("all");
+  // COMP-2: the filter is in the address too (?show=gap|satisfied).
+  const [params, setParams] = useSearchParams();
+  const showParam = params.get("show");
+  const segment: Segment =
+    showParam === "gap" || showParam === "satisfied" ? showParam : "all";
+  const setSegment = (v: Segment) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (v === "all") next.delete("show");
+        else next.set("show", v);
+        return next;
+      },
+      { replace: true },
+    );
   const [view, setView] = useState<ComplianceControl | null>(null);
   // Which control's checks are expanded in this card. Local, so a snapshot
   // and the live table can each have their own open.

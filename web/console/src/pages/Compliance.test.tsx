@@ -110,6 +110,30 @@ afterEach(() => {
 });
 
 describe("Compliance", () => {
+  it("keeps the framework and filter in the address and moves between cards with the arrow keys (COMP-2, COMP-3)", async () => {
+    m.compliance.mockResolvedValue({
+      frameworks: [iso, empty],
+      totals: { total: 2, satisfied: 0, gaps: 1, manual: 0, unknown: 1 },
+    } as never);
+    render(
+      <MemoryRouter initialEntries={["/compliance?fw=nis2&show=gap"]}>
+        <Compliance session={session} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
+    const nis2 = await screen.findByRole("radio", { name: /NIS2/ });
+    const isoCard = screen.getByRole("radio", { name: /ISO 27001/ });
+    expect(nis2.getAttribute("aria-checked")).toBe("true");
+    // One Tab stop: the selected card.
+    expect(nis2.tabIndex).toBe(0);
+    expect(isoCard.tabIndex).toBe(-1);
+    expect(screen.getByRole("radio", { name: "Gaps" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.keyDown(nis2, { key: "ArrowLeft" });
+    expect(isoCard.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(isoCard);
+    fireEvent.keyDown(isoCard, { key: "End" });
+    expect(nis2.getAttribute("aria-checked")).toBe("true");
+  });
+
   it("lists every framework, shows the could-not-check tile, and every check behind a control", async () => {
     m.compliance.mockResolvedValue({
       frameworks: [iso, empty],
