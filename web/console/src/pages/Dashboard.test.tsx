@@ -583,6 +583,32 @@ describe("the KPI strip's cells", () => {
     expect(day.to).toBe("/events?range=24h");
   });
 
+  it("compares with the previous period for 7 and 30 days, in words when there is no base (O10)", () => {
+    const foot = (over: object, key: string) => {
+      const c = kpiStripCells({ ...base, summary: { ...summary, ...over } as never })
+        .find((x) => x.key === key)!;
+      render(<MemoryRouter>{c.foot}</MemoryRouter>);
+      const text = document.body.textContent;
+      cleanup();
+      return text;
+    };
+    expect(foot({ range: "7d", events_day: 12, events_prev: 10 }, "events")).toBe(
+      "+20% vs previous 7 days",
+    );
+    expect(foot({ range: "30d", events_day: 5, events_prev: 10 }, "events")).toBe(
+      "−50% vs previous 30 days",
+    );
+    expect(foot({ range: "7d", events_day: 42, events_prev: 0 }, "events")).toBe(
+      "last 7 days · none in the previous 7 days",
+    );
+    expect(
+      foot({ range: "7d", mttr_hours: 32, mttr_hours_prev: 20, incidents_resolved: 2 }, "mttr"),
+    ).toBe("+12 h vs previous 7 days");
+    expect(
+      foot({ range: "30d", mttr_hours: 32, mttr_hours_prev: null, incidents_resolved: 2 }, "mttr"),
+    ).toBe("2 resolved last 30 days · none in the previous 30 days");
+  });
+
   it("shows protected of the fleet only once the fleet figures are real", () => {
     const ready = kpiStripCells({ ...base, fleetState: "ready" });
     const p = ready.find((c) => c.key === "protected")!;
