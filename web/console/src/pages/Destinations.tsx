@@ -17,16 +17,18 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { api, type SessionInfo } from "../lib/api";
+import { ApiError, api, type SessionInfo } from "../lib/api";
 import { p6Api, type DestinationGroupStat } from "../lib/api-p6";
 import {
   DESTINATION_KINDS,
   SUGGESTED_GROUPS,
   collectDestinationGroups,
   destinationsApi,
+  existingList,
   groupInput,
+  listExistsMessage,
   moveHost,
-  parseDomains,
+  parseHostList,
   slugFor,
   type DestinationGroup,
   type DestinationGroupInput,
@@ -202,6 +204,9 @@ export function Destinations({
     { group: DestinationGroup; host: string } | undefined
   >();
   const [error, setError] = useState<string | undefined>();
+  // A refused create names the list that already has the name, so the
+  // notice can offer to open it instead.
+  const [existing, setExisting] = useState<DestinationGroup | undefined>();
   const [note, setNote] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const canEdit = session.role === "owner" || session.role === "admin";
@@ -213,25 +218,62 @@ export function Destinations({
     [exported.data],
   );
 
-  /** Saves a whole list; true when it saved. */
+  /** Saves a list: a new one (no expected_updated_at) is created and never
+   *  replaces a list that has its name or slug; a saved one is replaced only
+   *  if nobody changed it since it was read. True when it saved. */
   const save = async (g: DestinationGroupInput): Promise<boolean> => {
-    setBusy(true);
     setError(undefined);
+    setExisting(undefined);
+    setNote(undefined);
+    const isNew = g.expected_updated_at === undefined;
+    if (isNew) {
+      const clash = existingList(groups.data ?? [], g.name, g.slug);
+      if (clash) {
+        setError(listExistsMessage(clash.name));
+        setExisting(clash);
+        return false;
+      }
+    }
+    setBusy(true);
     try {
-      await destinationsApi.put(g);
+      if (isNew) await destinationsApi.create(g);
+      else await destinationsApi.update(g);
       setEditing(undefined);
       setAdding(undefined);
       setNote(
-        `Saved "${g.name}". Policies that name it pick up the change at the next publish.`,
+        isNew
+          ? `Added "${g.name}". It does nothing until a policy names it.`
+          : `Saved "${g.name}". Policies that name it pick up the change at the next publish.`,
       );
       groups.reload();
       return true;
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        const body = err.body as
+          | { existing?: DestinationGroup; current?: DestinationGroup }
+          | undefined;
+        if (err.code === "destination_group_stale") {
+          // Someone else saved the list after it was read: nothing was
+          // written, the form's copy is stale, so it closes and the list
+          // reloads for the change to be made again.
+          setEditing(undefined);
+          setAdding(undefined);
+          groups.reload();
+        } else if (body?.existing) setExisting(body.existing);
+      }
       setError(err instanceof Error ? err.message : "Could not save");
       return false;
     } finally {
       setBusy(false);
     }
+  };
+
+  /** "Open it instead": closes the new-list form and opens the saved list. */
+  const openExisting = (g: DestinationGroup) => {
+    setError(undefined);
+    setExisting(undefined);
+    setAdding(undefined);
+    setEditing(inputOf(g));
   };
 
   /** Moves a host: added to the new list first, then taken out of the old
@@ -250,6 +292,7 @@ export function Destinations({
       );
     } catch (err) {
       setMoving(undefined);
+      setExisting(undefined);
       setError(err instanceof Error ? err.message : "Could not move the host");
     } finally {
       setBusy(false);
@@ -271,8 +314,10 @@ export function Destinations({
 
   const loading = groups.loading && !groups.data;
   const list = groups.data ?? [];
+  // A suggestion whose slug or name a saved list already has is not
+  // offered: adding it would be refused rather than overwrite that list.
   const missing = SUGGESTED_GROUPS.filter(
-    (s) => !list.some((g) => g.slug === s.slug),
+    (s) => !existingList(list, s.name, s.slug),
   );
   const hosts = list.reduce((n, g) => n + g.domains.length, 0);
 
@@ -379,9 +424,17 @@ export function Destinations({
         <StatBand cells={cells} loading={loading} />
       </motion.div>
 
-      {error ? (
+      {error && !editing && !adding ? (
         <motion.div variants={StaggerChildVariants}>
-          <Notice>{error}</Notice>
+          <Notice>
+            {error}
+            {existing ? (
+              <>
+                {" "}
+                <ExistingListLink group={existing} onOpen={openExisting} />
+              </>
+            ) : null}
+          </Notice>
         </motion.div>
       ) : null}
       {note ? (
@@ -538,7 +591,11 @@ export function Destinations({
       <Dialog
         open={!!editing}
         onOpenChange={(open) => {
-          if (!open) setEditing(undefined);
+          if (!open) {
+            setEditing(undefined);
+            setError(undefined);
+            setExisting(undefined);
+          }
         }}
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
@@ -546,7 +603,11 @@ export function Destinations({
             <GroupForm
               key={editing.slug || "new"}
               initial={editing}
-              isNew={!list.some((g) => g.slug === editing.slug)}
+              isNew={editing.expected_updated_at === undefined}
+              groups={list}
+              error={error}
+              existing={existing}
+              onOpenExisting={openExisting}
               busy={busy}
               onSave={(g) => void save(g)}
               onCancel={() => setEditing(undefined)}
@@ -558,7 +619,10 @@ export function Destinations({
       <Dialog
         open={!!adding}
         onOpenChange={(open) => {
-          if (!open) setAdding(undefined);
+          if (!open) {
+            setAdding(undefined);
+            setError(undefined);
+          }
         }}
       >
         <DialogContent className="sm:max-w-lg">
@@ -566,6 +630,7 @@ export function Destinations({
             <AddHostForm
               groups={list}
               initialSlug={adding.slug}
+              error={error}
               busy={busy}
               onSave={(g) => void save(g)}
               onCancel={() => setAdding(undefined)}
@@ -1125,15 +1190,64 @@ function MoveHostForm({
   );
 }
 
+/** "Open it instead": the saved list a refused name belongs to. */
+function ExistingListLink({
+  group,
+  onOpen,
+}: {
+  group: DestinationGroup;
+  onOpen: (g: DestinationGroup) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="font-medium text-link underline underline-offset-4"
+      onClick={() => onOpen(group)}
+    >
+      Open {group.name}
+    </button>
+  );
+}
+
+/** The hosts a form will refuse, each with the reason, under the field. */
+function InvalidHosts({
+  invalid,
+}: {
+  invalid: { entry: string; reason: string }[];
+}) {
+  if (invalid.length === 0) return null;
+  return (
+    <ul
+      role="alert"
+      className="m-0 mt-1.5 flex list-none flex-col gap-0.5 p-0 text-[12.5px] text-destructive"
+    >
+      {invalid.slice(0, 5).map((x) => (
+        <li key={x.entry}>{x.reason}</li>
+      ))}
+      {invalid.length > 5 ? (
+        <li>and {invalid.length - 5} more entries that are not hosts.</li>
+      ) : null}
+    </ul>
+  );
+}
+
 function GroupForm({
   initial,
   isNew,
+  groups,
+  error,
+  existing,
+  onOpenExisting,
   busy,
   onSave,
   onCancel,
 }: {
   initial: DestinationGroupInput;
   isNew: boolean;
+  groups: DestinationGroup[];
+  error?: string;
+  existing?: DestinationGroup;
+  onOpenExisting: (g: DestinationGroup) => void;
   busy: boolean;
   onSave: (g: DestinationGroupInput) => void;
   onCancel: () => void;
@@ -1144,19 +1258,31 @@ function GroupForm({
   const [kind, setKind] = useState(initial.kind);
   const [account, setAccount] = useState(initial.account_kind);
   const effectiveSlug = isNew ? slug || slugFor(name) : initial.slug;
-  const parsed = parseDomains(domains);
+  const { hosts: parsed, invalid } = parseHostList(domains);
+  // A new list may not take a saved list's slug or name, and an edit may
+  // not rename onto another list's name: the server refuses both with a
+  // 409, so the form says it first and offers the saved list instead.
+  const clash = isNew
+    ? existingList(groups, name, effectiveSlug)
+    : existingList(
+        groups.filter((g) => g.slug !== initial.slug),
+        name,
+        "",
+      );
 
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
+        if (clash || invalid.length > 0) return;
         onSave({
           slug: effectiveSlug,
           name: name.trim(),
           domains: parsed,
           kind,
           account_kind: account,
+          expected_updated_at: initial.expected_updated_at,
         });
       }}
     >
@@ -1166,6 +1292,17 @@ function GroupForm({
           Policies that name this list pick up a change at the next publish.
         </DialogDescription>
       </DialogHeader>
+      {error && !clash ? (
+        <Notice>
+          {error}
+          {existing ? (
+            <>
+              {" "}
+              <ExistingListLink group={existing} onOpen={onOpenExisting} />
+            </>
+          ) : null}
+        </Notice>
+      ) : null}
       <div>
         <FieldLabel htmlFor="dg-name">Name</FieldLabel>
         <Input
@@ -1175,7 +1312,19 @@ function GroupForm({
           maxLength={80}
           onChange={(e) => setName(e.target.value)}
           placeholder="Personal webmail"
+          aria-invalid={clash ? true : undefined}
+          aria-describedby={clash ? "dg-name-clash" : undefined}
         />
+        {clash ? (
+          <p
+            id="dg-name-clash"
+            role="alert"
+            className="mt-1.5 text-[12.5px] text-destructive"
+          >
+            {listExistsMessage(clash.name)}{" "}
+            <ExistingListLink group={clash} onOpen={onOpenExisting} />
+          </p>
+        ) : null}
       </div>
       {isNew ? (
         <div>
@@ -1200,12 +1349,15 @@ function GroupForm({
           value={domains}
           onChange={(e) => setDomains(e.target.value)}
           placeholder={"mail.google.com\n*.dropbox.com"}
+          aria-invalid={invalid.length > 0 ? true : undefined}
         />
         <FieldNote>
           One per line. <span className="font-mono">*.example.com</span> covers
-          every subdomain and example.com itself. {parsed.length}{" "}
+          every subdomain and example.com itself; an IP address is matched
+          exactly. {parsed.length}{" "}
           {parsed.length === 1 ? "website" : "websites"}.
         </FieldNote>
+        <InvalidHosts invalid={invalid} />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
@@ -1248,7 +1400,13 @@ function GroupForm({
         </Button>
         <Button
           type="submit"
-          disabled={busy || !name.trim() || parsed.length === 0}
+          disabled={
+            busy ||
+            !name.trim() ||
+            parsed.length === 0 ||
+            invalid.length > 0 ||
+            !!clash
+          }
         >
           {busy ? "Saving…" : "Save list"}
         </Button>
@@ -1262,12 +1420,14 @@ function GroupForm({
 function AddHostForm({
   groups,
   initialSlug,
+  error,
   busy,
   onSave,
   onCancel,
 }: {
   groups: DestinationGroup[];
   initialSlug: string;
+  error?: string;
   busy: boolean;
   onSave: (g: DestinationGroupInput) => void;
   onCancel: () => void;
@@ -1275,14 +1435,14 @@ function AddHostForm({
   const [slug, setSlug] = useState(initialSlug || groups[0]?.slug || "");
   const [text, setText] = useState("");
   const group = groups.find((g) => g.slug === slug);
-  const parsed = parseDomains(text);
+  const { hosts: parsed, invalid } = parseHostList(text);
   const fresh = group ? parsed.filter((d) => !group.domains.includes(d)) : [];
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!group || fresh.length === 0) return;
+        if (!group || fresh.length === 0 || invalid.length > 0) return;
         onSave({ ...inputOf(group), domains: [...group.domains, ...fresh] });
       }}
     >
@@ -1292,6 +1452,7 @@ function AddHostForm({
           Policies that name the list pick it up at the next publish.
         </DialogDescription>
       </DialogHeader>
+      {error ? <Notice>{error}</Notice> : null}
       <div>
         <FieldLabel htmlFor="dh-hosts">Host</FieldLabel>
         <Textarea
@@ -1301,6 +1462,7 @@ function AddHostForm({
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={"wetransfer.com\n*.dropbox.com"}
+          aria-invalid={invalid.length > 0 ? true : undefined}
         />
         <FieldNote>
           One per line. <span className="font-mono">*.example.com</span> covers
@@ -1310,6 +1472,7 @@ function AddHostForm({
             : ""}
           {fresh.length} to add.
         </FieldNote>
+        <InvalidHosts invalid={invalid} />
       </div>
       <div>
         <FieldLabel htmlFor="dh-group">List</FieldLabel>
@@ -1335,7 +1498,10 @@ function AddHostForm({
         >
           Cancel
         </Button>
-        <Button type="submit" disabled={busy || !group || fresh.length === 0}>
+        <Button
+          type="submit"
+          disabled={busy || !group || fresh.length === 0 || invalid.length > 0}
+        >
           {busy ? "Saving…" : "Add"}
         </Button>
       </DialogFooter>

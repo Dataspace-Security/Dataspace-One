@@ -22,7 +22,7 @@ vi.mock("../lib/api", async () => {
   };
 });
 
-import { api, request } from "../lib/api";
+import { ApiError, api, request } from "../lib/api";
 import { Destinations } from "./Destinations";
 
 globalThis.ResizeObserver ??= class {
@@ -50,8 +50,8 @@ const webmail = {
   domains: ["mail.google.com", "*.yahoo.com"],
   kind: "",
   account_kind: "personal",
-  created_at: "",
-  updated_at: "",
+  created_at: "2026-11-01T10:00:00Z",
+  updated_at: "2026-11-02T10:00:00.123456Z",
 };
 
 beforeEach(() => {
@@ -135,6 +135,11 @@ function open(role = "admin") {
   );
 }
 
+const posts = () =>
+  m.request.mock.calls
+    .filter(([, init]) => (init as RequestInit | undefined)?.method === "POST")
+    .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+
 const puts = () =>
   m.request.mock.calls
     .filter(([, init]) => (init as RequestInit | undefined)?.method === "PUT")
@@ -186,7 +191,11 @@ describe("Destinations", () => {
       domains: ["mail.google.com", "*.yahoo.com", "outlook.live.com"],
       kind: "",
       account_kind: "personal",
+      expected_updated_at: "2026-11-02T10:00:00.123456Z",
     });
+    expect(m.request.mock.calls.find(([, i]) => i?.method === "PUT")?.[0]).toBe(
+      "/api/v1/destination-groups/personal-webmail",
+    );
     expect(
       await screen.findByText(
         'Saved "Personal webmail". Policies that name it pick up the change at the next publish.',
@@ -359,5 +368,157 @@ describe("Destinations", () => {
     expect(
       screen.queryByRole("menuitem", { name: /Move to another list/ }),
     ).toBeNull();
+  });
+
+  it("refuses a new list whose name is taken, and offers to open the saved one (DS-1)", async () => {
+    open();
+    await screen.findByRole("region", { name: "Personal webmail" });
+    fireEvent.click(screen.getAllByRole("button", { name: /New list/ })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Name"), {
+      target: { value: "personal WEBMAIL" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Websites"), {
+      target: { value: "x.example.com" },
+    });
+    expect(within(dialog).getByRole("alert").textContent).toContain(
+      'A list named "Personal webmail" already exists; open it instead.',
+    );
+    const save = within(dialog).getByRole("button", { name: "Save list" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.submit(save.closest("form")!);
+    expect(posts()).toHaveLength(0);
+    expect(puts()).toHaveLength(0);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open Personal webmail" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Edit Personal webmail" }),
+    ).toBeTruthy();
+    expect(
+      (screen.getByLabelText("Websites") as HTMLTextAreaElement).value,
+    ).toBe("mail.google.com\n*.yahoo.com");
+  });
+
+  it("creates a new list with POST and shows the server's 409 when it races another create", async () => {
+    m.request.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === "/api/v1/destination-groups" && !init?.method)
+        return Promise.resolve({ groups: [webmail] });
+      if (path === "/api/v1/destination-groups" && init?.method === "POST")
+        return Promise.reject(
+          new ApiError(
+            409,
+            'A list named "Vendors" already exists; open it instead.',
+            "destination_group_exists",
+            {
+              existing: { ...webmail, slug: "vendors", name: "Vendors" },
+            },
+          ),
+        );
+      return Promise.resolve({});
+    });
+    open();
+    await screen.findByRole("region", { name: "Personal webmail" });
+    fireEvent.click(screen.getAllByRole("button", { name: /New list/ })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Name"), {
+      target: { value: "Vendors" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Websites"), {
+      target: { value: "vendor.example.com" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save list" }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]).toEqual({
+      slug: "vendors",
+      name: "Vendors",
+      domains: ["vendor.example.com"],
+      kind: "",
+      account_kind: "mixed",
+    });
+    expect(
+      await within(dialog).findByText(
+        /A list named "Vendors" already exists; open it instead\./,
+      ),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByRole("button", { name: "Open Vendors" }),
+    ).toBeTruthy();
+  });
+
+  it("adds a suggested list with a create, and hides a suggestion whose name is taken", async () => {
+    m.request.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === "/api/v1/destination-groups" && !init?.method)
+        return Promise.resolve({
+          groups: [{ ...webmail, slug: "my-genai", name: "GenAI services" }],
+        });
+      return Promise.resolve({});
+    });
+    open();
+    await screen.findByRole("region", { name: "GenAI services" });
+    expect(
+      screen.queryByRole("button", { name: "Add GenAI services" }),
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add Personal webmail" }),
+    );
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].slug).toBe("personal-webmail");
+    expect(puts()).toHaveLength(0);
+  });
+
+  it("refuses what is not a host instead of splitting it into words (DS-2)", async () => {
+    open();
+    await screen.findByRole("region", { name: "Personal webmail" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add a website to Personal webmail" }),
+    );
+    fireEvent.change(await screen.findByLabelText("Host"), {
+      target: { value: "not a host!!" },
+    });
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("alert").textContent).toBe(
+      '"not a host!!" has a space in it; enter one host per line.',
+    );
+    expect(within(dialog).getByText(/0 to add/)).toBeTruthy();
+    const add = within(dialog).getByRole("button", { name: "Add" });
+    expect((add as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.submit(add.closest("form")!);
+    expect(puts()).toHaveLength(0);
+  });
+
+  it("closes the form and reloads when someone else saved the list first (DS-2)", async () => {
+    let lists = 0;
+    m.request.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === "/api/v1/destination-groups" && !init?.method) {
+        lists++;
+        return Promise.resolve({ groups: [webmail] });
+      }
+      if (init?.method === "PUT")
+        return Promise.reject(
+          new ApiError(
+            409,
+            'Someone else changed "Personal webmail" after you opened it. Nothing was saved; the list has been reloaded, so make your change again.',
+            "destination_group_stale",
+            { current: webmail },
+          ),
+        );
+      return Promise.resolve({});
+    });
+    open();
+    await screen.findByRole("region", { name: "Personal webmail" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add a website to Personal webmail" }),
+    );
+    fireEvent.change(await screen.findByLabelText("Host"), {
+      target: { value: "outlook.live.com" },
+    });
+    const before = lists;
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(
+      await screen.findByText(/Someone else changed "Personal webmail"/),
+    ).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(lists).toBeGreaterThan(before));
   });
 });

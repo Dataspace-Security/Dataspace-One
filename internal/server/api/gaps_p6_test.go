@@ -262,7 +262,7 @@ func TestDestinationStatsMatchHostsWithTheEndpointMatcher(t *testing.T) {
 	f := newFixture(t)
 	put := func(token string, body map[string]any) {
 		t.Helper()
-		if rec := f.sendJSON(t, http.MethodPut, "/api/v1/destination-groups", token, body); rec.Code != http.StatusOK {
+		if rec := f.sendJSON(t, http.MethodPost, "/api/v1/destination-groups", token, body); rec.Code != http.StatusCreated {
 			t.Fatalf("put group = %d %s", rec.Code, rec.Body)
 		}
 	}
