@@ -1904,9 +1904,39 @@ export interface BreakdownRow {
   /** The meter's colour: the page's own tone for the part where it has one
    *  (Monitor and an empty catalogue are "nothing to measure", not red). */
   tone: PostureCard["tone"];
-  /** What the part counts, in one sentence (the server's detail, else the
-   *  page's tooltip for it). */
+  /** How the part is counted, in one sentence: a fixed definition that
+   *  adds to the sub-line (the current state) rather than repeating it. */
   hint?: string;
+}
+
+/**
+ * How each part of the score is counted. The sub-line under each part says
+ * where it stands now (or, without a figure, the server's reason); this
+ * says how it is worked out, so the two lines never repeat each other.
+ */
+export const PART_HOW: Record<PostureCard["id"], string> = {
+  devices:
+    "Counts devices checking in, on a live policy and set to Enforce on an OS that can block, out of every enrolled device; offline devices count against it and uninstalled ones are left out.",
+  policies:
+    "Counts switched-on policies set to Enforce, scaled by the share of devices checking in that are set to Enforce mode, because a policy blocks nothing on a device in Monitor.",
+  sla: "Counts open incidents not yet past their SLA, out of every open incident; with nothing open the part is full.",
+  patches:
+    "Counts devices with every approved patch, out of the devices Patcher manages; a device that has not confirmed its patches counts as not patched.",
+};
+
+/** Lower-case words only, to compare two sentences for the same meaning. */
+function wordsOf(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** True when the second line would only say the first again. */
+export function repeats(sub: string, hint: string): boolean {
+  const a = wordsOf(sub);
+  const b = wordsOf(hint);
+  return b === "" || (a !== "" && (a.includes(b) || b.includes(a)));
 }
 
 /**
@@ -1945,7 +1975,7 @@ export function breakdownRows(
             : percent >= 60
               ? "warning"
               : "critical"),
-      hint: f?.detail || card?.hint,
+      hint: PART_HOW[key],
     };
   });
 }
@@ -2019,7 +2049,7 @@ function ScoreBreakdown({
                   {r.points !== undefined ? `${r.value} · ` : ""}
                   {r.sub}
                 </span>
-                {r.hint && r.hint !== r.sub ? (
+                {r.hint && !repeats(r.sub, r.hint) ? (
                   <span className="text-[11.5px] leading-snug text-muted-foreground/90">
                     {r.hint}
                   </span>

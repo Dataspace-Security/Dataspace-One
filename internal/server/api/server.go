@@ -244,6 +244,10 @@ type Server struct {
 	// selfServeSignup is whether the three /api/v1/signup endpoints exist at
 	// all; off, they answer 404. See signup.go.
 	selfServeSignup bool
+	// environment is the operator's -environment (production, staging, ...),
+	// reported with the licence for the console's top-bar chip; empty when
+	// the operator did not say. See license.go.
+	environment string
 	// trustedProxies are the peers whose X-Forwarded-For is believed when
 	// working out where a request came from; empty believes none. See
 	// clientip.go.
@@ -352,6 +356,10 @@ type Options struct {
 	// Off by default, and the private edition never turns it on: its one
 	// tenant is provisioned at install time.
 	SelfServeSignup bool
+	// Environment is what the operator says this deployment is (the
+	// -environment flag, one of ValidEnvironment's values), or empty when
+	// they did not say. Reported by GET /api/v1/license; never inferred.
+	Environment string
 	// Metrics may be nil. It wraps the mux directly rather than being applied by
 	// the caller, because requestID clones the request and http.ServeMux writes
 	// r.Pattern onto whatever it was handed -- so an outer wrapper reads a stale
@@ -450,6 +458,7 @@ func New(db *store.DB, opt Options) *Server {
 		singleTenant:    opt.SingleTenant,
 		consoleBase:     opt.ConsoleURL,
 		selfServeSignup: opt.SelfServeSignup,
+		environment:     opt.Environment,
 		webhooks:        opt.Webhooks,
 		patch:           opt.Patch,
 		trustedProxies:  opt.TrustedProxies,
