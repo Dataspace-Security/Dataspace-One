@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/remote", async () => {
@@ -135,6 +135,9 @@ describe("Remote sessions with the capability off", () => {
         "Remote connect is switched off for this workspace",
       ),
     ).toBeTruthy();
+    // The history was read, so its figures are known: 0, not a dash.
+    const band = screen.getByRole("group", { name: "Page summary" });
+    await waitFor(() => expect(within(band).getByText("sessions this week").parentElement!.textContent).toMatch(/0/));
   });
 
   it("lists sessions as before when both switches are on", async () => {

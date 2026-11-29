@@ -682,11 +682,13 @@ export function RemoteSessions({
       ) : null}
 
       <motion.div variants={StaggerChildVariants}>
-        {stats && !capabilityOff ? (
+        {stats ? (
+          // The history is still read while remote connect is off, so its
+          // figures are known (zeros on a workspace that never used it).
           <StatBand cells={cells} loading={!rows} />
         ) : (
-          // The band keeps its place: dashes while nothing is loaded or
-          // remote connect is off.
+          // The band keeps its place: dashes while nothing is loaded, or
+          // when the server would not return the history.
           <StatBand
             cells={DASH_CELLS}
             loading={!capabilityOff && list.loading && !list.data}
