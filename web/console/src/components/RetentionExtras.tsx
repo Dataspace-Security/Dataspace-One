@@ -178,6 +178,21 @@ export function requestResult(r: DsarRequest): {
   return { text: `${n} ${one ? "record" : "records"} found`, tone: "neutral" };
 }
 
+/** Who an unnamed request was about (D7). Only an erasure that erased
+ *  leaves "Erased person"; a withheld erasure or a later lookup is unnamed
+ *  because an earlier erasure removed the address, not because this one
+ *  erased anything. */
+export function requestSubject(r: DsarRequest): string {
+  if (r.subject) return r.subject;
+  return r.outcome === "erased" ? "Erased person" : "Not named · erased earlier";
+}
+
+function requestSubjectNote(r: DsarRequest): string {
+  return r.outcome === "erased"
+    ? "This request erased the person, so their address is no longer kept."
+    : "An earlier erasure removed this person's address, so it is not written back here.";
+}
+
 /** The request log under the DSAR card, with the ZIP export. Admin only
  *  (the page shows it only to owners and admins, as the server does). */
 export function DsarRequestLog({ reloadKey = 0 }: { reloadKey?: number }) {
@@ -257,8 +272,8 @@ export function DsarRequestLog({ reloadKey = 0 }: { reloadKey?: number }) {
                 return (
                   <tr key={r.id} className="border-t border-border">
                     <td className="px-5 py-2.5 font-medium text-foreground">{REQUEST_LABEL[r.kind]}</td>
-                    <td className="max-w-[180px] truncate px-3 py-2.5" title={r.subject ?? undefined}>
-                      {r.subject ?? <span className="text-foreground-secondary">Erased person</span>}
+                    <td className="max-w-[180px] truncate px-3 py-2.5" title={r.subject ?? requestSubjectNote(r)}>
+                      {r.subject ?? <span className="text-foreground-secondary">{requestSubject(r)}</span>}
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap text-foreground-secondary tabular-nums">
                       <span title={`by ${r.requested_by_email}`}>{shortDay(r.requested_at)}</span>
