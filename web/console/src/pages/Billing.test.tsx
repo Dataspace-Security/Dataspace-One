@@ -273,6 +273,17 @@ describe("Billing & plan", () => {
     );
   });
 
+  it("a trial shows its end date and days left, or says it has no end date", async () => {
+    const ends = new Date(Date.now() + 5 * 86_400_000 - 60_000).toISOString();
+    m.billing!.mockResolvedValue(summary({ plan: "trial", period_ends_at: null, trial_ends_at: ends }));
+    page("admin");
+    expect(await screen.findByText(/trial · ends .* · 5 days left/)).toBeTruthy();
+    cleanup();
+    m.billing!.mockResolvedValue(summary({ plan: "trial", period_ends_at: null, trial_ends_at: null }));
+    page("admin");
+    expect(await screen.findByText("trial · no end date")).toBeTruthy();
+  });
+
   it("checks the GSTIN before it can be saved", async () => {
     page("admin");
     const gst = await screen.findByLabelText("GSTIN");
