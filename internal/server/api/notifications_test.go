@@ -418,6 +418,15 @@ func TestNotificationRouteRefusesAHostnameThatResolvesPrivately(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "localhost") {
 		t.Fatalf("a slack route at a loopback hostname = %d: %s (want 400 naming the host)", rec.Code, rec.Body)
 	}
+	// A loopback address is refused in the form's own words: no "siem:"
+	// prefix from the shared guard, and the field is "the destination".
+	rec = f.sendJSON(t, http.MethodPost, "/api/v1/notification-routes", "token-a", map[string]any{
+		"kind": "slack", "destination": "https://127.0.0.1/services/T0/B0/x", "events": []string{"incident.critical"},
+	})
+	if body := rec.Body.String(); rec.Code != http.StatusBadRequest || strings.Contains(body, "siem") ||
+		!strings.Contains(body, "the destination") || !strings.Contains(body, "127.0.0.1") {
+		t.Fatalf("a slack route at a loopback address = %d: %s", rec.Code, body)
+	}
 	if l := decode(t, f.do(t, http.MethodGet, "/api/v1/notification-routes", "token-a").Body); len(l["routes"].([]any)) != 0 {
 		t.Fatalf("the refused route was stored: %v", l)
 	}

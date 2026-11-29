@@ -506,7 +506,7 @@ func (s *Server) validateRoute(ctx context.Context, req routeRequest) (store.Not
 	// hostname that points into a private range is refused here, at the
 	// form, not discovered by the dialer's guard on the first delivery.
 	if err := s.webhooks.ValidateURL(ctx, dest); err != nil {
-		return store.NotificationRoute{}, nil, err
+		return store.NotificationRoute{}, nil, errors.New(routeURLMessage(err))
 	}
 	route.Destination = dest
 	var secret []byte
@@ -514,6 +514,18 @@ func (s *Server) validateRoute(ctx context.Context, req routeRequest) (store.Not
 		secret = []byte(req.Secret)
 	}
 	return route, secret, nil
+}
+
+// routeURLMessage words a refused webhook URL for the route form. The
+// shared checks speak of "url" and carry the SIEM guard's "siem: " prefix,
+// which named the wrong feature here ("...: siem: 127.0.0.1 is a loopback
+// address"); this form calls the field "destination".
+func routeURLMessage(err error) string {
+	msg := strings.ReplaceAll(err.Error(), "siem: ", "")
+	if rest, ok := strings.CutPrefix(msg, "url "); ok {
+		msg = "the destination " + rest
+	}
+	return msg
 }
 
 // POST /api/v1/notification-routes
