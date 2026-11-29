@@ -335,9 +335,12 @@ describe("the Mode column", () => {
     const row = (await screen.findByText("Print of confidential documents"))
       .closest("tr") as HTMLElement;
     await waitFor(() => expect(row.textContent).toMatch(/Simulate/));
-    expect(row.textContent).not.toMatch(/Monitor/);
+    expect(row.textContent).not.toMatch(/Monitor|\bLog\b/);
     const legacy = screen.getByText("Legacy rule").closest("tr") as HTMLElement;
-    expect(legacy.textContent).toMatch(/Monitor/);
+    // A log verdict reads Log, the editor's word, never the device-mode
+    // word Monitor (P-3).
+    expect(legacy.textContent).toMatch(/\bLog\b/);
+    expect(legacy.textContent).not.toMatch(/Monitor/);
   });
 });
 
@@ -517,6 +520,6 @@ describe("the Mode chip of an allow rule (Protect live test N6)", () => {
       unmount();
     }
     const { container } = render(<ModeChip verdict="log" stage="enforce" />);
-    expect(container.textContent).toBe("Monitor");
+    expect(container.textContent).toBe("Log");
   });
 });
