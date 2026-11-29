@@ -993,6 +993,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/report-schedules", s.authenticated(s.handleCreateReportSchedule))
 	s.mux.Handle("PUT /api/v1/report-schedules/{id}", s.authenticated(s.handleUpdateReportSchedule))
 	s.mux.Handle("DELETE /api/v1/report-schedules/{id}", s.authenticated(s.handleDeleteReportSchedule))
+	s.mux.Handle("POST /api/v1/report-schedules/{id}/run", s.authenticated(s.handleRunReportSchedule))
 
 	// The employee transparency notice (notice.go). The settings are an
 	// administrator's; the page itself is public, by workspace slug, with no

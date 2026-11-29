@@ -62,7 +62,7 @@ func TestDirectModeLeavesRetentionAndEnforcementAsTheyWere(t *testing.T) {
 	az := newAuthzFixture(t)
 
 	// Default mode, nothing configured: applied at once, 200 not 202.
-	rec := az.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a", map[string]any{"event_days": changeEvents})
+	rec := az.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a", map[string]any{"event_days": changeEvents, "reason": changeReason})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("direct retention change = %d, want 200: %s", rec.Code, rec.Body)
 	}

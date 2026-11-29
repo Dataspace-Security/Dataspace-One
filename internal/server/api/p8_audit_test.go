@@ -233,3 +233,93 @@ func TestAuditSearchFindsWhatTheLogShows(t *testing.T) {
 		t.Errorf("beta's search found alpha's rows: %v", got)
 	}
 }
+
+// AUD-2, AUD-3, AUD-4: a page names its targets, the Actor filter offers
+// every actor in the log, a first page can carry the filter's total, and
+// the export can follow the view's newest-first order.
+func TestAuditPageNamesActorsTotalAndExportOrder(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	devA, err := f.env.DB.ListDevices(ctx, f.tenantA.ID)
+	if err != nil || len(devA) == 0 {
+		t.Fatalf("list devices A: %v", err)
+	}
+	devB, err := f.env.DB.ListDevices(ctx, f.tenantB.ID)
+	if err != nil || len(devB) == 0 {
+		t.Fatalf("list devices B: %v", err)
+	}
+	add := func(tenant store.Tenant, e store.AuditEntry) {
+		t.Helper()
+		e.TenantID = tenant.ID
+		if _, err := f.env.DB.AppendAudit(ctx, e); err != nil {
+			t.Fatalf("append audit: %v", err)
+		}
+	}
+	add(f.tenantA, store.AuditEntry{Action: "device.query", ActorEmail: "zed.reviewer@alpha.example",
+		TargetType: "device", TargetID: devA[0].ID.String(),
+		Detail: json.RawMessage(`{"other":"` + devB[0].ID.String() + `"}`)})
+	for i := 0; i < 3; i++ {
+		add(f.tenantA, store.AuditEntry{Action: "qa.count_me", ActorEmail: "admin@alpha.example",
+			Detail: json.RawMessage(`{}`)})
+	}
+	add(f.tenantB, store.AuditEntry{Action: "qa.count_me", ActorEmail: "someone@beta.example",
+		Detail: json.RawMessage(`{}`)})
+
+	// Names: tenant A's device resolves; tenant B's id in the detail does not.
+	body := f.auditLog(t, "action=device.query", "token-a")
+	names, _ := body["names"].(map[string]any)
+	if names[devA[0].ID.String()] != devA[0].Hostname {
+		t.Errorf("names = %v, want the device's hostname %q", names, devA[0].Hostname)
+	}
+	if _, leaked := names[devB[0].ID.String()]; leaked {
+		t.Error("another tenant's device was named")
+	}
+
+	// Total: only with count=1, and only for the filter.
+	if _, has := f.auditLog(t, "action=qa.count_me", "token-a")["total"]; has {
+		t.Error("total sent without count=1")
+	}
+	body = f.auditLog(t, "action=qa.count_me&count=1&limit=1", "token-a")
+	if body["total"] != float64(3) || body["total_capped"] != false {
+		t.Errorf("total = %v (capped %v), want 3 for tenant A only", body["total"], body["total_capped"])
+	}
+
+	// Actors: everyone in A's log, nobody from B.
+	rec := f.do(t, http.MethodGet, "/api/v1/audit/actors", "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("actors: %d %s", rec.Code, rec.Body)
+	}
+	var got struct{ Actors []string }
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(got.Actors, ",")
+	if !strings.Contains(joined, "zed.reviewer@alpha.example") || strings.Contains(joined, "beta.example") {
+		t.Errorf("actors = %v", got.Actors)
+	}
+	if rec := f.do(t, http.MethodGet, "/api/v1/audit/actors", "token-a-analyst"); rec.Code != http.StatusForbidden {
+		t.Errorf("an analyst read the actors: %d", rec.Code)
+	}
+
+	// Export order: oldest first by default, newest first with order=desc.
+	seqs := func(order string) []string {
+		t.Helper()
+		rec := f.do(t, http.MethodGet, "/api/v1/audit/export.csv?action=qa.count_me"+order, "token-a")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("export: %d %s", rec.Code, rec.Body)
+		}
+		rows, err := csv.NewReader(rec.Body).ReadAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, r := range rows[1:] {
+			out = append(out, r[0])
+		}
+		return out
+	}
+	asc, desc := seqs(""), seqs("&order=desc")
+	if len(asc) != 3 || len(desc) != 3 || asc[0] != desc[2] || asc[2] != desc[0] {
+		t.Errorf("export order: default %v, order=desc %v", asc, desc)
+	}
+}

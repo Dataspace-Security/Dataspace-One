@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { motion } from "motion/react";
 import {
   CircleCheck,
@@ -35,6 +35,7 @@ import { useAsync } from "../lib/useAsync";
 import { saveText } from "../lib/reportPacks";
 import { looksLikeEmail } from "../lib/signup";
 import {
+  countOf,
   erasureKeptSummary,
   LEGAL_HOLD_ERASURE,
   LEGAL_HOLD_ERASURE_KEPT,
@@ -179,7 +180,19 @@ export function Compliance({
     mayAssign,
     extras.reload,
   );
-  const [fwId, setFwId] = useState<string | undefined>();
+  // COMP-2: the selected framework is in the address (?fw=), so Back from a
+  // Fix returns to it and a framework view can be linked.
+  const [params, setParams] = useSearchParams();
+  const fwId = params.get("fw") ?? undefined;
+  const setFwId = (id: string) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("fw", id);
+        return next;
+      },
+      { replace: true },
+    );
   const [recording, setRecording] = useState(false);
   const [note, setNote] = useState<string | undefined>();
   // A snapshot already taken today is not a success, and a failure is not
@@ -463,6 +476,25 @@ export function Compliance({
           <div
             role="radiogroup"
             aria-label="Framework"
+            // COMP-3: one Tab stop; the arrow keys, Home and End move the
+            // selection, as a radio group does.
+            onKeyDown={(e) => {
+              const keys = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"];
+              if (!keys.includes(e.key) || !current) return;
+              e.preventDefault();
+              const at = frameworks.findIndex((fw) => fw.id === current.id);
+              const n = frameworks.length;
+              const to =
+                e.key === "Home"
+                  ? 0
+                  : e.key === "End"
+                    ? n - 1
+                    : e.key === "ArrowRight" || e.key === "ArrowDown"
+                      ? (at + 1) % n
+                      : (at - 1 + n) % n;
+              setFwId(frameworks[to]!.id);
+              e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[to]?.focus();
+            }}
             className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
           >
             {frameworks.map((fw) => (
@@ -543,8 +575,8 @@ export function Compliance({
 /**
  * One framework's card in the grid: the ring, the name, the authority line
  * and the gap chip. A radio in the group -- clicking it drives the controls
- * table below. (The spec's URL-backed selection is deferred with the rest of
- * the URL state; today's in-memory selection is kept.)
+ * table below. The selection is in the address (?fw=); only the selected
+ * card is a Tab stop, and the arrow keys move between cards.
  */
 
 function FrameworkCard({
@@ -564,6 +596,7 @@ function FrameworkCard({
       type="button"
       role="radio"
       aria-checked={selected}
+      tabIndex={selected ? 0 : -1}
       aria-label={`${fw.name}, ${fw.authority}`}
       title={`${fw.name} — ${fw.authority}`}
       onClick={onSelect}
@@ -683,7 +716,21 @@ function ControlsCard({
   fw: ComplianceFramework;
   canEdit: boolean;
 }) {
-  const [segment, setSegment] = useState<Segment>("all");
+  // COMP-2: the filter is in the address too (?show=gap|satisfied).
+  const [params, setParams] = useSearchParams();
+  const showParam = params.get("show");
+  const segment: Segment =
+    showParam === "gap" || showParam === "satisfied" ? showParam : "all";
+  const setSegment = (v: Segment) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (v === "all") next.delete("show");
+        else next.set("show", v);
+        return next;
+      },
+      { replace: true },
+    );
   const [view, setView] = useState<ComplianceControl | null>(null);
   // Which control's checks are expanded in this card. Local, so a snapshot
   // and the live table can each have their own open.
@@ -922,17 +969,28 @@ function ControlsCard({
                         variant="tint"
                         dot={false}
                       >
-                        {f.status === "satisfied" ? "evidenced" : f.status}
+                        {FINDING_WORD[f.status] ?? humanize(f.status)}
                       </StatusChip>
-                      <span className="font-mono text-[12px] text-foreground-secondary">
-                        {f.probe_id}
+                      <span
+                        className="text-[12.5px] font-medium text-foreground-secondary"
+                        title={`Check ${f.probe_id}`}
+                      >
+                        {humanize(f.probe_id)}
                       </span>
                     </div>
-                    <p className="mt-2 text-sm text-foreground">{f.summary}</p>
+                    <p className="mt-2 text-sm text-foreground">{sentence(f.summary)}</p>
+                    {/* COMP-4: the check's id and recorded figures are for
+                        whoever verifies the check, kept out of the sentence. */}
                     {f.detail ? (
-                      <pre className="mt-2 overflow-x-auto rounded-md bg-muted p-2 font-mono text-[12px] text-foreground-secondary">
-                        {JSON.stringify(f.detail, null, 2)}
-                      </pre>
+                      <details className="mt-2 text-[12.5px] text-foreground-secondary">
+                        <summary className="cursor-pointer select-none">Technical details</summary>
+                        <p className="mt-1.5">
+                          Check <span className="font-mono">{f.probe_id}</span>, as recorded:
+                        </p>
+                        <pre className="mt-1 overflow-x-auto rounded-md bg-muted p-2 font-mono text-[12px]">
+                          {JSON.stringify(f.detail, null, 2)}
+                        </pre>
+                      </details>
                     ) : null}
                     <p className="mt-1.5 text-[12.5px] text-foreground-secondary">
                       measured {relativeTime(f.measured_at)}
@@ -1161,10 +1219,10 @@ function Evidence({
         <ul className="flex flex-col gap-1.5">
           {control.findings.map((f) => (
             <li key={f.probe_id} className="border-l-2 border-border pl-2.5">
-              <span className="font-mono text-[12px] text-foreground">
-                {f.probe_id}
+              <span className="font-medium text-foreground" title={`Check ${f.probe_id}`}>
+                {humanize(f.probe_id)}
               </span>{" "}
-              — {f.summary}
+              — {sentence(f.summary)}
               <div className="text-[12px] text-muted-foreground">
                 measured {relativeTime(f.measured_at)}
               </div>
@@ -1175,6 +1233,30 @@ function Evidence({
     </div>
   );
 }
+
+/** COMP-5: the summary's categories are written to the person the data is
+ *  about ("notes you wrote"), for the text file they are sent; an admin
+ *  reads this table, so it says "this person". Unknown keys keep the
+ *  server's label. */
+const DSAR_ADMIN_LABEL: Record<string, string> = {
+  mail_check_events: "Of which: email checks by the Outlook add-in",
+  pseudonym_reveals: "Times an analyst was shown this person's name on a case while names were hidden",
+  incident_notes: "Investigation notes this person wrote",
+  approval_requests: "Exception requests this person made",
+  exception_grants: "Exceptions granted to this person",
+  false_positive_reports: "False-positive reports this person made, with their comments",
+  tamper_reports: "Tamper-protection reports from devices this person used",
+  audit_entries: "Actions this person took in the console (audit log)",
+};
+
+/** One check's result, in the page's words (COMP-4: not the raw
+ *  lower-case status). */
+const FINDING_WORD: Record<string, string> = {
+  satisfied: "Evidenced",
+  gap: "Gap",
+  manual: "Outside evidence",
+  unknown: "Can't check",
+};
 
 /** A control's status, in the words the page uses everywhere. */
 function ControlStatusChip({ status }: { status: ControlStatus }) {
@@ -2023,7 +2105,12 @@ export function DataSubjectRequests({
   const counts: [string, number, boolean][] = result
     ? result.summary
       ? result.summary.categories.map(
-          (c) => [c.label, c.count, c.truncated] as [string, number, boolean],
+          (c) =>
+            [DSAR_ADMIN_LABEL[c.key] ?? c.label.trim(), c.count, c.truncated] as [
+              string,
+              number,
+              boolean,
+            ],
         )
       : [
           ["Events", result.events.length, false],
@@ -2128,21 +2215,21 @@ export function DataSubjectRequests({
           </Notice>
         ) : erasure ? (
           <Notice tone="success">
-            Erased {erasure.identifier}: {erasure.erased.events} event(s),{" "}
-            {erasure.erased.incidents} incident(s),{" "}
-            {erasure.erased.incident_notes} note(s),{" "}
-            {erasure.erased.approval_requests} approval request(s)
+            Erased {erasure.identifier}: {countOf(erasure.erased.events, "event")},{" "}
+            {countOf(erasure.erased.incidents, "incident")},{" "}
+            {countOf(erasure.erased.incident_notes, "note")},{" "}
+            {countOf(erasure.erased.approval_requests, "approval request")}
             {erasure.erased.exception_grants !== undefined
-              ? `, ${erasure.erased.exception_grants} exception grant(s)`
+              ? `, ${countOf(erasure.erased.exception_grants, "exception grant")}`
               : ""}
             {erasure.erased.false_positive_reports !== undefined
-              ? `, ${erasure.erased.false_positive_reports} false-positive comment(s)`
+              ? `, ${countOf(erasure.erased.false_positive_reports, "false-positive comment")}`
               : ""}
             {erasure.erased.adaptive_escalations !== undefined
-              ? `, ${erasure.erased.adaptive_escalations} stricter-on-repeat block(s)`
+              ? `, ${countOf(erasure.erased.adaptive_escalations, "stricter-on-repeat block")}`
               : ""}
             {erasure.erased.tamper_reports !== undefined
-              ? `, ${erasure.erased.tamper_reports} tamper report(s)`
+              ? `, ${countOf(erasure.erased.tamper_reports, "tamper report")}`
               : ""}
             . The audit log is not rewritten: the erasure is recorded beside
             it, so its hash chain still verifies.
@@ -2152,7 +2239,7 @@ export function DataSubjectRequests({
         {result ? (
           <>
             <p className="text-[13px] text-foreground-secondary">
-              {result.coverage_note}
+              {sentence(`This search ${result.coverage_note}`)}
             </p>
             {result.truncated && result.truncated.length > 0 ? (
               <Notice>

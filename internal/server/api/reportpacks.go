@@ -401,6 +401,57 @@ func (s *Server) handleDeleteReportSchedule(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handleRunReportSchedule runs a schedule now, outside its cadence (RP-3):
+// the packs for the period that ended yesterday, delivered as the schedule
+// delivers them. The schedule's next run does not move. Admin-only, like
+// the rest of schedules, and audited with the packs it produced.
+//
+// POST /api/v1/report-schedules/{id}/run → 201 {packs, delivery_error?}
+func (s *Server) handleRunReportSchedule(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok || !s.reportPacksOr503(w, r) {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid id")
+		return
+	}
+	sc, err := s.db.GetReportSchedule(r.Context(), p.TenantID, id)
+	if errors.Is(err, store.ErrReportScheduleNotFound) {
+		writeError(w, r, http.StatusNotFound, "no such schedule")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	packs, delivery, err := s.reportPacks.RunNow(r.Context(), sc, p.UserID, p.Email)
+	if errors.Is(err, reportpack.ErrInvalid) {
+		writeError(w, r, http.StatusBadRequest, strings.TrimPrefix(err.Error(), reportpack.ErrInvalid.Error()+": "))
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	rows := make([]reportPackRow, 0, len(packs))
+	ids := make([]string, 0, len(packs))
+	for _, pk := range packs {
+		rows = append(rows, reportPackRowOf(pk))
+		ids = append(ids, pk.ID.String())
+	}
+	detail := scheduleAuditDetail(sc)
+	detail["packs"] = ids
+	body := map[string]any{"packs": rows}
+	if delivery != nil {
+		detail["delivery_error"] = delivery.Error()
+		body["delivery_error"] = delivery.Error()
+	}
+	s.auditOn(r, p, "report_schedule.run", "report_schedule", sc.ID.String(), detail)
+	writeJSON(w, r, http.StatusCreated, body)
+}
+
 func scheduleAuditDetail(sc store.ReportSchedule) map[string]any {
 	return map[string]any{
 		"name": sc.Name, "frameworks": sc.FrameworkIDs, "cadence": sc.Cadence,

@@ -157,6 +157,26 @@ export function SentLine({
 }
 
 /** The shared title and line of the three Integrations pages (the mockup's one header). */
+/**
+ * A Go network error from a delivery or a test ("dial tcp: lookup
+ * siem.example.invalid on 127.0.0.53:53: no such host") as a sentence a
+ * person can act on (INT-4). Anything it does not recognise passes through
+ * unchanged; the raw text stays in the line's tooltip.
+ */
+export function networkProblem(text: string | null | undefined): string {
+  const t = (text ?? "").trim();
+  if (!t) return "";
+  let m = /lookup ([^\s:]+).*?: no such host/i.exec(t);
+  if (m) return `The host name ${m[1]} could not be found. Check the address for a typo, and that this server can look it up.`;
+  m = /dial tcp ([^\s]+?): connect: connection refused/i.exec(t);
+  if (m) return `${m[1]} refused the connection. Check the port, and that the receiver is listening.`;
+  if (/i\/o timeout|deadline exceeded|Client\.Timeout/i.test(t))
+    return "The receiver did not answer in time. Check the address, the port and any firewall in between.";
+  m = /x509: (.+)$/i.exec(t);
+  if (m) return `The receiver's certificate could not be verified: ${m[1]}.`;
+  return t;
+}
+
 export const INTEGRATIONS_TITLE = "Integrations";
 export const INTEGRATIONS_DESCRIPTION =
   "Send detections to your SIEM, open tickets, and run playbooks when incidents match.";
@@ -238,9 +258,14 @@ export function IntegrationsBand({
       key: "lag",
       icon: <Clock4 aria-hidden="true" />,
       tileTone: "c1",
-      valueLabel: s ? `${s.lagSeconds} s` : "—",
-      label: "delivery lag",
-      hint: "SIEM delivery is at-least-once and runs about this far behind live, one figure for the whole feed.",
+      // INT-3: a design figure, not a measurement, so it is shown only when
+      // there is a destination for it to describe.
+      valueLabel: s && s.destinations.length > 0 ? `${s.lagSeconds} s` : "—",
+      label: "expected delivery lag",
+      hint:
+        s && s.destinations.length === 0
+          ? "No SIEM destination is set up, so nothing is delivered and there is no lag to show."
+          : "SIEM delivery is at-least-once and is built to run about this far behind live; each destination's measured lag is on its card.",
       countUp: false,
     },
     {
