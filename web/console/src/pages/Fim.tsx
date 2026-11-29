@@ -383,6 +383,7 @@ export function Fim({
         {watchCount > 0 ? (
           <div className="min-w-0">
             <WatchedPathsCard
+              capabilityOff
               data={watchData}
               error={watches.error ?? caps.error}
               devices={fleet.data ?? []}
