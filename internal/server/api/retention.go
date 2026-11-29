@@ -27,7 +27,7 @@ type retentionRequest struct {
 	// which leaves the stored (or default) value untouched.
 	LakeDays *int `json:"lake_days"`
 	// Reason is why the windows are changing. It is recorded on the audit
-	// row (the console asks for one before any shortening, RET-1), and when
+	// row and is required whenever any window gets shorter (RET-1), and when
 	// the workspace requires a second person to approve retention changes
 	// (change_approval_settings) it is the request's reason.
 	Reason string `json:"reason"`
@@ -128,6 +128,17 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A shorter window permanently deletes data at the next sweep, so it
+	// needs a stated reason, which goes on the audit row. The console always
+	// asks for one before it sends a shortening; this holds API clients to
+	// the same rule. Lengthening a window loses nothing and needs no reason.
+	req.Reason = strings.TrimSpace(req.Reason)
+	if len(shortenedWindows(before, current)) > 0 && req.Reason == "" {
+		writeError(w, r, http.StatusBadRequest,
+			"shortening a retention window permanently deletes data at the next sweep, so give a reason for the change")
+		return
+	}
+
 	// Two-person mode parks the validated change for a second person; the
 	// default (direct) falls through unchanged.
 	if s.gateChange(w, r, p, store.ChangeActionRetention, retentionParams{
@@ -159,7 +170,7 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 		// asks for before it sends a shortening. Both are what an
 		// investigation that finds the events gone reads first.
 		"shortened": shortenedWindows(before, saved),
-		"reason":    strings.TrimSpace(req.Reason),
+		"reason":    req.Reason,
 	}, retentionState(before), retentionState(saved))
 
 	writeJSON(w, r, http.StatusOK, map[string]any{
