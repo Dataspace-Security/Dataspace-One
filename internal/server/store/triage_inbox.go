@@ -50,6 +50,35 @@ func (db *DB) IncidentStatusCounts(ctx context.Context, tenantID uuid.UUID) (map
 	return out, nil
 }
 
+// IncidentQueueCounts are the queue's own whole-tenant figures beside the
+// status counts: how many incidents match the list's status filter, and how
+// many open incidents are past their SLA or have no owner. The list is a page
+// of at most 500; these are not, so the band and the "showing N of M" notice
+// stay true however long the queue is.
+type IncidentQueueCounts struct {
+	Matching   int `json:"matching"`
+	Overdue    int `json:"overdue"`
+	Unassigned int `json:"unassigned"`
+}
+
+// CountIncidentQueue counts IncidentQueueCounts. status is as ListIncidentsPage
+// takes it.
+func (db *DB) CountIncidentQueue(ctx context.Context, tenantID uuid.UUID, status string) (IncidentQueueCounts, error) {
+	var out IncidentQueueCounts
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select
+			  count(*) filter (where $1 = '' or status = $1 or ($1 = 'open' and status <> 'resolved')),
+			  count(*) filter (where status <> 'resolved' and sla_due_at < now()),
+			  count(*) filter (where status <> 'resolved' and assigned_to is null)
+			from incidents`, status).Scan(&out.Matching, &out.Overdue, &out.Unassigned)
+	})
+	if err != nil {
+		return out, fmt.Errorf("store: incident queue counts: %w", err)
+	}
+	return out, nil
+}
+
 // existingIncidents narrows ids to the incidents this tenant has. RLS hides
 // another tenant's, so a foreign id simply drops out.
 func existingIncidents(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) ([]uuid.UUID, error) {
