@@ -332,6 +332,17 @@ func (s *Service) Archive(ctx context.Context, tenantID uuid.UUID, actor Actor, 
 	}))
 }
 
+// Restore brings an archived script back into the library, audited.
+func (s *Service) Restore(ctx context.Context, tenantID uuid.UUID, actor Actor, scriptID uuid.UUID) error {
+	cur, err := s.db.GetScript(ctx, tenantID, scriptID)
+	if err != nil {
+		return err
+	}
+	return s.db.RestoreScript(ctx, tenantID, scriptID, actor.audit("script.restore", "script", map[string]any{
+		"name": cur.Name, "version": cur.CurrentVersion,
+	}))
+}
+
 // Ensure makes sure the library holds d under key, for a server feature that
 // brings its own scripts (a detect/fix pair for a third-party application):
 // created if missing, revised if its content differs, left alone otherwise.
