@@ -55,7 +55,7 @@ export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
       {list.data && packages.length === 0 ? (
         <EmptyState>
           No packages{state ? ` in state ${state}` : ""}. Upload a signed bundle
-          to populate the catalog.
+          to populate the catalogue.
         </EmptyState>
       ) : null}
       {packages.length > 0 ? (
