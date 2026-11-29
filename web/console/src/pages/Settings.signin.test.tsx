@@ -115,14 +115,12 @@ describe("the SSO provider presets", () => {
   });
 });
 
-describe("the service-account form", () => {
-  it("stacks its fields below sm instead of squeezing four across", async () => {
+describe("service accounts", () => {
+  it("are pointed to on Developers, beside the API keys", async () => {
     renderAs("owner");
-    const id = await screen.findByLabelText("Identifier");
-    const grid = id.closest('[data-slot="sa-form-grid"]') as HTMLElement;
-    expect(grid.style.gridTemplateColumns).toBe("");
-    expect(grid.className).toMatch(/(^| )grid-cols-1( |$)/);
-    expect(grid.className).toContain("sm:grid-cols-[2fr_2fr_1fr_auto]");
+    const link = await screen.findByRole("link", { name: "Open service accounts →" });
+    expect(link.getAttribute("href")).toBe("/developers#service-accounts");
+    expect(screen.queryByLabelText("Identifier")).toBeNull();
   });
 });
 
