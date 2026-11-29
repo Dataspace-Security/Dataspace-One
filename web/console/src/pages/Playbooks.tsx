@@ -110,6 +110,8 @@ export function Playbooks({
   const [result, setResult] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState("");
+  // Playbooks whose on/off change waits for a second person (INT-2).
+  const [held, setHeld] = useState<ReadonlySet<string>>(new Set());
 
   const names: StepNames = {
     routes: Object.fromEntries(
@@ -155,9 +157,12 @@ export function Playbooks({
 
   const toggle = async (p: Playbook, enabled: boolean) => {
     setError(undefined);
+    setResult(undefined);
     setBusy(true);
     try {
-      await integrationsApi.updatePlaybook(p.id, {
+      // The whole playbook, as Edit sends it: the device-group and SLA
+      // conditions too, so switching it on or off never drops them.
+      const saved = await integrationsApi.updatePlaybook(p.id, {
         name: p.name,
         enabled,
         triggers: p.triggers,
@@ -166,7 +171,20 @@ export function Playbooks({
         policy_ids: p.policy_ids,
         channels: p.channels,
         steps: p.steps,
+        device_group_ids: p.device_group_ids,
+        sla_breached: p.sla_breached,
       });
+      // INT-2: with two-person approval on, the server holds the change
+      // (202) and nothing moves. The amber warning says so, and the switch
+      // stays on the stored value (the reload) with a note beside it.
+      const waiting = waitingForApproval(saved);
+      setHeld((s) => {
+        const n = new Set(s);
+        if (waiting) n.add(p.id);
+        else n.delete(p.id);
+        return n;
+      });
+      setResult(waiting ?? `${p.name} turned ${enabled ? "on" : "off"}.`);
       playbooks.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save");
@@ -322,6 +340,7 @@ export function Playbooks({
                 groupNames={groupNames}
                 isAdmin={isAdmin}
                 busy={busy}
+                held={held.has(p.id)}
                 lastRun={history.find((r) => r.playbook_id === p.id)}
                 onEdit={() =>
                   setEditing({
@@ -492,6 +511,7 @@ function PlaybookRow({
   groupNames,
   isAdmin,
   busy,
+  held,
   lastRun,
   onEdit,
   onToggle,
@@ -504,6 +524,8 @@ function PlaybookRow({
   isAdmin: boolean;
   /** A save is in flight: the switch waits for it (no second write). */
   busy: boolean;
+  /** The last on/off change is waiting for approval. */
+  held?: boolean;
   /** This playbook's newest recorded run, if any. */
   lastRun?: PlaybookRun;
   onEdit: () => void;
@@ -620,6 +642,12 @@ function PlaybookRow({
           <Switch checked={p.enabled} disabled aria-label={`${p.name} on or off`} />
         )}
       </div>
+      {held ? (
+        <p className="col-start-2 text-[12.5px] text-tone-warning-fg lg:col-span-3">
+          Your change waits for approval in Change approvals; the switch shows
+          what applies until then.
+        </p>
+      ) : null}
     </div>
   );
 }

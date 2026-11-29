@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
@@ -180,5 +181,34 @@ describe("Ticketing risk scale and stat band", () => {
     page("auditor");
     expect(await screen.findByText("None enabled")).toBeTruthy();
     expect(screen.queryByText("Signed webhook")).toBeNull();
+  });
+
+  // INT-1: a held (202) "File on escalation" change shows the amber
+  // warning, and the switch keeps showing what is stored.
+  it("shows the amber held warning for File on escalation and keeps the switch Off", async () => {
+    m.ticketing.mockResolvedValue({ destinations: [dest()] });
+    m.riskTicketThreshold.mockResolvedValue({ threshold: 70 } as never);
+    m.escalationContacts.mockResolvedValue({ emails: [] } as never);
+    const put = vi.fn(async () => ({ approval_id: "ap-1", status: "pending" }));
+    (m as unknown as { putTicketingDestination: typeof put }).putTicketingDestination = put;
+
+    page("admin");
+    const card = await screen.findByRole("article", { name: "Service desk" });
+    const sw = within(card).getByRole("switch", { name: "Off" });
+    fireEvent.click(sw);
+    const notice = await screen.findByText(/waits for a second Owner or Admin/);
+    expect(notice.closest("[class*='bg-tone-warning-bg']")).toBeTruthy();
+    expect(put).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Service desk", auto_file_ticket: true }),
+    );
+    expect(within(card).getByText(/Your change waits for approval/)).toBeTruthy();
+    // The reload answers the stored value: still Off.
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("article", { name: "Service desk" })).getByRole("switch", {
+          name: "Off",
+        }),
+      ).toBeTruthy(),
+    );
   });
 });
