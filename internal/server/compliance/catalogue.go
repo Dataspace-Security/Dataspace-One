@@ -85,10 +85,10 @@ var dpdp = Framework{
 			Probes: []string{"enforcement_active", "policies_enforcing", "secrets_sealed",
 				"secrets_openable", "deployment_key_intact", "transport_verified"},
 			Severity: SeverityCritical,
-			Note: "Sealed at rest is only half of it. The other half is whether the key " +
-				"that sealed them is still the one we hold -- a deployment whose key was " +
-				"lost and overridden holds ciphertext nobody can read, and reports " +
-				"perfectly healthy while enrolment and policy distribution fail.",
+			Note: "Encrypting the agent secrets at rest is not enough on its own: the key " +
+				"that sealed them must still be the one this deployment holds. A deployment " +
+				"whose key was lost and replaced holds secrets nobody can read, and can look " +
+				"healthy while enrolment and policy distribution fail.",
 		},
 		{
 			Ref:         "s.8(5)",

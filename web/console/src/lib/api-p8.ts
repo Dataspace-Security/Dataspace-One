@@ -62,7 +62,7 @@ export interface AuditFilterP8 {
 /** The filters as a query string; several actions repeat `action=`. */
 export function auditQuery(
   f: AuditFilterP8,
-  page: { before?: number; after?: number; order?: "asc"; limit?: number } = {},
+  page: { before?: number; after?: number; order?: "asc" | "desc"; limit?: number; count?: boolean } = {},
 ): string {
   const q = new URLSearchParams();
   for (const a of f.actions ?? []) if (a) q.append("action", a);
@@ -75,7 +75,22 @@ export function auditQuery(
   if (page.after !== undefined) q.set("after", String(page.after));
   if (page.order) q.set("order", page.order);
   if (page.limit) q.set("limit", String(page.limit));
+  if (page.count) q.set("count", "1");
   return q.toString();
+}
+
+/** One page of the Audit log. names, total and totalCapped are absent
+ *  from a server that predates them (and from older test doubles). */
+export interface AuditPage {
+  entries: AuditEntry[];
+  nextBefore?: number;
+  nextAfter?: number;
+  /** Ids on the page resolved to names: an email, a hostname, INC-0006. */
+  names?: Record<string, string>;
+  /** How many entries the filters match in all (asked for with count). */
+  total?: number;
+  /** total stopped at the server's cap; there are more. */
+  totalCapped?: boolean;
 }
 
 export const auditP8Api = {
@@ -92,26 +107,36 @@ export const auditP8Api = {
       verified_at: string;
       detail?: string;
     }>("/api/v1/audit/verify", { method: "POST" }),
-  /** One page, newest first (before=) or oldest first (order=asc / after=). */
+  /** One page, newest first (before=) or oldest first (order=asc / after=).
+   *  count asks for how many entries the filters match in all (total). */
   list: (
     f: AuditFilterP8,
-    page: { before?: number; after?: number; order?: "asc"; limit?: number } = {},
-  ) => {
+    page: { before?: number; after?: number; order?: "asc"; limit?: number; count?: boolean } = {},
+  ): Promise<AuditPage> => {
     const qs = auditQuery(f, page);
     return request<{
       entries: AuditEntry[] | null;
       next_before?: number;
       next_after?: number;
+      names?: Record<string, string> | null;
+      total?: number;
+      total_capped?: boolean;
     }>(`/api/v1/audit${qs ? `?${qs}` : ""}`).then((r) => ({
       entries: r.entries ?? [],
       nextBefore: r.next_before,
       nextAfter: r.next_after,
+      names: r.names ?? {},
+      total: r.total,
+      totalCapped: r.total_capped ?? false,
     }));
   },
-  /** The CSV download for these filters; the browser fetches it, and saves
-   *  it under auditExportName. */
-  exportURL: (f: AuditFilterP8) => {
-    const qs = auditQuery(f);
+  /** Everyone the log names as an actor, for the Actor filter. */
+  actors: () =>
+    request<{ actors: string[] | null }>("/api/v1/audit/actors").then((r) => r.actors ?? []),
+  /** The CSV download for these filters, in the view's order; the browser
+   *  fetches it, and saves it under auditExportName. */
+  exportURL: (f: AuditFilterP8, order?: "asc" | "desc") => {
+    const qs = auditQuery(f, order ? { order } : {});
     return withViewerTimeZone(`/api/v1/audit/export.csv${qs ? `?${qs}` : ""}`);
   },
 };

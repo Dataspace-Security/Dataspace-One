@@ -17,6 +17,7 @@ import {
   Info,
   Link2,
   Pencil,
+  Play,
   Send,
   X,
 } from "lucide-react";
@@ -30,7 +31,7 @@ import {
   type ReportScheduleInput,
   type SessionInfo,
 } from "../lib/api";
-import { absoluteTime, formatBytes, fullTime, relativeTime } from "../lib/format";
+import { formatBytes, fullTime, relativeTime } from "../lib/format";
 import {
   CADENCE_LABEL,
   defaultPeriod,
@@ -172,7 +173,7 @@ export function ReportPacks({
   const [editing, setEditing] = useState<string | undefined>();
   const [draft, setDraft] = useState<Draft>(emptyDraft());
   const [scheduleMessage, setScheduleMessage] = useState<
-    { tone: "success" | "error"; text: string } | undefined
+    { tone: "success" | "warning" | "error"; text: string } | undefined
   >();
   const formRef = useRef<HTMLDivElement>(null);
 
@@ -260,13 +261,45 @@ export function ReportPacks({
         </span>
       </motion.div>
 
+      {/* SEG-2: Schedules and History sit below every framework card, so
+          they are one click away rather than several screens of scrolling. */}
+      <motion.nav
+        variants={StaggerChildVariants}
+        aria-label="On this page"
+        className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-foreground-secondary"
+      >
+        <span>Jump to</span>
+        {[
+          {
+            id: "schedules-title",
+            label: `Scheduled reports (${(schedules.data ?? []).length.toLocaleString()})`,
+          },
+          { id: "history-title", label: "History" },
+        ].map((l) => (
+          <button
+            key={l.id}
+            type="button"
+            onClick={() =>
+              document.getElementById(l.id)?.scrollIntoView?.({ block: "start", behavior: "smooth" })
+            }
+            className="font-medium text-link underline-offset-2 hover:underline"
+          >
+            {l.label}
+          </button>
+        ))}
+      </motion.nav>
+
       <motion.div variants={StaggerChildVariants} className="min-w-0">
         <Generate
           frameworks={m.frameworks}
           compliance={compliance.data?.frameworks}
           packs={packs.data ?? []}
           schedules={schedules.data ?? []}
-          onDone={() => packs.reload()}
+          onDone={() => {
+            // A schedule's old "Schedule saved." is not about this.
+            setScheduleMessage(undefined);
+            packs.reload();
+          }}
           linkDays={settings.data?.link_days}
           onSetUp={
             canSchedule && editing === undefined
@@ -293,6 +326,10 @@ export function ReportPacks({
           message={scheduleMessage}
           setMessage={setScheduleMessage}
           onOpen={openSchedule}
+          onRan={() => {
+            packs.reload();
+            links.reload();
+          }}
           formRef={formRef}
         />
       </motion.div>
@@ -408,7 +445,7 @@ function statCells(
         : "—",
       label: next ? (emailed ? "next scheduled send" : "next scheduled pack") : "no schedule running",
       hint: next
-        ? `The earliest next run of an enabled schedule: ${absoluteTime(next)}${emailed ? `, emailed to ${nextSchedule!.recipients.join(", ")}` : ", kept here for download"}.`
+        ? `The earliest next run of an enabled schedule: ${fullTime(next)}${emailed ? `, emailed to ${nextSchedule!.recipients.join(", ")}` : ", kept here for download"}.`
         : undefined,
     },
     {
@@ -753,7 +790,7 @@ function FrameworkCard({
           <dt className="text-[12px] text-foreground-secondary">Last generated</dt>
           <dd className="m-0 text-foreground">
             {last ? (
-              <span title={absoluteTime(last.generated_at)}>
+              <span title={fullTime(last.generated_at)}>
                 {new Date(last.generated_at).toLocaleDateString("en-GB", {
                   day: "numeric",
                   month: "short",
@@ -1065,7 +1102,7 @@ function PackTable({
             </div>
             <div className="text-[13px] text-foreground-secondary">
               {p.period_from} to {p.period_to} ·{" "}
-              <span title={absoluteTime(p.generated_at)}>{relativeTime(p.generated_at)}</span>{" "}
+              <span title={fullTime(p.generated_at)}>{relativeTime(p.generated_at)}</span>{" "}
               · {packAuthor(p)}
             </div>
             <div className="text-[12.5px] text-foreground-secondary">
@@ -1120,7 +1157,7 @@ function PackTable({
           {packs.map((p) => (
             <tr key={p.id} className={ROW}>
               <td className="px-3 py-2 pl-4">
-                <div className="whitespace-nowrap text-foreground" title={absoluteTime(p.generated_at)}>
+                <div className="whitespace-nowrap text-foreground" title={fullTime(p.generated_at)}>
                   {relativeTime(p.generated_at)}
                 </div>
                 <div className="text-[12px] text-foreground-secondary">{packAuthor(p)}</div>
@@ -1284,7 +1321,7 @@ function EmailedDelivery({
   return (
     <span className="inline-flex flex-col gap-1">
       <InfoTooltip
-        text={`Each recipient got a download link; ${live ? `the links work until ${absoluteTime(expires)} unless revoked` : "the links have expired"}. Every download is in the audit log.`}
+        text={`Each recipient got a download link; ${live ? `the links work until ${fullTime(expires)} unless revoked` : "the links have expired"}. Every download is in the audit log.`}
       >
         <span tabIndex={0}>
           Link sent to {to.join(", ")} ·{" "}
@@ -1359,6 +1396,7 @@ function Schedules({
   message,
   setMessage,
   onOpen,
+  onRan,
   formRef,
 }: {
   state: {
@@ -1377,12 +1415,57 @@ function Schedules({
   setEditing: (v: string | undefined) => void;
   draft: Draft;
   setDraft: (d: Draft) => void;
-  message: { tone: "success" | "error"; text: string } | undefined;
-  setMessage: (m: { tone: "success" | "error"; text: string } | undefined) => void;
+  message: { tone: "success" | "warning" | "error"; text: string } | undefined;
+  setMessage: (m: { tone: "success" | "warning" | "error"; text: string } | undefined) => void;
   onOpen: (s?: ReportSchedule) => void;
+  /** After Run now made packs, so History shows them. */
+  onRan: () => void;
   formRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const [busy, setBusy] = useState(false);
+  // RP-3: the schedule running now, and the emailed one whose Run now was
+  // clicked once and waits for the second click that sends it.
+  const [running, setRunning] = useState<string | undefined>();
+  const [armedRun, setArmedRun] = useState<string | undefined>();
+
+  const runNow = async (s: ReportSchedule) => {
+    const sends = s.delivery !== "download" && mailConfigured;
+    if (sends && armedRun !== s.id) {
+      setArmedRun(s.id);
+      return;
+    }
+    setArmedRun(undefined);
+    setRunning(s.id);
+    setMessage(undefined);
+    try {
+      const r = await api.runReportSchedule(s.id);
+      const n = r.packs.length;
+      const made = `${n} ${n === 1 ? "pack" : "packs"}`;
+      if (r.deliveryError) {
+        const why = r.deliveryError.charAt(0).toUpperCase() + r.deliveryError.slice(1);
+        setMessage({
+          tone: "warning",
+          text: `Ran “${s.name}” now: ${made} made, but not delivered. ${why.endsWith(".") ? why : `${why}.`}`,
+        });
+      } else {
+        setMessage({
+          tone: "success",
+          text: sends
+            ? `Ran “${s.name}” now: ${made} sent to ${s.recipients.join(", ")} and listed under History.`
+            : `Ran “${s.name}” now: ${made} listed under History.`,
+        });
+      }
+      state.reload();
+      onRan();
+    } catch (err) {
+      setMessage({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Could not run the schedule",
+      });
+    } finally {
+      setRunning(undefined);
+    }
+  };
 
   const input: ReportScheduleInput = {
     name: draft.name.trim(),
@@ -1461,7 +1544,7 @@ function Schedules({
       {list.length > 0 ? (
         <div className={cn(CARD, "overflow-hidden")}>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] border-collapse text-sm">
+            <table className="w-full min-w-[980px] border-collapse text-sm">
               <thead>
                 <tr className="bg-head">
                   <th scope="col" className={cn(TH, "pl-4")}>Name</th>
@@ -1502,8 +1585,8 @@ function Schedules({
                           : "Saved for download"}
                       {s.format === "csv_zip" ? " · CSV in a ZIP" : " · PDF"}
                     </td>
-                    <td className="px-3 text-[13px] text-foreground" title={absoluteTime(s.next_run_at)}>
-                      {s.enabled ? absoluteTime(s.next_run_at) : "—"}
+                    <td className="px-3 text-[13px] text-foreground" title={fullTime(s.next_run_at)}>
+                      {s.enabled ? fullTime(s.next_run_at) : "—"}
                     </td>
                     <td className="px-3 py-2 text-[13px] text-foreground">
                       {s.last_run_at ? relativeTime(s.last_run_at) : "never"}
@@ -1514,6 +1597,29 @@ function Schedules({
                     {canEdit ? (
                       <td className="whitespace-nowrap px-3 pr-4 text-right">
                         <span className="inline-flex items-center gap-2">
+                          <InfoTooltip
+                            text={
+                              s.delivery !== "download" && mailConfigured
+                                ? `Makes this schedule's packs for the period that ended yesterday and emails them to ${s.recipients.length} ${s.recipients.length === 1 ? "recipient" : "recipients"} now; click twice to send. The next run stays as it is.`
+                                : "Makes this schedule's packs for the period that ended yesterday now and lists them under History. The next run stays as it is."
+                            }
+                          >
+                            <Button
+                              variant="outline"
+                              intent="share"
+                              size="sm"
+                              disabled={running !== undefined}
+                              onClick={() => void runNow(s)}
+                              onBlur={() => setArmedRun((a) => (a === s.id ? undefined : a))}
+                            >
+                              <Play aria-hidden="true" />
+                              {running === s.id
+                                ? "Running…"
+                                : armedRun === s.id
+                                  ? `Send to ${s.recipients.length} now`
+                                  : "Run now"}
+                            </Button>
+                          </InfoTooltip>
                           <Button intent="configure" size="sm" onClick={() => onOpen(s)}>
                             <Pencil aria-hidden="true" />
                             Edit

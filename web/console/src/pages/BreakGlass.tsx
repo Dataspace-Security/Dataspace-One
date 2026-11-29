@@ -15,7 +15,7 @@ import {
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import { api, type BreakGlassGrant, type SessionInfo } from "../lib/api";
 import { identityApi } from "../lib/identity";
-import { absoluteTime, dayLabel, fullTime, relativeTime, shortText } from "../lib/format";
+import { dayLabel, fullTime, relativeTime, shortText } from "../lib/format";
 import {
   DURATION_CHOICES,
   DEFAULT_MINUTES,
@@ -337,7 +337,7 @@ export function BreakGlass({
       cell: ({ row }) => (
         <span
           className="whitespace-nowrap text-[13px] text-muted-foreground tabular-nums"
-          title={absoluteTime(row.original.requested_at)}
+          title={fullTime(row.original.requested_at)}
         >
           {dayLabel(row.original.requested_at, { time: true })}
         </span>
@@ -1147,7 +1147,7 @@ function ReviewCell({
     return (
       <span
         className="whitespace-nowrap text-[13px]"
-        title={`Reviewed ${absoluteTime(act.review.reviewed_at)}: ${act.review.note}`}
+        title={`Reviewed ${fullTime(act.review.reviewed_at)}: ${act.review.note}`}
       >
         {act.review.reviewer_email.split("@")[0]}
       </span>

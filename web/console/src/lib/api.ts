@@ -3252,6 +3252,14 @@ export const api = {
     request<void>(`/api/v1/report-schedules/${encodeURIComponent(id)}`, {
       method: "DELETE",
     }),
+  /** Runs a schedule now (RP-3): its packs for the period that ended
+   *  yesterday, delivered as the schedule delivers them; the next run does
+   *  not move. delivery_error says why produced packs were not delivered. */
+  runReportSchedule: (id: string) =>
+    request<{ packs: ReportPack[] | null; delivery_error?: string }>(
+      `/api/v1/report-schedules/${encodeURIComponent(id)}/run`,
+      { method: "POST" },
+    ).then((r) => ({ packs: r.packs ?? [], deliveryError: r.delivery_error })),
 
   notice: () => request<NoticeSettings>("/api/v1/notice"),
   setNotice: (body: {

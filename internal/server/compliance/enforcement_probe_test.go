@@ -127,7 +127,8 @@ func TestTheKillSwitchProbeNoLongerClaimsVerdictsAreApplied(t *testing.T) {
 		t.Fatalf("enforcement_active still claims endpoints apply verdicts, which it "+
 			"cannot know: %s", got.Summary)
 	}
-	if !strings.Contains(got.Summary, "enforcement_capable") {
-		t.Errorf("the summary does not point at the probe that does know: %s", got.Summary)
+	// Named the way the Compliance page names the check (COMP-4), not by its id.
+	if !strings.Contains(got.Summary, "Enforcement capable") || strings.Contains(got.Summary, "enforcement_capable") {
+		t.Errorf("the summary does not point, in words, at the check that does know: %s", got.Summary)
 	}
 }

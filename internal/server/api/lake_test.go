@@ -212,7 +212,7 @@ func TestRetentionCarriesTheLakeWindow(t *testing.T) {
 	}
 
 	// An old client that omits lake_days must not fail validation or reset it.
-	rec = f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a", map[string]any{"event_days": 60})
+	rec = f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a", map[string]any{"event_days": 60, "reason": "test: shorten the window"})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT without lake_days = %d: %s", rec.Code, rec.Body)
 	}
@@ -220,7 +220,7 @@ func TestRetentionCarriesTheLakeWindow(t *testing.T) {
 		t.Errorf("lake_days after an unrelated PUT = %v, want it kept at 365", got)
 	}
 
-	rec = f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a", map[string]any{"lake_days": 90})
+	rec = f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a", map[string]any{"lake_days": 90, "reason": "test: shorten the window"})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT lake_days = %d: %s", rec.Code, rec.Body)
 	}

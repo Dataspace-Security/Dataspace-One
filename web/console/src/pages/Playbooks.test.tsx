@@ -74,7 +74,7 @@ describe("Playbooks", () => {
       </MemoryRouter>,
     );
     expect(await screen.findByText("SIEM connected")).toBeTruthy();
-    expect(screen.getByText("delivery lag")).toBeTruthy();
+    expect(screen.getByText("expected delivery lag")).toBeTruthy();
     expect(screen.getByText("playbooks on")).toBeTruthy();
   });
 
