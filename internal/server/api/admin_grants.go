@@ -83,6 +83,23 @@ func viaTitle(via string) string {
 	return via
 }
 
+// askedForBy is who a held grant's "Asked for by" fact names. An SSO or
+// SAML mapping held from a save in Settings was asked for by the person who
+// saved it, not by the identity provider (D6); an elevation a sign-in or a
+// SCIM push filed names where it came from.
+func askedForBy(p tenancy.Principal, rp replayParams) string {
+	switch rp.Route {
+	case "oidc.default_role", "saml.roles":
+		if p.Email != "" {
+			return p.Email + ", saving the " + viaTitle(rp.Via) + " settings"
+		}
+	}
+	if rp.Via != "" {
+		return viaTitle(rp.Via)
+	}
+	return ""
+}
+
 // adminGrantHeld reports whether making someone an Owner or Admin needs a
 // second person in this workspace.
 func (s *Server) adminGrantHeld(ctx context.Context, tenantID uuid.UUID) (bool, error) {
@@ -111,8 +128,8 @@ func (s *Server) requestPlainReplay(ctx context.Context, p tenancy.Principal, rp
 	}
 	if rp.Facts == nil {
 		rp.Facts = s.replayFacts(ctx, p.TenantID, rp.Route, rp.PathValues, rp.Plain)
-		if rp.Via != "" {
-			rp.Facts = append(rp.Facts, replayFact{Label: "Asked for by", Value: viaTitle(rp.Via)})
+		if by := askedForBy(p, rp); by != "" {
+			rp.Facts = append(rp.Facts, replayFact{Label: "Asked for by", Value: by})
 		}
 	}
 	a, err := s.changes.Request(ctx, p, store.ChangeActionRoleGrantAdmin, rp, reason)
