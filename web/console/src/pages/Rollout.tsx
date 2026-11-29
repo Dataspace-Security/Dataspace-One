@@ -1789,10 +1789,16 @@ function ImpactTable({ impact }: { impact: RolloutImpact }) {
 
 /* --- History -------------------------------------------------------------- */
 
+/** The history's tooltip for a rollout a newer publish stopped. */
+const STOPPED_HINT =
+  "A newer bundle was published before this one finished, so it stopped widening; the rings it reached keep it until a newer bundle reaches them.";
+
 function statusWords(row: RolloutRow): string {
   return row.status === "superseded"
     ? "superseded by a newer bundle"
-    : row.status === "rolled_back"
+    : row.status === "stopped"
+      ? "stopped widening"
+      : row.status === "rolled_back"
       ? "rolled back"
       : row.status;
 }
@@ -1800,7 +1806,7 @@ function statusWords(row: RolloutRow): string {
 function statusTone(row: RolloutRow): StatusTone {
   return row.status === "complete"
     ? "success"
-    : row.status === "rolling" || row.status === "superseded"
+    : row.status === "rolling" || row.status === "superseded" || row.status === "stopped"
       ? "neutral"
       : "danger";
 }
@@ -1870,8 +1876,10 @@ function RolloutHistory({ data }: { data: RolloutStatus }) {
                         tone={statusTone(row)}
                         title={
                           row.status === "superseded"
-                            ? "A newer bundle was published before this one finished rolling out; the newer one carries every rule this one did."
-                            : undefined
+                            ? "A newer bundle reached the rings this one had; the newer one carries every rule this one did."
+                            : row.status === "stopped"
+                              ? STOPPED_HINT
+                              : undefined
                         }
                       >
                         {statusWords(row)}

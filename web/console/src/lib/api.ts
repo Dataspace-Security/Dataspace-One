@@ -1114,7 +1114,10 @@ export interface RolloutRow {
   bundle_version: number;
   ring: number;
   ring_name: string;
-  status: "rolling" | "complete" | "halted" | "rolled_back" | "superseded";
+  /** "stopped": closed as superseded by a newer publish, but no newer
+   *  bundle has reached its ring yet, so the rings it reached still run it.
+   *  "superseded" only once one has. */
+  status: "rolling" | "complete" | "halted" | "rolled_back" | "superseded" | "stopped";
   /** The bundle's scope; absent for the tenant-wide bundle. */
   device_group_id?: string;
   /** The version a Roll back would restore, when there is one. */

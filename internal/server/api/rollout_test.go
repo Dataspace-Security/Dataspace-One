@@ -497,3 +497,53 @@ func TestPromotingAnAgentUpdateThroughEveryRingNeedsRolloutManage(t *testing.T) 
 		t.Errorf("analyst POST %s = %d, want 403", path, rec.Code)
 	}
 }
+
+// The rollout-supersede regression, through the API: a bundle at the broad
+// ring is not reported "superseded" by a newer one that only entered the
+// pilot ring, nor after that newer one is rolled back. It reads "stopped":
+// it no longer widens, and the rings it reached keep it.
+func TestABroadBundleIsNotSupersededByAPilotOnlyOrRolledBackBundle(t *testing.T) {
+	f := newFixture(t)
+	f.policy(t, "Block USB", true)
+	first := f.publish(t, map[string]any{"note": "first"})
+	rolling := f.rollingRollouts(t)
+	if len(rolling) != 1 {
+		t.Fatalf("rolling = %v", rolling)
+	}
+	firstID := rolling[0]["id"].(string)
+	if _, err := f.env.AdminConn(t).Exec(t.Context(),
+		`update policy_rollouts set ring = $2 where id = $1`, firstID, store.RingBroad); err != nil {
+		t.Fatal(err)
+	}
+	f.publish(t, map[string]any{"note": "second"})
+
+	statusOf := func(id string) string {
+		t.Helper()
+		body := decode(t, f.do(t, http.MethodGet, "/api/v1/rollouts", "token-a").Body)
+		for _, r := range body["recent"].([]any) {
+			r := r.(map[string]any)
+			if r["id"] == id {
+				return r["status"].(string)
+			}
+		}
+		t.Fatalf("rollout %s not in recent", id)
+		return ""
+	}
+	if got := statusOf(firstID); got != store.RolloutStatusStopped {
+		t.Errorf("v%v at broad reads %q while the newer bundle is at the pilot ring, want %q",
+			first["version"], got, store.RolloutStatusStopped)
+	}
+
+	second := f.rollingRollouts(t)[0]["id"].(string)
+	rec := f.postJSON(t, "/api/v1/rollouts/"+second+"/rollback", "token-a", map[string]any{"note": "agents restarting"})
+	if rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
+		t.Fatalf("rollback = %d %s", rec.Code, rec.Body)
+	}
+	if got := statusOf(second); got != "rolled_back" {
+		t.Errorf("the rolled-back bundle reads %q", got)
+	}
+	if got := statusOf(firstID); got != store.RolloutStatusStopped {
+		t.Errorf("v%v at broad reads %q after the newer bundle was rolled back, want %q",
+			first["version"], got, store.RolloutStatusStopped)
+	}
+}

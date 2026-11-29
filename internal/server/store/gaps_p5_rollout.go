@@ -31,9 +31,10 @@ type RolloutMove struct {
 	Note              string    `json:"note"`
 	RolledBackVersion *int64    `json:"rolled_back_version,omitempty"`
 	At                time.Time `json:"at"`
-	// RolloutStatus is the rollout's status now, and Latest is whether this
-	// is the newest move of its rollout, so the console can say whether the
-	// move is still being checked, done, replaced or rolled back.
+	// RolloutStatus is the rollout's status now (RolloutStatusStopped for a
+	// superseded one no newer bundle has overtaken), and Latest is whether
+	// this is the newest move of its rollout, so the console can say whether
+	// the move is still being checked, done, stopped, replaced or rolled back.
 	RolloutStatus string `json:"rollout_status"`
 	Latest        bool   `json:"latest"`
 }
@@ -56,12 +57,13 @@ func (db *DB) RolloutMoves(ctx context.Context, tenantID uuid.UUID, limit, offse
 		rows, err := tx.Query(ctx, `
 			select m.id, m.rollout_id, m.bundle_version, m.kind, m.from_ring, m.to_ring, m.devices,
 			       m.actor_email, m.actor_id is null and m.actor_email = '', m.note,
-			       m.rolled_back_version, m.at, r.status,
+			       m.rolled_back_version, m.at, `+rolloutStatusExpr("r", "b")+`,
 			       not exists (select 1 from rollout_moves n
 			                   where n.rollout_id = m.rollout_id and n.tenant_id = m.tenant_id
 			                     and (n.at, n.id) > (m.at, m.id))
 			from rollout_moves m
 			join policy_rollouts r on r.id = m.rollout_id
+			join policy_bundles b on b.id = r.bundle_id
 			order by m.at desc, m.id desc
 			limit $1 offset $2`, limit, offset)
 		if err != nil {

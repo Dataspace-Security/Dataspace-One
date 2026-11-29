@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -264,7 +265,43 @@ func InRolloutScope(alias, groupParam string) string {
 	             else ` + alias + `.device_group_id = ` + groupParam + `::uuid end)`
 }
 
-// ListRollouts returns recent rollouts, newest first.
+// RolloutStatusStopped is the status ListRollouts and RolloutMoves report
+// for a rollout closed as superseded that no newer bundle has overtaken yet:
+// it stopped widening when the newer one was published, but the rings it
+// reached still run it (LatestBundleForRing serves it there) until the newer
+// one reaches them -- and a newer one rolled back or halted never does. It is
+// a reading of the row, not a stored status.
+const RolloutStatusStopped = "stopped"
+
+// servedStatuses are the rollout statuses whose bundle a device in a reached
+// ring is served. A superseded rollout is one of them: superseding stops a
+// rollout widening (migration 0060), it does not take its bundle back from
+// rings it already reached. Leaving it out served those rings the last
+// complete bundle again -- a broad ring fell back to an older version
+// because a newer one entered the pilot ring, and stayed there when that
+// newer one was rolled back.
+const servedStatuses = `('rolling', 'complete', 'superseded')`
+
+// rolloutStatusExpr is the status a person should read for the rollout row
+// aliased r, of the bundle aliased b: "superseded" only once a newer bundle
+// in the same scope that devices are actually served (rolling, complete, or
+// itself superseded) has reached r's ring; until then RolloutStatusStopped.
+// A newer bundle that only reached the pilot ring, or was rolled back or
+// halted, has superseded nothing.
+func rolloutStatusExpr(r, b string) string {
+	return `case when ` + r + `.status = 'superseded' and not exists (
+	            select 1 from policy_rollouts nr
+	            join policy_bundles nb on nb.id = nr.bundle_id
+	            where nr.tenant_id = ` + r + `.tenant_id
+	              and nb.device_group_id is not distinct from ` + b + `.device_group_id
+	              and nb.version > ` + b + `.version
+	              and nr.status in ` + servedStatuses + `
+	              and nr.ring >= ` + r + `.ring)
+	        then '` + RolloutStatusStopped + `' else ` + r + `.status end`
+}
+
+// ListRollouts returns recent rollouts, newest first. A superseded rollout
+// no newer bundle has overtaken reads RolloutStatusStopped.
 func (db *DB) ListRollouts(ctx context.Context, tenantID uuid.UUID, limit int) ([]Rollout, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
@@ -273,7 +310,7 @@ func (db *DB) ListRollouts(ctx context.Context, tenantID uuid.UUID, limit int) (
 	var out []Rollout
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select `+rolloutColumns+`
+			select `+strings.Replace(rolloutColumns, "r.status", rolloutStatusExpr("r", "b"), 1)+`
 			from policy_rollouts r
 			join policy_bundles b on b.id = r.bundle_id
 			order by b.version desc
@@ -446,7 +483,8 @@ func (db *DB) RolloutChangesSince(ctx context.Context, since time.Time) ([]uuid.
 // The join to policy_rollouts is what stages delivery: a bundle is only visible
 // once its rollout has reached the requesting device's ring. A device in ring 3
 // keeps serving the last bundle that reached ring 3 while a newer one sits in
-// the canary.
+// the canary -- including one whose rollout was superseded by that newer
+// publish: it stopped widening, but ring 3 already had it (servedStatuses).
 func (db *DB) LatestBundleForRing(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID, ring int16) (Bundle, error) {
 	var b Bundle
 
@@ -458,7 +496,7 @@ func (db *DB) LatestBundleForRing(ctx context.Context, tenantID uuid.UUID, group
 			join policy_rollouts r on r.bundle_id = b.id
 			where b.device_group_id is not distinct from $1
 			  and r.ring >= $2
-			  and r.status in ('rolling', 'complete')
+			  and r.status in `+servedStatuses+`
 			order by b.version desc
 			limit 1`, groupID, ring,
 		).Scan(&b.ID, &b.TenantID, &b.DeviceGroupID, &b.Version, &b.Payload,

@@ -292,6 +292,20 @@ describe("Rollout page", () => {
     ).toBeNull();
   });
 
+  it("says a bundle a newer publish stopped is stopped, not superseded, until the newer one reaches it", async () => {
+    mocked.rolloutStatus.mockResolvedValue(
+      status({
+        recent: [
+          row,
+          { ...row, id: "r-2", bundle_version: 2, ring: 3, ring_name: "broad", status: "stopped", rollback_to: undefined },
+        ],
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText("stopped widening")).toBeTruthy();
+    expect(screen.queryByText("superseded by a newer bundle")).toBeNull();
+  });
+
   it("does not promise automatic promotion from an empty pilot ring (FL-6)", async () => {
     const pilot = { ...row, ring: 0, ring_name: "pilot", ring_entered_at: new Date().toISOString() };
     mocked.rolloutStatus.mockResolvedValue(
