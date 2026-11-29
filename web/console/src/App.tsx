@@ -62,6 +62,7 @@ import { pageTitle } from "./lib/nav";
 import { Compliance } from "./pages/Compliance";
 import { ReportPacks } from "./pages/ReportPacks";
 import { RetentionSettings } from "./pages/RetentionSettings";
+import { RiskScoring } from "./pages/RiskScoring";
 import { EmployeeNotice } from "./pages/EmployeeNotice";
 import { Rollout } from "./pages/Rollout";
 import { Software } from "./pages/Software";
@@ -722,6 +723,15 @@ function Shell({
                   path="/settings/retention"
                   element={
                     <RetentionSettings
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/settings/risk-scoring"
+                  element={
+                    <RiskScoring
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
