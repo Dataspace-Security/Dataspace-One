@@ -415,7 +415,7 @@ export function PrivilegedUsersCard({
             </div>
 
             {draft.length > 0 ? (
-              <ul className="flex flex-wrap gap-2">
+              <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
                 {draft.map((id) => (
                   <li
                     key={id}
