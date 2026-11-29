@@ -968,17 +968,28 @@ function ControlsCard({
                         variant="tint"
                         dot={false}
                       >
-                        {f.status === "satisfied" ? "evidenced" : f.status}
+                        {FINDING_WORD[f.status] ?? humanize(f.status)}
                       </StatusChip>
-                      <span className="font-mono text-[12px] text-foreground-secondary">
-                        {f.probe_id}
+                      <span
+                        className="text-[12.5px] font-medium text-foreground-secondary"
+                        title={`Check ${f.probe_id}`}
+                      >
+                        {humanize(f.probe_id)}
                       </span>
                     </div>
-                    <p className="mt-2 text-sm text-foreground">{f.summary}</p>
+                    <p className="mt-2 text-sm text-foreground">{sentence(f.summary)}</p>
+                    {/* COMP-4: the check's id and recorded figures are for
+                        whoever verifies the check, kept out of the sentence. */}
                     {f.detail ? (
-                      <pre className="mt-2 overflow-x-auto rounded-md bg-muted p-2 font-mono text-[12px] text-foreground-secondary">
-                        {JSON.stringify(f.detail, null, 2)}
-                      </pre>
+                      <details className="mt-2 text-[12.5px] text-foreground-secondary">
+                        <summary className="cursor-pointer select-none">Technical details</summary>
+                        <p className="mt-1.5">
+                          Check <span className="font-mono">{f.probe_id}</span>, as recorded:
+                        </p>
+                        <pre className="mt-1 overflow-x-auto rounded-md bg-muted p-2 font-mono text-[12px]">
+                          {JSON.stringify(f.detail, null, 2)}
+                        </pre>
+                      </details>
                     ) : null}
                     <p className="mt-1.5 text-[12.5px] text-foreground-secondary">
                       measured {relativeTime(f.measured_at)}
@@ -1207,10 +1218,10 @@ function Evidence({
         <ul className="flex flex-col gap-1.5">
           {control.findings.map((f) => (
             <li key={f.probe_id} className="border-l-2 border-border pl-2.5">
-              <span className="font-mono text-[12px] text-foreground">
-                {f.probe_id}
+              <span className="font-medium text-foreground" title={`Check ${f.probe_id}`}>
+                {humanize(f.probe_id)}
               </span>{" "}
-              — {f.summary}
+              — {sentence(f.summary)}
               <div className="text-[12px] text-muted-foreground">
                 measured {relativeTime(f.measured_at)}
               </div>
@@ -1221,6 +1232,15 @@ function Evidence({
     </div>
   );
 }
+
+/** One check's result, in the page's words (COMP-4: not the raw
+ *  lower-case status). */
+const FINDING_WORD: Record<string, string> = {
+  satisfied: "Evidenced",
+  gap: "Gap",
+  manual: "Outside evidence",
+  unknown: "Can't check",
+};
 
 /** A control's status, in the words the page uses everywhere. */
 function ControlStatusChip({ status }: { status: ControlStatus }) {

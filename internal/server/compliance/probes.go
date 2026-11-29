@@ -145,7 +145,7 @@ func (p *enforcementActive) Run(ctx context.Context, tenantID uuid.UUID) (Findin
 		// rather than an alarm -- but a tenant that threw it during an incident
 		// and never threw it back is exactly what this page should surface.
 		return finding(p.ID(), StatusGap,
-			"the enforcement kill switch is thrown, so no verdict is being applied on any endpoint",
+			"enforcement is switched off for the whole workspace, so no endpoint is applying any verdict",
 			map[string]any{"disabled": true, "reason": state.Reason,
 				"since": state.DisabledAt}), nil
 	}
@@ -155,8 +155,8 @@ func (p *enforcementActive) Run(ctx context.Context, tenantID uuid.UUID) (Findin
 	// endpoint can apply anything is enforcement_capable, which reads the shim
 	// health the agent has always reported and nothing ever stored.
 	return finding(p.ID(), StatusSatisfied,
-		"the enforcement kill switch is not thrown; see enforcement_capable for "+
-			"whether endpoints can actually apply a verdict",
+		"enforcement is switched on for the workspace; whether endpoints can actually "+
+			"apply a verdict is its own check, Enforcement capable",
 		map[string]any{"disabled": false}), nil
 }
 
@@ -349,7 +349,7 @@ func (p *fleetReporting) Run(ctx context.Context, tenantID uuid.UUID) (Finding, 
 			detail), nil
 	}
 	return finding(p.ID(), StatusSatisfied,
-		fmt.Sprintf("%d of %d devices checked in within %d days; see fleet_delivery for whether their events arrived",
+		fmt.Sprintf("%d of %d devices checked in within %d days; whether their events arrived is its own check, Fleet delivery",
 			reporting, len(devices), int(FleetReportingWindow.Hours()/24)), detail), nil
 }
 

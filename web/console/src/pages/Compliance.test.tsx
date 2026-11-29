@@ -147,8 +147,10 @@ describe("Compliance", () => {
     // The gap control's note and every one of its checks.
     expect(screen.getAllByText("Measured over the last 7 days.").length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByText("2 checks")[0]!);
-    expect(screen.getAllByText("agent_heartbeat").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("policy_enforcing").length).toBeGreaterThan(0);
+    // COMP-4: the check's name in words, its id in the tooltip.
+    expect(screen.getAllByText("Agent heartbeat").length).toBeGreaterThan(0);
+    expect(screen.getAllByTitle("Check policy_enforcing").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/3 devices have not reported in a day\./).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/measured .* ago/).length).toBeGreaterThan(0);
   });
 
@@ -178,7 +180,7 @@ describe("Compliance", () => {
     expect(within(table).getByText("A.8.16")).toBeTruthy();
     expect(within(table).getByText("Could not check")).toBeTruthy();
     fireEvent.click(within(table).getByText("2 checks"));
-    expect(within(table).getByText("agent_heartbeat")).toBeTruthy();
+    expect(within(table).getByText("Agent heartbeat")).toBeTruthy();
   });
 
   it("shows the server's message when the checks cannot load", async () => {
