@@ -290,3 +290,30 @@ describe("File integrity while it is off, with paths set (Protect live test N2)"
     expect(screen.getByText("not watched while off")).toBeTruthy();
   });
 });
+
+describe("File integrity: events from policies (round-5 low)", () => {
+  it("says how many policy FIM events are not counted on this page and links them", async () => {
+    const { api } = await import("../lib/api");
+    const spy = vi.spyOn(api, "events").mockResolvedValue({
+      events: [{ id: "e1" }, { id: "e2" }] as never,
+      nextBefore: undefined,
+    });
+    page();
+    const note = await screen.findByRole("note");
+    expect(note.textContent).toMatch(/2 file integrity events from policies in the last 7 days are not counted here/);
+    expect(within(note).getByRole("link", { name: "Open them in Events" }).getAttribute("href")).toBe(
+      "/events?channel=fim&range=7d",
+    );
+    expect(spy.mock.calls[0]![0]).toMatchObject({ channel: "fim" });
+    spy.mockRestore();
+  });
+
+  it("says nothing when there are none", async () => {
+    const { api } = await import("../lib/api");
+    const spy = vi.spyOn(api, "events").mockResolvedValue({ events: [], nextBefore: undefined });
+    page();
+    await screen.findByText("/etc/watched-0");
+    expect(screen.queryByRole("note")).toBeNull();
+    spy.mockRestore();
+  });
+});

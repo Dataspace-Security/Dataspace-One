@@ -163,6 +163,44 @@ func TestEditingKeepsEveryVersionAndRefusesAStaleBase(t *testing.T) {
 	}
 }
 
+func TestAnArchivedScriptCanBeRestoredUnlessItsNameIsTaken(t *testing.T) {
+	az := newAuthzFixture(t)
+	body, code := createScript(t, az, map[string]any{"template_key": "disk-space-unix"})
+	if code != http.StatusCreated {
+		t.Fatalf("create = %d %v", code, body)
+	}
+	first := scriptID(t, body)
+	if rec := az.do(t, http.MethodPost, "/api/v1/scripts/"+first+"/archive", "token-a"); rec.Code != http.StatusNoContent {
+		t.Fatalf("archive = %d %s", rec.Code, rec.Body)
+	}
+	if rec := az.do(t, http.MethodPost, "/api/v1/scripts/"+first+"/restore", "token-a-auditor"); rec.Code != http.StatusForbidden {
+		t.Errorf("auditor restore = %d, want 403", rec.Code)
+	}
+	// A live script with the same name blocks the restore.
+	body, code = createScript(t, az, map[string]any{"template_key": "disk-space-unix"})
+	if code != http.StatusCreated {
+		t.Fatalf("second create = %d %v", code, body)
+	}
+	second := scriptID(t, body)
+	if rec := az.do(t, http.MethodPost, "/api/v1/scripts/"+first+"/restore", "token-a"); rec.Code != http.StatusConflict {
+		t.Errorf("restore over a live name = %d %s, want 409", rec.Code, rec.Body)
+	}
+	if rec := az.do(t, http.MethodPost, "/api/v1/scripts/"+second+"/archive", "token-a"); rec.Code != http.StatusNoContent {
+		t.Fatalf("archive second = %d", rec.Code)
+	}
+	if rec := az.do(t, http.MethodPost, "/api/v1/scripts/"+first+"/restore", "token-a"); rec.Code != http.StatusNoContent {
+		t.Fatalf("restore = %d %s", rec.Code, rec.Body)
+	}
+	if rec := az.do(t, http.MethodPost, "/api/v1/scripts/"+first+"/restore", "token-a"); rec.Code != http.StatusNotFound {
+		t.Errorf("restore of a live script = %d, want 404", rec.Code)
+	}
+	rec := az.do(t, http.MethodGet, "/api/v1/scripts/"+first, "token-a")
+	got := decode(t, rec.Body)
+	if sc := got["script"].(map[string]any); sc["archived_at"] != nil {
+		t.Errorf("restored script still archived: %v", sc["archived_at"])
+	}
+}
+
 func TestRunningNeedsTheCapabilityAndIsSignedForEachDevice(t *testing.T) {
 	az := newAuthzFixture(t)
 	body, _ := createScript(t, az, map[string]any{"template_key": "disk-space-windows"})

@@ -120,7 +120,7 @@ func (s *Server) handleReinstateDevice(w http.ResponseWriter, r *http.Request) {
 	s.auditOn(r, p, "device.reinstate", "device", deviceID.String(), nil)
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"reinstated": deviceID,
-		"note":       "certificates stay revoked; the device must enroll again to get a new one",
+		"note":       "Its certificates stay revoked, so the device must enroll again to get a new one.",
 	})
 }
 

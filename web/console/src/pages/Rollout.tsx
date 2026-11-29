@@ -589,6 +589,9 @@ function ScopeActions({
           </Button>
         </InfoTooltip>
       ) : null}
+      {/* The promote button and the ⋯ menu stay on one line, so the menu
+          never wraps onto a line of its own on a phone. */}
+      <span className="inline-flex flex-nowrap items-center gap-2">
       {showPromote ? (
         <InfoTooltip
           text={`Moves bundle v${row.bundle_version} from the ${row.ring_name} ring to the ${nextRing ? `${nextRing} ring` : "next ring"} now.`}
@@ -631,6 +634,7 @@ function ScopeActions({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      </span>
     </>
   );
 }
@@ -1135,15 +1139,19 @@ function HaltDialog({
           </DialogTitle>
           <DialogDescription>
             Halting stops the bundle spreading further; rings that already
-            received it keep it.
+            received it keep it. A halt cannot be resumed:{" "}
+            {row?.rollback_to !== undefined
+              ? `to move on, roll back to v${row.rollback_to} or publish again, and either starts again at the pilot ring.`
+              : "to move on, publish again, which starts again at the pilot ring."}{" "}
+            The reason is recorded in the audit log.
           </DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-3"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!row) return;
-            onHalt(row, reason.trim() || "halted from the console");
+            if (!row || !reason.trim()) return;
+            onHalt(row, reason.trim());
             setReason("");
           }}
         >
@@ -1152,11 +1160,12 @@ function HaltDialog({
               htmlFor="halt-reason"
               className="mb-1 block text-[12.5px] font-medium"
             >
-              What did you see?
+              What did you see? (required)
             </label>
             <Input
               id="halt-reason"
               type="text"
+              required
               autoFocus
               value={reason}
               onChange={(event) => setReason(event.target.value)}
@@ -1175,7 +1184,7 @@ function HaltDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" variant="destructive">
+            <Button type="submit" variant="destructive" disabled={!reason.trim()}>
               Halt
             </Button>
           </DialogFooter>
@@ -1672,8 +1681,9 @@ function GateCard({
         {isAdmin ? (
           <>
             Halting stops the bundle spreading further; rings that already
-            received it keep it. Rolling back also stops it, and publishes the
-            version before it again as a new version.
+            received it keep it, and a halt cannot be resumed. Rolling back
+            also stops it, and publishes the version before it again as a new
+            version.
             {row.rollback_to === undefined ? (
               <span className="mt-1.5 block">
                 v{row.bundle_version} is the first bundle published for this

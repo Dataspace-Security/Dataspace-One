@@ -225,7 +225,7 @@ describe("Rollout page", () => {
     expect(screen.queryByText(/is now at the/)).toBeNull();
   });
 
-  it("halts through the ⋯ menu, with the default reason when none is given", async () => {
+  it("halts through the ⋯ menu only with a reason, and says a halt cannot be resumed", async () => {
     renderPage();
     const more = await screen.findByRole("button", {
       name: "More rollout actions",
@@ -234,13 +234,18 @@ describe("Rollout page", () => {
       fireEvent.pointerDown(more, { button: 0, pointerType: "mouse" });
     });
     fireEvent.click(await screen.findByRole("menuitem", { name: /Halt this rollout/ }));
-    const field = await screen.findByLabelText("What did you see?");
+    const field = await screen.findByLabelText(/What did you see\?/);
+    const dialog = field.closest("[role=dialog]") as HTMLElement;
+    expect(within(dialog).getByText(/A halt cannot be resumed/)).toBeTruthy();
+    const haltBtn = within(dialog).getByRole("button", { name: "Halt" }) as HTMLButtonElement;
+    expect(haltBtn.disabled).toBe(true);
+    fireEvent.submit(field.closest("form")!);
+    expect(mocked.haltRollout).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "agents restarting" } });
+    expect(haltBtn.disabled).toBe(false);
     fireEvent.submit(field.closest("form")!);
     await waitFor(() =>
-      expect(mocked.haltRollout).toHaveBeenCalledWith(
-        "r-3",
-        "halted from the console",
-      ),
+      expect(mocked.haltRollout).toHaveBeenCalledWith("r-3", "agents restarting"),
     );
   });
 
