@@ -2,7 +2,12 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/dataspace-security/dssone/internal/server/store"
 )
@@ -64,6 +69,70 @@ func TestIncidentNumberQuery(t *testing.T) {
 	for _, q := range []string{"INC-", "INC-0", "incident", "6", "INC-6a", "xINC-6"} {
 		if _, ok := store.IncidentNumberQuery(q); ok {
 			t.Errorf("%q read as an incident number", q)
+		}
+	}
+}
+
+// Typing a person's name finds the devices they were last seen on, and a
+// record number typed in part ("INC", "0001") finds the incident.
+func TestSearchFindsDeviceByUserAndIncidentByPartialNumber(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "search-user")
+	device := enrollTestDevice(t, tenant, "blr-077")
+	enrollTestDevice(t, tenant, "blr-078")
+	result, err := testDB.IngestEvent(ctx, tenant.ID, store.IncomingEvent{
+		EventID: uuid.NewString(), DeviceID: device.ID, OccurredAt: time.Now(),
+		Channel: "browser_upload", Operation: "upload", ActorUser: "ravikumar@acme.example",
+		Verdict: "block", Enforced: true, DedupeKey: "search-" + uuid.NewString(),
+		Severity: "high", CreateIncident: true,
+	}, func(int) (int, json.RawMessage) { return 70, nil })
+	if err != nil || result.IncidentID == nil {
+		t.Fatalf("ingest: %v, incident %v", err, result.IncidentID)
+	}
+
+	res, err := testDB.Search(ctx, tenant.ID, store.SearchQuery{Text: "ravikumar", Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Devices) != 1 || res.Devices[0].ID != device.ID || res.Devices[0].User != "ravikumar@acme.example" {
+		t.Fatalf("devices for the user = %+v, want only blr-077", res.Devices)
+	}
+
+	var number int64
+	for _, q := range []string{"INC", "inc-"} {
+		res, err = testDB.Search(ctx, tenant.ID, store.SearchQuery{Text: q, Limit: 5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Incidents) != 1 || res.Incidents[0].ID != *result.IncidentID {
+			t.Fatalf("%q found %+v, want the one incident", q, res.Incidents)
+		}
+		number = res.Incidents[0].Number
+	}
+	if number == 0 {
+		t.Fatal("the incident has no record number")
+	}
+	res, err = testDB.Search(ctx, tenant.ID, store.SearchQuery{Text: fmt.Sprintf("%04d", number), Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Exact || len(res.Incidents) != 1 || res.Incidents[0].ID != *result.IncidentID {
+		t.Fatalf("%04d found %+v (exact %v), want the incident among other groups", number, res.Incidents, res.Exact)
+	}
+}
+
+func TestIncidentNumberPrefix(t *testing.T) {
+	for q, want := range map[string]struct {
+		digits string
+		all    bool
+	}{
+		"INC": {"", true}, "inc-": {"", true}, "INC-000": {"", true}, "0004": {"4", false},
+		"inc-00": {"", true}, "12": {"12", false}, "INC-12": {"12", false},
+		"0": {"", false}, "ravi": {"", false}, "INC-1a": {"", false},
+	} {
+		d, a := store.IncidentNumberPrefix(q)
+		if d != want.digits || a != want.all {
+			t.Errorf("%q = %q, %v; want %q, %v", q, d, a, want.digits, want.all)
 		}
 	}
 }

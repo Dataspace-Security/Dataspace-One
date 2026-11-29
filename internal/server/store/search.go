@@ -156,8 +156,10 @@ func (db *DB) Search(ctx context.Context, tenantID uuid.UUID, q SearchQuery) (Se
 			return nil
 		}
 
+		// The last person seen on a device is matched too, so typing a name
+		// finds that person's laptops, not only their incidents.
 		if out.Devices, err = searchDevices(ctx, tx,
-			`(d.hostname ilike $1 escape '\' or d.machine_id ilike $1 escape '\')`, sub, prefix, limit); err != nil {
+			`(d.hostname ilike $1 escape '\' or d.machine_id ilike $1 escape '\' or lu.actor_user ilike $1 escape '\')`, sub, prefix, limit); err != nil {
 			return err
 		}
 		if q.Users {
@@ -165,7 +167,8 @@ func (db *DB) Search(ctx context.Context, tenantID uuid.UUID, q SearchQuery) (Se
 				return err
 			}
 		}
-		if out.Incidents, err = searchIncidents(ctx, tx, sub, prefix, limit); err != nil {
+		numPrefix, anyNumbered := IncidentNumberPrefix(text)
+		if out.Incidents, err = searchIncidents(ctx, tx, sub, prefix, numPrefix, anyNumbered, limit); err != nil {
 			return err
 		}
 		if out.Policies, err = searchPolicies(ctx, tx, sub, prefix, limit); err != nil {
@@ -183,13 +186,16 @@ func (db *DB) Search(ctx context.Context, tenantID uuid.UUID, q SearchQuery) (Se
 // searchDevices runs the device query with the given where clause. $1 is the
 // match argument, $2 the prefix pattern used for ranking, $3 the limit.
 func searchDevices(ctx context.Context, tx pgx.Tx, where, arg, prefix string, limit int) ([]SearchDevice, error) {
+	// lu is the device's last seen person; the where clause may match on it.
+	// One indexed lookup per device (events_device_idx).
 	rows, err := tx.Query(ctx, `
 		select d.id, d.hostname, d.mode, d.retired_at is not null,
-		       coalesce((select e.actor_user from events e
-		                 where e.tenant_id = d.tenant_id and e.device_id = d.id
-		                   and e.actor_user is not null
-		                 order by e.occurred_at desc limit 1), '')
+		       coalesce(lu.actor_user, '')
 		from devices d
+		left join lateral (select e.actor_user from events e
+		                   where e.tenant_id = d.tenant_id and e.device_id = d.id
+		                     and e.actor_user is not null
+		                   order by e.occurred_at desc limit 1) lu on true
 		where `+where+`
 		order by (d.hostname ilike $2 escape '\') desc, d.retired_at nulls first, d.hostname
 		limit $3`, arg, prefix, limit)
@@ -289,11 +295,34 @@ func searchIncidentByID(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*SearchIn
 	return &i, nil
 }
 
-func searchIncidents(ctx context.Context, tx pgx.Tx, sub, prefix string, limit int) ([]SearchIncident, error) {
+// incidentPartialNumberPattern is a record number typed only in part:
+// "INC", "INC-", "0004", "inc-00", "12".
+var incidentPartialNumberPattern = regexp.MustCompile(`(?i)^(inc)?[\s-]?0*([0-9]{0,18})$`)
+
+// IncidentNumberPrefix reads text as the start of an incident record number.
+// digits is the number's leading digits without zero padding ("0004" -> "4");
+// all is set when the text is just the "INC" prefix, which every numbered
+// incident shares. Both are empty/false when the text is not number-shaped.
+func IncidentNumberPrefix(text string) (digits string, all bool) {
+	t := strings.TrimSpace(text)
+	m := incidentPartialNumberPattern.FindStringSubmatch(t)
+	if m == nil {
+		return "", false
+	}
+	if m[2] != "" {
+		return m[2], false
+	}
+	// Only zeros or only the prefix: "INC" / "INC-" / "inc-000" name every
+	// numbered incident; a bare "0" or "-" names nothing.
+	return "", m[1] != ""
+}
+
+func searchIncidents(ctx context.Context, tx pgx.Tx, sub, prefix, numPrefix string, anyNumbered bool, limit int) ([]SearchIncident, error) {
 	// The id is matched by prefix only: the first characters of an id is what
 	// someone reads off a ticket or a chat message. The actor, channel and
-	// severity are the words an analyst would type. Nothing from the events
-	// behind the incident is consulted.
+	// severity are the words an analyst would type. A record number typed in
+	// part ("INC", "0004") matches by its leading digits, the exact number
+	// first. Nothing from the events behind the incident is consulted.
 	rows, err := tx.Query(ctx, `
 		select i.id, coalesce(i.number, 0), i.severity, coalesce(i.channel, ''), i.risk_score, i.status, coalesce(i.user_ref, '')
 		from incidents i
@@ -301,9 +330,12 @@ func searchIncidents(ctx context.Context, tx pgx.Tx, sub, prefix string, limit i
 		   or i.id::text ilike $2 escape '\'
 		   or i.channel ilike $2 escape '\'
 		   or i.severity ilike $2 escape '\'
-		order by (i.user_ref ilike $2 escape '\') desc,
+		   or ($5 and i.number is not null)
+		   or ($4 <> '' and i.number::text like $4 || '%')
+		order by ($4 <> '' and i.number::text = $4) desc,
+		         (i.user_ref ilike $2 escape '\') desc,
 		         (i.status <> 'resolved') desc, i.risk_score desc, i.last_seen desc
-		limit $3`, sub, prefix, limit)
+		limit $3`, sub, prefix, limit, numPrefix, anyNumbered)
 	if err != nil {
 		return nil, err
 	}
