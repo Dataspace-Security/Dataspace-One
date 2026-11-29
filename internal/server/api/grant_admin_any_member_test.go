@@ -446,6 +446,16 @@ func TestTheRolesListCarriesWaitingCustomRoleGrants(t *testing.T) {
 	if !assign || !edit {
 		t.Errorf("pending = %v, want the held assignment and the held edit", pending)
 	}
+	// Each role carries how many members hold it directly, so a delete can
+	// say who loses it: helper is held by the approver, power by nobody yet.
+	holders := map[string]any{}
+	for _, raw := range body["roles"].([]any) {
+		role := raw.(map[string]any)
+		holders[role["name"].(string)] = role["holders"]
+	}
+	if holders["helper"] != float64(1) || holders["power"] != float64(0) {
+		t.Errorf("holders = %v, want helper 1 and power 0", holders)
+	}
 }
 
 // M-7: an Owner or Admin reads the SCIM groups and their role mappings with
