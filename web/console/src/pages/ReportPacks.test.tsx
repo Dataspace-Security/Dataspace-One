@@ -23,6 +23,7 @@ vi.mock("../lib/api", async () => {
       createReportSchedule: vi.fn(),
       updateReportSchedule: vi.fn(),
       deleteReportSchedule: vi.fn(),
+      runReportSchedule: vi.fn(),
       compliance: vi.fn(async () => ({
         frameworks: [
           {
@@ -178,6 +179,36 @@ describe("Report packs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete schedule" }));
     await waitFor(() => expect(m.deleteReportSchedule).toHaveBeenCalledWith("s-1"));
     expect(await screen.findByText("Deleted “Monthly DPDP”.")).toBeTruthy();
+  });
+
+  it("Run now on an emailed schedule asks for a second click, then sends and says so (RP-3)", async () => {
+    setup();
+    m.runReportSchedule.mockResolvedValue({ packs: [{ ...pack, id: "pk-9" }], deliveryError: undefined });
+    page();
+    expect(await screen.findByText("Monthly DPDP")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run now" }));
+    expect(m.runReportSchedule).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send to 1 now" }));
+    await waitFor(() => expect(m.runReportSchedule).toHaveBeenCalledWith("s-1"));
+    expect(
+      await screen.findByText("Ran “Monthly DPDP” now: 1 pack sent to auditor@firm.example and listed under History."),
+    ).toBeTruthy();
+    // History is read again so the new pack shows.
+    expect(m.reportPacks.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("Run now without a mail relay runs at once and says the packs were not delivered", async () => {
+    setup(false);
+    m.runReportSchedule.mockResolvedValue({
+      packs: [pack],
+      deliveryError: "email delivery is not configured on this deployment; the packs were saved for download",
+    });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Run now" }));
+    await waitFor(() => expect(m.runReportSchedule).toHaveBeenCalledWith("s-1"));
+    expect(
+      await screen.findByText(/made, but not delivered\. Email delivery is not configured on this deployment; the packs were saved for download\./),
+    ).toBeTruthy();
   });
 
   it("New schedule opens the form and saves through scheduleProblem's rules", async () => {
