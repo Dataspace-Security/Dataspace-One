@@ -262,6 +262,25 @@ describe("Policies table parity", () => {
       expect(box.getAttribute("aria-checked") ?? box.getAttribute("data-state")).not.toMatch(/^(true|checked)$/);
   });
 
+  it("bulk Turn on skips policies already on, and says nothing changed (L3)", async () => {
+    page();
+    await screen.findByText("Aadhaar to removable media");
+    const rowOf = (name: string) => screen.getByText(name).closest("tr")!;
+    fireEvent.click(within(rowOf("Legacy rule")).getByRole("checkbox"));
+    expect(await screen.findByText("1 of 3 selected")).toBeTruthy();
+    fireEvent.click(
+      within(screen.getByRole("region", { name: "Bulk policy actions" })).getByRole("button", {
+        name: /Turn on/,
+      }),
+    );
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        "The selected policy is already on; nothing changed.",
+      ),
+    );
+    expect(policyApi.setEnabled).not.toHaveBeenCalled();
+  });
+
   it("shows the server's message when the list fails to load", async () => {
     vi.mocked(api.policies).mockRejectedValue(new Error("database is down"));
     page();
