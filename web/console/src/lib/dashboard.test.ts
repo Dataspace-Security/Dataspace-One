@@ -10,6 +10,7 @@ import {
   needsYou,
   peakLabel,
   rangeLabel,
+  reportingGaps,
   seriesPath,
   seriesScale,
   seriesTicks,
@@ -335,6 +336,94 @@ describe("needsYou", () => {
         summary: quiet,
         selfId: "u-me",
         changes: [change("elevates-me", { may_approve: false })],
+        now: NOW,
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("Needs attention: each device reported once (O3, O6)", () => {
+  const gap = (kind: string, severity: "critical" | "warning" | "info" = "warning") => ({
+    kind, severity, title: kind, detail: "", fix: "",
+  });
+  // 14 devices: 3 silent (2 of them 60+ days), one of those also with a
+  // stale extension gap; 2 checking in with real gaps; 1 with OCR only.
+  const coverage = {
+    silent_hours: 24,
+    live: 11,
+    with_gaps: 5,
+    by_kind: { silent: 3, extension_missing: 2, cannot_block: 1 },
+    devices: [
+      { device_id: "s1", hostname: "s1", os: "windows", gaps: [gap("silent"), gap("extension_missing")] },
+      { device_id: "s2", hostname: "s2", os: "windows", gaps: [gap("silent")] },
+      { device_id: "s3", hostname: "s3", os: "windows", gaps: [gap("silent")] },
+      { device_id: "a", hostname: "a", os: "windows", gaps: [gap("extension_missing")] },
+      { device_id: "b", hostname: "b", os: "linux", gaps: [gap("cannot_block", "critical")] },
+      { device_id: "o", hostname: "o", os: "linux", gaps: [gap("ocr_unavailable", "info")] },
+    ],
+  } as never;
+
+  it("leaves silent devices out of coverage gaps", () => {
+    const covered = reportingGaps(coverage)!;
+    expect(covered.with_gaps).toBe(2);
+    expect(covered.by_kind).toEqual({ extension_missing: 1, cannot_block: 1 });
+    const rows = needsYou({
+      summary: { incidents_overdue: 0, devices: 14, devices_seen_today: 11 },
+      coverage,
+      lostContact: 2,
+      now: NOW,
+    });
+    const byKey = Object.fromEntries(rows.map((r) => [r.key, r]));
+    expect(byKey.coverage).toMatchObject({
+      tone: "critical",
+      title: "2 devices checking in have coverage gaps",
+      href: "/devices?coverage=gaps",
+    });
+    expect(byKey.coverage!.sub).not.toContain("not checking in");
+    // 3 silent: 1 under 60 days, 2 lost contact -- never the same device twice.
+    expect(byKey.devices).toMatchObject({ title: "1 device has not checked in today" });
+    expect(byKey["lost-contact"]).toMatchObject({
+      label: "Lost contact 60+ days",
+      title: "2 devices have not checked in for 60 days or more",
+      href: "/devices",
+    });
+    expect(JSON.stringify(rows)).not.toMatch(/[Qq]uarantin/);
+  });
+
+  it("drops the coverage row when every gap is a silent device", () => {
+    const rows = needsYou({
+      summary: { incidents_overdue: 0, devices: 14, devices_seen_today: 0 },
+      coverage: {
+        silent_hours: 24, live: 0, with_gaps: 14, by_kind: { silent: 14 },
+        devices: Array.from({ length: 14 }, (_, i) => ({
+          device_id: `d${i}`, hostname: `d${i}`, os: "windows", gaps: [gap("silent")],
+        })),
+      } as never,
+      lostContact: 0,
+      now: NOW,
+    });
+    expect(rows.map((r) => r.key)).toEqual(["devices"]);
+    expect(rows[0]!.title).toBe("14 devices have not checked in today");
+  });
+
+  it("says when no policy is switched on, linking to publish", () => {
+    const rows = needsYou({
+      summary: { incidents_overdue: 0, devices: 0, devices_seen_today: 0 },
+      policiesEnabled: 0,
+      now: NOW,
+    });
+    expect(rows).toEqual([
+      expect.objectContaining({
+        key: "no-policies",
+        title: "No policy is switched on",
+        href: "/policies",
+        action: "Review & publish",
+      }),
+    ]);
+    expect(
+      needsYou({
+        summary: { incidents_overdue: 0, devices: 0, devices_seen_today: 0 },
+        policiesEnabled: 2,
         now: NOW,
       }),
     ).toEqual([]);
