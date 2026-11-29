@@ -276,3 +276,28 @@ export function dunningDetail(dunning: BillingLedgerPage["dunning"]): string {
   }
   return parts.join(" · ");
 }
+
+const GSTIN_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+/**
+ * Why a GSTIN would be refused, or undefined when it is fine (or empty).
+ * Mirrors the server's check (billing.NormalizeGSTIN): 15 letters and
+ * digits, a two-digit state code first, and the mod-36 check character
+ * last. Only the shape is checked, never registration.
+ */
+export function gstinProblem(raw: string): string | undefined {
+  const g = raw.trim().toUpperCase();
+  if (!g) return undefined;
+  if (!/^[0-9]{2}[0-9A-Z]{13}$/.test(g)) {
+    return "GSTIN must be 15 letters and digits, starting with the two-digit state code.";
+  }
+  let sum = 0;
+  for (let i = 0; i < 14; i++) {
+    const p = GSTIN_ALPHABET.indexOf(g[i]!) * ((i % 2) + 1);
+    sum += Math.floor(p / 36) + (p % 36);
+  }
+  if (GSTIN_ALPHABET[(36 - (sum % 36)) % 36] !== g[14]) {
+    return "GSTIN's last character doesn't match the rest; check it for a typo.";
+  }
+  return undefined;
+}

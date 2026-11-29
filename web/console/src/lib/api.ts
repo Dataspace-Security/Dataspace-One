@@ -913,6 +913,8 @@ export interface RbacRole {
   permissions: string[];
   created_at: string;
   updated_at: string;
+  /** Members holding it directly; on the list only. */
+  holders?: number;
 }
 
 export interface RbacRoleInput {
@@ -1590,6 +1592,15 @@ export interface Invitation {
   expired: boolean;
 }
 
+/** An Owner or Admin invitation held for a second person's approval. */
+export interface PendingInvitation {
+  approval_id: string;
+  /** Empty for a request filed before the addresses were recorded. */
+  emails: string[];
+  role?: string;
+  expires_at: string;
+}
+
 export interface InvitationsCreated {
   invitations: Invitation[];
   /** Addresses that already have an account and were not invited. */
@@ -2196,6 +2207,14 @@ export const api = {
     request<{ revoked: boolean }>(`/api/v1/sessions/${id}`, {
       method: "DELETE",
     }),
+
+  /** Ends every session of the caller's except the one making the request
+   *  ("sign out all other sessions"); the count ended comes back. */
+  revokeOtherSessions: () =>
+    request<{ revoked: boolean; sessions_ended: number }>(
+      "/api/v1/sessions/revoke-others",
+      { method: "POST" },
+    ),
 
   /** Emails a one-time sign-in code, if the address has an account. The
    *  response never says which -- see the Go handler's own comment. */
@@ -3469,6 +3488,13 @@ export const api = {
     request<{ invitations: Invitation[] | null }>("/api/v1/invitations").then(
       (r) => r.invitations ?? [],
     ),
+
+  /** The same read with the Owner or Admin invitations still waiting for a
+   *  second person, which are not invitations yet. */
+  invitationsAndPending: () =>
+    request<{ invitations: Invitation[] | null; pending?: PendingInvitation[] | null }>(
+      "/api/v1/invitations",
+    ).then((r) => ({ invitations: r.invitations ?? [], pending: r.pending ?? [] })),
 
   // POST /api/v1/invitations
   createInvitations: (emails: string[], role: string) =>

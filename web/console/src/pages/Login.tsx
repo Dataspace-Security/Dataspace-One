@@ -270,6 +270,7 @@ export function Login({
             <TroubleSigningIn
               sso={tabs.some((t) => t.id === "sso")}
               emailCode={!!methods.email_otp}
+              onRecovery={() => setTab("recovery")}
             />
           ) : null}
         </div>
@@ -325,7 +326,16 @@ export function Login({
  * owner's recovery path when single sign-on is in use, an owner or admin
  * who can resend an invitation, and the Status page.
  */
-function TroubleSigningIn({ sso, emailCode }: { sso: boolean; emailCode: boolean }) {
+function TroubleSigningIn({
+  sso,
+  emailCode,
+  onRecovery,
+}: {
+  sso: boolean;
+  emailCode: boolean;
+  /** Opens Owner recovery, from whichever sign-in mode is showing. */
+  onRecovery: () => void;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <div className="mt-[18px] text-[13px]">
@@ -353,8 +363,15 @@ function TroubleSigningIn({ sso, emailCode }: { sso: boolean; emailCode: boolean
           ) : null}
           {sso ? (
             <li>
-              If the identity provider is down, a workspace owner can still get in with
-              Owner recovery and the recovery code.
+              If the identity provider is down, a workspace owner can still get in with{" "}
+              <button
+                type="button"
+                onClick={onRecovery}
+                className="rounded-sm font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                Owner recovery
+              </button>{" "}
+              and the recovery code.
             </li>
           ) : null}
           <li>

@@ -423,7 +423,7 @@ export const SECTIONS: readonly NavSection[] = [
         icon: Code2,
         roles: ADMINS,
         group: "API & developers",
-        hint: "API keys and webhooks.",
+        hint: "API keys, service accounts and webhooks.",
       },
       {
         to: "/billing",

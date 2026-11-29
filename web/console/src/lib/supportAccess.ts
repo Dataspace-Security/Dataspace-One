@@ -68,9 +68,11 @@ export const SUPPORT_TITLE = "Vendor support access";
 export const SUPPORT_ABOUT =
   "Lets Dataspace support sign in to this workspace as an administrator who cannot view evidence, until the time you choose. Each entry is on the audit log with the support engineer's reason.";
 
-/** The upgrade notice, for owners, until they grant or dismiss it. */
+/** The upgrade notice, for owners, until they grant or dismiss it. Shown
+ *  on every visit until then, so it must not read as something that just
+ *  happened on this page load. */
 export const SUPPORT_NOTICE =
-  "Vendor support access is now off until you grant it.";
+  "For your information: since a product update, vendor support access is opt-in, so Dataspace support can't enter this workspace until an owner grants it below.";
 
 export const SUPPORT_OFF = "Off";
 

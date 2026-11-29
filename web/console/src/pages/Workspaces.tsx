@@ -227,7 +227,9 @@ export function Workspaces({
       ) : (
         <motion.div
           variants={StaggerChildVariants}
-          className="grid gap-4 md:grid-cols-2 xl:grid-cols-3"
+          // minmax(0,1fr): a long workspace name truncates instead of
+          // widening the column past a phone's screen.
+          className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2 xl:grid-cols-3"
         >
           {visible.map((w) => (
             <WorkspaceCard
@@ -301,7 +303,8 @@ export function Workspaces({
           </h2>
           <span className="text-xs text-muted-foreground sm:ml-auto">
             Counts refresh every 60 s · {t.devices.toLocaleString("en-IN")}{" "}
-            devices across {t.workspaces} workspaces
+            {t.devices === 1 ? "device" : "devices"} across {t.workspaces}{" "}
+            {t.workspaces === 1 ? "workspace" : "workspaces"}
           </span>
         </div>
         <StatBand cells={cells} loading={firstLoad} />
@@ -371,7 +374,7 @@ function WorkspaceCard({
       aria-label={w.name}
       className={cn(
         CARD,
-        "flex flex-col gap-3.5 p-5 transition",
+        "flex min-w-0 flex-col gap-3.5 p-5 transition",
         w.current
           ? "border-primary bg-[color-mix(in_srgb,var(--primary)_5%,var(--card))] shadow-[0_0_0_1px_var(--primary),0_0_0_5px_color-mix(in_srgb,var(--primary)_12%,transparent)]"
           : "hover:-translate-y-px hover:border-input",
@@ -380,7 +383,9 @@ function WorkspaceCard({
       <div className="flex items-center gap-3">
         <CardMark w={w} />
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-[15px] font-semibold text-foreground">{w.name}</h3>
+          <h3 className="truncate text-[15px] font-semibold text-foreground" title={w.name}>
+            {w.name}
+          </h3>
           <p className="truncate text-xs leading-[18px] text-muted-foreground">{w.slug}</p>
         </div>
         {w.current ? (
@@ -523,6 +528,7 @@ function ProfileCard({ current, onSaved }: { current: WorkspaceRow; onSaved: () 
   if (!profile.data) return null;
   const p = profile.data;
   const shown = name ?? p.name;
+  const dirty = name !== undefined && name.trim() !== p.name;
   const save = async (input: { name?: string; test_data?: boolean }) => {
     setBusy(true);
     setMsg(undefined);
@@ -553,7 +559,15 @@ function ProfileCard({ current, onSaved }: { current: WorkspaceRow; onSaved: () 
       <div className="mt-3 grid gap-4 md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-end">
         <div className="flex min-w-0 flex-col gap-1.5">
           <Label htmlFor="wp-name">Name</Label>
-          <div className="flex gap-2">
+          {/* A form, so Enter in the field saves like the button does. */}
+          <form
+            className="flex gap-2"
+            aria-label="Workspace name"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (isOwner && !busy && dirty && name?.trim()) void save({ name: name.trim() });
+            }}
+          >
             <Input
               id="wp-name"
               value={shown}
@@ -561,12 +575,12 @@ function ProfileCard({ current, onSaved }: { current: WorkspaceRow; onSaved: () 
               disabled={!isOwner || busy}
               onChange={(e) => setName(e.target.value)}
             />
-            {isOwner && name !== undefined && name.trim() !== p.name ? (
-              <Button type="button" disabled={busy || !name.trim()} onClick={() => void save({ name: name.trim() })}>
+            {isOwner && dirty ? (
+              <Button type="submit" disabled={busy || !name?.trim()}>
                 Save changes
               </Button>
             ) : null}
-          </div>
+          </form>
         </div>
         <dl className="m-0 grid grid-cols-[auto_auto] gap-x-3 gap-y-1 text-[13px]">
           <dt className="text-muted-foreground">Address</dt>

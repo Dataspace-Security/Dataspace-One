@@ -94,6 +94,42 @@ describe("Settings home", () => {
     vi.unstubAllGlobals();
   });
 
+  it("gives focus back to the tile when a sheet closes with Esc", async () => {
+    m.legalHold.mockResolvedValue(null);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise(() => {})),
+    );
+    render(
+      <MemoryRouter>
+        <SettingsHome
+          session={{ ...session, role: "owner", email: "owner@alpha.example" }}
+          nav={{}}
+          onSignOut={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    const tile = await screen.findByRole("button", { name: /Email domains/ });
+    tile.focus();
+    fireEvent.click(tile);
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(tile));
+    vi.unstubAllGlobals();
+  });
+
+  it("names the platform's own palette shortcut when nothing matches", async () => {
+    m.legalHold.mockResolvedValue(null);
+    page();
+    const box = await screen.findByRole("searchbox");
+    fireEvent.change(box, { target: { value: "zzzz-nothing" } });
+    const hint = await screen.findByText(/to search devices and incidents too/);
+    // jsdom's platform is not a Mac.
+    expect(hint.textContent).toContain("Ctrl K");
+    expect(hint.textContent).not.toContain("⌘K");
+  });
+
   it("opens the notification preferences from its Notifications tile", async () => {
     m.legalHold.mockResolvedValue(null);
     page();

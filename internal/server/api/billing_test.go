@@ -355,19 +355,27 @@ func TestCancelSaysWhenEmailIsNotConfigured(t *testing.T) {
 func TestBillingDetailsRefuseACardAndGateInvoiceBilling(t *testing.T) {
 	f := billingFixture(t)
 	details := map[string]any{
-		"legal_name": "Alpha Bank Limited", "gstin": "27aaaca1234f1z5",
+		"legal_name": "Alpha Bank Limited", "gstin": "27aaaca1234f1za",
 		"invoice_email": "accounts@alpha.example", "po_number": "PO-7",
 	}
 
 	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/billing/details", "token-a-auditor", details); rec.Code != http.StatusForbidden {
 		t.Errorf("auditor saved details: %d", rec.Code)
 	}
+	// A malformed GSTIN, or one with a wrong check character, is refused:
+	// it prints on a GST invoice and would cost the customer the credit.
+	for _, bad := range []string{"QA-TEST", "27AAACA1234F1Z5"} {
+		badDetails := map[string]any{"legal_name": "Alpha Bank Limited", "gstin": bad}
+		if rec := f.sendJSON(t, http.MethodPut, "/api/v1/billing/details", "token-a", badDetails); rec.Code != http.StatusBadRequest {
+			t.Errorf("GSTIN %q saved: %d", bad, rec.Code)
+		}
+	}
 	rec := f.sendJSON(t, http.MethodPut, "/api/v1/billing/details", "token-a", details)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("save: %d %s", rec.Code, rec.Body)
 	}
 	got := decode(t, rec.Body)["details"].(map[string]any)
-	if got["gstin"] != "27AAACA1234F1Z5" || got["legal_name"] != "Alpha Bank Limited" {
+	if got["gstin"] != "27AAACA1234F1ZA" || got["legal_name"] != "Alpha Bank Limited" {
 		t.Errorf("saved details = %v", got)
 	}
 	if f.countAudit(t, "billing.details_update") != 1 {

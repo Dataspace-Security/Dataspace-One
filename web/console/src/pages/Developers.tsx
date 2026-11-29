@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { motion } from "motion/react";
 import {
   ArrowRight,
@@ -21,6 +21,7 @@ import {
   type SessionInfo,
 } from "../lib/api";
 import { WebhooksSection, type WebhooksSummary } from "./Webhooks";
+import { ServiceAccountsCard } from "../components/ServiceAccounts";
 import {
   API_KEY_SCOPES,
   scimBaseUrl,
@@ -78,6 +79,13 @@ export function Developers({
   // block is an owner-or-admin control, as the server's routes are.
   const isAdmin = session.role === "owner" || session.role === "admin";
   const isOwner = session.role === "owner";
+  // Sign-in & SSO links here as #service-accounts; the router does not
+  // scroll to a hash by itself.
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash === "#service-accounts")
+      document.getElementById("service-accounts")?.scrollIntoView?.({ block: "start" });
+  }, [hash]);
 
   // Listing and creating keys are an owner's or admin's (the server's
   // requireAdmin); anyone else who opens the page by URL -- an auditor, say
@@ -192,7 +200,7 @@ export function Developers({
       <motion.div variants={StaggerChildVariants} className="flex flex-col gap-5">
         <PageHeader
           title="API & developers"
-          description="Keys and webhooks for your own tools. A key acts for the whole workspace, so give each one only the scopes it needs."
+          description="Keys, service accounts and webhooks for your own tools. A key acts for the whole workspace, so give each one only the scopes it needs."
           actions={
             <InfoTooltip
               text={
@@ -268,6 +276,16 @@ export function Developers({
             </p>
           </section>
         )}
+      </motion.div>
+
+      {/* Service accounts sit here, beside API keys: both are credentials a
+          script signs in with (they were on Sign-in & SSO). */}
+      <motion.div
+        variants={StaggerChildVariants}
+        id="service-accounts"
+        className="min-w-0 scroll-mt-20 [&>.card]:!mt-0"
+      >
+        <ServiceAccountsCard isAdmin={isAdmin} onUnauthenticated={onUnauthenticated} />
       </motion.div>
 
       <motion.div

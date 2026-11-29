@@ -165,3 +165,52 @@ func (db *DB) PendingRBACGrants(ctx context.Context, tenantID uuid.UUID) ([]Pend
 	}
 	return out, nil
 }
+
+// PendingInvitation is an Owner or Admin invitation waiting for a second
+// person, as the Members page shows it.
+type PendingInvitation struct {
+	ApprovalID uuid.UUID `json:"approval_id"`
+	// Emails are the addresses it would invite; empty for a request stored
+	// before they were recorded beside the sealed body.
+	Emails []string `json:"emails"`
+	// Role is "owner" or "admin"; empty for an older request.
+	Role      string    `json:"role,omitempty"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// PendingInvitations lists every pending, unexpired role.grant_admin request
+// that would create invitations, newest first.
+func (db *DB) PendingInvitations(ctx context.Context, tenantID uuid.UUID) ([]PendingInvitation, error) {
+	out := []PendingInvitation{}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select id,
+			       array(select jsonb_array_elements_text(
+			           case when jsonb_typeof(params->'invitees') = 'array'
+			                then params->'invitees' else '[]'::jsonb end)),
+			       coalesce(params->>'role', ''), expires_at
+			from change_approvals
+			where action = $1 and status = 'pending' and expires_at > now()
+			  and params->>'route' = 'invitation.create'
+			order by requested_at desc`, ChangeActionRoleGrantAdmin)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var g PendingInvitation
+			if err := rows.Scan(&g.ApprovalID, &g.Emails, &g.Role, &g.ExpiresAt); err != nil {
+				return err
+			}
+			if g.Emails == nil {
+				g.Emails = []string{}
+			}
+			out = append(out, g)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: pending invitations: %w", err)
+	}
+	return out, nil
+}

@@ -218,8 +218,24 @@ describe("the sign-in page's brand panel and tabs", () => {
     fireEvent.click(link);
     expect(link.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText(/Check the workspace name/)).toBeTruthy();
-    expect(screen.getByText(/Owner recovery and the recovery code/)).toBeTruthy();
+    expect(screen.getByText(/and the recovery code/)).toBeTruthy();
     expect(screen.getByText(/resend it\s+from Members/)).toBeTruthy();
+  });
+
+  it("opens Owner recovery from the trouble panel in token mode too", async () => {
+    mocked.authMethods.mockResolvedValue({ oidc: true, email_otp: true, dev_token: true });
+    render(
+      <MemoryRouter>
+        <Login onSignedIn={() => {}} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Use an access token" }));
+    fireEvent.click(screen.getByRole("button", { name: "Trouble signing in?" }));
+    const recovery = screen
+      .getAllByRole("button", { name: "Owner recovery" })
+      .find((b) => b.closest("#login-trouble"))!;
+    fireEvent.click(recovery);
+    expect(await screen.findByLabelText("Recovery code")).toBeTruthy();
   });
 
   it("keeps the channel, detector and fail-mode facts", async () => {
