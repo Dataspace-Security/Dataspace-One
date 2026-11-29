@@ -252,6 +252,62 @@ describe("Devices: sorting, facets, selection and Patches", () => {
     };
     renderPage("admin", true);
     const bravo = (await screen.findByRole("link", { name: "bravo" })).closest("tr")!;
-    expect(await within(bravo).findByText("No catalogue yet")).toBeTruthy();
+    // Said once by the stat band; each row has a dash with the words on hover.
+    expect(await within(bravo).findByLabelText("No catalogue yet")).toBeTruthy();
+    expect(within(bravo).queryByText("No catalogue yet")).toBeNull();
+  });
+});
+
+describe("Round-5 lows: bulk actions", () => {
+  const many = () =>
+    Array.from({ length: 12 }, (_, i) =>
+      device({ ID: `m${i}`, Hostname: `host-${String(i).padStart(2, "0")}` }),
+    );
+
+  it("offers Select all across pages once the whole page is ticked", async () => {
+    answers.devices = many();
+    renderPage();
+    await screen.findByRole("link", { name: "host-00" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select every device on this page" }));
+    expect(screen.getByText("10 selected")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Select all 12" }));
+    expect(screen.getByText("12 selected")).toBeTruthy();
+  });
+
+  it("retires the selected devices only after a reason, one call each", async () => {
+    answers.retireDevice = { certificates_revoked: 1 };
+    renderPage();
+    await screen.findByRole("link", { name: "bravo" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select bravo" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: /Retire…/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Retire 2 devices?")).toBeTruthy();
+    const confirm = within(dialog).getByRole("button", { name: "Retire 2" });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "returned laptops" },
+    });
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+    const retired = calls.filter((c) => c.name === "retireDevice");
+    expect(retired.map((c) => c.args)).toEqual([
+      ["d1", "returned laptops"],
+      ["d2", "returned laptops"],
+    ]);
+    expect(await screen.findByText(/2 devices retired\. 2 certificates revoked\./)).toBeTruthy();
+  });
+
+  it("queries the selected devices and reports queued answers as information", async () => {
+    answers.queryDevice = { status: "pending" };
+    renderPage();
+    await screen.findByRole("link", { name: "bravo" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select bravo" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Query device info/ }));
+    });
+    const note = await screen.findByText(/stays queued until it checks in/);
+    expect(note.closest("div")!.className).not.toContain("success");
   });
 });
