@@ -105,6 +105,15 @@ export function dayLabel(
   return opts.time ? `${day} ${clock}` : day;
 }
 
+/** A clock time in the console's own 24-hour format, to the second
+ *  ("16:02:11"), not the browser locale's "4:02:11 PM". "" for no date. */
+export function clockTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+}
+
 /** A full timestamp in the console's own day format, to the second:
  *  "Sat 28 Nov 2026, 19:22:28" -- not the browser locale's
  *  "11/28/2026, 7:22:28 PM". "" for no date. */
