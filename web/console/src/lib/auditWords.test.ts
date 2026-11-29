@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { AuditEntry } from "./api";
-import { actionCategory, actionParts, actionSentence, actionsWorded, detailLine, lowerFirst } from "./auditWords";
+import {
+  actionCategory,
+  actionParts,
+  actionSentence,
+  actionsWorded,
+  auditTargetText,
+  detailLine,
+  lowerFirst,
+} from "./auditWords";
+import { fullTime } from "./format";
 
 const e = (action: string, over: Partial<AuditEntry> = {}): AuditEntry => ({
   seq: 1,
@@ -120,5 +129,42 @@ describe("actionsWorded (AUD-1)", () => {
   it("sends nothing for a search too short to narrow anything, or with no match", () => {
     expect(actionsWorded("re", ["mfa.totp_remove"])).toEqual([]);
     expect(actionsWorded("ACME-MUM-004", ["device.query"])).toEqual([]);
+  });
+});
+
+describe("AUD-2: names, times and targets", () => {
+  const uid = "01a21243-ca57-7000-8000-000000000001";
+  const iid = "01a21243-cb20-7000-8000-000000000002";
+  const entry = (over: Partial<AuditEntry>): AuditEntry => ({
+    seq: 1,
+    occurred_at: "2026-11-28T10:00:00Z",
+    action: "incident.assign",
+    row_hash: "h",
+    ...over,
+  });
+  it("writes a resolved id as its name and a recorded time in the console's format", () => {
+    const at = "2026-11-30T10:31:28.69408009+05:30";
+    const line = detailLine(entry({ detail: { assigned_to: uid, expires_at: at } }), 3, { [uid]: "meera@acme.in" });
+    expect(line).toBe(`Assigned to: meera@acme.in · Expires at: ${fullTime(at)}`);
+    expect(line).not.toContain("2026-11-30T");
+  });
+  it("names a target by kind and by what the page resolved", () => {
+    expect(auditTargetText(entry({ target_type: "incident", target_id: iid }), { [iid]: "INC-0006" })).toBe(
+      "incident · INC-0006",
+    );
+    expect(auditTargetText(entry({ target_type: "user", target_id: uid }), { [uid]: "meera@acme.in" })).toBe(
+      "member · meera@acme.in",
+    );
+    // Unresolved: the id, as before.
+    expect(auditTargetText(entry({ target_type: "incident", target_id: iid }))).toBe(`incident · ${iid}`);
+    expect(auditTargetText(entry({ target_type: "siem_destination", target_id: "x" }))).toBe("SIEM destination · x");
+    expect(auditTargetText(entry({}))).toBeUndefined();
+  });
+  it("words the actions that used to fall back to their codes", () => {
+    expect(actionSentence(entry({ action: "mfa.verify" }))).toBe("Passed a two-step sign-in check");
+    expect(actionSentence(entry({ action: "break_glass.review" }))).toBe("Reviewed a use of emergency access");
+    expect(actionSentence(entry({ action: "report_schedule.run", detail: { name: "Quarterly" } }))).toContain(
+      "Quarterly",
+    );
   });
 });

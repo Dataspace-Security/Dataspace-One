@@ -1,4 +1,5 @@
 import type { AuditEntry } from "./api";
+import { fullTime } from "./format";
 
 /**
  * An audit entry's action as a plain sentence ("Requested a remote session
@@ -232,6 +233,20 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
   "identity.settings": () => ["Changed the sign-in security settings"],
   "signin.recovery_code_rotated": () => ["Made a new sign-in recovery code"],
   "mfa.reset": () => ["Reset a member's two-step sign-in"],
+  "mfa.verify": () => ["Passed a two-step sign-in check"],
+  "mfa.verify_failed": () => ["Failed a two-step sign-in check"],
+  "break_glass.review": () => ["Reviewed a use of emergency access"],
+  "break_glass.activate": () => ["Started emergency access"],
+  "breakglass.activate": () => ["Started emergency access"],
+  "breakglass.activated": () => ["Started emergency access"],
+  "break_glass.expire": () => ["Emergency access ran out"],
+  "breakglass.ended": () => ["Emergency access ended"],
+  "break_glass.revoke": () => ["Ended someone's emergency access"],
+  "breakglass.revoke": () => ["Ended someone's emergency access"],
+  "breakglass.request": () => ["Asked for emergency access"],
+  "breakglass.requested": () => ["Asked for emergency access"],
+  "breakglass.view": () => ["Viewed emergency access"],
+  "report_schedule.run": (d) => named("Ran report schedule", "Ran a report schedule", d),
   "policy.create": (d) => named("Created policy", "Created a policy", d),
   "policy.update": (d) => named("Changed policy", "Changed a policy", d),
   "policy.restore": (d) => {
@@ -288,6 +303,7 @@ const VERBS: Record<string, string> = {
   activate: "Activated", expire: "Expired", add: "Added", pause: "Paused",
   resume: "Resumed", confirm: "Confirmed", notify: "Notified", reject: "Rejected",
   sign_in: "Signed in", sign_out: "Signed out", enter: "Entered", decide: "Decided",
+  verify: "Verified", review: "Reviewed", enrol: "Enrolled",
 };
 
 /** The action as a sentence, in parts. */
@@ -374,19 +390,29 @@ const QUIET_KEYS = new Set([
   "technician", "hostname", "outcome", "note",
 ]);
 
-function phraseValue(v: unknown): string | undefined {
+/** Ids an Audit log page resolved to names (the list's `names`): a
+ *  person's email, a device's hostname, a policy's name, INC-0006. */
+export type AuditNames = Readonly<Record<string, string>>;
+
+function phraseValue(v: unknown, names?: AuditNames): string | undefined {
   if (v === null || v === undefined || v === "") return undefined;
   if (typeof v === "boolean") return v ? "yes" : "no";
   if (typeof v === "number") return v.toLocaleString();
-  if (typeof v === "string") return v.length > 60 ? `${v.slice(0, 57)}…` : v;
+  if (typeof v === "string") {
+    // AUD-2: a recorded time in the console's format, an id by its name.
+    if (ISO_TIME.test(v)) return fullTime(v) || v;
+    const named = names?.[v];
+    if (named) return named;
+    return v.length > 60 ? `${v.slice(0, 57)}…` : v;
+  }
   if (Array.isArray(v)) {
-    const items = v.map(phraseValue).filter((x): x is string => Boolean(x));
+    const items = v.map((x) => phraseValue(x, names)).filter((x): x is string => Boolean(x));
     if (items.length === 0) return undefined;
     return items.length > 3 ? `${items.slice(0, 3).join(", ")} +${items.length - 3}` : items.join(", ");
   }
   if (typeof v === "object" && "from" in v && "to" in v) {
     const { from, to } = v as { from: unknown; to: unknown };
-    return `${phraseValue(from) ?? "none"} → ${phraseValue(to) ?? "none"}`;
+    return `${phraseValue(from, names) ?? "none"} → ${phraseValue(to, names) ?? "none"}`;
   }
   return undefined;
 }
@@ -397,7 +423,7 @@ function phraseValue(v: unknown): string | undefined {
  * Identifiers and bookkeeping keys are left to the expanded row; nested
  * objects that are not a from/to pair are skipped rather than dumped.
  */
-export function detailLine(e: AuditEntry, max = 3): string {
+export function detailLine(e: AuditEntry, max = 3, names?: AuditNames): string {
   const d = e.detail;
   if (!d) return "";
   const parts: string[] = [];
@@ -406,11 +432,27 @@ export function detailLine(e: AuditEntry, max = 3): string {
   for (const [k, v] of Object.entries(d)) {
     if (parts.length >= max) break;
     if (k === "reason" || QUIET_KEYS.has(k) || k.endsWith("_id") || k.endsWith("_ids")) continue;
-    const text = phraseValue(v);
+    const text = phraseValue(v, names);
     if (!text) continue;
     parts.push(`${words(k)}: ${text}`);
   }
   return parts.join(" · ");
+}
+
+/** An entry's target as the Audit log shows it: the kind in words and the
+ *  name the page resolved ("incident · INC-0006", "member ·
+ *  meera@acme.in"), or the name the detail recorded, or the id itself
+ *  (AUD-2). Undefined when the entry has no target. */
+export function auditTargetText(e: AuditEntry, names?: AuditNames): string | undefined {
+  const type = e.target_type ?? "";
+  if (!type) return undefined;
+  const noun = TARGET_NOUNS[type] ?? acronyms(type.toLowerCase().replace(/[_.-]+/g, " "));
+  const id = e.target_id ?? "";
+  if (!id) return noun;
+  const recorded = UUID_RE.test(id)
+    ? str(e.detail, "name") ?? str(e.detail, "hostname") ?? str(e.detail, "email")
+    : undefined;
+  return `${noun} · ${names?.[id] ?? recorded ?? id}`;
 }
 
 /* --- One person's own activity (My activity, I-9) ------------------------ */

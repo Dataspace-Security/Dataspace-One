@@ -519,6 +519,11 @@ type AuditFilter struct {
 	Ascending    bool
 	After        *int64
 
+	// NewestFirst makes an export follow the Audit log's default view,
+	// newest first (AUD-4). Exports are oldest first, in chain order, unless
+	// it is set. The list ignores it: it pages with Ascending.
+	NewestFirst bool
+
 	Limit int
 }
 
@@ -684,18 +689,22 @@ func (db *DB) ListAuditEntries(ctx context.Context, tenantID uuid.UUID, f AuditF
 // date ranges; the header row says when the cap was reached.
 const AuditExportMax = 50000
 
-// ExportAuditEntries reads every entry matching the filter, oldest first, up
-// to AuditExportMax, calling fn for each. The paging fields of the filter are
+// ExportAuditEntries reads every entry matching the filter, oldest first (or
+// newest first with NewestFirst), up to AuditExportMax, calling fn for each. The paging fields of the filter are
 // ignored: an export is the whole filtered range.
 func (db *DB) ExportAuditEntries(ctx context.Context, tenantID uuid.UUID, f AuditFilter, fn func(AuditEntry) error) (int, error) {
 	f.Before, f.After, f.Ascending = nil, nil, true
 	where, args := f.auditWhere()
 	args = append(args, AuditExportMax)
+	order := "asc"
+	if f.NewestFirst {
+		order = "desc"
+	}
 	n := 0
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select `+auditSelectCols+`
 			from audit_log where `+where+`
-			order by seq asc limit $13`, args...)
+			order by seq `+order+` limit $13`, args...)
 		if err != nil {
 			return err
 		}
@@ -886,6 +895,107 @@ func (db *DB) AuditActions(ctx context.Context, tenantID uuid.UUID) ([]string, e
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: audit actions: %w", err)
+	}
+	return out, nil
+}
+
+// AuditCountMax caps CountAuditEntries: past it the Audit log says "more
+// than", which is all a reader needs from a count that large.
+const AuditCountMax = 100000
+
+// CountAuditEntries counts the entries matching the filter, ignoring its
+// paging, up to AuditCountMax. capped is true when there are more (AUD-4:
+// the Audit log's "1–25 of N" names the range's real size).
+func (db *DB) CountAuditEntries(ctx context.Context, tenantID uuid.UUID, f AuditFilter) (n int, capped bool, err error) {
+	f.Before, f.After = nil, nil
+	where, args := f.auditWhere()
+	args = append(args, AuditCountMax+1)
+	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select count(*) from (
+			select 1 from audit_log where `+where+` limit $13) matched`, args...).Scan(&n)
+	})
+	if err != nil {
+		return 0, false, fmt.Errorf("store: count audit entries: %w", err)
+	}
+	if n > AuditCountMax {
+		return AuditCountMax, true, nil
+	}
+	return n, false, nil
+}
+
+// AuditActorsMax caps AuditActors.
+const AuditActorsMax = 1000
+
+// AuditActors lists the people this tenant's log names as actors, so the
+// Audit log's Actor filter offers all of them, not only those on the page
+// it has loaded (AUD-3). Scheduled jobs (no actor) are not listed.
+func (db *DB) AuditActors(ctx context.Context, tenantID uuid.UUID) ([]string, error) {
+	var out []string
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select distinct actor_email from audit_log
+			where coalesce(actor_email, '') <> '' order by actor_email limit $1`, AuditActorsMax)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var a string
+			if err := rows.Scan(&a); err != nil {
+				return err
+			}
+			out = append(out, a)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: audit actors: %w", err)
+	}
+	return out, nil
+}
+
+// AuditNamesMax caps how many ids AuditNames resolves in one call.
+const AuditNamesMax = 500
+
+// AuditNames resolves ids an audit page mentions -- as a target or inside the
+// detail -- to what a reader knows them by: a person's email, a device's
+// hostname, a policy's name, an incident's record number (INC-0006). Ids it
+// cannot resolve (deleted, or not one of these kinds) are left out, and the
+// console shows the id as before (AUD-2). RLS keeps every lookup to the
+// tenant.
+func (db *DB) AuditNames(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) (map[string]string, error) {
+	out := map[string]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	if len(ids) > AuditNamesMax {
+		ids = ids[:AuditNamesMax]
+	}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select id::text, email from users where tenant_id = $2 and id = any($1::uuid[])
+			union all
+			select id::text, hostname from devices
+			where tenant_id = $2 and id = any($1::uuid[]) and coalesce(hostname, '') <> ''
+			union all
+			select id::text, name from policies where tenant_id = $2 and id = any($1::uuid[])
+			union all
+			select id::text, 'INC-' || lpad(number::text, 4, '0') from incidents
+			where tenant_id = $2 and id = any($1::uuid[]) and number is not null`, ids, tenantID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id, name string
+			if err := rows.Scan(&id, &name); err != nil {
+				return err
+			}
+			out[id] = name
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: audit names: %w", err)
 	}
 	return out, nil
 }
