@@ -290,6 +290,17 @@ describe("the Members page", () => {
     expect(note.textContent).not.toMatch(/Sent 1 invite|sign in with the code it sends/);
   });
 
+  it("sends nothing when the role picked is the one they already have", async () => {
+    m.changeRole.mockResolvedValue({});
+    view();
+    await screen.findByText("Owner One");
+    const row = screen.getAllByText("ana@acme.in")[0]!.closest("tr")!;
+    fireEvent.change(within(row).getByLabelText("Role"), { target: { value: "analyst" } });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(m.changeRole).not.toHaveBeenCalled();
+  });
+
   it("asks before a demotion, says what it takes away, and reports the change", async () => {
     m.changeRole.mockResolvedValue({});
     view();
